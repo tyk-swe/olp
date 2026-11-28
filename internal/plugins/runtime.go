@@ -241,7 +241,7 @@ func (m *Module) checkABI(ctx context.Context) error {
 			return refuse(CodeModuleInvalid, fmt.Sprintf("The module imports %s.%s, which OLP does not provide.", module, name))
 		}
 	}
-	return m.run(ctx, Call{Method: abi.ExportVersion}, func(ctx context.Context, instance api.Module) error {
+	return m.run(ctx, Call{Method: abi.ExportVersion}, func(ctx context.Context, instance api.Module, _ *output) error {
 		results, err := instance.ExportedFunction(abi.ExportVersion).Call(ctx)
 		if err != nil {
 			return err
@@ -304,7 +304,7 @@ func (m *Module) Call(ctx context.Context, call Call, result any) error {
 	if err != nil {
 		return err
 	}
-	return m.run(ctx, call, func(ctx context.Context, instance api.Module) error {
+	return m.run(ctx, call, func(ctx context.Context, instance api.Module, out *output) error {
 		ptr, err := lend(ctx, instance, request)
 		if err != nil {
 			return err
@@ -321,7 +321,7 @@ func (m *Module) Call(ctx context.Context, call Call, result any) error {
 		if err = json.Unmarshal(data, &response); err != nil {
 			return refuse(CodeFailed, "The plugin answered with something other than a JSON response.")
 		}
-		return decodeResult(callOutput(ctx), call.Method, response, result)
+		return decodeResult(out, call.Method, response, result)
 	})
 }
 
@@ -366,7 +366,7 @@ func reportedFailure(out *output, response abi.Response) error {
 }
 
 // run serves one call on an instance within the runtime's limits.
-func (m *Module) run(ctx context.Context, call Call, use func(context.Context, api.Module) error) error {
+func (m *Module) run(ctx context.Context, call Call, use func(context.Context, api.Module, *output) error) error {
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, defaultLimits.Time)
 	defer cancel()
@@ -376,7 +376,7 @@ func (m *Module) run(ctx context.Context, call Call, use func(context.Context, a
 	ctx = context.WithValue(ctx, stackKey{}, &stack{limit: uint64(defaultLimits.Stack) / 8})
 	instance, err := m.acquire(ctx, out)
 	if err == nil {
-		err = use(ctx, instance.module)
+		err = use(ctx, instance.module, out)
 		// A failure the plugin reported leaves its instance as sound as a
 		// success does; after any other, the instance may be in any state.
 		_, reported := errors.AsType[*abi.Error](err)
@@ -502,7 +502,12 @@ func capability(ctx context.Context, request abi.Request) abi.Response {
 			response.Error = &abi.Error{Code: abi.CodeInvalidRequest, Message: "A log request carries a log record."}
 			break
 		}
-		callOutput(ctx).record(record)
+		out, granted := ctx.Value(outputKey{}).(*output)
+		if !granted {
+			response.Error = noCapability(request.Method)
+			break
+		}
+		out.record(record)
 	case abi.CapabilityHTTP:
 		response.Result, response.Error = serveHTTP(ctx, request.Params)
 	default:

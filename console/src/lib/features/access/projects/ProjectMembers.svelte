@@ -2,9 +2,9 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { listUsers, userKeys } from '#lib/features/identity/index.js';
   import {
     cursorPaginationProps,
     emptyCursorHistory
@@ -13,15 +13,18 @@
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import {
-    listAllProjectMembers,
-    listProjectMemberPage,
     putProjectMember,
     removeProjectMember,
-    type Project,
-    type ProjectMember,
     type ProjectRole
   } from './api';
-  import { projectKeys } from './projectKeys';
+  import {
+    listProjectMemberPage,
+    type Project,
+    type ProjectMember
+  } from '#lib/domain/projects/api.js';
+  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { userQueries } from '#lib/domain/users/queries.js';
 
   let { project }: { project: Project } = $props();
 
@@ -32,14 +35,8 @@
     queryFn: ({ signal }) =>
       listProjectMemberPage(project.id, pagination.cursor, signal)
   }));
-  const allMembers = createQuery(() => ({
-    queryKey: projectKeys.allMembers(project.id),
-    queryFn: ({ signal }) => listAllProjectMembers(project.id, signal)
-  }));
-  const users = createQuery(() => ({
-    queryKey: userKeys.roster,
-    queryFn: ({ signal }) => listUsers(signal)
-  }));
+  const allMembers = createQuery(() => projectQueries.allMembers(project.id));
+  const users = createQuery(userQueries.all);
   const memberIds = $derived(
     new Set((allMembers.data ?? []).map((member) => member.user_id))
   );
@@ -126,20 +123,12 @@
 
 {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
 
-{#if members.isPending}
-  <div class="loading-state" role="status">Loading members…</div>
-{:else if members.isError}
-  <Callout tone="danger" title="Members didn’t load">
-    {errorMessage(members.error)}
-    {#snippet actions()}<button
-        class="button button-secondary"
-        type="button"
-        onclick={() => members.refetch()}
-      >
-        Try again
-      </button>{/snippet}
-  </Callout>
-{:else}
+<QueryView
+  query={members}
+  loading="Loading members…"
+  errorTitle="Members didn’t load"
+  retryLabel="Try again"
+>
   <ScrollTable label="Project members">
     <table class="data-table">
       <thead>
@@ -150,7 +139,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each members.data.items as member (member.user_id)}
+        {#each members.data?.items ?? [] as member (member.user_id)}
           <tr>
             <td>{member.display_name}</td>
             <td>{member.email}</td>
@@ -161,9 +150,9 @@
                 disabled={action.busy}
                 onchange={(event) => changeRole(member, event.currentTarget)}
               >
-                <option value="manager">Manager</option><option value="viewer">
-                  Viewer
-                </option>
+                {#each Object.entries(ROLE_LABELS) as [value, label] (value)}
+                  <option {value}>{label}</option>
+                {/each}
               </select>
             </td>
             <td class="row-actions">
@@ -187,9 +176,9 @@
   </ScrollTable>
   <CursorPagination
     label="Member pages"
-    {...cursorPaginationProps(pagination, members.data.nextCursor)}
+    {...cursorPaginationProps(pagination, members.data?.nextCursor)}
   />
-{/if}
+</QueryView>
 
 <form class="add" aria-label="Add a member" onsubmit={add}>
   <div class="form-field">
@@ -214,9 +203,9 @@
       bind:value={addRole}
       disabled={action.busy}
     >
-      <option value="viewer">Viewer</option><option value="manager">
-        Manager
-      </option>
+      {#each Object.entries(ROLE_LABELS).toReversed() as [value, label] (value)}
+        <option {value}>{label}</option>
+      {/each}
     </select>
   </div>
   <button

@@ -27,7 +27,7 @@ Report suspected vulnerabilities privately through the
 | --- | --- | --- | --- |
 | Member | The `__Host-olp_session` cookie, with a CSRF proof on unsafe methods and an allowed `Origin` | `access.Server.Authenticate` | The management operations of its role within its [access scope](#project-boundaries) |
 | Management token | `Authorization: Bearer olpm_...` | `access.Server.Authenticate` | Its delegated operations that its creator can still perform |
-| API key | The location its SDK uses, described in [gateway keys](#gateway-keys) | `gateway/ingress/credentials.go` and `kernel.GeminiClientKey` | Inference and model reads on its permitted routes within one project boundary |
+| API key | The location its SDK uses, described in [gateway keys](#gateway-keys) | `gateway/ingress/credentials.go` | Inference and model reads on its permitted routes within one project boundary |
 | Bootstrap token | `X-OLP-Setup-Token` | `accountService.setup` in `internal/identity/identity.go` | Creating the first owner, once |
 
 ## Management authorization
@@ -122,10 +122,10 @@ revoked keys, and realtime sessions reauthorize every five seconds.
 | Bedrock | `X-OLP-API-Key`, otherwise a non-SigV4 bearer token, because OLP never verifies AWS signatures |
 
 `gateway/ingress/credentials.go` owns the OpenAI, Anthropic, Gemini HTTP and
-Bedrock locations and their precedence. `kernel.GeminiClientKey` in
-`internal/gateway/kernel/duplex.go` owns Gemini Live (and Gemini Interactions)
-key validation, refusing duplicate headers, duplicate query parameters or
-competing locations instead of silently selecting one.
+Bedrock locations and their precedence. `ingress.GeminiClientKey` in the same
+file owns Gemini Live (and Gemini Interactions) key validation, refusing
+duplicate headers, duplicate query parameters or competing locations instead of
+silently selecting one.
 
 A retained resource, such as a stored response, file, batch, continuation or
 video job, is usable only by the key that created it, through a route that key

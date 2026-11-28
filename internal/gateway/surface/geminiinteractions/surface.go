@@ -5,17 +5,24 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const profile = "gemini-interactions"
 
-type surface struct{ kernel *kernel.Server }
+type surface struct {
+	kernel    *kernel.Server
+	store     *resources.Store
+	resolver  *resources.Resolver
+	admission snapshotInstaller
+}
 
-func Register(k *kernel.Server, mux *http.ServeMux) {
-	s := surface{kernel: k}
+func Register(k *kernel.Server, mux *http.ServeMux, store *resources.Store, resolver *resources.Resolver, admission snapshotInstaller) {
+	s := surface{kernel: k, store: store, resolver: resolver, admission: admission}
 	mux.HandleFunc("POST /gemini/v1beta/interactions", s.create)
 	mux.HandleFunc("GET /gemini/v1beta/interactions/{id}", s.resource)
 	mux.HandleFunc("DELETE /gemini/v1beta/interactions/{id}", s.resource)
@@ -41,7 +48,7 @@ type turnEnd struct {
 
 func (s surface) begin(w http.ResponseWriter, r *http.Request, stored bool) (turn, bool) {
 	x, authority, ok := s.kernel.Enter(w, r, wire.GeminiInteractions, stored, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
-		if _, e := kernel.GeminiClientKey(r, "stream", "last_event_id", "include_input"); e != nil {
+		if _, e := ingress.GeminiClientKey(r, "stream", "last_event_id", "include_input"); e != nil {
 			return keyauthority.Authority{}, e
 		}
 		return s.kernel.Gate.Authenticate(r, "inference")
@@ -68,7 +75,7 @@ func (t turn) supports(provider *routing.Provider, model string) bool {
 }
 
 func (s surface) stateConfigured() bool {
-	return s.kernel.Deps.Resources != nil && s.kernel.Deps.Resources.Encrypted() && s.kernel.Deps.Resolver != nil
+	return s.store != nil && s.store.Encrypted() && s.resolver != nil
 }
 
 func (s surface) responseLimit() int64 {

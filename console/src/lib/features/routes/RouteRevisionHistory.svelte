@@ -8,7 +8,7 @@
   import Tabs from '#lib/components/Tabs.svelte';
   import { routeTabs } from './routeTabs.js';
   import { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
-  import { routeKeys } from '#lib/features/routes/routeKeys.js';
+  import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -22,7 +22,7 @@
     type RouteRevisionDiff
   } from '#lib/features/routes/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { fidelityLabel } from '#lib/features/routes/routeEditor.js';
+  import { fidelityLabel } from '#lib/features/routes/routeFidelity.js';
   import { formatDate, formatInteger } from '#lib/format.js';
 
   const restoreIntent = useMutationIntent();

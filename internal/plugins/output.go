@@ -29,9 +29,6 @@ const (
 
 type outputKey struct{}
 
-// callOutput returns the output of the call ctx belongs to.
-func callOutput(ctx context.Context) *output { return ctx.Value(outputKey{}).(*output) }
-
 // output carries one call's or process's plugin logging into OLP's log:
 // redacted, with long text cut, and silenced once it has logged its budget.
 // It is safe for concurrent use: an unconfined plugin's capability requests

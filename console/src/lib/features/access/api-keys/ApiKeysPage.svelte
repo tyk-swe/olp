@@ -2,8 +2,7 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   const services = useServiceCapabilities();
-  import { RoutingPolicyEditor } from '#lib/features/routes/index.js';
-  import { apiKeyKeys } from '#lib/features/access/api-keys/apiKeyKeys.js';
+  import { apiKeyKeys } from '#lib/domain/api-keys/apiKeyKeys.js';
   import { overviewKeys } from '#lib/features/overview/index.js';
 
   import { goto } from '$app/navigation';
@@ -14,11 +13,10 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     createApiKey,
-    getApiKey,
     updateApiKey,
-    type ApiKey,
     type ApiKeySecret
   } from '#lib/features/access/api-keys/api.js';
+  import { getApiKey, type ApiKey } from '#lib/domain/api-keys/api.js';
   import ApiKeyInventory from '#lib/features/access/api-keys/ApiKeyInventory.svelte';
   import ApiKeyPolicyForm from '#lib/features/access/api-keys/ApiKeyPolicyForm.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -29,6 +27,8 @@
   import { isApiKeyUsable } from './apiKeyLifecycle';
 
   import { useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
+  import type { Component } from 'svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   const write = useMutation();
@@ -36,11 +36,25 @@
   let {
     isNew = false,
     keyId,
-    listState = $bindable()
+    listState = $bindable(),
+    RoutingPolicyEditor
   }: {
     isNew?: boolean;
     keyId?: string;
     listState: ApiKeyListState;
+    RoutingPolicyEditor: Component<
+      {
+        scope: 'api-key';
+        id: string;
+        resourceEtag: string;
+        canManage: boolean;
+        dirty: boolean;
+        busy: boolean;
+        onSaved: (etag: string, previousEtag: string) => void;
+      },
+      object,
+      'dirty' | 'busy'
+    >;
   } = $props();
 
   const queryClient = useQueryClient();
@@ -75,7 +89,7 @@
   function edit(key: ApiKey) {
     policyDirty = policyBusy = false;
     editing = key;
-    write.error = '';
+    write.dismiss();
   }
 
   function cancelEdit() {
@@ -97,7 +111,11 @@
       ])
     );
     if (!refreshed.ok && current())
-      write.error = `API key saved, but refreshing failed. ${errorMessage(refreshed.error)}`;
+      write.check(
+        formProblem(
+          `API key saved, but refreshing failed. ${errorMessage(refreshed.error)}`
+        )
+      );
   }
 
   function submit(command: ApiKeyPolicyCommand, route?: string) {
@@ -188,7 +206,7 @@
       if (keyId && !write.error) void goto(resolve('keys'));
     }}
     onCancel={cancelEdit}
-    onClearError={() => (write.error = '')}
+    onClearError={() => write.dismiss()}
   />
 {:else}
   <ApiKeyInventory

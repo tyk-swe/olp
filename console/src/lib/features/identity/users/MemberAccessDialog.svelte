@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { FIXED_ROLES } from '#lib/session/authorization.js';
-  import type { User } from './api';
+  import type { User } from '#lib/domain/users/api.js';
   import { ROLE_DETAILS, SCOPE_DETAILS } from './roles';
 
   let {
@@ -14,6 +14,7 @@
     onSave: (patch: Pick<User, 'role' | 'access_scope'>) => Promise<boolean>;
     onClose: () => void;
   } = $props();
+  const accessScopes = Object.keys(SCOPE_DETAILS) as User['access_scope'][];
 
   let role = $state(untrack(() => user.role));
   let scope = $state(untrack(() => user.access_scope));
@@ -52,7 +53,7 @@
       </fieldset>
       <fieldset>
         <legend>Where it applies</legend>
-        {#each ['global', 'assigned'] as const as option (option)}
+        {#each accessScopes as option (option)}
           <label class="option">
             <input
               type="radio"
