@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,7 +75,8 @@ type Worker struct {
 	Log          *slog.Logger
 	Now          func() time.Time
 
-	deliveries sync.Map
+	mu         sync.Mutex
+	deliveries map[deliveryKey]int64
 }
 
 type outcome string
@@ -268,8 +268,12 @@ func (w *Worker) generateAndSend(ctx context.Context, s sink, day time.Time) (ge
 }
 
 func (w *Worker) count(sinkID string, o outcome) {
-	counter, _ := w.deliveries.LoadOrStore(deliveryKey{sinkID, o}, new(atomic.Int64))
-	counter.(*atomic.Int64).Add(1)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.deliveries == nil {
+		w.deliveries = map[deliveryKey]int64{}
+	}
+	w.deliveries[deliveryKey{sinkID, o}]++
 }
 
 func firstDay(created time.Time, start *time.Time, retained time.Time) time.Time {

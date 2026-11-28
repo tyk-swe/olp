@@ -27,7 +27,7 @@ func azureDefinition() operations.Dialect {
 		BindResultModel: azureBindResultModel,
 		FetchedDocument: azureFetchedDocument,
 		OutputText:      azureOutputText,
-		Usage:           usageOf,
+		Usage:           operations.OnView(usageOf),
 		Transport:       operations.TransportPoll202,
 		Wire:            azureWire,
 		Poll:            azurePollState,

@@ -27,7 +27,10 @@ func (a *API) increases(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 		return httpkit.Reply{}, err
 	}
 	items, err := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+increaseJSON+" FROM olp.budget_increases i WHERE i.id<$1 AND ($2 OR i.project_id=ANY($3::uuid[]) OR i.organization_id=ANY($5::uuid[])) ORDER BY i.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1, p.OrganizationIDs())
-	return httpkit.ListReply(items, page), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, page)
 }
 
 func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

@@ -24,7 +24,10 @@ func (s *Server) organizations(r *http.Request, p authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	items, err := database.QueryJSON(r.Context(), s.access.Pool, "SELECT jsonb_build_object("+organizationFields+") FROM olp.organizations o WHERE o.id<$1 AND ($2 OR o.id=ANY($3::uuid[])) ORDER BY o.id DESC LIMIT $4", page.Before, p.AllProjects, p.OrganizationIDs(), page.Limit+1)
-	return httpkit.ListReply(items, page), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, page)
 }
 
 func (s *Server) organization(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -130,7 +133,7 @@ func (s *Server) organizationMembers(r *http.Request, p authz.Principal) (httpki
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReplyBy(items, page, func(item map[string]any) string { return item["user_id"].(string) }), nil
+	return httpkit.ListReplyByKey(items, page, "user_id")
 }
 
 func (s *Server) putOrganizationMember(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

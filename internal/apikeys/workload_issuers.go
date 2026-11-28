@@ -24,7 +24,10 @@ func (a *API) workloadIssuers(r *http.Request, _ authz.Principal) (httpkit.Reply
 		return httpkit.Reply{}, e
 	}
 	items, e := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+workloadIssuerJSON+" FROM olp.workload_issuers i WHERE id<$1 ORDER BY id DESC LIMIT $2", page.Before, page.Limit+1)
-	return httpkit.ListReply(items, page), e
+	if e != nil {
+		return httpkit.Reply{}, e
+	}
+	return httpkit.ListReply(items, page)
 }
 func (a *API) workloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, e := httpkit.IDParam(r, "issuer_id")

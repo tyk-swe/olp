@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -164,8 +165,27 @@ func PageBy(r *http.Request, first string, cursor func(string) (string, error)) 
 	return database.Pagination{Limit: limit, Before: before}, nil
 }
 
-func ListReply(items []map[string]any, p database.Pagination) Reply {
-	return ListReplyBy(items, p, func(item map[string]any) string { return item["id"].(string) })
+func ListReply(items []map[string]any, p database.Pagination) (Reply, error) {
+	return ListReplyByKey(items, p, "id")
+}
+
+func ListReplyByKey(items []map[string]any, p database.Pagination, key string) (Reply, error) {
+	cursor, err := pageCursor(items, p.Limit, key)
+	if err != nil {
+		return Reply{}, err
+	}
+	return ListReplyBy(items, p, func(map[string]any) string { return cursor }), nil
+}
+
+func pageCursor(items []map[string]any, limit int, key string) (string, error) {
+	if len(items) <= limit {
+		return "", nil
+	}
+	cursor, ok := items[limit-1][key].(string)
+	if !ok {
+		return "", fmt.Errorf("list record has no string %q for its page cursor", key)
+	}
+	return cursor, nil
 }
 
 // ListReplyBy paginates records using the identifier ordered by their query.

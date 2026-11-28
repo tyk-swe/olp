@@ -2,6 +2,7 @@ package auditlog
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -32,23 +33,22 @@ func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if outcome != "" && outcome != "success" && outcome != "failure" {
 		return httpkit.Reply{}, problem.Invalid("outcome", "Use success or failure.")
 	}
-	var actor, after, before any
+	var actor any
 	if raw := q.Get("actor_user_id"); raw != "" {
 		actor, err = ids.Parse(raw)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
 	}
-	for key, target := range map[string]*any{"occurred_after": &after, "occurred_before": &before} {
-		if raw := q.Get(key); raw != "" {
-			v, err := time.Parse(time.RFC3339, raw)
-			if err != nil {
-				return httpkit.Reply{}, problem.Invalid(key, "Use an RFC3339 date and time.")
-			}
-			*target = v
-		}
+	after, err := timeFilter(q, "occurred_after")
+	if err != nil {
+		return httpkit.Reply{}, err
 	}
-	if after != nil && before != nil && after.(time.Time).After(before.(time.Time)) {
+	before, err := timeFilter(q, "occurred_before")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if after != nil && before != nil && after.After(*before) {
 		return httpkit.Reply{}, problem.Invalid("occurred_before", "The end must follow the start.")
 	}
 	for _, key := range []string{"action", "resource_type", "resource_id"} {
@@ -60,5 +60,20 @@ func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
         FROM olp.audit a LEFT JOIN olp.users u ON u.id=a.actor_user_id LEFT JOIN olp.management_tokens t ON t.id=a.actor_management_token_id
         WHERE a.id<$1 AND ($2='' OR a.action=$2) AND ($3='' OR a.resource_type=$3) AND ($4='' OR a.resource_id=$4) AND ($5::uuid IS NULL OR a.actor_user_id=$5) AND ($6='' OR a.outcome=$6) AND ($7::timestamptz IS NULL OR a.occurred_at>=$7) AND ($8::timestamptz IS NULL OR a.occurred_at<=$8)
         ORDER BY a.id DESC LIMIT $9`, page.Before, q.Get("action"), q.Get("resource_type"), q.Get("resource_id"), actor, outcome, after, before, page.Limit+1)
-	return httpkit.ListReply(items, page), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, page)
+}
+
+func timeFilter(query url.Values, key string) (*time.Time, error) {
+	raw := query.Get(key)
+	if raw == "" {
+		return nil, nil
+	}
+	value, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return nil, problem.Invalid(key, "Use an RFC3339 date and time.")
+	}
+	return &value, nil
 }

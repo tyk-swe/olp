@@ -123,12 +123,11 @@ func (s *Server) serveLegacyPOST(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, nil, *refused)
 		return
 	}
-	value, exists := s.legacyStreams.Load(record.ID)
+	stream, exists := s.legacyStream(record.ID)
 	if !exists {
 		writeRPCFailure(w, nil, failureRPC(http.StatusNotFound, rpcInvalidRequest, errSessionNotFound))
 		return
 	}
-	stream := value.(*legacyStream)
 	select {
 	case <-stream.done:
 		writeRPCFailure(w, nil, failureRPC(http.StatusNotFound, rpcInvalidRequest, errSessionNotFound))
@@ -160,16 +159,22 @@ func (s *Server) initializeLegacySession(w http.ResponseWriter, r *http.Request,
 		writeRPCFailure(w, message.ID, *refused)
 		return
 	}
-	stream, exists := s.legacyStreams.Load(record.ID)
+	stream, exists := s.legacyStream(record.ID)
 	if !exists {
 		writeRPCFailure(w, message.ID, failureRPC(http.StatusNotFound, rpcInvalidRequest, errSessionNotFound))
 		return
 	}
-	stream.(*legacyStream).negotiated.Store(true)
+	stream.negotiated.Store(true)
 	writeInitializeResult(w, message.ID, record)
 }
 
 func (s *Server) legacyNegotiated(sessionID string) bool {
-	stream, exists := s.legacyStreams.Load(sessionID)
-	return exists && stream.(*legacyStream).negotiated.Load()
+	stream, exists := s.legacyStream(sessionID)
+	return exists && stream.negotiated.Load()
+}
+
+func (s *Server) legacyStream(sessionID string) (*legacyStream, bool) {
+	value, _ := s.legacyStreams.Load(sessionID)
+	stream, exists := value.(*legacyStream)
+	return stream, exists
 }
