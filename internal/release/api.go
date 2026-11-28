@@ -64,39 +64,37 @@ func (a *API) listDelegations(r *http.Request, p authz.Principal) (httpkit.Reply
 	return httpkit.ListReplyBy(views, page, func(item DelegationView) string { return item.ID }), nil
 }
 
-func (a *API) delegationOptions(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (a *API) delegationOptions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	keyID, err := ids.Parse(r.URL.Query().Get("api_key_id"))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		projectID, projectErr := delegatingKeyProject(ctx, tx, keyID)
-		if projectErr != nil {
-			return httpkit.Reply{}, access.Event{}, projectErr
-		}
-		if projectID == nil {
-			return httpkit.Reply{}, access.Event{}, problem.Forbidden()
-		}
-		if err := p.Project(projectID, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		resources, resourcesErr := loadDelegatableResources(ctx, tx, *projectID)
-		if resourcesErr != nil {
-			return httpkit.Reply{}, access.Event{}, resourcesErr
-		}
-		authorityID, authorityErr := installationAuthority(ctx, tx)
-		if authorityErr != nil {
-			return httpkit.Reply{}, access.Event{}, authorityErr
-		}
-		options, optionsErr := a.manager.memberConsentOptions(authorityID, *projectID, keyID, resources)
-		if optionsErr != nil {
-			return httpkit.Reply{}, access.Event{}, optionsErr
-		}
-		return httpkit.OK(struct {
-			Agents []delegationOption `json:"agents"`
-		}{Agents: options}), access.Event{}, nil
-	})
+	projectID, projectErr := delegatingKeyProject(ctx, a.server.Pool, keyID)
+	if projectErr != nil {
+		return httpkit.Reply{}, projectErr
+	}
+	if err := p.Project(projectID, authz.Change); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if projectID == nil {
+		return httpkit.Reply{}, problem.Forbidden()
+	}
+	resources, resourcesErr := loadDelegatableResources(ctx, a.server.Pool, *projectID)
+	if resourcesErr != nil {
+		return httpkit.Reply{}, resourcesErr
+	}
+	authorityID, authorityErr := installationAuthority(ctx, a.server.Pool)
+	if authorityErr != nil {
+		return httpkit.Reply{}, authorityErr
+	}
+	options, optionsErr := a.manager.memberConsentOptions(authorityID, *projectID, keyID, resources)
+	if optionsErr != nil {
+		return httpkit.Reply{}, optionsErr
+	}
+	return httpkit.OK(struct {
+		Agents []delegationOption `json:"agents"`
+	}{Agents: options}), nil
 }
 
 func (a *API) createConsent(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

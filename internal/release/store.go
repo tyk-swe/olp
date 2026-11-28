@@ -156,9 +156,9 @@ func delegationViews(ctx context.Context, q database.Queryer, records []delegati
 	})
 }
 
-func delegatingKeyProject(ctx context.Context, tx pgx.Tx, keyID string) (*string, error) {
+func delegatingKeyProject(ctx context.Context, db database.Queryer, keyID string) (*string, error) {
 	var projectID *string
-	err := tx.QueryRow(ctx, "SELECT project_id::text FROM olp.api_keys WHERE id=$1 AND workload_issuer_id IS NULL", keyID).Scan(&projectID)
+	err := db.QueryRow(ctx, "SELECT project_id::text FROM olp.api_keys WHERE id=$1 AND workload_issuer_id IS NULL", keyID).Scan(&projectID)
 	return projectID, database.NotFoundOr(err)
 }
 
@@ -168,33 +168,33 @@ type delegatableResources struct {
 	agents   []string
 }
 
-func loadDelegatableResources(ctx context.Context, tx pgx.Tx, projectID string) (delegatableResources, error) {
-	routes, routesErr := collectStrings(ctx, tx, "SELECT slug FROM olp.routes WHERE project_id=$1 AND state='active' ORDER BY slug", projectID)
+func loadDelegatableResources(ctx context.Context, db database.Queryer, projectID string) (delegatableResources, error) {
+	routes, routesErr := collectStrings(ctx, db, "SELECT slug FROM olp.routes WHERE project_id=$1 AND state='active' ORDER BY slug", projectID)
 	if routesErr != nil {
 		return delegatableResources{}, routesErr
 	}
-	toolsets, toolsetsErr := collectStrings(ctx, tx, "SELECT id::text FROM olp.agent_publications WHERE project_id=$1 AND kind='toolset' AND NOT retired AND latest_revision_id IS NOT NULL ORDER BY id", projectID)
+	toolsets, toolsetsErr := collectStrings(ctx, db, "SELECT id::text FROM olp.agent_publications WHERE project_id=$1 AND kind='toolset' AND NOT retired AND latest_revision_id IS NOT NULL ORDER BY id", projectID)
 	if toolsetsErr != nil {
 		return delegatableResources{}, toolsetsErr
 	}
-	agents, agentsErr := collectStrings(ctx, tx, "SELECT id::text FROM olp.agent_publications WHERE project_id=$1 AND kind='agent' AND NOT retired AND latest_revision_id IS NOT NULL ORDER BY id", projectID)
+	agents, agentsErr := collectStrings(ctx, db, "SELECT id::text FROM olp.agent_publications WHERE project_id=$1 AND kind='agent' AND NOT retired AND latest_revision_id IS NOT NULL ORDER BY id", projectID)
 	if agentsErr != nil {
 		return delegatableResources{}, agentsErr
 	}
 	return delegatableResources{routes: routes, toolsets: toolsets, agents: agents}, nil
 }
 
-func collectStrings(ctx context.Context, tx pgx.Tx, query, projectID string) ([]string, error) {
-	rows, err := tx.Query(ctx, query, projectID)
+func collectStrings(ctx context.Context, db database.Queryer, query, projectID string) ([]string, error) {
+	rows, err := db.Query(ctx, query, projectID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-func installationAuthority(ctx context.Context, tx pgx.Tx) (string, error) {
+func installationAuthority(ctx context.Context, db database.Queryer) (string, error) {
 	var authorityID string
-	err := tx.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton").Scan(&authorityID)
+	err := db.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton").Scan(&authorityID)
 	return authorityID, err
 }
 

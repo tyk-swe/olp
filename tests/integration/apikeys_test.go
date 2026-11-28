@@ -3,6 +3,8 @@
 package integration_test
 
 import (
+	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -124,6 +126,50 @@ func TestWorkloadTokensEnrollOneKeyPerSubjectAcrossReplicas(t *testing.T) {
 	}
 	if other := authenticate(loser, "deployer"); other.ID == first.ID || enrolled() != 2 {
 		t.Errorf("a second subject got key %s, first subject has %s, keys=%d", other.ID, first.ID, enrolled())
+	}
+}
+
+func TestDelegationOptionsHideUnreachableKeysAndAnswerBesideAManagementWrite(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ownerID, projectID := keyOwner(t, pool)
+	managerID, projectKey, globalKey := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag) VALUES($1::uuid,$1::text||'@example.com','Project manager','operator','assigned',$1::uuid)`, managerID)
+	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'manager',$3)`, projectID, managerID, ownerID)
+	for keyID, project := range map[string]*string{projectKey: &projectID, globalKey: nil} {
+		mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id) VALUES($1::uuid,$1::text,decode(repeat('00',32),'hex'),$1::text,$2,'{"scopes":["delegate"]}',$1::uuid,$3)`, keyID, ownerID, project)
+	}
+	manager := managementHTTPAs(t, pool, managerID, func(mux *http.ServeMux, server *access.Server) {
+		runtime := release.NewManager(release.ManagerConfig{Pool: pool, Installation: server.Installation, Auth: server.Auth, Keys: server.Keys, Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString()})
+		if err := runtime.Refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		release.NewAPI(server, runtime).Register(mux)
+	})
+	owner := manager.as(t, ownerID)
+	writer, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(t.Context()) }()
+	if _, err := writer.Exec(t.Context(), "SELECT id FROM olp.installation WHERE singleton FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	options := func(caller *managementClient, keyID string, want int) []byte {
+		t.Helper()
+		reply, err := caller.tryCall(ctx, "GET", "/api/v1/delegation-options?api_key_id="+keyID, "", "")
+		if err != nil {
+			t.Fatalf("options did not answer beside an open management write: %v", err)
+		}
+		return expectStatus(t, "options for "+keyID, reply, want).body
+	}
+	options(manager, projectKey, http.StatusOK)
+	options(owner, globalKey, http.StatusForbidden)
+	unknown := options(manager, uuid.NewString(), http.StatusNotFound)
+	if global := options(manager, globalKey, http.StatusNotFound); !bytes.Equal(global, unknown) {
+		t.Errorf("a global key answered differently from an unknown one: %s vs %s", global, unknown)
 	}
 }
 

@@ -122,6 +122,9 @@ semantic versioning and take their source from root `package.json`. The
 - The API key filter on the tool calls and provisional exposure pages accepts a
   key UUID. The browser rejected every UUID, so neither list could be filtered
   by key.
+- `GET /api/v1/delegation-options` answers a project-scoped caller `404` for a
+  key without a project, the same as for an unknown key, and no longer waits for
+  or delays management writes.
 - The signed export and alert silence forms show validation and API errors under
   the field that caused them. Choosing a project no longer leaves a checked audit
   stream locked on a signed export.
