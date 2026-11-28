@@ -18,21 +18,7 @@ func Mappings() []operations.Mapping {
 	}
 }
 
-func resultView(v oif.View) (Result, error) {
-	result, ok := v.(Result)
-	if !ok {
-		return Result{}, operations.Violation("/result", "ocr_result_view")
-	}
-	return result, nil
-}
-
-func usageOf(v oif.View) *operations.Usage {
-	result, ok := v.(Result)
-	if !ok {
-		return nil
-	}
-	return result.Usage
-}
+func usageOf(result Result) *operations.Usage { return result.Usage }
 
 func validBase64(s string) bool {
 	if s == "" || strings.ContainsAny(s, " \t\r\n") {
@@ -215,7 +201,7 @@ func dataURL(s string) (string, string, error) {
 }
 
 func project(source oif.Request, result oif.Result, view oif.View, route string) (oif.Document, error) {
-	parsed, err := resultView(view)
+	parsed, err := operations.ViewAs[Result](view)
 	if err != nil {
 		return oif.Document{}, err
 	}
@@ -340,7 +326,7 @@ func azurePages(parsed *azureResult) ([]mappedPage, error) {
 }
 
 func projectAzure(source oif.Request, result oif.Result, view oif.View, route string) (oif.Document, error) {
-	parsedView, err := resultView(view)
+	parsedView, err := operations.ViewAs[Result](view)
 	if err != nil {
 		return oif.Document{}, err
 	}

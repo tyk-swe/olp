@@ -48,7 +48,10 @@ func rootDomain(entry string) bool {
 }
 
 func lower(source oif.Request, view oif.View, target string) (oif.Document, []oif.Provenance, error) {
-	r := view.(Request)
+	r, err := operations.ViewAs[Request](view)
+	if err != nil {
+		return oif.Document{}, nil, err
+	}
 	root := source.Document().Root()
 	for _, m := range root.Members() {
 		switch m.Name {
@@ -183,8 +186,12 @@ func datePrefix(v oif.Value) any {
 }
 
 func project(source oif.Request, result oif.Result, view oif.View, route string) (oif.Document, error) {
+	projected, err := operations.ViewAs[Result](view)
+	if err != nil {
+		return oif.Document{}, err
+	}
 	root := result.Source().Root()
-	dialect := view.(Result).Source.Descriptor().Dialect.ID
+	dialect := projected.Source.Descriptor().Dialect.ID
 	rows := member(root, "results")
 	if dialect == Brave {
 		rows = member(member(root, "web"), "results")

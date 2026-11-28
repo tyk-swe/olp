@@ -10,12 +10,14 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/apikeys"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
@@ -50,14 +52,14 @@ func policyScope(r *http.Request) (string, string, authz.Operation, error) {
 	switch scope {
 	case "installation":
 		if id != uuid.Nil.String() {
-			return "", "", 0, httpkit.Invalid("id", "Installation policy uses the nil UUID")
+			return "", "", 0, problem.Invalid("id", "Installation policy uses the nil UUID")
 		}
 		operation = authz.Settings
 	case "route-draft":
 	case "api-key":
 		operation = authz.Keys
 	default:
-		return "", "", 0, httpkit.Fail(404, "not_found", "Unknown policy scope")
+		return "", "", 0, problem.Fail(404, "not_found", "Unknown policy scope")
 	}
 	return scope, id, operation, nil
 }
@@ -188,7 +190,7 @@ func (s *Server) writePolicy(r *http.Request, remove bool) (httpkit.Reply, error
 		case "route-draft":
 			_, err = tx.Exec(r.Context(), "UPDATE olp.route_drafts SET etag=$2,state='draft',updated_at=now() WHERE id=$1", id, etag)
 		case "api-key":
-			_, err = tx.Exec(r.Context(), "UPDATE olp.api_keys SET etag=$2 WHERE id=$1", id, etag)
+			err = apikeys.SetETag(r.Context(), tx, id, etag)
 		}
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

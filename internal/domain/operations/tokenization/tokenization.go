@@ -72,7 +72,7 @@ func Definitions() []operations.Dialect {
 		}
 		out = append(out, d)
 	}
-	d := operations.Dialect{Identity: oif.Identity{ID: "tei-tokenize", Revision: operations.Revision}, Operation: identity, Surface: "native", Label: "TEI native tokenizer", Address: operations.Address{RelativePath: "tokenize"}, Documentation: "https://github.com/huggingface/text-embeddings-inference/blob/29ccc53ba56c9b4f4de8f19a14858d527fab680d/router/src/http/types.rs", Evidence: "tei-tokenize-native-offsets/1", Request: tokenizeRequest, Result: tokenizeResult, InputText: tokenizeText, OutputText: outputText, Estimate: documentEstimate, Probe: func(string) []byte {
+	d := operations.Dialect{Identity: oif.Identity{ID: "tei-tokenize", Revision: operations.Revision}, Operation: identity, Surface: "native", Label: "TEI native tokenizer", Address: operations.Address{RelativePath: "tokenize"}, Documentation: "https://github.com/huggingface/text-embeddings-inference/blob/29ccc53ba56c9b4f4de8f19a14858d527fab680d/router/src/http/types.rs", Evidence: "tei-tokenize-native-offsets/1", Request: operations.Lift(tokenizeRequest), Result: tokenizeResult, InputText: tokenizeText, OutputText: outputText, Estimate: documentEstimate, Probe: func(string) []byte {
 		return []byte(`{"inputs":"A neutral tokenizer probe.","add_special_tokens":true}`)
 	}}
 	d.Defaults = map[string]operations.Field{"add_special_tokens": field(map[string]any{"type": "boolean"}, func(v oif.Value) bool { return v.Kind() == oif.Boolean }), "prompt_name": field(map[string]any{"type": []string{"string", "null"}}, nullableString)}

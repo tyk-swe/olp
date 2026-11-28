@@ -18,7 +18,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/audit"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -91,7 +93,7 @@ func PrepareInstallation(ctx context.Context, pool *pgxpool.Pool, installation s
 	if _, err = keys.VerifyAll(ctx, tx, installation); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE olp.installation SET auth_fingerprint=$1,active_key_version=$2 WHERE singleton", expected, keys.Active); err != nil {
+	if err = database.BindInstallationKeys(ctx, tx, expected, keys.Active); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -131,10 +133,10 @@ func (s *Server) checkBrowser(r *http.Request, policy browserPolicy) error {
 		return err
 	}
 	if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") != s.Origin {
-		return httpkit.Fail(403, "origin_denied", "Use the configured console origin.")
+		return problem.Fail(403, "origin_denied", "Use the configured console origin.")
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" && policy != crossSiteNavigation {
-		return httpkit.Fail(403, "origin_denied", "Cross-site access is not allowed.")
+		return problem.Fail(403, "origin_denied", "Cross-site access is not allowed.")
 	}
 	return nil
 }
@@ -242,7 +244,7 @@ func checkCookies(r *http.Request) error {
 	for _, c := range r.Cookies() {
 		if strings.HasPrefix(c.Name, "__Host-olp_") {
 			if value, ok := seen[c.Name]; ok && value != c.Value {
-				return httpkit.Fail(400, "conflicting_cookie_values", "Conflicting authentication cookies were supplied.")
+				return problem.Fail(400, "conflicting_cookie_values", "Conflicting authentication cookies were supplied.")
 			}
 			seen[c.Name] = c.Value
 		}
@@ -294,13 +296,10 @@ func (s *Server) ClientIP(r *http.Request) string {
 
 // auditSource returns the client address guard resolved for r, falling back
 // to the peer address for requests that did not pass through guard.
-func auditSource(r *http.Request) any {
+func auditSource(r *http.Request) string {
 	source, ok := r.Context().Value(clientIPKey{}).(string)
 	if !ok {
 		source, _, _ = net.SplitHostPort(r.RemoteAddr)
-	}
-	if source == "" {
-		return nil
 	}
 	return source
 }
@@ -321,12 +320,9 @@ func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor auth
 			break
 		}
 	}
-	var userID, tokenID any
-	if user, token := actor.Subject(); user != "" {
-		userID = user
-	} else if token != "" {
-		tokenID = token
-	}
-	_, err := tx.Exec(ctx, auditInsertSQL, ids.New(), userID, tokenID, action, resource, id, outcome, source, family, projectID)
-	return err
+	userID, tokenID := actor.Subject()
+	return audit.InsertInResourceProject(ctx, tx, audit.Entry{
+		UserID: userID, TokenID: tokenID, Action: action, ResourceType: resource, ResourceID: id, Outcome: outcome,
+		SourceIP: source, UserAgentFamily: family, ProjectID: projectID,
+	})
 }

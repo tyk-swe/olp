@@ -45,6 +45,25 @@ func Number(value oif.Value) bool {
 	// representation limit on an otherwise valid native result.
 	return value.Kind() == oif.Number && len(value.Raw()) <= 256
 }
+func Lift[V oif.View](parse func(oif.Request) (V, error)) func(oif.Request) (oif.View, error) {
+	return func(source oif.Request) (oif.View, error) { return parse(source) }
+}
+func ViewAs[V oif.View](view oif.View) (V, error) {
+	typed, ok := view.(V)
+	if !ok {
+		return typed, Violation("/view", "operation_view")
+	}
+	return typed, nil
+}
+func OnView[V oif.View, T any](read func(V) T) func(oif.View) T {
+	return func(view oif.View) (out T) {
+		typed, ok := view.(V)
+		if !ok {
+			return out
+		}
+		return read(typed)
+	}
+}
 func Raw(value any) json.RawMessage    { out, _ := json.Marshal(value); return out }
 func Pointer(path, name string) string { return oif.Pointer(path, name) }
 func Optional(value oif.Value) bool    { return value.Kind() == oif.Absent || value.Kind() == oif.Null }
