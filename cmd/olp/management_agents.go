@@ -23,6 +23,6 @@ func (m Management) registerAgents(mux *http.ServeMux) {
 	investigations.NewManagement(m.Access).Register(mux)
 	mcpServers := registration.New(m.Access, m.core.policy, registration.NewExecutables(m.core.unconfined, m.Access.Pool))
 	mcpServers.Register(mux)
-	accounting.NewManagement(m.Access).Register(mux)
+	accounting.NewAPI(m.Access).Register(mux)
 	personal.New(m.Access, mcpServers).Register(mux)
 }
