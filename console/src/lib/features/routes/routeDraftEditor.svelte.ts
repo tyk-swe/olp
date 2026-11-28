@@ -1,8 +1,7 @@
-import {
-  providerKeys,
-  listProviderModelInventory
-} from '#lib/features/providers/index.js';
-import { routeKeys } from '#lib/features/routes/routeKeys.js';
+import { listProviderModelInventory } from '#lib/features/providers/index.js';
+import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+import { routeQueries } from '#lib/domain/routes/queries.js';
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
@@ -19,7 +18,6 @@ import {
 } from '#lib/editing/concurrentEdit.js';
 import {
   getRouteDraft,
-  listOperationDialects,
   type RouteActivation,
   type RouteDraft,
   type RouteSimulation
@@ -33,24 +31,38 @@ import {
 import { useRole } from '#lib/session/useRole.svelte.js';
 import {
   emptyBehavior,
-  modesFor,
   parseSelectors,
+  type RouteBehavior
+} from '#lib/features/routes/routeBehavior.js';
+import { modesFor } from '#lib/features/routes/routeOperations.js';
+import {
   routeEligibilityWarnings as findRouteEligibilityWarnings,
   routeLifecycleWarnings as findRouteLifecycleWarnings,
   toRouteModelOptions,
-  type EditableTarget,
-  type RouteBehavior
-} from '#lib/features/routes/routeEditor.js';
+  type EditableTarget
+} from '#lib/features/routes/routeTargetModel.js';
 import {
   EditorSession,
   useMutationIntentGroup
 } from '#lib/editing/editorSession.svelte.js';
 import {
-  createRouteDraftActions,
-  hydrateRouteBehavior,
-  hydrateRouteTargets,
-  simulationNotice
+  createDraft,
+  openCreatedDraft,
+  removeDraft,
+  saveDraft,
+  type RouteDraftPort
 } from './routeDraftActions';
+import {
+  hydrateRouteBehavior,
+  hydrateRouteTargets
+} from './routeDraftHydration';
+import {
+  activateDraft,
+  simulateDraft,
+  simulationNotice,
+  validateDraft
+} from './routePublishActions';
+import { validateRouteEditor } from './routeEditor';
 
 export class RouteDraftEditorState {
   private readonly intents = useMutationIntentGroup(['activate', 'create']);
@@ -73,10 +85,7 @@ export class RouteDraftEditorState {
   draft;
   providerModels;
   toolsets;
-  dialects = createQuery(() => ({
-    queryKey: routeKeys.dialects(),
-    queryFn: ({ signal }) => listOperationDialects(signal)
-  }));
+  dialects = createQuery(() => routeQueries.dialects());
   operationOptions = $derived(
     discoveredOperations(this.dialects.data?.items ?? [])
   );
@@ -288,39 +297,67 @@ export class RouteDraftEditorState {
     this.touch();
   };
 
-  private readonly actions = createRouteDraftActions({
+  private readonly port: RouteDraftPort = {
     queryClient: this.queryClient,
-    createIntent: this.intents.create,
-    activateRouteIntent: this.intents.activate,
-    canManage: () => this.canManage,
-    busy: () => this.busy,
-    publicationBlocked: () => this.publicationBlocked,
-    createdDraftId: () => this.createdDraftId,
-    setCreatedDraftId: (id) => {
-      this.createdDraftId = id;
-    },
-    editorValues: () => this.editorValues,
-    modelOptions: () => this.modelOptions,
+    run: this.run,
     sync: () => this.sync,
     setSync: (next) => {
       this.sync = next;
     },
-    editVersion: () => this.editVersion,
-    setError: (message) => {
-      this.errorMessage = message;
-    },
     setNotice: (message) => {
       this.notice = message;
-    },
-    setSimulation: (value) => {
-      this.simulation = value;
-    },
-    setActivation: (value) => {
-      this.activation = value;
-    },
-    invalidateSimulation: this.invalidateSimulation,
-    simulationVersion: () => this.simulationVersion,
-    simulationParams: () => ({
+    }
+  };
+
+  private rejectInvalidDraft() {
+    const issue = validateRouteEditor(this.editorValues);
+    if (issue) this.errorMessage = issue;
+    return Boolean(issue);
+  }
+
+  create = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (!this.canManage || this.busy) return;
+    if (this.createdDraftId) {
+      await openCreatedDraft(this.port, this.createdDraftId);
+      return;
+    }
+    if (this.rejectInvalidDraft()) return;
+    await createDraft(this.port, {
+      intent: this.createIntent,
+      values: this.editorValues,
+      models: this.modelOptions,
+      onCreated: (id) => {
+        this.createdDraftId = id;
+      },
+      onRefreshFailed: (message) => {
+        this.errorMessage = message;
+      }
+    });
+  };
+
+  save = async (current: RouteDraft) => {
+    if (!this.canManage || this.busy) return;
+    if (!this.sync.dirty) {
+      this.errorMessage = '';
+      this.notice = 'No unsaved changes.';
+      return;
+    }
+    if (this.rejectInvalidDraft()) return;
+    this.invalidateSimulation();
+    await saveDraft(
+      this.port,
+      current,
+      this.editorValues,
+      () => this.editVersion
+    );
+  };
+
+  simulate = async (current: RouteDraft) => {
+    if (!this.canManage || this.publicationBlocked) return;
+    this.invalidateSimulation();
+    const version = this.simulationVersion;
+    const form = {
       operation: this.simulationOperation,
       surface: this.simulationSurface,
       mode: this.simulationMode,
@@ -328,16 +365,39 @@ export class RouteDraftEditorState {
       requestJson: this.simulationRequestJson,
       seed: this.seed,
       preferencesJson: this.routingPreferences
-    }),
-    run: this.run
-  });
+    };
+    await simulateDraft(
+      this.port,
+      current,
+      form,
+      () => version === this.simulationVersion,
+      (simulation) => {
+        this.simulation = simulation;
+      }
+    );
+  };
 
-  create = this.actions.create;
-  save = this.actions.save;
-  simulate = this.actions.simulate;
-  validate = this.actions.validate;
-  activate = this.actions.activate;
-  remove = this.actions.remove;
+  validate = async (current: RouteDraft) => {
+    if (!this.canManage || this.publicationBlocked) return;
+    await validateDraft(this.port, current);
+  };
+
+  activate = async (current: RouteDraft) => {
+    if (!this.canManage || this.publicationBlocked) return;
+    await activateDraft(
+      this.port,
+      current,
+      this.activateRouteIntent,
+      (activation) => {
+        this.activation = activation;
+      }
+    );
+  };
+
+  remove = async (current: RouteDraft) => {
+    if (!this.canManage || this.busy) return;
+    await removeDraft(this.port, current);
+  };
 
   constructor(readRouteId: () => string | undefined) {
     this.readRouteId = readRouteId;
@@ -383,7 +443,7 @@ export class RouteDraftEditorState {
       const surfaces = this.surfaces;
       if (!surfaces.includes(this.simulationSurface))
         this.simulationSurface = surfaces[0] ?? 'openai';
-      const modes = modesFor(this.simulationOperation);
+      const modes: string[] = modesFor(this.simulationOperation);
       if (!modes.includes(this.simulationMode))
         this.simulationMode = modes[0] ?? 'unary';
       if (

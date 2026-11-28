@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/managedbatch"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -37,9 +38,9 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	// One extra row reports whether another page follows; it is never
 	// authorized or projected.
-	rows, err := s.kernel.Deps.Resources.ListKinds(r.Context(), kinds, authority.ID, limit+1, after)
+	rows, err := s.store.ListKinds(r.Context(), kinds, authority.ID, limit+1, after)
 	if err != nil {
-		s.kernel.Refuse(x, w, kernel.ResourceListError(err, "The file list could not be read."))
+		s.kernel.Refuse(x, w, resourceListError(err, "The file list could not be read."))
 		return
 	}
 	hasMore := len(rows) > limit
@@ -61,12 +62,12 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		if row.Kind == resources.KindStrictFile {
 			_, contract, readErr := s.kernel.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
-			if readErr != nil || s.kernel.AuthorizeDurable(r.Context(), x, authority, row, contract, "batch", kernel.RetainedHousekeeping) != nil {
+			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", kernel.RetainedHousekeeping) != nil {
 				s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list is unavailable."))
 				return
 			}
 		}
-		obj, err := s.kernel.FileObject(r.Context(), row)
+		obj, err := s.fileObject(r.Context(), row)
 		if err != nil {
 			s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list could not be projected."))
 			return
@@ -74,12 +75,12 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 		items = append(items, obj)
 		ids = append(ids, row.ID)
 	}
-	s.kernel.WriteStateJSON(w, x, kernel.ListBody(items, ids, hasMore))
+	s.kernel.WriteStateJSON(w, x, listBody(items, ids, hasMore))
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, _ *routing.Route) *fault.Error {
-		return s.kernel.GetPinnedFile(ctx, w, x, authority, res, p)
+		return s.getPinnedFile(ctx, w, x, authority, res, p)
 	})
 }
 
@@ -106,7 +107,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		path, e := kernel.ProviderFilePath(res, adapter)
+		path, e := providerFilePath(res, adapter)
 		if e != nil {
 			return e
 		}
@@ -119,7 +120,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 			if failure.Status == http.StatusNotFound {
 				commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 				defer stopCommit()
-				if err := s.kernel.Deps.Resources.Tombstone(commitCtx, res.ID); err != nil {
+				if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
 					return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The missing file state could not be recorded.")
 				}
 				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
@@ -133,7 +134,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, kernel.ErrorBodyLimit))
 		commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 		defer stopCommit()
-		if err := s.kernel.Deps.Resources.Tombstone(commitCtx, res.ID); err != nil {
+		if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
 			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be deleted.")
 		}
 		writeDeleted(resp.Exchange)
@@ -148,7 +149,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		if adapter == connectors.BatchGeminiManaged {
-			return s.kernel.GeminiManagedFileContent(ctx, w, x, res, p)
+			return s.geminiManagedFileContent(ctx, w, x, res, p)
 		}
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", nil)
 		if err != nil {
@@ -169,7 +170,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 		if contentType == "" {
 			contentType = "application/octet-stream"
 		}
-		spool := s.kernel.Deps.Staging
+		spool := s.spool
 		if spool == nil {
 			resp.Exchange.Interrupt(kernel.ClassProtocol, true)
 			return fault.ServerError(http.StatusServiceUnavailable, "media_content_unavailable", "The bounded file spool is unavailable.")
@@ -269,7 +270,7 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.Ret
 }
 
 func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Resource) (bool, *fault.Error) {
-	record, err := kernel.DecodeManagedFileRecord(res.Metadata)
+	record, err := managedbatch.DecodeFileRecord(res.Metadata)
 	if err != nil {
 		return false, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini file mapping is malformed.")
 	}
@@ -279,7 +280,7 @@ func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Reso
 	name := cmp.Or(record.ResponsesFile, res.UpstreamID)
 	commitCtx, stop := kernel.ResourceCommitContext(ctx)
 	defer stop()
-	detached, err := s.kernel.Deps.Resources.DetachGeminiResultView(commitCtx, res, name)
+	detached, err := s.store.DetachGeminiResultView(commitCtx, res, name)
 	if errors.Is(err, resources.ErrNotFound) {
 		return false, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
 	}
@@ -289,7 +290,7 @@ func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Reso
 	if detached {
 		return true, nil
 	}
-	pending, err := s.kernel.Deps.Batches.GeminiResultPending(ctx, res, name)
+	pending, err := s.batches.GeminiResultPending(ctx, res, name)
 	if err != nil {
 		return false, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The result file dependencies could not be read.")
 	}
@@ -299,10 +300,10 @@ func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Reso
 	return false, nil
 }
 
-func uploadedFileMetadata(metadata json.RawMessage, body []byte, adapter connectors.BatchAdapter, manifest kernel.BatchManifest) (json.RawMessage, error) {
+func uploadedFileMetadata(metadata json.RawMessage, body []byte, adapter connectors.BatchAdapter, manifest managedbatch.Manifest) (json.RawMessage, error) {
 	switch {
 	case adapter.Managed():
-		return kernel.ManagedFileMetadata(metadata, body, adapter, manifest, "input")
+		return managedbatch.FileMetadata(metadata, body, adapter, manifest, "input")
 	case manifest.Adapter == connectors.BatchOpenAI:
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(metadata, &fields); err != nil {

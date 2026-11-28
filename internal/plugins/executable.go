@@ -102,7 +102,7 @@ func (e *Executable) stream(ctx context.Context, call Call) (*streamed, error) {
 		return nil, refuseStopped(err.Error())
 	}
 	out := call.output(e.tier.log, e.Digest)
-	result, err := p.stream(call.context(ctx, out), request, call.Secrets)
+	result, err := p.stream(call.context(ctx, out), out, request, call.Secrets)
 	if err != nil {
 		return nil, refuseStopped(err.Error())
 	}
@@ -320,8 +320,8 @@ func (p *process) call(ctx context.Context, request abi.Request, secrets []strin
 // stream sends the plugin a call whose result streams and returns what the
 // plugin sends for it. The call's context grants its capabilities; once it
 // ends, OLP cancels the call.
-func (p *process) stream(ctx context.Context, request abi.Request, secrets []string) (*streamed, error) {
-	call := &pending{ctx: ctx, secrets: secrets, result: &streamed{out: callOutput(ctx), arrived: make(chan struct{}, 1)}}
+func (p *process) stream(ctx context.Context, out *output, request abi.Request, secrets []string) (*streamed, error) {
+	call := &pending{ctx: ctx, secrets: secrets, result: &streamed{out: out, arrived: make(chan struct{}, 1)}}
 	p.mu.Lock()
 	if p.reason != "" {
 		p.mu.Unlock()

@@ -8,17 +8,7 @@ import {
 } from '#lib/management/http.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
-export type Organization = components['schemas']['Organization'];
-export async function listOrganizations(signal?: AbortSignal) {
-  return collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/organizations', {
-        params: { query: { cursor } },
-        signal
-      })
-    )
-  );
-}
+
 export async function createOrganization(name: string, requestId: string) {
   return unwrap(
     await apiClient.POST('/api/v1/organizations', {
@@ -58,7 +48,7 @@ export async function organizationMembers(
 export async function putOrganizationMember(
   organization_id: string,
   user_id: string,
-  role: 'manager' | 'viewer',
+  role: components['schemas']['PutProjectMemberRequest']['role'],
   etag: string
 ) {
   ensureOk(
@@ -140,7 +130,7 @@ export async function putProjectMember(
   organization_id: string,
   project_id: string,
   user_id: string,
-  role: 'manager' | 'viewer',
+  role: components['schemas']['PutProjectMemberRequest']['role'],
   etag: string
 ) {
   return unwrap(
