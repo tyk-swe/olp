@@ -61,7 +61,7 @@ func Definitions() []operations.Dialect {
 			path, input = "systemone", "state"
 			docs = "https://api.typesafe.ai/redoc"
 		}
-		d := operations.Dialect{Identity: identity(name), Operation: identity("decision"), Surface: surface, Label: name + " text decisions", Documentation: docs, Address: operations.Address{FamilyPath: path}, Evidence: name + "-text-native/1", Request: parseRequest, Result: parseResult, BindModel: bindModel, BindResultModel: operations.ModelChanges, InputText: inputText, OutputText: outputText, Estimate: func(v oif.View) int64 { return estimate.HeuristicBytesTokens(v.(Request).source.Document().Len()) }, Usage: func(v oif.View) *operations.Usage { return v.(Result).Usage }}
+		d := operations.Dialect{Identity: identity(name), Operation: identity("decision"), Surface: surface, Label: name + " text decisions", Documentation: docs, Address: operations.Address{FamilyPath: path}, Evidence: name + "-text-native/1", Request: operations.Lift(parseRequest), Result: parseResult, BindModel: bindModel, BindResultModel: operations.ModelChanges, InputText: inputText, OutputText: outputText, Estimate: operations.OnView(requestEstimate), Usage: operations.OnView(resultUsage)}
 		d.RequestSchema = operations.ObjectSchema(map[string]any{"model": map[string]any{"type": "string"}, input: map[string]any{"type": []string{"string", "array"}}, "questions": map[string]any{"type": "array"}}, "model", input, "questions")
 		if name == SystemOne {
 			d.RequestSchema = operations.ObjectSchema(map[string]any{"model": map[string]any{"type": "string"}, input: map[string]any{"type": []string{"string", "array"}}, "questions": map[string]any{"type": "object"}}, "model", input, "questions")
@@ -78,11 +78,17 @@ func Definitions() []operations.Dialect {
 	return append(out, geminiDefinition())
 }
 
+func requestEstimate(r Request) int64 {
+	return estimate.HeuristicBytesTokens(r.source.Document().Len())
+}
+
+func resultUsage(r Result) *operations.Usage { return r.Usage }
+
 func bindModel(d oif.Document, model string) ([]oif.Change, error) {
 	return []oif.Change{{Pointer: "/model", Value: string(operations.Raw(model)), Origin: oif.IdentityBinding, Reason: "published model binding"}}, nil
 }
 
-func parseRequest(source oif.Request) (oif.View, error) {
+func parseRequest(source oif.Request) (Request, error) {
 	r := Request{source: source}
 	root := source.Document().Root()
 	sys := source.Descriptor().Dialect.ID == SystemOne

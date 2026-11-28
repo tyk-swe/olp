@@ -26,7 +26,7 @@
   import {
     listProviders,
     listCredentialSlots
-  } from '#lib/features/providers/index.js';
+  } from '#lib/domain/providers/api.js';
   import ResourceEditor from './ResourceEditor.svelte';
   import CodeAccountList from './CodeAccountList.svelte';
   import CodeBudgetList from './CodeBudgetList.svelte';
@@ -49,7 +49,7 @@
   } = $props();
   const section = $derived(managementSections[kind]);
   let editing = $state<CodeEditing | null>(null);
-  let paging = $state(emptyCursorHistory());
+  const paging = $state(emptyCursorHistory());
   const publishMutation = useMutation();
   let error = $state('');
   let notice = $state('');

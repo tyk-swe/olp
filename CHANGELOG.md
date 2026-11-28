@@ -39,6 +39,24 @@ semantic versioning and take their source from root `package.json`. The
 
 ### Changed
 
+- Project policy sections in the console show the same loading card and failure
+  notice as other screens.
+- The budget, notification, sign-in, retrieval binding, price publication and
+  route fixture forms show each error under the input that caused it and move
+  focus there. An aggregate budget accepts an amount padded with spaces, and a
+  new budget group no longer sends a rate typed as only spaces as 0.
+- The provider wizard shows a missing or refused connection value under its own field and moves focus to it, and an empty manual model declaration reports at the identifier box.
+- The agent activity lists, investigations, pending agent spend and linked spans
+  page with Previous and Next. The project filter on runs, tasks and
+  investigations keeps its choice while projects reload, and the MCP server
+  editor marks every invalid field before it sends anything.
+- Console screens that depend on your project memberships fetch them again when
+  they open or regain focus. The activity and investigation pages retry an
+  unanswered read once, and the SCIM page shares the project list with the other
+  screens.
+- The reconciliation report and the unpriced attempts table share the cached
+  provider list with the rest of the console. A provider renamed in another tab
+  or through the API can keep its old name there for up to 30 seconds.
 - `GET /api/v1/branding` no longer requires a session, so signed-out pages can
   show the installation identity. `PUT /api/v1/branding` now requires an
   `accent` field. The session response drops `installation_name` and
@@ -90,9 +108,32 @@ semantic versioning and take their source from root `package.json`. The
   followed by `0002_drop_plpgsql_pricing.sql` (which removes legacy PL/pgSQL
   pricing functions). `olp migrate` and startup refuse a database migrated by
   an earlier build, so start a fresh installation in a new empty database.
+- The identity, provider billing and credential, provider resource, route
+  template and guardrail credential forms show each error under the input that
+  caused it. The management token dialog and the workload issuer editor show
+  their errors inside themselves, and after you confirm your password to link a
+  single sign-on identity the dialog closes while the browser redirects.
+- The console's reconciliation report, unpriced attempts, spend comparison and
+  request timeline show loading and failures the same way as other screens, and a
+  failed unpriced attempts report can now be retried.
 
 ### Fixed
 
+- The API key filter on the tool calls and provisional exposure pages accepts a
+  key UUID. The browser rejected every UUID, so neither list could be filtered
+  by key.
+- The signed export and alert silence forms show validation and API errors under
+  the field that caused them. Choosing a project no longer leaves a checked audit
+  stream locked on a signed export.
+- Reviewing a bulk provider action reads the published routes again and holds
+  Apply until the read returns.
+- Creating or renaming an organization updates the organization pickers right
+  away.
+- The New server form on the MCP servers page offers the project list. It
+  could show only the placeholder when the list loaded before the form opened,
+  so the button now waits for the list.
+- A failed background refresh of project memberships no longer discards unsaved
+  input on the project settings and code mode pages.
 - Model discovery that records new facts for a model, such as its context
   length, now resets that provider's certified capabilities to declared and
   marks the draft pending activation, as any other configuration change does.
