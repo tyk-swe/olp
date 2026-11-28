@@ -141,6 +141,8 @@ semantic versioning and take their source from root `package.json`. The
   backed had already gone stale, so activation failed with
   `slot_validation_required`.
 
+- A retrieval binding update that names a different project is refused before
+  anything in that project is looked up.
 - Creating a provider network credential with a `credential_reference` member
   now fails with `invalid_json`, as the contract declares. Before, the request
   succeeded and the reference was silently dropped, so the stored credential
