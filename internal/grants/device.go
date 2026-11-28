@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/plugins"
@@ -138,8 +138,7 @@ func expire(ctx context.Context, tx pgx.Tx, providerID, id, principal string) (b
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	_, err = tx.Exec(ctx, "DELETE FROM olp.secrets WHERE id=$1 AND purpose=$2", id, secrets.GrantEnrollment)
-	return true, err
+	return true, secrets.Delete(ctx, tx, secrets.GrantEnrollment, id)
 }
 
 // stands reads where a device authorization stands when no poll is due. One
@@ -162,7 +161,7 @@ func stands(ctx context.Context, q database.Queryer, providerID, id, principal s
 	case outcome != "":
 		s.Status = Status(outcome)
 	case continued:
-		return s, httpkit.Fail(409, "grant_enrollment_used", "A poll of this device authorization failed, which ended the grant enrollment. Start another.")
+		return s, problem.Fail(409, "grant_enrollment_used", "A poll of this device authorization failed, which ended the grant enrollment. Start another.")
 	default:
 		s.Status, s.Interval = Pending, time.Duration(interval)*time.Second
 	}
@@ -243,8 +242,7 @@ func (e Enrollment) settle(ctx context.Context, tx pgx.Tx, set string, ended boo
 	case !ended:
 		return nil
 	}
-	_, err = tx.Exec(ctx, "DELETE FROM olp.secrets WHERE id=$1 AND purpose=$2", e.ID, secrets.GrantEnrollment)
-	return err
+	return secrets.Delete(ctx, tx, secrets.GrantEnrollment, e.ID)
 }
 
 func seconds(d time.Duration) int64 { return int64(d / time.Second) }

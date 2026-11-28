@@ -187,7 +187,8 @@ func rpcFailure(err error) *rpcError {
 	return &rpcError{-32603, "Internal error"}
 }
 func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, version string, events iter.Seq2[protocol.Event, error]) {
-	if _, ok := w.(http.Flusher); !ok {
+	flushing, ok := w.(flushingWriter)
+	if !ok {
 		reply(w, id, nil, rpcFailure(agents.ErrStreaming))
 		return
 	}
@@ -203,7 +204,7 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, version strin
 		return
 	}
 	streamHeaders(w)
-	if !writeStreamEvent(w, id, first, version) {
+	if !writeStreamEvent(flushing, id, first, version) {
 		return
 	}
 	for {
@@ -212,10 +213,10 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, version strin
 			return
 		}
 		if eventErr != nil {
-			writeStreamFailure(w, id, rpcFailure(eventErr).Message)
+			writeStreamFailure(flushing, id, rpcFailure(eventErr).Message)
 			return
 		}
-		if !writeStreamEvent(w, id, event, version) {
+		if !writeStreamEvent(flushing, id, event, version) {
 			return
 		}
 	}

@@ -59,7 +59,7 @@ func moderationText(request oif.Request) ([]operations.Text, error) {
 	if err := known(root, "model", "input"); err != nil {
 		return nil, err
 	}
-	if view.(ModerationRequest).scope.Kind == "joint-multimodal" {
+	if view.scope.Kind == "joint-multimodal" {
 		for _, item := range operations.Member(root, "input").Elements() {
 			if operations.String(operations.Member(item, "type")) != "text" {
 				return nil, policyConflict("/input")

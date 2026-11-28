@@ -3,6 +3,7 @@ package protocols
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -169,15 +170,19 @@ func (r *schemaReader) node() (any, error) {
 	}
 	object := schemaObject{}
 	for r.decoder.More() {
-		name, written, err := r.token()
+		key, written, err := r.token()
 		if err != nil {
 			return nil, err
+		}
+		name, isName := key.(string)
+		if !isName {
+			return nil, errors.New("schema member name is not a string")
 		}
 		value, err := r.node()
 		if err != nil {
 			return nil, err
 		}
-		object = append(object, schemaMember{name: name.(string), written: written, value: value})
+		object = append(object, schemaMember{name: name, written: written, value: value})
 	}
 	_, _, err = r.token()
 	return object, err

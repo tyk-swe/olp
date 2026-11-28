@@ -1,7 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 
 export type OperationDialect = components['schemas']['OperationDialect'];
-import { operationOptions, surfacesFor } from './routeEditor';
+import { operationOptions, surfacesFor } from './routeOperations';
 
 export function discoveredOperations(
   dialects: OperationDialect[]
@@ -41,7 +41,15 @@ export function inspectionDialects(
       item.operation === operation &&
       (item.surface === surface || surface === 'native')
   );
-  if (matches.length) return matches.map((item) => item.id);
+  return matches.length
+    ? matches.map((item) => item.id)
+    : builtinDialects(operation, surface);
+}
+
+function builtinDialects(
+  operation: string,
+  surface: string
+): components['schemas']['SimulationDialect'][] {
   if (operation === 'generation') {
     if (surface === 'openai')
       return ['openai-chat', 'openai-responses', 'openai-completions'];

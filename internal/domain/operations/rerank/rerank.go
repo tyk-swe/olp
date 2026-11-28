@@ -51,15 +51,14 @@ func Definitions() []operations.Dialect {
 		}
 		d.Request = func(source oif.Request) (oif.View, error) { return liftRequest(source, id) }
 		d.Result = func(source oif.Request, result oif.Result) (oif.View, error) { return liftResult(source, result, id) }
-		d.Estimate = func(view oif.View) int64 { return view.(Request).estimate }
-		d.Usage = func(view oif.View) *operations.Usage {
-			usage := view.(Result).usage
-			if usage == nil {
+		d.Estimate = operations.OnView(func(r Request) int64 { return r.estimate })
+		d.Usage = operations.OnView(func(r Result) *operations.Usage {
+			if r.usage == nil {
 				return nil
 			}
-			out := *usage
+			out := *r.usage
 			return &out
-		}
+		})
 		if id != "tei-rerank" {
 			d.BindModel = operations.ModelChanges
 		}

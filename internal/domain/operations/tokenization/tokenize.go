@@ -5,7 +5,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations"
 )
 
-func tokenizeRequest(source oif.Request) (oif.View, error) {
+func tokenizeRequest(source oif.Request) (TokenizeRequest, error) {
 	root := source.Document().Root()
 	r := TokenizeRequest{source: source, inputs: operations.Member(root, "inputs"), count: 1}
 	if root.Kind() != oif.Object {
@@ -41,7 +41,7 @@ func tokenizeResult(request oif.Request, source oif.Result) (oif.View, error) {
 	}
 	r := TokenizeResult{source: source}
 	root := source.Source().Root()
-	if root.Kind() != oif.Array || len(root.Elements()) != view.(TokenizeRequest).count {
+	if root.Kind() != oif.Array || len(root.Elements()) != view.count {
 		return r, operations.Violation("result", "tokenizer_input_scope")
 	}
 	for _, set := range root.Elements() {

@@ -1,34 +1,51 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { listProjects, projectKeys } from '#lib/features/access/index.js';
-  import { listGroups, saveMapping, type Group, type Mapping } from './api';
+  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { listGroups, saveMapping, type Group } from './api';
+  import {
+    validateMapping,
+    type MappingDraft,
+    type Membership
+  } from './mappingDraft';
   import { scimKeys } from './scimKeys';
+  const roleLabels: Record<Exclude<MappingDraft['role'], ''>, string> = {
+    viewer: 'Viewer',
+    developer: 'Developer',
+    operator: 'Operator',
+    owner: 'Owner'
+  };
+  const scopeLabels: Record<MappingDraft['scope'], string> = {
+    assigned: 'Assigned projects',
+    global: 'All projects'
+  };
+  const projectRoleLabels: Record<Membership['role'], string> = {
+    viewer: 'Viewer',
+    manager: 'Manager'
+  };
   const access = useRole();
   const client = useQueryClient();
   const groups = createQuery(() => ({
     queryKey: scimKeys.groups(),
     queryFn: ({ signal }) => listGroups(signal)
   }));
-  const projects = createQuery(() => ({
-    queryKey: scimKeys.projectOptions(),
-    queryFn: ({ signal }) => listProjects(signal)
-  }));
+  const projects = createQuery(projectQueries.all);
   const editable = $derived(
     access.allows('PUT /api/v1/scim/groups/{scim_id}/mapping')
   );
   let current = $state<Group | null>(null);
-  let role = $state<NonNullable<Mapping['role']> | ''>('');
-  let scope = $state<'assigned' | 'global'>('assigned');
-  let memberships = $state<
-    { id: string; value: string; role: 'manager' | 'viewer' }[]
-  >([]);
-  const write = useAction();
+  let role = $state<MappingDraft['role']>('');
+  let scope = $state<MappingDraft['scope']>('assigned');
+  let memberships = $state<MappingDraft['memberships']>([]);
+  const write = useAction<string>();
   function edit(group: Group) {
     current = group;
     role = group.mapping.role ?? '';
@@ -37,26 +54,17 @@
       ...p,
       id: crypto.randomUUID()
     }));
-    write.error = '';
+    write.reset();
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
     const group = current;
     if (!group || !editable || write.busy) return;
-    if (
-      memberships.some((p) => !p.value) ||
-      new Set(memberships.map((p) => p.value)).size !== memberships.length
-    ) {
-      write.error = 'Choose each project at most once.';
-      return;
-    }
-    await write.run(
-      () =>
-        saveMapping(group, {
-          ...(role ? { role } : {}),
-          accessScope: scope,
-          projects: memberships.map(({ value, role }) => ({ value, role }))
-        }),
+    const checked = validateMapping({ role, scope, memberships });
+    if (!write.check(checked)) return focusFormError(form);
+    const saved = await write.run(
+      () => saveMapping(group, checked.value),
       async (result) => {
         edit(result);
         notify('Group access saved.');
@@ -65,6 +73,7 @@
       },
       { fallback: 'Could not save the group mapping.' }
     );
+    if (!saved) await focusFormError(form);
   }
 </script>
 
@@ -141,13 +150,10 @@
           id="scim-role"
           bind:value={role}
         >
-          <option value="">No additional role</option><option value="viewer">
-            Viewer
-          </option><option value="developer">Developer</option><option
-            value="operator"
-          >
-            Operator
-          </option><option value="owner">Owner</option>
+          <option value="">No additional role</option>
+          {#each Object.entries(roleLabels) as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
         </select>
       </div>
       <div class="form-field">
@@ -155,11 +161,9 @@
           id="scim-scope"
           bind:value={scope}
         >
-          <option value="assigned">Assigned projects</option><option
-            value="global"
-          >
-            All projects
-          </option>
+          {#each Object.entries(scopeLabels) as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
         </select><small>
           Installation operations still require their existing role. Global
           scope broadens access to all projects.
@@ -167,18 +171,17 @@
       </div>
       <h3>Inherited project memberships</h3>
       {#each memberships as member (member.id)}<div class="membership">
-          <div class="form-field">
-            <label for={`scim-project-${member.id}`}>Project</label><select
-              id={`scim-project-${member.id}`}
-              bind:value={member.value}
-            >
-              <option value="">Choose a project</option>
+          <FormField label="Project" error={write.fieldErrors[member.id]}>
+            {#snippet control(attributes)}
+              <select {...attributes} bind:value={member.value}>
+                <option value="">Choose a project</option>
 
-              {#each projects.data ?? [] as project (project.id)}
-                <option value={project.id}>{project.name}</option>
-              {/each}
-            </select>
-          </div>
+                {#each projects.data ?? [] as project (project.id)}
+                  <option value={project.id}>{project.name}</option>
+                {/each}
+              </select>
+            {/snippet}
+          </FormField>
           <div class="form-field">
             <label for={`scim-project-role-${member.id}`}>
               Project role
@@ -186,8 +189,9 @@
               id={`scim-project-role-${member.id}`}
               bind:value={member.role}
             >
-              <option value="viewer">Viewer</option>
-              <option value="manager">Manager</option>
+              {#each Object.entries(projectRoleLabels) as [value, label] (value)}
+                <option {value}>{label}</option>
+              {/each}
             </select>
           </div>
           <button
@@ -213,7 +217,12 @@
         Add project membership
       </button>
     </fieldset>
-    {#if write.error}<p class="inline-problem" role="alert">
+    {#if write.error}<p
+        class="inline-problem"
+        role="alert"
+        tabindex="-1"
+        data-error-summary
+      >
         {write.error}
       </p>{/if}
     <div class="actions">
@@ -255,13 +264,17 @@
   .membership {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
+    align-items: start;
     gap: 1rem;
     margin-bottom: 1rem;
   }
-  .membership .form-field {
+  .membership > :global(.form-field) {
     flex: 1;
     min-width: 12rem;
+  }
+  .membership > button {
+    margin-top: calc(1lh + 0.4rem);
+    line-height: inherit;
   }
   form {
     display: grid;
