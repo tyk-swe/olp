@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -70,6 +71,12 @@ func TestRetrievalBindingHTTPLifecycle(t *testing.T) {
 		VALUES ($1::uuid,$2,'draft','["retrieval"]'::jsonb,5000,1,$3::jsonb,$1::uuid,$4,$5,'{"mode":"strict"}'::jsonb)`,
 		uuid.NewString(), routeSlug, targetsJSON, f.ownerID, f.projectID)
 	mustExec(t, pool, `INSERT INTO olp.projects (id,name,etag,created_by) VALUES ($1::uuid,'other-project',$1::uuid,$2)`, otherProject, f.ownerID)
+	otherProvider := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.providers (id,name,kind,state,configuration,etag,slots_etag,created_by,project_id)
+		VALUES ($1::uuid,'other-bedrock-kb','bedrock','active','{}',$1::uuid,$1::uuid,$2,$3)`, otherProvider, f.ownerID, otherProject)
+	mustExec(t, pool, `INSERT INTO olp.route_drafts (id,slug,state,operations,overall_timeout_ms,max_attempts,targets,etag,created_by,project_id,fidelity)
+		VALUES ($1::uuid,$2,'draft','["retrieval"]'::jsonb,5000,1,$3::jsonb,$1::uuid,$4,$5,'{"mode":"strict"}'::jsonb)`,
+		uuid.NewString(), routeSlug, fmt.Sprintf(`[{"id":%q,"provider_id":%q,"provider_model":%q}]`, targetID, otherProvider, kbResource), f.ownerID, otherProject)
 	mustExec(t, pool, `INSERT INTO olp.api_keys (id,lookup_id,digest,name,created_by,policy,etag,project_id)
 		VALUES ($1::uuid,$1::text,decode(repeat('00',32),'hex'),'Other key',$2,'{}',$1::uuid,$3)`, otherKey, f.ownerID, otherProject)
 	for _, user := range []struct{ id, project string }{{managerID, f.projectID}, {outsiderID, otherProject}} {
@@ -147,7 +154,11 @@ func TestRetrievalBindingHTTPLifecycle(t *testing.T) {
 	updateBody := payload("Primary KB v2", f.projectID, true, []string{f.keyID}, retrieval.Fields{Metadata: map[string]string{"tenant": "tenant_id"}})
 	expectStatus(t, "", manager.call(t, "PUT", path, "", updateBody), http.StatusPreconditionRequired)
 	expectStatus(t, "", manager.call(t, "PUT", path, `"`+uuid.NewString()+`"`, updateBody), http.StatusPreconditionFailed)
-	expectStatus(t, "", manager.call(t, "PUT", path, created.etag, payload("Moved", otherProject, true, nil, retrieval.Fields{})), http.StatusUnprocessableEntity)
+	toHolder := expectStatus(t, "", manager.call(t, "PUT", path, created.etag, payload("Moved", otherProject, true, nil, retrieval.Fields{})), http.StatusUnprocessableEntity)
+	toNowhere := expectStatus(t, "", manager.call(t, "PUT", path, created.etag, payload("Moved", uuid.NewString(), true, nil, retrieval.Fields{})), http.StatusUnprocessableEntity)
+	if !bytes.Equal(toHolder.body, toNowhere.body) {
+		t.Fatalf("a refused move disclosed the named project's targets: %s vs %s", toHolder.body, toNowhere.body)
+	}
 	expectStatus(t, "", outsider.call(t, "PUT", path, created.etag, updateBody), http.StatusNotFound)
 
 	const updateKey = "retrieval-update-1"
