@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -158,7 +159,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if count >= maxSinks {
-			return httpkit.Reply{}, access.Event{}, httpkit.Invalid("sinks", fmt.Sprintf("This installation already has %d export sinks.", maxSinks))
+			return httpkit.Reply{}, access.Event{}, problem.Invalid("sinks", fmt.Sprintf("This installation already has %d export sinks.", maxSinks))
 		}
 		id, etag := ids.New(), ids.New()
 		if _, err := tx.Exec(ctx, createSinkSQL, id, values.name, projectID, input.Type, input.Destination, input.Streams, input.Format, values.filter, values.settings, values.enabled, etag, p.UserID()); err != nil {
@@ -228,7 +229,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if destination != current.Destination && current.CredentialID != nil && input.Credential == nil {
-			return httpkit.Reply{}, access.Event{}, httpkit.Invalid("credential", "changing the destination requires a replacement credential or null")
+			return httpkit.Reply{}, access.Event{}, problem.Invalid("credential", "changing the destination requires a replacement credential or null")
 		}
 		configured := present(input.Credential) || input.Credential == nil && current.CredentialID != nil
 		if err := checkCredential(spec, input.Credential, enabled, configured); err != nil {
@@ -271,7 +272,7 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if _, err := tx.Exec(ctx, deleteSinkSQL, current.ID); err != nil {
 			var constraint *pgconn.PgError
 			if errors.As(err, &constraint) && constraint.Code == "23503" {
-				return httpkit.Reply{}, access.Event{}, httpkit.Fail(http.StatusConflict, "sink_in_use", "Remove or repoint capture policies before deleting this sink.")
+				return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "sink_in_use", "Remove or repoint capture policies before deleting this sink.")
 			}
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -298,36 +299,36 @@ func ParseProjectID(raw *string) (*string, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	project, err := httpkit.ParseUUID(*raw)
+	project, err := ids.Parse(*raw)
 	if err != nil {
-		return nil, httpkit.Invalid("project_id", "project_id must be a valid UUID")
+		return nil, problem.Invalid("project_id", "project_id must be a valid UUID")
 	}
 	return &project, nil
 }
 
 func checkName(name string) error {
 	if name == "" || len(name) > 100 {
-		return httpkit.Invalid("name", "name must be from 1 to 100 characters")
+		return problem.Invalid("name", "name must be from 1 to 100 characters")
 	}
 	return nil
 }
 
 func (a *API) checkTarget(k kind, destination string, filter Filter) error {
 	if k.only == FOCUSStream && filter.Outcome != nil {
-		return httpkit.Invalid("filter.outcome", "focus datasets do not filter by outcome")
+		return problem.Invalid("filter.outcome", "focus datasets do not filter by outcome")
 	}
 	if destination == "" || len(destination) > 2048 {
-		return httpkit.Invalid("destination", "destination must be from 1 to 2048 characters")
+		return problem.Invalid("destination", "destination must be from 1 to 2048 characters")
 	}
 	u, err := url.Parse(destination)
 	if err != nil || !a.allowsScheme(u) || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return httpkit.Invalid("destination", "destination must be an HTTPS URL without credentials, query or fragment")
+		return problem.Invalid("destination", "destination must be an HTTPS URL without credentials, query or fragment")
 	}
 	if _, err := a.egress.ValidateEndpoint(destination); err != nil {
-		return httpkit.Invalid("destination", "the egress policy refuses this destination")
+		return problem.Invalid("destination", "the egress policy refuses this destination")
 	}
 	if raw, err := json.Marshal(filter); err != nil || len(raw) > 4096 {
-		return httpkit.Invalid("filter", "filter must be an object of at most 4096 bytes")
+		return problem.Invalid("filter", "filter must be an object of at most 4096 bytes")
 	}
 	return nil
 }
@@ -344,7 +345,7 @@ func (a *API) filter(ctx context.Context, q database.Queryer, raw json.RawMessag
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
-		return Filter{}, httpkit.Invalid("filter", "filter must be an object with project, route and outcome fields")
+		return Filter{}, problem.Invalid("filter", "filter must be an object with project, route and outcome fields")
 	}
 	project, err := filterProject(ctx, q, input.Project, sinkProject)
 	if err != nil {
@@ -354,7 +355,7 @@ func (a *API) filter(ctx context.Context, q database.Queryer, raw json.RawMessag
 		return Filter{}, err
 	}
 	if input.Outcome != nil && *input.Outcome != "success" && *input.Outcome != "failure" {
-		return Filter{}, httpkit.Invalid("filter.outcome", "outcome must be success or failure")
+		return Filter{}, problem.Invalid("filter.outcome", "outcome must be success or failure")
 	}
 	return Filter{Project: project, Route: input.Route, Outcome: input.Outcome}, nil
 }
@@ -370,19 +371,19 @@ func filterProject(ctx context.Context, q database.Queryer, raw, sinkProject *st
 	if raw == nil {
 		return nil, nil
 	}
-	project, err := httpkit.ParseUUID(*raw)
+	project, err := ids.Parse(*raw)
 	if err != nil {
-		return nil, httpkit.Invalid("filter.project", "the filtered project must be a valid UUID")
+		return nil, problem.Invalid("filter.project", "the filtered project must be a valid UUID")
 	}
 	exists, err := ProjectExists(ctx, q, project)
 	if err != nil {
 		return nil, err
 	}
 	if !exists {
-		return nil, httpkit.Invalid("filter.project", "the filtered project does not exist")
+		return nil, problem.Invalid("filter.project", "the filtered project does not exist")
 	}
 	if sinkProject != nil && project != *sinkProject {
-		return nil, httpkit.Invalid("filter.project", "a project sink may only filter its own project")
+		return nil, problem.Invalid("filter.project", "a project sink may only filter its own project")
 	}
 	return &project, nil
 }
@@ -393,13 +394,13 @@ func filterRoute(ctx context.Context, q database.Queryer, route, sinkProject *st
 	}
 	routeProject, err := RouteProject(ctx, q, *route)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return httpkit.Invalid("filter.route", "the filtered route does not exist")
+		return problem.Invalid("filter.route", "the filtered route does not exist")
 	}
 	if err != nil {
 		return err
 	}
 	if sinkProject != nil && routeProject != nil && *routeProject != *sinkProject {
-		return httpkit.Invalid("filter.route", "a project sink may only filter routes of its own project")
+		return problem.Invalid("filter.route", "a project sink may only filter routes of its own project")
 	}
 	return nil
 }
@@ -415,7 +416,7 @@ func (a *API) updatedSpec(ctx context.Context, q database.Queryer, k kind, raw j
 	focus, isFOCUS := spec.(FOCUS)
 	prior, _ := previous.(FOCUS)
 	if isFOCUS && focus.CostBasis != prior.CostBasis {
-		return nil, httpkit.Invalid("settings.cost_basis", "cost_basis is immutable on a focus sink")
+		return nil, problem.Invalid("settings.cost_basis", "cost_basis is immutable on a focus sink")
 	}
 	return spec, checkSpec(ctx, q, spec, previous, current.ProjectID)
 }
@@ -433,7 +434,7 @@ func checkSpec(ctx context.Context, q database.Queryer, spec, previous Spec, pro
 func checkCustomers(ctx context.Context, q database.Queryer, spec StripeMeter, projectID *string) error {
 	projects := slices.Collect(maps.Keys(spec.Customers))
 	if projectID != nil && slices.ContainsFunc(projects, func(project string) bool { return project != *projectID }) {
-		return httpkit.Invalid("settings.customers", "a project sink maps only its own project")
+		return problem.Invalid("settings.customers", "a project sink maps only its own project")
 	}
 	var missing string
 	err := q.QueryRow(ctx, missingProjectSQL, projects).Scan(&missing)
@@ -443,7 +444,7 @@ func checkCustomers(ctx context.Context, q database.Queryer, spec StripeMeter, p
 	if err != nil {
 		return err
 	}
-	return httpkit.Invalid("settings.customers", fmt.Sprintf("customers names project %s which does not exist", missing))
+	return problem.Invalid("settings.customers", fmt.Sprintf("customers names project %s which does not exist", missing))
 }
 
 func checkStart(ctx context.Context, q database.Queryer, spec FOCUS, previous Spec) error {
@@ -461,7 +462,7 @@ func checkStart(ctx context.Context, q database.Queryer, spec FOCUS, previous Sp
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	earliest := today.AddDate(0, 0, -min(90, days-1))
 	if start.Before(earliest) || start.After(today) {
-		return httpkit.Invalid("settings.start_date", "start_date must be a YYYY-MM-DD date within the retained window")
+		return problem.Invalid("settings.start_date", "start_date must be a YYYY-MM-DD date within the retained window")
 	}
 	return nil
 }
@@ -469,11 +470,11 @@ func checkStart(ctx context.Context, q database.Queryer, spec FOCUS, previous Sp
 func checkCredential(spec Spec, raw json.RawMessage, enabled, configured bool) error {
 	if present(raw) {
 		if err := CheckCredential(spec, raw); err != nil {
-			return httpkit.Invalid("credential", err.Error())
+			return problem.Invalid("credential", err.Error())
 		}
 	}
 	if _, ok := spec.(StripeMeter); ok && enabled && !configured {
-		return httpkit.Invalid("credential", "an enabled stripe_meter sink requires a credential")
+		return problem.Invalid("credential", "an enabled stripe_meter sink requires a credential")
 	}
 	return nil
 }
@@ -495,8 +496,7 @@ func deleteCredential(ctx context.Context, tx pgx.Tx, id *string) error {
 	if id == nil {
 		return nil
 	}
-	_, err := tx.Exec(ctx, deleteCredentialSQL, *id, secrets.SinkCredential)
-	return err
+	return secrets.Delete(ctx, tx, secrets.SinkCredential, *id)
 }
 
 func (a *API) storeCredential(ctx context.Context, tx pgx.Tx, raw json.RawMessage) (*string, error) {

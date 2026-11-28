@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -164,7 +165,7 @@ func (a *API) updateConfiguration(r *http.Request, _ authz.Principal) (httpkit.R
 		return httpkit.Reply{}, err
 	}
 	if input.Enabled == nil {
-		return httpkit.Reply{}, httpkit.Invalid("enabled", "Send whether capture is enabled.")
+		return httpkit.Reply{}, problem.Invalid("enabled", "Send whether capture is enabled.")
 	}
 	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := p.Authorize(authz.Access); err != nil {
@@ -243,7 +244,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if count >= maxPolicies {
-			return httpkit.Reply{}, access.Event{}, httpkit.Invalid("capture_policies", "This installation already has 1000 capture policies.")
+			return httpkit.Reply{}, access.Event{}, problem.Invalid("capture_policies", "This installation already has 1000 capture policies.")
 		}
 		id := ids.New()
 		if _, err := tx.Exec(r.Context(), createPolicySQL, id, scope.project, settings.Route, scope.sink, settings.SampleRatio, settings.Include,
@@ -354,7 +355,7 @@ func (a *API) lock(r *http.Request, tx pgx.Tx, p authz.Principal) (Policy, error
 func readPolicy(ctx context.Context, q database.Queryer, query, id string) (Policy, error) {
 	var raw []byte
 	if err := q.QueryRow(ctx, query, id).Scan(&raw); err != nil {
-		return Policy{}, httpkit.NotFoundOr(err)
+		return Policy{}, database.NotFoundOr(err)
 	}
 	return decodePolicy(raw)
 }
@@ -371,7 +372,7 @@ func admit(ctx context.Context, q database.Queryer, s Settings) (resolved, error
 		return resolved{}, err
 	}
 	if !enabled.Enabled {
-		return resolved{}, httpkit.Invalid("capture", "Enable payload capture before managing capture policies.")
+		return resolved{}, problem.Invalid("capture", "Enable payload capture before managing capture policies.")
 	}
 	if err := s.validate(); err != nil {
 		return resolved{}, err
@@ -381,11 +382,11 @@ func admit(ctx context.Context, q database.Queryer, s Settings) (resolved, error
 
 func check(ctx context.Context, q database.Queryer, s Settings) (resolved, error) {
 	if s.SinkID == "" {
-		return resolved{}, httpkit.Invalid("sink", "capture requires an installation-owned sink")
+		return resolved{}, problem.Invalid("sink", "capture requires an installation-owned sink")
 	}
-	sink, err := httpkit.ParseUUID(s.SinkID)
+	sink, err := ids.Parse(s.SinkID)
 	if err != nil {
-		return resolved{}, httpkit.Invalid("sink", "sink must be a valid UUID")
+		return resolved{}, problem.Invalid("sink", "sink must be a valid UUID")
 	}
 	if err := checkSink(ctx, q, sink); err != nil {
 		return resolved{}, err
@@ -407,13 +408,13 @@ func checkSink(ctx context.Context, q database.Queryer, sink string) error {
 	var owned, capturable bool
 	err := q.QueryRow(ctx, sinkScopeSQL, sink).Scan(&owned, &capturable)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !owned {
-		return httpkit.Invalid("sink", "capture requires an installation-owned enabled sink")
+		return problem.Invalid("sink", "capture requires an installation-owned enabled sink")
 	}
 	if err != nil {
 		return err
 	}
 	if !capturable {
-		return httpkit.Invalid("sink", "capture requires a json, jsonl or otlp sink")
+		return problem.Invalid("sink", "capture requires a json, jsonl or otlp sink")
 	}
 	return nil
 }
@@ -424,13 +425,13 @@ func checkRoute(ctx context.Context, q database.Queryer, route, project *string)
 	}
 	routeProject, err := destination.RouteProject(ctx, q, *route)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, httpkit.Invalid("route_slug", "the policy route does not exist")
+		return nil, problem.Invalid("route_slug", "the policy route does not exist")
 	}
 	if err != nil {
 		return nil, err
 	}
 	if project != nil && routeProject != nil && *routeProject != *project {
-		return nil, httpkit.Invalid("route_slug", "the policy route must belong to the policy project")
+		return nil, problem.Invalid("route_slug", "the policy route must belong to the policy project")
 	}
 	return routeProject, nil
 }
@@ -450,10 +451,10 @@ func checkKeys(ctx context.Context, q database.Queryer, keys []string, project *
 	for _, key := range keys {
 		i := slices.IndexFunc(owners, func(o keyOwner) bool { return o.ID == key })
 		if i < 0 {
-			return httpkit.Invalid("key_ids", fmt.Sprintf("key %s does not exist", key))
+			return problem.Invalid("key_ids", fmt.Sprintf("key %s does not exist", key))
 		}
 		if project != nil && (owners[i].Project == nil || *owners[i].Project != *project) {
-			return httpkit.Invalid("key_ids", fmt.Sprintf("key %s does not belong to the policy project", key))
+			return problem.Invalid("key_ids", fmt.Sprintf("key %s does not belong to the policy project", key))
 		}
 	}
 	return nil
@@ -469,7 +470,7 @@ func pinFor(ctx context.Context, q database.Queryer, scope resolved, names []str
 		return []Redactor{}, nil
 	}
 	if scope.detectors == nil {
-		return nil, httpkit.Invalid("redact", "redactors require a project-scoped policy or route")
+		return nil, problem.Invalid("redact", "redactors require a project-scoped policy or route")
 	}
 	return pin(ctx, q, *scope.detectors, names)
 }
