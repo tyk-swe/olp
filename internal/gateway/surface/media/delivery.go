@@ -120,6 +120,8 @@ func tokenUsage(tokens *media.ImageUsage) *wire.Usage {
 		InputTokens: tokens.InputTokens, OutputTokens: tokens.OutputTokens, TotalTokens: tokens.TotalTokens,
 		AudioInputTokens: tokens.AudioInputTokens, AudioOutputTokens: tokens.AudioOutputTokens,
 		ImageInputTokens: tokens.ImageInputTokens, ImageOutputTokens: tokens.ImageOutputTokens,
+		CachedInputTokens: tokens.CachedInputTokens, ReasoningTokens: tokens.ReasoningTokens,
+		CachedAudioInputTokens: tokens.CachedAudioInputTokens, CachedImageInputTokens: tokens.CachedImageInputTokens,
 	}
 }
 

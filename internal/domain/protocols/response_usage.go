@@ -25,6 +25,14 @@ func position(v json.RawMessage) (int, bool) {
 	return n, e == nil && n >= 0
 }
 
+func GeminiUsage(raw json.RawMessage) (*wire.Usage, error) {
+	fields, err := optionalObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	return nativeUsage(fields, "gemini")
+}
+
 func nativeUsage(f Object, family string) (*wire.Usage, error) {
 	if f == nil {
 		return nil, nil

@@ -265,11 +265,11 @@ func TestMediaReplyUsageAccounting(t *testing.T) {
 		return result.Tokens, nil
 	}
 	gemini := func(body []byte) (*ImageUsage, *Error) {
-		result, failure := readGemini(body)
+		result, failure := decodeGeminiTranscription(body)
 		if failure != nil {
 			return nil, failure
 		}
-		return result.tokens(), nil
+		return result.Tokens, nil
 	}
 	for name, tc := range map[string]struct {
 		decode   func([]byte) (*ImageUsage, *Error)
@@ -290,7 +290,14 @@ func TestMediaReplyUsageAccounting(t *testing.T) {
 		"Gemini modality buckets are summed": {decode: gemini,
 			body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15,"promptTokensDetails":[{"modality":"TEXT","tokenCount":1},{"modality":"AUDIO","tokenCount":2},{"modality":"IMAGE","tokenCount":3},{"modality":"VIDEO","tokenCount":4}],"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":5}]}}`,
 			want: &ImageUsage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15, AudioInputTokens: new(int64(2)), ImageInputTokens: new(int64(7)), AudioOutputTokens: new(int64(5))}},
-		"Gemini without usage": {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}]}`},
+		// totalTokenCount is prompt, thoughts and candidates and cachedContentTokenCount is part of the prompt,
+		// https://ai.google.dev/api/generate-content, accessed 2026-11-28.
+		"Gemini thought and cached tokens are counted": {decode: gemini,
+			body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":40,"candidatesTokenCount":5,"thoughtsTokenCount":7,"totalTokenCount":112,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":90}],"cacheTokensDetails":[{"modality":"AUDIO","tokenCount":40}]}}`,
+			want: &ImageUsage{InputTokens: 100, OutputTokens: 12, TotalTokens: 112, CachedInputTokens: new(int64(40)), AudioInputTokens: new(int64(90)), CachedAudioInputTokens: new(int64(40)), ReasoningTokens: new(int64(7))}},
+		"Gemini without usage":                {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}]}`},
+		"Gemini usage without a prompt count": {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":5}}`},
+		"Gemini negative count":               {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":-1,"candidatesTokenCount":5}}`, rejected: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

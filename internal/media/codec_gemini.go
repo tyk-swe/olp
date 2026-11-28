@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
@@ -80,24 +82,10 @@ type geminiPromptFeedback struct {
 	BlockReason string `json:"blockReason"`
 }
 
-type geminiModalityCount struct {
-	Modality   string `json:"modality"`
-	TokenCount int64  `json:"tokenCount"`
-}
-
-type geminiUsageMetadata struct {
-	Prompt           int64                 `json:"promptTokenCount"`
-	Candidates       int64                 `json:"candidatesTokenCount"`
-	Total            int64                 `json:"totalTokenCount"`
-	PromptDetails    []geminiModalityCount `json:"promptTokensDetails"`
-	CacheDetails     []geminiModalityCount `json:"cacheTokensDetails"`
-	CandidateDetails []geminiModalityCount `json:"candidatesTokensDetails"`
-}
-
 type geminiResult struct {
 	Candidates     []geminiCandidate     `json:"candidates"`
 	PromptFeedback *geminiPromptFeedback `json:"promptFeedback"`
-	Usage          *geminiUsageMetadata  `json:"usageMetadata"`
+	Usage          json.RawMessage       `json:"usageMetadata"`
 }
 
 func generateContent(model string) string {
@@ -136,62 +124,43 @@ func encodeGeminiImage(r *Request, p ImageGeneration, _ connectors.Config, model
 		Response: ImageReply{Decode: decodeGeminiImage}, Ambiguous: true}, nil
 }
 
-func readGemini(body []byte) (*geminiResult, *Error) {
+func readGemini(body []byte) (*geminiResult, *ImageUsage, *Error) {
 	var result geminiResult
 	if json.Unmarshal(body, &result) != nil {
-		return nil, ProtocolError("The provider result is not valid JSON.")
+		return nil, nil, ProtocolError("The provider result is not valid JSON.")
 	}
 	if result.PromptFeedback != nil && result.PromptFeedback.BlockReason != "" {
-		return nil, Fail(http.StatusBadRequest, "content_filter", "The provider's content filter refused the request.")
+		return nil, nil, Fail(http.StatusBadRequest, "content_filter", "The provider's content filter refused the request.")
 	}
 	if len(result.Candidates) == 0 {
-		return nil, ProtocolError("The provider result has no candidate.")
+		return nil, nil, ProtocolError("The provider result has no candidate.")
 	}
 	switch reason := result.Candidates[0].FinishReason; {
 	case reason == "SAFETY" || strings.HasPrefix(reason, "IMAGE_") || reason == "PROHIBITED_CONTENT" || reason == "BLOCKLIST" || reason == "RECITATION":
-		return nil, Fail(http.StatusBadRequest, "content_filter", "The provider's content filter withheld the result.")
+		return nil, nil, Fail(http.StatusBadRequest, "content_filter", "The provider's content filter withheld the result.")
 	}
-	return &result, nil
+	usage, err := protocols.GeminiUsage(result.Usage)
+	if err != nil {
+		return nil, nil, ProtocolError("The provider result has invalid usage.")
+	}
+	return &result, geminiTokens(usage), nil
 }
 
-func (r *geminiResult) tokens() *ImageUsage {
-	if r.Usage == nil {
+func geminiTokens(usage *wire.Usage) *ImageUsage {
+	if usage == nil {
 		return nil
 	}
-	usage := &ImageUsage{InputTokens: r.Usage.Prompt, OutputTokens: r.Usage.Candidates, TotalTokens: r.Usage.Total}
-	if audio, image := modalityCounts(r.Usage.PromptDetails); audio > 0 || image > 0 {
-		if audio > 0 {
-			usage.AudioInputTokens = &audio
-		}
-		if image > 0 {
-			usage.ImageInputTokens = &image
-		}
+	return &ImageUsage{
+		InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, TotalTokens: usage.TotalTokens,
+		CachedInputTokens: usage.CachedInputTokens, ReasoningTokens: usage.ReasoningTokens,
+		AudioInputTokens: usage.AudioInputTokens, AudioOutputTokens: usage.AudioOutputTokens,
+		CachedAudioInputTokens: usage.CachedAudioInputTokens, CachedImageInputTokens: usage.CachedImageInputTokens,
+		ImageInputTokens: usage.ImageInputTokens, ImageOutputTokens: usage.ImageOutputTokens,
 	}
-	if audio, image := modalityCounts(r.Usage.CandidateDetails); audio > 0 || image > 0 {
-		if audio > 0 {
-			usage.AudioOutputTokens = &audio
-		}
-		if image > 0 {
-			usage.ImageOutputTokens = &image
-		}
-	}
-	return usage
-}
-
-func modalityCounts(detail []geminiModalityCount) (audio, image int64) {
-	for _, entry := range detail {
-		switch entry.Modality {
-		case "AUDIO":
-			audio += entry.TokenCount
-		case "IMAGE", "VIDEO":
-			image += entry.TokenCount
-		}
-	}
-	return audio, image
 }
 
 func decodeGeminiImage(body []byte, stage StageImage) (*ImageResult, *Error) {
-	result, failure := readGemini(body)
+	result, tokens, failure := readGemini(body)
 	if failure != nil {
 		return nil, failure
 	}
@@ -204,7 +173,7 @@ func decodeGeminiImage(body []byte, stage StageImage) (*ImageResult, *Error) {
 			return nil, failure
 		}
 		handle := staged.Handle
-		return &ImageResult{CreatedAt: nowUnix(), Images: []ImageArtifact{{Handle: &handle}}, Usage: result.tokens()}, nil
+		return &ImageResult{CreatedAt: nowUnix(), Images: []ImageArtifact{{Handle: &handle}}, Usage: tokens}, nil
 	}
 	return nil, Fail(http.StatusBadRequest, "no_image", "The model answered without an image.")
 }
@@ -239,7 +208,7 @@ func encodeGeminiSpeech(r *Request, p Speech, _ connectors.Config, model string)
 }
 
 func decodeGeminiSpeech(body []byte, format string) (*AudioResult, *Error) {
-	result, failure := readGemini(body)
+	result, tokens, failure := readGemini(body)
 	if failure != nil {
 		return nil, failure
 	}
@@ -247,7 +216,7 @@ func decodeGeminiSpeech(body []byte, format string) (*AudioResult, *Error) {
 		if part.InlineData == nil || !strings.HasPrefix(strings.ToLower(part.InlineData.MimeType), "audio/") {
 			continue
 		}
-		return decodeGeminiAudioPart(part.InlineData, format, result.tokens())
+		return decodeGeminiAudioPart(part.InlineData, format, tokens)
 	}
 	return nil, ProtocolError("The model answered without audio.")
 }
@@ -327,7 +296,7 @@ func geminiTranscriptionBody(file staging.Part, temperature *float64) InlineBody
 }
 
 func decodeGeminiTranscription(body []byte) (*TranscriptionResult, *Error) {
-	result, failure := readGemini(body)
+	result, tokens, failure := readGemini(body)
 	if failure != nil {
 		return nil, failure
 	}
@@ -337,5 +306,5 @@ func decodeGeminiTranscription(body []byte) (*TranscriptionResult, *Error) {
 			text.WriteString(*part.Text)
 		}
 	}
-	return &TranscriptionResult{Text: strings.TrimSpace(text.String()), Tokens: result.tokens()}, nil
+	return &TranscriptionResult{Text: strings.TrimSpace(text.String()), Tokens: tokens}, nil
 }

@@ -535,8 +535,10 @@
     "operation": "transcription",
     "usage": {
       "input_tokens": 30,
-      "output_tokens": 3,
-      "total_tokens": 33
+      "output_tokens": 9,
+      "total_tokens": 39,
+      "cached_input_tokens": 20,
+      "reasoning_tokens": 6
     },
     "attempts": [
       {
@@ -546,18 +548,20 @@
         "committed": true,
         "usage": {
           "input_tokens": 30,
-          "output_tokens": 3,
-          "total_tokens": 33
+          "output_tokens": 9,
+          "total_tokens": 39,
+          "cached_input_tokens": 20,
+          "reasoning_tokens": 6
         },
         "price": {
-          "cost": "0.094",
+          "cost": "0.142",
           "card_revision": 3,
           "card_markup": "1.5",
           "card_pinned": true
         }
       }
     ],
-    "cost": "0.094"
+    "cost": "0.142"
   },
   "groq transcription": {
     "upstream": [
