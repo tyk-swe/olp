@@ -200,12 +200,12 @@ func Save(ctx context.Context, tx pgx.Tx, actor string, current *Binding, in Inp
 	if err != nil {
 		return Binding{}, err
 	}
+	if current != nil && (current.RetiredAt != nil || current.ProjectID != normalized.ProjectID) {
+		return Binding{}, problem.Invalid("project_id", "The binding project is immutable and retired bindings cannot change.")
+	}
 	provider, err := ValidateAuthority(ctx, tx, normalized)
 	if err != nil {
 		return Binding{}, err
-	}
-	if current != nil && (current.RetiredAt != nil || current.ProjectID != normalized.ProjectID) {
-		return Binding{}, problem.Invalid("project_id", "The binding project is immutable and retired bindings cannot change.")
 	}
 	id, revision := nextBindingIdentity(current)
 	next := Binding{
