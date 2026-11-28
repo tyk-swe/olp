@@ -5,14 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/oapi-codegen/nullable"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
@@ -106,36 +102,4 @@ func usable(ctx context.Context, q database.Queryer, unconfined *Unconfined, dig
 		installed.Executable = *executable
 	}
 	return installed, json.Unmarshal(manifest, &installed.Manifest)
-}
-
-const selectPlugin = `SELECT p.digest, p.abi_version, p.size_bytes, p.executable, p.manifest, p.etag::text,
-	p.installed_by::text, i.email, p.installed_at, p.approved_by::text, a.email, p.approved_at
-	FROM olp.plugins p JOIN olp.users i ON i.id = p.installed_by LEFT JOIN olp.users a ON a.id = p.approved_by`
-
-func loadPlugin(ctx context.Context, q database.Queryer, digest string) (contract.Plugin, error) {
-	return scanPlugin(q.QueryRow(ctx, selectPlugin+" WHERE p.digest=$1", digest))
-}
-
-func scanPlugin(row pgx.Row) (contract.Plugin, error) {
-	var p contract.Plugin
-	var manifest []byte
-	var etag, installedBy string
-	var executable, approvedBy, approvedByEmail *string
-	var approvedAt *time.Time
-	err := row.Scan(&p.Digest, &p.AbiVersion, &p.SizeBytes, &executable, &manifest, &etag, &installedBy, &p.InstalledByEmail, &p.InstalledAt, &approvedBy, &approvedByEmail, &approvedAt)
-	if err != nil {
-		return p, err
-	}
-	p.Executable = nullable.NewNullNullable[string]()
-	if executable != nil {
-		p.Executable.Set(*executable)
-	}
-	p.Etag, p.InstalledBy = uuid.MustParse(etag), uuid.MustParse(installedBy)
-	p.ApprovedBy, p.ApprovedByEmail, p.ApprovedAt = nullable.NewNullNullable[uuid.UUID](), nullable.NewNullNullable[string](), nullable.NewNullNullable[time.Time]()
-	if approvedAt != nil {
-		p.ApprovedBy.Set(uuid.MustParse(*approvedBy))
-		p.ApprovedByEmail.Set(*approvedByEmail)
-		p.ApprovedAt.Set(*approvedAt)
-	}
-	return p, json.Unmarshal(manifest, &p.Manifest)
 }

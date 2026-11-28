@@ -9,7 +9,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
-	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 )
 
 const Gemini = "gemini-decisions"
@@ -23,8 +22,8 @@ func geminiDefinition() operations.Dialect {
 		Address: operations.Address{FamilyPath: "gemini_decisions"}, Evidence: "gemini-decisions-v1beta/1",
 		Request: parseGeminiRequest, Result: parseGeminiResult, BindModel: bindModel,
 		InputText: geminiInputText, OutputText: geminiOutputText, FetchedDocument: geminiFetchesInput,
-		Estimate: func(v oif.View) int64 { return estimate.HeuristicBytesTokens(v.(Request).source.Document().Len()) },
-		Usage:    func(v oif.View) *operations.Usage { return v.(Result).Usage },
+		Estimate: operations.OnView(requestEstimate),
+		Usage:    operations.OnView(resultUsage),
 		RequestSchema: operations.ObjectSchema(map[string]any{
 			"model":     map[string]any{"type": "string"},
 			"input":     map[string]any{"type": []string{"string", "object", "array"}},

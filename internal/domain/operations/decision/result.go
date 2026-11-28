@@ -42,7 +42,7 @@ func parseResult(request oif.Request, source oif.Result) (oif.View, error) {
 	if known(root, "model answers usage") != nil || member(root, "model").Kind() != oif.String {
 		return fail()
 	}
-	qs := rv.(Request).Questions
+	qs := rv.Questions
 	answers := member(root, "answers")
 	if sys && answers.Kind() != oif.Object || !sys && answers.Kind() != oif.Array {
 		return fail()

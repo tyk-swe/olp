@@ -47,7 +47,7 @@ func Definitions() []operations.Dialect {
 			BindResultModel: operations.ModelChanges,
 			FetchedDocument: mistralFetchedDocument,
 			OutputText:      outputText,
-			Usage:           usageOf,
+			Usage:           operations.OnView(usageOf),
 			RequestSchema: operations.ObjectSchema(map[string]any{
 				"model":    map[string]any{"type": "string"},
 				"document": map[string]any{"type": "object"},

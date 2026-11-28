@@ -141,7 +141,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
 	}
-	out, err = s.kernel.MapStoredGenerationResultReferences(commitCtx, x, res, out)
+	out, err = generationrefs.ProjectBody(out, oif.Limits{MaxBytes: int(s.kernel.Config.MaxResponseBytes)}, s.kernel.StoredGenerationResultResolver(commitCtx, x, res))
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "resource_affinity", "The retained provider returned an unowned result reference.")
 	}
@@ -187,7 +187,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 			if failure.Status == http.StatusNotFound {
 				commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 				defer stopCommit()
-				_ = s.kernel.Deps.Resources.Tombstone(commitCtx, res.ID)
+				_ = s.store.Tombstone(commitCtx, res.ID)
 				return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")
 			}
 			return kernel.UpstreamError(failure)
@@ -200,7 +200,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 		// even when the client has gone.
 		commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 		defer stopCommit()
-		if err := s.kernel.Deps.Resources.Tombstone(commitCtx, res.ID); err != nil {
+		if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
 			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The response mapping could not be deleted.")
 		}
 		out, err := kernel.RewriteID(result, "id", res.ID)

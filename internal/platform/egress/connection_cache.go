@@ -1,11 +1,11 @@
 package egress
 
 import (
-	"container/list"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,13 +19,13 @@ import (
 type ConnectionClientCache struct {
 	mu       sync.Mutex
 	capacity int
-	entries  map[[32]byte]*list.Element
-	order    list.List
+	recent   []cachedConnection
 }
 
-type connectionCacheEntry struct {
-	key    [32]byte
-	client *http.Client
+type cachedConnection struct {
+	key       [32]byte
+	client    *http.Client
+	transport *connectionTransport
 }
 
 // NewConnectionClientCache constructs a bounded cache. Capacity is a local
@@ -34,7 +34,7 @@ func NewConnectionClientCache(capacity int) *ConnectionClientCache {
 	if capacity < 1 || capacity > 4096 {
 		panic("connection client cache capacity must be between 1 and 4096")
 	}
-	return &ConnectionClientCache{capacity: capacity, entries: make(map[[32]byte]*list.Element)}
+	return &ConnectionClientCache{capacity: capacity}
 }
 
 // ClientScoped reuses a connection pool only within the caller's authority
@@ -61,22 +61,20 @@ func (c *ConnectionClientCache) ClientScoped(scope string, policy Policy, option
 	key := sha256.Sum256(keyDocument)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if entry := c.entries[key]; entry != nil {
-		c.order.MoveToFront(entry)
-		return entry.Value.(connectionCacheEntry).client, nil
+	if index := slices.IndexFunc(c.recent, func(entry cachedConnection) bool { return entry.key == key }); index >= 0 {
+		entry := c.recent[index]
+		c.recent = append(slices.Delete(c.recent, index, index+1), entry)
+		return entry.client, nil
 	}
-	client, err := policy.ConnectionClient(options, secret, defaultResponseHeaderTimeout)
+	transport, err := policy.newConnectionTransport(options, secret, defaultResponseHeaderTimeout, false, policy)
 	if err != nil {
 		return nil, err
 	}
-	entry := c.order.PushFront(connectionCacheEntry{key: key, client: client})
-	c.entries[key] = entry
-	if c.order.Len() > c.capacity {
-		oldest := c.order.Back()
-		retired := oldest.Value.(connectionCacheEntry)
-		delete(c.entries, retired.key)
-		c.order.Remove(oldest)
-		retired.client.Transport.(*connectionTransport).retire()
+	client := transport.client()
+	c.recent = append(c.recent, cachedConnection{key: key, client: client, transport: transport})
+	if len(c.recent) > c.capacity {
+		c.recent[0].transport.retire()
+		c.recent = slices.Delete(c.recent, 0, 1)
 	}
 	return client, nil
 }
@@ -89,9 +87,8 @@ func (c *ConnectionClientCache) CloseIdleConnections() {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, element := range c.entries {
-		element.Value.(connectionCacheEntry).client.Transport.(*connectionTransport).retire()
+	for _, entry := range c.recent {
+		entry.transport.retire()
 	}
-	c.entries = make(map[[32]byte]*list.Element)
-	c.order.Init()
+	c.recent = nil
 }

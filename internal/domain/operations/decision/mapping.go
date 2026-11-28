@@ -24,7 +24,10 @@ func parseDocument(v any) (oif.Document, error) {
 	return oif.ParseJSON(operations.Raw(v), oif.Limits{})
 }
 func lowerSystemOne(source oif.Request, view oif.View) (oif.Document, []oif.Provenance, error) {
-	r := view.(Request)
+	r, err := operations.ViewAs[Request](view)
+	if err != nil {
+		return oif.Document{}, nil, err
+	}
 	root := source.Document().Root()
 	if member(root, "input").Kind() != oif.String {
 		return oif.Document{}, nil, invalid("input")
@@ -71,11 +74,14 @@ func lowerSystemOne(source oif.Request, view oif.View) (oif.Document, []oif.Prov
 	return doc, nil, err
 }
 func projectSystemOne(source oif.Request, result oif.Result, view oif.View, route string) (oif.Document, error) {
-	requestView, err := parseRequest(source)
+	projected, err := operations.ViewAs[Result](view)
 	if err != nil {
 		return oif.Document{}, err
 	}
-	r := requestView.(Request)
+	r, err := parseRequest(source)
+	if err != nil {
+		return oif.Document{}, err
+	}
 	root := result.Source().Root()
 	answers := []any{}
 	for i, q := range r.Questions {
@@ -120,6 +126,6 @@ func projectSystemOne(source oif.Request, result oif.Result, view oif.View, rout
 	for _, m := range member(root, "usage").Members() {
 		usage[m.Name] = json.RawMessage(m.Value.Raw())
 	}
-	usage["total_tokens"] = *view.(Result).Usage.TotalTokens
+	usage["total_tokens"] = *projected.Usage.TotalTokens
 	return parseDocument(map[string]any{"model": route, "answers": answers, "usage": usage})
 }
