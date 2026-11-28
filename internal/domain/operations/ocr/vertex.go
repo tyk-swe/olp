@@ -17,7 +17,7 @@ func vertexDefinition() operations.Dialect {
 		Result:           parseVertexResult,
 		OutputText:       vertexOutputText,
 		DocumentLocation: vertexDocumentLocation,
-		Usage:            usageOf,
+		Usage:            operations.OnView(usageOf),
 		RequestSchema: operations.ObjectSchema(map[string]any{
 			"rawDocument":    map[string]any{"type": "object"},
 			"gcsDocument":    map[string]any{"type": "object"},

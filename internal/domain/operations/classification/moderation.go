@@ -7,7 +7,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations"
 )
 
-func moderationRequest(source oif.Request) (oif.View, error) {
+func moderationRequest(source oif.Request) (ModerationRequest, error) {
 	r := ModerationRequest{source: source, scope: Scope{Kind: "single-text", Count: 1}}
 	root := source.Document().Root()
 	if root.Kind() != oif.Object {
@@ -64,7 +64,7 @@ func moderationResult(request oif.Request, source oif.Result) (oif.View, error) 
 		return r, operations.Violation("result", "moderation_identity")
 	}
 	results := operations.Member(root, "results")
-	if results.Kind() != oif.Array || len(results.Elements()) != view.(ModerationRequest).scope.Count {
+	if results.Kind() != oif.Array || len(results.Elements()) != view.scope.Count {
 		return r, operations.Violation("results", "moderation_result_scope")
 	}
 	for position, value := range results.Elements() {

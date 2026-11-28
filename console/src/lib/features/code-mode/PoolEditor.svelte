@@ -2,12 +2,7 @@
   import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
-  import {
-    listApiKeys,
-    apiKeyKeys,
-    listAllProjectMembers,
-    projectKeys
-  } from '#lib/features/access/index.js';
+  import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     saveCodePool,
@@ -22,6 +17,7 @@
     type ResourceEditorProps
   } from './resourceSubmission.svelte';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
+  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
   let {
     current,
@@ -35,7 +31,11 @@
   const access = useRole();
   const initial = untrack(() => current);
   let name = $state(initial?.name ?? '');
-  let kind = $state<'personal' | 'shared'>(initial?.kind ?? 'personal');
+  let kind = $state<CodePool['kind']>(initial?.kind ?? 'personal');
+  const kindLabels: Record<CodePool['kind'], string> = {
+    personal: 'Personal',
+    shared: 'Shared'
+  };
   let owner = $state(
     initial?.owner_user_id ?? untrack(() => access.user?.id) ?? ''
   );
@@ -46,13 +46,11 @@
   let keyIds = $state([...(initial?.api_key_ids ?? [])]);
 
   const keys = createQuery(() => ({
-    queryKey: apiKeyKeys.list(),
-    queryFn: ({ signal }) => listApiKeys(signal),
+    ...apiKeyQueries.all(),
     enabled: access.can('api_keys.read')
   }));
   const members = createQuery(() => ({
-    queryKey: projectKeys.allMembers(projectId),
-    queryFn: ({ signal }) => listAllProjectMembers(projectId, signal),
+    ...projectQueries.allMembers(projectId),
     enabled: access.allows('GET /api/v1/projects/{project_id}/members')
   }));
   const projectKeysList = $derived(
@@ -117,8 +115,9 @@
   />
   <label for="code-kind">Pool kind</label>
   <select id="code-kind" bind:value={kind} disabled={!!current}>
-    <option value="personal">Personal</option>
-    <option value="shared">Shared</option>
+    {#each Object.entries(kindLabels) as [value, label] (value)}
+      <option {value}>{label}</option>
+    {/each}
   </select>
 
   {#if kind === 'personal'}

@@ -189,43 +189,51 @@ func Encode(backend, resource string, fields Fields, raw []byte) ([]byte, error)
 	return json.Marshal(body)
 }
 
-func filterParts(f Filter, fields Fields, depth int) (string, any, error) {
+type filterTerm struct {
+	name    string
+	value   any
+	members []any
+}
+
+func filterParts(f Filter, fields Fields, depth int) (filterTerm, error) {
 	if depth > 8 {
-		return "", nil, errors.New("filter nesting exceeds eight levels")
+		return filterTerm{}, errors.New("filter nesting exceeds eight levels")
 	}
 	if f.Type == "and" || f.Type == "or" {
 		if f.Key != "" || len(f.Value) > 0 || len(f.Filters) < 2 || len(f.Filters) > 16 {
-			return "", nil, errors.New("compound filters require 2–16 filters")
+			return filterTerm{}, errors.New("compound filters require 2–16 filters")
 		}
-		return "", nil, nil
+		return filterTerm{}, nil
 	}
 	name, ok := fields.Metadata[f.Key]
 	if !ok || len(f.Filters) > 0 || !slices.Contains([]string{"eq", "ne", "gt", "gte", "lt", "lte", "in", "nin"}, f.Type) {
-		return "", nil, errors.New("unsupported filter or unmapped metadata key")
+		return filterTerm{}, errors.New("unsupported filter or unmapped metadata key")
 	}
 	var value any
 	d := json.NewDecoder(bytes.NewReader(f.Value))
 	d.UseNumber()
 	if d.Decode(&value) != nil || d.Decode(new(any)) != io.EOF {
-		return "", nil, errors.New("invalid filter value")
+		return filterTerm{}, errors.New("invalid filter value")
 	}
+	var members []any
 	if f.Type == "in" || f.Type == "nin" {
 		items, ok := value.([]any)
 		if !ok || len(items) < 1 || len(items) > 100 {
-			return "", nil, errors.New("membership filters require 1–100 values")
+			return filterTerm{}, errors.New("membership filters require 1–100 values")
 		}
 		for _, v := range items {
 			if !scalar(v) {
-				return "", nil, errors.New("membership values must be scalar")
+				return filterTerm{}, errors.New("membership values must be scalar")
 			}
 		}
+		members = items
 	} else if !scalar(value) {
-		return "", nil, errors.New("filter value must be scalar")
+		return filterTerm{}, errors.New("filter value must be scalar")
 	}
 	if _, ok := value.(bool); ok && f.Type != "eq" && f.Type != "ne" {
-		return "", nil, errors.New("boolean filters require equality")
+		return filterTerm{}, errors.New("boolean filters require equality")
 	}
-	return name, value, nil
+	return filterTerm{name: name, value: value, members: members}, nil
 }
 func scalar(v any) bool {
 	switch v.(type) {
@@ -235,7 +243,7 @@ func scalar(v any) bool {
 	return false
 }
 func bedrockFilter(f Filter, fields Fields, depth int) (any, error) {
-	name, value, err := filterParts(f, fields, depth)
+	term, err := filterParts(f, fields, depth)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +263,7 @@ func bedrockFilter(f Filter, fields Fields, depth int) (any, error) {
 		return map[string]any{op: children}, nil
 	}
 	op := map[string]string{"eq": "equals", "ne": "notEquals", "gt": "greaterThan", "gte": "greaterThanOrEquals", "lt": "lessThan", "lte": "lessThanOrEquals", "in": "in", "nin": "notIn"}[f.Type]
-	return map[string]any{op: map[string]any{"key": name, "value": value}}, nil
+	return map[string]any{op: map[string]any{"key": term.name, "value": term.value}}, nil
 }
 func odataLiteral(v any) string {
 	if s, ok := v.(string); ok {
@@ -264,7 +272,7 @@ func odataLiteral(v any) string {
 	return fmt.Sprint(v)
 }
 func azureFilter(f Filter, fields Fields, depth int) (string, error) {
-	name, value, err := filterParts(f, fields, depth)
+	term, err := filterParts(f, fields, depth)
 	if err != nil {
 		return "", err
 	}
@@ -285,13 +293,13 @@ func azureFilter(f Filter, fields Fields, depth int) (string, error) {
 		if f.Type == "nin" {
 			op, join = "ne", " and "
 		}
-		for _, item := range value.([]any) {
-			parts = append(parts, name+" "+op+" "+odataLiteral(item))
+		for _, item := range term.members {
+			parts = append(parts, term.name+" "+op+" "+odataLiteral(item))
 		}
 		return "(" + strings.Join(parts, join) + ")", nil
 	}
 	op := map[string]string{"eq": "eq", "ne": "ne", "gt": "gt", "gte": "ge", "lt": "lt", "lte": "le"}[f.Type]
-	return "(" + name + " " + op + " " + odataLiteral(value) + ")", nil
+	return "(" + term.name + " " + op + " " + odataLiteral(term.value) + ")", nil
 }
 
 // Decode preserves native score meaning and citation objects. Scores from

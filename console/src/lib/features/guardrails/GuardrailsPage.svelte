@@ -14,34 +14,34 @@
     usePrincipalLifetime
   } from '#lib/editing/mutationIntent.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { listProjects, projectKeys } from '#lib/features/access/index.js';
+  import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     listCredentials,
     retireDefinition,
     retirePolicy,
-    listDefinitions,
     listPolicies,
     listAttachments,
-    type Definition,
     type Policy,
     type Entry,
-    type Result
+    type Result,
+    type Attachment
   } from './api';
-  import { guardrailKeys } from './guardrailKeys';
+  import { GUARDRAIL_PHASES } from '#lib/management/enums.js';
+  import { type Definition } from '#lib/domain/guardrails/api.js';
+  import { guardrailKeys } from '#lib/domain/guardrails/guardrailKeys.js';
+  import { guardrailQueries } from '#lib/domain/guardrails/queries.js';
 
-  const phases = [
-    'input',
-    'input_parallel',
-    'output',
-    'output_stream'
-  ] as const satisfies readonly Entry['phase'][];
+  const internalTypes: readonly Definition['type'][] = [
+    'model',
+    'semantic_guard',
+    'decision_model',
+    'typesafe',
+    'plugin'
+  ];
   const access = useRole();
   const client = useQueryClient();
-  const definitions = createQuery(() => ({
-    queryKey: guardrailKeys.definitions(),
-    queryFn: ({ signal }) => listDefinitions(signal)
-  }));
+  const definitions = createQuery(guardrailQueries.definitions);
   const policies = createQuery(() => ({
     queryKey: guardrailKeys.policies(),
     notifyOnChangeProps: 'all',
@@ -53,9 +53,8 @@
     queryFn: listAttachments
   }));
   const projects = createQuery(() => ({
-    queryKey: projectKeys.all,
-    notifyOnChangeProps: 'all',
-    queryFn: ({ signal }) => listProjects(signal)
+    ...projectQueries.all(),
+    notifyOnChangeProps: 'all'
   }));
   const credentials = createQuery(() => ({
     queryKey: guardrailKeys.credentials(),
@@ -92,21 +91,14 @@
   let type = $state<Definition['type']>('builtin.keywords');
   let configuration = $state('{"words":["restricted"]}');
   let timeout = $state(1000);
-  let onError = $state<'fail_closed' | 'fail_open'>('fail_closed');
+  let onError = $state<NonNullable<Definition['on_error']>>('fail_closed');
   let egress = $state(false);
   let policyEditor = $state(0);
   let selectedPolicy = $state<Policy | null>(null);
   let policyName = $state('');
   let entries = $state<Entry[]>([]);
   let attachPolicy = $state('');
-  let scope = $state<
-    | 'installation'
-    | 'organization'
-    | 'project'
-    | 'route'
-    | 'toolset'
-    | 'api-key'
-  >('project');
+  let scope = $state<Attachment['scope']>('project');
   let scopeID = $state('');
   let order = $state(0);
   let evaluatePolicy = $state('');
@@ -115,14 +107,7 @@
   let text = $state('');
   let result = $state<Result | null>(null);
   const external = $derived(
-    !type.startsWith('builtin.') &&
-      ![
-        'model',
-        'semantic_guard',
-        'decision_model',
-        'typesafe',
-        'plugin'
-      ].includes(type)
+    !type.startsWith('builtin.') && !internalTypes.includes(type)
   );
   const canEdit = $derived(access.allows('POST /api/v1/guardrails'));
   async function refresh(current: () => boolean) {
@@ -268,7 +253,7 @@
   {#if policyOpen}
     <GuardrailPolicyDialog
       {busy}
-      {phases}
+      phases={GUARDRAIL_PHASES}
       definitions={definitions.data ?? []}
       projects={projects.data ?? []}
       bind:policyName
@@ -307,7 +292,7 @@
 {:else}
   <GuardrailEvaluation
     policies={policies.data?.items ?? []}
-    {phases}
+    phases={GUARDRAIL_PHASES}
     {busy}
     canEvaluate={access.allows('POST /api/v1/guardrails/evaluate')}
     bind:evaluatePolicy
