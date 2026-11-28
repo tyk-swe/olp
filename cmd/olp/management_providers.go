@@ -24,6 +24,6 @@ func (m Management) registerProviders(mux *http.ServeMux, activated func(context
 		}(),
 	})
 	providerServer.Register(mux)
-	(&plugins.Management{Access: m.Access, Runtime: m.PluginRuntime, Host: m.core.pluginHost, Unconfined: m.core.unconfined, Index: m.documents.pluginIndex}).Register(mux)
+	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.core.unconfined, m.documents.pluginIndex).Register(mux)
 	return providerServer
 }
