@@ -73,13 +73,12 @@ const (
  FROM olp.export_sinks WHERE id=$1 FOR UPDATE`
 	createSinkSQL = `INSERT INTO olp.export_sinks(id,name,project_id,type,destination,streams,format,filter,settings,enabled,etag,created_by)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`
-	updateSinkSQL       = `UPDATE olp.export_sinks SET name=$2,destination=$3,filter=$4,enabled=$5,etag=$6,settings=$7,updated_at=now() WHERE id=$1`
-	setCredentialSQL    = `UPDATE olp.export_sinks SET credential_id=$2 WHERE id=$1`
-	deleteCredentialSQL = `DELETE FROM olp.secrets WHERE id=$1 AND purpose=$2`
-	deleteSinkSQL       = `DELETE FROM olp.export_sinks WHERE id=$1`
-	countSinksSQL       = `SELECT count(*) FROM olp.export_sinks`
-	missingProjectSQL   = `SELECT k::text FROM unnest($1::uuid[]) k WHERE NOT EXISTS(SELECT 1 FROM olp.projects p WHERE p.id=k) ORDER BY k LIMIT 1`
-	listGapsSQL         = `SELECT to_jsonb(g) FROM olp.export_gaps g JOIN olp.export_sinks s ON s.id=g.sink_id
+	updateSinkSQL     = `UPDATE olp.export_sinks SET name=$2,destination=$3,filter=$4,enabled=$5,etag=$6,settings=$7,updated_at=now() WHERE id=$1`
+	setCredentialSQL  = `UPDATE olp.export_sinks SET credential_id=$2 WHERE id=$1`
+	deleteSinkSQL     = `DELETE FROM olp.export_sinks WHERE id=$1`
+	countSinksSQL     = `SELECT count(*) FROM olp.export_sinks`
+	missingProjectSQL = `SELECT k::text FROM unnest($1::uuid[]) k WHERE NOT EXISTS(SELECT 1 FROM olp.projects p WHERE p.id=k) ORDER BY k LIMIT 1`
+	listGapsSQL       = `SELECT to_jsonb(g) FROM olp.export_gaps g JOIN olp.export_sinks s ON s.id=g.sink_id
  WHERE g.sink_id=$1 AND g.id<$2::uuid AND ($3 OR s.project_id=ANY($4::uuid[])) ORDER BY g.id DESC LIMIT $5`
 )
 

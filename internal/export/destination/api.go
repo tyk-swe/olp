@@ -495,8 +495,7 @@ func deleteCredential(ctx context.Context, tx pgx.Tx, id *string) error {
 	if id == nil {
 		return nil
 	}
-	_, err := tx.Exec(ctx, deleteCredentialSQL, *id, secrets.SinkCredential)
-	return err
+	return secrets.Delete(ctx, tx, secrets.SinkCredential, *id)
 }
 
 func (a *API) storeCredential(ctx context.Context, tx pgx.Tx, raw json.RawMessage) (*string, error) {
