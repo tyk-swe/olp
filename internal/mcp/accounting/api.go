@@ -2,83 +2,32 @@ package accounting
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"errors"
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
-	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-type Management struct {
-	access *access.Server
+type API struct {
+	server *access.Server
 }
 
-func NewManagement(a *access.Server) *Management { return &Management{access: a} }
+func NewAPI(server *access.Server) *API { return &API{server: server} }
 
-type ToolCall struct {
-	IdentityDecisions  []IdentityDecision         `json:"identity_decisions"`
-	ID                 string                     `json:"id"`
-	DispatchID         string                     `json:"dispatch_id"`
-	APIKeyID           string                     `json:"api_key_id"`
-	ProjectID          string                     `json:"project_id"`
-	ToolsetID          string                     `json:"toolset_id"`
-	ToolsetRevisionID  string                     `json:"toolset_revision_id"`
-	ServerID           string                     `json:"server_id"`
-	ServerRevisionID   string                     `json:"server_revision_id"`
-	ToolAlias          string                     `json:"tool_alias"`
-	InputDigest        string                     `json:"input_digest"`
-	ResultDigest       *string                    `json:"result_digest"`
-	Status             Status                     `json:"status"`
-	IsError            bool                       `json:"is_error"`
-	StartedAt          time.Time                  `json:"started_at"`
-	CompletedAt        *time.Time                 `json:"completed_at"`
-	CreatedAt          time.Time                  `json:"created_at"`
-	CallDigest         *string                    `json:"call_digest"`
-	DebitState         debits.State               `json:"debit_state"`
-	CostBound          string                     `json:"cost_bound"`
-	ChargeBound        string                     `json:"charge_bound"`
-	ObservedCost       string                     `json:"observed_cost"`
-	ObservedCharge     string                     `json:"observed_charge"`
-	RemainingCost      string                     `json:"remaining_cost"`
-	RemainingCharge    string                     `json:"remaining_charge"`
-	UnitPrice          *string                    `json:"unit_price"`
-	PricingState       PricingState               `json:"pricing_state"`
-	Currency           *string                    `json:"currency"`
-	GuardrailDecisions []guardrailpolicy.Evidence `json:"guardrail_decisions"`
-}
-
-const toolCallColumns = "c.id::text,c.dispatch_id::text,c.api_key_id::text,c.project_id::text,c.toolset_id::text,c.toolset_revision_id::text,c.server_id::text,c.server_revision_id::text,c.tool_alias,c.input_digest,c.result_digest,c.status,c.is_error,c.started_at,c.completed_at,c.created_at,c.call_digest,d.state,d.cost_bound::text,d.charge_bound::text,d.observed_cost::text,d.observed_charge::text,(CASE WHEN d.closed_at IS NOT NULL THEN 0 ELSE GREATEST(0,d.cost_bound-d.observed_cost) END)::text,(CASE WHEN d.closed_at IS NOT NULL THEN 0 ELSE GREATEST(0,d.charge_bound-d.observed_charge) END)::text,c.unit_price::text,c.pricing_state,c.currency,c.guardrail_decisions,c.identity_decisions"
-
-const toolCallFrom = " FROM olp.mcp_tool_calls c JOIN olp.execution_debits d ON d.id=c.dispatch_id"
-
-type toolCallRow interface {
-	Scan(dest ...any) error
-}
-
-func scanToolCall(row toolCallRow) (ToolCall, error) {
-	var call ToolCall
-	err := row.Scan(&call.ID, &call.DispatchID, &call.APIKeyID, &call.ProjectID, &call.ToolsetID, &call.ToolsetRevisionID, &call.ServerID, &call.ServerRevisionID, &call.ToolAlias, &call.InputDigest, &call.ResultDigest, &call.Status, &call.IsError, &call.StartedAt, &call.CompletedAt, &call.CreatedAt, &call.CallDigest, &call.DebitState, &call.CostBound, &call.ChargeBound, &call.ObservedCost, &call.ObservedCharge, &call.RemainingCost, &call.RemainingCharge, &call.UnitPrice, &call.PricingState, &call.Currency, &call.GuardrailDecisions, &call.IdentityDecisions)
-	if call.GuardrailDecisions == nil {
-		call.GuardrailDecisions = []guardrailpolicy.Evidence{}
-	}
-	return call, err
-}
-
-func loadToolCall(ctx context.Context, q database.Queryer, id string) (ToolCall, error) {
-	return scanToolCall(q.QueryRow(ctx, "SELECT "+toolCallColumns+toolCallFrom+" WHERE c.id=$1", id))
+func (a *API) Register(mux *http.ServeMux) {
+	a.server.Route(mux, "GET /api/v1/mcp-tool-calls", a.list)
+	a.server.Route(mux, "GET /api/v1/mcp-tool-calls/{call_id}", a.get)
+	a.server.Route(mux, "POST /api/v1/mcp-tool-calls/{call_id}/resolve", a.resolve)
 }
 
 func validateToolCallFilters(apiKeyID, toolsetID string) error {
@@ -89,12 +38,6 @@ func validateToolCallFilters(apiKeyID, toolsetID string) error {
 		return problem.Invalid("toolset_id", "Use a canonical UUID.")
 	}
 	return nil
-}
-
-func (m *Management) Register(mux *http.ServeMux) {
-	m.access.Route(mux, "GET /api/v1/mcp-tool-calls", m.list)
-	m.access.Route(mux, "GET /api/v1/mcp-tool-calls/{call_id}", m.get)
-	m.access.Route(mux, "POST /api/v1/mcp-tool-calls/{call_id}/resolve", m.resolve)
 }
 
 type ResolveOutcome string
@@ -149,24 +92,7 @@ func validateResolveInput(outcome ResolveOutcome, evidenceDigest string) error {
 	return nil
 }
 
-func storedResolutionEvidence(ctx context.Context, q database.Queryer, call ToolCall) ([]byte, bool, error) {
-	var evidence []byte
-	var err error
-	switch call.Status {
-	case StatusSettled:
-		err = q.QueryRow(ctx, `SELECT evidence_digest FROM olp.execution_debit_results WHERE dispatch_id=$1 AND final ORDER BY created_at DESC LIMIT 1`, call.DispatchID).Scan(&evidence)
-	case StatusNotAccepted:
-		err = q.QueryRow(ctx, `SELECT evidence_digest FROM olp.execution_debit_resolutions WHERE dispatch_id=$1`, call.DispatchID).Scan(&evidence)
-	default:
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	return evidence, true, nil
-}
-
-func (m *Management) resolve(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (a *API) resolve(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "call_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -190,7 +116,7 @@ func (m *Management) resolve(r *http.Request, p authz.Principal) (httpkit.Reply,
 		return httpkit.Reply{}, problem.Invalid("observed_cost", "A not accepted finding requires zero observed amounts.")
 	}
 	evidence, _ := parseEvidenceDigest(request.EvidenceDigest)
-	call, err := loadToolCall(r.Context(), m.access.Pool, id)
+	call, err := loadToolCall(r.Context(), a.server.Pool, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -198,7 +124,7 @@ func (m *Management) resolve(r *http.Request, p authz.Principal) (httpkit.Reply,
 		return httpkit.Reply{}, err
 	}
 	if call.Status == request.Outcome.status() {
-		stored, found, storedErr := storedResolutionEvidence(r.Context(), m.access.Pool, call)
+		stored, found, storedErr := storedResolutionEvidence(r.Context(), a.server.Pool, call)
 		if storedErr != nil {
 			return httpkit.Reply{}, storedErr
 		}
@@ -215,7 +141,7 @@ func (m *Management) resolve(r *http.Request, p authz.Principal) (httpkit.Reply,
 			return httpkit.Reply{}, err
 		}
 	}
-	return access.Mutate(m.access, r, request, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a.server, r, request, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, p.Project(&call.ProjectID, authz.Change)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		switch request.Outcome {
@@ -237,11 +163,11 @@ func (m *Management) resolve(r *http.Request, p authz.Principal) (httpkit.Reply,
 			}
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		tag, err := tx.Exec(r.Context(), `UPDATE olp.mcp_tool_calls SET status=$2 WHERE id=$1 AND status='outcome_unknown'`, call.ID, string(request.Outcome.status()))
+		marked, err := markResolved(r.Context(), tx, call.ID, request.Outcome.status())
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if tag.RowsAffected() != 1 {
+		if !marked {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "debit_already_resolved", "This held debit was already resolved by different evidence.")
 		}
 		updated, err := loadToolCall(r.Context(), tx, id)
@@ -253,7 +179,7 @@ func (m *Management) resolve(r *http.Request, p authz.Principal) (httpkit.Reply,
 	})
 }
 
-func (m *Management) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -267,31 +193,19 @@ func (m *Management) list(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := m.access.Pool.Query(r.Context(), "SELECT "+toolCallColumns+toolCallFrom+" WHERE c.id<$1 AND ($2 OR c.project_id=ANY($3::uuid[])) AND ($4='' OR c.api_key_id=$4::uuid) AND ($5='' OR c.toolset_id=$5::uuid) AND ($6='' OR c.project_id=$6::uuid) ORDER BY c.id DESC LIMIT $7", page.Before, p.AllProjects, p.ProjectIDs(), key, toolset, project, page.Limit+1)
+	calls, err := listToolCalls(r.Context(), a.server.Pool, toolCallFilter{principal: p, page: page, apiKey: key, toolset: toolset, project: project})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []ToolCall{}
-	for rows.Next() {
-		call, err := scanToolCall(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, call)
-	}
-	if err = rows.Err(); err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.ListReplyBy(items, page, func(call ToolCall) string { return call.ID }), nil
+	return httpkit.ListReplyBy(calls, page, func(call ToolCall) string { return call.ID }), nil
 }
 
-func (m *Management) get(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (a *API) get(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "call_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	call, err := loadToolCall(r.Context(), m.access.Pool, id)
+	call, err := loadToolCall(r.Context(), a.server.Pool, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
