@@ -7,10 +7,7 @@
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    listProjectMemberships,
-    projectKeys
-  } from '#lib/features/access/index.js';
+  import { projectQueries } from '#lib/domain/projects/queries.js';
   import {
     createInvestigation,
     type InvestigationEvidence,
@@ -23,17 +20,19 @@
     initialRun ? [{ kind: 'run', id: initialRun }] : []
   );
   let evidenceKind = $state<InvestigationEvidence['kind']>('run');
+  const evidenceKindLabels: Record<InvestigationEvidence['kind'], string> = {
+    run: 'Run',
+    step: 'Step',
+    approval: 'Approval',
+    span: 'Span',
+    task: 'Task',
+    delegation: 'Delegation'
+  };
   let evidenceID = $state('');
   let evidenceError = $state('');
   let error = $state('');
   const saveAction = useMutation();
-  const projects = createQuery(() => ({
-    queryKey: projectKeys.memberships,
-    queryFn: ({ signal }) => listProjectMemberships(signal),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
+  const projects = createQuery(projectQueries.memberships);
 
   function addEvidence() {
     if (!evidenceID.trim()) {
@@ -181,15 +180,9 @@
       <label class="form-field">
         Evidence kind
         <select bind:value={evidenceKind}>
-          <option value="run">Run</option><option value="step">
-            Step
-          </option><option value="approval">Approval</option><option
-            value="span"
-          >
-            Span
-          </option><option value="task">Task</option><option value="delegation">
-            Delegation
-          </option>
+          {#each Object.entries(evidenceKindLabels) as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
         </select>
       </label>
       <label class="form-field">

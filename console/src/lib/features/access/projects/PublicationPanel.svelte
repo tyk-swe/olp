@@ -5,7 +5,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { getPublication, putPublication } from './api';
-  import { projectKeys } from './projectKeys';
+  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   let { projectId }: { projectId: string } = $props();
   const access = useRole();
   const client = useQueryClient();
@@ -30,7 +30,7 @@
       enabled = result.data.enabled;
       pricesPublic = result.data.prices_public;
       etag = result.data.etag;
-      action.error = '';
+      action.reset();
     }
   }
   async function save(event: SubmitEvent) {

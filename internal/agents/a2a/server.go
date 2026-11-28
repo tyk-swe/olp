@@ -168,8 +168,7 @@ func (s *Server) getCard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/a2a+json")
 	w.Header().Set("Cache-Control", "no-store")
 	if revision.Definition.Agent.Protocol == legacyProtocol {
-		producer := a2av0.NewStaticAgentCardProducer(&response)
-		data, err := producer.(a2asrv.AgentCardJSONProducer).CardJSON(r.Context())
+		data, err := legacyCard(r.Context(), &response)
 		if err != nil {
 			http.Error(w, "Agent card unavailable", http.StatusBadGateway)
 			return
@@ -178,6 +177,14 @@ func (s *Server) getCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(response)
+}
+
+func legacyCard(ctx context.Context, card *protocol.AgentCard) ([]byte, error) {
+	producer, ok := a2av0.NewStaticAgentCardProducer(card).(a2asrv.AgentCardJSONProducer)
+	if !ok {
+		return nil, errors.New("legacy agent card encoding is unavailable")
+	}
+	return producer.CardJSON(ctx)
 }
 
 func cardVersion(version string) protocol.ProtocolVersion {

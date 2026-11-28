@@ -132,7 +132,7 @@ func sign(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(private.Public().(ed25519.PublicKey), known.Public) {
+	if !known.Public.Equal(private.Public()) {
 		return fmt.Errorf("the seed is not the private half of key %q", *id)
 	}
 	for _, path := range flags.Args() {

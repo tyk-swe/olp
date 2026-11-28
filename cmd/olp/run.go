@@ -16,8 +16,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/console"
 	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/surface"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
@@ -104,14 +105,7 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 		return err
 	}
 	if c.Mode.Management() {
-		mgmt, err := newManagement(startup, managementInputs{
-			config: c, pool: stores.pool, installation: stores.installation, core: core,
-			limiter: stores.limiter, shared: stores.shared, gateway: serving.gateway,
-			keyOverlaps: serving.overlaps,
-			agentTasks:  serving.agents.tasks, agentPeers: serving.agents.peers, agentGrants: serving.agents.grants,
-			media: media.service, spool: media.spool, health: base.health,
-			catalog: documents.catalog, catalogKeys: documents.catalogKeys, pluginIndex: documents.pluginIndex, log: log,
-		})
+		mgmt, err := newManagement(startup, base, serving, documents)
 		if err != nil {
 			return err
 		}
@@ -217,7 +211,7 @@ func reservePublicPaths(public *http.ServeMux, mode Mode) {
 			}
 			if reserved.Surface.Inference {
 				handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					kernel.WriteNotFound(w, r, reserved.Surface.Name)
+					fault.WriteNotFound(w, r, reserved.Surface.Name)
 				})
 			}
 		}
@@ -297,7 +291,7 @@ func warnEgressExceptions(log *slog.Logger, c Config) {
 // document the console's handlers produce.
 func rejectPublic(w http.ResponseWriter, r *http.Request, surface string) {
 	if surface == "management" {
-		problem := httpkit.Fail(http.StatusServiceUnavailable, "request_admission_overloaded", "The service is temporarily overloaded.")
+		problem := problem.Fail(http.StatusServiceUnavailable, "request_admission_overloaded", "The service is temporarily overloaded.")
 		if strings.HasPrefix(r.URL.Path, "/scim/") {
 			identity.WriteSCIMError(w, problem)
 		} else {
@@ -305,5 +299,5 @@ func rejectPublic(w http.ResponseWriter, r *http.Request, surface string) {
 		}
 		return
 	}
-	kernel.WriteAdmissionOverload(w, r)
+	fault.WriteAdmissionOverload(w, r)
 }

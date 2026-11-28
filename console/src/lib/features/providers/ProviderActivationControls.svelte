@@ -1,13 +1,13 @@
 <script lang="ts">
   import { confirmAction } from '#lib/components/confirm.js';
-  import type { Provider } from './providers';
+  import type { Provider } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from './providerEditor.svelte';
   import {
     activationReady,
     capabilitiesCertified,
     probeReady,
     providerDisabled
-  } from './providerEditor';
+  } from './providerReadiness';
   import { formatDate, stateLabel } from '#lib/format.js';
   let {
     current,

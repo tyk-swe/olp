@@ -24,7 +24,7 @@ func decodeObject(body []byte) (map[string]any, error) {
 
 // Only protocol-defined content blocks own file sources. Tool inputs are
 // application JSON and must never be traversed as Anthropic resource metadata.
-func visitFileSources(value map[string]any, visit func(map[string]any) error) error {
+func visitFileSources(value map[string]any, visit func(source map[string]any, id string) error) error {
 	var content func(any) error
 	content = func(raw any) error {
 		blocks, _ := raw.([]any)
@@ -40,7 +40,7 @@ func visitFileSources(value map[string]any, visit func(map[string]any) error) er
 					if !ok || id == "" || len(source) != 2 {
 						return fmt.Errorf("invalid Anthropic file source")
 					}
-					if err := visit(source); err != nil {
+					if err := visit(source, id); err != nil {
 						return err
 					}
 				}
@@ -71,8 +71,8 @@ func fileReferences(body []byte) ([]string, error) {
 		return nil, err
 	}
 	refs := []string{}
-	err = visitFileSources(value, func(source map[string]any) error {
-		refs = append(refs, source["file_id"].(string))
+	err = visitFileSources(value, func(_ map[string]any, id string) error {
+		refs = append(refs, id)
 		return nil
 	})
 	return refs, err
@@ -116,8 +116,7 @@ func replaceFileReferences(body []byte, upstream map[string]string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	replace := func(source map[string]any) error {
-		id := source["file_id"].(string)
+	replace := func(source map[string]any, id string) error {
 		bound, ok := upstream[id]
 		if !ok {
 			return fmt.Errorf("unknown file")

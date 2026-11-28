@@ -5,7 +5,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations"
 )
 
-func predictRequest(source oif.Request) (oif.View, error) {
+func predictRequest(source oif.Request) (PredictRequest, error) {
 	root := source.Document().Root()
 	r := PredictRequest{source: source}
 	if root.Kind() != oif.Object {
@@ -49,11 +49,10 @@ func validSequence(value oif.Value) error {
 	return nil
 }
 func predictResult(request oif.Request, source oif.Result) (oif.View, error) {
-	view, err := predictRequest(request)
+	req, err := predictRequest(request)
 	if err != nil {
 		return nil, err
 	}
-	req := view.(PredictRequest)
 	r := PredictResult{source: source}
 	root := source.Source().Root()
 	if root.Kind() != oif.Array {
