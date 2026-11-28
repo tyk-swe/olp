@@ -3,14 +3,14 @@
   import { formatBudget, formatDate } from '#lib/format.js';
   import {
     budgetState,
-    budgetStateLabel,
-    currentBudgetLimit
+    budgetStateLabel
   } from '#lib/features/access/api-keys/budgetPresentation.js';
+  import { currentBudgetLimit } from '#lib/features/budgets/index.js';
   import {
     isApiKeyExpired,
     isApiKeyUsable
   } from '#lib/features/access/api-keys/apiKeyLifecycle.js';
-  import type { ApiKey } from '#lib/features/access/api-keys/api.js';
+  import type { ApiKey } from '#lib/domain/api-keys/api.js';
 
   let {
     items,

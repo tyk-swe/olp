@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -166,10 +167,22 @@ func SetLocalMFARequired(ctx context.Context, tx pgx.Tx, p authz.Principal, requ
 	return err
 }
 
+func pruneMFAChallenges(ctx context.Context, tx pgx.Tx, userID string) error {
+	rows, err := tx.Query(ctx, `WITH expired AS(DELETE FROM olp.mfa_challenges WHERE expires_at<=clock_timestamp() OR (user_id=$1 AND id IN(SELECT id FROM olp.mfa_challenges WHERE user_id=$1 ORDER BY created_at DESC OFFSET 7)) RETURNING secret_id) SELECT secret_id::text FROM expired WHERE secret_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM olp.mfa_factors WHERE mfa_factors.id=expired.secret_id)`, userID)
+	if err != nil {
+		return err
+	}
+	abandoned, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	_, err = secrets.DeleteByID(ctx, tx, abandoned...)
+	return err
+}
+
 func (s *mfaService) storeMFAFlow(r *http.Request, tx pgx.Tx, f mfaFlow) (string, time.Time, error) {
 	// Bound transient state and delete its expired enrollment secrets together.
-	_, err := tx.Exec(r.Context(), `WITH expired AS(DELETE FROM olp.mfa_challenges WHERE expires_at<=clock_timestamp() OR (user_id=$1 AND id IN(SELECT id FROM olp.mfa_challenges WHERE user_id=$1 ORDER BY created_at DESC OFFSET 7)) RETURNING secret_id) DELETE FROM olp.secrets WHERE id IN(SELECT secret_id FROM expired) AND NOT EXISTS(SELECT 1 FROM olp.mfa_factors WHERE mfa_factors.id=secrets.id)`, f.UserID)
-	if err != nil {
+	if err := pruneMFAChallenges(r.Context(), tx, f.UserID); err != nil {
 		return "", time.Time{}, err
 	}
 	token := secrets.Token()
@@ -189,7 +202,7 @@ func (s *mfaService) loadMFAFlow(r *http.Request, tx pgx.Tx, token string) (mfaF
 func (s *mfaService) readMFAFlow(r *http.Request, q database.Queryer, token string, lock bool) (mfaFlow, error) {
 	var f mfaFlow
 	if len(token) > 256 {
-		return f, httpkit.Fail(401, "mfa_challenge_invalid", "Start authentication again.")
+		return f, problem.Fail(401, "mfa_challenge_invalid", "Start authentication again.")
 	}
 	query := mfaFlowSelectSQL
 	if lock {
@@ -197,7 +210,7 @@ func (s *mfaService) readMFAFlow(r *http.Request, q database.Queryer, token stri
 	}
 	err := q.QueryRow(r.Context(), query, s.access.Auth.Digest(secrets.MFAChallengeDigest, token)).Scan(&f.ID, &f.UserID, &f.UserETag, &f.Revision, &f.SessionID, &f.SecretID, &f.Purpose, &f.Data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return f, httpkit.Fail(401, "mfa_challenge_invalid", "Start authentication again.")
+		return f, problem.Fail(401, "mfa_challenge_invalid", "Start authentication again.")
 	}
 	if err != nil {
 		return f, err
@@ -208,13 +221,13 @@ func (s *mfaService) readMFAFlow(r *http.Request, q database.Queryer, token stri
 			return f, e
 		}
 		if !enabled {
-			return f, httpkit.Fail(401, "mfa_challenge_invalid", "Local sign-in is unavailable. Start authentication again.")
+			return f, problem.Fail(401, "mfa_challenge_invalid", "Local sign-in is unavailable. Start authentication again.")
 		}
 		return f, nil
 	}
 	p, err := s.access.Authenticate(r, q)
 	if err != nil || p.SessionID != *f.SessionID || p.ID != f.UserID {
-		return f, httpkit.Fail(401, "mfa_challenge_invalid", "Start authentication again.")
+		return f, problem.Fail(401, "mfa_challenge_invalid", "Start authentication again.")
 	}
 	return f, nil
 }
@@ -242,7 +255,7 @@ func (s *mfaService) mfaChallenge(r *http.Request, tx pgx.Tx, userID, purpose st
 		methods = append(methods, "webauthn")
 	}
 	if purpose != "bootstrap" && len(methods) == 0 {
-		return httpkit.Reply{}, httpkit.Fail(403, "mfa_recovery_required", "No enrolled factor is available at this public origin. Restore the WebAuthn origin or use offline account recovery.")
+		return httpkit.Reply{}, problem.Fail(403, "mfa_recovery_required", "No enrolled factor is available at this public origin. Restore the WebAuthn origin or use offline account recovery.")
 	}
 	token, until, err := s.storeMFAFlow(r, tx, mfaFlow{ID: ids.New(), UserID: userID, SessionID: session, Purpose: purpose, Data: flowData})
 	if err != nil {

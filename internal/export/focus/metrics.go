@@ -2,7 +2,7 @@ package focus
 
 import (
 	"context"
-	"sync/atomic"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
@@ -28,10 +28,17 @@ func (w *Worker) Metrics(ctx context.Context) []prometheus.Metric {
 		err := row.Scan(&sink, &n)
 		return []prometheus.Metric{pendingDatasets.Sample(float64(n), sink)}, err
 	})
-	w.deliveries.Range(func(k, v any) bool {
-		key := k.(deliveryKey)
-		samples = append(samples, datasetDeliveries.Sample(float64(v.(*atomic.Int64).Load()), key.sink, string(key.outcome)))
-		return true
+	return append(samples, w.deliverySamples()...)
+}
+
+func (w *Worker) deliverySamples() []prometheus.Metric {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Collect(func(yield func(prometheus.Metric) bool) {
+		for key, n := range w.deliveries {
+			if !yield(datasetDeliveries.Sample(float64(n), key.sink, string(key.outcome))) {
+				return
+			}
+		}
 	})
-	return samples
 }

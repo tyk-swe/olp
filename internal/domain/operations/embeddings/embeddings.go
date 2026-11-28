@@ -79,15 +79,14 @@ func Definitions() []operations.Dialect {
 			}
 			return liftResult(request, result, id)
 		}
-		d.Estimate = func(view oif.View) int64 { return view.(Request).estimate }
-		d.Usage = func(view oif.View) *operations.Usage { return cloneUsage(view.(Result).usage) }
-		d.RequiredClient = func(view oif.View) string {
-			r := view.(Request)
+		d.Estimate = operations.OnView(func(r Request) int64 { return r.estimate })
+		d.Usage = operations.OnView(func(r Result) *operations.Usage { return cloneUsage(r.usage) })
+		d.RequiredClient = operations.OnView(func(r Request) string {
 			if r.format.DType != "float32" && r.format.DType != "float" || r.format.Layout != "dense" {
 				return operations.RawVectorClient
 			}
 			return ""
-		}
+		})
 		d.Probe = func(model string) []byte { return probe(id, model) }
 		d.InputText = func(request oif.Request) ([]operations.Text, error) {
 			if id == "cohere-embed-v2" {

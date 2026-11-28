@@ -43,13 +43,20 @@ type scratch struct {
 	heap []uint64
 }
 
-var scratchPool = sync.Pool{New: func() any { return new(scratch) }}
+var scratchPool sync.Pool
+
+func pooledScratch() *scratch {
+	if sc, ok := scratchPool.Get().(*scratch); ok {
+		return sc
+	}
+	return new(scratch)
+}
 
 // getScratch returns a scratch for a piece of n bytes. A scratch that has to
 // grow grows to the next power of two, so a run of slowly lengthening pieces
 // does not reallocate each time.
 func getScratch(n int) *scratch {
-	sc := scratchPool.Get().(*scratch)
+	sc := pooledScratch()
 	if cap(sc.next) < n {
 		size := max(256, 1<<bits.Len(uint(n-1)))
 		sc.next, sc.prev, sc.rank = make([]int32, size), make([]int32, size), make([]uint32, size)

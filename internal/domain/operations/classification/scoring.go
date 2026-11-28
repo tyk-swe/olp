@@ -20,7 +20,7 @@ func validateParameters(value oif.Value) error {
 	}
 	return nil
 }
-func scoringRequest(source oif.Request) (oif.View, error) {
+func scoringRequest(source oif.Request) (ScoringRequest, error) {
 	root := source.Document().Root()
 	input := operations.Member(root, "inputs")
 	sourceSentence := operations.Member(input, "source_sentence")
@@ -43,7 +43,7 @@ func scoringResult(request oif.Request, source oif.Result) (oif.View, error) {
 	}
 	r := ScoringResult{source: source}
 	scores := source.Source().Root()
-	if scores.Kind() != oif.Array || len(scores.Elements()) != len(view.(ScoringRequest).sentences.Elements()) {
+	if scores.Kind() != oif.Array || len(scores.Elements()) != len(view.sentences.Elements()) {
 		return r, operations.Violation("result", "similarity_set_scope")
 	}
 	for _, score := range scores.Elements() {

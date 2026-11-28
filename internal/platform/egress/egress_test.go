@@ -124,11 +124,43 @@ func TestClientPinsDialsToPermittedAddressesAndRefusesRedirects(t *testing.T) {
 	if string(body) != "reached" {
 		t.Fatalf("permitted destination answered %q", body)
 	}
-	if _, err := (Policy{}).Client(time.Second).Get(target.URL); !errors.Is(err, ErrUnsafeDestination) {
+	unlisted, err := (Policy{}).Client(time.Second).Get(target.URL)
+	if unlisted != nil {
+		defer func() { _ = unlisted.Body.Close() }()
+	}
+	if !errors.Is(err, ErrUnsafeDestination) {
 		t.Errorf("a loopback dial without an exception: got %v, want %v", err, ErrUnsafeDestination)
 	}
-	if _, err := loopback.Client(time.Second).Get(redirecting.URL); !errors.Is(err, ErrRedirect) {
+	redirected, err := loopback.Client(time.Second).Get(redirecting.URL)
+	if redirected != nil {
+		defer func() { _ = redirected.Body.Close() }()
+	}
+	if !errors.Is(err, ErrRedirect) {
 		t.Errorf("a redirecting upstream: got %v, want %v", err, ErrRedirect)
+	}
+}
+
+func TestConnectionClientCacheEvictsTheLeastRecentlyUsedClient(t *testing.T) {
+	cache := NewConnectionClientCache(2)
+	client := func(scope string) *http.Client {
+		t.Helper()
+		got, err := cache.ClientScoped(scope, Policy{}, nil, nil, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	first, second := client("first"), client("second")
+	if client("first") != first {
+		t.Fatal("a cached client was not reused")
+	}
+	client("third")
+	if client("first") != first {
+		t.Error("the recently used client was evicted")
+	}
+	if client("second") == second {
+		t.Error("the least recently used client outlived the capacity")
 	}
 }
 
