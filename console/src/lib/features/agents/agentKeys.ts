@@ -1,18 +1,12 @@
-import type { Kind } from './api';
+import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
 
-const publications = ['agent-publications'] as const;
-const publication = <T extends Kind | 'servers'>(kind: T) =>
-  [...publications, kind] as const;
+const servers = [...publicationKeys.root, 'servers'] as const;
 
 export const agentKeys = {
-  server: (id: string) => [...publication('servers'), id] as const,
+  server: (id: string) => [...servers, id] as const,
   call: (id: string) => ['mcp-tool-call', id] as const,
   grants: () => ['mcp-grants'] as const,
-  publications,
-  publication,
-  servers: () => publication('servers'),
-  agents: () => publication('agents'),
-  toolsets: () => publication('toolsets'),
+  servers: () => servers,
   delegationOptions: (keyID: string) =>
     ['agent-delegation-options', keyID] as const,
   runs: (project: string, cursor?: string) =>

@@ -6,7 +6,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { profileKeys } from '../profile/profileKeys';
+  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
   import {
     reauthenticateWithPassword,
     beginIdentityReauthentication

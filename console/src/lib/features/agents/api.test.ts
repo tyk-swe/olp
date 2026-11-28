@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { ApiProblem } from '#lib/management/http.js';
+import { listPublications } from '#lib/domain/publications/api.js';
 import * as api from './api';
 import * as grantApi from './grants/api';
 
@@ -64,9 +65,10 @@ describe('publication HTTP contracts', () => {
               next_cursor: null
             });
       });
-      expect((await api.listPublications(kind)).map((item) => item.id)).toEqual(
-        [id, 'second']
-      );
+      expect((await listPublications(kind)).map((item) => item.id)).toEqual([
+        id,
+        'second'
+      ]);
       expect(await api.getPublication(kind, id)).toEqual(publication);
       expect(await api.getRevision(kind, id, 'revision-b')).toEqual({
         revision_id: 'revision-b'

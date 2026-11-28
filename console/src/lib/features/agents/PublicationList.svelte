@@ -2,9 +2,10 @@
   import type { Project } from '#lib/domain/projects/api.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { listPublications } from './api.js';
-
-  type Kind = 'agents' | 'prompts' | 'toolsets';
+  import type {
+    PublicationKind,
+    PublicationSummary
+  } from '#lib/domain/publications/api.js';
 
   let {
     kind,
@@ -17,11 +18,11 @@
     onCreate,
     onOpen
   }: {
-    kind: Kind;
+    kind: PublicationKind;
     busy: boolean;
     canCreate: boolean;
     pending: boolean;
-    items: Awaited<ReturnType<typeof listPublications>>;
+    items: PublicationSummary[];
     projects: Project[];
     empty: { title: string; body: string };
     onCreate: () => void;

@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { expect, it, vi } from 'vitest';
+import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
 import { agentKeys } from './agentKeys';
 
 it('refreshes shared publication data after a publication update', async () => {
@@ -9,17 +10,15 @@ it('refreshes shared publication data after a publication update', async () => {
     .mockResolvedValueOnce('old')
     .mockResolvedValueOnce('new');
   const options = {
-    queryKey: agentKeys.publication('agents'),
+    queryKey: publicationKeys.list('agents'),
     queryFn: fetchAgents,
     staleTime: Infinity
   };
 
   try {
     expect(await client.fetchQuery(options)).toBe('old');
-    expect(client.getQueryData(agentKeys.agents())).toBe('old');
-    await client.invalidateQueries({ queryKey: agentKeys.publications });
+    await client.invalidateQueries({ queryKey: publicationKeys.root });
     expect(await client.fetchQuery(options)).toBe('new');
-    expect(client.getQueryData(agentKeys.agents())).toBe('new');
   } finally {
     client.clear();
   }
@@ -28,25 +27,26 @@ it('refreshes shared publication data after a publication update', async () => {
 it('keeps publication types separate when reading and invalidating cached data', async () => {
   const client = new QueryClient();
   const publications = [
-    { kind: 'servers', key: agentKeys.servers },
-    { kind: 'agents', key: agentKeys.agents },
-    { kind: 'toolsets', key: agentKeys.toolsets }
-  ] as const;
+    { kind: 'servers', key: agentKeys.servers() },
+    { kind: 'agents', key: publicationKeys.list('agents') },
+    { kind: 'toolsets', key: publicationKeys.list('toolsets') }
+  ];
 
   try {
     for (const publication of publications)
-      client.setQueryData(
-        agentKeys.publication(publication.kind),
-        publication.kind
-      );
+      client.setQueryData(publication.key, publication.kind);
     for (const publication of publications)
-      expect(client.getQueryData(publication.key())).toBe(publication.kind);
+      expect(client.getQueryData(publication.key)).toBe(publication.kind);
 
     await client.invalidateQueries({ queryKey: agentKeys.servers() });
     for (const publication of publications)
-      expect(client.getQueryState(publication.key())?.isInvalidated).toBe(
+      expect(client.getQueryState(publication.key)?.isInvalidated).toBe(
         publication.kind === 'servers'
       );
+
+    await client.invalidateQueries({ queryKey: publicationKeys.root });
+    for (const publication of publications)
+      expect(client.getQueryState(publication.key)?.isInvalidated).toBe(true);
   } finally {
     client.clear();
   }

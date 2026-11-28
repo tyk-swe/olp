@@ -7,7 +7,8 @@
   import SAMLIdentitiesPanel from '../saml/SAMLIdentitiesPanel.svelte';
   import { listSAMLIdentities } from '../saml/api';
   import { oidcFailureMessage } from '#lib/features/identity/login/oidcFailure.js';
-  import { profileKeys } from '#lib/features/identity/profile/profileKeys.js';
+  import { profileQueries } from '#lib/domain/profile/queries.js';
+  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
   import { userKeys } from '#lib/domain/users/userKeys.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
 
@@ -32,8 +33,6 @@
     beginIdentityReauthentication,
     changePassword,
     enrollPassword,
-    getProfile,
-    listOidcIdentities,
     updateProfile
   } from '#lib/features/identity/profile/api.js';
   import { captureResult } from '#lib/editing/result.js';
@@ -72,14 +71,8 @@
   const profileConcurrentNotice = $derived(conflictNotice(profileSync));
   const queryClient = useQueryClient();
 
-  const profile = createQuery(() => ({
-    queryKey: profileKeys.current(),
-    queryFn: getProfile
-  }));
-  const identities = createQuery(() => ({
-    queryKey: profileKeys.oidcIdentities(),
-    queryFn: listOidcIdentities
-  }));
+  const profile = createQuery(profileQueries.current);
+  const identities = createQuery(profileQueries.oidcIdentities);
   const samlIdentities = createQuery(() => ({
     queryKey: profileKeys.saml(),
     queryFn: ({ signal }) => listSAMLIdentities(signal)

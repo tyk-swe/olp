@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, setFieldValue } from '#test/mount.js';
-import { agentKeys } from './agentKeys';
 import type { Publication } from './api';
+import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
 import PublicationsPage from './PublicationsPage.svelte';
 
 it('retries publication refresh after a saved write without submitting the write again', async () => {
@@ -50,7 +50,7 @@ it('retries publication refresh after a saved write without submitting the write
     { kind: 'prompts' },
     {
       configureClient: (client) =>
-        client.setQueryDefaults(agentKeys.publications, { retry: false })
+        client.setQueryDefaults(publicationKeys.root, { retry: false })
     }
   );
   const button = (name: string) => findButton(target, name);

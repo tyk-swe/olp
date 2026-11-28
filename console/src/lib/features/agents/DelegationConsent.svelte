@@ -4,9 +4,8 @@
   import { onMount } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
+  import { profileQueries } from '#lib/domain/profile/queries.js';
   import {
-    profileKeys,
-    getProfile,
     beginIdentityReauthentication,
     reauthenticateWithPassword
   } from '#lib/features/identity/index.js';
@@ -27,8 +26,7 @@
     enabled: role.allows('POST /api/v1/delegation-consents')
   }));
   const profile = createQuery(() => ({
-    queryKey: profileKeys.current(),
-    queryFn: getProfile,
+    ...profileQueries.current(),
     enabled: role.allows('POST /api/v1/delegation-consents')
   }));
   let keyID = $state('');

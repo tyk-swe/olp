@@ -1,5 +1,5 @@
 import { useAction } from '#lib/editing/action.svelte.js';
-import type { listOidcIdentities } from '#lib/features/identity/profile/api.js';
+import type { OidcIdentityList } from '#lib/domain/profile/api.js';
 import {
   startOidcLink,
   unlinkOidc,
@@ -15,10 +15,8 @@ const IDENTITY_UNLINKED =
   'OIDC identity unlinked. All previous sessions were revoked and this browser was rotated.';
 const UNLINK_TARGET_MISSING = 'The identity selected for unlinking is missing.';
 
-type OidcIdentities = Awaited<ReturnType<typeof listOidcIdentities>>;
-
 type ProfileIdentityDependencies = {
-  identities: () => OidcIdentities | undefined;
+  identities: () => OidcIdentityList | undefined;
   refreshSecurityData: () => Promise<unknown>;
   markEnrollmentVerified: () => void;
   clearMessages: () => void;

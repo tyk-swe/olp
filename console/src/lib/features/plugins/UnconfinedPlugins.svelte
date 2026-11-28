@@ -11,9 +11,9 @@
   import { errorMessage } from '#lib/management/http.js';
   import { formatBytes, shortDigest } from '#lib/format.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
+  import { listOidcIdentities } from '#lib/domain/profile/api.js';
   import {
     beginIdentityReauthentication,
-    listOidcIdentities,
     ReauthenticateDialog,
     reauthenticateWithPassword
   } from '#lib/features/identity/index.js';

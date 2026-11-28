@@ -8,6 +8,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
+  import { publicationQueries } from '#lib/domain/publications/queries.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
@@ -16,7 +17,7 @@
   import AgentAuthorizationForm from './AgentAuthorizationForm.svelte';
   import GrantStanding from './GrantStanding.svelte';
   import GrantsServerAuthorization from './GrantsServerAuthorization.svelte';
-  import { getServer, listPublications, listServers, saveServer } from './api';
+  import { getServer, listServers, saveServer } from './api';
   import { listMCPGrants, revokeMCPGrant } from './grants/api';
 
   import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
@@ -42,8 +43,7 @@
     enabled: access.allows('GET /api/v1/mcp-servers')
   }));
   const agents = createQuery(() => ({
-    queryKey: agentKeys.agents(),
-    queryFn: () => listPublications('agents'),
+    ...publicationQueries.list('agents'),
     enabled: access.allows('GET /api/v1/agents')
   }));
   const canManage = $derived(
