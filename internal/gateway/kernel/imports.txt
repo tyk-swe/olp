@@ -11,5 +11,4 @@ managedbatch
 models
 publishedprompt
 quota
-realtimeresponses
 traceingest
