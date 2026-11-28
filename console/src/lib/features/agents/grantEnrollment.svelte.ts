@@ -11,7 +11,7 @@ import {
   startAgentGrant,
   startMCPGrant,
   type MCPGrantAuthorization
-} from './api';
+} from './grants/api';
 
 export type PersonalGrantPhase =
   | { readonly kind: 'idle' }

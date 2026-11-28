@@ -16,14 +16,8 @@
   import AgentAuthorizationForm from './AgentAuthorizationForm.svelte';
   import GrantStanding from './GrantStanding.svelte';
   import GrantsServerAuthorization from './GrantsServerAuthorization.svelte';
-  import {
-    getServer,
-    listMCPGrants,
-    listPublications,
-    listServers,
-    revokeMCPGrant,
-    saveServer
-  } from './api';
+  import { getServer, listPublications, listServers, saveServer } from './api';
+  import { listMCPGrants, revokeMCPGrant } from './grants/api';
 
   import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
   const enrollment = new PersonalGrantEnrollment();
