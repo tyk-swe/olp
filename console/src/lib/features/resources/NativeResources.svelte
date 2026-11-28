@@ -7,7 +7,7 @@
     useMutationIntent,
     usePrincipalLifetime
   } from '#lib/editing/mutationIntent.svelte.js';
-  import { listRoutes, routeKeys } from '#lib/features/routes/index.js';
+  import { routeQueries } from '#lib/domain/routes/queries.js';
   import { errorMessage } from '#lib/management/http.js';
   import NativeResourceFields from './NativeResourceFields.svelte';
   import {
@@ -29,10 +29,7 @@
     queryKey: resourceKeys.contracts(),
     queryFn: ({ signal }) => listNativeEndpoints(signal)
   }));
-  const routes = createQuery(() => ({
-    queryKey: routeKeys.all(),
-    queryFn: ({ signal }) => listRoutes(signal)
-  }));
+  const routes = createQuery(routeQueries.all);
   const action = useAction();
   const intent = useMutationIntent();
   let operation = $state('');

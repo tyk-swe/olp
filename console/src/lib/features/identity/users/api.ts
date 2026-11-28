@@ -3,8 +3,6 @@ import { apiClient } from '#lib/session/client.js';
 import { unwrap, ifMatch } from '#lib/management/http.js';
 import type { User } from '#lib/domain/users/api.js';
 
-export { listUserPage, type User } from '#lib/domain/users/api.js';
-
 type Schemas = components['schemas'];
 
 export type UserPatch = Schemas['UpdateUserRoleRequest'];

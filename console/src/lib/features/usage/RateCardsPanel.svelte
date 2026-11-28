@@ -14,17 +14,9 @@
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import {
-    listOrganizations,
-    listProjects,
-    projectKeys,
-    organizationKeys
-  } from '#lib/features/access/index.js';
-  import {
-    listProviderKinds,
-    listProviderVendors,
-    providerKeys
-  } from '#lib/features/providers/index.js';
+  import { organizationQueries } from '#lib/domain/organizations/queries.js';
+  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { providerQueries } from '#lib/domain/providers/queries.js';
   import {
     createRateCard,
     createRateCardRevision,
@@ -56,22 +48,10 @@
   let effectiveAt = $state('');
   let rows = $state<PriceEntryRow[]>([]);
 
-  const organizations = createQuery(() => ({
-    queryKey: organizationKeys.all,
-    queryFn: ({ signal }) => listOrganizations(signal)
-  }));
-  const projects = createQuery(() => ({
-    queryKey: projectKeys.all,
-    queryFn: ({ signal }) => listProjects(signal)
-  }));
-  const providerKinds = createQuery(() => ({
-    queryKey: providerKeys.kinds(),
-    queryFn: ({ signal }) => listProviderKinds(signal)
-  }));
-  const providerVendors = createQuery(() => ({
-    queryKey: providerKeys.vendors(),
-    queryFn: () => listProviderVendors()
-  }));
+  const organizations = createQuery(organizationQueries.all);
+  const projects = createQuery(projectQueries.all);
+  const providerKinds = createQuery(providerQueries.kinds);
+  const providerVendors = createQuery(providerQueries.vendors);
 
   const cards = createQuery(() => {
     const cursor = pagination.cursor;

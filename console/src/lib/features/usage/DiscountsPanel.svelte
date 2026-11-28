@@ -17,11 +17,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import {
-    listProviderKinds,
-    listProviderVendors,
-    providerKeys
-  } from '#lib/features/providers/index.js';
+  import { providerQueries } from '#lib/domain/providers/queries.js';
   import {
     createDiscount,
     listDiscounts,
@@ -44,14 +40,10 @@
   const pagination = $state(emptyCursorHistory());
 
   const providerKinds = createQuery(() => ({
-    queryKey: providerKeys.kinds(),
-    enabled: services.gatewayAvailable,
-    queryFn: ({ signal }) => listProviderKinds(signal)
+    ...providerQueries.kinds(),
+    enabled: services.gatewayAvailable
   }));
-  const providerVendors = createQuery(() => ({
-    queryKey: providerKeys.vendors(),
-    queryFn: () => listProviderVendors()
-  }));
+  const providerVendors = createQuery(providerQueries.vendors);
 
   $effect(() => {
     if (!providerKind && providerKinds.data?.[0])
