@@ -281,15 +281,19 @@ result to `action.check`, and writes `value` only when `check` returns `true`.
 To report a refused request on the same inputs, pass `serverFields` in
 `feedback`, a map from the API's field names to the form's. `action.error` is
 the message for the whole form. It holds the `formProblem` message after a
-failed check, and it is empty when every field the server named is in the map. A
-form never assigns `action.error`.
+failed check, and it is empty when every field the server named is in the map.
+It is read only, so a component reports a refusal of its own through
+`action.check(formProblem(message))`.
 
 `FormField.svelte` renders a labelled control with its error and hands the
 control the `id` and ARIA attributes to spread. Set `novalidate` on the form so
 the browser does not report a second set of errors, give the form-level message
 `tabindex="-1"` and `data-error-summary`, and call `focusFormError(form)` after
 a failed check or write. `hasChanges(saved, draft)` tells the unsaved changes
-guard whether the draft differs from the saved record.
+guard whether the draft differs from the saved record. A half typed
+`datetime-local` input reads as blank, so a form where blank has a meaning passes
+`holdsIncompleteDateTime(form)` from `src/lib/editing/dateInput.ts` to its
+validator.
 
 ## Page building blocks
 

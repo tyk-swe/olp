@@ -3,6 +3,9 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -26,10 +29,19 @@
   } from '#lib/features/usage/rateCards.js';
   import { rateCardKeys } from '#lib/features/usage/discountKeys.js';
   import RateCardRevisionForm from './RateCardRevisionForm.svelte';
-  import { prepareRateCardRevision, type PriceEntryRow } from './priceEntry';
+  import {
+    emptyRateCardRevisionDraft,
+    rateCardOwnerServerFields,
+    rateCardRevisionServerFields,
+    validateRateCardOwner,
+    validateRateCardRevision,
+    type RateCardOwnerDraft,
+    type RateCardOwnerField,
+    type RateCardRevisionField
+  } from './rateCardDraft';
 
-  const create = useMutation();
-  const publish = useMutation();
+  const create = useMutation<RateCardOwnerField>();
+  const publish = useMutation<RateCardRevisionField>();
   const queryClient = useQueryClient();
   const access = useRole();
   const canEdit = $derived(access.can('pricing.update'));
@@ -40,18 +52,17 @@
     project: 'Project'
   };
 
-  let ownerKind = $state<RateCardOwnerKind>('installation');
-  let ownerOrganization = $state('');
-  let ownerProject = $state('');
+  const ownerDraft = $state<RateCardOwnerDraft>({
+    kind: 'installation',
+    organization: '',
+    project: ''
+  });
   let notice = $state('');
-  const error = $derived(create.error || publish.error);
   const pagination = $state(emptyCursorHistory());
 
   // The revision form edits one card at a time.
   let publishCardId = $state('');
-  let markup = $state('');
-  let effectiveAt = $state('');
-  let rows = $state<PriceEntryRow[]>([]);
+  let revisionDraft = $state(emptyRateCardRevisionDraft());
 
   const organizations = createQuery(organizationQueries.all);
   const projects = createQuery(projectQueries.all);
@@ -66,6 +77,17 @@
     };
   });
 
+  const revisionFormShown = $derived(
+    cards.isSuccess && cards.data.items.some(({ id }) => id === publishCardId)
+  );
+  const unseenPublishError = $derived(
+    revisionFormShown
+      ? ''
+      : [publish.error, ...Object.values(publish.fieldErrors)]
+          .filter(Boolean)
+          .join(' ')
+  );
+
   function ownerText(card: RateCard): string {
     const owner = card.owner;
     if (owner.kind === 'project')
@@ -75,62 +97,58 @@
     return 'Installation';
   }
 
-  async function addCard(event: SubmitEvent) {
+  async function addCard(
+    event: SubmitEvent & { currentTarget: HTMLFormElement }
+  ) {
     event.preventDefault();
+    const form = event.currentTarget;
     if (!canEdit || create.busy) return;
     notice = '';
-    const owner: { kind: typeof ownerKind; id?: string | null } = {
-      kind: ownerKind
-    };
-    if (ownerKind === 'organization') owner.id = ownerOrganization || null;
-    if (ownerKind === 'project') owner.id = ownerProject || null;
-    if (ownerKind !== 'installation' && !owner.id) {
-      create.error = `Choose the ${ownerKind} this card belongs to.`;
-      return;
-    }
-    await create.submit(
-      owner,
+    const checked = validateRateCardOwner($state.snapshot(ownerDraft));
+    if (!create.check(checked)) return focusFormError(form);
+    const accepted = await create.submit(
+      checked.value,
       (input, requestId) => createRateCard(input, requestId),
       async () => {
         notice = 'Rate card created. Publish a revision to charge with it.';
         await queryClient.invalidateQueries({ queryKey: rateCardKeys.all });
       },
-      { failure: (problem) => errorMessage(problem) }
+      { serverFields: rateCardOwnerServerFields(checked.value.kind) }
     );
+    if (!accepted) await focusFormError(form);
   }
 
-  async function publishRevision(event: SubmitEvent) {
+  async function publishRevision(
+    event: SubmitEvent & { currentTarget: HTMLFormElement }
+  ) {
     event.preventDefault();
+    const form = event.currentTarget;
     if (!canEdit || publish.busy || !publishCardId) return;
     notice = '';
-    if (!markup.trim()) {
-      publish.error = 'A revision needs a markup.';
-      return;
-    }
-    const prepared = prepareRateCardRevision(markup, effectiveAt, rows);
-    if (!prepared.ok) {
-      publish.error = errorMessage(prepared.error);
-      return;
-    }
-    await publish.submit(
-      { cardId: publishCardId, revision: prepared.value },
+    const checked = validateRateCardRevision(
+      $state.snapshot(revisionDraft),
+      holdsIncompleteDateTime(form)
+    );
+    if (!publish.check(checked)) return focusFormError(form);
+    const accepted = await publish.submit(
+      { cardId: publishCardId, revision: checked.value },
       ({ cardId, revision }, requestId) =>
         createRateCardRevision(cardId, revision, requestId),
       async () => {
         notice = 'Revision published. New usage will charge under it.';
         publishCardId = '';
-        rows = [];
-        markup = '';
+        revisionDraft = { ...revisionDraft, markup: '', rows: [] };
         await queryClient.invalidateQueries({ queryKey: rateCardKeys.all });
       },
-      { failure: (problem) => errorMessage(problem) }
+      { serverFields: rateCardRevisionServerFields }
     );
+    if (!accepted) await focusFormError(form);
   }
 
   function startPublish(card: RateCard) {
     publishCardId = publishCardId === card.id ? '' : card.id;
-    create.error = '';
-    publish.error = '';
+    create.dismiss();
+    publish.dismiss();
     notice = '';
   }
 </script>
@@ -149,55 +167,71 @@
   {#if !canEdit}<ReadOnlyNote>
       Your role can view rate cards but not publish them.
     </ReadOnlyNote>{/if}
-  {#if error}<Callout tone="danger">{error}</Callout>{/if}
+  {#if unseenPublishError}<Callout tone="danger">
+      {unseenPublishError}
+    </Callout>{/if}
   {#if notice}<Callout tone="success">{notice}</Callout>{/if}
-  <form class="card card-form" onsubmit={addCard}>
+  <form class="card card-form" novalidate onsubmit={addCard}>
     <div class="form-grid">
-      <div class="form-field">
-        <label for="card-owner-kind">Owner kind</label><select
-          id="card-owner-kind"
-          bind:value={ownerKind}
-          disabled={!canEdit}
-        >
-          {#each Object.entries(ownerKindLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </div>
-      {#if ownerKind === 'organization'}
-        <div class="form-field">
-          <label for="card-organization">Organization</label><select
-            id="card-organization"
-            bind:value={ownerOrganization}
+      <FormField label="Owner kind" error={create.fieldErrors.kind}>
+        {#snippet control(attributes)}
+          <select
+            {...attributes}
+            bind:value={ownerDraft.kind}
             disabled={!canEdit}
           >
-            <option value="">
-              Choose an organization
-            </option>{#each organizations.data ?? [] as org (org.id)}<option
-                value={org.id}
-              >
-                {org.name}
-              </option>{/each}
+            {#each Object.entries(ownerKindLabels) as [value, label] (value)}
+              <option {value}>{label}</option>
+            {/each}
           </select>
-        </div>
-      {:else if ownerKind === 'project'}
-        <div class="form-field">
-          <label for="card-project">Project</label><select
-            id="card-project"
-            bind:value={ownerProject}
-            disabled={!canEdit}
-          >
-            <option value="">
-              Choose a project
-            </option>{#each projects.data ?? [] as project (project.id)}<option
-                value={project.id}
-              >
-                {project.name}
-              </option>{/each}
-          </select>
-        </div>
+        {/snippet}
+      </FormField>
+      {#if ownerDraft.kind === 'organization'}
+        <FormField label="Organization" error={create.fieldErrors.organization}>
+          {#snippet control(attributes)}
+            <select
+              {...attributes}
+              bind:value={ownerDraft.organization}
+              disabled={!canEdit}
+            >
+              <option value="">
+                Choose an organization
+              </option>{#each organizations.data ?? [] as org (org.id)}<option
+                  value={org.id}
+                >
+                  {org.name}
+                </option>{/each}
+            </select>
+          {/snippet}
+        </FormField>
+      {:else if ownerDraft.kind === 'project'}
+        <FormField label="Project" error={create.fieldErrors.project}>
+          {#snippet control(attributes)}
+            <select
+              {...attributes}
+              bind:value={ownerDraft.project}
+              disabled={!canEdit}
+            >
+              <option value="">
+                Choose a project
+              </option>{#each projects.data ?? [] as project (project.id)}<option
+                  value={project.id}
+                >
+                  {project.name}
+                </option>{/each}
+            </select>
+          {/snippet}
+        </FormField>
       {/if}
     </div>
+    {#if create.error}<p
+        class="inline-problem"
+        role="alert"
+        tabindex="-1"
+        data-error-summary
+      >
+        {create.error}
+      </p>{/if}
     <button
       class="button button-primary"
       type="submit"
@@ -259,12 +293,12 @@
               <tr>
                 <td colspan="4">
                   <RateCardRevisionForm
-                    cardId={card.id}
-                    bind:rows
-                    bind:markup
-                    bind:effectiveAt
+                    bind:draft={revisionDraft}
                     {canEdit}
                     busy={publish.busy}
+                    error={publish.error}
+                    fieldErrors={publish.fieldErrors}
+                    onRemovePrice={publish.dismiss}
                     kinds={providerKinds.data ?? []}
                     vendors={providerVendors.data ?? []}
                     onSubmit={publishRevision}

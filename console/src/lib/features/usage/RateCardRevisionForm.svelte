@@ -1,60 +1,75 @@
 <script lang="ts">
+  import FormField from '#lib/components/FormField.svelte';
+  import type { FieldErrors } from '#lib/editing/validation.js';
   import PriceFields from './PriceFields.svelte';
   import { operationKinds } from './history/api';
-  import { emptyPriceRow, type PriceEntryRow } from './priceEntry.js';
+  import { emptyPriceRow } from './priceEntry.js';
+  import type {
+    RateCardRevisionDraft,
+    RateCardRevisionField
+  } from './rateCardDraft';
   import type {
     ProviderKindCapability,
     ProviderVendor
   } from '#lib/domain/providers/api.js';
 
   let {
-    cardId,
-    rows = $bindable(),
-    markup = $bindable(),
-    effectiveAt = $bindable(),
+    draft = $bindable(),
     canEdit,
     busy,
+    error,
+    fieldErrors,
     kinds,
     vendors,
+    onRemovePrice,
     onSubmit
   }: {
-    cardId: string;
-    rows: PriceEntryRow[];
-    markup: string;
-    effectiveAt: string;
+    draft: RateCardRevisionDraft;
     canEdit: boolean;
     busy: boolean;
+    error: string;
+    fieldErrors: FieldErrors<RateCardRevisionField>;
     kinds: ProviderKindCapability[];
     vendors: ProviderVendor[];
-    onSubmit: (event: SubmitEvent) => void;
+    onRemovePrice: () => void;
+    onSubmit: (event: SubmitEvent & { currentTarget: HTMLFormElement }) => void;
   } = $props();
 </script>
 
-<form class="revision-form" onsubmit={onSubmit}>
+<form class="revision-form" novalidate onsubmit={onSubmit}>
   <div class="form-grid">
-    <div class="form-field">
-      <label for={`markup-${cardId}`}>Markup</label><input
-        id={`markup-${cardId}`}
-        bind:value={markup}
-        inputmode="decimal"
-        placeholder="1.25"
-        required
-        disabled={!canEdit}
-      />
-    </div>
-    <div class="form-field">
-      <label for={`revision-effective-${cardId}`}>Effective at</label><input
-        id={`revision-effective-${cardId}`}
-        bind:value={effectiveAt}
-        type="datetime-local"
-        aria-describedby="card-effective-help"
-        disabled={!canEdit}
-      /><small id="card-effective-help">
-        Leave blank to apply immediately.
-      </small>
-    </div>
+    <FormField label="Markup" error={fieldErrors.markup}>
+      {#snippet control(attributes)}
+        <input
+          {...attributes}
+          bind:value={draft.markup}
+          inputmode="decimal"
+          placeholder="1.25"
+          required
+          disabled={!canEdit}
+        />
+      {/snippet}
+    </FormField>
+    <FormField label="Effective at" error={fieldErrors.effectiveAt}>
+      {#snippet control(attributes)}
+        <input
+          {...attributes}
+          aria-describedby={[
+            attributes['aria-describedby'],
+            'card-effective-help'
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          bind:value={draft.effectiveAt}
+          type="datetime-local"
+          disabled={!canEdit}
+        /><small id="card-effective-help">
+          Leave blank to apply immediately.
+        </small>
+      {/snippet}
+    </FormField>
   </div>
-  {#each rows as row, index (index)}
+  {#each draft.rows as row, index (index)}
     <fieldset class="extra-components card">
       <legend>Explicit price {index + 1}</legend>
       <div class="form-grid">
@@ -84,14 +99,16 @@
               </option>{/each}
           </select>
         </div>
-        <div class="form-field">
-          <label for={`card-model-${index}`}>Model</label><input
-            id={`card-model-${index}`}
-            bind:value={row.model}
-            required
-            disabled={!canEdit}
-          />
-        </div>
+        <FormField label="Model" error={fieldErrors[`model-${index}`]}>
+          {#snippet control(attributes)}
+            <input
+              {...attributes}
+              bind:value={row.model}
+              required
+              disabled={!canEdit}
+            />
+          {/snippet}
+        </FormField>
         <div class="form-field">
           <label for={`card-operation-${index}`}>Operation</label><select
             id={`card-operation-${index}`}
@@ -135,7 +152,8 @@
         type="button"
         class="text-button"
         onclick={() => {
-          rows = rows.filter((_, i) => i !== index);
+          draft.rows = draft.rows.filter((_, i) => i !== index);
+          onRemovePrice();
         }}
       >
         Remove price
@@ -146,11 +164,19 @@
     type="button"
     class="text-button"
     onclick={() => {
-      rows = [...rows, emptyPriceRow(kinds[0]?.kind ?? '')];
+      draft.rows = [...draft.rows, emptyPriceRow(kinds[0]?.kind ?? '')];
     }}
   >
     Add explicit price
   </button>
+  {#if error}<p
+      class="inline-problem"
+      role="alert"
+      tabindex="-1"
+      data-error-summary
+    >
+      {error}
+    </p>{/if}
   <button
     class="button button-primary"
     type="submit"

@@ -8,6 +8,11 @@ export type RateCard = components['schemas']['RateCard'];
 export type RateCardRevision = components['schemas']['RateCardRevision'];
 export type CardPriceDraft = components['schemas']['RateCardPriceEntry'];
 export type RateCardOwnerKind = components['schemas']['RateCardOwner']['kind'];
+export type RateCardRevisionInput = {
+  effective_at?: string;
+  markup: string;
+  prices?: CardPriceDraft[];
+};
 
 export async function listRateCards(
   cursor?: string
@@ -31,7 +36,7 @@ export async function createRateCard(
 
 export async function createRateCardRevision(
   cardId: string,
-  draft: { effective_at?: string; markup: string; prices?: CardPriceDraft[] },
+  draft: RateCardRevisionInput,
   requestId: string
 ): Promise<RateCardRevision> {
   const { data, error, response } = await apiClient.POST(

@@ -24,6 +24,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { formatDay } from '#lib/format.js';
   import { updateMembers } from './bulk';
@@ -124,9 +125,14 @@
         await refreshUserViews();
         if (result.updated.length)
           notify(`Updated ${result.updated.length} of ${members.length}`);
-        write.error = result.failed
-          .map(({ user, message }) => `${user.display_name}: ${message}`)
-          .join(' ');
+        if (result.failed.length)
+          write.check(
+            formProblem(
+              result.failed
+                .map(({ user, message }) => `${user.display_name}: ${message}`)
+                .join(' ')
+            )
+          );
       },
       { key: 'bulk' }
     );

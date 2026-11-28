@@ -1,4 +1,5 @@
 import { useAction } from '#lib/editing/action.svelte.js';
+import { formProblem } from '#lib/editing/validation.js';
 import type { OidcIdentityList } from '#lib/domain/profile/api.js';
 import {
   startOidcLink,
@@ -48,7 +49,7 @@ export function useProfileIdentity(deps: ProfileIdentityDependencies) {
       return;
     }
     if (!resourceId) {
-      identity.error = UNLINK_TARGET_MISSING;
+      identity.check(formProblem(UNLINK_TARGET_MISSING));
       return;
     }
     pendingIdentityAction = { purpose, resourceId };

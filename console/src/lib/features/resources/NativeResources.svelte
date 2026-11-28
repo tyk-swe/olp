@@ -119,7 +119,7 @@
     upload = false;
     body = query = '{}';
     result = '';
-    action.error = '';
+    action.dismiss();
     clearDownload();
   }
 
