@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { ApiProblem } from '#lib/management/http.js';
 import * as api from './api';
+import * as grantApi from './grants/api';
 
 const id = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
 const publication: api.Publication = {
@@ -151,7 +152,7 @@ describe('publication HTTP contracts', () => {
 describe('server and execution HTTP contracts', () => {
   it.each([
     ['mcp-servers', api.listServers],
-    ['mcp-user-grants', api.listMCPGrants]
+    ['mcp-user-grants', grantApi.listMCPGrants]
   ] as const)(
     'collects %s pages without losing the cursor',
     async (collection, list) => {
@@ -306,9 +307,9 @@ describe('personal grant HTTP journey', () => {
         expires_at: 'expires'
       });
     });
-    expect((await api.startMCPGrant('server-a', 'key-a')).enrollment_id).toBe(
-      'enrollment-a'
-    );
+    expect(
+      (await grantApi.startMCPGrant('server-a', 'key-a')).enrollment_id
+    ).toBe('enrollment-a');
     serve(async (request) => {
       route(request, 'POST', '/api/v1/mcp-grant-enrollments/claim');
       expect(await request.json()).toEqual({
@@ -317,7 +318,7 @@ describe('personal grant HTTP journey', () => {
       });
       return json({ state: 'pending', enrollment: { id: 'enrollment-a' } });
     });
-    expect((await api.claimMCPGrant('enrollment-a', 'token')).state).toBe(
+    expect((await grantApi.claimMCPGrant('enrollment-a', 'token')).state).toBe(
       'pending'
     );
     for (const flow of ['authorization_code', 'device_code'] as const) {
@@ -334,7 +335,8 @@ describe('personal grant HTTP journey', () => {
         });
       });
       expect(
-        (await api.authorizeMCPGrant('enrollment-a', flow)).authorization_url
+        (await grantApi.authorizeMCPGrant('enrollment-a', flow))
+          .authorization_url
       ).toBe(`https://identity.example.test/${flow}`);
     }
     serve(async (request) => {
@@ -351,7 +353,7 @@ describe('personal grant HTTP journey', () => {
     });
     expect(
       (
-        await api.completeMCPGrant(
+        await grantApi.completeMCPGrant(
           'enrollment-a',
           'one-use-code',
           'exact-state'
@@ -363,38 +365,59 @@ describe('personal grant HTTP journey', () => {
       expect(request.body).toBeNull();
       return json({ state: 'denied' });
     });
-    expect((await api.pollMCPGrant('enrollment-a')).state).toBe('denied');
+    expect((await grantApi.pollMCPGrant('enrollment-a')).state).toBe('denied');
     serve((request) => {
       route(request, 'DELETE', '/api/v1/mcp-user-grants/grant-a');
       return json({ state: 'revoked' });
     });
-    expect(await api.revokeMCPGrant('grant-a')).toEqual({ state: 'revoked' });
+    expect(await grantApi.revokeMCPGrant('grant-a')).toEqual({
+      state: 'revoked'
+    });
+  });
+
+  it('rejects invalid links in grant completion and poll responses', async () => {
+    serve(() => json({ state: 'pending', authorization_url: '/authorize' }));
+    await expect(
+      grantApi.completeMCPGrant('enrollment-a', 'code', 'state')
+    ).rejects.toMatchObject({ problem: { status: 502 } });
+
+    serve(() =>
+      json({
+        state: 'pending',
+        device: { verification_url: 'ftp://identity.example.test/device' }
+      })
+    );
+    await expect(grantApi.pollMCPGrant('enrollment-a')).rejects.toMatchObject({
+      problem: { status: 502 }
+    });
   });
 
   it('propagates one-use, foreign-user and provider refusals instead of returning successful standing', async () => {
     serve(() => json({ status: 409, title: 'Enrollment already used' }, 409));
-    await expect(api.claimMCPGrant('used', 'token')).rejects.toMatchObject({
-      problem: { status: 409 }
-    });
+    await expect(grantApi.claimMCPGrant('used', 'token')).rejects.toMatchObject(
+      {
+        problem: { status: 409 }
+      }
+    );
     serve(() =>
       json({ status: 403, title: 'Enrollment belongs to another user' }, 403)
     );
     await expect(
-      api.completeMCPGrant('foreign', 'code', 'state')
+      grantApi.completeMCPGrant('foreign', 'code', 'state')
     ).rejects.toMatchObject({ problem: { status: 403 } });
     serve(() => json({ status: 422, title: 'Authorization refused' }, 422));
-    await expect(api.pollMCPGrant('denied')).rejects.toMatchObject({
+    await expect(grantApi.pollMCPGrant('denied')).rejects.toMatchObject({
       problem: { status: 422 }
     });
-    await expect(api.revokeMCPGrant('foreign')).rejects.toBeInstanceOf(
+    await expect(grantApi.revokeMCPGrant('foreign')).rejects.toBeInstanceOf(
       ApiProblem
     );
     await expect(
-      api.authorizeMCPGrant('foreign', 'device_code')
+      grantApi.authorizeMCPGrant('foreign', 'device_code')
     ).rejects.toBeInstanceOf(ApiProblem);
-    await expect(api.startMCPGrant('foreign', 'key')).rejects.toBeInstanceOf(
-      ApiProblem
-    );
+    await expect(
+      grantApi.startMCPGrant('foreign', 'key')
+    ).rejects.toBeInstanceOf(ApiProblem);
   });
 });
 
