@@ -22,6 +22,7 @@ export type MCPCatalogPreview =
   components['schemas']['MCPCatalogPreviewResponse'];
 export type MCPServerUpdate = components['schemas']['UpdateMCPServerRequest'];
 export type Revision = components['schemas']['AgentPublicationRevision'];
+export type PublicationLabel = NonNullable<Revision['labels']>[number];
 export type Exposure = components['schemas']['ExecutionDebit'];
 export type ToolCall = components['schemas']['MCPToolCallResponse'];
 export type DelegationConsentRequest =
@@ -276,7 +277,7 @@ export async function retire(
 }
 export async function setLabel(
   current: PublicationIdentity,
-  label: 'production' | 'staging',
+  label: PublicationLabel,
   revision: string,
   requestId: string
 ) {

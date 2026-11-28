@@ -7,6 +7,7 @@ import { compactQuery } from '#lib/management/query.js';
 export type RateCard = components['schemas']['RateCard'];
 export type RateCardRevision = components['schemas']['RateCardRevision'];
 export type CardPriceDraft = components['schemas']['RateCardPriceEntry'];
+export type RateCardOwnerKind = components['schemas']['RateCardOwner']['kind'];
 
 export async function listRateCards(
   cursor?: string
@@ -18,10 +19,7 @@ export async function listRateCards(
 }
 
 export async function createRateCard(
-  owner: {
-    kind: components['schemas']['RateCardOwner']['kind'];
-    id?: string | null;
-  },
+  owner: { kind: RateCardOwnerKind; id?: string | null },
   requestId: string
 ): Promise<RateCard> {
   const { data, error, response } = await apiClient.POST('/api/v1/rate-cards', {

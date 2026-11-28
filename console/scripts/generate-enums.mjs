@@ -34,6 +34,7 @@ const enums = {
   GUARDRAIL_PHASES: schemas.GuardrailPolicyEntry.properties.phase,
   GUARDRAIL_TYPES: schemas.CreateGuardrailRequest.properties.type,
   PASSTHROUGH_METHODS: schemas.PassthroughConfig.properties.methods.items,
+  PROVIDER_RESOURCE_KINDS: queryParameter('/api/v1/provider-resources', 'kind'),
   RETRY_CLASSES: schemas.RouteRetry.propertyNames,
   SIGNATURE_ALGORITHMS: schemas.WorkloadIssuerWrite.properties.algorithms.items,
   SIGNED_SINK_STREAMS: schemas.CreateSinkRequest.properties.streams.items,

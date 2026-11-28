@@ -3,6 +3,7 @@ import type {
   MCPServer,
   MCPServerUpdate,
   Publication,
+  PublicationLabel,
   ToolPin
 } from './api';
 import type { PublicationKind } from '#lib/domain/publications/api.js';
@@ -306,9 +307,6 @@ export function publicationInput(
   };
 }
 export type PublicationIdentity = Pick<Publication, 'id' | 'etag'>;
-type PublicationLabel = NonNullable<
-  components['schemas']['AgentPublicationRevision']['labels']
->[number];
 export type PublicationAction =
   'save' | 'publish' | 'retire' | PublicationLabel;
 export type PublicationCommand =

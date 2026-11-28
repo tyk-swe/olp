@@ -20,6 +20,7 @@
   import {
     createRateCard,
     createRateCardRevision,
+    type RateCardOwnerKind,
     listRateCards,
     type RateCard
   } from '#lib/features/usage/rateCards.js';
@@ -33,9 +34,13 @@
   const access = useRole();
   const canEdit = $derived(access.can('pricing.update'));
 
-  let ownerKind = $state<'installation' | 'organization' | 'project'>(
-    'installation'
-  );
+  const ownerKindLabels: Record<RateCardOwnerKind, string> = {
+    installation: 'Installation',
+    organization: 'Organization',
+    project: 'Project'
+  };
+
+  let ownerKind = $state<RateCardOwnerKind>('installation');
   let ownerOrganization = $state('');
   let ownerProject = $state('');
   let notice = $state('');
@@ -154,11 +159,9 @@
           bind:value={ownerKind}
           disabled={!canEdit}
         >
-          <option value="installation">Installation</option><option
-            value="organization"
-          >
-            Organization
-          </option><option value="project">Project</option>
+          {#each Object.entries(ownerKindLabels) as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
         </select>
       </div>
       {#if ownerKind === 'organization'}
