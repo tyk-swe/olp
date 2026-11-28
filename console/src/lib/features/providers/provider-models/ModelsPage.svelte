@@ -2,12 +2,12 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import BulkRouteCreation from './BulkRouteCreation.svelte';
   import ModelInventoryTable from './ModelInventoryTable.svelte';
   import { overviewKeys } from '#lib/features/overview/index.js';
-  import { providerKeys } from '#lib/features/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 
   import { resolve } from '$app/paths';
+  import type { Component } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -17,7 +17,7 @@
     resetCursor
   } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
-  import { getProvider } from '#lib/features/providers/providers.js';
+  import { getProvider } from '#lib/domain/providers/api.js';
   import {
     listProviderModelInventoryPage,
     setProviderModel,
@@ -26,7 +26,25 @@
   import { errorMessage } from '#lib/management/http.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
+  import type { components } from '#lib/management/schema.js';
 
+  let {
+    BulkRoutes
+  }: {
+    BulkRoutes: Component<{
+      models: ProviderModelInventory[];
+      canManage: boolean;
+      outdated: boolean;
+    }>;
+  } = $props();
+  const surfaceLabels: Partial<
+    Record<components['schemas']['Surface'] | 'all', string>
+  > = {
+    all: 'All surfaces',
+    openai: 'OpenAI',
+    anthropic: 'Anthropic',
+    gemini: 'Gemini'
+  };
   const access = useRole();
   const canManage = $derived(access.can('providers.manage'));
   const queryClient = useQueryClient();
@@ -218,13 +236,9 @@
       bind:value={surface}
       onchange={debounce.applyNow}
     >
-      <option value="all">All surfaces</option><option value="openai">
-        OpenAI
-      </option><option value="anthropic">Anthropic</option><option
-        value="gemini"
-      >
-        Gemini
-      </option>
+      {#each Object.entries(surfaceLabels) as [value, label] (value)}
+        <option {value}>{label}</option>
+      {/each}
     </select>
   </label>
   <label class="filter-choice">
@@ -240,7 +254,7 @@
   </label>
 </div>
 
-<BulkRouteCreation
+<BulkRoutes
   models={inventory}
   {canManage}
   outdated={models.isPlaceholderData}

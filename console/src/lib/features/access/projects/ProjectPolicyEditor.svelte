@@ -1,10 +1,11 @@
 <script lang="ts" generics="Doc extends { etag: string }, Form, Input">
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem, type Validation } from '#lib/editing/validation.js';
   import { untrack, type Component, type Snippet } from 'svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
-  import { projectKeys } from './projectKeys';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
 
   let {
     name,
@@ -67,17 +68,22 @@
     const result = await policy.refetch();
     if (result.data) {
       load(result.data);
-      action.error = '';
+      action.reset();
     }
+  }
+
+  function checkForm(): Validation<Input, never> {
+    const problem = validate(form);
+    return problem ? formProblem(problem) : { ok: true, value: toInput(form) };
   }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (action.busy || !editable) return;
-    action.error = validate(form);
-    if (action.error) return;
+    const checked = checkForm();
+    if (!action.check(checked)) return;
     await action.run(
-      () => save(etag, toInput(form)),
+      () => save(etag, checked.value),
       async (saved) => {
         client.setQueryData(queryKey, saved);
         load(saved);
@@ -89,41 +95,46 @@
 </script>
 
 <section aria-label={`Project ${name}`}>
-  {#if policy.isPending}
-    <p role="status">Loading {name}…</p>
-  {:else if policy.isError}
-    <p class="inline-problem" role="alert">{errorMessage(policy.error)}</p>
-    <button class="button button-secondary" type="button" onclick={reload}>
-      Retry {name}
-    </button>
-  {:else if etag}
-    <form onsubmit={submit}>
-      <p class="muted">{help}</p>
-      <Fields bind:form {prefix} disabled={action.busy || !editable} />
-      {#if policy.data && extra}{@render extra(policy.data)}{/if}
-      {#if action.error}<p class="inline-problem" role="alert">
-          {action.error}
-        </p>{/if}
+  <QueryView
+    query={{
+      isPending: policy.isPending,
+      isError: policy.isError,
+      error: policy.error,
+      refetch: reload
+    }}
+    loading={`Loading ${name}…`}
+    retryLabel={`Retry ${name}`}
+    compact
+  >
+    {#if etag}
+      <form onsubmit={submit}>
+        <p class="muted">{help}</p>
+        <Fields bind:form {prefix} disabled={action.busy || !editable} />
+        {#if policy.data && extra}{@render extra(policy.data)}{/if}
+        {#if action.error}<p class="inline-problem" role="alert">
+            {action.error}
+          </p>{/if}
 
-      <div class="actions">
-        {#if editable}<button
-            class="button button-primary"
-            type="submit"
+        <div class="actions">
+          {#if editable}<button
+              class="button button-primary"
+              type="submit"
+              disabled={action.busy}
+            >
+              {action.busy ? 'Saving…' : `Save ${name}`}
+            </button>{/if}
+          <button
+            type="button"
+            class="button button-secondary"
             disabled={action.busy}
+            onclick={reload}
           >
-            {action.busy ? 'Saving…' : `Save ${name}`}
-          </button>{/if}
-        <button
-          type="button"
-          class="button button-secondary"
-          disabled={action.busy}
-          onclick={reload}
-        >
-          Reload saved policy
-        </button>
-      </div>
-    </form>
-  {/if}
+            Reload saved policy
+          </button>
+        </div>
+      </form>
+    {/if}
+  </QueryView>
 </section>
 
 <style>

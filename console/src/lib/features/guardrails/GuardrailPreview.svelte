@@ -4,20 +4,17 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { apiKeyKeys, listApiKeys } from '#lib/features/access/index.js';
-  import {
-    listOperationDialects,
-    listRoutes,
-    routeKeys,
-    selectActiveRoutes
-  } from '#lib/features/routes/index.js';
+  import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
+  import { routeQueries } from '#lib/domain/routes/queries.js';
   import { errorMessage } from '#lib/management/http.js';
+  import type { components } from '#lib/management/schema.js';
   import {
     getGuardrailPreview,
     type PreviewEntry,
     type PreviewSelection
   } from './api';
-  import { guardrailKeys } from './guardrailKeys';
+  import { guardrailKeys } from '#lib/domain/guardrails/guardrailKeys.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
   const generation = [
     ['openai-chat', 'OpenAI Chat Completions'],
@@ -36,14 +33,18 @@
     realtime: ['openai-realtime', 'gemini-live', 'native-duplex'],
     passthrough: ['native']
   };
-  const transformed = [
+  const transformed: readonly string[] = [
     'openai-embeddings',
     'openai-moderation',
     'rerank',
     'openai-input-tokens',
     'anthropic-count-tokens',
     'gemini-count-tokens'
-  ];
+  ] satisfies components['schemas']['SimulationDialect'][];
+  const deliveryLabels: Record<
+    NonNullable<PreviewSelection['mode']>,
+    string
+  > = { unary: 'Buffered', streaming: 'Streaming' };
   const partialNotice =
     'This preview shows only guardrails you can view. Full-policy compatibility is not shown.';
   const notes: Record<PreviewEntry['notes'][number], string> = {
@@ -55,19 +56,16 @@
   };
 
   const routes = createQuery(() => ({
-    queryKey: routeKeys.all(),
-    notifyOnChangeProps: 'all',
-    queryFn: ({ signal }) => listRoutes(signal)
+    ...routeQueries.all(),
+    notifyOnChangeProps: 'all'
   }));
   const keys = createQuery(() => ({
-    queryKey: apiKeyKeys.list(),
-    notifyOnChangeProps: 'all',
-    queryFn: ({ signal }) => listApiKeys(signal)
+    ...apiKeyQueries.all(),
+    notifyOnChangeProps: 'all'
   }));
   const dialects = createQuery(() => ({
-    queryKey: routeKeys.dialects(),
-    notifyOnChangeProps: 'all',
-    queryFn: ({ signal }) => listOperationDialects(signal)
+    ...routeQueries.dialects(),
+    notifyOnChangeProps: 'all'
   }));
   let routeId = $state('');
   let keyId = $state('');
@@ -238,8 +236,9 @@
           <label class="form-field">
             Delivery mode
             <select bind:value={delivery}>
-              <option value="unary">Buffered</option>
-              <option value="streaming">Streaming</option>
+              {#each Object.entries(deliveryLabels) as [value, label] (value)}
+                <option {value}>{label}</option>
+              {/each}
             </select>
           </label>
         {/if}

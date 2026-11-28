@@ -136,7 +136,7 @@ func (t turn) pinGeneration(ctx context.Context, input geminilifecycle.Interacti
 		})
 		return pin, previous{}, e
 	}
-	parent, upstream, err := t.kernel.Deps.Resources.ReadInteractionContract(ctx, t.authority.ID, input.Previous)
+	parent, upstream, err := t.store.ReadInteractionContract(ctx, t.authority.ID, input.Previous)
 	if errors.Is(err, resources.ErrNotFound) || parent != nil && parent.RouteSlug != input.Model {
 		return nil, previous{}, fault.InvalidRequest("invalid_previous_interaction_id", "The previous Interaction is not owned by this key and route.", new("previous_interaction_id"))
 	}
@@ -189,7 +189,7 @@ func (t turn) answerGeneration(ctx context.Context, pin *kernel.Pin, response *k
 		t.refuse(e)
 		return
 	}
-	kernel.RecordInteractionUsage(response.Exchange, result.Source.Root())
+	t.recordInteractionUsage(response.Exchange, result.Source.Root())
 	switch {
 	case result.Status == "failed":
 		response.Exchange.Complete(kernel.ClassUpstreamServer)
