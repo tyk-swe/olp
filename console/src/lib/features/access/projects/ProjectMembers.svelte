@@ -2,6 +2,7 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import {
@@ -122,20 +123,12 @@
 
 {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
 
-{#if members.isPending}
-  <div class="loading-state" role="status">Loading members…</div>
-{:else if members.isError}
-  <Callout tone="danger" title="Members didn’t load">
-    {errorMessage(members.error)}
-    {#snippet actions()}<button
-        class="button button-secondary"
-        type="button"
-        onclick={() => members.refetch()}
-      >
-        Try again
-      </button>{/snippet}
-  </Callout>
-{:else}
+<QueryView
+  query={members}
+  loading="Loading members…"
+  errorTitle="Members didn’t load"
+  retryLabel="Try again"
+>
   <ScrollTable label="Project members">
     <table class="data-table">
       <thead>
@@ -146,7 +139,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each members.data.items as member (member.user_id)}
+        {#each members.data?.items ?? [] as member (member.user_id)}
           <tr>
             <td>{member.display_name}</td>
             <td>{member.email}</td>
@@ -183,9 +176,9 @@
   </ScrollTable>
   <CursorPagination
     label="Member pages"
-    {...cursorPaginationProps(pagination, members.data.nextCursor)}
+    {...cursorPaginationProps(pagination, members.data?.nextCursor)}
   />
-{/if}
+</QueryView>
 
 <form class="add" aria-label="Add a member" onsubmit={add}>
   <div class="form-field">

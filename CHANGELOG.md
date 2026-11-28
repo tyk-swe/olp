@@ -39,6 +39,8 @@ semantic versioning and take their source from root `package.json`. The
 
 ### Changed
 
+- Project policy sections in the console show the same loading card and failure
+  notice as other screens.
 - The budget, notification, sign-in, retrieval binding, price publication and
   route fixture forms show each error under the input that caused it and move
   focus there. An aggregate budget accepts an amount padded with spaces, and a
