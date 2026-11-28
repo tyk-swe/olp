@@ -9,7 +9,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/duplexrelay"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -94,16 +93,6 @@ func (st *liveRelay) providerPayload(payload []byte) ([]byte, bool, error) {
 		usageValue = kernel.GeminiExtendedUsage(*u.Input, *u.Output, u.Cached, u.Thoughts, u.ToolUse, u.Total)
 		geminiLiveModality(usageValue, u)
 	}
-	var groundQueries int64
-	if frame.Kind == "serverContent" {
-		if content, ok := doc.Lookup("serverContent"); ok {
-			if grounding, ok := content.Lookup("groundingMetadata"); ok {
-				if queries, ok := grounding.Lookup("webSearchQueries"); ok && queries.Kind() == oif.Array {
-					groundQueries = int64(len(queries.Elements()))
-				}
-			}
-		}
-	}
 	out := payload
 	if frame.Kind == "error" {
 		scrubbed, err := fault.RedactNativeFailureDocument(doc, st.x.Sensitive())
@@ -112,9 +101,9 @@ func (st *liveRelay) providerPayload(payload []byte) ([]byte, bool, error) {
 		}
 		out = scrubbed.Bytes()
 	}
-	if groundQueries > 0 || (st.x.Strict() && (frame.Kind == "serverContent" || frame.Kind == "toolCall")) {
+	if frame.SearchQueries > 0 || (st.x.Strict() && (frame.Kind == "serverContent" || frame.Kind == "toolCall")) {
 		st.mu.Lock()
-		st.ground += groundQueries
+		st.ground += frame.SearchQueries
 		if st.x.Strict() && (frame.Kind == "serverContent" || frame.Kind == "toolCall") {
 			st.inFlight = !frame.TurnComplete
 		}
@@ -136,10 +125,8 @@ func (st *liveRelay) commitTurn(usageValue *wire.Usage, turnComplete bool) {
 		return
 	}
 	turn := st.turn
-	if st.ground > 0 {
-		turn.ToolCalls = map[string]int64{"google_search_query": st.ground, "google_search_prompt": 1}
-		st.ground = 0
-	}
+	turn.ToolCalls = geminilifecycle.SearchToolCalls(st.ground)
+	st.ground = 0
 	if st.observed == nil {
 		st.observed = turn
 		st.turn = nil

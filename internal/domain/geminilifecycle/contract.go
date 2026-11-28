@@ -363,10 +363,11 @@ type LiveUsageDetail struct {
 // LiveServerFrame projects one validated immutable source. The gateway owns
 // sockets and settlement; this operation owner owns native grammar and usage.
 type LiveServerFrame struct {
-	Source       oif.Document
-	Kind         string
-	TurnComplete bool
-	Usage        *LiveUsage
+	Source        oif.Document
+	Kind          string
+	TurnComplete  bool
+	SearchQueries int64
+	Usage         *LiveUsage
 }
 
 func ValidateLiveServerFrame(data []byte, maxBytes int) error {
@@ -409,6 +410,7 @@ func ObserveLiveServerFrame(data []byte, maxBytes int) (LiveServerFrame, error) 
 			if member.Name == "serverContent" {
 				complete, present := member.Value.Lookup("turnComplete")
 				observation.TurnComplete = present && complete.Kind() == oif.Boolean && complete.Raw() == "true"
+				observation.SearchQueries = searchQueries(member.Value)
 			}
 			principals++
 		default:
@@ -419,6 +421,25 @@ func ObserveLiveServerFrame(data []byte, maxBytes int) (LiveServerFrame, error) 
 		return LiveServerFrame{}, errors.New("Gemini Live server frame must carry one principal event")
 	}
 	return observation, nil
+}
+
+func searchQueries(content oif.Value) int64 {
+	grounding, ok := content.Lookup("groundingMetadata")
+	if !ok {
+		return 0
+	}
+	queries, ok := grounding.Lookup("webSearchQueries")
+	if !ok {
+		return 0
+	}
+	return int64(len(queries.Elements()))
+}
+
+func SearchToolCalls(queries int64) map[string]int64 {
+	if queries == 0 {
+		return nil
+	}
+	return map[string]int64{"google_search_query": queries, "google_search_prompt": 1}
 }
 
 func validLiveUsage(u LiveUsage) bool {
