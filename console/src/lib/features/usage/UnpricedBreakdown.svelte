@@ -1,9 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatInteger } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { components } from '#lib/management/schema.js';
   import { unpricedBreakdown, type UsageFilters } from './usage.js';
@@ -44,13 +44,15 @@
       only.
     </p>
   </header>
-  {#if report.isPending}
-    <p role="status">Loading unpriced attempts…</p>
-  {:else if report.isError}
-    <p role="alert">{errorMessage(report.error)}</p>
-  {:else if report.data.items.length === 0}
-    <p>No unpriced attempts in this time range.</p>
-  {:else}
+  <QueryView
+    query={report}
+    loading="Loading unpriced attempts…"
+    emptyWhen={!report.data?.items.length}
+    compact
+  >
+    {#snippet empty()}
+      <p>No unpriced attempts in this time range.</p>
+    {/snippet}
     <ScrollTable
       label="Unpriced attempts by provider, model, operation and cause"
     >
@@ -66,7 +68,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each report.data.items as row (`${row.provider_id}:${row.operation}:${row.cause}:${row.model}`)}
+          {#each report.data?.items ?? [] as row (`${row.provider_id}:${row.operation}:${row.cause}:${row.model}`)}
             <tr>
               <td>{providerNames[row.provider_id] ?? row.provider_id}</td>
               <td>{row.model}</td>
@@ -89,7 +91,7 @@
         </tbody>
       </table>
     </ScrollTable>
-  {/if}
+  </QueryView>
 </section>
 
 <style>

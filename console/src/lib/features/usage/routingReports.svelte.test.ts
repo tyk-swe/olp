@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/svelte-query';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import {
   flushSync,
@@ -9,13 +10,20 @@ import {
 import { json, serve } from '#lib/session/test/transport.js';
 import { formatBudget, formatDate } from '#lib/format.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, mountState, mountWithState } from '#test/mount.js';
+import {
+  clickButton,
+  mountState,
+  mountWithState,
+  setFieldValue,
+  submitForm
+} from '#test/mount.js';
 import CostCalculator from './CostCalculator.svelte';
 import ReconciliationPanel from './ReconciliationPanel.svelte';
 import type { ReconciliationReport } from './reconciliation.js';
 import RoutingReportsPage from './RoutingReportsPage.svelte';
 import UnpricedBreakdown from './UnpricedBreakdown.svelte';
 import UsageDetails from './UsageDetails.svelte';
+import UsageSpendComparison from './UsageSpendComparison.svelte';
 
 it('shows effective key allowances and the state and reset of a weekly cap', () => {
   const target = document.createElement('div');
@@ -271,4 +279,129 @@ it('names providers on reconciliation and unpriced attempts from the list the ca
     expect(reconciliation.textContent).toContain('Primary connection');
     expect(unpriced.textContent).toContain('Primary connection');
   });
+});
+
+const unavailable = () =>
+  json(
+    {
+      title: 'Service Unavailable',
+      status: 503,
+      detail: 'Usage is unavailable.'
+    },
+    503
+  );
+const withoutRetries = {
+  configureClient: (client: QueryClient) =>
+    client.setDefaultOptions({ queries: { retry: false } })
+};
+
+it('retries failed reconciliation and unpriced reports and says when they are empty', async () => {
+  let reachable = false;
+  serve(
+    () => (reachable ? json({ items: [], totals: [] }) : unavailable()),
+    ['read', 'usage']
+  );
+  const range = {
+    start: '2026-10-10T00:00:00Z',
+    end: '2026-10-11T00:00:00Z'
+  };
+  const { target: reconciliation } = mountWithState(
+    ReconciliationPanel,
+    range,
+    withoutRetries
+  );
+  const { target: unpriced } = mountWithState(
+    UnpricedBreakdown,
+    { filters: range },
+    withoutRetries
+  );
+  await eventually(() => {
+    expect(
+      reconciliation.querySelector('[role="alert"]')?.textContent
+    ).toContain('The reconciliation report is unavailable.');
+    expect(unpriced.querySelector('[role="alert"]')?.textContent).toContain(
+      'Usage is unavailable.'
+    );
+  });
+
+  reachable = true;
+  clickButton(reconciliation, 'Retry');
+  clickButton(unpriced, 'Retry');
+  await eventually(() => {
+    expect(reconciliation.textContent).toContain('Configure a billing import');
+    expect(unpriced.textContent).toContain(
+      'No unpriced attempts in this time range.'
+    );
+  });
+  expect(reconciliation.querySelector('[role="alert"], table')).toBeNull();
+  expect(unpriced.querySelector('[role="alert"], table')).toBeNull();
+});
+
+it('compares spend only when asked and retries a failed comparison', async () => {
+  let reachable = false;
+  const period = {
+    start: '2026-10-01T00:00:00Z',
+    end: '2026-10-08T00:00:00Z',
+    subtotals: [],
+    completeness: {
+      complete: true,
+      coverage: {
+        approximate: false,
+        range_complete: true,
+        excluded_partial_aggregate_boundaries: 0
+      },
+      request_count: 0,
+      priced_count: 0,
+      unpriced_count: 0,
+      incomplete_count: 0,
+      request_metadata_gap_events: 0,
+      uncertain_request_metadata_gap_count: 0,
+      request_metadata_consumer: {
+        state: 'healthy',
+        lag_events: 0,
+        pending_events: 0
+      }
+    }
+  };
+  serve(
+    (request) => {
+      if (new URL(request.url).pathname === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }]
+        });
+      return reachable
+        ? json({
+            status: 'no_priced_usage',
+            currency: null,
+            previous: period,
+            current: period,
+            items: []
+          })
+        : unavailable();
+    },
+    ['read', 'usage']
+  );
+  const { target } = mountWithState(
+    UsageSpendComparison,
+    { filters: { start: period.start, end: period.end } },
+    withoutRetries
+  );
+  await eventually(() =>
+    expect(target.querySelector('option[value="atlas"]')).not.toBeNull()
+  );
+  expect(target.querySelector('[role="status"], [role="alert"]')).toBeNull();
+
+  setFieldValue(target.querySelector('select')!, 'atlas');
+  submitForm(target);
+  await eventually(() =>
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain(
+      'Usage is unavailable.'
+    )
+  );
+  reachable = true;
+  clickButton(target, 'Try again');
+  await eventually(() =>
+    expect(target.textContent).toMatch(/Comparing estimated cost for\s+Atlas/)
+  );
+  expect(target.querySelector('[role="alert"]')).toBeNull();
 });

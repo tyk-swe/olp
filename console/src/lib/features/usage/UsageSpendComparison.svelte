@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatBudget, formatCost } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -164,107 +165,112 @@
     <p class="inline-problem" role="alert">{validation}</p>
   {/if}
 
-  {#if applied && comparison.isPending}
-    <p class="loading-state" role="status">Comparing usage…</p>
-  {:else if comparison.isError}
-    <p class="inline-problem" role="alert">
-      {errorMessage(comparison.error, 'The comparison could not be loaded.')}
-      <button
-        class="text-button"
-        type="button"
-        onclick={() => comparison.refetch()}
+  {#if applied}
+    <div class:failed={comparison.isError}>
+      <QueryView
+        query={comparison}
+        loading="Comparing usage…"
+        failure={errorMessage(
+          comparison.error,
+          'The comparison could not be loaded.'
+        )}
+        retryLabel="Try again"
       >
-        Try again
-      </button>
-    </p>
-  {:else if comparison.data}
-    {@const report = comparison.data}
-    {@const project = projects.data?.find(
-      ({ id }) => id === applied?.project_id
-    )}
-    <p>
-      Comparing estimated cost for <strong>
-        {project?.name ?? applied?.project_id}
-      </strong>
-    </p>
-    <div class="periods">
-      {#each [{ title: 'Previous period', period: report.previous }, { title: 'Current period', period: report.current }] as { title, period } (title)}
-        {@const evidence = presentUsageCompleteness(period.completeness)}
-        <article class="card period">
-          <h3>{title}</h3>
+        {#if comparison.data}
+          {@const report = comparison.data}
+          {@const project = projects.data?.find(
+            ({ id }) => id === applied?.project_id
+          )}
           <p>
-            {period.start.slice(0, 10)} to {period.end.slice(0, 10)} UTC (end excluded)
+            Comparing estimated cost for <strong>
+              {project?.name ?? applied?.project_id}
+            </strong>
           </p>
-          {#if evidence.kind === 'complete'}
-            <span class="badge success">Accounting complete</span>
-          {:else}
-            <p class="badge warning">{evidence.title}</p>
-            <p>{evidence.detail}</p>
-          {/if}
-          <h4>Observed estimated cost</h4>
-          {#each period.subtotals as subtotal (subtotal.currency)}
-            <p>
-              {amount(subtotal.estimated_cost, subtotal.currency)} ({subtotal.currency ??
-                'unknown currency'})
-            </p>
-          {:else}
-            {#if report.status === 'available' && report.currency}
-              <p>{amount('0', report.currency)} ({report.currency})</p>
-            {:else}
-              <p>No priced usage recorded.</p>
-            {/if}
-          {/each}
-        </article>
-      {/each}
-    </div>
-
-    {#if report.status === 'available' && report.currency}
-      <h3>Largest route spend changes ({report.currency})</h3>
-      <ScrollTable label="Route spend changes">
-        <table class="data-table">
-          <caption class="sr-only">
-            Up to 25 routes ranked by absolute estimated cost change
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Route</th>
-              <th scope="col">Previous cost</th>
-              <th scope="col">Current cost</th>
-              <th scope="col">Change</th>
-              <th scope="col">Percent change</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each report.items as row (row.route)}
-              <tr>
-                <th scope="row">{row.route}</th>
-                <td>{amount(row.previous_cost, report.currency)}</td>
-                <td>{amount(row.current_cost, report.currency)}</td>
-                <td>{signedAmount(row.change, report.currency)}</td>
-                <td>{signedPercent(row.percent_change)}</td>
-              </tr>
+          <div class="periods">
+            {#each [{ title: 'Previous period', period: report.previous }, { title: 'Current period', period: report.current }] as { title, period } (title)}
+              {@const evidence = presentUsageCompleteness(period.completeness)}
+              <article class="card period">
+                <h3>{title}</h3>
+                <p>
+                  {period.start.slice(0, 10)} to {period.end.slice(0, 10)} UTC (end
+                  excluded)
+                </p>
+                {#if evidence.kind === 'complete'}
+                  <span class="badge success">Accounting complete</span>
+                {:else}
+                  <p class="badge warning">{evidence.title}</p>
+                  <p>{evidence.detail}</p>
+                {/if}
+                <h4>Observed estimated cost</h4>
+                {#each period.subtotals as subtotal (subtotal.currency)}
+                  <p>
+                    {amount(subtotal.estimated_cost, subtotal.currency)} ({subtotal.currency ??
+                      'unknown currency'})
+                  </p>
+                {:else}
+                  {#if report.status === 'available' && report.currency}
+                    <p>{amount('0', report.currency)} ({report.currency})</p>
+                  {:else}
+                    <p>No priced usage recorded.</p>
+                  {/if}
+                {/each}
+              </article>
             {/each}
-          </tbody>
-        </table>
-      </ScrollTable>
-    {:else}
-      <p role="status">
-        <strong>Comparison unavailable.</strong>
-        {#if report.status === 'incomplete'}
-          Accounting or pricing is incomplete for at least one period.
-        {:else if report.status === 'incompatible_currency'}
-          The observed costs do not share one known currency.
-        {:else}
-          Neither period has recorded priced usage.
+          </div>
+
+          {#if report.status === 'available' && report.currency}
+            <h3>Largest route spend changes ({report.currency})</h3>
+            <ScrollTable label="Route spend changes">
+              <table class="data-table">
+                <caption class="sr-only">
+                  Up to 25 routes ranked by absolute estimated cost change
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Route</th>
+                    <th scope="col">Previous cost</th>
+                    <th scope="col">Current cost</th>
+                    <th scope="col">Change</th>
+                    <th scope="col">Percent change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each report.items as row (row.route)}
+                    <tr>
+                      <th scope="row">{row.route}</th>
+                      <td>{amount(row.previous_cost, report.currency)}</td>
+                      <td>{amount(row.current_cost, report.currency)}</td>
+                      <td>{signedAmount(row.change, report.currency)}</td>
+                      <td>{signedPercent(row.percent_change)}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </ScrollTable>
+          {:else}
+            <p role="status">
+              <strong>Comparison unavailable.</strong>
+              {#if report.status === 'incomplete'}
+                Accounting or pricing is incomplete for at least one period.
+              {:else if report.status === 'incompatible_currency'}
+                The observed costs do not share one known currency.
+              {:else}
+                Neither period has recorded priced usage.
+              {/if}
+            </p>
+          {/if}
         {/if}
-      </p>
-    {/if}
+      </QueryView>
+    </div>
   {/if}
 </section>
 
 <style>
   .comparison {
     margin-top: 1.5rem;
+  }
+  .failed {
+    margin-top: 1rem;
   }
   .periods {
     display: grid;
