@@ -41,7 +41,11 @@ func (s *Store) Delegate(ctx context.Context, authority keyauthority.Authority, 
 		return nil, ErrRequired
 	}
 	defer clear(key)
-	fingerprint := sha256.Sum256(key.Public().(ed25519.PublicKey))
+	public, isEd25519 := key.Public().(ed25519.PublicKey)
+	if !isEd25519 {
+		return nil, ErrRequired
+	}
+	fingerprint := sha256.Sum256(public)
 	now := time.Now()
 	expires := delegatedExpiry(authority, now)
 	subject := func() string {

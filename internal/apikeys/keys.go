@@ -179,7 +179,10 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
 		}
 	}
 	items, err := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+a.keyJSON("")+keyFrom+" WHERE k.id<$1 AND ($2::uuid IS NULL OR k.created_by=$2) AND ($3 OR k.project_id=ANY($4::uuid[])) ORDER BY k.id DESC LIMIT $5", p.Before, issuer, principal.AllProjects, principal.ProjectIDs(), p.Limit+1)
-	return httpkit.ListReply(items, p), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, p)
 }
 func (a *API) apiKey(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "api_key_id")

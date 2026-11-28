@@ -78,7 +78,10 @@ func (a *API) groups(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	items, err := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+a.groupJSON()+budgetGroupFrom+" WHERE g.id<$1 AND ($2 OR g.project_id=ANY($3::uuid[])) ORDER BY g.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
-	return httpkit.ListReply(items, page), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, page)
 }
 
 func (a *API) group(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

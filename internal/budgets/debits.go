@@ -35,5 +35,8 @@ func (a *API) debits(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 		}
 		items = append(items, map[string]any{"id": id, "api_key_id": key, "project_id": project, "run_id": run, "kind": kind, "state": state, "currency": currency, "cost_bound": cost, "charge_bound": charge, "observed_cost": observedCost, "observed_charge": observedCharge, "remaining_cost": remainingCost, "remaining_charge": remainingCharge, "bound_violation": violation, "created_at": created})
 	}
-	return httpkit.ListReply(items, page), rows.Err()
+	if err := rows.Err(); err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, page)
 }

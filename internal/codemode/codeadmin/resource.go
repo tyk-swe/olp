@@ -139,7 +139,10 @@ func list(s *access.Server, r *http.Request, p authz.Principal, selectSQL string
 		}
 	}
 	items, err := database.QueryJSON(r.Context(), s.Pool, selectSQL+where+` ORDER BY x.id DESC LIMIT $5`, args...)
-	return httpkit.ListReply(items, page), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, page)
 }
 
 func scoped(ctx context.Context, tx pgx.Tx, table, id, project string) error {

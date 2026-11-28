@@ -165,7 +165,7 @@ func (s *Server) routes(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 		}
 		items = append(items, item)
 	}
-	return httpkit.ListReply(items, page), nil
+	return httpkit.ListReply(items, page)
 }
 
 func (s *Server) route(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -230,7 +230,7 @@ func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	for _, v := range revisions {
 		items = append(items, v.json(live))
 	}
-	return httpkit.ListReply(items, page), nil
+	return httpkit.ListReply(items, page)
 }
 
 func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

@@ -286,7 +286,7 @@ func (s *Server) drafts(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	for _, d := range drafts {
 		items = append(items, d.detail(live))
 	}
-	return httpkit.ListReply(items, page), nil
+	return httpkit.ListReply(items, page)
 }
 
 func (s *Server) draft(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

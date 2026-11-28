@@ -164,5 +164,5 @@ func (a *API) listGenerations(r *http.Request, _ authz.Principal) (httpkit.Reply
 	if itemsErr != nil {
 		return httpkit.Reply{}, itemsErr
 	}
-	return httpkit.ListReply(items, page), nil
+	return httpkit.ListReply(items, page)
 }

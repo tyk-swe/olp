@@ -41,7 +41,10 @@ func (s *Server) notificationDeliveries(r *http.Request, p authz.Principal) (htt
 	}
 	items, err := database.QueryJSON(r.Context(), s.access.Pool, listDeliveriesSQL,
 		page.Before, p.AllProjects, p.ProjectIDs(), ruleID, status, page.Limit+1)
-	return httpkit.ListReply(items, page), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, page)
 }
 
 func deliveryRule(raw string) (*string, error) {

@@ -91,7 +91,7 @@ func countText(request oif.Request, id string) ([]operations.Text, error) {
 			}
 		}
 	case "bedrock-count-tokens":
-		if view.(CountRequest).scope == "invoke-model-body" {
+		if view.scope == "invoke-model-body" {
 			return nil, policyConflict("/input/invokeModel/body")
 		}
 		if err := known(root, "input"); err != nil {

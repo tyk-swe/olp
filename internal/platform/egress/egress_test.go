@@ -140,6 +140,30 @@ func TestClientPinsDialsToPermittedAddressesAndRefusesRedirects(t *testing.T) {
 	}
 }
 
+func TestConnectionClientCacheEvictsTheLeastRecentlyUsedClient(t *testing.T) {
+	cache := NewConnectionClientCache(2)
+	client := func(scope string) *http.Client {
+		t.Helper()
+		got, err := cache.ClientScoped(scope, Policy{}, nil, nil, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	first, second := client("first"), client("second")
+	if client("first") != first {
+		t.Fatal("a cached client was not reused")
+	}
+	client("third")
+	if client("first") != first {
+		t.Error("the recently used client was evicted")
+	}
+	if client("second") == second {
+		t.Error("the least recently used client outlived the capacity")
+	}
+}
+
 func TestValidateConnectionRefusesProxiesOnNonPublicAddresses(t *testing.T) {
 	for proxy, want := range map[string]bool{
 		"https://proxy.example.com:3128":  true,

@@ -32,7 +32,10 @@ func (s *Server) projects(r *http.Request, principal authz.Principal) (httpkit.R
 		return httpkit.Reply{}, err
 	}
 	items, err := database.QueryJSON(r.Context(), s.access.Pool, "SELECT jsonb_build_object("+projectFields+")"+projectFrom+" WHERE p.id<$1 AND ($3::uuid IS NULL OR p.organization_id=$3) ORDER BY p.id DESC LIMIT $2", p.Before, p.Limit+1, nullableOrganizationPath(r))
-	return httpkit.ListReply(items, p), err
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.ListReply(items, p)
 }
 
 func (s *Server) project(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
@@ -154,7 +157,7 @@ func (s *Server) projectMembers(r *http.Request, principal authz.Principal) (htt
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReplyBy(items, p, func(item map[string]any) string { return item["user_id"].(string) }), nil
+	return httpkit.ListReplyByKey(items, p, "user_id")
 }
 
 func (s *Server) projectMemberships(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

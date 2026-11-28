@@ -114,10 +114,11 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 [console design system](console/README.md#design-system).
 
 `make lint` checks the whole tree for unclosed HTTP response bodies, discarded
-database rows and unchecked row iteration errors. `errcheck` and
-`forcetypeassert` apply only to lines changed since the branch left
-`origin/main`, so moving old code can surface its findings. Set `LINT_BASE` to
-compare against another ref.
+database rows, unchecked row iteration errors and, outside test code, unchecked
+type assertions. `errcheck` applies only to lines changed since the branch left
+`origin/main`, as does `forcetypeassert` in `_test.go` files and under `tests/`,
+so moving old code can surface its findings. Set `LINT_BASE` to compare against
+another ref.
 
 Place Go unit tests beside their feature as `*_test.go`, console unit tests
 as Vitest `*.test.ts` in the `unit` project, and reactive Svelte tests as

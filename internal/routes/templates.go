@@ -234,7 +234,7 @@ func (s *Server) templates(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	if err = rows.Err(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page), nil
+	return httpkit.ListReply(items, page)
 }
 
 func (s *Server) template(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

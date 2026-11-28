@@ -265,6 +265,14 @@ func (p Policy) PublicDestinationClient(options *ConnectionOptions, secret []byt
 }
 
 func (p Policy) connectionClient(options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration, raw bool, destination Policy) (*http.Client, error) {
+	transport, err := p.newConnectionTransport(options, secret, defaultResponseHeaderTimeout, raw, destination)
+	if err != nil {
+		return nil, err
+	}
+	return transport.client(), nil
+}
+
+func (p Policy) newConnectionTransport(options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration, raw bool, destination Policy) (*connectionTransport, error) {
 	if err := p.ValidateConnection(options); err != nil {
 		return nil, err
 	}
@@ -316,7 +324,6 @@ func (p Policy) connectionClient(options *ConnectionOptions, secret []byte, defa
 		ResponseHeaderTimeout: milliseconds(options.ResponseHeaderTimeoutMS, defaultResponseHeaderTimeout), ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 32 << 10,
 		IdleConnTimeout: milliseconds(options.IdleConnTimeoutMS, 90*time.Second), MaxIdleConns: ptr.Or(options.MaxIdleConns, 128), MaxIdleConnsPerHost: ptr.Or(options.MaxIdleConnsPerHost, 16), MaxConnsPerHost: ptr.Or(options.MaxConnsPerHost, 64), ForceAttemptHTTP2: true,
 	}
-	redirect := func(*http.Request, []*http.Request) error { return ErrRedirect }
 	if raw {
 		transport.DialContext = captureConnectionHeaders(dial.DialContext)
 		transport.DialTLSContext = captureConnectionHeaders(dial.DialTLSContext)
@@ -324,9 +331,8 @@ func (p Policy) connectionClient(options *ConnectionOptions, secret []byte, defa
 		transport.DisableKeepAlives = true
 		transport.ForceAttemptHTTP2 = false
 		transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
-		redirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
-	return &http.Client{Transport: &connectionTransport{policy: target, transport: transport, raw: raw}, CheckRedirect: redirect}, nil
+	return &connectionTransport{policy: target, transport: transport, raw: raw}, nil
 }
 
 type connectionTransport struct {
@@ -337,6 +343,17 @@ type connectionTransport struct {
 }
 
 type connectionRequestContextKey struct{}
+
+func (t *connectionTransport) client() *http.Client {
+	return &http.Client{Transport: t, CheckRedirect: t.checkRedirect}
+}
+
+func (t *connectionTransport) checkRedirect(*http.Request, []*http.Request) error {
+	if t.raw {
+		return http.ErrUseLastResponse
+	}
+	return ErrRedirect
+}
 
 func (t *connectionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.URL == nil || request.URL.Opaque != "" || request.URL.Fragment != "" {
@@ -359,7 +376,7 @@ func (t *connectionTransport) RoundTrip(request *http.Request) (*http.Response, 
 	var rawConn *connectionHeaderConn
 	if t.raw {
 		request = request.WithContext(httptrace.WithClientTrace(request.Context(), &httptrace.ClientTrace{
-			GotConn: func(info httptrace.GotConnInfo) { rawConn = info.Conn.(*connectionHeaderConn) },
+			GotConn: func(info httptrace.GotConnInfo) { rawConn, _ = info.Conn.(*connectionHeaderConn) },
 		}))
 	}
 	response, err := t.transport.RoundTrip(request)
@@ -370,6 +387,9 @@ func (t *connectionTransport) RoundTrip(request *http.Request) (*http.Response, 
 		return nil, err
 	}
 	if t.raw {
+		if rawConn == nil {
+			return nil, errors.Join(errors.New("provider connection headers were not captured"), response.Body.Close())
+		}
 		// net/http removes the entire Connection header when it includes close,
 		// discarding the other field names a forwarding caller must exclude.
 		if len(rawConn.connections) != 0 {
@@ -420,10 +440,10 @@ func (b *retiringDuplexBody) Close() error {
 // connections. Caller-authenticated requests use a new transport per attempt.
 // Only operator-owned network credentials configure its TLS/proxy connection.
 func (p Policy) EphemeralClient(options *ConnectionOptions, secret []byte, timeout time.Duration) (*http.Client, error) {
-	client, err := p.ConnectionClient(options, secret, timeout)
+	transport, err := p.newConnectionTransport(options, secret, timeout, false, p)
 	if err != nil {
 		return nil, err
 	}
-	client.Transport.(*connectionTransport).transport.DisableKeepAlives = true
-	return client, nil
+	transport.transport.DisableKeepAlives = true
+	return transport.client(), nil
 }
