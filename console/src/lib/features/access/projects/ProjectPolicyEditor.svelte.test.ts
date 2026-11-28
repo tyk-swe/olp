@@ -152,3 +152,39 @@ it('saves edits to the remaining limit template with the loaded etag', async () 
     }
   });
 });
+
+it('shows why a policy did not load and loads it on retry', async () => {
+  const unavailable = 'Route groups are unavailable.';
+  let reachable = false;
+  serve(() =>
+    reachable
+      ? json({ groups: { chat: ['alpha'] }, etag: 'loaded' })
+      : json(
+          { title: 'Service Unavailable', status: 503, detail: unavailable },
+          503
+        )
+  );
+  const { target } = mountWithState(
+    ProjectRouteGroupsPanel,
+    { projectId },
+    {
+      attach: true,
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+
+  await eventually(() =>
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain(
+      unavailable
+    )
+  );
+  expect(target.querySelector('form')).toBeNull();
+
+  reachable = true;
+  clickTargetButton(target, 'Retry route groups');
+  await eventually(() =>
+    expect(target.querySelector('textarea')?.value).toBe('alpha')
+  );
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+});

@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -26,14 +28,14 @@ type replayClaim struct {
 func (s *Server) replay(r *http.Request, tx pgx.Tx, p authz.Principal, input any) (replayClaim, *httpkit.Reply, error) {
 	c := replayClaim{Key: r.Header.Get("Idempotency-Key"), Actor: p.ID}
 	if len(c.Key) < 1 || len(c.Key) > 200 {
-		return c, nil, httpkit.Fail(400, "idempotency_key_required", "Send an Idempotency-Key of 1–200 characters.")
+		return c, nil, problem.Fail(400, "idempotency_key_required", "Send an Idempotency-Key of 1–200 characters.")
 	}
 	data, err := json.Marshal([]any{r.Method, r.URL.Path, r.Header.Get("If-Match"), input})
 	if err != nil {
 		return c, nil, err
 	}
 	c.Fingerprint = s.Auth.Digest(secrets.MutationDigest, string(data))
-	if _, err = tx.Exec(r.Context(), "DELETE FROM olp.secrets WHERE id IN (SELECT id FROM olp.secrets WHERE expires_at<=now() LIMIT 100)"); err != nil {
+	if err = secrets.DeleteExpired(r.Context(), tx, 100); err != nil {
 		return c, nil, err
 	}
 	var stored []byte
@@ -46,7 +48,7 @@ func (s *Server) replay(r *http.Request, tx pgx.Tx, p authz.Principal, input any
 		return c, nil, err
 	}
 	if !hmac.Equal(stored, c.Fingerprint) {
-		return c, nil, httpkit.Fail(409, "idempotency_conflict", "This Idempotency-Key belongs to a different request.")
+		return c, nil, problem.Fail(409, "idempotency_conflict", "This Idempotency-Key belongs to a different request.")
 	}
 	data, err = s.Keys.Read(r.Context(), tx, s.Installation, id, secrets.MutationReplay)
 	if err != nil {
@@ -86,4 +88,14 @@ func (s *Server) completeReplay(r *http.Request, tx pgx.Tx, c replayClaim, resul
 	}
 	_, err = tx.Exec(r.Context(), "INSERT INTO olp.replays(actor,key,fingerprint,secret_id,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(actor,key) DO UPDATE SET fingerprint=excluded.fingerprint,secret_id=excluded.secret_id,expires_at=excluded.expires_at", c.Actor, c.Key, c.Fingerprint, id, expires)
 	return err
+}
+
+const purgeReplaysSQL = `WITH expired AS (
+      SELECT ctid FROM olp.replays WHERE expires_at <= $1 LIMIT $2 FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM olp.replays target USING expired WHERE target.ctid = expired.ctid`
+
+func PurgeExpiredReplays(ctx context.Context, tx pgx.Tx, before time.Time, limit int) (int64, error) {
+	tag, err := tx.Exec(ctx, purgeReplaysSQL, before, limit)
+	return tag.RowsAffected(), err
 }

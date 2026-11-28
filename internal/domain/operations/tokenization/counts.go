@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations"
 )
 
-func countRequest(source oif.Request, id string) (oif.View, error) {
+func countRequest(source oif.Request, id string) (CountRequest, error) {
 	r := CountRequest{source: source, dialect: id}
 	root := source.Document().Root()
 	if root.Kind() != oif.Object {

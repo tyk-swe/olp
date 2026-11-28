@@ -172,7 +172,7 @@ func (w *tracedWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
-func (w *tracedWriter) Flush() { w.ResponseWriter.(http.Flusher).Flush() }
+func (w *tracedWriter) Flush() { _ = http.NewResponseController(w.ResponseWriter).Flush() }
 
 func (w *tracedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 

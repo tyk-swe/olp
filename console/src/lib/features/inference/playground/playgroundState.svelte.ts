@@ -1,20 +1,15 @@
 import { createMutation, createQuery } from '@tanstack/svelte-query';
 import { onDestroy } from 'svelte';
 import { readResult } from '#lib/editing/result.js';
-import { apiKeyKeys, listApiKeys } from '#lib/features/access/index.js';
-import {
-  listRoutes,
-  routeKeys,
-  selectActiveRoutes,
-  simulateRouting
-} from '#lib/features/routes/index.js';
+import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
+import { routeQueries } from '#lib/domain/routes/queries.js';
+import { simulateRouting } from '#lib/features/routes/index.js';
 import { abortError, errorMessage } from '#lib/management/http.js';
 import {
   inspectRouting,
   runPlayground,
   streamPlayground,
   type InspectRoutingInput,
-  type PlaygroundOperation,
   type PlaygroundRequest,
   type PlaygroundStreamDone
 } from './api';
@@ -24,12 +19,17 @@ import {
   type Mode,
   type PlaygroundSurface
 } from './playgroundPlan';
-import { playgroundTemplates, templateFor } from './templates';
+import {
+  playgroundTemplates,
+  templateFor,
+  type PlaygroundOperation
+} from '#lib/requestTemplates.js';
 import {
   buildInspectionInput,
   buildPlaygroundRequest,
   parseRoutingPreferences
 } from './validation';
+import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
 const defaultToolsJson =
   '[\n  {\n    "name": "get_weather",\n    "description": "Get weather for a city",\n    "input_schema": {\n      "type": "object",\n      "properties": { "city": { "type": "string" } },\n      "required": ["city"]\n    }\n  }\n]';
@@ -78,14 +78,10 @@ export class PlaygroundState {
   validationError = $state('');
   completedRequest = $state<PlaygroundRequest | null>(null);
   routes = createQuery(() => ({
-    queryKey: routeKeys.all(),
-    queryFn: ({ signal }) => listRoutes(signal),
+    ...routeQueries.all(),
     select: selectActiveRoutes
   }));
-  apiKeys = createQuery(() => ({
-    queryKey: apiKeyKeys.list(),
-    queryFn: ({ signal }) => listApiKeys(signal)
-  }));
+  apiKeys = createQuery(apiKeyQueries.all);
   mutation = createMutation(() => ({ mutationFn: runPlayground }));
   selectedRoute = $derived(
     (this.routes.data ?? []).find((route) => route.slug === this.model.trim())

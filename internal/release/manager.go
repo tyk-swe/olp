@@ -1,11 +1,13 @@
 package release
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -145,10 +147,12 @@ type ManagerConfig struct {
 	Log                    *slog.Logger
 	Hostname               string
 	Region                 string
+	CountTaskCallback      TaskCallbackCounter
 	ExternalSecrets        ExternalSecrets
 	Mounted                map[string]MountedProvider
 	PrepareGuardrailPlugin func(context.Context, string) (func(), error)
 	SyncSharedQuotas       func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
+	IdentityClient         *http.Client
 }
 
 type Manager struct {
@@ -173,6 +177,8 @@ type Manager struct {
 	grantRefreshed func(providerID, credentialID string)
 
 	syncSharedQuotas func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
+
+	countTaskCallback TaskCallbackCounter
 
 	mu        sync.RWMutex
 	taskStore taskCapabilityDatabase
@@ -205,13 +211,13 @@ type Manager struct {
 func NewManager(config ManagerConfig) *Manager {
 	tasks, cancel := context.WithCancel(context.Background())
 	return &Manager{
-		workloadKeys: workload.NewCache(access.IdentityHTTPClient()),
+		workloadKeys: workload.NewCache(cmp.Or(config.IdentityClient, access.IdentityHTTPClient())),
 		pool:         config.Pool, readPool: config.ReadPool, installation: config.Installation,
 		auth: config.Auth, keys: config.Keys, log: config.Log, region: config.Region,
 		externalSecrets: config.ExternalSecrets, mounted: cloneMounted(config.Mounted),
 		prepareGuardrailPlugin: config.PrepareGuardrailPlugin, syncSharedQuotas: config.SyncSharedQuotas,
 		release: emptyRelease(), stop: make(chan struct{}), taskCtx: tasks,
-		cancelTask: cancel, stopped: make(chan struct{}),
+		cancelTask: cancel, stopped: make(chan struct{}), countTaskCallback: config.CountTaskCallback,
 		instanceID:       completeness.GatewayInstance(config.Hostname),
 		refreshRequested: map[string]int64{},
 	}

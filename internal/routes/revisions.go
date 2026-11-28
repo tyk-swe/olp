@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -64,9 +65,9 @@ func loadRevision(ctx context.Context, q database.Queryer, routeID, ref string) 
 	if n, err := strconv.Atoi(ref); err == nil {
 		return scanRevision(q.QueryRow(ctx, "SELECT "+revisionColumns+" FROM olp.route_revisions v WHERE v.route_id=$1 AND v.revision=$2", routeID, n))
 	}
-	id, err := httpkit.ParseUUID(ref)
+	id, err := ids.Parse(ref)
 	if err != nil {
-		return nil, httpkit.Fail(404, "not_found", "Unknown revision.")
+		return nil, problem.Fail(404, "not_found", "Unknown revision.")
 	}
 	return scanRevision(q.QueryRow(ctx, "SELECT "+revisionColumns+" FROM olp.route_revisions v WHERE v.route_id=$1 AND v.id=$2", routeID, id))
 }
@@ -164,7 +165,7 @@ func (s *Server) routes(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 		}
 		items = append(items, item)
 	}
-	return httpkit.ListReply(items, page), nil
+	return httpkit.ListReply(items, page)
 }
 
 func (s *Server) route(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -229,7 +230,7 @@ func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	for _, v := range revisions {
 		items = append(items, v.json(live))
 	}
-	return httpkit.ListReply(items, page), nil
+	return httpkit.ListReply(items, page)
 }
 
 func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

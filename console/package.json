@@ -18,11 +18,12 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && eslint .",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && pnpm lint",
+    "lint": "eslint .",
     "test": "svelte-kit sync && vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "api:generate": "openapi-typescript ../management/management.json -o src/lib/management/schema.d.ts && node scripts/generate-requirements.mjs"
+    "api:generate": "openapi-typescript ../management/management.json -o src/lib/management/schema.d.ts && node scripts/generate-requirements.mjs && node scripts/generate-enums.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

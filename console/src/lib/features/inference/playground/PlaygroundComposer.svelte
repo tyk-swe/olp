@@ -3,7 +3,7 @@
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
   import { publicNativeOperations } from './nativeOperation';
-  import { playgroundTemplates } from './templates';
+  import { playgroundTemplates } from '#lib/requestTemplates.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { PlaygroundState } from './playgroundState.svelte';
 
@@ -34,6 +34,9 @@
     { value: 'translation', label: 'Audio translation' },
     { value: 'realtime', label: 'Realtime event trace' }
   ];
+  const surfaceLabels: Partial<
+    Record<PlaygroundState['plan']['inspection']['surface'], string>
+  > = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
   const composerModes = [
     { value: 'basic', label: 'Basic' },
     { value: 'advanced', label: 'Advanced' }
@@ -193,9 +196,9 @@
         }
         disabled={surfaceLocked}
       >
-        <option value="openai">OpenAI</option><option value="anthropic">
-          Anthropic
-        </option><option value="gemini">Gemini</option>
+        {#each Object.entries(surfaceLabels) as [value, label] (value)}
+          <option {value}>{label}</option>
+        {/each}
         {#if clientSurface === 'native'}<option value="native">
             Native
           </option>{/if}
