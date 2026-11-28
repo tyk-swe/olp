@@ -113,6 +113,9 @@ semantic versioning and take their source from root `package.json`. The
   caused it. The management token dialog and the workload issuer editor show
   their errors inside themselves, and after you confirm your password to link a
   single sign-on identity the dialog closes while the browser redirects.
+- The console's reconciliation report, unpriced attempts, spend comparison and
+  request timeline show loading and failures the same way as other screens, and a
+  failed unpriced attempts report can now be retried.
 
 ### Fixed
 

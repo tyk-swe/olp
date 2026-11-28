@@ -1,4 +1,5 @@
 <script lang="ts">
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { SvelteMap } from 'svelte/reactivity';
@@ -125,25 +126,19 @@
       {/if}
     </p>
 
-    {#if report.isPending}
-      <span class="inline-status" role="status">Loading reconciliation…</span>
-    {:else if report.isError}
-      <span class="inline-problem" role="alert">
-        The reconciliation report is unavailable.
-        <button
-          class="text-button"
-          type="button"
-          onclick={() => report.refetch()}
-        >
-          Retry
-        </button>
-      </span>
-    {:else if !(report.data?.items ?? []).length}
-      <p class="section-help">
-        Configure a billing import on an OpenAI, Anthropic, Bedrock, Vertex AI
-        or Azure OpenAI connection.
-      </p>
-    {:else}
+    <QueryView
+      query={report}
+      loading="Loading reconciliation…"
+      failure="The reconciliation report is unavailable."
+      emptyWhen={!(report.data?.items ?? []).length}
+      compact
+    >
+      {#snippet empty()}
+        <p class="section-help">
+          Configure a billing import on an OpenAI, Anthropic, Bedrock, Vertex AI
+          or Azure OpenAI connection.
+        </p>
+      {/snippet}
       <ScrollTable label="Billing reconciliation">
         <table class="data-table">
           <thead>
@@ -205,6 +200,6 @@
           {/each}
         </table>
       </ScrollTable>
-    {/if}
+    </QueryView>
   </section>
 {/if}
