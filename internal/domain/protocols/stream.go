@@ -307,7 +307,7 @@ func (st *anthropicStreamState) applyMessageDelta(f Object) error {
 	}
 	st.sawMessageDelta = true
 	for _, key := range [...]string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation", "server_tool_use"} {
-		if value, exists := u[key]; exists {
+		if value, exists := u[key]; exists && (key == "output_tokens" || present(value)) {
 			st.usage[key] = value
 		}
 	}

@@ -99,6 +99,9 @@ func TestAnthropicStreamUsageTakesTheLatestCounts(t *testing.T) {
 		{"output only", `{"output_tokens":9}`, `{"input_tokens":13,"output_tokens":9,"total_tokens":22,"cached_input_tokens":3}`},
 		{"restated input", `{"input_tokens":20,"output_tokens":9,"cache_read_input_tokens":4}`, `{"input_tokens":24,"output_tokens":9,"total_tokens":33,"cached_input_tokens":4}`},
 		{"output omitted", `{}`, `null`},
+		// Delta input and cache counts are nullable, https://platform.claude.com/docs/en/api/messages/create, accessed 2026-11-28.
+		{"null counts keep the earlier ones", `{"input_tokens":null,"cache_read_input_tokens":null,"cache_creation_input_tokens":null,"output_tokens":9}`, `{"input_tokens":13,"output_tokens":9,"total_tokens":22,"cached_input_tokens":3}`},
+		{"output null", `{"output_tokens":null}`, `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := "event: message_start\ndata: " + `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[],"stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1,"cache_read_input_tokens":3}}}` +

@@ -82,7 +82,7 @@ func (m *Messages) record(usage oif.Value, final bool) {
 	}
 	for target, name := range map[**int64]string{&m.input: "input_tokens", &m.cacheRead: "cache_read_input_tokens", &m.cacheWrite: "cache_creation_input_tokens", &m.output: "output_tokens"} {
 		value, present := usage.Lookup(name)
-		if !present {
+		if !present || value.Kind() == oif.Null && name != "output_tokens" {
 			continue
 		}
 		n := count(value)
