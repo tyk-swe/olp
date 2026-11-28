@@ -33,14 +33,26 @@ func (s *Server) EnterGuardrails(w http.ResponseWriter, r *http.Request) (*Call,
 		fault.WriteError(w, fault.Overloaded)
 		return nil, false
 	}
-	authority, e := s.Gate.Authenticate(r, "guardrails")
+	caller, e := s.guardrailCaller(r)
 	if e != nil {
 		fault.WriteError(w, e)
 		s.Gate.Release(r.Context())
 		return nil, false
 	}
-	caller := callIdentity{actor: "api_key", keyID: authority.ID, authority: authority, budgetGroupID: authority.BudgetGroupID, attribution: authority.Attribution}
 	return newCall(req, wire.Chat, caller, callLineage{}, callWork{operationOverride: "guardrail"}), true
+}
+
+func (s *Server) guardrailCaller(r *http.Request) (callIdentity, *fault.Error) {
+	authority, unauthenticated := s.Gate.Authenticate(r, "guardrails")
+	if unauthenticated != nil {
+		return callIdentity{}, unauthenticated
+	}
+	labels, unattributed := ingress.ParseAttribution(r, authority)
+	if unattributed != nil {
+		return callIdentity{}, unattributed
+	}
+	authority.Attribution = labels
+	return callIdentity{actor: "api_key", keyID: authority.ID, authority: authority, budgetGroupID: authority.BudgetGroupID, attribution: labels, endUserDigest: authority.EndUserDigest}, nil
 }
 
 func (s *Server) ApplyGuardrails(ctx context.Context, h http.Header, x *Call, in guardrails.Application) (guardrails.AppliedResult, *fault.Error) {

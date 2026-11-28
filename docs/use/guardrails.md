@@ -125,7 +125,7 @@ A `plugin` configuration pins the manifest name in `plugin_id` and the module di
 
 ## Apply API and evidence
 
-`POST /v1/guardrails/apply` requires the `guardrails` API-key scope, project visibility and the key's limits.
+`POST /v1/guardrails/apply` requires the `guardrails` API-key scope, project visibility and the key's limits. The key's [attribution requirements](access.md#attribution-requirements-and-pinned-labels) and [end-user identity](access.md#end-user-identity) apply to the request and to its evaluator usage. The request body carries no native identifier, so a key that identifies end users selects `end_user_source: "header"` and sends `X-OLP-End-User`. A key that selects `"native"` cannot call this endpoint.
 
 ```json
 {

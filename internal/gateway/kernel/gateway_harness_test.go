@@ -76,6 +76,10 @@ func (f *fakeRuntime) Authenticate(secret string) (*keyauthority.Authority, erro
 	return &a, nil
 }
 
+func (f *fakeRuntime) EndUserDigest(_ *string, identifier string) string {
+	return "digest-" + identifier
+}
+
 func (f *fakeRuntime) Eligibility(id string) routing.Eligibility {
 	f.mu.Lock()
 	defer f.mu.Unlock()

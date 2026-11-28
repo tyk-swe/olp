@@ -138,7 +138,7 @@ func (g *Gate) AuthenticateRequest(r *http.Request, token, scope string) (keyaut
 	if authority.TaskCapability != nil && !taskCapabilityEndpoint(r) {
 		return keyauthority.Authority{}, fault.PermissionError("permission_denied", "This task capability cannot use this endpoint.")
 	}
-	if scope != "inference" {
+	if scope != "inference" && scope != "guardrails" {
 		return authority, nil
 	}
 	return g.IdentifyEndUser(r, authority)

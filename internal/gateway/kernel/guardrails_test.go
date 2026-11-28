@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,12 +14,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -499,6 +502,62 @@ func TestModelGuardrailRoutingAndAccounting(t *testing.T) {
 				t.Fatalf("passing classifier envelope mismatch: eval=%+v parent=%+v", secondEval, secondParent)
 			}
 		})
+	}
+}
+
+func TestApplyAPIHoldsAKeyToItsEndUserAndAttributionPolicy(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{}, unreachableLimits(t))
+	project, source, daily := "installation", "header", "1"
+	installModelGuardrailScenario(t, h, "decision_model", `{"route":"judge","rule":{"pointer":"/blocked","equals":true,"category":"policy.decision"}}`, func(_ *routing.Snapshot, _ *routing.Provider, judge *routing.Route) {
+		judge.ProjectID = &project
+	})
+	h.mock.set("b", completion(modelB, `{"blocked":false}`))
+	h.rt.keys[fullKey] = keyauthority.Authority{
+		ID: h.keyID, ProjectID: &project,
+		Policy:                    keyauthority.KeyPolicy{Scopes: []string{"inference", "guardrails"}, EndUserSource: &source, EndUserPolicy: &keyauthority.EndUserPolicy{}, AllowedAttributionKeys: []string{"team"}},
+		ProjectAttributionPolicy:  attribution.Policy{Required: []string{"team"}, Defaults: map[string]string{"env": "prod"}},
+		ProjectAttributionBudgets: keyauthority.AttributionBudgets{"team": {"capped": {DailyCostLimit: &daily}}},
+	}
+	apply := func(endUser, labels string) (int, []byte) {
+		t.Helper()
+		headers := map[string]string{"X-OLP-Attribution": labels}
+		if endUser != "" {
+			headers["X-OLP-End-User"] = endUser
+		}
+		resp := h.do(t.Context(), http.MethodPost, "/v1/guardrails/apply", fullKey, []byte(`{"policy_revision_id":"eval-pol","phase":"input","segments":[{"id":"s0","text":"safe"}]}`), headers)
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, body
+	}
+
+	for _, refused := range []struct {
+		endUser, labels, code string
+		status                int
+	}{
+		{"", `{"team":"free"}`, "invalid_end_user", http.StatusBadRequest},
+		{"alice", `{}`, "missing_attribution", http.StatusBadRequest},
+		{"alice", `{"team":"capped"}`, "distributed_limits_unavailable", http.StatusServiceUnavailable},
+	} {
+		if status, body := apply(refused.endUser, refused.labels); status != refused.status || !strings.Contains(string(body), refused.code) {
+			t.Fatalf("apply(%q, %s) = %d %s, want %d %s", refused.endUser, refused.labels, status, body, refused.status, refused.code)
+		}
+	}
+	if h.mock.count("b") != 0 {
+		t.Fatalf("a refused apply reached the evaluator %d times", h.mock.count("b"))
+	}
+
+	if status, body := apply("alice", `{"team":"free"}`); status != http.StatusOK || h.mock.count("b") != 1 {
+		t.Fatalf("admitted apply = %d %s, evaluator calls = %d", status, body, h.mock.count("b"))
+	}
+	envs := h.sink.await(t, 3)
+	for _, env := range []events.Envelope{findEnvelope(t, envs[1:], "guardrails"), findEnvelope(t, envs[1:], "judge")} {
+		if env.EndUserDigest != "digest-alice" || !maps.Equal(env.Attribution, map[string]string{"team": "free", "env": "prod"}) {
+			t.Fatalf("%s usage lost the caller: end user %q, attribution %v", env.Route, env.EndUserDigest, env.Attribution)
+		}
 	}
 }
 
