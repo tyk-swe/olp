@@ -210,7 +210,7 @@ func (st *liveRelay) finalize(res duplexrelay.Result) (*wire.Usage, bool, error)
 		}
 	}
 	if res.CloseCode == websocket.StatusNormalClosure || res.CloseCode == websocket.StatusGoingAway {
-		return st.observed, st.turn == nil && st.observed != nil, nil
+		return st.observed, st.turn == nil && st.ground == 0 && st.observed != nil, nil
 	}
 	return st.observed, false, res.FirstErr
 }

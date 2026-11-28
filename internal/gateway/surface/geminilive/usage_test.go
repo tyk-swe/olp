@@ -38,3 +38,22 @@ func TestStrictLiveRelayKeepsPolicyFailureWhenDeliveryStops(t *testing.T) {
 		t.Fatalf("session complete = %v, error = %v, want policy failure", complete, err)
 	}
 }
+
+func TestLiveSessionWithUnrecordedSearchesStaysUncertain(t *testing.T) {
+	t.Parallel()
+	x := &kernel.Call{}
+	x.Route = &routing.Route{}
+	st := liveRelay{x: x, maxBytes: 1 << 12}
+	for _, frame := range []string{
+		`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":3,"responseTokenCount":2,"totalTokenCount":5}}`,
+		`{"serverContent":{"groundingMetadata":{"webSearchQueries":["a"]}}}`,
+	} {
+		if _, _, err := st.providerPayload([]byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	usage, complete, err := st.finalize(duplexrelay.Result{CloseCode: websocket.StatusNormalClosure})
+	if err != nil || usage == nil || complete {
+		t.Fatalf("usage = %+v, complete = %v, error = %v, want incomplete observed usage", usage, complete, err)
+	}
+}
