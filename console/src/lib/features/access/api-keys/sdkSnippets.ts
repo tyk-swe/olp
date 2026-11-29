@@ -1,4 +1,6 @@
-export const SDK_OPTIONS = ['openai', 'anthropic', 'gemini'] as const;
+import { CATALOG_SDKS } from '#lib/management/enums.js';
+
+export const SDK_OPTIONS = CATALOG_SDKS;
 export type ApiKeySdk = (typeof SDK_OPTIONS)[number];
 
 export function sdkSnippet(

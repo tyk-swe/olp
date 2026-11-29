@@ -22,8 +22,10 @@ const enums = {
   ADMISSION_PRIORITIES: schemas.AdmissionPriority,
   AWS_BILLING_AUTH_MODES: billingAuthMode('access_key_id'),
   AZURE_BILLING_AUTH_MODES: billingAuthMode('client_secret'),
+  CAPABILITY_MODES: schemas.ConfigurationCapabilityEntry.properties.mode,
   CAPTURE_PARTS: schemas.CapturePolicy.properties.include.items,
   CAPTURE_REDACTOR_TYPES: schemas.CaptureRedactorRevision.properties.type,
+  CATALOG_SDKS: schemas.CatalogSample.properties.sdk,
   CODE_RESEARCH_SERVICES: schemas.CodeResearchTools.properties.services.items,
   EXTERNAL_CREDENTIAL_STORES:
     schemas.ExternalCredentialReference.properties.store,
@@ -33,8 +35,12 @@ const enums = {
   GUARDRAIL_ATTACHMENT_SCOPES: schemas.GuardrailAttachment.properties.scope,
   GUARDRAIL_PHASES: schemas.GuardrailPolicyEntry.properties.phase,
   GUARDRAIL_TYPES: schemas.CreateGuardrailRequest.properties.type,
+  LIMITS_OUTAGE_POLICIES: schemas.ConfigurationGuardrail.properties.on_error,
   PASSTHROUGH_METHODS: schemas.PassthroughConfig.properties.methods.items,
+  PROMPT_CACHE_POSITIONS: schemas.PromptCachePolicy.properties.positions.items,
   PROVIDER_RESOURCE_KINDS: queryParameter('/api/v1/provider-resources', 'kind'),
+  RESPONSE_CACHE_OPERATIONS:
+    schemas.ResponseCachePolicy.properties.operations.items,
   RETRY_CLASSES: schemas.RouteRetry.propertyNames,
   SIGNATURE_ALGORITHMS: schemas.WorkloadIssuerWrite.properties.algorithms.items,
   SIGNED_SINK_STREAMS: schemas.CreateSinkRequest.properties.streams.items,

@@ -4,6 +4,10 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { listRoutes } from '#lib/domain/routes/api.js';
   import type { RouteDraftEditorState } from '../routeDraftEditor.svelte.js';
+  import {
+    PROMPT_CACHE_POSITIONS,
+    RESPONSE_CACHE_OPERATIONS
+  } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
   import { errorMessage } from '#lib/management/http.js';
   import { cacheStatistics, purgeCache } from './api';
@@ -52,7 +56,7 @@
             operations:
               mode === 'semantic'
                 ? ['generation']
-                : ['generation', 'embeddings', 'rerank', 'moderation'],
+                : [...RESPONSE_CACHE_OPERATIONS],
             streaming: 'replay',
             count_hits_against: ['requests'],
             ...(mode === 'semantic'
@@ -267,7 +271,7 @@
           editor.behavior.prompt_cache = event.currentTarget.checked
             ? {
                 ttl: '5m',
-                positions: ['system', 'tools', 'last_user'],
+                positions: [...PROMPT_CACHE_POSITIONS],
                 key_source: 'key'
               }
             : null;

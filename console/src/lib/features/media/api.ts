@@ -1,4 +1,4 @@
-import type { components, operations } from '#lib/management/schema.js';
+import type { components, operations, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import {
   ApiProblem,
@@ -11,18 +11,9 @@ import type { CursorPage } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 
 export type MediaJob = components['schemas']['MediaJobItem'];
-
-export type MediaJobFilters = {
-  cursor?: string;
-  limit?: number;
-  api_key_id?: string;
-  provider_id?: string;
-  route?: string;
-  state?: string;
-  lifecycle?: string;
-  created_after?: string;
-  created_before?: string;
-};
+export type MediaJobFilters = NonNullable<
+  paths['/api/v1/media-jobs']['get']['parameters']['query']
+>;
 
 export async function listMediaJobs(
   filters: MediaJobFilters

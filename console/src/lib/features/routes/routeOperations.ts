@@ -1,3 +1,4 @@
+import { CAPABILITY_MODES, CATALOG_SDKS } from '#lib/management/enums.js';
 import type { components } from '#lib/management/schema.js';
 
 type Surface = components['schemas']['Surface'];
@@ -45,9 +46,8 @@ export function surfacesFor(operation: string): Surface[] {
   if (operation === 'agent_resource') return ['gemini'];
   if (operation === 'bedrock_invoke') return ['bedrock'];
   if (operation === 'decision') return ['openai', 'gemini'];
-  if (operation === 'generation')
-    return ['openai', 'anthropic', 'gemini', 'bedrock'];
-  if (operation === 'token_count') return ['openai', 'anthropic', 'gemini'];
+  if (operation === 'generation') return [...CATALOG_SDKS, 'bedrock'];
+  if (operation === 'token_count') return [...CATALOG_SDKS];
   if (operation === 'realtime') return ['openai', 'native', 'gemini'];
   return ['openai'];
 }
@@ -65,7 +65,7 @@ export function modesFor(operation: string): TransportMode[] {
       'bedrock_invoke'
     ].includes(operation)
   ) {
-    return ['unary', 'streaming'];
+    return [...CAPABILITY_MODES];
   }
   return ['unary'];
 }
