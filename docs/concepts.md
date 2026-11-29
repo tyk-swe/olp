@@ -45,9 +45,10 @@ valid generation instead of mixing partial configuration.
 
 Every request pins the generation and policy revisions it admitted under, so its
 execution stays coherent for the life of that request. Live revocation remains
-independent of pinning. New key-authenticated work refuses to start once its key
-authority has been stale for more than 60 seconds. The publication and authority
-boundary is described in
+independent of pinning. New work that presents an API key, a workload identity
+token, a delegated token or a task capability token refuses to start once the
+key authority has been stale for more than 60 seconds. The publication and
+authority boundary is described in
 [Architecture](develop/runtime.md#runtime-publication-and-authority).
 
 ## Organizations, projects and identity
