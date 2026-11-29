@@ -5,7 +5,6 @@ import { eventually } from '#test/eventually.js';
 import {
   clickButton,
   findButton,
-  findControl,
   mountWithState,
   setFieldValue
 } from '#test/mount.js';
