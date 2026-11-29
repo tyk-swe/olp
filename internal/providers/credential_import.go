@@ -119,7 +119,7 @@ func (s *enrollmentService) stageCredentialImport(request *http.Request, current
 		if err := httpkit.Match(r, locked.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		credentialID, version, err := grants.Store(ctx, tx, s.access, current.ID, current.Connection.Document().ProfileRevision, current.Connection.Document().ProfileID, grant)
+		credentialID, version, err := s.storeGrantCredential(ctx, tx, current.ID, current.Connection.Document().ProfileRevision, current.Connection.Document().ProfileID, grant)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

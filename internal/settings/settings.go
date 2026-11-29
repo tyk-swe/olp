@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -15,6 +16,42 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
+
+var defaultInstallationSettings = []struct{ key, value string }{
+	{"retention.requests_days", "30"},
+	{"retention.usage_days", "90"},
+	{"retention.audit_days", "365"},
+	{"limits.valkey_unavailable", "fail_closed"},
+	{"budgets.time_zone", "UTC"},
+	{"guardrails.stream_window_bytes", "65536"},
+	{"auth.mfa_required", "false"},
+	{"auth.local_login_enabled", "true"},
+}
+
+func SeedDefaults(ctx context.Context, tx pgx.Tx, userID string) error {
+	for _, setting := range defaultInstallationSettings {
+		if _, err := tx.Exec(ctx, "INSERT INTO olp.settings(key,value,etag,updated_by) VALUES($1,$2,$3,$4)", setting.key, setting.value, ids.New(), userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func SetLocalMFARequired(ctx context.Context, tx pgx.Tx, p authz.Principal, required bool) error {
+	var current string
+	if err := tx.QueryRow(ctx, "SELECT value FROM olp.settings WHERE key='auth.mfa_required' FOR UPDATE").Scan(&current); err != nil {
+		return err
+	}
+	desired := strconv.FormatBool(required)
+	if current == desired {
+		return nil
+	}
+	if err := p.Authorize(authz.Access); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "UPDATE olp.settings SET value=$1,etag=$2,updated_by=$3,updated_at=now() WHERE key='auth.mfa_required'", desired, ids.New(), p.UserID())
+	return err
+}
 
 const settingJSON = `to_jsonb(s)||CASE WHEN s.key='budgets.time_zone' THEN jsonb_build_object('calendar',olp.budget_calendar_status(now())) ELSE '{}'::jsonb END`
 
@@ -51,7 +88,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 			return httpkit.Reply{}, problem.Invalid("value", "Use a byte window between 256 and 1048576.")
 		}
 	case "budgets.time_zone":
-		if err := access.ValidateBudgetTimeZone(input.Value); err != nil {
+		if err := ValidateBudgetTimeZone(input.Value); err != nil {
 			return httpkit.Reply{}, problem.Invalid("value", "Use a supported IANA time zone.")
 		}
 	case "limits.valkey_unavailable":

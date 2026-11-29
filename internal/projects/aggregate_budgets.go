@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
+	"github.com/tyk-swe/olp/internal/settings"
 )
 
 func (s *Server) projectBudget(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -122,7 +123,7 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 			if etag, err = SetOrganizationBudget(r.Context(), tx, id, policy); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-		} else if etag, err = access.SetInstallationBudget(r.Context(), tx, id, policy); err != nil {
+		} else if etag, err = settings.SetInstallationBudget(r.Context(), tx, id, policy); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {

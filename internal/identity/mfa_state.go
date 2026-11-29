@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -149,22 +148,6 @@ func ReadLocalMFARequired(ctx context.Context, q database.Queryer) (bool, error)
 	default:
 		return false, errors.New("invalid local MFA policy")
 	}
-}
-
-func SetLocalMFARequired(ctx context.Context, tx pgx.Tx, p authz.Principal, required bool) error {
-	var current string
-	if err := tx.QueryRow(ctx, "SELECT value FROM olp.settings WHERE key='auth.mfa_required' FOR UPDATE").Scan(&current); err != nil {
-		return err
-	}
-	desired := strconv.FormatBool(required)
-	if current == desired {
-		return nil
-	}
-	if err := p.Authorize(authz.Access); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, "UPDATE olp.settings SET value=$1,etag=$2,updated_by=$3,updated_at=now() WHERE key='auth.mfa_required'", desired, ids.New(), p.UserID())
-	return err
 }
 
 func pruneMFAChallenges(ctx context.Context, tx pgx.Tx, userID string) error {

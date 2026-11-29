@@ -1,8 +1,10 @@
 package identity
 
 import (
+	"context"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -10,6 +12,7 @@ import (
 
 type Config struct {
 	Bootstrap                   func() (string, bool)
+	SeedSettings                func(context.Context, pgx.Tx, string) error
 	ManagementNetworkRestricted bool
 	ResponseCacheConfigured     bool
 }
@@ -40,6 +43,7 @@ func (g *passwordGate) run(r *http.Request, work func()) error {
 type accountService struct {
 	access                      *access.Server
 	bootstrap                   func() (string, bool)
+	seedSettings                func(context.Context, pgx.Tx, string) error
 	managementNetworkRestricted bool
 	responseCacheConfigured     bool
 	passwords                   *passwordGate
@@ -94,6 +98,7 @@ func New(server *access.Server, cfg Config) *Server {
 	accounts := &accountService{
 		access:                      server,
 		bootstrap:                   bootstrap,
+		seedSettings:                cfg.SeedSettings,
 		managementNetworkRestricted: cfg.ManagementNetworkRestricted,
 		responseCacheConfigured:     cfg.ResponseCacheConfigured,
 		passwords:                   passwords,

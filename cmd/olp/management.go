@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/settings"
 )
 
 // Management is everything the management API is composed from, so processes
@@ -66,6 +67,7 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	})
 	signIn := identity.New(control, identity.Config{
 		Bootstrap:                   func() (string, bool) { return secrets.ReadBootstrapToken(c.BootstrapTokenFile) },
+		SeedSettings:                settings.SeedDefaults,
 		ManagementNetworkRestricted: len(c.ManagementAllowedCIDRs) != 0,
 		ResponseCacheConfigured:     core.responseCache != nil,
 	})

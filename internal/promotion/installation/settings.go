@@ -3,15 +3,14 @@ package installation
 import (
 	"context"
 
-	"github.com/tyk-swe/olp/internal/identity"
-
 	"github.com/oapi-codegen/nullable"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/settings"
 )
 
 type Settings struct {
@@ -39,11 +38,11 @@ func Parse(document contract.ConfigurationDocument) (Settings, error) {
 }
 
 func Read(ctx context.Context, q database.Queryer) (Settings, error) {
-	zone, err := access.ReadBudgetTimeZone(ctx, q)
+	zone, err := settings.ReadBudgetTimeZone(ctx, q)
 	if err != nil {
 		return Settings{}, err
 	}
-	budget, err := access.ReadInstallationBudget(ctx, q)
+	budget, err := settings.ReadInstallationBudget(ctx, q)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -71,7 +70,7 @@ func parseTimeZone(value nullable.Nullable[string]) (*string, error) {
 	if zone == nil {
 		return nil, nil
 	}
-	if err := access.ValidateBudgetTimeZone(*zone); err != nil {
+	if err := settings.ValidateBudgetTimeZone(*zone); err != nil {
 		return nil, problem.Invalid("budget_time_zone", "Use a supported IANA time zone.")
 	}
 	return zone, nil

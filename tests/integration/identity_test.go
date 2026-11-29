@@ -32,6 +32,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/settings"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -175,7 +176,10 @@ func TestSetupNamesTheInstallationAndAdmitsOneOwner(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	client := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
-		identity.New(server, identity.Config{Bootstrap: func() (string, bool) { return "bootstrap-token", true }}).Register(mux)
+		identity.New(server, identity.Config{
+			Bootstrap:    func() (string, bool) { return "bootstrap-token", true },
+			SeedSettings: settings.SeedDefaults,
+		}).Register(mux)
 	})
 	claim := func(email, installationName string) browserReply {
 		t.Helper()
