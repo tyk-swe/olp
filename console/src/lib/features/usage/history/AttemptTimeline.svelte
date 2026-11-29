@@ -9,7 +9,10 @@
 <section class="section" aria-labelledby="attempts-title">
   <div class="section-heading">
     <h2 id="attempts-title">Attempt timeline</h2>
-    <span class="badge">{data.attempt_count} attempts</span>
+    <span class="badge">
+      {data.attempt_count}
+      {data.attempt_count === 1 ? 'attempt' : 'attempts'}
+    </span>
   </div>
   {#if data.attempts.length === 0}
     <EmptyState title="No attempts recorded">

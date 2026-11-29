@@ -287,7 +287,7 @@
   >
     {#snippet empty()}
       <EmptyState title="No pricing sources">
-        You can still create revisions by hand on the Revisions tab.
+        You can still add prices by hand under Price changes.
       </EmptyState>
     {/snippet}
     <div class="source-list">
