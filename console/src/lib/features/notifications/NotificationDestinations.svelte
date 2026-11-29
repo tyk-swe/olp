@@ -367,6 +367,7 @@
                         <NotificationDestinationTest {destination} />
                       {/if}
                       {#if canDelete}<ConfirmAction
+                          small
                           danger
                           label="Delete destination"
                           description={`Delete ${destination.name}. Referenced resources cannot be deleted.`}

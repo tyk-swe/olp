@@ -106,6 +106,7 @@
                 <div class="page-actions">
                   {#if access.allows('DELETE /api/v1/guardrail-credentials/{credential_id}')}
                     <ConfirmAction
+                      small
                       danger
                       label="Delete unused credential"
                       description={`Delete ${value.name} and its sealed secret. Credentials referenced by retained revisions cannot be deleted.`}

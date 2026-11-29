@@ -362,6 +362,7 @@
                         {rule.enabled ? 'Disable' : 'Enable'}
                       </button>
                       {#if canDelete}<ConfirmAction
+                          small
                           danger
                           label="Delete rule"
                           description={`Delete ${rule.name}. Referenced resources cannot be deleted.`}

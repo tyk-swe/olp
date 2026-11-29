@@ -267,6 +267,7 @@
       >
         {#snippet removal()}
           {#if slot.id && pool.data && access.allows('DELETE /api/v1/providers/{provider_id}/credential-slots/{slot_id}')}<ConfirmAction
+              small
               danger
               label="Delete slot"
               description={`Remove ${slot.name} from the provider credential pool`}

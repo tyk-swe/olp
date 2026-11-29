@@ -179,115 +179,119 @@
 {#if canManage}
   <details class="card bulk-routes">
     <summary>Compare models and create routes</summary>
-    <p class="section-help">
-      Select activated models, then review route names. Assign the same route
-      name to multiple models to create a route with multiple provider targets.
-    </p>
-    <div class="choices">
-      {#each models as entry (entry.model.id)}<label class="check-field">
-          <input
-            type="checkbox"
-            checked={chosen.some(
-              (item) => item.entry.model.id === entry.model.id
-            )}
-            disabled={busy ||
-              outdated ||
-              !entry.model.enabled ||
-              !entry.available}
-            onchange={(event) => choose(entry, event.currentTarget.checked)}
-          /><span>
-            {entry.provider_name} · {entry.model.display_name}<small>
-              {entry.available ? 'Published' : 'Activate connection first'} · Context:
-              {entry.metadata?.context_length ?? 'Unknown'} · Region: {entry
-                .metadata?.region ?? 'Unknown'} · Output limit: {entry.metadata
-                ?.max_output_tokens ?? 'Unknown'} · Quantization: {entry
-                .metadata?.quantization ?? 'Unknown'} · Zero retention: {entry
-                .metadata?.zero_data_retention == null
-                ? 'Unknown'
-                : entry.metadata.zero_data_retention
-                  ? 'Yes'
-                  : 'No'}
-            </small>
-          </span>
-        </label>{/each}
-    </div>
-    {#if chosen.length}<form onsubmit={create}>
-        {#each chosen as item (item.entry.model.id)}<label class="route-name">
-            {item.entry.provider_name} · {item.entry.model.upstream_model}<input
-              bind:value={item.slug}
-              pattern="[a-z0-9]+(-[a-z0-9]+)*"
-              maxlength="63"
-              required
-              aria-label="Route name for {item.entry.provider_name} {item.entry
-                .model.upstream_model}"
-            />
-          </label>{/each}
-        <div class="form-field">
-          <label for="bulk-route-fidelity">Route fidelity</label>
-          <select
-            id="bulk-route-fidelity"
-            bind:value={fidelity}
-            disabled={busy}
-            aria-describedby="bulk-route-fidelity-help"
-          >
-            {#each fidelityOptions as option (option.value)}<option
-                value={option.value}
-              >
-                {option.label}
-              </option>{/each}
-          </select>
-          <small id="bulk-route-fidelity-help">
-            Applies to every draft created here. Strict targets require
-            versioned provider profiles; declare the routes transformed to use
-            Automatic providers or translate between dialects.
-          </small>
-        </div>
-        <div class="form-actions">
-          <button
-            class={[
-              'button',
-              created.length ? 'button-secondary' : 'button-primary'
-            ]}
-            disabled={busy}
-            aria-busy={busy || undefined}
-          >
-            {busy ? 'Creating…' : 'Create reviewed route drafts'}
-          </button>
-        </div>
-      </form>{/if}
-    {#if busy}<button
-        class="button button-secondary"
-        type="button"
-        disabled={cancelled}
-        onclick={() => {
-          cancelled = true;
-        }}
-      >
-        {cancelled ? 'Stopping…' : 'Stop after current route'}
-      </button>{/if}
-    {#if errors.length}<ul class="inline-problem" role="alert">
-        {#each errors as error (error)}<li>{error}</li>{/each}
-      </ul>{/if}
-    {#if created.length}<p>
-        Review the created drafts, then publish them. Each draft is validated
-        during publication.
+    <div class="body">
+      <p class="section-help">
+        Select activated models, then review route names. Assign the same route
+        name to multiple models to create a route with multiple provider
+        targets.
       </p>
-      <ul>
-        {#each created as route (route.id)}
-          <li>
-            <a href={resolve(`routes/${route.id}`)}>{route.slug}</a>
-            {published.includes(route.id) ? 'Published' : 'Draft'}
-          </li>{/each}
-      </ul>
-      <button
-        class="button button-primary"
-        type="button"
-        disabled={busy || published.length === created.length}
-        aria-busy={busy || undefined}
-        onclick={publish}
-      >
-        Validate and publish reviewed routes
-      </button>{/if}
+      <div class="choices">
+        {#each models as entry (entry.model.id)}<label class="check-field">
+            <input
+              type="checkbox"
+              checked={chosen.some(
+                (item) => item.entry.model.id === entry.model.id
+              )}
+              disabled={busy ||
+                outdated ||
+                !entry.model.enabled ||
+                !entry.available}
+              onchange={(event) => choose(entry, event.currentTarget.checked)}
+            /><span>
+              {entry.provider_name} · {entry.model.display_name}<small>
+                {entry.available ? 'Published' : 'Activate connection first'} · Context:
+                {entry.metadata?.context_length ?? 'Unknown'} · Region: {entry
+                  .metadata?.region ?? 'Unknown'} · Output limit: {entry
+                  .metadata?.max_output_tokens ?? 'Unknown'} · Quantization: {entry
+                  .metadata?.quantization ?? 'Unknown'} · Zero retention: {entry
+                  .metadata?.zero_data_retention == null
+                  ? 'Unknown'
+                  : entry.metadata.zero_data_retention
+                    ? 'Yes'
+                    : 'No'}
+              </small>
+            </span>
+          </label>{/each}
+      </div>
+      {#if chosen.length}<form onsubmit={create}>
+          {#each chosen as item (item.entry.model.id)}<label class="route-name">
+              {item.entry.provider_name} · {item.entry.model
+                .upstream_model}<input
+                bind:value={item.slug}
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                maxlength="63"
+                required
+                aria-label="Route name for {item.entry.provider_name} {item
+                  .entry.model.upstream_model}"
+              />
+            </label>{/each}
+          <div class="form-field">
+            <label for="bulk-route-fidelity">Route fidelity</label>
+            <select
+              id="bulk-route-fidelity"
+              bind:value={fidelity}
+              disabled={busy}
+              aria-describedby="bulk-route-fidelity-help"
+            >
+              {#each fidelityOptions as option (option.value)}<option
+                  value={option.value}
+                >
+                  {option.label}
+                </option>{/each}
+            </select>
+            <small id="bulk-route-fidelity-help">
+              Applies to every draft created here. Strict targets require
+              versioned provider profiles; declare the routes transformed to use
+              Automatic providers or translate between dialects.
+            </small>
+          </div>
+          <div class="form-actions">
+            <button
+              class={[
+                'button',
+                created.length ? 'button-secondary' : 'button-primary'
+              ]}
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              {busy ? 'Creating…' : 'Create reviewed route drafts'}
+            </button>
+          </div>
+        </form>{/if}
+      {#if busy}<button
+          class="button button-secondary"
+          type="button"
+          disabled={cancelled}
+          onclick={() => {
+            cancelled = true;
+          }}
+        >
+          {cancelled ? 'Stopping…' : 'Stop after current route'}
+        </button>{/if}
+      {#if errors.length}<ul class="inline-problem" role="alert">
+          {#each errors as error (error)}<li>{error}</li>{/each}
+        </ul>{/if}
+      {#if created.length}<p>
+          Review the created drafts, then publish them. Each draft is validated
+          during publication.
+        </p>
+        <ul>
+          {#each created as route (route.id)}
+            <li>
+              <a href={resolve(`routes/${route.id}`)}>{route.slug}</a>
+              {published.includes(route.id) ? 'Published' : 'Draft'}
+            </li>{/each}
+        </ul>
+        <button
+          class="button button-primary"
+          type="button"
+          disabled={busy || published.length === created.length}
+          aria-busy={busy || undefined}
+          onclick={publish}
+        >
+          Validate and publish reviewed routes
+        </button>{/if}
+    </div>
   </details>
 {/if}
 
@@ -296,8 +300,9 @@
     margin-top: var(--space);
     padding: var(--pad-card);
   }
-  .bulk-routes[open] {
+  .body {
     display: grid;
+    margin-top: var(--space);
     gap: var(--space);
     justify-items: start;
   }

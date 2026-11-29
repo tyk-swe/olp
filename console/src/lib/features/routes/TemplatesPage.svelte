@@ -106,7 +106,7 @@
             <td>
               <div class="row-actions">
                 <button
-                  class="button button-secondary"
+                  class="button button-secondary button-sm"
                   type="button"
                   onclick={() => select(value.id)}
                 >
@@ -114,6 +114,7 @@
                 </button>
                 {#if access.allows('POST /api/v1/route-templates/{template_id}/apply')}
                   <ConfirmAction
+                    small
                     label="Apply template"
                     description={value.auto_publish
                       ? 'Apply to matching certified models and publish generated routes immediately.'
@@ -131,6 +132,7 @@
                 {/if}
                 {#if access.allows('DELETE /api/v1/route-templates/{template_id}')}
                   <ConfirmAction
+                    small
                     danger
                     label="Delete template"
                     description={`Delete ${value.name}.`}

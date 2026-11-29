@@ -24,7 +24,7 @@
     isLimitsOutagePolicy,
     isRetentionKey
   } from '#lib/features/settings/validation.js';
-  import { formatDate, stateLabel } from '#lib/format.js';
+  import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import {
     applyServerFieldErrors,
     errorMessage,
@@ -242,7 +242,7 @@
             <ul>
               {#each setting.calendar as window (window.window_kind)}
                 <li>
-                  {stateLabel(window.window_kind)} budgets use {window.time_zone}
+                  {stateTitle(window.window_kind)} budgets use {window.time_zone}
                   until {formatDate(
                     window.ends_at
                   )}{#if window.pending_time_zone}, then {window.pending_time_zone}
@@ -369,11 +369,6 @@
     margin-top: 0.35rem;
     color: var(--foreground-subtle);
     font-size: var(--text-body-sm);
-  }
-
-  .text ul {
-    margin: 0;
-    padding-left: 1.1rem;
   }
 
   .text small {

@@ -53,6 +53,7 @@
             </td>
             <td>
               {#if !value.retired_at && canRetire}<ConfirmAction
+                  small
                   danger
                   label="Retire check"
                   description={`Retire ${value.name}`}

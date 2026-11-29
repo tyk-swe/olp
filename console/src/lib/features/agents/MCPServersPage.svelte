@@ -126,6 +126,7 @@
                 </button>
                 {#if !server.retired_at && access.allows('DELETE /api/v1/mcp-servers/{server_id}')}
                   <ConfirmAction
+                    small
                     danger
                     label="Retire server"
                     description={`Retire ${server.name} and stop new use of this server.`}

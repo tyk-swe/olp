@@ -13,6 +13,7 @@
     done = () => {},
     disabled = false,
     danger = false,
+    small = false,
     action = useAction()
   }: {
     label: string;
@@ -22,6 +23,7 @@
     done?: (result: T) => void | Promise<void>;
     disabled?: boolean;
     danger?: boolean;
+    small?: boolean;
     action?: ReturnType<typeof useAction>;
   } = $props();
   let confirming = $state(false);
@@ -46,7 +48,11 @@
 </script>
 
 <button
-  class={['button', danger ? 'button-danger' : 'button-secondary']}
+  class={[
+    'button',
+    danger ? 'button-danger' : 'button-secondary',
+    small && 'button-sm'
+  ]}
   type="button"
   disabled={disabled || action.busy}
   aria-busy={action.busy || undefined}

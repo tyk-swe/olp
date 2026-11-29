@@ -142,6 +142,7 @@
                 {/if}
                 {#if !value.retired_at && access.allows('DELETE /api/v1/sinks/{sink_id}')}
                   <ConfirmAction
+                    small
                     danger
                     label="Retire export"
                     description={`Disable ${value.name}, cancel pending deliveries and remove its credential. Delivery history is retained.`}

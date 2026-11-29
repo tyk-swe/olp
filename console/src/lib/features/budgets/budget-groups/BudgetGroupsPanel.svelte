@@ -299,6 +299,7 @@
                       Edit
                     </button>
                     {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction
+                        small
                         danger
                         label="Retire budget group"
                         description={`Retire ${group.name}. Existing dependencies and history are checked before retirement`}
