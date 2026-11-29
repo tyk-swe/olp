@@ -30,9 +30,6 @@ export function useServiceCapabilities() {
     get notificationsActive() {
       return capabilities.data?.notifications_active === true;
     },
-    get payloadCaptureActive() {
-      return capabilities.data?.payload_capture_active === true;
-    },
     get retentionEnforced() {
       return (
         capabilities.data !== undefined &&

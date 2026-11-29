@@ -1,4 +1,4 @@
-import { isFixedRole } from '#lib/session/authorization.js';
+import { isFixedRole } from '#lib/session/fixedRole.js';
 
 export function parseRoleMappings(value: string) {
   return value

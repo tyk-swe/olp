@@ -16,6 +16,7 @@
     publishCodeRoute,
     type CodeRoute
   } from '#lib/features/code-mode/api.js';
+  import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
   import { collectCursorPages } from '#lib/management/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
   import {
@@ -89,49 +90,48 @@
   }));
   const selected = $derived({ accounts, pools, routes, budgets }[kind]);
 
+  async function routeProviders(project: string, signal: AbortSignal) {
+    const eligible = (await listProviders(signal)).filter(
+      (provider) =>
+        provider.project_id === project &&
+        provider.state === 'active' &&
+        provider.kind !== 'plugin'
+    );
+    return Promise.all(
+      eligible.map(async (provider) => ({
+        id: provider.id,
+        name: provider.name,
+        slots: (await listCredentialSlots(provider.id, signal)).items.filter(
+          (slot) => slot.enabled && slot.credential_version_id
+        )
+      }))
+    );
+  }
+
   const inventory = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, kind),
-    queryFn: async ({ signal }) => ({
-      providers:
-        kind === 'routes'
-          ? await Promise.all(
-              (await listProviders(signal))
-                .filter(
-                  (provider) =>
-                    provider.project_id === projectId &&
-                    provider.state === 'active' &&
-                    provider.kind !== 'plugin'
-                )
-                .map(async (provider) => ({
-                  id: provider.id,
-                  name: provider.name,
-                  slots: (
-                    await listCredentialSlots(provider.id, signal)
-                  ).items.filter(
-                    (slot) => slot.enabled && slot.credential_version_id
-                  )
-                }))
-            )
-          : [],
-      accounts:
+    queryFn: async ({ signal }) => {
+      const page = (cursor?: string) => ({
+        project_id: projectId,
+        cursor,
+        limit: COLLECTION_PAGE_SIZE
+      });
+      const [providers, accounts, pools, routes] = await Promise.all([
+        kind === 'routes' ? routeProviders(projectId, signal) : [],
         kind === 'pools' || kind === 'routes'
-          ? await collectCursorPages((cursor) =>
-              listCodeAccounts({ project_id: projectId, cursor }, signal)
+          ? collectCursorPages((cursor) =>
+              listCodeAccounts(page(cursor), signal)
             )
           : [],
-      pools:
         kind === 'routes'
-          ? await collectCursorPages((cursor) =>
-              listCodePools({ project_id: projectId, cursor }, signal)
-            )
+          ? collectCursorPages((cursor) => listCodePools(page(cursor), signal))
           : [],
-      routes:
         kind === 'budgets'
-          ? await collectCursorPages((cursor) =>
-              listCodeRoutes({ project_id: projectId, cursor }, signal)
-            )
+          ? collectCursorPages((cursor) => listCodeRoutes(page(cursor), signal))
           : []
-    }),
+      ]);
+      return { providers, accounts, pools, routes };
+    },
     enabled: !!editing
   }));
   async function saved() {

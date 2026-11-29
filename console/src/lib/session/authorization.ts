@@ -7,13 +7,6 @@ import { FIXED_ROLES } from '#lib/management/enums.js';
 import type { components } from '#lib/management/schema.js';
 
 export { FIXED_ROLES };
-export type FixedRole = (typeof FIXED_ROLES)[number];
-
-const FIXED_ROLE_SET = new Set<string>(FIXED_ROLES);
-
-export function isFixedRole(value: unknown): value is FixedRole {
-  return typeof value === 'string' && FIXED_ROLE_SET.has(value);
-}
 
 /**
  * What a signed-in member holds, exactly as the server reported it: the

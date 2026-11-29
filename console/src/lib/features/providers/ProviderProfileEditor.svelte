@@ -41,7 +41,7 @@
     staleTime: Infinity
   }));
   const draft = $derived(values.document);
-  const kind = $derived(draft?.text(['kind']));
+  const kind = $derived(draft.text(['kind']));
   // A plugin provider's profile is pinned by its plugin profile field.
   const plugin = $derived(kind === 'plugin');
   const vendors = createQuery(providerQueries.vendors);
@@ -49,7 +49,7 @@
   // are refused for it, so they are not offered.
   const vendorDialects = $derived(
     vendors.data?.find(
-      (vendor) => vendor.id === draft?.text(['options', 'vendor_id'])
+      (vendor) => vendor.id === draft.text(['options', 'vendor_id'])
     )?.dialects
   );
   const compatible = $derived(
@@ -65,9 +65,9 @@
         profile.revision === values.profileRevision
     )
   );
-  const editDisabled = $derived(disabled || !draft?.fieldsAvailable);
+  const editDisabled = $derived(disabled || !draft.fieldsAvailable);
   const parameterDefaults = $derived(
-    draft?.at(['options', 'parameter_defaults'])
+    draft.at(['options', 'parameter_defaults'])
   );
   const conflictingParameterDefaults = $derived(
     Boolean(
@@ -77,7 +77,7 @@
     )
   );
   const conflictingScoped = $derived(
-    !values.profileId && draft?.hasProfileScopedSettings
+    !values.profileId && draft.hasProfileScopedSettings
   );
   const networkFields = $derived(
     Object.entries(
@@ -88,8 +88,8 @@
     const profile = compatible.find(
       (profile) => `${profile.id}@${profile.revision}` === value
     );
-    draft?.set(['profile_id'], profile?.id);
-    draft?.set(['profile_revision'], profile?.revision);
+    draft.set(['profile_id'], profile?.id);
+    draft.set(['profile_revision'], profile?.revision);
     onChange();
   }
   function fieldLabel(name: string) {
@@ -105,221 +105,219 @@
   }
 </script>
 
-{#if draft}
-  <div class="profile-editor">
-    {#if !plugin}<div class="form-field">
-        <label for={`${idPrefix}-profile`}>API profile</label>
-        <select
-          id={`${idPrefix}-profile`}
-          value={values.profileId
-            ? `${values.profileId}@${values.profileRevision}`
-            : ''}
-          onchange={(event) => chooseProfile(event.currentTarget.value)}
-          disabled={editDisabled || profiles.isPending || profiles.isError}
+<div class="profile-editor">
+  {#if !plugin}<div class="form-field">
+      <label for={`${idPrefix}-profile`}>API profile</label>
+      <select
+        id={`${idPrefix}-profile`}
+        value={values.profileId
+          ? `${values.profileId}@${values.profileRevision}`
+          : ''}
+        onchange={(event) => chooseProfile(event.currentTarget.value)}
+        disabled={editDisabled || profiles.isPending || profiles.isError}
+      >
+        <option value="">Automatic provider · no profile selected</option>
+        {#if values.profileId && !selected}<option
+            value={`${values.profileId}@${values.profileRevision}`}
+          >
+            {values.profileId} · revision {values.profileRevision}
+          </option>{/if}
+        {#each compatible as profile (`${profile.id}@${profile.revision}`)}<option
+            value={`${profile.id}@${profile.revision}`}
+          >
+            {profile.label} · revision {profile.revision}
+          </option>{/each}
+      </select>
+      <small>
+        Profiles select the API dialect, hosting and supported configuration.
+        They do not establish model quality or complete interaction
+        compatibility.
+      </small>
+    </div>{/if}
+  {#if profiles.isError || schemas.isError}
+    <Callout tone="danger">
+      Configuration metadata is unavailable. Existing JSON is retained.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => {
+            profiles.refetch();
+            schemas.refetch();
+          }}
         >
-          <option value="">Automatic provider · no profile selected</option>
-          {#if values.profileId && !selected}<option
-              value={`${values.profileId}@${values.profileRevision}`}
-            >
-              {values.profileId} · revision {values.profileRevision}
-            </option>{/if}
-          {#each compatible as profile (`${profile.id}@${profile.revision}`)}<option
-              value={`${profile.id}@${profile.revision}`}
-            >
-              {profile.label} · revision {profile.revision}
-            </option>{/each}
-        </select>
-        <small>
-          Profiles select the API dialect, hosting and supported configuration.
-          They do not establish model quality or complete interaction
-          compatibility.
-        </small>
-      </div>{/if}
-    {#if profiles.isError || schemas.isError}
-      <Callout tone="danger">
-        Configuration metadata is unavailable. Existing JSON is retained.
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={() => {
-              profiles.refetch();
-              schemas.refetch();
-            }}
-          >
-            Retry metadata
-          </button>{/snippet}
-      </Callout>
-    {/if}
-    {#if selected}<p class="profile-summary">
-        <strong>{selected.label}</strong><span>
-          {selected.hosting} · {selected.dialect} · API {selected.dialect_revision}
-        </span>
-      </p>{:else if !values.profileId && !plugin}<p class="profile-summary">
-        <strong>Automatic provider</strong><span>
-          Endpoints follow the connector kind. Only transformed routes can use
-          this provider.
-        </span>
-      </p>{/if}
-    {#if conflictingParameterDefaults}
-      <Callout tone="danger">
-        Parameter defaults belong to Automatic providers and cannot be used with
-        an explicit profile. Move their values into operation defaults in the
-        advanced document, or explicitly remove them.
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            disabled={editDisabled}
-            onclick={() => {
-              draft.set(['options', 'parameter_defaults'], undefined);
-              onChange();
-            }}
-          >
-            Remove parameter defaults
-          </button>{/snippet}
-      </Callout>
-    {/if}
-    {#if conflictingScoped}
-      <Callout tone="danger">
-        Profile-scoped settings remain in this draft. Select a profile again,
-        move their values deliberately, or explicitly remove them before saving
-        an Automatic provider.
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            disabled={editDisabled}
-            onclick={() => {
-              for (const name of profileScopedSettings)
-                draft.set(['options', name], undefined);
-              onChange();
-            }}
-          >
-            Remove profile-scoped settings
-          </button>{/snippet}
-      </Callout>
-    {/if}
-    {#if selected}
-      <Advanced label="Semantic headers and query settings">
-        <NativeMapEditor
-          {draft}
-          path={['options', 'semantic_headers']}
-          title="Semantic headers"
-          idPrefix={`${idPrefix}-headers`}
-          fields={schemaMap(selected.semantic_headers)}
-          native={false}
-          disabled={editDisabled}
-          {onChange}
-        />
-        <NativeMapEditor
-          {draft}
-          path={['options', 'query_settings']}
-          title="Query settings"
-          idPrefix={`${idPrefix}-query`}
-          fields={schemaMap(selected.query_settings)}
-          native={false}
-          disabled={editDisabled}
-          {onChange}
-        />
-      </Advanced>
-      <Advanced label="Operation defaults">
-        <OperationDefaultsEditor
-          {draft}
-          profile={selected}
-          path={['options', 'operation_defaults']}
-          idPrefix={`${idPrefix}-defaults`}
-          disabled={editDisabled}
-          {onChange}
-        />
-      </Advanced>
-      <Advanced label="Serving bindings">
-        <ServingBindingsEditor
-          {draft}
-          profile={selected}
-          schema={schemas.data?.ProviderServingBinding ?? {}}
-          idPrefix={`${idPrefix}-bindings`}
-          disabled={editDisabled}
-          {onChange}
-        />
-      </Advanced>
-    {:else if !values.profileId && !plugin}
-      <Advanced label="Parameter defaults">
-        <NativeMapEditor
-          {draft}
-          path={['options', 'parameter_defaults']}
-          title="Parameter defaults"
-          idPrefix={`${idPrefix}-parameter-defaults`}
-          disabled={editDisabled}
-          {onChange}
-        />
-      </Advanced>
-    {/if}
-    <Advanced label="Network connection">
-      <p class="muted">
-        Proxy destinations use the configured egress policy and local DNS
-        validation. Trust roots contain public certificates only.
-      </p>
-      <div class="form-grid">
-        {#each networkFields as [name, definition] (name)}<NativeValueField
-            {draft}
-            path={['options', 'network', name]}
-            label={fieldLabel(name)}
-            id={`${idPrefix}-network-${name}`}
-            schema={definition}
-            disabled={editDisabled}
-            {onChange}
-          />{/each}
-      </div>
-      {#if editor}<NetworkCredentialsEditor
-          {editor}
-          {draft}
-          {idPrefix}
-          disabled={editDisabled}
-          {onChange}
-        />{:else}<p class="muted">
-          Save the connection before adding encrypted proxy or
-          client-certificate credentials.
-        </p>{/if}
-      {#if draft.at(['options', 'network']) !== undefined}<button
-          class="button button-secondary"
+          Retry metadata
+        </button>{/snippet}
+    </Callout>
+  {/if}
+  {#if selected}<p class="profile-summary">
+      <strong>{selected.label}</strong><span>
+        {selected.hosting} · {selected.dialect} · API {selected.dialect_revision}
+      </span>
+    </p>{:else if !values.profileId && !plugin}<p class="profile-summary">
+      <strong>Automatic provider</strong><span>
+        Endpoints follow the connector kind. Only transformed routes can use
+        this provider.
+      </span>
+    </p>{/if}
+  {#if conflictingParameterDefaults}
+    <Callout tone="danger">
+      Parameter defaults belong to Automatic providers and cannot be used with
+      an explicit profile. Move their values into operation defaults in the
+      advanced document, or explicitly remove them.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
           type="button"
           disabled={editDisabled}
           onclick={() => {
-            draft.set(['options', 'network'], undefined);
+            draft.set(['options', 'parameter_defaults'], undefined);
             onChange();
           }}
         >
-          Remove connection overrides
-        </button>{/if}
-    </Advanced>
-    <Advanced label="Advanced configuration JSON">
-      <p class="muted">
-        This is the same draft as the fields above. Unknown native values, exact
-        numbers, member order and arrays are retained. Remove a member to reset
-        it; native JSON null remains a value.
-      </p>
-      <div class="form-field">
-        <label for={`${idPrefix}-native-json`}>Native configuration JSON</label>
-        <textarea
-          id={`${idPrefix}-native-json`}
-          class="mono"
-          value={draft.source}
-          oninput={(event) => {
-            draft.source = event.currentTarget.value;
+          Remove parameter defaults
+        </button>{/snippet}
+    </Callout>
+  {/if}
+  {#if conflictingScoped}
+    <Callout tone="danger">
+      Profile-scoped settings remain in this draft. Select a profile again, move
+      their values deliberately, or explicitly remove them before saving an
+      Automatic provider.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          disabled={editDisabled}
+          onclick={() => {
+            for (const name of profileScopedSettings)
+              draft.set(['options', name], undefined);
             onChange();
           }}
-          rows="18"
-          spellcheck="false"
-          {disabled}
-          aria-invalid={Boolean(draft.issue)}
-          aria-describedby={`${idPrefix}-json-issue`}></textarea>
-      </div>
+        >
+          Remove profile-scoped settings
+        </button>{/snippet}
+    </Callout>
+  {/if}
+  {#if selected}
+    <Advanced label="Semantic headers and query settings">
+      <NativeMapEditor
+        {draft}
+        path={['options', 'semantic_headers']}
+        title="Semantic headers"
+        idPrefix={`${idPrefix}-headers`}
+        fields={schemaMap(selected.semantic_headers)}
+        native={false}
+        disabled={editDisabled}
+        {onChange}
+      />
+      <NativeMapEditor
+        {draft}
+        path={['options', 'query_settings']}
+        title="Query settings"
+        idPrefix={`${idPrefix}-query`}
+        fields={schemaMap(selected.query_settings)}
+        native={false}
+        disabled={editDisabled}
+        {onChange}
+      />
     </Advanced>
-    <div id={`${idPrefix}-json-issue`}>
-      {#if draft.issue}<p class="inline-problem" role="alert">
-          {draft.issue} Correct the draft before saving.
-        </p>{/if}
+    <Advanced label="Operation defaults">
+      <OperationDefaultsEditor
+        {draft}
+        profile={selected}
+        path={['options', 'operation_defaults']}
+        idPrefix={`${idPrefix}-defaults`}
+        disabled={editDisabled}
+        {onChange}
+      />
+    </Advanced>
+    <Advanced label="Serving bindings">
+      <ServingBindingsEditor
+        {draft}
+        profile={selected}
+        schema={schemas.data?.ProviderServingBinding ?? {}}
+        idPrefix={`${idPrefix}-bindings`}
+        disabled={editDisabled}
+        {onChange}
+      />
+    </Advanced>
+  {:else if !values.profileId && !plugin}
+    <Advanced label="Parameter defaults">
+      <NativeMapEditor
+        {draft}
+        path={['options', 'parameter_defaults']}
+        title="Parameter defaults"
+        idPrefix={`${idPrefix}-parameter-defaults`}
+        disabled={editDisabled}
+        {onChange}
+      />
+    </Advanced>
+  {/if}
+  <Advanced label="Network connection">
+    <p class="muted">
+      Proxy destinations use the configured egress policy and local DNS
+      validation. Trust roots contain public certificates only.
+    </p>
+    <div class="form-grid">
+      {#each networkFields as [name, definition] (name)}<NativeValueField
+          {draft}
+          path={['options', 'network', name]}
+          label={fieldLabel(name)}
+          id={`${idPrefix}-network-${name}`}
+          schema={definition}
+          disabled={editDisabled}
+          {onChange}
+        />{/each}
     </div>
+    {#if editor}<NetworkCredentialsEditor
+        {editor}
+        {draft}
+        {idPrefix}
+        disabled={editDisabled}
+        {onChange}
+      />{:else}<p class="muted">
+        Save the connection before adding encrypted proxy or client-certificate
+        credentials.
+      </p>{/if}
+    {#if draft.at(['options', 'network']) !== undefined}<button
+        class="button button-secondary"
+        type="button"
+        disabled={editDisabled}
+        onclick={() => {
+          draft.set(['options', 'network'], undefined);
+          onChange();
+        }}
+      >
+        Remove connection overrides
+      </button>{/if}
+  </Advanced>
+  <Advanced label="Advanced configuration JSON">
+    <p class="muted">
+      This is the same draft as the fields above. Unknown native values, exact
+      numbers, member order and arrays are retained. Remove a member to reset
+      it; native JSON null remains a value.
+    </p>
+    <div class="form-field">
+      <label for={`${idPrefix}-native-json`}>Native configuration JSON</label>
+      <textarea
+        id={`${idPrefix}-native-json`}
+        class="mono"
+        value={draft.source}
+        oninput={(event) => {
+          draft.source = event.currentTarget.value;
+          onChange();
+        }}
+        rows="18"
+        spellcheck="false"
+        {disabled}
+        aria-invalid={Boolean(draft.issue)}
+        aria-describedby={`${idPrefix}-json-issue`}></textarea>
+    </div>
+  </Advanced>
+  <div id={`${idPrefix}-json-issue`}>
+    {#if draft.issue}<p class="inline-problem" role="alert">
+        {draft.issue} Correct the draft before saving.
+      </p>{/if}
   </div>
-{/if}
+</div>
 
 <style>
   .profile-editor {

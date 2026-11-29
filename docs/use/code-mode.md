@@ -716,9 +716,10 @@ code-mode activation checks.
 
 Lists support `project_id`, `cursor` and `limit`. Diagnostics additionally
 support the applicable `route_id`, `api_key_id`, `account_id` and `binding_id`
-filters. `attempts` and `decisions` additionally accept `attempt_id`, and on
-`decisions` the `account_id` filter matches `chosen_account_id`. `attempts` and
-`refusals` additionally accept `end_user_digest`, taking a 64-character hex
+filters. `attempts` and `decisions` additionally accept `attempt_id`, and
+`decisions` also accepts `attempt_ids`, up to 100 comma-separated attempt IDs.
+On `decisions` the `account_id` filter matches `chosen_account_id`. `attempts`
+and `refusals` additionally accept `end_user_digest`, taking a 64-character hex
 lookup digest or `unidentified`. A binding matches `account_id` through its
 first account or any of its tree's pins, and `attempts` matches `binding_id`
 across both `binding_id` and `paid_binding_id`. Use collection results' ETags

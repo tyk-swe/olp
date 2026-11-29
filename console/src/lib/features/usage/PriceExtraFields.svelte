@@ -1,31 +1,18 @@
 <script lang="ts">
   import { stateTitle } from '#lib/format.js';
-  import type {
-    TierRow,
-    ToolFeeRow,
-    ContainerFeeRow,
-    WindowPeriodRow
-  } from './priceEntry.js';
+  import { rateFieldPairs, type PriceFieldValues } from './priceEntry.js';
 
   let {
     idPrefix,
     canEdit,
-    rateFields,
-    containerFees = $bindable(),
-    toolFees = $bindable(),
-    tiers = $bindable(),
-    windowZone = $bindable(),
-    windowPeriods = $bindable()
+    values = $bindable()
   }: {
     idPrefix: string;
     canEdit: boolean;
-    rateFields: readonly (readonly [string, string])[];
-    containerFees: ContainerFeeRow[];
-    toolFees: ToolFeeRow[];
-    tiers: TierRow[];
-    windowZone: string;
-    windowPeriods: WindowPeriodRow[];
+    values: PriceFieldValues;
   } = $props();
+
+  const rateFields = $derived(rateFieldPairs(values));
 
   const weekDays = [
     ['1', 'Mon'],
@@ -46,7 +33,7 @@
   </p>
   <div class="component-rows" role="group" aria-label="Container session fees">
     <p>Container session fees by memory tier</p>
-    {#each containerFees as row, index (index)}
+    {#each values.containerFees as row, index (index)}
       <div class="component-row">
         <div class="form-field">
           <label for={`${idPrefix}-container-tier-${index}`}>
@@ -74,8 +61,8 @@
           type="button"
           class="button button-quiet button-sm"
           onclick={() => {
-            containerFees = containerFees.filter(
-              (_: ContainerFeeRow, i: number) => i !== index
+            values.containerFees = values.containerFees.filter(
+              (_, at) => at !== index
             );
           }}
         >
@@ -87,14 +74,14 @@
       type="button"
       class="button button-secondary button-sm add"
       onclick={() => {
-        containerFees = [...containerFees, { tier: '', fee: '' }];
+        values.containerFees = [...values.containerFees, { tier: '', fee: '' }];
       }}
     >
       Add container tier
     </button>
   </div>
   <div class="component-rows" role="group" aria-label="Tool fees">
-    {#each toolFees as row, index (index)}
+    {#each values.toolFees as row, index (index)}
       <div class="component-row">
         <div class="form-field">
           <label for={`${idPrefix}-tool-name-${index}`}>Tool name</label>
@@ -118,9 +105,7 @@
           type="button"
           class="button button-quiet button-sm"
           onclick={() => {
-            toolFees = toolFees.filter(
-              (_: ToolFeeRow, i: number) => i !== index
-            );
+            values.toolFees = values.toolFees.filter((_, at) => at !== index);
           }}
         >
           Remove
@@ -131,14 +116,14 @@
       type="button"
       class="button button-secondary button-sm add"
       onclick={() => {
-        toolFees = [...toolFees, { name: '', fee: '' }];
+        values.toolFees = [...values.toolFees, { name: '', fee: '' }];
       }}
     >
       Add tool fee
     </button>
   </div>
   <div class="component-rows" role="group" aria-label="Input-token tiers">
-    {#each tiers as row, index (index)}
+    {#each values.tiers as row, index (index)}
       <div class="component-row">
         <div class="form-field">
           <label for={`${idPrefix}-tier-threshold-${index}`}>
@@ -168,7 +153,7 @@
           type="button"
           class="button button-quiet button-sm"
           onclick={() => {
-            tiers = tiers.filter((_: TierRow, i: number) => i !== index);
+            values.tiers = values.tiers.filter((_, at) => at !== index);
           }}
         >
           Remove
@@ -179,10 +164,12 @@
       type="button"
       class="button button-secondary button-sm add"
       onclick={() => {
-        const rates: Record<string, string> = {};
-        for (const [field, value] of rateFields)
-          if (value.trim() !== '') rates[field] = '';
-        tiers = [...tiers, { threshold: '', rates }];
+        const rates = Object.fromEntries(
+          rateFields
+            .filter(([, value]) => value.trim() !== '')
+            .map(([field]) => [field, ''])
+        );
+        values.tiers = [...values.tiers, { threshold: '', rates }];
       }}
     >
       Add tier
@@ -194,13 +181,13 @@
         <label for={`${idPrefix}-window-zone`}>Window time zone</label>
         <input
           id={`${idPrefix}-window-zone`}
-          bind:value={windowZone}
+          bind:value={values.windowZone}
           class="mono"
           placeholder="America/New_York"
         />
       </div>
     </div>
-    {#each windowPeriods as period, index (index)}
+    {#each values.windowPeriods as period, index (index)}
       <div class="component-row">
         <div
           class="weekday-toggles"
@@ -220,7 +207,7 @@
               onclick={() => {
                 const value = Number(day);
                 period.days = period.days.includes(value)
-                  ? period.days.filter((d: number) => d !== value)
+                  ? period.days.filter((d) => d !== value)
                   : [...period.days, value];
               }}
             >
@@ -261,8 +248,8 @@
           type="button"
           class="button button-quiet button-sm"
           onclick={() => {
-            windowPeriods = windowPeriods.filter(
-              (_: WindowPeriodRow, i: number) => i !== index
+            values.windowPeriods = values.windowPeriods.filter(
+              (_, at) => at !== index
             );
           }}
         >
@@ -274,8 +261,8 @@
       type="button"
       class="button button-secondary button-sm add"
       onclick={() => {
-        windowPeriods = [
-          ...windowPeriods,
+        values.windowPeriods = [
+          ...values.windowPeriods,
           { days: [], start: '', end: '', multiplier: '' }
         ];
       }}

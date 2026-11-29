@@ -42,7 +42,7 @@
     capabilities to declared.
   </p>
   <div class="form-grid">
-    {#if providerSpec}
+    {#if providerSpec && editValues}
       <ProviderConnectionFields
         values={editValues}
         spec={providerSpec}
@@ -57,7 +57,7 @@
         onChange={editor.touch}
       />
     {/if}
-    {#if current.configuration.kind === 'plugin'}<PluginProfileField
+    {#if current.configuration.kind === 'plugin' && editValues}<PluginProfileField
         values={editValues}
         idPrefix="detail"
         disabled={!canManage || Boolean(busy) || current.state === 'disabled'}
@@ -65,17 +65,19 @@
         onChange={editor.touch}
       />{/if}
   </div>
-  <ProviderProfileEditor
-    values={editValues}
-    idPrefix="detail"
-    {editor}
-    disabled={!canManage || Boolean(busy) || current.state === 'disabled'}
-    onChange={editor.touch}
-  />
+  {#if editValues}
+    <ProviderProfileEditor
+      values={editValues}
+      idPrefix="detail"
+      {editor}
+      disabled={!canManage || Boolean(busy) || current.state === 'disabled'}
+      onChange={editor.touch}
+    />
+  {/if}
   <ProviderActivationControls
     {current}
     {editor}
-    canSave={Boolean(providerSpec) && !editValues.document?.issue}
+    canSave={Boolean(providerSpec && editValues && !editValues.document.issue)}
   />
 </section>
 

@@ -92,7 +92,7 @@
       value={pinned}
       onchange={(event) => choose(event.currentTarget.value)}
       disabled={disabled ||
-        !values.document?.fieldsAvailable ||
+        !values.document.fieldsAvailable ||
         profiles.isPending ||
         profiles.isError ||
         (!groups.length && !pinned)}
@@ -100,9 +100,7 @@
     >
       <option value="" disabled>Choose a plugin profile</option>
       {#if pinned && !selected}<option value={pinned}>
-          {values.profileId} · digest {shortDigest(
-            values.profileRevision ?? ''
-          )}
+          {values.profileId} · digest {shortDigest(values.profileRevision)}
         </option>{/if}
       {#each groups as group (group.plugin.digest)}<optgroup
           label={build(group.plugin)}
@@ -159,7 +157,7 @@
         </div>{/if}
     </dl>
   </section>{/if}
-{#if values.document && options.length}<fieldset
+{#if options.length}<fieldset
     class="plugin-options full"
     disabled={disabled || !values.document.fieldsAvailable}
   >

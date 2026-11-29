@@ -19,16 +19,13 @@
     usageCertaintyLabel
   } from './presentation';
 
-  type AttemptDecision =
-    | { id: string; status: 'error'; error: unknown }
-    | { id: string; status: 'success'; decision: CodeDecision | undefined };
-
   let {
     items,
     accounts,
     accountsPending,
     decisionByAttempt,
     decisionsPending,
+    decisionsError,
     stale,
     onShowSource,
     onShowConversation
@@ -36,8 +33,9 @@
     items: CodeAttempt[];
     accounts: CodeAccount[];
     accountsPending: boolean;
-    decisionByAttempt: Map<string, AttemptDecision>;
+    decisionByAttempt: ReadonlyMap<CodeDecision['attempt_id'], CodeDecision>;
     decisionsPending: boolean;
+    decisionsError: Error | null;
     stale: boolean;
     onShowSource: (attemptId: string) => void;
     onShowConversation: (bindingId: string) => void;
@@ -115,9 +113,8 @@
         {#if attempt.paid_provider_id}
           Paid target, account selection does not apply
         {:else}
-          {@const result = decisionByAttempt.get(attempt.id)}
-          {#if result?.status === 'success' && result.decision}
-            {@const decision = result.decision}
+          {@const decision = decisionByAttempt.get(attempt.id)}
+          {#if decision}
             {decisionReasonLabel(decision.reason)} · chosen {decision.chosen_account_id}
             {#if decision.recovery_envelope}
               · recovery {decision.recovery_envelope} #{decision.recovery_ordinal}
@@ -132,9 +129,9 @@
                   .join(', ')}
               </p>
             {/if}
-          {:else if result?.status === 'error'}
+          {:else if decisionsError}
             <span role="alert">
-              Could not load account decision. {errorMessage(result.error)}
+              Could not load account decision. {errorMessage(decisionsError)}
             </span>
           {:else}
             {decisionsPending

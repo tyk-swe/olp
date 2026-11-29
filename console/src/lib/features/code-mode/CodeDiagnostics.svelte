@@ -3,7 +3,6 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
   import {
     createQuery,
     keepPreviousData,
@@ -25,6 +24,7 @@
     type CodeTokenWindowsQuery
   } from '#lib/features/code-mode/api.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
   import { collectCursorPages } from '#lib/management/pagination.js';
   import {
     emptyCursorHistory,
@@ -96,7 +96,10 @@
     queryKey: codeKeys.inventory(projectId, 'attempt-eligibility'),
     queryFn: ({ signal }) =>
       collectCursorPages((cursor) =>
-        listCodeAccounts({ project_id: projectId, cursor }, signal)
+        listCodeAccounts(
+          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
+          signal
+        )
       ),
     enabled:
       kind === 'attempts' &&
@@ -113,29 +116,22 @@
     return {
       queryKey: codeKeys.attemptDecisions(projectId, ids),
       queryFn: ({ signal }) =>
-        Promise.all(
-          ids.map(async (id) => {
-            const page = await readResult(() =>
-              listCodeDecisions(
-                { project_id: projectId, attempt_id: id },
-                signal
-              )
-            );
-            if (!page.ok)
-              return { id, status: 'error' as const, error: page.error };
-            return {
-              id,
-              status: 'success' as const,
-              decision: page.value.items[0]
-            };
-          })
+        listCodeDecisions(
+          {
+            project_id: projectId,
+            attempt_ids: ids.join(','),
+            limit: ids.length
+          },
+          signal
         ),
       enabled: kind === 'attempts' && ids.length > 0
     };
   });
   const decisionByAttempt = $derived(
     new Map(
-      (decisions.data ?? []).map((result) => [result.id, result] as const)
+      (decisions.data?.items ?? []).map(
+        (decision) => [decision.attempt_id, decision] as const
+      )
     )
   );
   const refusals = createQuery(() => ({
@@ -307,6 +303,7 @@
         accountsPending={accounts.isPending}
         {decisionByAttempt}
         decisionsPending={decisions.isPending}
+        decisionsError={decisions.error}
         stale={attempts.isPlaceholderData}
         onShowSource={showSource}
         onShowConversation={showConversation}

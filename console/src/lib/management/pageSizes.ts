@@ -3,6 +3,7 @@
  * same constant, so a page never disagrees with the request that filled it.
  */
 export const AUDIT_PAGE_SIZE = 50;
+export const COLLECTION_PAGE_SIZE = 200;
 export const GATEWAY_EPOCH_PAGE_SIZE = 25;
 export const MEDIA_JOB_PAGE_SIZE = 25;
 export const PROVIDER_CREDENTIAL_PAGE_SIZE = 100;

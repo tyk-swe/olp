@@ -3,14 +3,8 @@ import {
   MANAGEMENT_REQUIREMENTS,
   type ManagementRoute
 } from '#lib/management/requirements.js';
-import {
-  FIXED_ROLES,
-  allows,
-  can,
-  holds,
-  isFixedRole,
-  type Grant
-} from './authorization';
+import { FIXED_ROLES, allows, can, holds, type Grant } from './authorization';
+import { isFixedRole } from './fixedRole';
 
 function findRoute(
   predicate: (

@@ -39,6 +39,10 @@ semantic versioning and take their source from root `package.json`. The
 
 ### Changed
 
+- `GET /api/v1/code/decisions` accepts `attempt_ids`, up to 100 comma-separated
+  attempt IDs, and the console's Attempts tab loads a page of account decisions
+  in one request instead of one per attempt. If that request fails, every row
+  that has no loaded decision shows the failure.
 - The discount and rate card forms under Pricing show each refusal inside the
   form that caused it, at the field when it names one, and console messages
   replace the browser validation popups. Two kinds move to the end of the Kind

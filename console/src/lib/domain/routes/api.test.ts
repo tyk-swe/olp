@@ -9,7 +9,7 @@ describe('route reads', () => {
       (request) => {
         route(request, 'GET', '/api/v1/routes');
         const query = new URL(request.url).searchParams;
-        expect(query.get('limit')).toBe('50');
+        expect(query.get('limit')).toBe('200');
         cursors(query.get('cursor'));
         return json({
           items: [],

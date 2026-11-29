@@ -7,6 +7,7 @@ import {
   createHeaders,
   ifMatch
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
@@ -24,12 +25,12 @@ export async function listPricingSources(
   return collectCursorPages((cursor) => listPricingSourcePage(cursor, signal));
 }
 
-export async function listPricingSourcePage(
+async function listPricingSourcePage(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<PricingSource>> {
   const response = await apiClient.GET('/api/v1/pricing/sources', {
-    params: { query: { limit: 50, cursor } },
+    params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
     signal
   });
   return unwrapPage(response);
@@ -88,7 +89,7 @@ export async function listPricingSourceSnapshots(
       {
         params: {
           path: { pricing_source_id: source.id },
-          query: { limit: 50, cursor }
+          query: { limit: COLLECTION_PAGE_SIZE, cursor }
         },
         signal
       }

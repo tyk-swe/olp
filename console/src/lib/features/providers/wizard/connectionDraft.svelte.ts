@@ -24,8 +24,8 @@ function copyOf(source: Provider, spec: ProviderKindCapability) {
   const draft = createProviderDraft(spec, source.configuration);
   draft.name = `${source.name} copy`;
   draft.credential = '';
-  const removed = draft.document?.at(networkCredentialPath) !== undefined;
-  if (removed) draft.document?.set(networkCredentialPath, undefined);
+  const removed = draft.document.at(networkCredentialPath) !== undefined;
+  if (removed) draft.document.set(networkCredentialPath, undefined);
   return { draft, removed };
 }
 

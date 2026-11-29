@@ -152,3 +152,35 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
     'On-call pool'
   );
 });
+
+it('requests route editor choices while providers are still loading', async () => {
+  const providers = Promise.withResolvers<Response>();
+  const requested: string[] = [];
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      requested.push(pathname);
+      if (pathname === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }]
+        });
+      if (pathname === '/api/v1/providers') return providers.promise;
+      return json({ items: [] });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(CodeModePage, {}, { attach: true });
+  const routes = await eventually(() => {
+    const control = target.querySelector(
+      'input[name="code-section"][value="routes"]'
+    );
+    assert.instanceOf(control, HTMLInputElement);
+    return control as HTMLInputElement;
+  });
+  routes.click();
+  flushSync();
+  await eventually(() => assert.isDefined(findButton(target, 'Create route')));
+  clickButton(target, 'Create route');
+  await eventually(() => expect(requested).toContain('/api/v1/code/pools'));
+  providers.resolve(json({ items: [] }));
+});

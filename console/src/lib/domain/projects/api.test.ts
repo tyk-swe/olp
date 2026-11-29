@@ -49,7 +49,7 @@ describe('project reads', () => {
     const handler = vi.fn((request: Request) => {
       route(request, 'GET', path);
       const query = new URL(request.url).searchParams;
-      expect(query.get('limit')).toBe('50');
+      expect(query.get('limit')).toBe('200');
       return query.has('cursor')
         ? json({ items: [second] })
         : json({ items: [first], next_cursor: 'next-page' });

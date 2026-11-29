@@ -1,8 +1,9 @@
-import { expect, it, vi } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
+  clickButton,
   findButton,
   mountState,
   mountWithState,
@@ -18,6 +19,7 @@ import type {
   Provider
 } from '#lib/domain/providers/api.js';
 import { ProviderEditor } from './providerEditor.svelte';
+import ProviderDetail from './ProviderDetail.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import ModelsPage from './provider-models/ModelsPage.svelte';
@@ -134,7 +136,7 @@ async function providerEditorState() {
         })
     }
   );
-  await eventually(() => expect(state.view.draft.name).toBe(provider.name));
+  await eventually(() => expect(state.view.draft?.name).toBe(provider.name));
   return state;
 }
 
@@ -218,11 +220,11 @@ it('preserves a dirty draft while acknowledging its own network credential write
     ['read', 'configure']
   );
   const state = await providerEditorState();
-  state.view.draft.name = 'Unsaved name';
+  state.view.draft!.name = 'Unsaved name';
   state.touch();
   await state.stageNetworkCredential('{"password":"secret"}');
-  expect(state.view.draft.name).toBe('Unsaved name');
-  expect(state.view.draft.document?.text(networkCredentialPath)).toBe(
+  expect(state.view.draft?.name).toBe('Unsaved name');
+  expect(state.view.draft?.document.text(networkCredentialPath)).toBe(
     'network-credential'
   );
   expect(state.view.dirty).toBe(true);
@@ -395,4 +397,45 @@ it('reports a refused billing import at the field that holds the problem', async
   expect(reportedError(scope)).toBe('This project is not billable.');
   expect(reportedError(key)).toBeUndefined();
   expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('opens configuration editing only once provider capabilities load', async () => {
+  let reachable = false;
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/provider-kinds')
+        return reachable
+          ? json({ items: [spec] })
+          : json({ title: 'Unavailable', status: 500 }, 500);
+      return json({ provider, items: [], next_cursor: null });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    ProviderDetail,
+    { providerId: provider.id },
+    {
+      attach: true,
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  const endpoint = () =>
+    [...target.querySelectorAll('input')].find(
+      (input) => input.value === provider.configuration.endpoint
+    );
+  await eventually(() => assert.isDefined(findButton(target, 'Save draft')));
+  expect(target.textContent).toContain(
+    'Provider capabilities could not be loaded.'
+  );
+  expect(endpoint()).toBeUndefined();
+  expect(findButton(target, 'Save draft')?.disabled).toBe(true);
+
+  reachable = true;
+  clickButton(target, 'Retry');
+  await eventually(() => assert.isDefined(endpoint()));
+  await eventually(() =>
+    expect(findButton(target, 'Save draft')?.disabled).toBe(false)
+  );
 });

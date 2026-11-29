@@ -18,24 +18,19 @@
     components['schemas']['Commitment']['period'],
     string
   > = { hour: 'Hour', day: 'Day', month: 'Month' };
-  const document = $derived(values.document);
-  const fieldsDisabled = $derived(
-    disabled || document?.fieldsAvailable === false
-  );
+  const fieldsDisabled = $derived(disabled || !values.document.fieldsAvailable);
   const amount = $derived(
-    document?.text(['options', 'commitment', 'amount']) ?? ''
+    values.document.text(['options', 'commitment', 'amount'])
   );
   const period = $derived(
-    document?.text(['options', 'commitment', 'period']) ?? ''
+    values.document.text(['options', 'commitment', 'period'])
   );
 
   function update(nextAmount: string, nextPeriod: string) {
-    const doc = values.document;
-    if (!doc) return;
     if (!nextAmount.trim()) {
-      doc.set(['options', 'commitment'], undefined);
+      values.document.set(['options', 'commitment'], undefined);
     } else {
-      doc.set(['options', 'commitment'], {
+      values.document.set(['options', 'commitment'], {
         amount: nextAmount.trim(),
         period: nextPeriod || 'day'
       });

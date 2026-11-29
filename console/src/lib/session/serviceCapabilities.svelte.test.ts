@@ -36,7 +36,6 @@ describe('service capabilities', () => {
     expect(state.retentionEnforced).toBe(true);
     expect(state.managementNetworkRestricted).toBe(false);
     expect(state.notificationsActive).toBe(false);
-    expect(state.payloadCaptureActive).toBe(false);
     expect(state.error).toBeNull();
   });
 
@@ -65,7 +64,6 @@ describe('service capabilities', () => {
     expect(state.retentionEnforced).toBe(false);
     expect(state.managementNetworkRestricted).toBe(true);
     expect(state.notificationsActive).toBe(true);
-    expect(state.payloadCaptureActive).toBe(true);
     await state.retry();
     await eventually(() => expect(state.localLoginEnabled).toBe(false));
 
@@ -74,7 +72,6 @@ describe('service capabilities', () => {
     expect(state.retentionEnforced).toBe(true);
     expect(state.managementNetworkRestricted).toBe(false);
     expect(state.notificationsActive).toBe(false);
-    expect(state.payloadCaptureActive).toBe(false);
   });
 
   it('keeps the last known capabilities when a refresh fails', async () => {
@@ -104,6 +101,5 @@ describe('service capabilities', () => {
     expect(state.limitsEnforced).toBe(false);
     expect(state.retentionEnforced).toBe(true);
     expect(state.notificationsActive).toBe(true);
-    expect(state.payloadCaptureActive).toBe(true);
   });
 });

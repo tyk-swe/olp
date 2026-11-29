@@ -181,22 +181,18 @@
         <ProviderConfigurationSection {current} {providerSpec} {editor} />
         <div class="side">
           <ProviderCredentialsSection {current} {providerSpec} {editor} />
-          {#key current.id}
-            <BillingImportSection provider={current} {canManage} />
-          {/key}
+          <BillingImportSection provider={current} {canManage} />
         </div>
       </div>
-      {#key current.id}
-        <ProviderCredentialPool
-          provider={current}
-          {canManage}
-          grant={Boolean(
-            providerSpec &&
-            requiresGrant(providerSpec, current.configuration.auth_mode)
-          )}
-          onChanged={editor.refresh}
-        />
-      {/key}
+      <ProviderCredentialPool
+        provider={current}
+        {canManage}
+        grant={Boolean(
+          providerSpec &&
+          requiresGrant(providerSpec, current.configuration.auth_mode)
+        )}
+        onChanged={editor.refresh}
+      />
       {#if current.state === 'draft' && !current.active_revision && access.allows('DELETE /api/v1/providers/{provider_id}')}<ConfirmAction
           danger
           label="Delete unused provider"
@@ -217,13 +213,9 @@
         {canManage}
         onChanged={editor.refresh}
       />
-      {#key current.id}
-        <ProviderModelsSection {current} {editor} />
-      {/key}
+      <ProviderModelsSection {current} {editor} />
     {:else}
-      {#key current.id}
-        <ProviderRevisionsSection {current} {editor} />
-      {/key}
+      <ProviderRevisionsSection {current} {editor} />
     {/if}
   {/key}
 {/if}

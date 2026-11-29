@@ -6,6 +6,7 @@ import {
   unwrap,
   unwrapPage
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 export type Sink = components['schemas']['SinkResponse'];
@@ -13,7 +14,9 @@ export type SinkInput = components['schemas']['CreateSinkRequest'];
 export const listSinks = () =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
-      await apiClient.GET('/api/v1/sinks', { params: { query: { cursor } } })
+      await apiClient.GET('/api/v1/sinks', {
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
+      })
     )
   );
 export async function saveSink(

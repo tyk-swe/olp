@@ -9,6 +9,7 @@ import {
   mutationHeaders
 } from '#lib/management/http.js';
 import {
+  COLLECTION_PAGE_SIZE,
   ROUTE_PAGE_SIZE,
   ROUTE_REVISION_PAGE_SIZE
 } from '#lib/management/pageSizes.js';
@@ -151,16 +152,11 @@ export async function replaceRoutingPolicy(
   );
 }
 
-export type RoutingSimulationInput = Pick<
-  Schemas['PlaygroundRequest'],
-  'temperature' | 'max_output_tokens' | 'tools' | 'response_format'
-> & {
+export type RoutingSimulationInput = {
   route: string;
   surface: Schemas['Surface'];
   mode: Schemas['TransportMode'];
   preferences?: RoutingPreferences;
-  apiKeyId?: string | null;
-  seed?: string;
   /** Overrides the counted estimate and the reply bound the request names. */
   estimatedInputTokens?: number | null;
   maxOutputTokensOverride?: number | null;
@@ -186,13 +182,8 @@ export async function simulateRouting(
       route: input.route,
       // Provider validation requires a real message shape even for a dry run.
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
-      parameters: {
-        stream: false,
-        temperature: input.temperature,
-        max_output_tokens: input.max_output_tokens
-      },
-      tools: input.tools ?? [],
-      response_format: input.response_format
+      parameters: { stream: false },
+      tools: []
     }
   } as unknown as Schemas['SimulationRequest']['operation'];
   const response = await apiClient.POST('/api/v1/routing/simulate', {
@@ -201,8 +192,8 @@ export async function simulateRouting(
       surface: input.surface,
       mode: input.mode,
       preferences: input.preferences,
-      api_key_id: input.apiKeyId ?? null,
-      seed: input.seed ?? '',
+      api_key_id: null,
+      seed: '',
       estimated_input_tokens: input.estimatedInputTokens ?? null,
       max_output_tokens: input.maxOutputTokensOverride ?? null
     },
@@ -331,7 +322,7 @@ export const listTemplates = () =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/route-templates', {
-        params: { query: { cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
       })
     )
   );

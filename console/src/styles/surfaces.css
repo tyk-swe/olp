@@ -178,25 +178,6 @@
   color: var(--danger);
 }
 
-.empty-state,
-.loading-state {
-  display: grid;
-  min-height: 10rem;
-  place-items: center;
-  align-content: center;
-  gap: var(--space-tight);
-  margin-top: 1.5rem;
-  padding: 2rem 1rem;
-  color: var(--foreground-muted);
-  text-align: center;
-}
-
-.loading-state.compact,
-.empty-state.compact {
-  min-height: 5rem;
-  margin-top: 0.75rem;
-}
-
 .metric-grid {
   display: grid;
   overflow: hidden;

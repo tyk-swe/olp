@@ -208,6 +208,7 @@ describe('provider model API', () => {
       route(request, 'GET', '/api/v1/provider-models');
       const url = new URL(request.url);
       expect(url.searchParams.get('enabled')).toBe('true');
+      expect(url.searchParams.get('limit')).toBe('200');
       expect(request.signal.aborted).toBe(true);
       if (url.searchParams.has('cursor')) {
         expect(url.searchParams.get('cursor')).toBe('next-page');

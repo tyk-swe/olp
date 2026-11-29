@@ -5,6 +5,7 @@ import {
   createHeaders,
   ifMatch
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 export type Issuer = components['schemas']['WorkloadIssuer'];
@@ -13,7 +14,7 @@ export async function listIssuers(signal?: AbortSignal) {
   return collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/workload-issuers', {
-        params: { query: { cursor } },
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
         signal
       })
     )

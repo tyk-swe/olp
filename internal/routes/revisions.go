@@ -96,11 +96,15 @@ func (s *Server) routeJSON(ctx context.Context, q database.Queryer, row *routeRo
 	if err != nil {
 		return nil, err
 	}
+	return routeBody(row, live), nil
+}
+
+func routeBody(row *routeRow, live map[string]*resolved) map[string]any {
 	var retiredAt any
 	if row.RetiredAt != nil {
 		retiredAt = row.RetiredAt.UTC()
 	}
-	return map[string]any{"id": row.ID, "slug": row.Slug, "state": row.State, "etag": row.ETag, "retired_at": retiredAt, "retired_by": row.RetiredBy, "created_at": row.CreatedAt.UTC(), "revision_count": row.RevisionCount, "latest_revision": row.Latest.json(live), "created_by_email": row.CreatedByEmail, "project_id": row.ProjectID, "project_name": row.ProjectName}, nil
+	return map[string]any{"id": row.ID, "slug": row.Slug, "state": row.State, "etag": row.ETag, "retired_at": retiredAt, "retired_by": row.RetiredBy, "created_at": row.CreatedAt.UTC(), "revision_count": row.RevisionCount, "latest_revision": row.Latest.json(live), "created_by_email": row.CreatedByEmail, "project_id": row.ProjectID, "project_name": row.ProjectName}
 }
 
 const routeColumns = "r.id::text,r.slug,r.state,r.etag::text,r.retired_at,r.retired_by::text,r.created_at,r.latest_revision,u.email,r.project_id::text,pr.name," + revisionColumns
@@ -144,26 +148,21 @@ func (s *Server) routes(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	var routes []*routeRow
-	for rows.Next() {
-		row, err := scanRoute(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		routes = append(routes, row)
-	}
-	if err = rows.Err(); err != nil {
+	routes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*routeRow, error) { return scanRoute(row) })
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows.Close()
-	items := []map[string]any{}
-	for _, row := range routes {
-		item, err := s.routeJSON(r.Context(), s.Access.Pool, row)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, item)
+	var targets []routing.PublishedTarget
+	for _, route := range routes {
+		targets = append(targets, route.Latest.Targets...)
+	}
+	live, err := s.resolve(r.Context(), s.Access.Pool, targets)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	items := make([]map[string]any, len(routes))
+	for i, route := range routes {
+		items[i] = routeBody(route, live)
 	}
 	return httpkit.ListReply(items, page)
 }

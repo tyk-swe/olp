@@ -6,6 +6,7 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
+  import { emptyCalculatorForm, quoteRequest } from './calculatorUsage';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
@@ -29,27 +30,7 @@
   let routeResult = $state<ExplanationRow[] | null>(null);
   const routeAction = useAction();
 
-  let providerId = $state('');
-  let model = $state('');
-  let operation = $state('generation');
-  let inputTokens = $state('');
-  let outputTokens = $state('');
-  let cachedInputTokens = $state('');
-  let cacheWriteTokens = $state('');
-  let cacheWrite5mTokens = $state('');
-  let cacheWrite1hTokens = $state('');
-  let audioInputTokens = $state('');
-  let cachedAudioInputTokens = $state('');
-  let audioOutputTokens = $state('');
-  let imageInputTokens = $state('');
-  let cachedImageInputTokens = $state('');
-  let imageOutputTokens = $state('');
-  let toolCalls = $state<{ name: string; count: string }[]>([]);
-  let mediaUnits = $state('');
-  let batch = $state(false);
-  let successful = $state(true);
-  let startedAt = $state('');
-  let projectId = $state('');
+  let form = $state(emptyCalculatorForm());
   let quoteResult = $state<PricingQuote | null>(null);
   const quoteAction = useAction();
 
@@ -72,7 +53,8 @@
       route = routes.data?.[0]?.slug ?? '';
   });
   $effect(() => {
-    if (!providerId && providers.data?.[0]) providerId = providers.data[0].id;
+    if (!form.providerId && providers.data?.[0])
+      form.providerId = providers.data[0].id;
   });
 
   async function simulate() {
@@ -108,80 +90,10 @@
 
   async function runQuote() {
     quoteResult = null;
-    if (!providerId || !model.trim()) {
-      quoteAction.check(formProblem('Choose a provider and name the model.'));
-      return;
-    }
-    const usage: Record<string, unknown> = {};
-    const tokens: [string, string][] = [
-      ['input_tokens', inputTokens],
-      ['output_tokens', outputTokens],
-      ['cached_input_tokens', cachedInputTokens],
-      ['cache_write_input_tokens', cacheWriteTokens],
-      ['cache_write_5m_input_tokens', cacheWrite5mTokens],
-      ['cache_write_1h_input_tokens', cacheWrite1hTokens],
-      ['audio_input_tokens', audioInputTokens],
-      ['cached_audio_input_tokens', cachedAudioInputTokens],
-      ['audio_output_tokens', audioOutputTokens],
-      ['image_input_tokens', imageInputTokens],
-      ['cached_image_input_tokens', cachedImageInputTokens],
-      ['image_output_tokens', imageOutputTokens]
-    ];
-    for (const [key, raw] of tokens) {
-      if (raw.trim()) usage[key] = Math.max(0, Math.trunc(Number(raw)));
-    }
-    const total = (key: string) => Number(usage[key] ?? 0);
-    const cached = total('cached_input_tokens');
-    const cachedAudio = total('cached_audio_input_tokens');
-    const cachedImage = total('cached_image_input_tokens');
-    const audio = total('audio_input_tokens');
-    const image = total('image_input_tokens');
-    const writes = total('cache_write_input_tokens');
-    const inputs = cached + writes + audio - cachedAudio + image - cachedImage;
-    const outputs = total('audio_output_tokens') + total('image_output_tokens');
-    if (
-      inputs > total('input_tokens') ||
-      outputs > total('output_tokens') ||
-      cachedAudio > audio ||
-      cachedImage > image ||
-      cachedAudio + cachedImage > cached ||
-      total('cache_write_5m_input_tokens') +
-        total('cache_write_1h_input_tokens') >
-        writes
-    ) {
-      quoteAction.check(
-        formProblem('Token shares must fit inside the input and output totals.')
-      );
-      return;
-    }
-    const namedCalls = Map.groupBy(
-      toolCalls.filter((row) => row.name.trim()),
-      (row) => row.name.trim()
-    );
-    if (namedCalls.size)
-      usage.tool_calls = Object.fromEntries(
-        Array.from(namedCalls, ([name, rows]) => [
-          name,
-          rows.reduce(
-            (sum, row) =>
-              sum + Math.max(1, Math.trunc(Number(row.count || '1'))),
-            0
-          )
-        ])
-      );
-    if (mediaUnits.trim()) usage.media_units = mediaUnits.trim();
-    if (batch) usage.batch = true;
+    const request = quoteRequest(form);
+    if (!quoteAction.check(request)) return;
     await quoteAction.run(
-      () =>
-        quoteUsage({
-          provider_id: providerId,
-          model: model.trim(),
-          operation,
-          usage: usage as never,
-          started_at: startedAt ? new Date(startedAt).toISOString() : undefined,
-          successful,
-          project_id: projectId || null
-        }),
+      () => quoteUsage(request.value),
       (value) => {
         quoteResult = value;
       }
@@ -295,27 +207,7 @@
       {/if}
     {:else}
       <CalculatorUsageFields
-        bind:providerId
-        bind:model
-        bind:operation
-        bind:inputTokens
-        bind:outputTokens
-        bind:cachedInputTokens
-        bind:cacheWriteTokens
-        bind:cacheWrite5mTokens
-        bind:cacheWrite1hTokens
-        bind:audioInputTokens
-        bind:cachedAudioInputTokens
-        bind:audioOutputTokens
-        bind:imageInputTokens
-        bind:cachedImageInputTokens
-        bind:imageOutputTokens
-        bind:mediaUnits
-        bind:startedAt
-        bind:projectId
-        bind:batch
-        bind:successful
-        bind:toolCalls
+        bind:form
         providers={providers.data ?? []}
         projects={projects.data ?? []}
         busy={quoteAction.busy}

@@ -34,7 +34,7 @@
     validateCredentialSlot
   } from './credentials';
   import { GrantEnrollmentState } from './grantEnrollment.svelte';
-  import { parseManualModelNames } from './providerEditor';
+  import { parseManualModelNames } from './modelNames';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 
   const saveMutation = useMutation<SlotField>();

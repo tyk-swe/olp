@@ -3,6 +3,7 @@ import { requestNative } from '#lib/management/transport.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import {
+  COLLECTION_PAGE_SIZE,
   PROVIDER_CREDENTIAL_PAGE_SIZE,
   PROVIDER_PAGE_SIZE
 } from '#lib/management/pageSizes.js';
@@ -36,17 +37,20 @@ export async function listProviderVendors(
 export async function listProviders(
   signal?: AbortSignal
 ): Promise<ProviderSummary[]> {
-  return collectCursorPages((cursor) => listProviderPage(cursor, signal));
+  return collectCursorPages((cursor) =>
+    listProviderPage(cursor, signal, undefined, COLLECTION_PAGE_SIZE)
+  );
 }
 
 export async function listProviderPage(
   cursor?: string,
   signal?: AbortSignal,
-  search?: string
+  search?: string,
+  limit = PROVIDER_PAGE_SIZE
 ): Promise<CursorPage<ProviderSummary>> {
   const response = await apiClient.GET('/api/v1/providers', {
     params: {
-      query: { limit: PROVIDER_PAGE_SIZE, cursor, search: search || undefined }
+      query: { limit, cursor, search: search || undefined }
     },
     signal
   });

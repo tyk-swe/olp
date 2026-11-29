@@ -16,7 +16,7 @@ describe('API key reads', () => {
       route(request, 'GET', '/api/v1/api-keys');
       const cursor = url.searchParams.get('cursor');
       cursors(cursor);
-      expect(url.searchParams.get('limit')).toBe('50');
+      expect(url.searchParams.get('limit')).toBe('200');
       return json(
         cursor
           ? { items: [{ ...key, id: 'second' }] }

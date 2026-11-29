@@ -88,18 +88,14 @@ describe('route management API', () => {
             messages: [
               { role: 'user', content: [{ type: 'text', text: 'Hello' }] }
             ],
-            parameters: {
-              stream: false,
-              temperature: 0.2,
-              max_output_tokens: 120
-            },
+            parameters: { stream: false },
             tools: []
           }
         },
         surface: 'openai',
         mode: 'unary',
-        api_key_id: 'key-id',
-        seed: 'repeatable',
+        api_key_id: null,
+        seed: '',
         estimated_input_tokens: 10,
         max_output_tokens: 200
       });
@@ -113,10 +109,6 @@ describe('route management API', () => {
           route: 'summarize',
           surface: 'openai',
           mode: 'unary',
-          temperature: 0.2,
-          max_output_tokens: 120,
-          apiKeyId: 'key-id',
-          seed: 'repeatable',
           estimatedInputTokens: 10,
           maxOutputTokensOverride: 200
         },

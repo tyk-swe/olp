@@ -376,6 +376,114 @@ it('quotes the total calls across rows with the same tool name', async () => {
   );
 });
 
+it('quotes each usage field under its own name and refuses shares that exceed their totals', async () => {
+  const quoted = vi.fn();
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({ local_login_enabled: true, oidc_login_enabled: false });
+      if (path === '/api/v1/providers')
+        return json({
+          items: [{ id: 'connection', name: 'Primary connection' }]
+        });
+      if (path === '/api/v1/projects')
+        return json({ items: [{ id: 'billing', name: 'Billing project' }] });
+      if (path === '/api/v1/pricing/quote' && request.method === 'POST') {
+        quoted(await request.json());
+        return json({ title: 'Quote unavailable', status: 422 }, 422);
+      }
+      return json({ items: [] });
+    },
+    ['read', 'usage']
+  );
+  const { target } = mountWithState(CostCalculator, {}, { attach: true });
+  await eventually(() => findControl(target, 'Usage').click());
+  await eventually(() => {
+    expect(target.textContent).toContain('Primary connection');
+    expect(target.textContent).toContain('Billing project');
+  });
+  target.querySelector('summary')!.click();
+  const counts = {
+    'Input tokens': '1000',
+    'Output tokens': '900',
+    'Cached input tokens': '400',
+    'Cache write tokens': '200',
+    '5-minute cache writes': '90',
+    '1-hour cache writes': '80',
+    'Audio input tokens': '100',
+    'Cached audio input tokens': '40',
+    'Audio output tokens': '70',
+    'Image input tokens': '60',
+    'Cached image input tokens': '30',
+    'Image output tokens': '50'
+  };
+  const select = (option: string) =>
+    [...target.querySelectorAll('select')].find((item) =>
+      [...item.options].some(({ value }) => value === option)
+    )!;
+  setFieldValue(findControl(target, 'Model'), ' model ');
+  setFieldValue(select('embeddings'), 'embeddings');
+  setFieldValue(select('billing'), 'billing');
+  for (const [label, value] of Object.entries(counts))
+    setFieldValue(findControl(target, label), value);
+  setFieldValue(findControl(target, 'Media units'), ' 1.5 ');
+  setFieldValue(findControl(target, 'Started at'), '2026-01-02T03:04');
+  findControl(target, 'Batch discount applies').click();
+  findControl(target, 'Successful attempt').click();
+  const alert = () => target.querySelector('[role="alert"]')?.textContent;
+  submitForm(target);
+  await eventually(() => expect(alert()).toContain('Quote unavailable'));
+  expect(quoted).toHaveBeenLastCalledWith({
+    provider_id: 'connection',
+    model: 'model',
+    operation: 'embeddings',
+    usage: {
+      input_tokens: 1000,
+      output_tokens: 900,
+      cached_input_tokens: 400,
+      cache_write_input_tokens: 200,
+      cache_write_5m_input_tokens: 90,
+      cache_write_1h_input_tokens: 80,
+      audio_input_tokens: 100,
+      cached_audio_input_tokens: 40,
+      audio_output_tokens: 70,
+      image_input_tokens: 60,
+      cached_image_input_tokens: 30,
+      image_output_tokens: 50,
+      media_units: '1.5',
+      batch: true
+    },
+    started_at: new Date('2026-01-02T03:04').toISOString(),
+    successful: false,
+    project_id: 'billing'
+  });
+
+  const oversized: [keyof typeof counts, string][] = [
+    ['Input tokens', '689'],
+    ['Output tokens', '119'],
+    ['Cached audio input tokens', '101'],
+    ['Cached image input tokens', '61'],
+    ['Cached input tokens', '69'],
+    ['1-hour cache writes', '111']
+  ];
+  for (const [label, value] of oversized) {
+    const sent = quoted.mock.calls.length;
+    setFieldValue(findControl(target, label), value);
+    submitForm(target);
+    await eventually(() =>
+      expect(alert()).toContain(
+        'Token shares must fit inside the input and output totals.'
+      )
+    );
+    expect(quoted).toHaveBeenCalledTimes(sent);
+    setFieldValue(findControl(target, label), counts[label]);
+    submitForm(target);
+    await eventually(() => expect(alert()).toContain('Quote unavailable'));
+    expect(quoted).toHaveBeenCalledTimes(sent + 1);
+  }
+});
+
 const unavailable = () =>
   json(
     {

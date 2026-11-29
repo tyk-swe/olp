@@ -1,5 +1,5 @@
 import { requestNative } from '#lib/management/transport.js';
-import type { components } from '#lib/management/schema.js';
+import type { components, operations } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import {
   type CursorPage,
@@ -9,7 +9,10 @@ import {
   unwrapPage,
   ifMatch
 } from '#lib/management/http.js';
-import { PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import {
+  COLLECTION_PAGE_SIZE,
+  PROVIDER_PAGE_SIZE
+} from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { Provider, ProviderKind } from '#lib/domain/providers/api.js';
 
@@ -58,7 +61,8 @@ export async function getProviderCapabilityOptions(
 export async function listProviderModelPage(
   providerId: string,
   cursor?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  limit = PROVIDER_PAGE_SIZE
 ): Promise<ProviderModelPage> {
   const page = await requestNative(
     apiClient,
@@ -67,7 +71,7 @@ export async function listProviderModelPage(
     {
       params: {
         path: { provider_id: providerId },
-        query: { limit: PROVIDER_PAGE_SIZE, cursor }
+        query: { limit, cursor }
       },
       signal
     },
@@ -82,7 +86,12 @@ export async function listProviderModelSnapshot(
 ): Promise<{ items: ProviderModel[]; provider: Provider }> {
   let snapshot: Provider | undefined;
   const items = await collectCursorPages(async (cursor) => {
-    const page = await listProviderModelPage(providerId, cursor, signal);
+    const page = await listProviderModelPage(
+      providerId,
+      cursor,
+      signal,
+      COLLECTION_PAGE_SIZE
+    );
     if (
       snapshot &&
       serializeIfMatch(snapshot.etag) !== serializeIfMatch(page.provider.etag)
@@ -106,10 +115,18 @@ export async function listProviderModelInventoryPage(
   search?: string,
   surface?: components['schemas']['Surface']
 ): Promise<CursorPage<ProviderModelInventory>> {
+  return getProviderModelInventory(
+    { limit: PROVIDER_PAGE_SIZE, cursor, enabled, search, surface },
+    signal
+  );
+}
+
+async function getProviderModelInventory(
+  query: operations['list_provider_model_inventory']['parameters']['query'],
+  signal?: AbortSignal
+): Promise<CursorPage<ProviderModelInventory>> {
   const response = await apiClient.GET('/api/v1/provider-models', {
-    params: {
-      query: { limit: PROVIDER_PAGE_SIZE, cursor, enabled, search, surface }
-    },
+    params: { query },
     signal
   });
   return unwrapPage(response);
@@ -120,7 +137,10 @@ export async function listProviderModelInventory(
   signal?: AbortSignal
 ): Promise<ProviderModelInventory[]> {
   return collectCursorPages((cursor) =>
-    listProviderModelInventoryPage(cursor, enabled, signal)
+    getProviderModelInventory(
+      { limit: COLLECTION_PAGE_SIZE, cursor, enabled },
+      signal
+    )
   );
 }
 

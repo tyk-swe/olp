@@ -1,5 +1,6 @@
 import { unwrap, unwrapPage } from '#lib/management/http.js';
 import type { CursorPage } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
@@ -29,7 +30,7 @@ async function listProjectPage(
 ): Promise<CursorPage<Project>> {
   return unwrapPage(
     await apiClient.GET('/api/v1/projects', {
-      params: { query: { limit: 50, cursor } },
+      params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
       signal
     })
   );
@@ -52,11 +53,12 @@ export async function listProjectMemberships(
 export async function listProjectMemberPage(
   projectId: string,
   cursor?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  limit = 50
 ): Promise<CursorPage<ProjectMember>> {
   return unwrapPage(
     await apiClient.GET('/api/v1/projects/{project_id}/members', {
-      params: { path: { project_id: projectId }, query: { limit: 50, cursor } },
+      params: { path: { project_id: projectId }, query: { limit, cursor } },
       signal
     })
   );
@@ -67,6 +69,6 @@ export async function listAllProjectMembers(
   signal?: AbortSignal
 ): Promise<ProjectMember[]> {
   return collectCursorPages((cursor) =>
-    listProjectMemberPage(projectId, cursor, signal)
+    listProjectMemberPage(projectId, cursor, signal, COLLECTION_PAGE_SIZE)
   );
 }

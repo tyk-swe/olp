@@ -47,6 +47,141 @@ export type PriceFieldValues = {
   windowPeriods: WindowPeriodRow[];
 };
 
+type PriceTextField = {
+  [Key in keyof PriceFieldValues]: PriceFieldValues[Key] extends string
+    ? Key
+    : never;
+}[keyof PriceFieldValues];
+
+export const priceInputs: readonly {
+  readonly key: PriceTextField;
+  readonly id: string;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly help?: string;
+}[] = [
+  {
+    key: 'inputPrice',
+    id: 'input-price',
+    label: 'Input / million',
+    placeholder: '2.50'
+  },
+  {
+    key: 'cachedInputPrice',
+    id: 'cached-input-price',
+    label: 'Cached input / million',
+    placeholder: '0.25',
+    help: 'Leave empty to bill cached tokens at the full input rate.'
+  },
+  {
+    key: 'cacheWritePrice',
+    id: 'cache-write-price',
+    label: 'Cache write / million',
+    placeholder: '3.00',
+    help: 'Leave empty to bill cache writes at the full input rate.'
+  },
+  {
+    key: 'cacheWrite5mPrice',
+    id: 'cache-write-5m-price',
+    label: 'Cache write 5m / million',
+    placeholder: '3.00',
+    help: 'Defaults to the cache write rate, then input.'
+  },
+  {
+    key: 'cacheWrite1hPrice',
+    id: 'cache-write-1h-price',
+    label: 'Cache write 1h / million',
+    placeholder: '6.00',
+    help: 'Defaults to the cache write rate, then input.'
+  },
+  {
+    key: 'outputPrice',
+    id: 'output-price',
+    label: 'Output / million',
+    placeholder: '10.00'
+  },
+  {
+    key: 'unitPrice',
+    id: 'unit-price',
+    label: 'Media unit price',
+    placeholder: '0.04'
+  },
+  {
+    key: 'audioInputPrice',
+    id: 'audio-input-price',
+    label: 'Audio input / million',
+    placeholder: '4.00'
+  },
+  {
+    key: 'cachedAudioInputPrice',
+    id: 'cached-audio-input-price',
+    label: 'Cached audio input / million',
+    placeholder: '0.50',
+    help: 'Defaults to cached input, then input.'
+  },
+  {
+    key: 'audioOutputPrice',
+    id: 'audio-output-price',
+    label: 'Audio output / million',
+    placeholder: '16.00',
+    help: 'Defaults to the output rate.'
+  },
+  {
+    key: 'imageInputPrice',
+    id: 'image-input-price',
+    label: 'Image input / million',
+    placeholder: '6.00',
+    help: 'Defaults to the input rate.'
+  },
+  {
+    key: 'cachedImageInputPrice',
+    id: 'cached-image-input-price',
+    label: 'Cached image input / million',
+    placeholder: '0.75',
+    help: 'Defaults to cached input, then input.'
+  },
+  {
+    key: 'imageOutputPrice',
+    id: 'image-output-price',
+    label: 'Image output / million',
+    placeholder: '24.00',
+    help: 'Defaults to the output rate.'
+  },
+  {
+    key: 'perRequestPrice',
+    id: 'per-request-price',
+    label: 'Per-request fee',
+    placeholder: '0.01',
+    help: 'Charged once per successful attempt.'
+  },
+  {
+    key: 'trainingPrice',
+    id: 'training-price',
+    label: 'Training / million tokens',
+    placeholder: '8.00'
+  },
+  {
+    key: 'storagePrice',
+    id: 'storage-price',
+    label: 'Storage / GiB-day',
+    placeholder: '0.10',
+    help: 'One GiB is 1,073,741,824 bytes.'
+  },
+  {
+    key: 'cacheStoragePrice',
+    id: 'cache-storage-price',
+    label: 'Cache storage / million token-hours',
+    placeholder: '1.00'
+  },
+  {
+    key: 'batchMultiplier',
+    id: 'batch-multiplier',
+    label: 'Batch multiplier',
+    placeholder: '0.50',
+    help: 'Applies to usage marked batch; batch usage without a multiplier is unpriced.'
+  }
+];
+
 export function emptyPriceFields(): PriceFieldValues {
   return {
     inputPrice: '',

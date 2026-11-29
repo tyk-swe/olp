@@ -7,6 +7,7 @@ import {
   unwrap,
   unwrapPage
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { Definition } from '#lib/domain/guardrails/api.js';
 
@@ -30,7 +31,7 @@ export const listPolicies = async () => ({
   items: await collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/guardrail-policies', {
-        params: { query: { cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
       })
     )
   )
@@ -132,7 +133,7 @@ export const listCredentials = () =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/guardrail-credentials', {
-        params: { query: { cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
       })
     )
   );

@@ -18972,6 +18972,9 @@ type ListCodeDecisionsParams struct {
 
 	// AttemptId Select the decision recorded for a single attempt within current project visibility. Other filters still apply.
 	AttemptId *openapi_types.UUID `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+
+	// AttemptIds Select the decisions recorded for up to 100 attempts, given as comma-separated attempt IDs, within current project visibility. Other filters still apply.
+	AttemptIds *string `form:"attempt_ids,omitempty" json:"attempt_ids,omitempty"`
 }
 
 // ListCodePoolsParams defines parameters for ListCodePools.
