@@ -4,11 +4,7 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import {
-    dateTimeLocalValue,
-    formatInteger,
-    stateTitle
-  } from '#lib/format.js';
+  import { dateTimeLocalValue, formatInteger } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { defaultUsageState } from './usageState';
   import {
@@ -126,7 +122,7 @@
             {#each savings.data?.items ?? [] as value (`${value.route}:${value.selector}`)}
               <tr>
                 <td>{value.route}</td>
-                <td>{stateTitle(value.selector)}</td>
+                <td>{value.selector}</td>
                 <td>
                   {formatInteger(value.compared_attempts)} / {formatInteger(
                     value.attempts

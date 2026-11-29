@@ -14,7 +14,7 @@
     getProviderRevision,
     listProviderRevisionModelPage
   } from './revisions.js';
-  import { formatDate, stateTitle } from '#lib/format.js';
+  import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
 
   let {
     providerId,
@@ -63,12 +63,12 @@
         <dt>Name</dt>
         <dd>{detail.name}</dd>
         <dt>Connector</dt>
-        <dd>{stateTitle(detail.configuration.kind)}</dd>
+        <dd>{spec?.label ?? stateLabel(detail.configuration.kind)}</dd>
         <dt>Authentication</dt>
         <dd>
           {spec?.auth_modes.find(
             (auth) => auth.mode === detail.configuration.auth_mode
-          )?.label ?? stateTitle(detail.configuration.auth_mode)}
+          )?.label ?? stateLabel(detail.configuration.auth_mode)}
         </dd>
         <dt>Endpoint</dt>
         <dd>{detail.configuration.endpoint ?? 'Connector default'}</dd>

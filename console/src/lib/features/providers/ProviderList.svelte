@@ -21,7 +21,7 @@
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
   import type { ProviderListState } from './providerPagination';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { formatDate, stateTitle } from '#lib/format.js';
+  import { formatDate, stateLabel } from '#lib/format.js';
   import {
     providerStatus,
     providerStatusTone
@@ -153,7 +153,9 @@
               class="vendor-group"
             >
               <th colspan="7" scope="rowgroup">
-                {vendor} · {connections.length} connections on this page
+                {vendor} · {connections.length}
+                {connections.length === 1 ? 'connection' : 'connections'} on this
+                page
               </th>
             </tr>{#each connections as item (item.id)}<tr>
                 <td>
@@ -179,7 +181,7 @@
                 </td>
                 <td>
                   {item.vendor_id ?? 'Custom'}
-                  <small class="connector-name">{stateTitle(item.kind)}</small>
+                  <small class="connector-name">{stateLabel(item.kind)}</small>
                 </td>
                 <td>
                   <span class="badge {providerStatusTone(item)}">

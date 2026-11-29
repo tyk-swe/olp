@@ -63,7 +63,7 @@
               {entry.provider_name}
             </a>
             <br />
-            <span class="badge">{stateTitle(entry.provider_kind)}</span>
+            <span class="badge">{stateLabel(entry.provider_kind)}</span>
           </td>
           <td>{formatInteger(entry.metadata.context_length)}</td>
           <td>{formatInteger(entry.metadata.max_output_tokens)}</td>

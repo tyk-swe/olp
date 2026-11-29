@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { FieldIssue } from '#lib/management/http.js';
-  import { stateTitle } from '#lib/format.js';
+  import { stateLabel } from '#lib/format.js';
 
   let { issues }: { issues: FieldIssue[] } = $props();
 </script>
@@ -9,7 +9,7 @@
   <ul class="field-issues">
     {#each issues as issue (`${issue.field}:${issue.message}`)}
       <li>
-        <strong>{stateTitle(issue.field)}</strong>
+        <strong>{stateLabel(issue.field)}</strong>
         {issue.message}{#if issue.code}<code>{issue.code}</code>{/if}
       </li>
     {/each}

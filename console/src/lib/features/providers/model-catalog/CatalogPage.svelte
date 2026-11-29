@@ -216,7 +216,7 @@
   }
   .catalog-search {
     max-width: 28rem;
-    margin-top: var(--space);
+    margin-block: var(--space);
   }
   .catalog-grid {
     display: grid;

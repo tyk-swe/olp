@@ -4,7 +4,7 @@
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { ProviderHealth } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { formatDate, stateTitle } from '#lib/format.js';
+  import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import { healthTone } from '#lib/features/health/presentation.js';
 
   let {
@@ -83,7 +83,7 @@
             <div>
               <h3>{provider.provider_name}</h3>
               <p>
-                {stateTitle(provider.provider_kind)} · {stateTitle(
+                {stateLabel(provider.provider_kind)} · {stateTitle(
                   provider.provider_state
                 )}
               </p>
