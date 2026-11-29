@@ -64,13 +64,6 @@ func (s *Server) GatePinnedGeneration(ctx context.Context, x *Call, p *Pin, oper
 	return nil
 }
 
-func (s *Server) SettleGeneration(ctx context.Context, x *Call, p *Pin) {
-	if p != nil {
-		s.SettlePinnedHold(ctx, p.Hold)
-	}
-	s.SettleAdmission(ctx, x)
-}
-
 func (s *Server) SessionCall(w http.ResponseWriter, r *http.Request, family wire.Format, mode string) *Call {
 	return newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: mode})
 }

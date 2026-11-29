@@ -225,13 +225,6 @@ func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (Retai
 	return RetainedAdmissionPlan{attempt: attempt, billing: retainedPriced}, nil
 }
 
-func (s *Server) SettleRetained(ctx context.Context, x *Call, p *Pin) {
-	if p != nil {
-		s.SettlePinnedHold(ctx, p.Hold)
-	}
-	s.SettleAdmission(ctx, x)
-}
-
 func ObserveRetainedUsage(exchange *PinnedExchange, source oif.Document, generation bool) error {
 	fact := exchange.fact()
 	if !generation {

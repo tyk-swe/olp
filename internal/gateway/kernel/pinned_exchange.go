@@ -213,6 +213,13 @@ func (e *PinnedExchange) Delivery(state usage.ClientState) {
 	fact.Interaction.ClientState = state
 }
 
+func (s *Server) SettlePinnedAdmission(ctx context.Context, x *Call, p *Pin) {
+	if p != nil {
+		s.SettlePinnedHold(ctx, p.Hold)
+	}
+	s.SettleAdmission(ctx, x)
+}
+
 func (s *Server) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
 	if hold == nil || hold.settled {
 		return

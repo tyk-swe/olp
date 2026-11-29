@@ -74,7 +74,7 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Finish(x, nil, end.status)
-		s.kernel.SettleRetained(r.Context(), x, end.pin)
+		s.kernel.SettlePinnedAdmission(r.Context(), x, end.pin)
 	}()
 	reply := retainedReply{w: w, x: x, surface: "openai", end: end}
 	if !authority.Policy.AllowProviderState {

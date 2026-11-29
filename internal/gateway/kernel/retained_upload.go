@@ -48,7 +48,7 @@ func retainedFilePurposeOperation(purpose string) string {
 func (s *Server) UploadRetainedFile(w http.ResponseWriter, r *http.Request, x *Call, a keyauthority.Authority, route *routing.Route, file *staging.Part, purpose string, extra map[string]string) {
 	status := http.StatusInternalServerError
 	var p *Pin
-	defer func() { s.Finish(x, nil, status); s.SettleRetained(r.Context(), x, p) }()
+	defer func() { s.Finish(x, nil, status); s.SettlePinnedAdmission(r.Context(), x, p) }()
 	fail := func(err *fault.Error) {
 		copy := *err
 		copy.NoRetry = true

@@ -28,7 +28,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 	defer s.kernel.Gate.Release(r.Context())
 	defer func() {
 		s.kernel.Finish(t.x, t.end.out, t.end.status)
-		s.kernel.SettleGeneration(r.Context(), t.x, t.end.pin)
+		s.kernel.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
 	}()
 	input, body, e := t.readGeneration()
 	if e != nil {
