@@ -1,7 +1,7 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import { personOptions } from '#lib/features/identity/index.js';
+  import { personOptions } from '#lib/domain/users/personOptions.js';
   import Advanced from '#lib/components/Advanced.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { personOptions } from '#lib/features/identity/index.js';
+import { personOptions } from '#lib/domain/users/personOptions.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { mountWithState, setFieldValue } from '#test/mount.js';

@@ -24,10 +24,12 @@ export type RequestFilters = {
 };
 
 export async function listRequests(
-  filters: RequestFilters
+  filters: RequestFilters,
+  signal?: AbortSignal
 ): Promise<CursorPage<RequestSummary>> {
   const { data, error, response } = await apiClient.GET('/api/v1/requests', {
-    params: { query: compactQuery(filters) }
+    params: { query: compactQuery(filters) },
+    signal
   });
   return unwrapPage({ data, error, response });
 }

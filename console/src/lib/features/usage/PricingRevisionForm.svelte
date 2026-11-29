@@ -1,6 +1,6 @@
 <script lang="ts">
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import { providerOptions } from '#lib/features/providers/index.js';
+  import { providerOptions } from '#lib/domain/providers/providerOptions.js';
   import PriceFields from './PriceFields.svelte';
   import { operationKinds } from './history/api';
   import type {

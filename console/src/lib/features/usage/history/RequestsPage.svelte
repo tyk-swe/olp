@@ -4,7 +4,7 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import SavedFilters from '../SavedFilters.svelte';
-  import { listRequests } from '#lib/domain/requests/api.js';
+  import { requestQueries } from '#lib/domain/requests/queries.js';
   import { requestKeys } from '#lib/domain/requests/requestKeys.js';
 
   import RequestTimeline from '#lib/features/usage/history/RequestTimeline.svelte';
@@ -49,8 +49,7 @@
         ? listState.cursor
         : undefined;
     return {
-      queryKey: requestKeys.page(applied, cursor),
-      queryFn: () => listRequests({ ...applied, cursor }),
+      ...requestQueries.page(applied, cursor),
       placeholderData: (previous) => previous,
       enabled: !requestId && !urlProblem && services.retentionEnforced
     };

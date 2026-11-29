@@ -1,4 +1,3 @@
-export { providerOptions } from './providerOptions.js';
 export { default as GrantEnrollmentPanel } from './GrantEnrollmentPanel.svelte';
 export { parseExternalReference } from './externalReference.js';
 export { GrantEnrollmentState } from './grantEnrollment.svelte.js';

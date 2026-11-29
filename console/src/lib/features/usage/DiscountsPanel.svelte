@@ -7,7 +7,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { providerOptions } from '#lib/features/providers/index.js';
+  import { providerOptions } from '#lib/domain/providers/providerOptions.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
