@@ -79,18 +79,18 @@ type serving struct {
 
 func newServing(f foundation) (serving, error) {
 	c, stores := f.config, f.stores
-	assembly := gatewayTemplates(gatewayInputs{config: c, pool: stores.pool, core: f.core, inferencePool: f.inferencePool, limiter: stores.limiter, shared: stores.shared, outage: stores.outage, log: f.log})
-	plane := f.agentPlane()
 	accounting := f.accounting()
+	assembly := gatewayTemplates(gatewayInputs{config: c, pool: stores.pool, core: f.core, inferencePool: f.inferencePool, limiter: stores.limiter, shared: stores.shared, outage: stores.outage, accounting: accounting, log: f.log})
+	plane := f.agentPlane()
 	overlaps := f.overlapRecorder()
-	var gw *kernel.Server
-	inference, err := f.inference(plane, func(ctx context.Context, in mcp.GuardrailEvaluation) (guardrails.Result, error) {
-		return gw.EvaluateToolGuardrails(ctx, in.Authority, in.Release, in.Engine, in.RequestID, in.Phase, in.Segments, in.Masks)
-	})
+	gw, deps := f.baseGateway(assembly, accounting, overlaps)
+	inference, err := f.inference(plane, gw)
 	if err != nil {
 		return serving{}, err
 	}
-	gw, deps := f.baseGateway(assembly, accounting, overlaps, inference.workflowRuns, inference.workflowTools)
+	if inference.workflowTools != nil {
+		gw.BindWorkflow(inference.workflowRuns, inference.workflowTools)
+	}
 	built := serving{gateway: gw, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor}
 	if c.Mode.Inference() {
 		gateway.Register(gw, f.public, deps, &surfacemedia.Deps{
@@ -115,7 +115,7 @@ func (f foundation) overlapRecorder() *apikeys.OverlapRecorder {
 	return apikeys.NewOverlapRecorder(f.stores.pool, f.log)
 }
 
-func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *apikeys.OverlapRecorder, runs kernel.WorkflowRunStore, tools kernel.WorkflowToolRunner) (*kernel.Server, kernel.Dependencies) {
+func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *apikeys.OverlapRecorder) (*kernel.Server, kernel.Dependencies) {
 	if !f.config.Mode.Management() && !f.config.Mode.Inference() {
 		return nil, kernel.Dependencies{}
 	}
@@ -124,10 +124,6 @@ func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.D
 		deps = f.inferenceDependencies(deps)
 		if overlaps != nil {
 			deps.ObserveOverlap = overlaps.Observe
-		}
-		if tools != nil {
-			deps.WorkflowRuns = runs
-			deps.WorkflowTools = tools
 		}
 	}
 	accounted := f.accounted(deps, accounting)
@@ -169,7 +165,7 @@ type inferencePlane struct {
 	monitor       *agents.TaskMonitor
 }
 
-func (f foundation) inference(plane agentPlane, evaluateGuardrails func(context.Context, mcp.GuardrailEvaluation) (guardrails.Result, error)) (inferencePlane, error) {
+func (f foundation) inference(plane agentPlane, gw *kernel.Server) (inferencePlane, error) {
 	c, stores, core := f.config, f.stores, f.core
 	if !c.Mode.Inference() {
 		return inferencePlane{}, nil
@@ -187,7 +183,9 @@ func (f foundation) inference(plane agentPlane, evaluateGuardrails func(context.
 		Credentials: func(ctx context.Context, credentialID string) ([]byte, error) {
 			return core.keys.Read(ctx, stores.pool, stores.installation, credentialID, secrets.MCPCredential)
 		},
-		Guardrails: evaluateGuardrails,
+		Guardrails: func(ctx context.Context, in mcp.GuardrailEvaluation) (guardrails.Result, error) {
+			return gw.EvaluateToolGuardrails(ctx, in.Authority, in.Release, in.Engine, in.RequestID, in.Phase, in.Segments, in.Masks)
+		},
 	})
 	toolServer := mcp.New(mcp.ServerOptions{Runtime: core.rt, Executor: toolExecutor, Auth: core.auth, Grants: plane.grants, Sessions: sessionStore, TrustedProxies: c.TrustedProxyCIDRs})
 	toolServer.Register(f.public)
@@ -259,9 +257,6 @@ func (f foundation) accounted(templates kernel.Dependencies, accounting *deliver
 			return ingest.PersistWorkflowAttempt(ctx, pool, event, attempt)
 		},
 	}
-	deps.Admission.PendingCostAccountingReady = syncer.CheckOwnerAccounting
-	deps.Admission.PendingTokenAccountingReady = resources.New(pool).CheckPendingTokenOwner
-	deps.Admission.CostAccountingReady = accounting.Check
 	deps.Sink = &events.AccountingSink{Delivery: accounting, Next: templates.Sink}
 	return deps
 }

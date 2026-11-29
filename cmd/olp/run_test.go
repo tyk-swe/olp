@@ -15,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/panics"
+	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
 
 func TestControlNeverAnswersConsumerProtocolPathsWithTheConsole(t *testing.T) {
@@ -163,5 +166,25 @@ func TestA2AUsesInferenceAdmissionAndPerimeter(t *testing.T) {
 		if response.Code != want {
 			t.Fatalf("network filter %s status=%d, want %d", path, response.Code, want)
 		}
+	}
+}
+
+func TestAccountedDoesNotMutateAdmissionTemplate(t *testing.T) {
+	t.Parallel()
+	shared := &sharedLimits{}
+	accounting := &delivery.Delivery{}
+	admission := newAdmission(gatewayInputs{shared: shared, accounting: accounting, log: slog.New(slog.DiscardHandler)}, nil)
+	if admission.CostAccountingReady == nil || admission.PendingCostAccountingReady == nil || admission.PendingTokenAccountingReady == nil {
+		t.Fatal("newAdmission did not wire accounting readiness checks")
+	}
+
+	plain := quota.NewAdmission(nil, nil, nil, slog.New(slog.DiscardHandler))
+	f := foundation{stores: datastores{shared: shared}}
+	out := f.accounted(kernel.Dependencies{Admission: plain}, accounting)
+	if out.Debits == nil || out.Sink == nil {
+		t.Fatalf("accounted did not wire debits/sink: %+v", out)
+	}
+	if plain.CostAccountingReady != nil || plain.PendingCostAccountingReady != nil || plain.PendingTokenAccountingReady != nil {
+		t.Fatal("accounted mutated template Admission callbacks in place")
 	}
 }
