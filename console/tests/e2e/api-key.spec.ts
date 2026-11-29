@@ -54,6 +54,39 @@ test('a new API key serves the published route and its usage is reported', async
   }).toPass();
   await expect(metric('Requests')).toHaveText('1');
 
+  const range = await page.evaluate(() => {
+    const now = Date.now();
+    return [48, 1].map((hours) => {
+      const date = new Date(now - hours * 60 * 60 * 1000);
+      const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60_000)
+        .toISOString()
+        .slice(0, 16);
+      return { local, iso: new Date(local).toISOString() };
+    });
+  });
+  const [from, to] = range;
+  await page.getByLabel('From', { exact: true }).fill(from.local);
+  await page.getByLabel('To', { exact: true }).fill(to.local);
+  await page
+    .getByRole('textbox', { name: 'Route', exact: true })
+    .press('Enter');
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get('start') === from.iso &&
+      url.searchParams.get('end') === to.iso
+  );
+
+  await page.getByLabel('From', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Last 7d' }).click();
+  await expect(page).toHaveURL((url) => {
+    const start = Date.parse(url.searchParams.get('start') ?? '');
+    const end = Date.parse(url.searchParams.get('end') ?? '');
+    const days = (end - start) / (24 * 60 * 60 * 1000);
+    return (
+      url.searchParams.get('granularity') === 'day' && Math.round(days) === 7
+    );
+  });
+
   await page.goto(`/keys/${keyID}`);
   await page.getByRole('textbox', { name: 'Key name' }).fill(`${name}-saved`);
   const confirmations: string[] = [];

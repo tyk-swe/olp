@@ -343,7 +343,7 @@ func (s *Service) Delete(ctx context.Context, id string) (Record, error) {
 
 func (s *Service) Content(ctx context.Context, record Record, variant string) (*staging.Artifact, error) {
 	upstream, ok := record.Upstream()
-	if !ok || record.Lifecycle != Active || !record.ContentAvailable() {
+	if !ok || !record.ContentAvailable() {
 		return nil, ErrNoContent
 	}
 	result, err := s.dispatch(ctx, record, media.VideoContent{ID: upstream, Variant: variant}, nil)

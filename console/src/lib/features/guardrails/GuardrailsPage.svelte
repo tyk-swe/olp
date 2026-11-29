@@ -74,8 +74,7 @@
     edit(null);
     editPolicy(null);
     configuration = '{}';
-    text = '';
-    result = null;
+    clearEvaluation();
   });
   type Tab = 'checks' | 'policies' | 'attachments' | 'credentials' | 'try';
   let { tab }: { tab: Tab } = $props();
@@ -90,15 +89,20 @@
     combinedQuery(
       {
         checks: [definitions],
-        policies: [policies, definitions],
-        attachments: [attachments, policies],
+        policies: [policies],
+        attachments: [attachments],
         credentials: [],
         try: [policies]
       }[tab]
     )
   );
+  const choices = $derived(
+    tab === 'policies' ? definitions : tab === 'attachments' ? policies : null
+  );
+  const choiceName = $derived(tab === 'policies' ? 'checks' : 'policies');
   const action = useAction();
   let evaluating = $state(false);
+  let evaluationRun = 0;
   const busy = $derived(action.busy || evaluating);
   let error = $state('');
   let definitionOpen = $state(false);
@@ -132,6 +136,18 @@
   async function refresh(current: () => boolean) {
     if (current())
       await client.invalidateQueries({ queryKey: guardrailKeys.root });
+  }
+  function captureEvaluation() {
+    const current = capture();
+    const run = ++evaluationRun;
+    return () => current() && run === evaluationRun;
+  }
+  function clearEvaluation() {
+    evaluationRun += 1;
+    evaluating = false;
+    text = '';
+    result = null;
+    error = '';
   }
   function openDefinition(value: Definition | null) {
     error = '';
@@ -220,11 +236,35 @@
       installation, project, route or key.
     </p>
     {#if canEdit}<div class="page-actions">
-        <button class="button button-primary" onclick={() => openPolicy(null)}>
+        <button
+          class="button button-primary"
+          disabled={!definitions.data}
+          onclick={() => openPolicy(null)}
+        >
           New policy
         </button>
       </div>{/if}
   </div>
+{/if}
+
+{#if choices?.isError}
+  <Callout
+    tone="danger"
+    title={choices.data
+      ? `Couldn’t refresh ${choiceName}`
+      : `Couldn’t load ${choiceName}`}
+  >
+    {errorMessage(choices.error)}
+    {#snippet actions()}
+      <button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={() => choices?.refetch()}
+      >
+        Retry {choiceName}
+      </button>
+    {/snippet}
+  </Callout>
 {/if}
 
 <QueryView
@@ -247,6 +287,7 @@
   {:else if tab === 'policies'}
     <GuardrailPolicyTable
       items={policies.data?.items ?? []}
+      canEdit={!!definitions.data}
       canRetire={access.allows('DELETE /api/v1/guardrail-policies/{policy_id}')}
       onEdit={openPolicy}
       onRetire={retirePolicy}
@@ -285,7 +326,8 @@
       bind:phase
       bind:text
       bind:result
-      {capture}
+      capture={captureEvaluation}
+      clear={clearEvaluation}
       bind:evaluating
       bind:error
     />

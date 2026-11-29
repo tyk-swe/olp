@@ -73,11 +73,11 @@ export class RouteDraftEditorState {
     this.intents.resetAll();
   });
 
-  readRouteId: () => string | undefined;
-  get routeId() {
-    return this.readRouteId();
+  readDraftId: () => string | undefined;
+  get draftId() {
+    return this.readDraftId();
   }
-  resourceId = $derived(this.routeId ?? '');
+  resourceId = $derived(this.draftId ?? '');
   isNew = $derived(!this.resourceId);
   queryClient = useQueryClient();
   access = useRole();
@@ -392,8 +392,8 @@ export class RouteDraftEditorState {
     await removeDraft(this.port, current);
   };
 
-  constructor(readRouteId: () => string | undefined) {
-    this.readRouteId = readRouteId;
+  constructor(readDraftId: () => string | undefined) {
+    this.readDraftId = readDraftId;
     this.draft = createQuery(() => ({
       queryKey: routeKeys.draft(this.resourceId),
       queryFn: ({ queryKey, signal }) =>

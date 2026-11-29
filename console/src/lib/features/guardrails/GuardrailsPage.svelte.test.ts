@@ -6,7 +6,8 @@ import {
   clickButton,
   findButton,
   mountWithState,
-  setFieldValue
+  setFieldValue,
+  submitForm
 } from '#test/mount.js';
 import GuardrailsPage from './GuardrailsPage.svelte';
 
@@ -529,6 +530,102 @@ it('keeps an attachment draft on screen when a background refresh fails', async 
     )
   );
   expect(position()?.value).toBe('7');
+});
+
+it('keeps existing policies visible when loading check choices fails', async () => {
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/api/v1/guardrails')
+        return json({ title: 'Checks unavailable', status: 503 }, 503);
+      return json({
+        items: pathname === '/api/v1/guardrail-policies' ? [original] : []
+      });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    GuardrailsPage,
+    { tab: 'policies' },
+    {
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Retry checks')).toBeDefined()
+  );
+  expect(target.querySelector('tr td')?.parentElement?.textContent).toContain(
+    'Original'
+  );
+  expect(findButton(target, 'Retire policy')?.disabled).toBe(false);
+});
+
+it('renders each decision and ignores an evaluation cleared while pending', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const evaluations = vi.fn();
+  const decision = {
+    guardrail_id: 'original',
+    phase: 'input',
+    outcome: 'allow'
+  };
+  const result = (label: string) => ({
+    blocked: false,
+    segments: [{ text: label }],
+    decisions: [
+      { ...decision, categories: ['first'] },
+      { ...decision, categories: ['second'] }
+    ]
+  });
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/api/v1/guardrails/evaluate') {
+        evaluations();
+        return evaluations.mock.calls.length === 1
+          ? pending.promise
+          : json(result('Current evaluation'));
+      }
+      return json({
+        items: pathname === '/api/v1/guardrail-policies' ? [original] : []
+      });
+    },
+    ['read', 'playground']
+  );
+  onTestFinished(() => pending.resolve(json(result('Cleared evaluation'))));
+  const { target } = mountWithState(GuardrailsPage, { tab: 'try' });
+  await eventually(() =>
+    expect(
+      target.querySelector('select option[value="original-revision"]')
+    ).not.toBeNull()
+  );
+  setFieldValue(target.querySelector('select')!, 'original-revision');
+  setFieldValue(target.querySelector('textarea')!, 'First input');
+  submitForm(target);
+  await eventually(() => expect(evaluations).toHaveBeenCalledOnce());
+
+  clickButton(target, 'Clear content');
+  expect(target.querySelector('textarea')?.value).toBe('');
+  expect(findButton(target, 'Evaluate')?.disabled).toBe(false);
+  setFieldValue(target.querySelector('textarea')!, 'Second input');
+  submitForm(target);
+  await eventually(() =>
+    expect(target.querySelector('pre')?.textContent).toBe('Current evaluation')
+  );
+  expect(
+    [...target.querySelectorAll('[role=status] li')].map(
+      (row) => row.textContent
+    )
+  ).toEqual([
+    expect.stringContaining('first'),
+    expect.stringContaining('second')
+  ]);
+
+  pending.resolve(json(result('Cleared evaluation')));
+  await pending.promise;
+  await new Promise((resolve) => setTimeout(resolve));
+  flushSync();
+  expect(target.querySelector('pre')?.textContent).toBe('Current evaluation');
 });
 
 it('retries a failed policy save and activation with the same idempotency key', async () => {

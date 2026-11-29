@@ -48,7 +48,17 @@ export function subjectLabel(rule: NotificationRule): string {
   return `${rule.subject_kind === 'api_key' ? 'API key' : 'Budget group'} · ${rule.subject_name ?? rule.subject_id}`;
 }
 
+export function budgetThresholdLabel(
+  rule: NotificationRule
+): string | undefined {
+  if (rule.event === 'budget.threshold' && rule.threshold_percent != null) {
+    return `Threshold: ${rule.threshold_percent}%`;
+  }
+}
+
 export function configurationLabel(rule: NotificationRule): string {
+  const threshold = budgetThresholdLabel(rule);
+  if (threshold) return threshold;
   const parts = Object.entries(rule.configuration ?? {}).map(([key, value]) => {
     const field = notificationEvents[rule.event].fields.find(
       (candidate) => candidate.key === key

@@ -27,6 +27,7 @@ export type RouteFixtureReport = Schemas['RouteFixtureReport'];
 export type RouteFixturePlan = Schemas['RouteFixturePlan'];
 export type RouteRevision = Schemas['RouteRevisionResponse'];
 export type RouteRevisionDiff = Schemas['RouteRevisionDiffResponse'];
+export type RouteDetail = Schemas['RouteDetailResponse'];
 export type RouteActivation = Schemas['RouteActivationResponse'];
 export type RouteRetire = Schemas['RouteRetireResponse'];
 
@@ -255,6 +256,18 @@ export async function retireRoute(
   return unwrap(response);
 }
 
+export async function getRoute(
+  routeId: string,
+  signal?: AbortSignal
+): Promise<RouteDetail> {
+  return unwrap(
+    await apiClient.GET('/api/v1/routes/{route_id}', {
+      params: { path: { route_id: routeId } },
+      signal
+    })
+  );
+}
+
 export async function listRouteRevisions(
   routeId: string,
   signal?: AbortSignal
@@ -359,12 +372,15 @@ export const deleteTemplate = async (value: RouteTemplate) =>
       }
     })
   );
-export const applyTemplate = async (id: string, requestId: string) =>
+export const applyTemplate = async (
+  value: Pick<RouteTemplate, 'id' | 'etag'>,
+  requestId: string
+) =>
   unwrap(
     await apiClient.POST('/api/v1/route-templates/{template_id}/apply', {
       params: {
-        path: { template_id: id },
-        header: createHeaders(requestId)
+        path: { template_id: value.id },
+        header: mutationHeaders(value.etag, requestId)
       }
     })
   );

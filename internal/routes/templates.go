@@ -414,6 +414,11 @@ func (s *Server) applyTemplate(r *http.Request, _ authz.Principal) (httpkit.Repl
 		}
 		return t, nil
 	}, func(tx pgx.Tx, p authz.Principal, t *template) (httpkit.Reply, access.Event, error) {
+		if r.Header.Get("If-Match") != "" {
+			if err := httpkit.Match(r, t.ETag); err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+		}
 		results, promoted, err := s.instantiate(r.Context(), tx, []*template{t}, "", p.UserID())
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

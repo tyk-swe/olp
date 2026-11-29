@@ -1,7 +1,7 @@
 import { gatewayFetch } from '#lib/management/gateway.js';
 
-import type { ApiKeySdk } from './sdkSnippets';
-export { SDK_OPTIONS, sdkSnippet } from './sdkSnippets';
+import type { ApiKeySdk, SdkExample } from './sdkSnippets';
+export { sdkSnippet } from './sdkSnippets';
 export type { ApiKeySdk } from './sdkSnippets';
 
 export function sdkLabel(sdk: ApiKeySdk): string {
@@ -14,7 +14,7 @@ export function sdkLabel(sdk: ApiKeySdk): string {
  * authenticated by the new key. Throws the gateway's problem detail when the
  * route refuses it. */
 export async function testSdkRequest(
-  sdk: ApiKeySdk,
+  { sdk, method }: SdkExample,
   secret: string,
   routeSlug: string
 ): Promise<void> {
@@ -35,7 +35,7 @@ export async function testSdkRequest(
     });
   } else if (sdk === 'gemini') {
     response = await gatewayFetch(
-      `/gemini/v1beta/models/${encodeURIComponent(routeSlug)}:generateContent`,
+      `/gemini/v1beta/models/${encodeURIComponent(routeSlug)}:${method}`,
       {
         method: 'POST',
         headers: {
@@ -49,17 +49,23 @@ export async function testSdkRequest(
       }
     );
   } else {
-    response = await gatewayFetch('/v1/responses', {
+    const body = { model: routeSlug, input: 'Connection test' };
+    const requestBody =
+      method === 'chat.completions'
+        ? {
+            model: routeSlug,
+            messages: [{ role: 'user', content: body.input }]
+          }
+        : method === 'responses'
+          ? { ...body, store: false, max_output_tokens: 16 }
+          : body;
+    response = await gatewayFetch(`/v1/${method.replace('.', '/')}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${secret}`
       },
-      body: JSON.stringify({
-        model: routeSlug,
-        input: 'Connection test',
-        max_output_tokens: 16
-      })
+      body: JSON.stringify(requestBody)
     });
   }
   if (!response.ok) {

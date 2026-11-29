@@ -68,6 +68,7 @@ it('requires confirmation before publishing template placements and displays ski
     expect(target.textContent).toContain('No active price')
   );
   expect(apply.mock.calls[0][0].headers.get('Idempotency-Key')).toBeTruthy();
+  expect(apply.mock.calls[0][0].headers.get('If-Match')).toBe('"version"');
   expect(target.textContent).toContain('Skipped');
 });
 
@@ -240,6 +241,95 @@ const storedTemplate = {
   routes: []
 };
 
+it('requires a fresh confirmation when the template changes from draft-only to publish', async () => {
+  const apply = vi.fn((request: Request) => {
+    expect(request.headers.get('If-Match')).toBe('"new-version"');
+    return json({ results: [], runtime_generation: null });
+  });
+  const published = {
+    ...storedTemplate,
+    etag: 'new-version',
+    auto_publish: true
+  };
+  const templates = vi.fn(() => json({ items: [storedTemplate] }));
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/apply')) return apply(request);
+      if (path.endsWith('/projects')) return json({ items: [] });
+      return templates();
+    },
+    ['read', 'configure']
+  );
+  const { target, client } = mountWithState(TemplatesPage);
+  const button = (label: string) => findButton(target, label);
+  await eventually(() => expect(button('Apply template')).toBeDefined());
+  button('Apply template')?.click();
+  flushSync();
+  expect(target.textContent).toContain('create route drafts');
+
+  templates.mockImplementation(() => json({ items: [published] }));
+  await client.invalidateQueries({ queryKey: routeKeys.templates() });
+  await eventually(() =>
+    expect(button('Confirm apply template')).toBeUndefined()
+  );
+  expect(apply).not.toHaveBeenCalled();
+
+  button('Apply template')?.click();
+  flushSync();
+  expect(target.textContent).toContain('publish generated routes immediately');
+  button('Confirm apply template')?.click();
+  await eventually(() => expect(apply).toHaveBeenCalledOnce());
+});
+
+it('refreshes the template after a stale Apply is rejected', async () => {
+  const apply = vi.fn((request: Request) =>
+    request.headers.get('If-Match') === '"version"'
+      ? json(
+          {
+            type: 'https://openllmproxy.dev/problems/etag_mismatch',
+            status: 412,
+            title: 'Changed elsewhere'
+          },
+          412
+        )
+      : json({ results: [], runtime_generation: null })
+  );
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/apply')) return apply(request);
+      if (path.endsWith('/projects')) return json({ items: [] });
+      return json({
+        items: [
+          apply.mock.calls.length
+            ? { ...storedTemplate, etag: 'new-version', auto_publish: true }
+            : storedTemplate
+        ]
+      });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(TemplatesPage);
+  const button = (label: string) => findButton(target, label);
+  await eventually(() => expect(button('Apply template')).toBeDefined());
+  button('Apply template')?.click();
+  flushSync();
+  button('Confirm apply template')?.click();
+  await eventually(() => {
+    expect(button('Confirm apply template')).toBeUndefined();
+    expect(button('Apply template')?.disabled).toBe(false);
+  });
+  button('Apply template')?.click();
+  flushSync();
+  await eventually(() =>
+    expect(target.textContent).toContain('publish generated routes immediately')
+  );
+  button('Confirm apply template')?.click();
+  await eventually(() => expect(apply).toHaveBeenCalledTimes(2));
+  expect(apply.mock.calls[1][0].headers.get('If-Match')).toBe('"new-version"');
+});
+
 function mountTemplates(operations: ManagementOperation[]) {
   serve((request) => {
     const path = new URL(request.url).pathname;
@@ -259,6 +349,12 @@ it('offers read-only members inspection but no template create or edit controls'
 
   expect(button('New template')).toBeUndefined();
   expect(button('Inspect and edit')).toBeUndefined();
+  button('Inspect')?.click();
+  await eventually(() => expect(target.textContent).toContain('{model}'));
+  expect(target.textContent).toContain('60000 ms');
+  expect(target.textContent).toContain('Inherit');
+  expect(target.textContent).toContain('Recorded placements');
+  expect(button('Save template')).toBeUndefined();
   expect(target.querySelector('form')).toBeNull();
 });
 

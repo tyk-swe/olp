@@ -119,7 +119,8 @@
       <div class="page-actions">
         <button
           class="button button-primary"
-          disabled={busy}
+          disabled={busy ||
+            !policies.some((policy) => policy.revision_id === attachPolicy)}
           aria-busy={action.key === 'attach' || undefined}
         >
           Attach policy

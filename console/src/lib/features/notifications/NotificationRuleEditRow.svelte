@@ -4,7 +4,11 @@
   import type { NotificationDestination, NotificationRule } from './api';
   import type { RuleConfigurationDraft, RuleField } from './ruleDraft';
   import type { FieldErrors } from '#lib/editing/validation.js';
-  import { subjectLabel, windowLabel } from './presentation';
+  import {
+    budgetThresholdLabel,
+    subjectLabel,
+    windowLabel
+  } from './presentation';
 
   let {
     rule,
@@ -64,6 +68,7 @@
     {subjectLabel(rule)}
   </td><td>{windowLabel(rule.window_kind)}</td><td>
     <div class="form-grid">
+      {budgetThresholdLabel(rule) ?? ''}
       {#each notificationEvents[rule.event].fields as field (field.key)}
         <label class="form-field">
           <small>{field.label}</small>

@@ -177,9 +177,9 @@
       <small id="simulation-request-help">
         Leave empty to check target eligibility only, or paste a native request
         naming this route to inspect the prepared plan and check each target's
-        context window against its token count. The content stays in this
-        browser, is redacted from the result, and no inference, job or tool
-        runs.
+        context window against its token count. Simulation sends the request to
+        the management server and redacts request content from the result. It
+        runs no inference, jobs or tools.
       </small>
     </div>
     <div class="form-actions">

@@ -25,7 +25,9 @@
   } = $props();
 
   const services = useServiceCapabilities();
-  const crumbs = $derived(breadcrumbs(page.url.pathname));
+  const crumbs = $derived(
+    breadcrumbs(page.url.pathname, user, services.gatewayAvailable)
+  );
   let paletteOpen = $state(false);
   let drawer = $state<HTMLDialogElement>();
   let drawerOpen = $state(false);

@@ -228,16 +228,19 @@
           >
             Retry choices
           </button>
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={() => (editing = null)}
-          >
-            Cancel
-          </button>
+          {#if !inventory.data}
+            <button
+              class="button button-secondary"
+              type="button"
+              onclick={() => (editing = null)}
+            >
+              Cancel
+            </button>
+          {/if}
         {/snippet}
       </Callout>
-    {:else if inventory.data}
+    {/if}
+    {#if inventory.data}
       {#key editing}<ResourceEditor
           {editing}
           {projectId}
@@ -247,7 +250,10 @@
           onSaved={saved}
           onCancel={() => (editing = null)}
         />{/key}
-    {:else}<Skeleton label="Loading editor choices…" rows={3} />{/if}
+    {:else if !inventory.isError}<Skeleton
+        label="Loading editor choices…"
+        rows={3}
+      />{/if}
   {/if}
   <QueryView
     query={selected}

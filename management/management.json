@@ -32683,7 +32683,7 @@
     "/api/v1/route-templates/{template_id}/apply": {
       "post": {
         "operationId": "apply_route_template",
-        "description": "Applies the template to the certified models of every active connection it selects, catching up models certified before it existed. Provider activation applies every template automatically.",
+        "description": "Applies the template to the certified models of every active connection it selects, catching up models certified before it existed. Supply the reviewed template's ETag to apply only that version. Provider activation applies every template automatically.",
         "parameters": [
           {
             "in": "path",
@@ -32699,6 +32699,14 @@
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag of the reviewed template",
+            "in": "header",
+            "name": "If-Match",
             "schema": {
               "type": "string"
             }
@@ -32744,6 +32752,16 @@
               }
             },
             "description": "Idempotency-Key was already used or is in progress"
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The template no longer matches the supplied ETag"
           },
           "422": {
             "content": {
@@ -60989,7 +61007,7 @@
             "type": "integer"
           },
           "usable_api_key": {
-            "description": "Whether at least one API key has not been revoked, including expired keys.",
+            "description": "Whether at least one API key in the caller's scope is unexpired, unpaused, and unrevoked.",
             "type": "boolean"
           }
         },
@@ -68830,6 +68848,14 @@
               "null"
             ]
           },
+          "draft_id": {
+            "description": "Latest existing draft for the route's slug and project, if present.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "etag": {
             "description": "Optimistic-concurrency token for route mutations.",
             "format": "uuid",
@@ -68954,6 +68980,14 @@
             ]
           },
           "project_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_id": {
+            "description": "Published route for this draft's slug and project, if present.",
+            "format": "uuid",
             "type": [
               "string",
               "null"

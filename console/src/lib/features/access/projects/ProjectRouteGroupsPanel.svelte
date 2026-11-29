@@ -1,11 +1,11 @@
 <script lang="ts">
   import Fields from '../route-groups/GroupFields.svelte';
   import { groupError, groupForm, groupInput } from '../route-groups/policy';
+  import { putProjectRouteGroups } from './api';
   import {
     getProjectRouteGroups,
-    putProjectRouteGroups,
     type ProjectRouteGroups
-  } from './api';
+  } from '#lib/domain/projects/api.js';
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
 

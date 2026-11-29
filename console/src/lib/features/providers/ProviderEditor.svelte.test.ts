@@ -20,6 +20,7 @@ import type {
 import { ProviderEditor } from './providerEditor.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import ModelsPage from './provider-models/ModelsPage.svelte';
 
 const provider: Provider = {
   id: 'provider',
@@ -52,6 +53,76 @@ const spec: ProviderKindCapability = {
   fields: [{ field: 'endpoint', label: 'Endpoint', required: true }],
   presets: []
 };
+
+it('toggles route eligibility without replacing declarations from a stale inventory', async () => {
+  const write = vi.fn(async (request: Request) => {
+    route(request, 'PATCH', '/api/v1/providers/provider/models/model');
+    expect(request.headers.get('If-Match')).toBe('"current-provider"');
+    expect(await request.json()).toEqual({ enabled: true });
+    return json({ ...provider, etag: 'saved-provider' });
+  });
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'PATCH') return write(request);
+      if (path === '/api/v1/providers/provider')
+        return json({ ...provider, etag: 'current-provider' });
+      return json({
+        items: [
+          {
+            provider_id: provider.id,
+            provider_name: provider.name,
+            provider_kind: provider.configuration.kind,
+            metadata: {
+              canonical_model: null,
+              context_length: null,
+              data_collection: null,
+              deployment: null,
+              input_modalities: [],
+              max_output_tokens: null,
+              observed_at: null,
+              output_modalities: [],
+              quantization: null,
+              region: null,
+              source: null,
+              supported_parameters: null,
+              zero_data_retention: null
+            },
+            model: {
+              id: 'model',
+              display_name: 'Fixture model',
+              upstream_model: 'fixture',
+              enabled: write.mock.calls.length > 0,
+              capabilities: [
+                {
+                  operation: 'generation',
+                  surface: 'openai',
+                  mode: 'unary',
+                  source: 'certified'
+                }
+              ]
+            }
+          }
+        ]
+      });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    ModelsPage,
+    { BulkRoutes: () => ({}) },
+    { attach: true }
+  );
+  const checkbox = () =>
+    target.querySelector<HTMLInputElement>('tbody input[type="checkbox"]');
+  await eventually(() => expect(checkbox()?.disabled).toBe(false));
+  expect(checkbox()?.checked).toBe(false);
+  checkbox()?.click();
+  await eventually(() => expect(write).toHaveBeenCalledOnce());
+  await eventually(() =>
+    expect(checkbox()?.closest('label')?.textContent).toContain('Enabled')
+  );
+});
 
 async function providerEditorState() {
   const { value: state } = mountState(

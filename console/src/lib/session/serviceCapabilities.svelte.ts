@@ -10,52 +10,40 @@ export function useServiceCapabilities() {
   }));
   return {
     get localLoginEnabled() {
-      return capabilities.isSuccess && capabilities.data.local_login_enabled;
+      return capabilities.data?.local_login_enabled === true;
     },
     get gatewayAvailable() {
       return (
-        capabilities.isSuccess &&
-        (!('gateway_available' in capabilities.data) ||
-          capabilities.data.gateway_available !== false)
+        capabilities.data !== undefined &&
+        capabilities.data.gateway_available !== false
       );
     },
     get managementNetworkRestricted() {
-      return (
-        capabilities.isSuccess &&
-        capabilities.data.management_network_restricted === true
-      );
+      return capabilities.data?.management_network_restricted === true;
     },
     get limitsEnforced() {
       return (
-        capabilities.isSuccess &&
-        (!('limits_enforced' in capabilities.data) ||
-          capabilities.data.limits_enforced !== false)
+        capabilities.data !== undefined &&
+        capabilities.data.limits_enforced !== false
       );
     },
     get notificationsActive() {
-      return (
-        capabilities.isSuccess &&
-        capabilities.data.notifications_active === true
-      );
+      return capabilities.data?.notifications_active === true;
     },
     get payloadCaptureActive() {
-      return (
-        capabilities.isSuccess &&
-        capabilities.data.payload_capture_active === true
-      );
+      return capabilities.data?.payload_capture_active === true;
     },
     get retentionEnforced() {
       return (
-        capabilities.isSuccess &&
-        (!('retention_enforced' in capabilities.data) ||
-          capabilities.data.retention_enforced !== false)
+        capabilities.data !== undefined &&
+        capabilities.data.retention_enforced !== false
       );
     },
     get pending() {
       return capabilities.isPending;
     },
     get error() {
-      return capabilities.error;
+      return capabilities.data === undefined ? capabilities.error : null;
     },
     retry() {
       return capabilities.refetch();

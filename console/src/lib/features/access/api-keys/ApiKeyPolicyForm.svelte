@@ -43,10 +43,7 @@
     submitError: string;
     canManage: boolean;
     publicationBlocked?: boolean;
-    onSubmit: (
-      command: ApiKeyPolicyCommand,
-      preferredRoute?: string
-    ) => boolean | Promise<boolean>;
+    onSubmit: (command: ApiKeyPolicyCommand) => boolean | Promise<boolean>;
     onSaved: () => void;
     onCancel: () => void;
     onClearError: () => void;
@@ -128,7 +125,7 @@
     errors = {};
     formError = '';
     const submittedRevision = editRevision;
-    const saved = await onSubmit(result.command, form.allowedRoutes[0]);
+    const saved = await onSubmit(result.command);
     if (saved && editRevision === submittedRevision) {
       dirty = false;
       onSaved();

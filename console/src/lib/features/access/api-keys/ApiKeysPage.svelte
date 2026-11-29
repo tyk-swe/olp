@@ -26,6 +26,7 @@
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
   import type { ApiKeyPolicyCommand } from '#lib/features/access/api-keys/apiKeyPolicy.js';
   import { isApiKeyUsable } from './apiKeyLifecycle';
+  import type { ConnectionPolicy } from './connectionExample';
 
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
@@ -64,9 +65,11 @@
   let editing = $state<ApiKey | null>(null);
   let policyDirty = $state(false);
   let policyBusy = $state(false);
-  let secret = $state<ApiKeySecret | null>(null);
-  let secretContext = $state<'created' | 'rotated'>('created');
-  let preferredRoute = $state<string | undefined>();
+  let issued = $state.raw<{
+    secret: ApiKeySecret;
+    context: 'created' | 'rotated';
+    policy: ConnectionPolicy;
+  } | null>(null);
   const loaded = createQuery(() => ({
     queryKey: apiKeyKeys.detail(keyId ?? ''),
     enabled: Boolean(keyId),
@@ -81,8 +84,7 @@
   );
 
   usePrincipalLifetime(() => {
-    secret = null;
-    preferredRoute = undefined;
+    issued = null;
     editing = null;
     policyDirty = policyBusy = false;
   });
@@ -119,7 +121,7 @@
       );
   }
 
-  function submit(command: ApiKeyPolicyCommand, route?: string) {
+  function submit(command: ApiKeyPolicyCommand) {
     if (!canManage || write.busy || policyDirty || policyBusy)
       return Promise.resolve(false);
     if (command.kind === 'update') {
@@ -149,37 +151,27 @@
       command.input,
       (input, requestId) => createApiKey(input, requestId),
       async (result, current) => {
-        secret = result;
-        secretContext = 'created';
-        preferredRoute = route;
+        issued = { secret: result, context: 'created', policy: command.input };
         await refreshSaved(current);
       },
       { key: 'create' }
     );
   }
 
-  function showRotatedSecret(value: ApiKeySecret, route?: string) {
-    secret = value;
-    secretContext = 'rotated';
-    preferredRoute = route;
+  function showRotatedSecret(secret: ApiKeySecret, policy: ApiKey) {
+    issued = { secret, context: 'rotated', policy };
   }
 
   function dismissSecret() {
-    secret = null;
-    preferredRoute = undefined;
+    issued = null;
     if (isNew) void goto(resolve('keys'));
   }
 </script>
 
 <PageTitle title="API keys" />
 
-{#if secret}
-  <ApiKeySecretDialog
-    {secret}
-    context={secretContext}
-    {preferredRoute}
-    onClose={dismissSecret}
-  />
+{#if issued}
+  <ApiKeySecretDialog {...issued} onClose={dismissSecret} />
 {/if}
 
 {#if keyId && loaded.isPending}

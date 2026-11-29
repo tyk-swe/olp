@@ -187,7 +187,7 @@ export async function setProviderModel(
   provider: Provider,
   modelId: string,
   enabled: boolean,
-  capabilities: CapabilityDeclaration[]
+  capabilities?: CapabilityDeclaration[]
 ): Promise<Provider> {
   return requestNative(
     apiClient,

@@ -184,6 +184,13 @@ func (s *Server) route(r *http.Request, p authz.Principal) (httpkit.Reply, error
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	draftID, found, err := FindLatestDraftID(r.Context(), s.Access.Pool, row.Slug, row.ProjectID)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if found {
+		item["draft_id"] = draftID
+	}
 	return httpkit.Detail(item, row.ETag), nil
 }
 

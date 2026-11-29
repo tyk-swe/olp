@@ -2,9 +2,8 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import DisclosureSettings from './DisclosureSettings.svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { listCatalog, getPublicCatalog } from './api';
-  import { catalogKeys } from './catalogKeys';
-  import { errorMessage } from '#lib/management/http.js';
+  import { routeQueries } from '#lib/domain/routes/queries.js';
+  import { ApiProblem, errorMessage } from '#lib/management/http.js';
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -12,13 +11,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
 
   let { publicProjectId = '' }: { publicProjectId?: string } = $props();
-  const catalog = createQuery(() => ({
-    queryKey: catalogKeys.publicCatalog(publicProjectId),
-    queryFn: ({ signal }) =>
-      publicProjectId
-        ? getPublicCatalog(publicProjectId, signal)
-        : listCatalog(signal)
-  }));
+  const catalog = createQuery(() => routeQueries.catalog(publicProjectId));
   let search = $state('');
   const models = $derived(
     (catalog.data?.items ?? []).filter((model) =>
@@ -70,6 +63,8 @@
   query={catalog}
   loading="Loading the model catalog…"
   failure={errorMessage(catalog.error)}
+  keepOnRefreshError={!(catalog.error instanceof ApiProblem) ||
+    catalog.error.problem.status >= 500}
   emptyWhen={models.length === 0}
 >
   {#snippet empty()}

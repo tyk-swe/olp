@@ -1,13 +1,21 @@
 import { templateFor } from '#lib/requestTemplates.js';
 import type { OperationDialect } from './inspectionDialects';
+import RouteDraftEditor from './RouteDraftEditor.svelte';
 import RoutePublishPanel from './RoutePublishPanel.svelte';
+import RouteRevisionHistory from './RouteRevisionHistory.svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { mountState } from '#test/mount.js';
+import {
+  findButton,
+  mountState,
+  mountWithState,
+  setFieldValue
+} from '#test/mount.js';
 import type { RouteActivation, RouteDraft, RouteSimulation } from './api';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { RouteDraftEditorState } from './routeDraftEditor.svelte';
 
@@ -74,7 +82,10 @@ const activation: RouteActivation = {
   runtime_generation: { id: 'generation-id', sequence: 4 }
 };
 
-function serveEditor(dialects: OperationDialect[] = []) {
+function serveEditor(
+  dialects: OperationDialect[] = [],
+  inventoryUnavailable = false
+) {
   const load = vi.fn(() => json(draft));
   const replace = vi.fn(async (request: Request) => {
     route(request, 'PUT', `/api/v1/route-drafts/${draft.id}`);
@@ -109,7 +120,10 @@ function serveEditor(dialects: OperationDialect[] = []) {
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/operation-dialects')
         return json({ items: dialects });
-      if (path === '/api/v1/provider-models') return json({ items: [] });
+      if (path === '/api/v1/provider-models')
+        return inventoryUnavailable
+          ? json({ title: 'Model inventory unavailable', status: 503 }, 503)
+          : json({ items: [] });
       if (path === `/api/v1/route-drafts/${draft.id}/activate`)
         return activate(request);
       if (path === `/api/v1/route-drafts/${draft.id}/simulate`)
@@ -127,6 +141,89 @@ function serveEditor(dialects: OperationDialect[] = []) {
   );
   return { load, replace, simulate, activate };
 }
+
+it('keeps saved targets and draft actions usable when the model inventory fails', async () => {
+  const { load, replace } = serveEditor([], true);
+  load.mockImplementation(() =>
+    json({ ...draft, route_id: activation.route_id })
+  );
+  const { target } = mountWithState(
+    RouteDraftEditor,
+    { draftId: draft.id },
+    {
+      attach: true,
+      configureClient: (client) =>
+        client.setQueryDefaults(providerKeys.enabledModels(), { retry: false })
+    }
+  );
+  await eventually(() =>
+    expect(target.textContent).toContain('Target selection is unavailable')
+  );
+  expect(
+    target.querySelector<HTMLSelectElement>('#target-model-0')
+  ).toMatchObject({
+    disabled: true,
+    value: 'model-id'
+  });
+  expect(target.querySelector('#target-model-0')?.textContent).toContain(
+    'Provider'
+  );
+  expect(target.textContent).not.toContain(
+    'No selected operation has a certified tuple'
+  );
+  expect(findButton(target, 'Simulate order')?.disabled).toBe(false);
+  expect(
+    target.querySelector('#simulation-request-help')?.textContent
+  ).toContain('management server');
+  expect(
+    target
+      .querySelector('nav a[href$="/routes/route-id/revisions"]')
+      ?.textContent?.trim()
+  ).toBe('Revision history');
+
+  const slug = target.querySelector<HTMLInputElement>('input#route-slug')!;
+  expect(slug.value).toBe('example');
+  setFieldValue(slug, 'updated');
+  expect(findButton(target, 'Save draft')?.disabled).toBe(false);
+  findButton(target, 'Save draft')?.click();
+  await eventually(() => expect(replace).toHaveBeenCalledOnce());
+});
+
+it.each(['existing', 'missing'] as const)(
+  'links history to a draft only when it is %s',
+  async (association) => {
+    const draftId = association === 'existing' ? draft.id : null;
+    const detail = vi.fn(() => json({ draft_id: draftId }));
+    serve(
+      (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === `/api/v1/routes/${activation.route_id}`) return detail();
+        route(
+          request,
+          'GET',
+          `/api/v1/routes/${activation.route_id}/revisions`
+        );
+        return json({ items: [] });
+      },
+      ['read']
+    );
+    const { target, client } = mountWithState(RouteRevisionHistory, {
+      routeId: activation.route_id
+    });
+    await eventually(() =>
+      expect(
+        client.getQueryData(routeKeys.detail(activation.route_id))
+      ).toMatchObject({ draft_id: draftId })
+    );
+    flushSync();
+    const draftLink = [...target.querySelectorAll('nav a')].find(
+      (link) => link.textContent?.trim() === 'Draft'
+    );
+    if (draftId)
+      expect(draftLink?.getAttribute('href')).toMatch(/\/routes\/draft-id$/);
+    else expect(draftLink).toBeUndefined();
+  }
+);
 
 async function editor(): Promise<RouteDraftEditorState> {
   const { value: state } = mountState(

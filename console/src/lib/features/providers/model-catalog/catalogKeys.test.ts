@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { expect, it } from 'vitest';
 import { projectKeys } from '#lib/domain/projects/projectKeys.js';
-import { catalogKeys } from './catalogKeys';
+import { catalogKeys } from '#lib/domain/routes/catalogKeys.js';
 
 it('marks a project publication stale when the model catalog is invalidated', async () => {
   const client = new QueryClient();

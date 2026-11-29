@@ -21,6 +21,7 @@
   } from './api';
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
   import TemplateEditor from './TemplateEditor.svelte';
+  import { fidelityLabel } from './routeFidelity.js';
 
   const access = useRole();
   const client = useQueryClient();
@@ -113,22 +114,27 @@
                   {canEdit ? 'Inspect and edit' : 'Inspect'}
                 </button>
                 {#if access.allows('POST /api/v1/route-templates/{template_id}/apply')}
-                  <ConfirmAction
-                    small
-                    label="Apply template"
-                    description={value.auto_publish
-                      ? 'Apply to matching certified models and publish generated routes immediately.'
-                      : 'Apply to matching certified models and create route drafts.'}
-                    identity={`${value.id}:${value.etag}`}
-                    run={(requestId) => applyTemplate(value.id, requestId)}
-                    done={async (result) => {
-                      results = result.results;
-                      await Promise.all([
-                        refresh(),
-                        client.invalidateQueries({ queryKey: routeKeys.lists })
-                      ]);
-                    }}
-                  />
+                  {#key value.etag}
+                    <ConfirmAction
+                      small
+                      label="Apply template"
+                      description={value.auto_publish
+                        ? 'Apply to matching certified models and publish generated routes immediately.'
+                        : 'Apply to matching certified models and create route drafts.'}
+                      identity={`${value.id}:${value.etag}`}
+                      run={(requestId) => applyTemplate(value, requestId)}
+                      refreshOnConflict={refresh}
+                      done={async (result) => {
+                        results = result.results;
+                        await Promise.all([
+                          refresh(),
+                          client.invalidateQueries({
+                            queryKey: routeKeys.lists
+                          })
+                        ]);
+                      }}
+                    />
+                  {/key}
                 {/if}
                 {#if access.allows('DELETE /api/v1/route-templates/{template_id}')}
                   <ConfirmAction
@@ -152,6 +158,65 @@
     </table>
   </ScrollTable>
 </QueryView>
+
+{#if current && !canEdit}
+  <section class="card stack-card" aria-labelledby="template-heading">
+    <h2 id="template-heading">{current.name}</h2>
+    <dl class="detail-list">
+      <div>
+        <dt>Project</dt>
+        <dd>
+          {current.project_id
+            ? (projects.data?.find(({ id }) => id === current?.project_id)
+                ?.name ?? current.project_id)
+            : 'Installation'}
+        </dd>
+      </div>
+      <div>
+        <dt>Provider selector</dt>
+        <dd><code>{current.provider_selector}</code></dd>
+      </div>
+      <div>
+        <dt>Model filter</dt>
+        <dd><code>{current.model_filter}</code></dd>
+      </div>
+      <div>
+        <dt>Route slug pattern</dt>
+        <dd><code>{current.slug_pattern}</code></dd>
+      </div>
+      <div>
+        <dt>Timeout</dt>
+        <dd>{current.overall_timeout_ms} ms</dd>
+      </div>
+      <div>
+        <dt>Maximum attempts</dt>
+        <dd>{current.max_attempts}</dd>
+      </div>
+      <div>
+        <dt>Fidelity</dt>
+        <dd>{fidelityLabel(current.fidelity)}</dd>
+      </div>
+      <div>
+        <dt>Automatically publish</dt>
+        <dd>{current.auto_publish ? 'Yes' : 'No'}</dd>
+      </div>
+      <div>
+        <dt>Routing policy</dt>
+        <dd>
+          {#if current.routing_policy}
+            <pre class="code-block">{JSON.stringify(
+                current.routing_policy,
+                null,
+                2
+              )}</pre>
+          {:else}
+            Inherit
+          {/if}
+        </dd>
+      </div>
+    </dl>
+  </section>
+{/if}
 
 {#if current || results}
   <section class="section" aria-labelledby="placements-heading">

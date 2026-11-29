@@ -205,7 +205,7 @@
             "type": "integer"
           },
           "usable_api_key": {
-            "description": "Whether at least one API key has not been revoked, including expired keys.",
+            "description": "Whether at least one API key in the caller's scope is unexpired, unpaused, and unrevoked.",
             "type": "boolean"
           }
         },

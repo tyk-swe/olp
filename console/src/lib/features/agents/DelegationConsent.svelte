@@ -5,7 +5,7 @@
   import { formatDate } from '#lib/format.js';
   import { onMount } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
+  import { ApiProblem, errorMessage } from '#lib/management/http.js';
   import { profileQueries } from '#lib/domain/profile/queries.js';
   import {
     beginIdentityReauthentication,
@@ -182,8 +182,17 @@
       },
       {
         key: 'confirm',
-        failure: (cause) =>
-          errorMessage(cause, 'Could not authorize this agent.')
+        failure: (cause) => {
+          if (
+            cause instanceof ApiProblem &&
+            cause.problem.status === 428 &&
+            cause.problem.type ===
+              'https://openllmproxy.dev/problems/reauthentication_required'
+          ) {
+            verifiedKey = '';
+          }
+          return errorMessage(cause, 'Could not authorize this agent.');
+        }
       }
     );
   }

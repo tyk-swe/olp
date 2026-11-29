@@ -142,23 +142,11 @@ export async function putProjectAttributionPolicy(
   );
 }
 
-export type ProjectRouteGroups = Schemas['ProjectRouteGroups'];
-export async function getProjectRouteGroups(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<ProjectRouteGroups> {
-  return unwrap(
-    await apiClient.GET('/api/v1/projects/{project_id}/route-groups', {
-      params: { path: { project_id: projectId } },
-      signal
-    })
-  );
-}
 export async function putProjectRouteGroups(
   projectId: string,
   etag: string,
   groups: Schemas['RouteGroups']
-): Promise<ProjectRouteGroups> {
+): Promise<Schemas['ProjectRouteGroups']> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/route-groups', {
       params: {

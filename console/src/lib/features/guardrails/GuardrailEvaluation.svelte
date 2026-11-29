@@ -11,6 +11,7 @@
 
   let {
     capture,
+    clear,
     policies,
     phases,
     busy,
@@ -23,6 +24,7 @@
     result = $bindable()
   }: {
     capture: () => () => boolean;
+    clear: () => void;
     policies: Policy[];
     phases: readonly Entry['phase'][];
     busy: boolean;
@@ -37,6 +39,7 @@
 
   async function evaluate(event: SubmitEvent) {
     event.preventDefault();
+    if (busy || !canEvaluate) return;
     const current = capture();
     evaluating = true;
     error = '';
@@ -90,14 +93,7 @@
     >
       Evaluate
     </button>
-    <button
-      class="button button-quiet"
-      type="button"
-      onclick={() => {
-        text = '';
-        result = null;
-      }}
-    >
+    <button class="button button-quiet" type="button" onclick={clear}>
       Clear content
     </button>
   </div>
@@ -105,7 +101,7 @@
 {#if result}<div class="card stack-card" role="status">
     <h3>{result.blocked ? 'Blocked' : 'Allowed'}</h3>
     <ul>
-      {#each result.decisions as decision (`${decision.guardrail_id}-${decision.phase}-${decision.outcome}`)}<li>
+      {#each result.decisions as decision, index (index)}<li>
           <code>{decision.guardrail_id}</code> · {stateTitle(decision.phase)} · {stateTitle(
             decision.outcome
           )}{decision.categories?.length

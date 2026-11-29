@@ -95,24 +95,37 @@ describe('navigation', () => {
   });
 
   it('names the section, page and tab in breadcrumbs', () => {
-    expect(breadcrumbs('/pricing/discounts').map(({ label }) => label)).toEqual(
-      ['Spend', 'Pricing', 'Discounts']
-    );
-    expect(breadcrumbs('/')).toEqual([]);
+    expect(
+      breadcrumbs('/pricing/discounts', fullGrant, true).map(
+        ({ label }) => label
+      )
+    ).toEqual(['Spend', 'Pricing', 'Discounts']);
+    expect(breadcrumbs('/', fullGrant, true)).toEqual([]);
+  });
+
+  it('links Members to Sessions for a viewer', () => {
+    const viewer: Grant = {
+      operations: ['read', 'usage', 'self'],
+      access_scope: 'global'
+    };
+    expect(breadcrumbs('/members/sessions', viewer, true)).toContainEqual({
+      label: 'Members',
+      href: '/members/sessions'
+    });
   });
 
   it('appends a detail crumb with a clickable parent link on nested routes', () => {
-    expect(breadcrumbs('/providers/prov_1')).toEqual([
+    expect(breadcrumbs('/providers/prov_1', fullGrant, true)).toEqual([
       { label: 'Build' },
       { label: 'Providers', href: '/providers' },
       { label: 'Details' }
     ]);
-    expect(breadcrumbs('/keys/new')).toEqual([
+    expect(breadcrumbs('/keys/new', fullGrant, true)).toEqual([
       { label: 'Access' },
       { label: 'API keys', href: '/keys' },
       { label: 'New' }
     ]);
-    expect(breadcrumbs('/routes/rt_1/revisions')).toEqual([
+    expect(breadcrumbs('/routes/rt_1/revisions', fullGrant, true)).toEqual([
       { label: 'Build' },
       { label: 'Routes', href: '/routes' },
       { label: 'Revisions' }

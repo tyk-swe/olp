@@ -320,6 +320,62 @@ it('names providers on reconciliation and unpriced attempts from the list the ca
   });
 });
 
+it('quotes the total calls across rows with the same tool name', async () => {
+  const quoted = vi.fn();
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({ local_login_enabled: true, oidc_login_enabled: false });
+      if (path === '/api/v1/providers')
+        return json({
+          items: [{ id: 'connection', name: 'Primary connection' }]
+        });
+      if (path === '/api/v1/pricing/quote' && request.method === 'POST') {
+        quoted(await request.json());
+        return json({ title: 'Quote unavailable', status: 422 }, 422);
+      }
+      return json({ items: [] });
+    },
+    ['read', 'usage']
+  );
+  const { target } = mountWithState(CostCalculator, {}, { attach: true });
+  await eventually(() => findControl(target, 'Usage').click());
+  await eventually(() =>
+    expect(target.textContent).toContain('Primary connection')
+  );
+  setFieldValue(findControl(target, 'Model'), 'model');
+  target.querySelector('summary')!.click();
+  const rows = [
+    ['search', '2'],
+    [' search ', '3'],
+    ['embed', '']
+  ];
+  for (const [index, [name, count]] of rows.entries()) {
+    clickButton(target, 'Add tool call');
+    setFieldValue(
+      target.querySelectorAll<HTMLInputElement>(
+        'input[aria-label="Tool name"]'
+      )[index],
+      name
+    );
+    setFieldValue(
+      target.querySelectorAll<HTMLInputElement>('input[aria-label="Calls"]')[
+        index
+      ],
+      count
+    );
+  }
+  submitForm(target);
+  await eventually(() =>
+    expect(quoted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        usage: { tool_calls: { search: 5, embed: 1 } }
+      })
+    )
+  );
+});
+
 const unavailable = () =>
   json(
     {

@@ -4,5 +4,5 @@
 </script>
 
 {#key page.params.routeId}
-  <RouteDraftEditor routeId={page.params.routeId} />
+  <RouteDraftEditor draftId={page.params.routeId} />
 {/key}
