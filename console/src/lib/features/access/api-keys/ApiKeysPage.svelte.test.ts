@@ -2,6 +2,7 @@ import type { beforeNavigate } from '$app/navigation';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
+import { routeQueries } from '#lib/domain/routes/queries.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
@@ -84,6 +85,290 @@ const baseKey: ApiKey = {
     unpriced_attempts: 0
   }
 };
+
+it('uses a permitted active embedding route and offers a matching connection test', async () => {
+  const requests = vi.fn();
+  const key = {
+    ...baseKey,
+    project_id: 'project',
+    allowed_routes: ['old', 'other-project'],
+    allowed_route_groups: ['vectors']
+  };
+  const route = (slug: string, project_id: string, state = 'active') => ({
+    slug,
+    project_id,
+    state,
+    latest_revision: { operations: ['generation', 'embeddings'] }
+  });
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          gateway_available: true,
+          limits_enforced: true
+        });
+      if (path === '/api/v1/api-keys') return json({ items: [key] });
+      if (path === '/api/v1/api-keys/key-1/rotate')
+        return json({
+          id: key.id,
+          secret: 'replacement-key',
+          runtime_generation: runtimeGeneration
+        });
+      if (path === '/api/v1/routes')
+        return json({
+          items: [
+            route('old', 'project', 'retired'),
+            route('other-project', 'other-project'),
+            route('outside-group', 'project'),
+            route('vectors-live', 'project')
+          ]
+        });
+      if (path === '/api/v1/projects/project/route-groups')
+        return json({
+          groups: {
+            unrelated: ['outside-group'],
+            vectors: ['old', 'vectors-live']
+          }
+        });
+      if (path === '/api/v1/catalog')
+        return json({
+          items: ['old', 'other-project', 'outside-group', 'vectors-live'].map(
+            (id) => ({
+              id,
+              samples: ['openai', 'gemini'].map((sdk) => ({
+                sdk,
+                operation: 'embeddings'
+              }))
+            })
+          )
+        });
+      if (path === '/v1/embeddings') {
+        requests(
+          path,
+          await request.json(),
+          request.headers.get('Authorization')
+        );
+        return json({});
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(
+    ApiKeysPage,
+    { listState: emptyCursorHistory(), RoutingPolicyEditor },
+    { attach: true }
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Rotate')?.disabled).toBe(false)
+  );
+  clickButton(target, 'Rotate');
+  clickButton(target, 'Rotate key');
+  await eventually(() =>
+    expect(target.textContent).toContain('client.embeddings.create')
+  );
+  expect(target.textContent).toContain('model="vectors-live"');
+  clickButton(target, 'Run connection test');
+  await eventually(() =>
+    expect(requests).toHaveBeenCalledExactlyOnceWith(
+      '/v1/embeddings',
+      {
+        model: 'vectors-live',
+        input: 'Connection test'
+      },
+      'Bearer replacement-key'
+    )
+  );
+  expect(target.textContent).not.toContain('Gemini TS');
+});
+
+const chatRoute = {
+  slug: 'strict-chat',
+  project_id: null,
+  state: 'active',
+  latest_revision: { operations: ['generation'], fidelity: { mode: 'strict' } }
+};
+const chatCatalog = {
+  items: [
+    {
+      id: chatRoute.slug,
+      samples: [
+        {
+          sdk: 'openai',
+          operation: 'generation',
+          code: 'response = client.chat.completions.create(model="strict-chat", messages=[])\n'
+        }
+      ]
+    }
+  ]
+};
+const capabilities = {
+  local_login_enabled: true,
+  oidc_login_enabled: false,
+  gateway_available: true,
+  limits_enforced: true
+};
+
+it('shows the certified OpenAI Chat Completions example and probes that endpoint', async () => {
+  const probe = vi.fn();
+  serve(
+    async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
+      if (pathname === '/api/v1/api-keys' && request.method === 'POST')
+        return json({
+          id: baseKey.id,
+          secret: 'created-key',
+          runtime_generation: runtimeGeneration
+        });
+      if (pathname === '/api/v1/catalog') return json(chatCatalog);
+      if (pathname === '/api/v1/routes') return json({ items: [chatRoute] });
+      if (pathname.startsWith('/v1/')) {
+        probe(pathname, await request.json());
+        return json({});
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(
+    ApiKeysPage,
+    { isNew: true, listState: emptyCursorHistory(), RoutingPolicyEditor },
+    { attach: true }
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Create and show key')?.disabled).toBe(false)
+  );
+  setFieldValue(
+    target.querySelector<HTMLInputElement>('#key-name')!,
+    'New client'
+  );
+  clickButton(target, 'Create and show key');
+  await eventually(() =>
+    expect(target.textContent).toContain('client.chat.completions.create')
+  );
+  expect(target.querySelector('input[name="api-key-sdk"]')).toBeNull();
+  clickButton(target, 'Run connection test');
+  await eventually(() =>
+    expect(probe).toHaveBeenCalledExactlyOnceWith('/v1/chat/completions', {
+      model: 'strict-chat',
+      messages: [{ role: 'user', content: 'Connection test' }]
+    })
+  );
+});
+
+it.each([
+  {
+    policy: { scopes: ['models_read'] },
+    why: 'without inference scope',
+    message: 'This key needs the inference scope'
+  },
+  {
+    policy: { paused_at: baseKey.created_at },
+    why: 'while paused',
+    message: 'Resume this key'
+  }
+])(
+  'shows a rotated secret $why without using the cached SDK example',
+  async ({ policy, message }) => {
+    serve(
+      (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
+        if (pathname === '/api/v1/api-keys')
+          return json({ items: [{ ...baseKey, ...policy }] });
+        if (pathname === '/api/v1/api-keys/key-1/rotate')
+          return json({
+            id: baseKey.id,
+            secret: 'replacement-key',
+            runtime_generation: runtimeGeneration
+          });
+        if (pathname === '/api/v1/catalog') return json(chatCatalog);
+        if (pathname === '/api/v1/routes') return json({ items: [chatRoute] });
+        return json({ items: [] });
+      },
+      ['read', 'keys']
+    );
+    const { target, client } = mountWithState(
+      ApiKeysPage,
+      { listState: emptyCursorHistory(), RoutingPolicyEditor },
+      { attach: true }
+    );
+    await Promise.all([
+      client.fetchQuery(routeQueries.all()),
+      client.fetchQuery(routeQueries.catalog())
+    ]);
+    await eventually(() =>
+      expect(findButton(target, 'Rotate')?.disabled).toBe(false)
+    );
+    clickButton(target, 'Rotate');
+    clickButton(target, 'Rotate key');
+    await eventually(() => expect(target.textContent).toContain(message));
+    expect(target.textContent).toContain('replacement-key');
+    expect(findButton(target, 'Run connection test')).toBeUndefined();
+  }
+);
+
+it('still shows the newly issued secret when no permitted SDK example exists', async () => {
+  const writes = vi.fn();
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          gateway_available: true,
+          limits_enforced: true
+        });
+      if (path === '/api/v1/api-keys' && request.method === 'POST') {
+        writes(await request.json());
+        return json({
+          id: baseKey.id,
+          secret: 'created-key',
+          runtime_generation: runtimeGeneration
+        });
+      }
+      if (path === '/api/v1/routes')
+        return json({
+          items: [
+            {
+              slug: 'retired-route',
+              project_id: null,
+              state: 'retired',
+              latest_revision: { operations: ['generation'] }
+            }
+          ]
+        });
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(
+    ApiKeysPage,
+    { isNew: true, listState: emptyCursorHistory(), RoutingPolicyEditor },
+    { attach: true }
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Create and show key')?.disabled).toBe(false)
+  );
+  setFieldValue(
+    target.querySelector<HTMLInputElement>('#key-name')!,
+    'New client'
+  );
+  clickButton(target, 'Create and show key');
+  await eventually(() =>
+    expect(target.textContent).toContain('No compatible route is available')
+  );
+  expect(writes).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: 'New client', scopes: ['inference'] })
+  );
+  expect(target.textContent).toContain('created-key');
+  expect(findButton(target, 'Run connection test')).toBeUndefined();
+});
 
 afterEach(() => {
   navigation.guards.length = 0;

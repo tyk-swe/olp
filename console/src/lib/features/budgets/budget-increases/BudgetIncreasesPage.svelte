@@ -110,6 +110,7 @@
         creating = false;
         notify(`Increase granted until ${formatDate(result.expires_at)}`);
         reset();
+        draft = increaseDraft();
         await client.invalidateQueries(
           { queryKey: budgetIncreaseKeys.root },
           { throwOnError: true }

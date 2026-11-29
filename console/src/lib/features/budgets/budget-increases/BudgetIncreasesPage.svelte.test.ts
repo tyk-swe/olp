@@ -87,6 +87,35 @@ it('reports every missing value of an increase request at its input', async () =
   expect(written).not.toHaveBeenCalled();
 });
 
+it('starts a fresh draft after granting an increase', async () => {
+  const written = vi.fn(() =>
+    json({ expires_at: '2099-01-01T00:00:00Z' }, 201)
+  );
+  mountPage(written);
+  const { dialog, field } = await openDialog('New increase');
+  setFieldValue(field('Budget boundary'), 'key_route', 'change');
+  setFieldValue(field('API key ID'), 'key-1');
+  setFieldValue(field('Route slug'), 'route-1');
+  setFieldValue(field('Budget window'), 'week', 'change');
+  setFieldValue(field('Additional USD'), '10');
+  setFieldValue(field('Reason'), 'Launch week');
+  setFieldValue(field('Earlier expiry (optional)'), '2099-01-01T00:00');
+  submitForm(dialog);
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(written).toHaveBeenCalledOnce();
+
+  const next = await openDialog('New increase');
+  expect(next.field('Budget boundary').value).toBe('api_key');
+  expect(next.field('Budget window').value).toBe('day');
+  for (const label of [
+    'API key ID',
+    'Additional USD',
+    'Reason',
+    'Earlier expiry (optional)'
+  ])
+    expect(next.field(label).value).toBe('');
+});
+
 it('keeps previous rows read only while the next page loads', async () => {
   const shared = {
     amount: '10',

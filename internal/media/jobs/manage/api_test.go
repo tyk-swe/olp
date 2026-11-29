@@ -439,6 +439,23 @@ func TestHandlersGetListContentAndDelete(t *testing.T) {
 	if _, err := api.delete(badDelete, owner); !errors.Is(err, errJobNotFound) {
 		t.Fatalf("delete(invalid uuid) = %v, want errJobNotFound", err)
 	}
+
+	pending := sampleRecord(projectID, jobs.Succeeded, jobs.DeletePending)
+	pendingAPI := &API{Jobs: jobs.New(jobs.Deps{Store: jobs.NewStore(&fakeQuerier{record: &pending})})}
+	pendingGet := httptest.NewRequest(http.MethodGet, "/api/v1/media-jobs/"+pending.ID, nil)
+	pendingGet.SetPathValue("job_id", pending.ID)
+	pendingReply, err := pendingAPI.get(pendingGet, owner)
+	pendingBody, ok := pendingReply.Body.(contract.MediaJobItem)
+	if err != nil || !ok || pendingBody.ContentAvailable {
+		t.Fatalf("get(delete pending) = (%+v, %v), want content_available=false", pendingReply, err)
+	}
+
+	pendingContent := httptest.NewRequest(http.MethodGet, "/api/v1/media-jobs/"+pending.ID+"/content?variant=video", nil)
+	pendingContent.SetPathValue("job_id", pending.ID)
+	err = pendingAPI.content(httptest.NewRecorder(), pendingContent, owner)
+	if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != http.StatusConflict || p.Code != "media_content_unavailable" {
+		t.Fatalf("content(delete pending) = %v, want 409 media_content_unavailable", err)
+	}
 }
 
 func TestClaimDeleteTxPreconditionsAndTOCTOU(t *testing.T) {

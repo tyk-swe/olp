@@ -246,6 +246,32 @@ describe('saved row edits', () => {
     await eventually(() => expect(findButton(target, 'Save')).toBeDefined());
   };
 
+  it('shows the budget threshold before and during an inline edit', async () => {
+    const thresholdRule: NotificationRule = {
+      ...rule,
+      event: 'budget.threshold',
+      subject_id: 'key-id',
+      subject_kind: 'api_key',
+      window_kind: 'day',
+      threshold_percent: 75
+    };
+    serve(
+      (request) => {
+        const { pathname } = new URL(request.url);
+        return json({
+          items: pathname.endsWith('/notifications/rules')
+            ? [thresholdRule]
+            : [destination]
+        });
+      },
+      ['read', 'keys', 'settings']
+    );
+    const { target } = mountWithState(NotificationRules, props);
+    await eventually(() => expect(target.textContent).toContain('75%'));
+    await edit(target);
+    expect(target.textContent).toContain('75%');
+  });
+
   it('reports a refused rule edit at the inputs that hold it', async () => {
     const writes = vi.fn<(request: Request) => void>();
     serve(

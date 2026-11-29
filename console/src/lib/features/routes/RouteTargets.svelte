@@ -10,6 +10,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import { errorMessage } from '#lib/management/http.js';
   import {
     eligibleTargetTuples,
     missingTargetOperations,
@@ -20,6 +21,7 @@
   import { lifecycleNotice } from '#lib/features/providers/index.js';
   import type { EditableTarget } from '#lib/features/routes/routeTargetModel.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
+  const inventoryReady = $derived(editor.providerModels.isSuccess);
 
   function targetNotice(target: EditableTarget) {
     return lifecycleNotice(
@@ -36,12 +38,30 @@
       class="button button-secondary"
       type="button"
       onclick={editor.addTarget}
-      disabled={!editor.canManage || !editor.modelOptions.length}
+      disabled={!editor.canManage ||
+        !inventoryReady ||
+        !editor.modelOptions.length}
     >
       Add target
     </button>
   </div>
-  {#if !editor.modelOptions.length}
+  {#if editor.providerModels.isError}
+    <Callout tone="danger">
+      {errorMessage(editor.providerModels.error)} Target selection is unavailable
+      until the model inventory loads.
+      {#snippet actions()}
+        <button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => editor.providerModels.refetch()}
+        >
+          Retry
+        </button>
+      {/snippet}
+    </Callout>
+  {:else if !inventoryReady}
+    <p role="status">Loading model inventory…</p>
+  {:else if !editor.modelOptions.length}
     <EmptyState title="No enabled models are available">
       {#snippet action()}
         <a class="button button-secondary" href={resolve('models')}>
@@ -52,7 +72,18 @@
   {/if}
   <ol class="targets">
     {#each editor.targets as target, index (index)}
-      {@const notice = targetNotice(target)}
+      {@const unavailable = targetUnavailable(target)}
+      {@const notice = inventoryReady ? targetNotice(target) : null}
+      {@const tuples = inventoryReady
+        ? eligibleTargetTuples(target, editor.modelOptions, editor.operations)
+        : []}
+      {@const missing = inventoryReady
+        ? missingTargetOperations(
+            target,
+            editor.modelOptions,
+            editor.operations
+          )
+        : []}
       <li>
         <span class="target-number" aria-hidden="true">{index + 1}</span>
         <div class="target-fields">
@@ -61,11 +92,13 @@
               id={`target-model-${index}`}
               bind:value={target.providerModelId}
               onchange={editor.touch}
-              disabled={!editor.canManage}
+              disabled={!editor.canManage || !inventoryReady}
             >
               {#if !editor.modelOptions.some((option) => option.id === target.providerModelId)}
                 <option value={target.providerModelId}>
-                  {storedTargetLabel(target)} (unavailable)
+                  {storedTargetLabel(target)}{unavailable || inventoryReady
+                    ? ' (unavailable)'
+                    : ''}
                 </option>
               {/if}{#each editor.modelOptions as option (option.id)}
                 <option value={option.id}>{option.label}</option>
@@ -147,43 +180,31 @@
         >
           <NavIcon name="close" size={18} />
         </button>
-        <div
-          class:warning={targetUnavailable(target) ||
-            missingTargetOperations(
-              target,
-              editor.modelOptions,
-              editor.operations
-            ).length > 0}
-          class="target-eligibility"
-        >
-          {#if targetUnavailable(target)}<span>
-              <strong>Unavailable:</strong> the connection was disabled, or this model
-              left its activated revision. The target stays in the route until you
-              remove it.
-            </span>{/if}
-          {#if eligibleTargetTuples(target, editor.modelOptions, editor.operations).length}
-            <span>
-              <strong>Certified tuples:</strong>
-              {eligibleTargetTuples(
-                target,
-                editor.modelOptions,
-                editor.operations
-              ).join(', ')}
-            </span>
-          {:else}
-            <span>
-              No selected operation has a certified tuple on this target.
-            </span>
-          {/if}
-          {#if missingTargetOperations(target, editor.modelOptions, editor.operations).length}<span>
-              <strong>Missing:</strong>
-              {missingTargetOperations(
-                target,
-                editor.modelOptions,
-                editor.operations
-              ).join(', ')}
-            </span>{/if}
-        </div>
+        {#if unavailable || inventoryReady}
+          <div
+            class:warning={unavailable || missing.length > 0}
+            class="target-eligibility"
+          >
+            {#if unavailable}<span>
+                <strong>Unavailable:</strong> the connection was disabled, or this
+                model left its activated revision. The target stays in the route until
+                you remove it.
+              </span>{/if}
+            {#if tuples.length}
+              <span>
+                <strong>Certified tuples:</strong>
+                {tuples.join(', ')}
+              </span>
+            {:else if inventoryReady}
+              <span>
+                No selected operation has a certified tuple on this target.
+              </span>
+            {/if}
+            {#if missing.length}
+              <span><strong>Missing:</strong> {missing.join(', ')}</span>
+            {/if}
+          </div>
+        {/if}
         {#if notice}
           <p class="target-lifecycle" class:danger={notice.tone === 'danger'}>
             <strong>
@@ -194,14 +215,18 @@
       </li>
     {/each}
   </ol>
-  {#if editor.routeLifecycleWarnings.length}<div role="status">
+  {#if inventoryReady && editor.routeLifecycleWarnings.length}<div
+      role="status"
+    >
       <Callout tone="warning" title="Some targets are deprecated or retiring.">
         {editor.routeLifecycleWarnings
           .map((warning) => `${warning.label}: ${warning.notice.text}`)
           .join(' ')} Add a replacement target before the vendor retires them.
       </Callout>
     </div>{/if}
-  {#if editor.routeEligibilityWarnings.length}<div role="status">
+  {#if inventoryReady && editor.routeEligibilityWarnings.length}<div
+      role="status"
+    >
       <Callout tone="warning" title="Route eligibility is incomplete.">
         No selected target has a certified tuple for: {editor.routeEligibilityWarnings.join(
           ', '

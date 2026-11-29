@@ -13814,7 +13814,7 @@ type OverviewResponse struct {
 	// EnabledModels Provider models marked eligible for routes.
 	EnabledModels int64 `json:"enabled_models"`
 
-	// UsableApiKey Whether at least one API key has not been revoked, including expired keys.
+	// UsableApiKey Whether at least one API key in the caller's scope is unexpired, unpaused, and unrevoked.
 	UsableApiKey bool `json:"usable_api_key"`
 }
 
@@ -16415,6 +16415,9 @@ type RouteDetailResponse struct {
 	// CreatedByEmail Email of the operator who created the route.
 	CreatedByEmail nullable.Nullable[string] `json:"created_by_email,omitempty"`
 
+	// DraftId Latest existing draft for the route's slug and project, if present.
+	DraftId nullable.Nullable[openapi_types.UUID] `json:"draft_id,omitempty"`
+
 	// Etag Optimistic-concurrency token for route mutations.
 	Etag           openapi_types.UUID    `json:"etag"`
 	Id             openapi_types.UUID    `json:"id"`
@@ -16483,12 +16486,15 @@ type RouteDraftDetailResponse struct {
 	ResponsesMcpItems *bool `json:"responses_mcp_items,omitempty"`
 
 	// Retry Same-target retries per retryable failure class, with full-jitter exponential backoff. Retries consume the attempt budget and the overall deadline and never follow commitment or an ambiguous creation.
-	Retry     RouteRetry                           `json:"retry"`
-	RunLimits nullable.Nullable[WorkflowRunLimits] `json:"run_limits,omitempty"`
-	Selectors []RouteSelector                      `json:"selectors"`
-	Slug      string                               `json:"slug"`
-	State     string                               `json:"state"`
-	Targets   []RouteTargetResponse                `json:"targets"`
+	Retry RouteRetry `json:"retry"`
+
+	// RouteId Published route for this draft's slug and project, if present.
+	RouteId   nullable.Nullable[openapi_types.UUID] `json:"route_id,omitempty"`
+	RunLimits nullable.Nullable[WorkflowRunLimits]  `json:"run_limits,omitempty"`
+	Selectors []RouteSelector                       `json:"selectors"`
+	Slug      string                                `json:"slug"`
+	State     string                                `json:"state"`
+	Targets   []RouteTargetResponse                 `json:"targets"`
 
 	// ToolExecution When gateway, the gateway executes authorized read-only tools on transformed Chat Completions routes.
 	ToolExecution *RouteDraftDetailResponseToolExecution `json:"tool_execution,omitempty"`
@@ -20389,6 +20395,9 @@ type ReplaceRouteTemplateParams struct {
 type ApplyRouteTemplateParams struct {
 	// IdempotencyKey Unique template application key
 	IdempotencyKey string `json:"Idempotency-Key"`
+
+	// IfMatch ETag of the reviewed template
+	IfMatch *string `json:"If-Match,omitempty"`
 }
 
 // ListRoutesParams defines parameters for ListRoutes.

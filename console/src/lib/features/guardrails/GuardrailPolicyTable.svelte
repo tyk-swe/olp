@@ -6,12 +6,14 @@
 
   let {
     items,
+    canEdit,
     canRetire,
     onEdit,
     onRetire,
     onRetired
   }: {
     items: Policy[];
+    canEdit: boolean;
     canRetire: boolean;
     onEdit: (value: Policy | null) => void;
     onRetire: (value: Policy, requestId: string) => Promise<unknown>;
@@ -34,9 +36,13 @@
       <tbody>
         {#each items as value (value.policy_id)}<tr>
             <td>
-              <button class="table-link" onclick={() => onEdit(value)}>
+              {#if canEdit}
+                <button class="table-link" onclick={() => onEdit(value)}>
+                  {value.name}
+                </button>
+              {:else}
                 {value.name}
-              </button>
+              {/if}
             </td>
             <td>{value.revision}</td>
             <td>

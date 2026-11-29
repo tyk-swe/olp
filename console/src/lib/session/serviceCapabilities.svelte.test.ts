@@ -5,7 +5,10 @@ import { mountState } from '#test/mount.js';
 import { useServiceCapabilities } from './serviceCapabilities.svelte';
 
 function capabilities() {
-  return mountState(() => useServiceCapabilities()).value;
+  return mountState(() => useServiceCapabilities(), {
+    configureClient: (client) =>
+      client.setDefaultOptions({ queries: { retry: false } })
+  }).value;
 }
 
 describe('service capabilities', () => {
@@ -72,5 +75,35 @@ describe('service capabilities', () => {
     expect(state.managementNetworkRestricted).toBe(false);
     expect(state.notificationsActive).toBe(false);
     expect(state.payloadCaptureActive).toBe(false);
+  });
+
+  it('keeps the last known capabilities when a refresh fails', async () => {
+    const response = vi
+      .fn(() => json({ title: 'Temporary failure', status: 500 }, 500))
+      .mockReturnValueOnce(
+        json({
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          gateway_available: true,
+          limits_enforced: false,
+          retention_enforced: true,
+          notifications_active: true,
+          payload_capture_active: true
+        })
+      );
+    serve(response);
+    const state = capabilities();
+    await eventually(() => expect(state.gatewayAvailable).toBe(true));
+
+    const refreshed = await state.retry();
+
+    expect(refreshed.isRefetchError).toBe(true);
+    expect(state.error).toBeNull();
+    expect(state.localLoginEnabled).toBe(true);
+    expect(state.gatewayAvailable).toBe(true);
+    expect(state.limitsEnforced).toBe(false);
+    expect(state.retentionEnforced).toBe(true);
+    expect(state.notificationsActive).toBe(true);
+    expect(state.payloadCaptureActive).toBe(true);
   });
 });

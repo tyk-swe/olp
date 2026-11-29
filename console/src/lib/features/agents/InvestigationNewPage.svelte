@@ -34,6 +34,10 @@
   let evidenceError = $state('');
   const saveAction = useMutation();
   const projects = createQuery(projectQueries.memberships);
+  let projectID = $state(initialProject);
+  const validProject = $derived(
+    projects.data?.some((project) => project.id === projectID) ?? false
+  );
 
   function addEvidence() {
     if (!evidenceID.trim()) {
@@ -51,6 +55,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    if (!validProject) return;
     const form = new FormData(event.currentTarget as HTMLFormElement);
     const value = (name: string) => String(form.get(name) ?? '').trim();
     const from = value('from');
@@ -61,7 +66,7 @@
     const errorFilter = value('error');
     const tool = value('tool');
     const input: InvestigationWrite = {
-      project_id: value('project_id'),
+      project_id: projectID,
       filters: {
         ...(from ? { from: new Date(from).toISOString() } : {}),
         ...(to ? { to: new Date(to).toISOString() } : {}),
@@ -90,13 +95,24 @@
   description="Save filters, references and your summary. Source payloads are not saved."
   back={{ href: resolve('investigations'), label: 'All investigations' }}
 />
-{#if projects.error}
-  <Callout tone="danger">{errorMessage(projects.error)}</Callout>
+{#if projects.isError}
+  <Callout tone="danger" title="Project memberships didn’t load">
+    {errorMessage(projects.error)}
+    {#snippet actions()}
+      <button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={() => projects.refetch()}
+      >
+        Retry memberships
+      </button>
+    {/snippet}
+  </Callout>
 {/if}
 <form onsubmit={save}>
   <label class="form-field">
     Project
-    <select name="project_id" required value={initialProject}>
+    <select name="project_id" required bind:value={projectID}>
       <option value="">Choose a project</option>
       {#each projects.data ?? [] as project (project.id)}
         <option value={project.id}>{project.name}</option>
@@ -203,7 +219,7 @@
     <button
       class="button button-primary"
       type="submit"
-      disabled={saveAction.busy || projects.isFetching || projects.isError}
+      disabled={saveAction.busy || !validProject}
       aria-busy={saveAction.busy}
     >
       {saveAction.busy ? 'Saving…' : 'Save investigation'}

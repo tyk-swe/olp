@@ -60,7 +60,7 @@
     listState: ApiKeyListState;
     submitError: string;
     canManage: boolean;
-    onSecret: (secret: ApiKeySecret, preferredRoute?: string) => void;
+    onSecret: (secret: ApiKeySecret, key: ApiKey) => void;
   } = $props();
 
   const queryClient = useQueryClient();
@@ -141,7 +141,7 @@
         ),
       async (replacement) => {
         rotating = null;
-        onSecret(replacement, key.allowed_routes[0]);
+        onSecret(replacement, key);
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
       },
       {
@@ -172,6 +172,7 @@
       async () => {
         pauseSavedFor = key.id;
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
+        await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
       },
       { key: `pause-${key.id}` }
     );
@@ -187,6 +188,7 @@
       async () => {
         if (pauseSavedFor === key.id) pauseSavedFor = '';
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
+        await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
       },
       { key: `resume-${key.id}` }
     );

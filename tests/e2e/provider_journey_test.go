@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -73,10 +74,55 @@ func TestProviderLifecycleJourney(t *testing.T) {
 			t.Errorf("retired route gained an automatic revision: %d -> %d", len(revisions), len(after))
 		}
 		restored := s.Want(owner, "POST", path+"/revisions/"+text(after[0], "id")+"/restore-as-draft", nil, harness.Idempotent(), http.StatusCreated)
+		if restored["route_id"] != routes[index]["id"] || restored["id"] == restored["route_id"] {
+			t.Fatalf("restored draft does not link to its distinct published route: %v", restored)
+		}
+		linked := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
+		if linked["draft_id"] != restored["id"] {
+			t.Fatalf("published route links to draft %v, want restored draft %v", linked["draft_id"], restored["id"])
+		}
 		s.Want(owner, "POST", "/api/v1/route-drafts/"+text(restored, "id")+"/activate", nil, harness.Idempotent(harness.ETag(restored)), http.StatusOK)
 		if got := s.Want(owner, "GET", path, nil, nil, http.StatusOK); got["state"] != "active" {
 			t.Fatalf("explicit restoration failed: %v", got["state"])
 		}
+	})
+
+	t.Run("template_apply_checks_reviewed_version", func(t *testing.T) {
+		t.Parallel()
+		s := parent.withT(t)
+		provider := s.activeProvider(owner, uniqueName("manual-template-provider"), upstream, project)
+		prefix := uniqueName("manual-template")
+		body := func(autoPublish bool) map[string]any {
+			return map[string]any{
+				"name": prefix, "provider_selector": "provider:" + text(provider, "id"), "model_filter": vendor.Model,
+				"slug_pattern": prefix + "-{model}", "overall_timeout_ms": 5000, "max_attempts": 1,
+				"fidelity": map[string]any{"mode": "transformed"}, "auto_publish": autoPublish, "project_id": project,
+			}
+		}
+		reviewed := s.Want(owner, "POST", "/api/v1/route-templates", body(false), harness.Idempotent(), http.StatusCreated)
+		path := "/api/v1/route-templates/" + text(reviewed, "id")
+		updated := s.Want(owner, "PUT", path, body(true), harness.ETag(reviewed), http.StatusOK)
+
+		refused := s.Want(owner, "POST", path+"/apply", nil, harness.Idempotent(harness.ETag(reviewed)), http.StatusPreconditionFailed)
+		if !strings.HasSuffix(text(refused, "type"), "/etag_mismatch") {
+			t.Fatalf("stale template apply returned %v, want etag_mismatch", refused)
+		}
+		after := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
+		if len(items(after["routes"])) != 0 {
+			t.Fatalf("stale template apply recorded placements: %v", after["routes"])
+		}
+
+		headers := harness.Idempotent(harness.ETag(updated))
+		applied := s.Want(owner, "POST", path+"/apply", nil, headers, http.StatusOK)
+		if applied["runtime_generation"] == nil {
+			t.Fatalf("reviewed publish did not produce a release: %v", applied)
+		}
+		s.Want(owner, "PUT", path, body(false), harness.ETag(updated), http.StatusOK)
+		replayed := s.Want(owner, "POST", path+"/apply", nil, headers, http.StatusOK)
+		if !reflect.DeepEqual(replayed["runtime_generation"], applied["runtime_generation"]) {
+			t.Fatalf("replay returned a different release: %v", replayed)
+		}
+		s.Want(owner, "POST", path+"/apply", nil, harness.Idempotent(), http.StatusOK)
 	})
 
 	t.Run("revisions_restore_and_reactivate", func(t *testing.T) {

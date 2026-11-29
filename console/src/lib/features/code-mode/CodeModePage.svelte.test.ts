@@ -92,3 +92,63 @@ it('keeps the current section selected when discarding a draft is refused', asyn
   expect(section('pools')?.checked).toBe(false);
   expect(name.value).toBe('Team subscription');
 });
+
+it('keeps an unsaved pool when refreshing its account choices fails', async () => {
+  let accountReadFails = false;
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }]
+        });
+      if (pathname === '/api/v1/code/accounts' && accountReadFails)
+        return json({ title: 'Accounts unavailable', status: 503 }, 503);
+      return json({ items: [] });
+    },
+    ['read', 'configure']
+  );
+  const { target, client } = mountWithState(
+    CodeModePage,
+    {},
+    {
+      attach: true,
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  const pools = await eventually(() => {
+    const control = target.querySelector(
+      'input[name="code-section"][value="pools"]'
+    );
+    assert.instanceOf(control, HTMLInputElement);
+    return control as HTMLInputElement;
+  });
+  pools.click();
+  flushSync();
+  await eventually(() => assert.isDefined(findButton(target, 'Create pool')));
+  clickButton(target, 'Create pool');
+  const name = await eventually(() => {
+    const field = target.querySelector('#code-name');
+    assert.instanceOf(field, HTMLInputElement);
+    return field as HTMLInputElement;
+  });
+  setFieldValue(name, 'On-call pool');
+  accountReadFails = true;
+  await client.refetchQueries();
+  await eventually(() =>
+    expect(findButton(target, 'Retry choices')).toBeDefined()
+  );
+  expect(target.querySelector<HTMLInputElement>('#code-name')?.value).toBe(
+    'On-call pool'
+  );
+
+  accountReadFails = false;
+  clickButton(target, 'Retry choices');
+  await eventually(() =>
+    expect(findButton(target, 'Retry choices')).toBeUndefined()
+  );
+  expect(target.querySelector<HTMLInputElement>('#code-name')?.value).toBe(
+    'On-call pool'
+  );
+});

@@ -96,6 +96,7 @@ export function saveDraft(
     );
     if (!samePrincipal()) return;
     port.queryClient.setQueryData(routeKeys.draft(current.id), updated);
+    void port.queryClient.invalidateQueries({ queryKey: routeKeys.details });
     if (!isCurrent()) return;
     const stillDirty = editVersion() !== submittedVersion;
     port.setSync(markSaved(updated.etag, stillDirty));

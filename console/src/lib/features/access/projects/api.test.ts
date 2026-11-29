@@ -6,7 +6,6 @@ import {
   getProjectAttributionPolicy,
   getProjectEndUserPolicy,
   getProjectLimitTemplates,
-  getProjectRouteGroups,
   putProjectAttributionBudgets,
   putProjectAttributionPolicy,
   putProjectEndUserPolicy,
@@ -16,6 +15,7 @@ import {
   removeProjectMember,
   renameProject
 } from './api';
+import { getProjectRouteGroups } from '#lib/domain/projects/api.js';
 import type { Project, ProjectMember } from '#lib/domain/projects/api.js';
 
 const project: Project = {

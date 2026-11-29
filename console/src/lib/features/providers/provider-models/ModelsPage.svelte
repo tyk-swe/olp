@@ -144,15 +144,7 @@
     await toggleAction.run(
       async () => {
         const provider = await getProvider(entry.provider_id);
-        const capabilities = entry.model.capabilities.map(
-          ({ operation, surface, mode }) => ({ operation, surface, mode })
-        );
-        return setProviderModel(
-          provider,
-          entry.model.id,
-          enabled,
-          capabilities
-        );
+        return setProviderModel(provider, entry.model.id, enabled);
       },
       async () => {
         await Promise.all([

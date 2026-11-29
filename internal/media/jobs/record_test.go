@@ -57,7 +57,7 @@ func TestRecordHelpers(t *testing.T) {
 		want      bool
 	}{
 		{Succeeded, Active, true},
-		{Succeeded, DeletePending, true},
+		{Succeeded, DeletePending, false},
 		{Succeeded, Deleted, false},
 		{Running, Active, false},
 		{Queued, Creating, false},

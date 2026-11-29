@@ -145,11 +145,16 @@ export function owningItem(path: string): NavigationItem | undefined {
 
 export type Crumb = { readonly label: string; readonly href?: string };
 
-export function breadcrumbs(path: string): readonly Crumb[] {
+export function breadcrumbs(
+  path: string,
+  grant: Grant,
+  gatewayAvailable: boolean
+): readonly Crumb[] {
   const item = owningItem(path);
   if (!item || item === OVERVIEW) return [];
   const section = sectionOf(item);
-  const tab = activeTab(path, item.tabs ?? []);
+  const visible = visibleItem(item, grant, gatewayAvailable);
+  const tab = activeTab(path, visible?.tabs ?? []);
   const leafHref = tab?.href ?? item.tabs?.[0].href ?? item.href;
   const normalized = path === '/' ? '/' : path.replace(/\/+$/, '');
   const detailSuffix =
@@ -167,7 +172,7 @@ export function breadcrumbs(path: string): readonly Crumb[] {
           : null;
   return [
     ...(section ? [{ label: section }] : []),
-    { label: item.label, href: item.tabs?.[0].href ?? item.href },
+    { label: item.label, href: visible?.href },
     ...(tab && tab.label !== item.label
       ? [{ label: tab.label, href: tab.href }]
       : []),

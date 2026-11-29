@@ -28,18 +28,11 @@
   import { RouteDraftEditorState } from '#lib/features/routes/routeDraftEditor.svelte.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   let {
-    routeId
+    draftId
   }: {
-    routeId?: string;
+    draftId?: string;
   } = $props();
-  const editor = new RouteDraftEditorState(() => routeId);
-  const loading = $derived.by(() => {
-    // Observe both queries before either can complete; short-circuiting here
-    // can miss the other observer's pending-to-success notification.
-    const draftPending = editor.draft.isPending;
-    const modelsPending = editor.providerModels.isPending;
-    return (!editor.isNew && draftPending) || modelsPending;
-  });
+  const editor = new RouteDraftEditorState(() => draftId);
 </script>
 
 <PageTitle title="Routes" />
@@ -67,10 +60,12 @@
     {/if}
   {/snippet}
 </PageHeader>
-{#if editor.resourceId}<Tabs
+{#if editor.draft.data?.route_id}
+  <Tabs
     label="Route"
-    tabs={routeTabs(editor.resourceId)}
-  />{/if}
+    tabs={routeTabs(editor.draft.data.id, editor.draft.data.route_id)}
+  />
+{/if}
 {#if !editor.canManage}<ReadOnlyNote>
     Your role can view this route draft but not change or activate it.
   </ReadOnlyNote>{/if}
@@ -107,27 +102,9 @@
     </Callout>
   </div>
 {/if}
-<!-- The draft and the enabled-model inventory are independent queries; a failure in one must not blank the other. -->
-{#if editor.providerModels.isError}
-  <div class="load-error">
-    <Callout tone="danger">
-      {errorMessage(editor.providerModels.error)} Target selection is unavailable
-      until the model inventory loads.
-      {#snippet actions()}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => editor.providerModels.refetch()}
-        >
-          Retry
-        </button>
-      {/snippet}
-    </Callout>
-  </div>
-{/if}
-{#if loading}
+{#if !editor.isNew && editor.draft.isPending}
   <Skeleton label="Loading route editor…" rows={8} />
-{:else if (editor.isNew || editor.draft.data) && !editor.providerModels.isError}
+{:else if editor.isNew || editor.draft.data}
   <form
     class="studio-form"
     aria-busy={Boolean(editor.busy)}

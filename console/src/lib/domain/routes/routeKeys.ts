@@ -1,5 +1,6 @@
 const root = ['routes'] as const;
 const lists = [...root, 'lists'] as const;
+const details = [...lists, 'detail'] as const;
 
 export const routeKeys = {
   templates: () => ['route-templates'] as const,
@@ -11,6 +12,8 @@ export const routeKeys = {
   page: (cursor?: string) => [...lists, 'page', cursor ?? 'first'] as const,
   draftPage: (cursor?: string) =>
     [...lists, 'drafts', cursor ?? 'first'] as const,
+  details,
+  detail: (id: string) => [...details, id] as const,
   draft: (id: string) => [...root, 'draft', id] as const,
   revisions: (routeId: string) => [...root, 'revisions', routeId] as const,
   policy: <Scope extends string>(scope: Scope, id: string, etag: string) =>

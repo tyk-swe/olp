@@ -117,8 +117,11 @@
     refreshRedactors = false;
     redactorName = '';
     policyRoute = policyKeyIds = policyEndUsers = '';
+    policyProjectId = '';
     policySinkId = '';
     policyRatio = '1';
+    policyInclude = ['input', 'output'];
+    policyMaxBytes = '65536';
     policyEnabled = true;
     policyExpiry = undefined;
   }

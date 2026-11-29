@@ -19,6 +19,7 @@
   import { errorMessage as message } from '#lib/management/http.js';
   import {
     diffRouteRevisions,
+    getRoute,
     listRouteRevisions,
     restoreRouteRevision,
     type RouteRevision,
@@ -38,6 +39,10 @@
   const revisions = createQuery(() => ({
     queryKey: routeKeys.revisions(routeId),
     queryFn: () => listRouteRevisions(routeId)
+  }));
+  const route = createQuery(() => ({
+    queryKey: routeKeys.detail(routeId),
+    queryFn: ({ signal }) => getRoute(routeId, signal)
   }));
 
   const restoreAction = useAction();
@@ -115,7 +120,9 @@
   description="Restoring an old revision opens it as a new draft. Keys and provider credentials are not rolled back."
   back={{ href: resolve('routes'), label: 'All routes' }}
 />
-<Tabs label="Route" tabs={routeTabs(routeId)} />
+{#if route.data?.draft_id}
+  <Tabs label="Route" tabs={routeTabs(route.data.draft_id, routeId)} />
+{/if}
 {#if errorMessage}<div class="inline-problem" role="alert">
     {errorMessage}
   </div>{/if}

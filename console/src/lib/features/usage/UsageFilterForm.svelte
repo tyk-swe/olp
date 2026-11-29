@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import { dateTimeLocalValue } from '#lib/format.js';
   import {
@@ -38,8 +39,13 @@
     {#each presets as preset (preset.label)}
       <button
         class="button button-secondary button-sm"
-        type="submit"
-        onclick={() => applyPreset(preset.hours, preset.granularity)}
+        type="button"
+        onclick={async (event) => {
+          const form = event.currentTarget.form;
+          applyPreset(preset.hours, preset.granularity);
+          await tick();
+          form?.requestSubmit();
+        }}
       >
         {preset.label}
       </button>

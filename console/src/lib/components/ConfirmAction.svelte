@@ -14,7 +14,8 @@
     disabled = false,
     danger = false,
     small = false,
-    action = useAction()
+    refreshOnConflict,
+    action = useAction(async () => refreshOnConflict?.())
   }: {
     label: string;
     description: string;
@@ -24,6 +25,7 @@
     disabled?: boolean;
     danger?: boolean;
     small?: boolean;
+    refreshOnConflict?: () => Promise<unknown>;
     action?: ReturnType<typeof useAction>;
   } = $props();
   let confirming = $state(false);

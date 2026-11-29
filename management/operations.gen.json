@@ -5742,7 +5742,7 @@
     "method": "POST",
     "read_only": false,
     "path": "/api/v1/route-templates/{template_id}/apply",
-    "description": "Applies the template to the certified models of every active connection it selects, catching up models certified before it existed. Provider activation applies every template automatically.",
+    "description": "Applies the template to the certified models of every active connection it selects, catching up models certified before it existed. Supply the reviewed template's ETag to apply only that version. Provider activation applies every template automatically.",
     "scopes": [
       [
         "configure"
@@ -5759,6 +5759,12 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": true,
+        "type": "string"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
         "type": "string"
       }
     ],
@@ -5781,6 +5787,11 @@
           "required": [
             "template_id"
           ]
+        },
+        "if_match": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ETag of the reviewed template"
         },
         "idempotency_key": {
           "type": "string",

@@ -154,12 +154,21 @@
       );
       return;
     }
-    const calls: Record<string, number> = {};
-    for (const row of toolCalls) {
-      const name = row.name.trim();
-      if (name) calls[name] = Math.max(1, Math.trunc(Number(row.count || '1')));
-    }
-    if (Object.keys(calls).length) usage.tool_calls = calls;
+    const namedCalls = Map.groupBy(
+      toolCalls.filter((row) => row.name.trim()),
+      (row) => row.name.trim()
+    );
+    if (namedCalls.size)
+      usage.tool_calls = Object.fromEntries(
+        Array.from(namedCalls, ([name, rows]) => [
+          name,
+          rows.reduce(
+            (sum, row) =>
+              sum + Math.max(1, Math.trunc(Number(row.count || '1'))),
+            0
+          )
+        ])
+      );
     if (mediaUnits.trim()) usage.media_units = mediaUnits.trim();
     if (batch) usage.batch = true;
     await quoteAction.run(

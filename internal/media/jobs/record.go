@@ -83,7 +83,7 @@ type Record struct {
 	UpdatedAt              time.Time
 }
 
-func (r Record) ContentAvailable() bool { return r.State == Succeeded && r.Lifecycle != Deleted }
+func (r Record) ContentAvailable() bool { return r.State == Succeeded && r.Lifecycle == Active }
 
 func (r Record) Upstream() (string, bool) {
 	if r.UpstreamJobID == nil || !media.ValidUpstreamJobID(*r.UpstreamJobID) {
