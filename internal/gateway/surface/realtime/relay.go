@@ -138,14 +138,8 @@ func (st *relayState) observeProviderFrame(typ websocket.MessageType, data []byt
 	if u == nil {
 		return
 	}
-	st.usage.InputTokens = quota.AddBounded(st.usage.InputTokens, u.InputTokens)
-	st.usage.OutputTokens = quota.AddBounded(st.usage.OutputTokens, u.OutputTokens)
-	addUsageShare(&st.usage.CachedInputTokens, u.CachedInputTokens)
-	addUsageShare(&st.usage.AudioInputTokens, u.AudioInputTokens)
-	addUsageShare(&st.usage.CachedAudioInputTokens, u.CachedAudioInputTokens)
-	addUsageShare(&st.usage.AudioOutputTokens, u.AudioOutputTokens)
-	addUsageShare(&st.usage.ImageInputTokens, u.ImageInputTokens)
-	addUsageShare(&st.usage.CachedImageInputTokens, u.CachedImageInputTokens)
+	merged := quota.MergeUsage(*st.usage, *u)
+	st.usage = &merged
 	st.have = true
 }
 

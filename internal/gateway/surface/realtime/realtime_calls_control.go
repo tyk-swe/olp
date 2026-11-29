@@ -18,26 +18,8 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 )
 
-func addUsageShare(dst **int64, share *int64) {
-	if share == nil {
-		return
-	}
-	total := *share
-	if *dst != nil {
-		total = quota.AddBounded(total, **dst)
-	}
-	*dst = &total
-}
-
 func (sess *webrtcSession) accumulateUsage(u *wire.Usage) {
-	sess.usage.InputTokens = quota.AddBounded(sess.usage.InputTokens, u.InputTokens)
-	sess.usage.OutputTokens = quota.AddBounded(sess.usage.OutputTokens, u.OutputTokens)
-	addUsageShare(&sess.usage.CachedInputTokens, u.CachedInputTokens)
-	addUsageShare(&sess.usage.AudioInputTokens, u.AudioInputTokens)
-	addUsageShare(&sess.usage.CachedAudioInputTokens, u.CachedAudioInputTokens)
-	addUsageShare(&sess.usage.AudioOutputTokens, u.AudioOutputTokens)
-	addUsageShare(&sess.usage.ImageInputTokens, u.ImageInputTokens)
-	addUsageShare(&sess.usage.CachedImageInputTokens, u.CachedImageInputTokens)
+	sess.usage = quota.MergeUsage(sess.usage, *u)
 	sess.haveUsage = true
 }
 

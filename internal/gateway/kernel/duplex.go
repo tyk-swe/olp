@@ -12,22 +12,14 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/duplexrelay"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/upstream"
 )
 
-// DuplexPeer is the transport a session owns. Its two forwarding tasks must
-// finish after cancellation and peer closure before their observations are read.
-// Protocol validation and terminal obligations stay with each session owner.
-type DuplexPeer interface {
-	Read(context.Context) (websocket.MessageType, []byte, error)
-	Write(context.Context, websocket.MessageType, []byte) error
-	Ping(context.Context) error
-	Close(websocket.StatusCode, string) error
-	CloseNow() error
-}
+type DuplexPeer = duplexrelay.Peer
 
 type streamContextPeer struct {
 	DuplexPeer
@@ -117,22 +109,11 @@ func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint str
 		x.facts = append(x.facts, fact)
 		return e
 	}
-	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, finish(ClassConnect, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
+	prep, setupClass, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint)
+	if setupErr != nil {
+		return nil, finish(setupClass, setupErr)
 	}
-	if err := s.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
-		return nil, finish(ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied."))
-	}
-	headers := http.Header{}
-	for name, values := range probe.Header {
-		headers[name] = append([]string{}, values...)
-	}
-	client, err := s.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
-	if err != nil {
-		return nil, finish(ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable."))
-	}
-	conn, resp, err := websocket.Dial(ctx, probe.URL.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: headers})
+	conn, resp, err := websocket.Dial(ctx, prep.url, &websocket.DialOptions{HTTPClient: prep.client, HTTPHeader: prep.headers})
 	if resp != nil {
 		state.dispatched.Store(true)
 	}
@@ -180,23 +161,33 @@ func upstreamResponseError(resp *http.Response) *wire.UpstreamError {
 	return openai.ParseErrorBody(body)
 }
 
-func (s *Server) DialPinnedWebSocket(ctx context.Context, x *Call, p *Pin, endpoint string, readLimit int64) (*websocket.Conn, *fault.Error) {
+type preparedWebSocket struct {
+	url     string
+	client  *http.Client
+	headers http.Header
+}
+
+func (s *Server) prepareWebSocketDial(ctx context.Context, x *Call, p *Pin, endpoint string) (preparedWebSocket, string, *fault.Error) {
 	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
+		return preparedWebSocket{}, ClassConnect, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
 	if err := s.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
-		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
-	}
-	headers := http.Header{}
-	for name, values := range probe.Header {
-		headers[name] = append([]string{}, values...)
+		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
 	}
 	client, err := s.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
 	if err != nil {
-		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")
+		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")
 	}
-	conn, _, err := websocket.Dial(ctx, probe.URL.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: headers})
+	return preparedWebSocket{url: probe.URL.String(), client: client, headers: probe.Header.Clone()}, "", nil
+}
+
+func (s *Server) DialPinnedWebSocket(ctx context.Context, x *Call, p *Pin, endpoint string, readLimit int64) (*websocket.Conn, *fault.Error) {
+	prep, _, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint)
+	if setupErr != nil {
+		return nil, setupErr
+	}
+	conn, _, err := websocket.Dial(ctx, prep.url, &websocket.DialOptions{HTTPClient: prep.client, HTTPHeader: prep.headers})
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "realtime_control_unavailable", "The provider session cannot be controlled by this gateway.")
 	}

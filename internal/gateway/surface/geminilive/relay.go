@@ -132,29 +132,8 @@ func (st *liveRelay) commitTurn(usageValue *wire.Usage, turnComplete bool) {
 		st.turn = nil
 		return
 	}
-	st.observed.InputTokens = quota.AddBounded(st.observed.InputTokens, turn.InputTokens)
-	st.observed.OutputTokens = quota.AddBounded(st.observed.OutputTokens, turn.OutputTokens)
-	st.observed.TotalTokens = quota.AddBounded(st.observed.TotalTokens, turn.TotalTokens)
-	if turn.ReasoningTokens != nil {
-		reasoning := *turn.ReasoningTokens
-		if st.observed.ReasoningTokens != nil {
-			reasoning = quota.AddBounded(reasoning, *st.observed.ReasoningTokens)
-		}
-		st.observed.ReasoningTokens = &reasoning
-	}
-	if turn.CachedInputTokens != nil {
-		cached := *turn.CachedInputTokens
-		if st.observed.CachedInputTokens != nil {
-			cached = quota.AddBounded(cached, *st.observed.CachedInputTokens)
-		}
-		st.observed.CachedInputTokens = &cached
-	}
-	mergeUsageShare(&st.observed.AudioInputTokens, turn.AudioInputTokens)
-	mergeUsageShare(&st.observed.CachedAudioInputTokens, turn.CachedAudioInputTokens)
-	mergeUsageShare(&st.observed.AudioOutputTokens, turn.AudioOutputTokens)
-	mergeUsageShare(&st.observed.ImageInputTokens, turn.ImageInputTokens)
-	mergeUsageShare(&st.observed.CachedImageInputTokens, turn.CachedImageInputTokens)
-	mergeUsageShare(&st.observed.ImageOutputTokens, turn.ImageOutputTokens)
+	merged := quota.MergeUsage(*st.observed, *turn)
+	st.observed = &merged
 	if len(turn.ToolCalls) > 0 {
 		if st.observed.ToolCalls == nil {
 			st.observed.ToolCalls = turn.ToolCalls
