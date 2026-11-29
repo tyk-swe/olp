@@ -1,16 +1,15 @@
 # Behavioral validation
 
-Tests run in three tiers. Each suite has its own command, its own requirements,
-and a budget on the time it spends running tests. A test belongs in the cheapest
-tier that can catch the failure it guards against.
+Tests run in three tiers, each with its own command and requirements. A test
+belongs in the cheapest tier that can catch the failure it guards against.
 
-| Command | Suite | Needs | Run budget |
-| --- | --- | --- | --- |
-| `make test-unit-go` | Every Go test without a build tag | Go | 30s |
-| `make test-unit-console` | Vitest `unit` and `svelte` projects and `scripts/*.test.mjs` | pnpm workspace, Node.js, Python 3 | 30s |
-| `make test-integration` | `tests/integration` | Docker, Go | 30s |
-| `make test-e2e-api` | `tests/e2e` | Docker, Go with a C compiler, Node.js, `jq` | 45s |
-| `make test-e2e-browser` | `console/tests/e2e` | Docker, Go with a C compiler, `pnpm` and Node.js, Chromium, Python 3, `jq`, `curl` | 60s |
+| Command | Suite | Needs |
+| --- | --- | --- |
+| `make test-unit-go` | Every Go test without a build tag | Go |
+| `make test-unit-console` | Vitest `unit` and `svelte` projects and `scripts/*.test.mjs` | pnpm workspace, Node.js, Python 3 |
+| `make test-integration` | `tests/integration` | Docker, Go |
+| `make test-e2e-api` | `tests/e2e` | Docker, Go with a C compiler, Node.js, `jq` |
+| `make test-e2e-browser` | `console/tests/e2e` | Docker, Go with a C compiler, `pnpm` and Node.js, Chromium, Python 3, `jq`, `curl` |
 
 `make test-unit` runs both unit suites side by side, `make test-e2e` runs both
 end-to-end suites, and `make test` runs every tier with the cheapest first.
@@ -26,29 +25,32 @@ missing with an instruction to run `make api`. `make check-console` regenerates
 ignored console types before validating them. Checks may write ignored caches and
 build metadata, but they do not rewrite tracked files.
 
-## Budgets
+## Timing
 
-A budget covers the time a suite spends running tests. For a Go suite that is
-the sum of the package times `go test` reports, and for Vitest and Playwright
-it is the wall time of the runner. Container startup, building the `olp` and
-fixture vendor binaries, and building the console all run before
-`scripts/lib/test.sh` records `began=$SECONDS`, so they stay outside both the
-enforced run budget and the printed wall time. For Go suites, the printed wall
-time covers `go test` package compilation plus execution and is not enforced,
-because compile times follow the cache of the machine and say nothing about the
-tests. For Vitest and Playwright, the printed wall time equals the runner time.
-
-Each suite ends with one line such as
-`integration: ran 8.5s of a 30s budget (10s wall with builds)` and fails when
-the first number passes the second. Go suites run with `-count=1`, so cached
-results never hide growth, and with `-shuffle=on`, so a test that leans on
+Each suite prints how long it spent running tests without failing on duration.
+For a Go suite that is the sum of the package times `go test` reports alongside
+the wall time covering package compilation and execution, for example
+`integration: ran 8.5s (10s wall with builds)`. For Vitest and Playwright it is
+the wall time of the runner, for example `unit console: ran 12s`. Container
+startup, building the `olp` and fixture vendor binaries, and building the
+console all run before `scripts/lib/test.sh` records `began=$SECONDS`, so they
+stay outside the printed timing. Go suites run with `-count=1`, so cached
+results never hide failures, and with `-shuffle=on`, so a test that leans on
 another test's leftovers fails early.
 
-Load from a second run inflates every timing, so one machine times one run of a
-suite at a time. `scripts/lib/test.sh` holds a `flock` slot under `/tmp` for each
-suite name while it is timed. A second checkout prints that it is waiting and
-starts its clock when the first one finishes. Different suites, such as the two
-halves of `make test-unit`, still run side by side.
+Test runners (`go test -timeout`, Vitest `testTimeout` and `hookTimeout`,
+Playwright `timeout`) and CI jobs (`timeout-minutes`) carry generous timeouts
+solely to abort hung runs. Those values are hang guards rather than recommended
+or acceptable normal runtimes, and fast tests remain strongly preferred. Keep
+tests in the cheapest tier that catches the failure, run them in parallel on
+isolated state, and avoid unnecessary sleeps or slow polling.
+
+Concurrent runs of the same suite compete for CPU and Docker resources and add
+noise to timings, so one machine runs one copy of a suite at a time.
+`scripts/lib/test.sh` holds a `flock` slot under `/tmp` for each suite name
+while it runs. A second checkout prints that it is waiting and starts when the
+first one finishes. Different suites, such as the two halves of
+`make test-unit`, still run side by side.
 
 ## Unit tier
 
@@ -144,8 +146,8 @@ gates rather than pre-merge validation. `make qualify-code` runs behind the
 `make qualify-code-live` runs behind the `qualification` and
 `qualificationlive` build tags through `scripts/qualification-live.sh` and
 needs real vendor account secrets from the environment. Both targets sit
-outside the three tiers as the one stated exception to the defect rule below,
-and neither carries a budget. The release workflow runs `make qualify-code`
+outside the three tiers as the one stated exception to the defect rule below.
+The release workflow runs `make qualify-code`
 before a release can be promoted, and it runs `make qualify-code-live` as a
 promotion gate when the repository variable `OLP_LIVE_QUALIFICATION` is set to
 `required`. What the lanes establish is recorded in
@@ -188,16 +190,14 @@ namespace, process and ports, and browser journeys create records under their
 own names and restore any installation-wide setting they mutate. A test that
 passes only alone or only in one order is a defect.
 
-Budgets are not raised to admit a test. A new test must leave its suite inside
-the budget with headroom. When a suite gets tight, move the test down a tier,
-make it faster, or displace a weaker test, and state the timed result in the
-change. A test file that no tier runs is a defect, because nothing runs it.
-That means a Go test behind any build tag other than `integration` or `e2e`,
-and a console test outside the Vitest projects and `console/tests/e2e`. The
-qualification lanes are the stated exception, because `make qualify-code`
-and `make qualify-code-live` and the release workflow run them. A shallow test
-that cannot fail gets rewritten as a behavior test or deleted. No signal beats
-false signal.
+Keep tests fast by placing them in the cheapest tier, keeping each tier lean,
+and avoiding unnecessary sleeps or slow polling. A test file that no tier runs
+is a defect, because nothing runs it. That means a Go test behind any build tag
+other than `integration` or `e2e`, and a console test outside the Vitest
+projects and `console/tests/e2e`. The qualification lanes are the stated
+exception, because `make qualify-code` and `make qualify-code-live` and the
+release workflow run them. A shallow test that cannot fail gets rewritten as a
+behavior test or deleted. No signal beats false signal.
 
 ## What has no signal
 

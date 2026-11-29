@@ -229,13 +229,13 @@ export default [
           object: 'vi',
           property: 'waitFor',
           message:
-            'Use eventually from #test/eventually.js. vi.waitFor polls every 50ms, which dominates the console unit budget.'
+            'Use eventually from #test/eventually.js. vi.waitFor polls every 50ms, which slows down the console unit suite.'
         },
         {
           object: 'vi',
           property: 'waitUntil',
           message:
-            'Use eventually from #test/eventually.js. vi.waitUntil polls every 50ms, which dominates the console unit budget.'
+            'Use eventually from #test/eventually.js. vi.waitUntil polls every 50ms, which slows down the console unit suite.'
         }
       ]
     }

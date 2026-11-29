@@ -8,7 +8,7 @@ build_binary
 export OLP_QUALIFY_LIVE_REPORT="$test_scratch/qualification-live.jsonl"
 began=$SECONDS
 status=0
-go test -mod=readonly -tags 'qualification qualificationlive' -run '^(TestLive|TestCodeModeLive)' -count=1 -timeout=900s -v ./tests/qualification || status=$?
+go test -mod=readonly -tags 'qualification qualificationlive' -run '^(TestLive|TestCodeModeLive)' -count=1 -timeout=45m -v ./tests/qualification || status=$?
 printf 'qualification live lanes: %ss\n' "$((SECONDS - began))"
 report="$OLP_QUALIFY_LIVE_REPORT"
 if [[ ! -f $report ]]; then

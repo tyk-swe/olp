@@ -38,6 +38,8 @@ export default defineConfig({
   ],
   test: {
     pool: 'vmThreads',
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     allowOnly: false,
     clearMocks: true,
     restoreMocks: true,

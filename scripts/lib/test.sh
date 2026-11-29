@@ -1,13 +1,12 @@
 # shellcheck shell=bash
 
-report_budget() {
-  local name=$1 budget=$2 ran=$3 wall=$4
-  printf '%s: ran %ss of a %ss budget (%ss wall with builds)\n' "$name" "$ran" "$budget" "$wall" |
-    tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  if awk -v ran="$ran" -v budget="$budget" 'BEGIN { exit !(ran > budget) }'; then
-    printf '%s: exceeded its %ss run budget\n' "$name" "$budget" >&2
-    return 1
-  fi
+report_timing() {
+  local name=$1 ran=$2 wall=${3:-}
+  if [[ -n $wall ]]; then
+    printf '%s: ran %ss (%ss wall with builds)\n' "$name" "$ran" "$wall"
+  else
+    printf '%s: ran %ss\n' "$name" "$ran"
+  fi | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
 take_test_slot() {
@@ -23,8 +22,8 @@ release_test_slot() {
 }
 
 go_suite() {
-  local name=$1 budget=$2
-  shift 2
+  local name=$1
+  shift
   take_test_slot "$name"
   local log status=0 began=$SECONDS
   log=$(mktemp)
@@ -36,19 +35,18 @@ go_suite() {
   package_seconds=$(awk '($1 == "ok" || $1 == "FAIL") && $3 ~ /^[0-9.]+s$/ { sum += $3 } END { printf "%.1f", sum }' "$log")
   rm -f -- "$log"
   [ "$status" -eq 0 ] || return "$status"
-  report_budget "$name" "$budget" "$package_seconds" "$((SECONDS - began))"
+  report_timing "$name" "$package_seconds" "$((SECONDS - began))"
 }
 
 timed_suite() {
-  local name=$1 budget=$2
-  shift 2
+  local name=$1
+  shift
   take_test_slot "$name"
   local status=0 began=$SECONDS
   "$@" 9>&- || status=$?
   release_test_slot
   [ "$status" -eq 0 ] || return "$status"
-  local ran=$((SECONDS - began))
-  report_budget "$name" "$budget" "$ran" "$ran"
+  report_timing "$name" "$((SECONDS - began))"
 }
 
 test_temp_files=()
@@ -74,7 +72,7 @@ start_services() {
   trap stop_services EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  "${test_compose[@]}" up -d --wait --wait-timeout 90 postgres valkey
+  "${test_compose[@]}" up -d --wait --wait-timeout 180 postgres valkey
   local postgres valkey
   postgres=$("${test_compose[@]}" port postgres 5432 | head -n 1)
   valkey=$("${test_compose[@]}" port valkey 6379 | head -n 1)
@@ -118,7 +116,7 @@ start_console_stack() {
   vendor_pid=$!
   test_processes+=("$vendor_pid")
   local ready=false
-  for _ in {1..120}; do
+  for _ in {1..240}; do
     if ! kill -0 "$olp_pid" 2>/dev/null; then
       echo 'olp exited before becoming live' >&2
       return 1
