@@ -103,8 +103,7 @@ test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh
 
 test-e2e: ## Run both end to end suites
-	$(MAKE) test-e2e-api
-	$(MAKE) test-e2e-browser
+	$(MAKE) -j2 --output-sync=target test-e2e-api test-e2e-browser
 
 test-e2e-api: ## Drive the olp binary over HTTP
 	./scripts/test-e2e.sh api

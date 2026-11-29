@@ -199,15 +199,16 @@ type Manager struct {
 	// it is non-nil while the notifier runs.
 	refreshedGrants map[string]string
 
-	stop       chan struct{}
-	wg         sync.WaitGroup
-	tasksMu    sync.Mutex
-	taskCtx    context.Context
-	cancelTask context.CancelFunc
-	started    bool
-	stopping   bool
-	waitStop   sync.Once
-	stopped    chan struct{}
+	stop           chan struct{}
+	runtimeChanged chan struct{}
+	wg             sync.WaitGroup
+	tasksMu        sync.Mutex
+	taskCtx        context.Context
+	cancelTask     context.CancelFunc
+	started        bool
+	stopping       bool
+	waitStop       sync.Once
+	stopped        chan struct{}
 }
 
 func NewManager(config ManagerConfig) *Manager {
@@ -219,7 +220,7 @@ func NewManager(config ManagerConfig) *Manager {
 		externalSecrets: config.ExternalSecrets, mounted: cloneMounted(config.Mounted),
 		prepareGuardrailPlugin: config.PrepareGuardrailPlugin, syncSharedQuotas: config.SyncSharedQuotas,
 		requestGrantRefresh: config.RequestGrantRefresh,
-		release:             emptyRelease(), stop: make(chan struct{}), taskCtx: tasks,
+		release:             emptyRelease(), stop: make(chan struct{}), runtimeChanged: make(chan struct{}, 1), taskCtx: tasks,
 		cancelTask: cancel, stopped: make(chan struct{}), countTaskCallback: config.CountTaskCallback,
 		instanceID:       completeness.GatewayInstance(config.Hostname),
 		refreshRequested: map[string]int64{},
@@ -248,6 +249,7 @@ func (m *Manager) Start(ctx context.Context, grantRefreshed func(providerID, cre
 	defer m.wg.Done()
 	// Stop cancels in-flight refresh I/O as well as the polling select.
 	stopParent := context.AfterFunc(ctx, m.cancelTask)
+	m.launch(func(ctx context.Context) { m.listenForRuntimeChanges(ctx) })
 	if err := m.Refresh(m.taskCtx); err != nil {
 		m.log.Warn("runtime refresh failed", "error", err.Error())
 	}
@@ -255,6 +257,11 @@ func (m *Manager) Start(ctx context.Context, grantRefreshed func(providerID, cre
 		defer stopParent()
 		ticker := time.NewTicker(PollInterval)
 		defer ticker.Stop()
+		refresh := func() {
+			if err := m.Refresh(ctx); err != nil && ctx.Err() == nil {
+				m.log.Warn("runtime refresh failed", "error", err.Error())
+			}
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -262,9 +269,9 @@ func (m *Manager) Start(ctx context.Context, grantRefreshed func(providerID, cre
 			case <-m.stop:
 				return
 			case <-ticker.C:
-				if err := m.Refresh(ctx); err != nil && ctx.Err() == nil {
-					m.log.Warn("runtime refresh failed", "error", err.Error())
-				}
+				refresh()
+			case <-m.runtimeChanged:
+				refresh()
 			}
 		}
 	}) {
