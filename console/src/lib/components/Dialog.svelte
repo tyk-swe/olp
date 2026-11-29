@@ -4,7 +4,6 @@
 
   let {
     title,
-    eyebrow,
     description,
     placement = 'center',
     size = 'normal',
@@ -15,7 +14,6 @@
     onClose = () => {}
   }: {
     title: string;
-    eyebrow?: string;
     description?: string;
     placement?: 'center' | 'side';
     size?: 'normal' | 'wide';
@@ -48,6 +46,17 @@
   const close = () => {
     if (canClose()) dialog.close();
   };
+
+  function settleClose() {
+    const exiting = dialog.getAnimations?.({ subtree: false }) ?? [];
+    if (!exiting.length) {
+      onClose();
+      return;
+    }
+    void Promise.allSettled(
+      exiting.map((animation) => animation.finished)
+    ).then(() => onClose());
+  }
 </script>
 
 <dialog
@@ -60,7 +69,7 @@
   oncancel={(event) => {
     if (!canClose()) event.preventDefault();
   }}
-  onclose={() => onClose()}
+  onclose={settleClose}
   onclick={(event) => {
     if (dismissOnBackdrop && event.target === dialog) close();
   }}
@@ -68,18 +77,15 @@
   <div class="frame">
     <div class="header-group">
       <header>
-        <div class="heading">
-          {#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
-          <h2 id="{id}-title">{title}</h2>
-        </div>
+        <h2 id="{id}-title">{title}</h2>
         <button
-          class="close"
+          class="close button button-quiet button-icon button-sm"
           type="button"
           aria-label="Close"
           disabled={busy || undefined}
           onclick={close}
         >
-          <NavIcon name="close" size={18} />
+          <NavIcon name="close" size={16} />
         </button>
       </header>
       {#if description}<p id="{id}-description" class="description">
@@ -96,6 +102,8 @@
   }
 
   .dialog {
+    position: fixed;
+    inset: 0;
     max-width: none;
     max-height: none;
     padding: 0;
@@ -103,47 +111,77 @@
     background: var(--surface-raised);
     color: var(--foreground);
     box-shadow: var(--shadow-overlay);
+    font-size: var(--text-body-sm);
+    font-weight: 400;
+    text-align: start;
+    white-space: normal;
+    overscroll-behavior: contain;
+    opacity: 0;
+    transition:
+      opacity var(--duration-dialog-exit) var(--ease-out),
+      transform var(--duration-dialog-exit) var(--ease-out),
+      overlay var(--duration-dialog-exit) allow-discrete,
+      display var(--duration-dialog-exit) allow-discrete;
+  }
+
+  .dialog[open] {
+    opacity: 1;
+    transform: none;
+    transition-duration: var(--duration-dialog);
   }
 
   .dialog::backdrop {
-    background: var(--backdrop);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    background: var(--backdrop, rgb(0 0 0 / 48%));
+    opacity: 0;
+    transition:
+      opacity var(--duration-dialog-exit, 200ms) ease-out,
+      overlay var(--duration-dialog-exit, 200ms) allow-discrete,
+      display var(--duration-dialog-exit, 200ms) allow-discrete;
   }
 
   .dialog[open]::backdrop {
-    animation: fade 240ms var(--ease-out);
+    opacity: 1;
   }
 
   .center {
-    width: min(calc(100% - 2rem), 34rem);
+    width: min(calc(100% - 2rem), 32rem);
+    height: fit-content;
     max-height: calc(100dvh - 4rem);
-    margin: 2rem auto auto;
+    margin: auto;
     border-radius: var(--radius-panel);
+    transform: translateY(0.5rem) scale(0.97);
   }
 
   .center.wide {
     width: min(calc(100% - 2rem), 52rem);
   }
 
-  .center[open] {
-    animation: pop-in 260ms var(--ease-out);
-  }
-
   .side {
+    inset: 0 0 0 auto;
     width: min(100%, 36rem);
     height: 100dvh;
     margin: 0 0 0 auto;
     border-width: 0 0 0 1px;
-    border-radius: 0;
+    transform: translateX(2rem);
   }
 
   .side.wide {
     width: min(100%, 48rem);
   }
 
-  .side[open] {
-    animation: slide-in 280ms var(--ease-out);
+  @starting-style {
+    .dialog[open],
+    .dialog[open]::backdrop {
+      opacity: 0;
+    }
+
+    .center[open] {
+      transform: translateY(0.5rem) scale(0.97);
+    }
+
+    .side[open] {
+      transform: translateX(2rem);
+    }
   }
 
   .frame {
@@ -153,9 +191,12 @@
     flex-direction: column;
   }
 
+  .center .frame {
+    max-height: calc(100dvh - 4rem - 2px);
+  }
+
   .header-group {
-    padding: 1.25rem 1.5rem 1rem;
-    border-bottom: 1px solid var(--border-hairline);
+    padding: 1.25rem 1.5rem 0.5rem;
   }
 
   header {
@@ -165,23 +206,17 @@
     gap: 1rem;
   }
 
-  .heading {
-    min-width: 0;
-  }
-
-  .heading .eyebrow {
-    margin: 0 0 0.25rem;
-  }
-
   h2 {
-    font-size: 1.375rem;
-    font-weight: 500;
-    letter-spacing: -0.025em;
-    line-height: 1.2;
+    min-width: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
   .description {
-    padding: 0.4rem 0 0;
+    padding-top: 0.25rem;
     color: var(--foreground-muted);
     font-size: var(--text-body-sm);
   }
@@ -190,46 +225,38 @@
     min-height: 0;
     flex: 1 1 auto;
     overflow-y: auto;
-    padding: 1.25rem 1.5rem 1.5rem;
+    overscroll-behavior: contain;
+    padding: 0.75rem 1.5rem 1.5rem;
   }
 
   .close {
-    display: grid;
-    place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    flex: none;
-    margin-right: -0.5rem;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground-muted);
-    transition:
-      background-color var(--motion),
-      color var(--motion);
+    margin: -0.25rem -0.5rem 0 0;
   }
 
-  .close:hover {
-    background: var(--surface-hover);
-    color: var(--foreground);
-  }
-
-  @keyframes slide-in {
-    from {
-      opacity: 0;
-      transform: translateX(2rem);
-    }
-  }
-
-  @media (max-width: 38rem) {
+  @media (max-width: 40rem) {
     .center {
-      margin-top: 0.75rem;
       max-height: calc(100dvh - 1.5rem);
+    }
+
+    .center .frame {
+      max-height: calc(100dvh - 1.5rem - 2px);
+    }
+
+    .header-group {
+      padding-inline: 1.125rem;
+    }
+
+    .content {
+      padding-inline: 1.125rem;
     }
   }
 
   @media (forced-colors: active) {
     .dialog::backdrop {
       background: Canvas;
+    }
+
+    .dialog[open]::backdrop {
       opacity: 0.85;
     }
   }

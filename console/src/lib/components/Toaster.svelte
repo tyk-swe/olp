@@ -15,11 +15,12 @@
     >
       <p>{toast.message}</p>
       <button
+        class="button button-quiet button-icon button-sm"
         type="button"
         aria-label="Dismiss"
         onclick={() => toasts.dismiss(toast.id)}
       >
-        <NavIcon name="close" size={16} />
+        <NavIcon name="close" size={14} />
       </button>
     </div>
   {/each}
@@ -42,19 +43,36 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.75rem 0.5rem 0.75rem 1rem;
+    padding: 0.625rem 0.625rem 0.625rem 1rem;
     border: 1px solid var(--border);
-    border-left: 2px solid var(--tone);
     border-radius: var(--radius-card);
     background: var(--surface-raised);
-    box-shadow: var(--shadow-overlay);
+    box-shadow: var(--shadow-popover);
     font-size: var(--text-body-sm);
     pointer-events: auto;
-    animation: pop-in 240ms var(--ease-out);
+    transition:
+      opacity var(--duration-dialog) var(--ease-out),
+      transform var(--duration-dialog) var(--ease-out);
+  }
+
+  @starting-style {
+    .toast {
+      opacity: 0;
+      transform: translateY(0.75rem) scale(0.97);
+    }
+  }
+
+  .toast::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    border-radius: 50%;
+    background: var(--tone);
   }
 
   .toast.info {
-    --tone: var(--signal);
+    --tone: var(--foreground-muted);
   }
 
   .toast.warning {
@@ -66,25 +84,14 @@
   }
 
   p {
+    min-width: 0;
     flex: 1;
+    overflow-wrap: anywhere;
   }
 
-  button {
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    flex: none;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground-muted);
-    transition:
-      background-color var(--motion),
-      color var(--motion);
-  }
-
-  button:hover {
-    background: var(--surface-hover);
-    color: var(--foreground);
+  @media (forced-colors: active) {
+    .toast::before {
+      border: 1px solid CanvasText;
+    }
   }
 </style>

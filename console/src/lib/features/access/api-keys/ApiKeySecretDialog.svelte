@@ -114,9 +114,10 @@
 </script>
 
 <SecretDialog
-  eyebrow={context === 'created' ? 'Key created' : 'Key rotated'}
   title="Copy this secret now."
-  description="The full proxy key is shown once. It cannot be retrieved after this panel closes."
+  description={context === 'created'
+    ? 'Your new proxy key is shown once. It cannot be retrieved after this panel closes.'
+    : 'Your rotated proxy key is shown once. It cannot be retrieved after this panel closes.'}
   size="wide"
   {onClose}
 >

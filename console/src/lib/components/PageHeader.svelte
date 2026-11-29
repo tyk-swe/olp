@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
 
   let {
     title,
     description,
+    back,
     meta,
     actions
   }: {
     title: string;
     description?: string;
+    back?: { href: string; label: string };
     meta?: Snippet;
     actions?: Snippet;
   } = $props();
@@ -16,6 +19,12 @@
 
 <header class="page-head">
   <div class="heading">
+    {#if back}
+      <a class="back" href={back.href}>
+        <NavIcon name="back" size={16} />
+        {back.label}
+      </a>
+    {/if}
     <div class="title-row">
       <h1 class="page-title">{title}</h1>
       {#if meta}<div class="meta">{@render meta()}</div>{/if}
@@ -40,19 +49,29 @@
     flex: 1 1 28rem;
   }
 
+  .back {
+    display: inline-flex;
+    min-height: var(--control-height-sm);
+    align-items: center;
+    gap: 0.375rem;
+    margin: 0 0 0.5rem -0.625rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: var(--radius-pill);
+    color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+  }
+
+  .back:hover {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
   .title-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 0.875rem;
-  }
-
-  .page-title {
-    font-size: clamp(1.6rem, 3.2vw, 2.125rem);
-  }
-
-  .page-description {
-    margin-top: 0.5rem;
   }
 
   .meta,
@@ -61,5 +80,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  @media (pointer: coarse) {
+    .back {
+      min-height: var(--control-height-touch);
+    }
   }
 </style>

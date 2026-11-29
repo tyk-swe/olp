@@ -1,0 +1,94 @@
+.table-shell {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.data-table :is(th, td) {
+  padding: 0.625rem 1rem;
+  border-bottom: 1px solid var(--border-hairline);
+  overflow-wrap: break-word;
+  vertical-align: middle;
+}
+
+.data-table th {
+  font-weight: 500;
+  text-align: left;
+}
+
+.data-table thead th {
+  height: 2.5rem;
+  border-bottom-color: var(--border);
+  color: var(--foreground-muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.data-table tbody tr {
+  height: 3rem;
+}
+
+.data-table tbody tr:last-child :is(td, th) {
+  border-bottom: 0;
+}
+
+.data-table code {
+  overflow-wrap: anywhere;
+}
+
+.data-table .button {
+  white-space: nowrap;
+}
+
+:is(.provider-table, .key-table, .route-section, .recent-table) .data-table {
+  min-width: 42rem;
+}
+
+.scroll-table {
+  margin-top: 1.5rem;
+}
+
+.section > h2 + .scroll-table,
+.section > p + .scroll-table,
+.stack-card .scroll-table {
+  margin-top: 0.75rem;
+}
+
+.list-pager {
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+}
+
+@media (hover: hover) {
+  .data-table tbody tr:hover :is(td, th) {
+    background: var(--surface-subtle);
+  }
+}
+
+@media (max-width: 40rem) {
+  .table-shell .data-table :is(th, td):first-child:not(:only-child) {
+    position: sticky;
+    z-index: 1;
+    left: 0;
+    max-width: 45vw;
+    background: var(--surface);
+  }
+}
+
+@media (forced-colors: active) {
+  .data-table tbody tr:hover {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}

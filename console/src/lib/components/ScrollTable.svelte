@@ -65,7 +65,7 @@
     width: 1.75rem;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--motion);
+    transition: opacity var(--duration-popover) var(--ease-out);
   }
 
   .scroll-table::before {
@@ -74,7 +74,7 @@
     border-bottom-left-radius: var(--radius-card);
     background: linear-gradient(
       to right,
-      color-mix(in srgb, var(--canvas) 75%, transparent),
+      color-mix(in srgb, var(--foreground) 8%, transparent),
       transparent
     );
   }
@@ -85,7 +85,7 @@
     border-bottom-right-radius: var(--radius-card);
     background: linear-gradient(
       to left,
-      color-mix(in srgb, var(--canvas) 75%, transparent),
+      color-mix(in srgb, var(--foreground) 8%, transparent),
       transparent
     );
   }
@@ -93,6 +93,12 @@
   .scroll-table[data-scroll-left]::before,
   .scroll-table[data-scroll-right]::after {
     opacity: 1;
+  }
+
+  @media (max-width: 40rem) {
+    .scroll-table::before {
+      display: none;
+    }
   }
 
   @media (forced-colors: active) {

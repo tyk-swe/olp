@@ -1,6 +1,7 @@
 import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { mountWithState } from '#test/mount.js';
+import { eventually } from '#test/eventually.js';
 import Dialog from './Dialog.svelte';
 import SecretDialog from './SecretDialog.svelte';
 
@@ -18,14 +19,13 @@ const contentWithCloseAction = createRawSnippet<[() => void]>((getClose) => ({
 }));
 
 describe('Dialog', () => {
-  it('renders eyebrow, title and description, focuses autofocus control, and restores opener focus', async () => {
+  it('renders title and description, focuses autofocus control, and restores opener focus', async () => {
     const opener = document.createElement('button');
     document.body.append(opener);
     opener.focus();
     const { target, unmount } = mountWithState(
       Dialog,
       {
-        eyebrow: 'Security',
         title: 'Confirm action',
         description: 'Review before continuing.',
         children: contentWithAutofocus
@@ -35,9 +35,6 @@ describe('Dialog', () => {
 
     const dialog = target.querySelector('dialog');
     expect(dialog?.open).toBe(true);
-    expect(target.querySelector('.eyebrow')?.textContent?.trim()).toBe(
-      'Security'
-    );
     expect(dialog?.getAttribute('aria-labelledby')).toBeTruthy();
     expect(dialog?.getAttribute('aria-describedby')).toBeTruthy();
     expect(document.activeElement).toBe(target.querySelector('#dialog-input'));
@@ -77,6 +74,26 @@ describe('Dialog', () => {
     expect(document.documentElement.classList.contains('dialog-open')).toBe(
       false
     );
+  });
+
+  it('reports closing only after the exit animation has finished', async () => {
+    const exit = Promise.withResolvers<void>();
+    const onClose = vi.fn();
+    const { target } = mountWithState(
+      Dialog,
+      { title: 'Leaving', children: contentWithCloseAction, onClose },
+      { attach: true }
+    );
+    const dialog = target.querySelector('dialog')!;
+    dialog.getAnimations = () => [{ finished: exit.promise } as never];
+
+    target.querySelector<HTMLButtonElement>('[data-done]')!.click();
+
+    expect(dialog.open).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    exit.resolve();
+    await eventually(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
   it('dismisses on backdrop click by default and ignores backdrop click when dismissOnBackdrop is false', () => {
@@ -142,7 +159,6 @@ describe('SecretDialog', () => {
     const { target, unmount } = mountWithState(
       SecretDialog,
       {
-        eyebrow: 'Key created',
         title: 'Copy this secret now.',
         description: 'Shown once.',
         onClose,
@@ -154,9 +170,6 @@ describe('SecretDialog', () => {
     expect(dialog?.classList.contains('dialog')).toBe(true);
     expect(document.documentElement.classList.contains('dialog-open')).toBe(
       true
-    );
-    expect(target.querySelector('.eyebrow')?.textContent?.trim()).toBe(
-      'Key created'
     );
 
     dialog?.click();

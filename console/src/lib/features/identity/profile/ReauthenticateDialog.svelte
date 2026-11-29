@@ -45,7 +45,6 @@
 </script>
 
 <Dialog
-  eyebrow="Security"
   {title}
   {description}
   {busy}

@@ -200,6 +200,11 @@ export function stateLabel(value?: string | null): string {
   return value ? value.replaceAll('_', ' ') : 'unknown';
 }
 
+export function stateTitle(value?: string | null): string {
+  const label = stateLabel(value);
+  return `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+}
+
 const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
 
 /**

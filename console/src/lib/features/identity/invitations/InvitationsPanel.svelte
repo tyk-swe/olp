@@ -147,7 +147,6 @@
 
 {#if invitationSecret}
   <SecretDialog
-    eyebrow="Invitation created"
     title="Copy the invitation link now."
     description={`The token is displayed once and expires at ${formatDate(invitationSecret.invitation.expires_at)}.`}
     onClose={() => {

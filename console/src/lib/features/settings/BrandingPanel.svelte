@@ -12,7 +12,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { updateBranding } from './api.js';
 
-  const defaultAccent = '#2f64ee';
+  const defaultAccent = '#000000';
   const access = useRole();
   const queryClient = useQueryClient();
   const identity = useBranding();
@@ -150,9 +150,8 @@
       </button>
     </fieldset>
     <p class="muted">
-      Primary buttons use this color with white text, so it needs at least 4.5:1
-      contrast against white. The console derives lighter and darker shades that
-      stay readable on every surface.
+      Primary buttons, focus rings and charts use this color. White text sits on
+      it, so it needs 4.5:1 contrast against white.
     </p>
     {#if logo}<img
         class="logo-preview"

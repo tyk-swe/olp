@@ -26,9 +26,6 @@ describe('ReauthenticateDialog', () => {
     expect(document.documentElement.classList.contains('dialog-open')).toBe(
       true
     );
-    expect(target.querySelector('.eyebrow')?.textContent?.trim()).toBe(
-      'Security'
-    );
     expect(document.activeElement).toBe(password);
 
     await unmount();

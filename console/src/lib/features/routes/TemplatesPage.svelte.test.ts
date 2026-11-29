@@ -216,8 +216,10 @@ it.each([false, true])(
     button('Apply template')?.click();
     flushSync();
     button('Confirm apply template')?.click();
-    await eventually(() => expect(button('Apply template')).toBeDefined());
-    expect(applied).toHaveBeenCalledOnce();
+    await eventually(() => expect(applied).toHaveBeenCalledOnce());
+    await eventually(() =>
+      expect(button('Apply template')?.disabled).toBe(false)
+    );
     expect((await fetchListing()).items).toEqual([placed]);
   }
 );

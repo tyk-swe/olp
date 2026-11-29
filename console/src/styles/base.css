@@ -1,0 +1,240 @@
+#svelte-root {
+  display: contents;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border: 0 solid;
+}
+
+:where(h1, h2, h3, h4, p, figure, blockquote, dl, dd) {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+:where(ol, ul, menu) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(img, svg, video, canvas) {
+  display: block;
+  max-width: 100%;
+}
+
+:where(button, input, select, textarea) {
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+:where(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+small {
+  font-size: 80%;
+}
+
+strong,
+b {
+  font-weight: 600;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+html {
+  min-width: 20rem;
+  background: var(--canvas);
+  font-family: var(--font-sans);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 5rem;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+html:has(.form-actions.is-sticky) {
+  scroll-padding-bottom: 5.5rem;
+}
+
+body {
+  min-width: 20rem;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--canvas);
+  color: var(--foreground);
+  font-size: var(--text-body-sm);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+button,
+a,
+summary,
+label {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button:not(:disabled),
+summary,
+[href] {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 0.75rem;
+  left: 0.75rem;
+  display: inline-flex;
+  min-height: var(--control-height-touch);
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 500;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+.page-title {
+  max-width: 48rem;
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.page-description {
+  max-width: 44rem;
+  margin: 0.375rem 0 0;
+  color: var(--foreground-muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.lede {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--foreground-muted);
+}
+
+.muted {
+  color: var(--foreground-muted);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --canvas: Canvas;
+    --sidebar: Canvas;
+    --surface: Canvas;
+    --surface-subtle: Canvas;
+    --surface-hover: Canvas;
+    --surface-raised: Canvas;
+    --surface-selected: Canvas;
+    --field: Field;
+    --foreground: CanvasText;
+    --foreground-muted: CanvasText;
+    --foreground-subtle: CanvasText;
+    --border: ButtonBorder;
+    --border-hairline: ButtonBorder;
+    --border-strong: ButtonText;
+    --border-field: ButtonBorder;
+    --primary: ButtonFace;
+    --primary-hover: ButtonFace;
+    --primary-foreground: ButtonText;
+    --primary-edge: ButtonText;
+    --focus: Highlight;
+    --chart: CanvasText;
+    --success: CanvasText;
+    --success-soft: Canvas;
+    --warning: CanvasText;
+    --warning-soft: Canvas;
+    --danger: CanvasText;
+    --danger-soft: Canvas;
+    --backdrop: Canvas;
+  }
+}

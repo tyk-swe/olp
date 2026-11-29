@@ -166,7 +166,6 @@
 {#if tokenSecret}
   {@const created = tokenSecret}
   <SecretDialog
-    eyebrow="Management token created"
     title="Copy the token secret now."
     description={`The secret is displayed once and expires at ${formatDate(created.expires_at)}. Store it somewhere safe; it cannot be recovered.`}
     onClose={() => {

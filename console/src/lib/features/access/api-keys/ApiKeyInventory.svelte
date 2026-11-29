@@ -304,7 +304,6 @@
 
 {#if rotating}
   <SecretDialog
-    eyebrow="Explicit rotation"
     title={`Rotate ${rotating.name}`}
     description="Generate a new secret and choose how long the previous secret remains valid. All versions share the key's current permissions, limits and budgets."
     onClose={() => {

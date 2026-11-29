@@ -33,7 +33,7 @@
 
 <button
   bind:this={trigger}
-  class="button button-secondary trigger"
+  class="button button-quiet button-icon trigger"
   type="button"
   popovertarget="{id}-menu"
   aria-label={label}
@@ -44,7 +44,7 @@
 <div
   bind:this={panel}
   id="{id}-menu"
-  class="menu"
+  class="menu popover-surface"
   popover="auto"
   aria-label={label}
   ontoggle={place}
@@ -55,8 +55,6 @@
 
 <style>
   .trigger {
-    min-width: 2.75rem;
-    padding-inline: 0.5rem;
     color: var(--foreground-muted);
   }
 
@@ -65,48 +63,45 @@
     inset: auto;
     min-width: 13rem;
     margin: 0;
-    padding: 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface-raised);
-    color: var(--foreground);
-    box-shadow: var(--shadow-overlay);
+    padding: 0.375rem;
+    transform-origin: top right;
   }
 
   .menu:popover-open {
     display: grid;
-    animation: pop-in 180ms var(--ease-out);
+    gap: 1px;
   }
 
   .menu :global(:is(a, button)) {
     display: flex;
-    min-height: 2.5rem;
+    min-height: var(--control-height);
     width: 100%;
     align-items: center;
-    padding: 0.4rem 0.75rem;
-    border-radius: var(--radius-control);
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: var(--radius-item);
     background: transparent;
-    color: var(--foreground-subtle);
+    color: var(--foreground);
     font-size: var(--text-body-sm);
     text-align: left;
     text-decoration: none;
-    transition:
-      background-color var(--motion),
-      color var(--motion);
   }
 
-  .menu :global(:is(a, button):hover:not(:disabled)) {
+  .menu :global(:is(a, button):is(:hover, :focus-visible):not(:disabled)) {
     background: var(--surface-hover);
-    color: var(--foreground-hover);
+  }
+
+  .menu :global(:is(a, button):focus-visible) {
+    outline-offset: -2px;
   }
 
   .menu :global(:is(a, button).danger) {
     color: var(--danger);
   }
 
-  .menu :global(:is(a, button).danger:hover:not(:disabled)) {
+  .menu
+    :global(:is(a, button).danger:is(:hover, :focus-visible):not(:disabled)) {
     background: var(--danger-soft);
-    color: var(--danger);
   }
 
   .menu :global(:is(a, button):disabled) {
@@ -114,7 +109,13 @@
   }
 
   .menu :global(hr) {
-    margin: 0.3rem 0;
+    margin: 0.25rem 0;
     border-top: 1px solid var(--border-hairline);
+  }
+
+  @media (pointer: coarse) {
+    .menu :global(:is(a, button)) {
+      min-height: var(--control-height-touch);
+    }
   }
 </style>

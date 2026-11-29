@@ -54,11 +54,12 @@ func TestDerivedAccentShadesStayReadableOnConsoleSurfaces(t *testing.T) {
 					fg, bg  rgb
 					minimum float64
 				}{
-					{"300", shade(scale.S300), consoleVoid, 7},
-					{"400", shade(scale.S400), consoleHover, 4.5},
+					{"300", shade(scale.S300), consoleDark, 7},
+					{"400", shade(scale.S400), consoleDarkHover, 4.5},
 					{"500", white, shade(scale.S500), 4.5},
 					{"600", white, shade(scale.S600), 4.5},
-					{"700", shade(scale.S700), consolePaper, 4.5},
+					{"500", shade(scale.S500), consoleLightHover, 3},
+					{"700", shade(scale.S700), consoleLightHover, 4.5},
 				}
 				for _, check := range checks {
 					if got := contrast(check.fg, check.bg); got < check.minimum {
@@ -99,13 +100,13 @@ func TestNormalizeAccent(t *testing.T) {
 }
 
 func TestAccentSurfacesMatchConsoleTheme(t *testing.T) {
-	css, err := os.ReadFile("../../console/src/app.css")
+	css, err := os.ReadFile("../../console/src/styles/tokens.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for token, surface := range map[string]rgb{"void": consoleVoid, "carbon-hover": consoleHover, "paper": consolePaper} {
+	for token, surface := range map[string]rgb{"ink": consoleDark, "ink-hover": consoleDarkHover, "paper-hover": consoleLightHover} {
 		if declaration := fmt.Sprintf("--color-%s: %s;", token, surface); !strings.Contains(string(css), declaration) {
-			t.Errorf("app.css lacks %q, so derived accent shades may not clear contrast on that surface", declaration)
+			t.Errorf("tokens.css lacks %q, so derived accent shades may not clear contrast on that surface", declaration)
 		}
 	}
 }

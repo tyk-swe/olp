@@ -20,11 +20,11 @@ type accentScale struct {
 }
 
 var (
-	white        = rgb{0xff, 0xff, 0xff}
-	black        = rgb{}
-	consoleVoid  = rgb{0x05, 0x06, 0x08}
-	consoleHover = rgb{0x17, 0x1b, 0x24}
-	consolePaper = rgb{0xec, 0xef, 0xf4}
+	white             = rgb{0xff, 0xff, 0xff}
+	black             = rgb{}
+	consoleDark       = rgb{0x10, 0x10, 0x10}
+	consoleDarkHover  = rgb{0x24, 0x24, 0x24}
+	consoleLightHover = rgb{0xed, 0xed, 0xed}
 )
 
 func normalizeAccent(raw string) (string, error) {
@@ -45,11 +45,11 @@ func deriveAccent(accent string) (accentScale, error) {
 		return accentScale{}, problem.Invalid("accent", "Choose a darker brand color. White button text needs 4.5:1 contrast.")
 	}
 	return accentScale{
-		S300: firstPassing(base, white, 0, consoleVoid, 7).String(),
-		S400: firstPassing(base, white, 0, consoleHover, 4.5).String(),
+		S300: firstPassing(base, white, 0, consoleDark, 7).String(),
+		S400: firstPassing(base, white, 0, consoleDarkHover, 4.5).String(),
 		S500: base.String(),
 		S600: mix(base, black, 15).String(),
-		S700: firstPassing(base, black, 30, consolePaper, 4.5).String(),
+		S700: firstPassing(base, black, 30, consoleLightHover, 4.5).String(),
 	}, nil
 }
 

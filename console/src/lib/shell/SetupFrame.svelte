@@ -1,7 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import type { Snippet } from 'svelte';
-  import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
   import { productName, useBranding } from '#lib/shell/branding/api.js';
   import RouteDiagram from '#lib/shell/RouteDiagram.svelte';
@@ -12,7 +11,6 @@
   const headline = 'One control point for every model route.'.split(' ');
 </script>
 
-<BrandingHead />
 <a class="skip-link" href="#setup-content">Skip to setup</a>
 <main class="setup-shell" id="setup-content" tabindex="-1">
   <div class="setup-header">

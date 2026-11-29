@@ -6,12 +6,14 @@
     body,
     confirmLabel,
     danger = false,
+    disabled = false,
     onSettle
   }: {
     title: string;
     body: string;
     confirmLabel: string;
     danger?: boolean;
+    disabled?: boolean;
     onSettle: (confirmed: boolean) => void;
   } = $props();
 
@@ -34,6 +36,7 @@
         class:button-primary={!danger}
         class:button-danger={danger}
         type="button"
+        {disabled}
         onclick={() => {
           confirmed = true;
           close();
@@ -51,5 +54,6 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.5rem;
+    margin-top: 0.5rem;
   }
 </style>

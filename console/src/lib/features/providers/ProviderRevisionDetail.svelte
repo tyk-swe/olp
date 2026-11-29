@@ -54,7 +54,6 @@
 </script>
 
 <SecretDialog
-  eyebrow="Immutable revision"
   title={`Revision ${viewed.revision}`}
   description="Configuration and model inventory captured when this revision was activated. Credential material is never returned."
   size="wide"

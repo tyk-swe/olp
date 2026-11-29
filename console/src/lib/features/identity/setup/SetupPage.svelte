@@ -47,7 +47,7 @@
 <SetupFrame>
   {#if setupView === 'checking'}
     <div class="status-card" role="status">
-      <BrandMark size={40} animated />
+      <BrandMark size={40} />
       <h2>Checking this installation</h2>
       <p>
         The console is asking the local control API whether first-run setup is
