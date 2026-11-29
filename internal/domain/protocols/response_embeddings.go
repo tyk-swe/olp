@@ -233,7 +233,7 @@ func decodeVertexEmbeddings(body []byte, route, encoding string, request *wire.R
 	}
 	values := make([][]float64, len(predictions))
 	var tokens int64
-	var usage *wire.Usage
+	var counted int
 	for i, v := range predictions {
 		prediction, e := object(v)
 		if e != nil {
@@ -256,8 +256,12 @@ func decodeVertexEmbeddings(body []byte, route, encoding string, request *wire.R
 				return nil, protocolError("invalid embeddings usage")
 			}
 			tokens += n
-			usage = &wire.Usage{InputTokens: tokens, TotalTokens: tokens}
+			counted++
 		}
+	}
+	var usage *wire.Usage
+	if counted == len(predictions) {
+		usage = &wire.Usage{InputTokens: tokens, TotalTokens: tokens}
 	}
 	return nativeEmbeddingsCompletion(values, route, encoding, usage)
 }

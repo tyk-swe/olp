@@ -593,8 +593,9 @@ func mediaCases(t *testing.T) []mediaCase {
 		{name: "gemini speech", operation: media.OpSpeech, path: "/v1/audio/speech", provider: mediaVendor("gemini", "google"),
 			json:    `{"model":"{route}","input":"hello there","voice":"Kore","response_format":"wav"}`,
 			replies: mediaReplyOK("application/json", `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;codec=pcm;rate=24000","data":"AAAAAA=="}}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":5,"totalTokenCount":8}}`)},
+		// Thought tokens bill as output, https://ai.google.dev/gemini-api/docs/pricing, accessed 2026-11-28.
 		{name: "gemini transcription", operation: media.OpTranscription, path: "/v1/audio/transcriptions", provider: mediaVendor("gemini", "google"),
-			files: []mediaFile{wav}, replies: mediaReplyOK("application/json", `{"candidates":[{"content":{"parts":[{"text":"hello there"}]}}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":3,"totalTokenCount":33}}`)},
+			files: []mediaFile{wav}, replies: mediaReplyOK("application/json", `{"candidates":[{"content":{"parts":[{"text":"hello there"}]}}],"usageMetadata":{"promptTokenCount":30,"cachedContentTokenCount":20,"candidatesTokenCount":3,"thoughtsTokenCount":6,"totalTokenCount":39}}`)},
 	}
 }
 

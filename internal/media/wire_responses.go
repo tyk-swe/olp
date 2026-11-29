@@ -26,13 +26,17 @@ type ImageArtifact struct {
 }
 
 type ImageUsage struct {
-	InputTokens       int64
-	OutputTokens      int64
-	TotalTokens       int64
-	AudioInputTokens  *int64
-	AudioOutputTokens *int64
-	ImageInputTokens  *int64
-	ImageOutputTokens *int64
+	InputTokens            int64
+	OutputTokens           int64
+	TotalTokens            int64
+	CachedInputTokens      *int64
+	ReasoningTokens        *int64
+	AudioInputTokens       *int64
+	AudioOutputTokens      *int64
+	ImageInputTokens       *int64
+	ImageOutputTokens      *int64
+	CachedAudioInputTokens *int64
+	CachedImageInputTokens *int64
 }
 
 type imageTokenDetailWire struct {

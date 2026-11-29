@@ -165,6 +165,10 @@ semantic versioning and take their source from root `package.json`. The
   succeeded and the reference was silently dropped, so the stored credential
   was only the pasted value.
 
+- Gemini image, speech and transcription usage counts thought tokens as output
+  and bills cached input at the cached rate. A reply with an invalid count is
+  delivered with its usage unobserved.
+- A partial Vertex embedding token count is left unobserved.
 - Planning an unchanged configuration export no longer replaces a provider
   whose billing import has an AWS, Azure or Google scope.
 

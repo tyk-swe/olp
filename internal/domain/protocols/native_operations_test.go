@@ -206,6 +206,9 @@ func TestEmbeddingAndRerankUsageAccounting(t *testing.T) {
 		{"OpenAI usage absent", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `}`, `null`},
 		{"OpenAI usage without counts", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `,"usage":{}}`, ""},
 		{"Vertex predictions are summed", wire.VertexEmbeddings, wire.Embeddings, embeddings, `{"predictions":[{"embeddings":{"values":[0.5],"statistics":{"token_count":3}}},{"embeddings":{"values":[0.25],"statistics":{"token_count":4}}}]}`, `{"input_tokens":7,"output_tokens":0,"total_tokens":7}`},
+		// token_count covers one prediction's input,
+		// https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/text-embeddings-api, accessed 2026-11-28.
+		{"Vertex partial counts are unobserved", wire.VertexEmbeddings, wire.Embeddings, embeddings, `{"predictions":[{"embeddings":{"values":[0.5],"statistics":{"token_count":3}}},{"embeddings":{"values":[0.25]}}]}`, `null`},
 		{"Vertex negative count", wire.VertexEmbeddings, wire.Embeddings, embeddings, `{"predictions":[{"embeddings":{"values":[0.5],"statistics":{"token_count":-1}}},{"embeddings":{"values":[0.25],"statistics":{"token_count":4}}}]}`, ""},
 		{"Bedrock Titan", wire.BedrockEmbeddings, wire.Embeddings, single, `{"embedding":[0.5],"inputTextTokenCount":5}`, `{"input_tokens":5,"output_tokens":0,"total_tokens":5}`},
 		{"Bedrock Titan without count", wire.BedrockEmbeddings, wire.Embeddings, single, `{"embedding":[0.5]}`, ""},
