@@ -4,14 +4,13 @@ import (
 	"context"
 	"reflect"
 
-	"github.com/tyk-swe/olp/internal/identity"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/settings"
 )
 
 const mfaDetail = "Change the local sign-in policy; factors, challenges and recovery codes remain installation-local."
@@ -48,19 +47,19 @@ func MFAApplier(desired Settings) promotion.Applier {
 		if desired.RequireLocalMFA == nil {
 			return nil
 		}
-		return identity.SetLocalMFARequired(ctx, tx, p, *desired.RequireLocalMFA)
+		return settings.SetLocalMFARequired(ctx, tx, p, *desired.RequireLocalMFA)
 	}
 }
 
 func TimeZoneApplier(desired Settings) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		return access.ApplyBudgetTimeZone(ctx, tx, p, desired.TimeZone)
+		return settings.ApplyBudgetTimeZone(ctx, tx, p, desired.TimeZone)
 	}
 }
 
 func BudgetApplier(desired Settings) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		changed, err := access.ApplyInstallationBudget(ctx, tx, p, desired.Budget)
+		changed, err := settings.ApplyInstallationBudget(ctx, tx, p, desired.Budget)
 		if err != nil || !changed {
 			return err
 		}

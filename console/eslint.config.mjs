@@ -62,7 +62,6 @@ const apiModules = [
   'src/lib/features/providers/providerProfiles.ts',
   'src/lib/features/providers/providers.ts',
   'src/lib/features/providers/revisions.ts',
-  'src/lib/shell/branding/branding.ts',
   'src/lib/features/usage/discounts.ts',
   'src/lib/features/usage/pricing.ts',
   'src/lib/features/usage/pricingSources.ts',
@@ -75,6 +74,26 @@ const mutationHeaderLiteral = {
   selector: 'Literal[value=/^(Idempotency-Key|If-Match)$/]',
   message:
     'Build mutation headers with ifMatch, mutationHeaders or createHeaders from #lib/management/http.js.'
+};
+const tryInComponent = {
+  selector: 'TryStatement',
+  message:
+    'Components do not catch errors. Run a write through useAction or useMutation from #lib/editing/action.svelte.js, and move other fallible logic into a .ts module.'
+};
+const throwInComponent = {
+  selector: 'ThrowStatement',
+  message:
+    'Components do not throw errors. Return a Validation from a .ts module and report it with action.check or formProblem.'
+};
+const directPrincipalListener = {
+  selector:
+    "CallExpression[callee.object.name='authLifecycle'][callee.property.name='onPrincipalChange']",
+  message:
+    'Use usePrincipalLifetime from #lib/editing/mutationIntent.svelte.js instead of subscribing to authLifecycle.onPrincipalChange directly.'
+};
+const rawDialogElement = {
+  selector: 'SvelteElement[name.name="dialog"]',
+  message: 'Compose #lib/components/Dialog.svelte instead of a raw <dialog>.'
 };
 const typeScriptRecommendedRules = tseslint.configs.recommended.reduce(
   (rules, config) => ({ ...rules, ...config.rules }),
@@ -202,6 +221,17 @@ export default [
   {
     files: sourceFiles,
     ignores: ['src/lib/management/**', ...testFiles],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        mutationHeaderLiteral,
+        directPrincipalListener
+      ]
+    }
+  },
+  {
+    files: ['src/lib/editing/**/*.ts', 'src/lib/session/**/*.ts'],
+    ignores: testFiles,
     rules: { 'no-restricted-syntax': ['error', mutationHeaderLiteral] }
   },
   {
@@ -211,11 +241,23 @@ export default [
       'no-restricted-syntax': [
         'error',
         mutationHeaderLiteral,
-        {
-          selector: 'TryStatement',
-          message:
-            'Components do not catch errors. Run a write through useAction or useMutation from #lib/editing/action.svelte.js, and move other fallible logic into a .ts module.'
-        }
+        directPrincipalListener,
+        tryInComponent,
+        throwInComponent
+      ]
+    }
+  },
+  {
+    files: ['src/lib/features/**/*.svelte', 'src/lib/components/**/*.svelte'],
+    ignores: ['src/lib/components/Dialog.svelte', ...testFiles],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        mutationHeaderLiteral,
+        directPrincipalListener,
+        tryInComponent,
+        throwInComponent,
+        rawDialogElement
       ]
     }
   },

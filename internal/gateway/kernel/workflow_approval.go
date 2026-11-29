@@ -231,7 +231,7 @@ func (s *Server) pauseWorkflow(ctx context.Context, x *Call, completion *wire.Co
 			}
 		}
 	})
-	return &workflowPause{ID: "resp_" + x.request.accountingID(), CreatedAt: time.Now().Unix(), Model: x.named().Slug, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
+	return &workflowPause{ID: "resp_" + x.request.accountingID(), CreatedAt: s.Now().Unix(), Model: x.named().Slug, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
 }
 
 func workflowApprovalFrames(pause *workflowPause, maxEvent, maxResponse int) ([]byte, error) {
@@ -365,10 +365,10 @@ type pauseGeminiEvent struct {
 	Approval   *workflowPause         `json:"olp_approval"`
 }
 
-func workflowPauseEvents(family wire.Format, model, id string, pause *workflowPause) ([]pauseSSEEvent, error) {
+func workflowPauseEvents(family wire.Format, model, id string, pause *workflowPause, now time.Time) ([]pauseSSEEvent, error) {
 	switch {
 	case family == wire.Chat:
-		data, err := json.Marshal(pauseChatEvent{ID: "chatcmpl_" + id, Object: "chat.completion.chunk", Created: time.Now().Unix(), Model: model, Choices: []pauseChatChoice{{Delta: pauseChatDelta{Role: "assistant"}, FinishReason: "stop"}}, Approval: pause})
+		data, err := json.Marshal(pauseChatEvent{ID: "chatcmpl_" + id, Object: "chat.completion.chunk", Created: now.Unix(), Model: model, Choices: []pauseChatChoice{{Delta: pauseChatDelta{Role: "assistant"}, FinishReason: "stop"}}, Approval: pause})
 		return []pauseSSEEvent{{data: data}, {data: json.RawMessage("[DONE]")}}, err
 	case family == wire.Anthropic:
 		start, err := json.Marshal(pauseMessageStart{Type: "message_start", Message: pauseMessage{ID: "msg_" + id, Type: "message", Role: "assistant", Model: model, Content: []json.RawMessage{}}})
@@ -382,7 +382,7 @@ func workflowPauseEvents(family wire.Format, model, id string, pause *workflowPa
 		stop, err := json.Marshal(pauseMessageStop{Type: "message_stop"})
 		return []pauseSSEEvent{{name: "message_start", data: start}, {name: "message_delta", data: delta}, {name: "message_stop", data: stop}}, err
 	case family == wire.Responses:
-		data, err := json.Marshal(pauseResponseEvent{Type: "response.incomplete", Response: pauseResponse{ID: "resp_" + id, Object: "response", CreatedAt: time.Now().Unix(), Model: model, Status: "incomplete", Output: []json.RawMessage{}, Approval: pause}})
+		data, err := json.Marshal(pauseResponseEvent{Type: "response.incomplete", Response: pauseResponse{ID: "resp_" + id, Object: "response", CreatedAt: now.Unix(), Model: model, Status: "incomplete", Output: []json.RawMessage{}, Approval: pause}})
 		return []pauseSSEEvent{{name: "response.incomplete", data: data}}, err
 	case family.Surface() == "gemini":
 		data, err := json.Marshal(pauseGeminiEvent{Candidates: []pauseGeminiCandidate{{Content: pauseGeminiContent{Role: "model", Parts: []json.RawMessage{}}, FinishReason: "STOP"}}, Approval: pause})
@@ -392,11 +392,11 @@ func workflowPauseEvents(family wire.Format, model, id string, pause *workflowPa
 	}
 }
 
-func workflowPauseFrames(family wire.Format, model, id string, pause *workflowPause, maxEvent, maxResponse int) ([]byte, error) {
+func workflowPauseFrames(family wire.Format, model, id string, pause *workflowPause, maxEvent, maxResponse int, now time.Time) ([]byte, error) {
 	if len(pause.Output) > 0 {
 		return workflowApprovalFrames(pause, maxEvent, maxResponse)
 	}
-	events, err := workflowPauseEvents(family, model, id, pause)
+	events, err := workflowPauseEvents(family, model, id, pause, now)
 	if err != nil {
 		return nil, ErrResponseTooLarge
 	}

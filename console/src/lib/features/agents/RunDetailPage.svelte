@@ -9,8 +9,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { getRun, listRunSpans } from './api';
-  import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
 
   let { runID }: { runID: string } = $props();
@@ -18,27 +17,13 @@
   const selectedSpanID = $derived(page.url.searchParams.get('span_id'));
   const pagination = $state(emptyCursorHistory());
   const access = useRole();
-  const run = createQuery(() => ({
-    queryKey: agentKeys.run(runID),
-    queryFn: () => getRun(runID),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
-  const spans = createQuery(() => ({
-    queryKey: agentKeys.runSpans(runID, pagination.cursor),
-    queryFn: () => listRunSpans(runID, pagination.cursor),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
+  const run = createQuery(() => agentQueries.run(runID));
+  const spans = createQuery(() =>
+    agentQueries.runSpans(runID, pagination.cursor)
+  );
   const selectedSpan = createQuery(() => ({
-    queryKey: agentKeys.runSpans(runID, undefined, selectedSpanID ?? undefined),
-    queryFn: () => listRunSpans(runID, undefined, selectedSpanID ?? undefined),
-    enabled: !!selectedSpanID && !!run.data && !run.error,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
+    ...agentQueries.runSpans(runID, undefined, selectedSpanID ?? undefined),
+    enabled: !!selectedSpanID && !!run.data && !run.error
   }));
   const spanStatus = ['Unset', 'OK', 'Error'];
   function spanTime(nanos: string): string {

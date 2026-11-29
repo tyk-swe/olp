@@ -1,8 +1,8 @@
 import { createQuery } from '@tanstack/svelte-query';
 import type { EntityOption } from '#lib/components/entityOptions.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
-import { type User } from '#lib/domain/users/api.js';
-import { userQueries } from '#lib/domain/users/queries.js';
+import type { User } from './api.js';
+import { userQueries } from './queries.js';
 
 const person = (user: User): EntityOption => ({
   value: user.id,

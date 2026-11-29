@@ -1114,3 +1114,32 @@ func TestPassCancellationStopsFurtherWavesAndReleasesClaimed(t *testing.T) {
 		}
 	})
 }
+
+func TestRunCheckpointsWithUncancelledContextOnShutdown(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	var checkpointCtxErr error
+	var checkpointCalls int
+
+	store := &fakeSettlementStore{
+		claimFn: func(claimCtx context.Context, _ int) ([]resources.RetainedClaim, error) {
+			cancel()
+			return nil, claimCtx.Err()
+		},
+		checkpointFn: func(checkpointCtx context.Context, _ workerhealth.Outcome) error {
+			checkpointCalls++
+			checkpointCtxErr = checkpointCtx.Err()
+			return nil
+		},
+	}
+
+	worker := &Worker{settlements: store, heartbeatInterval: time.Hour}
+	worker.Run(ctx)
+
+	if checkpointCalls != 1 {
+		t.Fatalf("checkpoint calls = %d, want 1", checkpointCalls)
+	}
+	if checkpointCtxErr != nil {
+		t.Fatalf("checkpoint ctx.Err() = %v, want nil despite parent cancellation", checkpointCtxErr)
+	}
+}

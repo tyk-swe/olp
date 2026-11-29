@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/management"
 )
@@ -151,9 +152,7 @@ func readCodeBindings(path string) (contract.ConfigurationCodeBindings, error) {
 		return contract.ConfigurationCodeBindings{}, err
 	}
 	var bindings contract.ConfigurationCodeBindings
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&bindings); err != nil {
+	if err := oif.DecodeStrict(data, &bindings); err != nil {
 		return contract.ConfigurationCodeBindings{}, errors.New("code bindings must map credentials, users and api_keys to destination UUIDs")
 	}
 	return bindings, nil

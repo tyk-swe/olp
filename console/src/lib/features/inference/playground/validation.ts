@@ -1,5 +1,8 @@
-import { isJsonObject, parseJsonObject } from '#lib/editing/json.js';
-import { captureResult } from '#lib/editing/result.js';
+import {
+  isJsonObject,
+  parseJson as parseJsonValue,
+  parseJsonObject
+} from '#lib/editing/json.js';
 import {
   nativeObject,
   replaceNative,
@@ -54,7 +57,7 @@ type InspectionRequestInput = {
 };
 
 function parseJson(value: string): Outcome<unknown> {
-  const parsed = captureResult<unknown>(() => JSON.parse(value));
+  const parsed = parseJsonValue(value);
   return parsed.ok
     ? { ok: true, value: parsed.value }
     : fail('Enter valid JSON.');

@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/grants"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
@@ -96,7 +98,7 @@ func (s *enrollmentService) startGrantEnrollment(r *http.Request, p authz.Princi
 	}
 	var input grantStart
 	if r.ContentLength != 0 {
-		if err := httpkit.DecodeUnique(r, &input, 1<<10); err != nil {
+		if err := httpwire.DecodeUnique(r, &input, 1<<10); err != nil {
 			return httpkit.Reply{}, err
 		}
 	}
@@ -170,7 +172,7 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 		return httpkit.Reply{}, err
 	}
 	var input grantContinuation
-	if err := httpkit.DecodeUnique(r, &input, 2*maxGrantInput); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 2*maxGrantInput); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if input.Input == "" || len(input.Input) > maxGrantInput || strings.ContainsRune(input.Input, 0) {
@@ -238,7 +240,7 @@ func (s *enrollmentService) stageGrant(ctx context.Context, tx pgx.Tx, principal
 	if cfg := locked.Connection.Document(); !cfg.Grant() || cfg.ProfileRevision != enrollment.PluginDigest || cfg.ProfileID != enrollment.ProfileID || change.Enrollment {
 		return enrollmentCompletion{}, stale
 	}
-	credentialID, version, err := grants.Store(ctx, tx, s.access, current.ID, enrollment.PluginDigest, enrollment.ProfileID, grant)
+	credentialID, version, err := s.storeGrantCredential(ctx, tx, current.ID, enrollment.PluginDigest, enrollment.ProfileID, grant)
 	if err != nil {
 		return enrollmentCompletion{}, err
 	}
@@ -246,6 +248,24 @@ func (s *enrollmentService) stageGrant(ctx context.Context, tx pgx.Tx, principal
 		return enrollmentCompletion{}, err
 	}
 	return bindGrant(ctx, tx, grantBinding{ProviderID: current.ID, SlotID: enrollment.SlotID, ExpectedCredentialID: enrollment.ExpectedCredentialID, Credential: grants.Credential{ID: credentialID, Version: version, Principal: grant.Principal}}, stale)
+}
+
+func (s *enrollmentService) storeGrantCredential(ctx context.Context, tx pgx.Tx, providerID, digest, profileID string, grant abi.Grant) (string, int, error) {
+	id := ids.New()
+	facts, err := json.Marshal(grant.Facts)
+	if err != nil {
+		return "", 0, err
+	}
+	var version int
+	if err = tx.QueryRow(ctx, `INSERT INTO olp.provider_credentials(id,provider_id,version,plugin_digest,principal,grant_facts,profile_id)
+		VALUES($1,$2,(SELECT coalesce(max(version),0)+1 FROM olp.provider_credentials WHERE provider_id=$2),$3,$4,$5,$6) RETURNING version`,
+		id, providerID, digest, grant.Principal, facts, profileID).Scan(&version); err != nil {
+		return "", 0, err
+	}
+	if err = grants.Store(ctx, tx, s.access, id, digest, profileID, grant); err != nil {
+		return "", 0, err
+	}
+	return id, version, nil
 }
 
 type claimedEnrollment struct {

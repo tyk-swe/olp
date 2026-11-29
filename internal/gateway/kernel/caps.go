@@ -39,6 +39,7 @@ type capCheck struct {
 // is subject to. An exhausted cap refuses the attempt; a cap whose state
 // cannot be read skips the target, as an unreadable quota does.
 func (s *Server) holdCaps(ctx context.Context, x *Call, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot, deadline time.Time) capCheck {
+	x.commitmentsAt = s.Now()
 	var check capCheck
 	if x.freeRetainedControl() {
 		return check

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 // ValidateTemplateReferences prevents removing templates still used by live local
@@ -31,6 +32,31 @@ func ValidateTemplateReferences(ctx context.Context, q database.Queryer, project
 	for _, name := range names {
 		if _, ok := t[name]; !ok {
 			return problem.Fail(409, "template_in_use", "A referenced template cannot be removed; detach its members first.")
+		}
+	}
+	return nil
+}
+
+func CheckLimitTemplates(ctx context.Context, q database.Queryer, project *string, names ...*string) error {
+	used := false
+	for _, name := range names {
+		if name != nil {
+			used = true
+		}
+	}
+	if !used {
+		return nil
+	}
+	if project == nil {
+		return problem.Invalid("limit_template", "Templates require a project.")
+	}
+	var templates keyauthority.LimitTemplates
+	if err := q.QueryRow(ctx, "SELECT limit_templates FROM olp.projects WHERE id=$1", *project).Scan(&templates); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if _, err := templates.Resolve(name, keyauthority.AdmissionLimits{}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -60,7 +86,7 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 	var input struct {
 		Templates keyauthority.LimitTemplates `json:"templates"`
 	}
-	if err = httpkit.DecodeUnique(r, &input, 64<<10); err != nil {
+	if err = httpwire.DecodeUnique(r, &input, 64<<10); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if input.Templates == nil {

@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -43,6 +44,17 @@ func (x *Call) attemptCostReservation(authority keyauthority.Authority, attempt 
 	return quota.CostReservation{Amount: bound.String(), Charge: charge.String(), RequestID: x.request.accountingID()}
 }
 
+func (s *Server) refreshCommitments(x *Call) {
+	if s.Now != nil {
+		x.commitmentsAt = s.Now()
+	}
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
+			x.currentCommitments = release.Snapshot()
+		}
+	}
+}
+
 // costReservation prices the request for admission: the most it could cost
 // across the attempts it may dispatch, from the price list the gateway holds,
 // which is the revision accounting will pin it to. Settlement bills every
@@ -53,11 +65,7 @@ func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quot
 	if x.workflow != nil {
 		return quota.CostReservation{}
 	}
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
-		}
-	}
+	s.refreshCommitments(x)
 	if !x.costBudgeted(authority) {
 		return quota.CostReservation{}
 	}
@@ -111,11 +119,7 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 	if x.workflow != nil {
 		return nil
 	}
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
-		}
-	}
+	s.refreshCommitments(x)
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil
 	}
@@ -136,11 +140,7 @@ func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keya
 }
 
 func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
-		}
-	}
+	s.refreshCommitments(x)
 	if x.routingInputs == nil && s.deps.Runtime != nil {
 		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
@@ -184,7 +184,7 @@ func (x *Call) attemptCostBound(attempt routing.Attempt) rates.Cost {
 	if x.callerCostExempt() || attempt.Price == nil {
 		return rates.Cost{}
 	}
-	if x.committed(attempt.ProviderID) {
+	if x.committed(attempt.ProviderID, cmp.Or(x.commitmentsAt, x.request.startedAt)) {
 		// Provisioned capacity owes nothing per attempt, so nothing is
 		// reserved for it.
 		return rates.Cost{}
@@ -269,7 +269,7 @@ func (x *Call) targetCostBound(provider routing.Provider, target routing.Target,
 	if x.callerCostExempt() || price == nil {
 		return routing.CostBound{}, false
 	}
-	if x.committed(provider.ID) {
+	if x.committed(provider.ID, cmp.Or(x.commitmentsAt, x.request.startedAt)) {
 		return routing.CostBound{}, true
 	}
 	if x.fixedUsage != nil {
@@ -306,7 +306,7 @@ type FixedUsageBound struct {
 
 // committed reports whether the attempt's provider settled under provisioned
 // capacity, whose usage has a price but no marginal cost.
-func (x *Call) committed(providerID string) bool {
+func (x *Call) committed(providerID string, at time.Time) bool {
 	snapshot := x.Snapshot()
 	if snapshot == nil {
 		return false
@@ -314,7 +314,7 @@ func (x *Call) committed(providerID string) bool {
 	if x.currentCommitments != nil {
 		snapshot = x.currentCommitments
 	}
-	return snapshot.CommitmentAt(providerID, time.Now()) != nil
+	return snapshot.CommitmentAt(providerID, at) != nil
 }
 
 // settledCost is what the request cost, from the attempts that reported usage,

@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type draftRequest struct {
@@ -33,7 +34,7 @@ func decodeChange(r *http.Request, kind, action string) (change, error) {
 	switch action {
 	case "create", "update":
 		var request draftRequest
-		if err := httpkit.DecodeUnique(r, &request, 1<<20); err != nil {
+		if err := httpwire.DecodeUnique(r, &request, 1<<20); err != nil {
 			return change{}, err
 		}
 		if err := request.Draft.Validate(kind); err != nil {
@@ -43,7 +44,7 @@ func decodeChange(r *http.Request, kind, action string) (change, error) {
 		return change{draft: request, input: input}, err
 	case "label":
 		var label labelRequest
-		if err := httpkit.DecodeUnique(r, &label, 1024); err != nil {
+		if err := httpwire.DecodeUnique(r, &label, 1024); err != nil {
 			return change{}, err
 		}
 		input, err := json.Marshal(label)

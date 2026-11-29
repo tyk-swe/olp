@@ -5,17 +5,12 @@
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { getInvestigation } from './api';
-  import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
 
   let { investigationID }: { investigationID: string } = $props();
-  const investigation = createQuery(() => ({
-    queryKey: agentKeys.investigation(investigationID),
-    queryFn: () => getInvestigation(investigationID),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
+  const investigation = createQuery(() =>
+    agentQueries.investigation(investigationID)
+  );
 </script>
 
 <PageTitle title="Investigation" />

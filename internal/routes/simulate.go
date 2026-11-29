@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 
@@ -195,7 +196,7 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	var input simulationInput
-	if err = httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err = validTuple(input.Operation, input.Surface, input.Mode); err != nil {
@@ -225,14 +226,14 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	routingID := d.ID
-	if err = s.Access.Pool.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE slug=$1", d.Slug).Scan(&routingID); err != nil && !isNoRows(err) {
+	if err = s.Access.Pool.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE slug=$1", d.Slug).Scan(&routingID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return httpkit.Reply{}, err
 	}
-	tx, err := s.Access.Pool.Begin(r.Context())
+	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(r.Context())
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	snapshot, err := release.ReadSnapshot(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -291,8 +292,6 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 	}{input.Seed, input.Operation, input.Surface, input.Mode, targets, named.GatewayExecution, named.Selectors, named.Affinity, explained.Legs[1:], explained.Fallbacks}), nil
 }
 
-func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
-
 func draftSimulationRoute(ctx context.Context, q database.Queryer, d *draft, routingID string) (routing.Route, error) {
 	fidelity, err := routing.DecodeFidelity(d.Fidelity)
 	if err != nil {
@@ -332,7 +331,7 @@ type simulationRequest struct {
 // as currently published.
 func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var input simulationRequest
-	if err := httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	operation := "generation"
@@ -374,11 +373,11 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 	if !routeidentity.ValidSlug(slug) {
 		return httpkit.Reply{}, problem.Invalid("operation.request.route", "Name the route to simulate.")
 	}
-	tx, err := s.Access.Pool.Begin(r.Context())
+	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(r.Context())
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	snapshot, err := release.ReadSnapshot(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, err

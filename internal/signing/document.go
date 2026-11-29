@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
 var ErrUnsupportedVersion = errors.New("format version is not supported")
@@ -24,14 +25,12 @@ func DecodeDocument[T any](document []byte, name, apiVersion string, maxBytes in
 	if head.APIVersion != apiVersion {
 		return zero, fmt.Errorf("%s %w: %q", name, ErrUnsupportedVersion, head.APIVersion)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(document))
-	decoder.DisallowUnknownFields()
 	var decoded T
-	if err := decoder.Decode(&decoded); err != nil {
+	if err := oif.DecodeStrict(document, &decoded); err != nil {
+		if errors.Is(err, oif.ErrTrailingData) {
+			return zero, fmt.Errorf("%s has data after its document", name)
+		}
 		return zero, fmt.Errorf("%s is malformed: %w", name, err)
-	}
-	if decoder.Decode(new(json.RawMessage)) != io.EOF {
-		return zero, fmt.Errorf("%s has data after its document", name)
 	}
 	return decoded, nil
 }

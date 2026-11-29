@@ -4,17 +4,23 @@
 
   let {
     title,
+    eyebrow,
     description,
     placement = 'center',
     size = 'normal',
+    dismissOnBackdrop = true,
+    busy = false,
     children,
     canClose = () => true,
     onClose = () => {}
   }: {
     title: string;
+    eyebrow?: string;
     description?: string;
     placement?: 'center' | 'side';
     size?: 'normal' | 'wide';
+    dismissOnBackdrop?: boolean;
+    busy?: boolean;
     children: Snippet<[close: () => void]>;
     canClose?: () => boolean;
     onClose?: () => void;
@@ -30,8 +36,8 @@
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
       if (
-        !document.querySelector(
-          'dialog.dialog[open], dialog.secret-dialog[open]'
+        !Array.from(document.querySelectorAll('dialog.dialog[open]')).some(
+          (other) => other !== dialog
         )
       )
         document.documentElement.classList.remove('dialog-open');
@@ -50,19 +56,29 @@
   bind:this={dialog}
   aria-labelledby="{id}-title"
   aria-describedby={description ? `${id}-description` : undefined}
+  aria-busy={busy || undefined}
   oncancel={(event) => {
     if (!canClose()) event.preventDefault();
   }}
   onclose={() => onClose()}
   onclick={(event) => {
-    if (event.target === dialog) close();
+    if (dismissOnBackdrop && event.target === dialog) close();
   }}
 >
   <div class="frame">
     <div class="header-group">
       <header>
-        <h2 id="{id}-title">{title}</h2>
-        <button class="close" type="button" aria-label="Close" onclick={close}>
+        <div class="heading">
+          {#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
+          <h2 id="{id}-title">{title}</h2>
+        </div>
+        <button
+          class="close"
+          type="button"
+          aria-label="Close"
+          disabled={busy || undefined}
+          onclick={close}
+        >
           <NavIcon name="close" size={18} />
         </button>
       </header>
@@ -144,9 +160,17 @@
 
   header {
     display: flex;
-    align-items: center;
+    align-items: start;
     justify-content: space-between;
     gap: 1rem;
+  }
+
+  .heading {
+    min-width: 0;
+  }
+
+  .heading .eyebrow {
+    margin: 0 0 0.25rem;
   }
 
   h2 {

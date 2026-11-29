@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/projects"
 )
 
 type budgetGroupInput struct {
@@ -117,7 +118,7 @@ func (a *API) createGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 		if err := validateAndNormalizeBudgetGroup(&input); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := access.CheckLimitTemplates(r.Context(), tx, input.ProjectID, input.LimitTemplate); err != nil {
+		if err := projects.CheckLimitTemplates(r.Context(), tx, input.ProjectID, input.LimitTemplate); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		id, etag := ids.New(), ids.New()
@@ -163,7 +164,7 @@ func (a *API) updateGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := access.CheckLimitTemplates(r.Context(), tx, current.projectID, input.LimitTemplate); err != nil {
+		if err := projects.CheckLimitTemplates(r.Context(), tx, current.projectID, input.LimitTemplate); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		etag := ids.New()

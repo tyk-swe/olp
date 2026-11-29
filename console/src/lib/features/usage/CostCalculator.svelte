@@ -1,8 +1,9 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { readResult } from '#lib/editing/result.js';
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
-  import { errorMessage } from '#lib/management/http.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
@@ -21,8 +22,7 @@
   let routeInput = $state('');
   let routeOutput = $state('');
   let routeResult = $state<ExplanationRow[] | null>(null);
-  let routeError = $state('');
-  let routeBusy = $state(false);
+  const routeAction = useAction();
 
   // Usage mode: price one attempt's usage exactly as accounting records it.
   let providerId = $state('');
@@ -47,8 +47,7 @@
   let startedAt = $state('');
   let projectId = $state('');
   let quoteResult = $state<PricingQuote | null>(null);
-  let quoteError = $state('');
-  let quoteBusy = $state(false);
+  const quoteAction = useAction();
 
   const routes = createQuery(() => ({
     ...routeQueries.all(),
@@ -73,43 +72,42 @@
   });
 
   async function simulate() {
-    routeError = '';
     routeResult = null;
     if (!route) {
-      routeError = 'Choose a route.';
+      routeAction.check(formProblem('Choose a route.'));
       return;
     }
-    routeBusy = true;
-    const result = await readResult(() =>
-      simulateRouting({
-        route,
-        surface: 'openai',
-        mode: 'streaming',
-        estimatedInputTokens: routeInput.trim() ? Number(routeInput) : null,
-        maxOutputTokensOverride: routeOutput.trim() ? Number(routeOutput) : null
-      })
-    );
-    routeBusy = false;
-    if (!result.ok) {
-      routeError = errorMessage(result.error);
-      return;
-    }
-    routeResult = decisionRows(
-      result.value,
-      new Map(
-        (providers.data ?? []).map((provider) => [provider.id, provider.name])
-      )
+    await routeAction.run(
+      () =>
+        simulateRouting({
+          route,
+          surface: 'openai',
+          mode: 'streaming',
+          estimatedInputTokens: routeInput.trim() ? Number(routeInput) : null,
+          maxOutputTokensOverride: routeOutput.trim()
+            ? Number(routeOutput)
+            : null
+        }),
+      (value) => {
+        routeResult = decisionRows(
+          value,
+          new Map(
+            (providers.data ?? []).map((provider) => [
+              provider.id,
+              provider.name
+            ])
+          )
+        );
+      }
     );
   }
 
   async function runQuote() {
-    quoteError = '';
     quoteResult = null;
     if (!providerId || !model.trim()) {
-      quoteError = 'Choose a provider and name the model.';
+      quoteAction.check(formProblem('Choose a provider and name the model.'));
       return;
     }
-    quoteBusy = true;
     const usage: Record<string, unknown> = {};
     const tokens: [string, string][] = [
       ['input_tokens', inputTokens],
@@ -148,8 +146,9 @@
         total('cache_write_1h_input_tokens') >
         writes
     ) {
-      quoteError = 'Token shares must fit inside the input and output totals.';
-      quoteBusy = false;
+      quoteAction.check(
+        formProblem('Token shares must fit inside the input and output totals.')
+      );
       return;
     }
     const calls: Record<string, number> = {};
@@ -160,23 +159,21 @@
     if (Object.keys(calls).length) usage.tool_calls = calls;
     if (mediaUnits.trim()) usage.media_units = mediaUnits.trim();
     if (batch) usage.batch = true;
-    const result = await readResult(() =>
-      quoteUsage({
-        provider_id: providerId,
-        model: model.trim(),
-        operation,
-        usage: usage as never,
-        started_at: startedAt ? new Date(startedAt).toISOString() : undefined,
-        successful,
-        project_id: projectId || null
-      })
+    await quoteAction.run(
+      () =>
+        quoteUsage({
+          provider_id: providerId,
+          model: model.trim(),
+          operation,
+          usage: usage as never,
+          started_at: startedAt ? new Date(startedAt).toISOString() : undefined,
+          successful,
+          project_id: projectId || null
+        }),
+      (value) => {
+        quoteResult = value;
+      }
     );
-    quoteBusy = false;
-    if (!result.ok) {
-      quoteError = errorMessage(result.error);
-      return;
-    }
-    quoteResult = result.value;
   }
 </script>
 
@@ -233,14 +230,16 @@
           inputmode="numeric"
           placeholder="Default reply allowance"
         />
-        <button disabled={routeBusy} onclick={simulate}>
-          {routeBusy ? 'Simulating…' : 'Simulate'}
+        <button disabled={routeAction.busy} onclick={simulate}>
+          {routeAction.busy ? 'Simulating…' : 'Simulate'}
         </button>
       </div>
-      {#if routeError}<p class="field-error" role="alert">{routeError}</p>{/if}
+      {#if routeAction.error}<p class="field-error" role="alert">
+          {routeAction.error}
+        </p>{/if}
       {#if routeResult}
-        <div class="table-wrap">
-          <table>
+        <ScrollTable label="Simulated target costs">
+          <table class="data-table">
             <thead>
               <tr>
                 <th scope="col">Target</th><th scope="col">Eligible</th><th
@@ -272,7 +271,7 @@
                 </tr>{/each}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       {/if}
     {:else}
       <CalculatorUsageFields
@@ -299,10 +298,12 @@
         bind:toolCalls
         providers={providers.data ?? []}
         projects={projects.data ?? []}
-        busy={quoteBusy}
+        busy={quoteAction.busy}
         onSubmit={runQuote}
       />
-      {#if quoteError}<p class="field-error" role="alert">{quoteError}</p>{/if}
+      {#if quoteAction.error}<p class="field-error" role="alert">
+          {quoteAction.error}
+        </p>{/if}
       {#if quoteResult}
         <dl class="quote-result">
           <dt>Cost</dt>
@@ -345,9 +346,6 @@
   }
   .quote-result dt {
     color: var(--foreground-muted);
-  }
-  .table-wrap {
-    overflow-x: auto;
   }
   td small {
     display: block;

@@ -38,6 +38,7 @@ const (
 type SessionAuthCheck struct {
 	Status      SessionAuthStatus
 	Eligibility routing.Eligibility
+	Err         *fault.Error
 }
 
 func (s *Server) CheckSessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) SessionAuthCheck {
@@ -51,7 +52,7 @@ func (s *Server) CheckSessionAuthority(ctx context.Context, x *Call, token, keyI
 	current := *authority
 	current.EndUserDigest = x.endUserDigest
 	if e := s.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Route); e != nil {
-		return SessionAuthCheck{Status: SessionBudgetChanged}
+		return SessionAuthCheck{Status: SessionBudgetChanged, Err: e}
 	}
 	return SessionAuthCheck{Status: SessionAuthorized}
 }
@@ -66,13 +67,7 @@ func (s *Server) SessionAuthority(ctx context.Context, x *Call, token, keyID str
 	case SessionCredentialIneligible:
 		return fault.PermissionError("provider_credential_"+string(check.Eligibility), "The realtime provider credential is no longer eligible.")
 	default:
-		authority, _ := s.sessionAuthorityValue(ctx, x, token, keyID)
-		if authority == nil {
-			return fault.PermissionError("key_revoked", "The realtime session no longer has route authority.")
-		}
-		current := *authority
-		current.EndUserDigest = x.endUserDigest
-		return s.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Route)
+		return check.Err
 	}
 }
 

@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,9 +10,11 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
+	"github.com/tyk-swe/olp/internal/settings"
 )
 
 func (s *Server) projectBudget(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -86,9 +87,7 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
 	}
 	var policy *keyauthority.BudgetPolicy
-	d := json.NewDecoder(bytes.NewReader(body.Policy))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&policy); err != nil {
+	if err := oif.DecodeStrict(body.Policy, &policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The budget policy is invalid.")
 	}
 	if err := policy.ValidateAndNormalize(); err != nil {
@@ -122,7 +121,7 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 			if etag, err = SetOrganizationBudget(r.Context(), tx, id, policy); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-		} else if etag, err = access.SetInstallationBudget(r.Context(), tx, id, policy); err != nil {
+		} else if etag, err = settings.SetInstallationBudget(r.Context(), tx, id, policy); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {

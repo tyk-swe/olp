@@ -68,19 +68,20 @@ type pass struct {
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	ticker := time.NewTicker(passInterval)
-	defer ticker.Stop()
-	for {
-		w.runPass(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	var health workerhealth.Execer
+	if w.deps.Pool != nil {
+		health = w.deps.Pool
 	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:        workerhealth.TaskBatchSettlement,
+		Interval:    passInterval,
+		Health:      health,
+		Log:         w.deps.Log,
+		PassOutcome: w.runPass,
+	})
 }
 
-func (w *Worker) runPass(ctx context.Context) {
+func (w *Worker) runPass(ctx context.Context) (workerhealth.Outcome, bool) {
 	result, err := w.reconcileOnce(ctx)
 	if err != nil {
 		w.deps.Log.Warn("batch settlement pass failed", "error", err)
@@ -89,13 +90,11 @@ func (w *Worker) runPass(ctx context.Context) {
 	if err != nil || result.failed > 0 {
 		health = workerhealth.OutcomeFailure
 	}
-	if err := w.health.Checkpoint(ctx, w.deps.Pool, health, result.claimed > 0); err != nil {
-		w.deps.Log.Debug("batch settlement checkpoint failed", "error", err)
-	}
 	if result.claimed > 0 {
 		w.deps.Log.Info("batch settlement pass completed", "claimed", result.claimed,
 			"progressed", result.progressed, "uncertain", result.uncertain, "failed", result.failed)
 	}
+	return health, result.claimed > 0
 }
 
 func (w *Worker) reconcileOnce(ctx context.Context) (pass, error) {

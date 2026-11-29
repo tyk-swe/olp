@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/toolidentity"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -275,7 +276,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 		return httpkit.Reply{}, err
 	}
 	var in catalogApproval
-	if err := httpkit.DecodeUnique(r, &in, 64<<10); err != nil {
+	if err := httpwire.DecodeUnique(r, &in, 64<<10); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := in.validate(); err != nil {

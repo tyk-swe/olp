@@ -2,6 +2,7 @@
 package access
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"encoding/json"
@@ -33,6 +34,7 @@ const SessionTTL = 24 * time.Hour
 
 type Config struct {
 	RuntimePublisher     func(context.Context, pgx.Tx, string) error
+	ConsumeRecent        func(ctx context.Context, tx pgx.Tx, digest []byte, sessionID, purpose, resource string) error
 	Pool                 *pgxpool.Pool
 	Installation, Origin string
 	Auth                 *secrets.AuthKey
@@ -57,6 +59,7 @@ type Server struct {
 	log                *slog.Logger
 	oidcClient         *http.Client
 	resolveClientIP    func(*http.Request) string
+	consumeRecent      func(ctx context.Context, tx pgx.Tx, digest []byte, sessionID, purpose, resource string) error
 	limitsEnforced     bool
 	localLoginDisabled bool
 }
@@ -65,8 +68,8 @@ func New(cfg Config) *Server {
 	return &Server{
 		RuntimePublisher: cfg.RuntimePublisher, Pool: cfg.Pool, Installation: cfg.Installation,
 		Origin: strings.TrimSuffix(cfg.Origin, "/"), Auth: cfg.Auth, Keys: cfg.Keys,
-		Egress: cfg.Egress, log: cfg.Log, oidcClient: oidcHTTPClient(cfg.OIDCClient), resolveClientIP: cfg.ClientIP,
-		limitsEnforced: cfg.LimitsEnforced, localLoginDisabled: cfg.LocalLoginDisabled,
+		Egress: cfg.Egress, log: cfg.Log, oidcClient: cmp.Or(cfg.OIDCClient, egress.IdentityHTTPClient()), resolveClientIP: cfg.ClientIP,
+		consumeRecent: cfg.ConsumeRecent, limitsEnforced: cfg.LimitsEnforced, localLoginDisabled: cfg.LocalLoginDisabled,
 	}
 }
 

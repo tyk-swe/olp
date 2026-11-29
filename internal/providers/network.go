@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -86,7 +87,7 @@ type revokedNetworkCredential struct {
 
 func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input networkCredentialRequest
-	if err := httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	id, err := httpkit.IDParam(r, "provider_id")

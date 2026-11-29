@@ -8,20 +8,8 @@ import type { USAGE_DIMENSIONS } from '#lib/management/enums.js';
 export type UsagePoint = components['schemas']['UsagePointResponse'];
 export type UsageCompleteness =
   components['schemas']['UsageCompletenessResponse'];
-
-export type UsageFilters = {
-  start: string;
-  end: string;
-  route?: string;
-  provider_id?: string;
-  model?: string;
-  api_key_id?: string;
-  project_id?: string;
-  session_id?: string;
-  operation?: string;
-  attribution_key?: string;
-  attribution_value?: string;
-};
+export type UsageFilters =
+  paths['/api/v1/usage/summary']['get']['parameters']['query'];
 
 type UsageSummary = components['schemas']['UsageSummaryResponse'];
 type UsageSeriesResult = components['schemas']['UsageTimeSeriesResponse'];

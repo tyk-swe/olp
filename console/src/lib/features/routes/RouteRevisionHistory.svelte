@@ -5,6 +5,7 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { routeTabs } from './routeTabs.js';
   import { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
@@ -171,57 +172,59 @@
     </button>
   </section>
   {#if revisionDiff}<RevisionDiff diff={revisionDiff} />{/if}
-  <div class="table-shell revision-table-shell">
-    <table class="data-table revision-table">
-      <thead>
-        <tr>
-          <th>Revision</th><th>Activated</th><th>Fidelity</th><th>
-            Operations
-          </th><th>Deadline / attempts</th><th>Targets</th><th>
-            <span class="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead><tbody>
-        {#each revisions.data as revision (revision.id)}<tr
-            id={`revision-${revision.id}`}
-          >
-            <td data-label="Revision">
-              <strong>Revision {revision.revision}</strong><br /><code>
-                {revision.id}
-              </code><br /><small>
-                From draft <code>{revision.source_draft_id}</code>
-              </small>
-              <details>
-                <summary>Routing policy</summary>
-                <pre>{JSON.stringify(revision.routing_policy, null, 2)}</pre>
-              </details>
-            </td><td data-label="Activated">
-              {formatDate(revision.activated_at)}<br /><small>
-                By {revision.activated_by}
-              </small>
-            </td><td data-label="Fidelity">
-              {fidelityLabel(revision.fidelity, revision.passthrough)}
-            </td><td data-label="Operations">
-              {revision.operations.join(', ')}
-            </td><td data-label="Deadline / attempts">
-              {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
-            </td><td data-label="Targets">{revision.targets.length}</td><td
-              class="revision-action"
+  <div class="revision-table-shell">
+    <ScrollTable label="Route revisions">
+      <table class="data-table revision-table">
+        <thead>
+          <tr>
+            <th>Revision</th><th>Activated</th><th>Fidelity</th><th>
+              Operations
+            </th><th>Deadline / attempts</th><th>Targets</th><th>
+              <span class="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead><tbody>
+          {#each revisions.data as revision (revision.id)}<tr
+              id={`revision-${revision.id}`}
             >
-              {#if canManage}<button
-                  class="button button-secondary"
-                  type="button"
-                  onclick={() => restore(revision)}
-                  disabled={Boolean(busy)}
-                >
-                  {busy === `restore-${revision.id}`
-                    ? 'Restoring…'
-                    : 'Restore as draft'}
-                </button>{/if}
-            </td>
-          </tr>{/each}
-      </tbody>
-    </table>
+              <td data-label="Revision">
+                <strong>Revision {revision.revision}</strong><br /><code>
+                  {revision.id}
+                </code><br /><small>
+                  From draft <code>{revision.source_draft_id}</code>
+                </small>
+                <details>
+                  <summary>Routing policy</summary>
+                  <pre>{JSON.stringify(revision.routing_policy, null, 2)}</pre>
+                </details>
+              </td><td data-label="Activated">
+                {formatDate(revision.activated_at)}<br /><small>
+                  By {revision.activated_by}
+                </small>
+              </td><td data-label="Fidelity">
+                {fidelityLabel(revision.fidelity, revision.passthrough)}
+              </td><td data-label="Operations">
+                {revision.operations.join(', ')}
+              </td><td data-label="Deadline / attempts">
+                {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
+              </td><td data-label="Targets">{revision.targets.length}</td><td
+                class="revision-action"
+              >
+                {#if canManage}<button
+                    class="button button-secondary"
+                    type="button"
+                    onclick={() => restore(revision)}
+                    disabled={Boolean(busy)}
+                  >
+                    {busy === `restore-${revision.id}`
+                      ? 'Restoring…'
+                      : 'Restore as draft'}
+                  </button>{/if}
+              </td>
+            </tr>{/each}
+        </tbody>
+      </table>
+    </ScrollTable>
   </div>
 {/if}
 
@@ -292,7 +295,7 @@
     .revision-compare {
       display: grid;
     }
-    .revision-table-shell {
+    .revision-table-shell :global(.table-shell) {
       overflow: visible;
       border: 0;
       background: transparent;

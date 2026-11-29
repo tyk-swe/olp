@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type Publisher func(ctx context.Context, tx pgx.Tx, actor string) error
@@ -35,7 +36,7 @@ func Handler(server *access.Server, publish Publisher, lineage Lineage, param, r
 		var in struct {
 			RevisionID string `json:"revision_id"`
 		}
-		if err := httpkit.DecodeUnique(r, &in, 65536); err != nil {
+		if err := httpwire.DecodeUnique(r, &in, 65536); err != nil {
 			return httpkit.Reply{}, err
 		}
 		ctx := r.Context()

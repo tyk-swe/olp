@@ -19,8 +19,8 @@
     cursorPaginationProps
   } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
-  import LoadError from './LoadError.svelte';
   import { codeKeys } from './codeKeys';
   import { mutationError, type CodeEditing } from './presentation';
   import {
@@ -203,19 +203,25 @@
   {#if error}<p role="alert" class="field-error">{error}</p>{/if}
   {#if notice}<Callout tone="success">{notice}</Callout>{/if}
   {#if editing}
-    {#if inventory.isError}<LoadError
-        error={inventory.error}
-        onRetry={() => inventory.refetch()}
-        retryLabel="Retry choices"
-      >
-        <button
-          class="text-button"
-          type="button"
-          onclick={() => (editing = null)}
-        >
-          Cancel
-        </button>
-      </LoadError>
+    {#if inventory.isError}<Callout tone="danger">
+        {errorMessage(inventory.error)}
+        {#snippet actions()}
+          <button
+            class="button button-secondary"
+            type="button"
+            onclick={() => inventory.refetch()}
+          >
+            Retry choices
+          </button>
+          <button
+            class="button button-secondary"
+            type="button"
+            onclick={() => (editing = null)}
+          >
+            Cancel
+          </button>
+        {/snippet}
+      </Callout>
     {:else if inventory.data}
       {#key editing}<ResourceEditor
           {editing}
@@ -228,15 +234,14 @@
         />{/key}
     {:else}<p role="status">Loading editor choices…</p>{/if}
   {/if}
-  {#if selected.isPending}<p role="status">Loading {kind}…</p>
-  {:else if selected.isError}<LoadError
-      error={selected.error}
-      onRetry={() => selected.refetch()}
-    />
-  {:else if !selected.data?.items.length}<p class="empty">
-      No {section.empty} in this project.
-    </p>
-  {:else}
+  <QueryView
+    query={selected}
+    loading={`Loading ${kind}…`}
+    emptyWhen={!selected.data?.items.length}
+  >
+    {#snippet empty()}<p class="empty">
+        No {section.empty} in this project.
+      </p>{/snippet}
     {#if kind === 'accounts'}
       <CodeAccountList
         items={accounts.data?.items ?? []}
@@ -269,7 +274,7 @@
         onEdit={(budget) => (editing = { kind: 'budgets', current: budget })}
       />
     {/if}
-  {/if}
+  </QueryView>
   <CursorPagination
     {...cursorPaginationProps(paging, selected.data?.nextCursor)}
     label={`${kind} pages`}

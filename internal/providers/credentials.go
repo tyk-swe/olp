@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secretstore"
 	"github.com/tyk-swe/olp/internal/providers/probe"
@@ -126,7 +127,7 @@ func (s *credentialService) rotate(r *http.Request, _ authz.Principal) (httpkit.
 		return httpkit.Reply{}, err
 	}
 	var input rotateRequest
-	if err = httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	var plain *string

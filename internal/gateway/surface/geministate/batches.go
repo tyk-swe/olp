@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/batches/upstream"
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -20,7 +21,7 @@ import (
 )
 
 func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource, upstreamName string) (*resources.Resource, error) {
-	upstreamID, err := kernel.GeminiFileID(upstreamName)
+	upstreamID, err := geminilifecycle.FileID(upstreamName)
 	if err != nil {
 		return nil, managedbatch.ErrGeminiBatchFidelity
 	}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import { useBranding } from '#lib/shell/branding/branding.js';
+  import { useBranding } from '#lib/shell/branding/api.js';
   import { beginSAMLLogin } from '../saml/api';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';

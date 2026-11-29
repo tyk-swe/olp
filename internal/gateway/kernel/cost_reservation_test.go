@@ -520,3 +520,66 @@ func TestAccountingCardPinDoesNotPinProviderPricing(t *testing.T) {
 		t.Fatal("card-only pin unexpectedly pinned provider pricing")
 	}
 }
+
+func TestCommittedRespectsRequestStartTime(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := start.Add(24 * time.Hour)
+	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1, routing.Attempt{Price: costPrice()})
+	attempt := x.attempts[0]
+	snapshot := x.Snapshot().Clone()
+	provider := snapshot.Providers[attempt.ProviderID]
+	provider.Commitment = &routing.Commitment{ID: "commit-1", EffectiveAt: &start, EndsAt: &end}
+	snapshot.Providers[provider.ID] = provider
+	x.historicalSnapshot = snapshot.ReadOnly()
+
+	x.request.startedAt = start.Add(time.Hour)
+	if bound := x.attemptCostBound(attempt); !bound.IsZero() {
+		t.Fatalf("attemptCostBound during historical commitment = %s, want 0", bound)
+	}
+	x.request.startedAt = end.Add(time.Hour)
+	if bound := x.attemptCostBound(attempt); bound.IsZero() {
+		t.Fatal("attemptCostBound after commitment window = 0, want positive cost bound")
+	}
+
+	x.request.startedAt = start.Add(time.Hour)
+	now := end.Add(time.Hour)
+	s := &Server{Now: func() time.Time { return now }}
+	if hold := s.costReservation(x, budgeted()); hold.Amount == "" {
+		t.Fatal("costReservation after commitment window expired = empty, want positive reservation")
+	}
+	now = start.Add(2 * time.Hour)
+	if hold := s.costReservation(x, budgeted()); hold.Amount != "" {
+		t.Fatalf("costReservation during active commitment = %+v, want empty", hold)
+	}
+}
+
+func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {
+	t.Parallel()
+	fixed := time.Unix(1700000000, 0).UTC()
+	pause := &workflowPause{Type: "tool_approval_required", ContinuationToken: "tok"}
+
+	chatEvents, err := workflowPauseEvents(wire.Chat, "route", "id1", pause, fixed)
+	if err != nil || len(chatEvents) == 0 {
+		t.Fatalf("chat workflowPauseEvents = %+v, %v", chatEvents, err)
+	}
+	var chat pauseChatEvent
+	if err := json.Unmarshal(chatEvents[0].data, &chat); err != nil {
+		t.Fatal(err)
+	}
+	if chat.Created != fixed.Unix() {
+		t.Fatalf("chat Created = %d, want %d", chat.Created, fixed.Unix())
+	}
+
+	respEvents, err := workflowPauseEvents(wire.Responses, "route", "id2", pause, fixed)
+	if err != nil || len(respEvents) == 0 {
+		t.Fatalf("responses workflowPauseEvents = %+v, %v", respEvents, err)
+	}
+	var resp pauseResponseEvent
+	if err := json.Unmarshal(respEvents[0].data, &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Response.CreatedAt != fixed.Unix() {
+		t.Fatalf("responses CreatedAt = %d, want %d", resp.Response.CreatedAt, fixed.Unix())
+	}
+}

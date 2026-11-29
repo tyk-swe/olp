@@ -1,4 +1,5 @@
 import { captureResult, type Result } from '#lib/editing/result.js';
+import { UUID } from '#lib/listing/filters.js';
 
 export type FilterScope = 'usage' | 'history';
 export type SavedFilter = { name: string; search: string };
@@ -48,11 +49,7 @@ export function filterSearch(scope: FilterScope, search: string): string {
 }
 
 function key(session: string, scope: FilterScope): string {
-  if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      session
-    )
-  )
+  if (!UUID.test(session))
     throw new Error('A verified session is required to save filters.');
   return `${prefix}${session}.${scope}`;
 }

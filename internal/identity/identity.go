@@ -36,17 +36,6 @@ type updateUserInput struct {
 	AccessScope *string `json:"access_scope"`
 }
 
-var defaultInstallationSettings = []struct{ key, value string }{
-	{"retention.requests_days", "30"},
-	{"retention.usage_days", "90"},
-	{"retention.audit_days", "365"},
-	{"limits.valkey_unavailable", "fail_closed"},
-	{"budgets.time_zone", "UTC"},
-	{"guardrails.stream_window_bytes", "65536"},
-	{"auth.mfa_required", "false"},
-	{"auth.local_login_enabled", "true"},
-}
-
 func (s *accountService) register(mux *http.ServeMux) {
 	public := map[string]access.PublicHandler{
 		"GET /api/v1/setup/status":        s.setupStatus,
@@ -160,10 +149,11 @@ func (s *accountService) completeSetup(r *http.Request, tx pgx.Tx, input setupIn
 	if err := database.CompleteInstallationSetup(r.Context(), tx, input.installationName); err != nil {
 		return httpkit.Reply{}, err
 	}
-	for _, setting := range defaultInstallationSettings {
-		if _, err := tx.Exec(r.Context(), "INSERT INTO olp.settings(key,value,etag,updated_by) VALUES($1,$2,$3,$4)", setting.key, setting.value, ids.New(), id); err != nil {
-			return httpkit.Reply{}, err
-		}
+	if s.seedSettings == nil {
+		return httpkit.Reply{}, errors.New("settings seeder is not configured")
+	}
+	if err := s.seedSettings(r.Context(), tx, id); err != nil {
+		return httpkit.Reply{}, err
 	}
 	if err := access.Audit(r.Context(), tx, r, authz.UserActor(id), "installation.setup", "installation", s.access.Installation, "success"); err != nil {
 		return httpkit.Reply{}, err

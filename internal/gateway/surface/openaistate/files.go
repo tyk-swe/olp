@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -162,44 +161,18 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 			}
 			return kernel.UpstreamError(failure)
 		}
-		defer resp.Body.Close()
-
-		// Stage the bounded upstream body before committing headers. Otherwise
-		// a provider overflow would become a successful but truncated download.
-		contentType := resp.Header.Get("Content-Type")
-		if contentType == "" {
-			contentType = "application/octet-stream"
-		}
-		spool := s.spool
-		if spool == nil {
-			resp.Exchange.Interrupt(kernel.ClassProtocol, true)
-			return fault.ServerError(http.StatusServiceUnavailable, "media_content_unavailable", "The bounded file spool is unavailable.")
-		}
-		artifact, err := resp.StageBody(ctx, spool, "file-content", contentType, s.kernel.Config.MaxResponseBytes)
-		if err != nil {
-			var tooLarge *staging.TooLargeError
-			if errors.As(err, &tooLarge) {
-				return fault.ServerError(http.StatusBadGateway, "upstream_response_too_large", "The provider file exceeded the configured response bound.")
-			}
-			return fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The provider file could not be staged.")
-		}
-
-		resp.Exchange.CompleteRetainedControl()
-		defer spool.Remove(artifact.Handle)
-		opened, err := spool.Open(artifact.Handle)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The staged provider file could not be read.")
-		}
-		defer opened.File.Close()
-		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
-			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The file response could not be bounded.")
-		}
-		kernel.SetFileDownloadHeaders(w.Header(), contentType, artifact.ContentLength)
-		if res.Kind == resources.KindStrictFile {
-			w.Header().Set("X-OLP-Content-SHA256", artifact.Digest)
-		}
-		s.kernel.DeliverResourceContent(context.Background(), w, x, resp.Exchange, opened.File, artifact.ContentLength, "The file response ended before all bytes were delivered.")
-		return nil
+		defer func() { _ = resp.Body.Close() }()
+		return s.kernel.DeliverStagedResponse(ctx, w, x, resp, kernel.StagedDownload{
+			Spool:              s.spool,
+			Filename:           "file-content",
+			DefaultContentType: "application/octet-stream",
+			Label:              "file",
+			ExtraHeaders: func(h http.Header, artifact *staging.Artifact) {
+				if res.Kind == resources.KindStrictFile {
+					h.Set("X-OLP-Content-SHA256", artifact.Digest)
+				}
+			},
+		})
 	})
 }
 

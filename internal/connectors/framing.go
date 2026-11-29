@@ -100,9 +100,7 @@ func (r *anthropicInvokeReader) Read(p []byte) (int, error) {
 		// P is Bedrock's random-length obfuscation padding; it carries nothing.
 		P *string `json:"p"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(message.Payload))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&envelope); err != nil || envelope.Bytes == "" || decoder.Decode(new(any)) != io.EOF {
+	if err := oif.DecodeStrict(message.Payload, &envelope); err != nil || envelope.Bytes == "" {
 		return 0, errors.New("invalid Bedrock chunk envelope")
 	}
 	payload, err := base64.StdEncoding.Strict().DecodeString(envelope.Bytes)

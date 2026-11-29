@@ -64,23 +64,30 @@ const attempt: CodeAttempt = {
 
 describe('code configuration input', () => {
   it('preserves native identifier spelling and order across separators', () => {
-    expect(nativeModels('  Team-Model,namespace/model:v1\nsmall_2  ')).toEqual([
-      'Team-Model',
-      'namespace/model:v1',
-      'small_2'
-    ]);
+    expect(nativeModels('  Team-Model,namespace/model:v1\nsmall_2  ')).toEqual({
+      ok: true,
+      value: ['Team-Model', 'namespace/model:v1', 'small_2']
+    });
   });
 
   it.each(['', ', \n ', 'same,same', '_invalid', 'invalid*', 'm'.repeat(201)])(
     'rejects invalid model declarations %s',
-    (value) =>
-      expect(() => nativeModels(value)).toThrow(/native model identifiers/)
+    (value) => {
+      const checked = nativeModels(value);
+      expect(checked.ok).toBe(false);
+      if (!checked.ok)
+        expect(checked.formError).toMatch(/native model identifiers/);
+    }
   );
 
   it.each(['valid-model,invalid*', 'invalid*,valid-model'])(
     'rejects a declaration containing an invalid member %s',
-    (value) =>
-      expect(() => nativeModels(value)).toThrow(/native model identifiers/)
+    (value) => {
+      const checked = nativeModels(value);
+      expect(checked.ok).toBe(false);
+      if (!checked.ok)
+        expect(checked.formError).toMatch(/native model identifiers/);
+    }
   );
 
   it('accepts the declared model capacity and refuses overflow', () => {
@@ -88,18 +95,19 @@ describe('code configuration input', () => {
       { length: 100 },
       (_, index) => `fixture-${index}`
     );
-    expect(nativeModels(models.join(','))).toEqual(models);
-    expect(() => nativeModels([...models, 'one-more'].join(','))).toThrow();
+    expect(nativeModels(models.join(','))).toEqual({ ok: true, value: models });
+    expect(nativeModels([...models, 'one-more'].join(',')).ok).toBe(false);
   });
 
   it('distinguishes no token cap from positive safe integer caps', () => {
-    expect(tokenLimit('')).toBeNull();
-    expect(tokenLimit(' \n ')).toBeNull();
-    expect(tokenLimit('1')).toBe(1);
-    expect(tokenLimit('0012')).toBe(12);
-    expect(tokenLimit(String(Number.MAX_SAFE_INTEGER))).toBe(
-      Number.MAX_SAFE_INTEGER
-    );
+    expect(tokenLimit('')).toEqual({ ok: true, value: null });
+    expect(tokenLimit(' \n ')).toEqual({ ok: true, value: null });
+    expect(tokenLimit('1')).toEqual({ ok: true, value: 1 });
+    expect(tokenLimit('0012')).toEqual({ ok: true, value: 12 });
+    expect(tokenLimit(String(Number.MAX_SAFE_INTEGER))).toEqual({
+      ok: true,
+      value: Number.MAX_SAFE_INTEGER
+    });
   });
 
   it.each([
@@ -110,9 +118,12 @@ describe('code configuration input', () => {
     '+1',
     'Infinity',
     String(Number.MAX_SAFE_INTEGER + 1)
-  ])('rejects an invalid token cap %s', (value) =>
-    expect(() => tokenLimit(value)).toThrow(/positive whole numbers/)
-  );
+  ])('rejects an invalid token cap %s', (value) => {
+    const checked = tokenLimit(value);
+    expect(checked.ok).toBe(false);
+    if (!checked.ok)
+      expect(checked.formError).toMatch(/positive whole numbers/);
+  });
 });
 
 describe('code diagnostics', () => {

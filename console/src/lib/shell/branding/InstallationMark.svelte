@@ -1,6 +1,6 @@
 <script lang="ts">
   import BrandMark from '#lib/shell/BrandMark.svelte';
-  import { useBranding } from './branding';
+  import { useBranding } from './api';
 
   let { size }: { size: number } = $props();
   const branding = useBranding();

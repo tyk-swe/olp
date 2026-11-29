@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/batches"
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -124,7 +125,7 @@ func sourceFile(source oif.Member) (string, string, *fault.Error) {
 		return "", "", fault.InvalidRequest("invalid_request", "The input file name is invalid.", nil)
 	}
 	localID, ok := strings.CutPrefix(name, "files/")
-	if !ok || !kernel.ValidGeminiFileID(localID) {
+	if !ok || !geminilifecycle.ValidFileID(localID) {
 		return "", "", fault.InvalidRequest("invalid_request", "The input file name must identify a local Gemini file.", nil)
 	}
 	return localID, name, nil

@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"math"
 	"regexp"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/upstream"
@@ -259,9 +259,7 @@ func DecodeBehavior(raw []byte) (Behavior, error) {
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return b, nil
 	}
-	d := json.NewDecoder(bytes.NewReader(trimmed))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&b); err != nil || d.Decode(new(any)) != io.EOF {
+	if err := oif.DecodeStrict(trimmed, &b); err != nil {
 		return Behavior{}, errors.New("route behavior is malformed")
 	}
 	return b, nil

@@ -209,7 +209,11 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 }
 
 func (a *API) detail(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	policy, err := readPolicy(r.Context(), a.server.Pool, getPolicySQL, r.PathValue("capture_policy_id"))
+	id, err := httpkit.IDParam(r, "capture_policy_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	policy, err := readPolicy(r.Context(), a.server.Pool, getPolicySQL, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -224,7 +228,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	projectID, err := destination.ParseProjectID(input.ProjectID)
+	projectID, err := ids.ParseProject(input.ProjectID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -264,12 +268,16 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 }
 
 func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "capture_policy_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
 	var input updateRequest
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		current, err := a.lock(r, tx, p)
+		current, err := a.lock(r, tx, p, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -326,8 +334,12 @@ func revise(ctx context.Context, tx pgx.Tx, input updateRequest, current Policy,
 }
 
 func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "capture_policy_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
 	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		current, err := a.lock(r, tx, p)
+		current, err := a.lock(r, tx, p, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -338,8 +350,8 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	})
 }
 
-func (a *API) lock(r *http.Request, tx pgx.Tx, p authz.Principal) (Policy, error) {
-	current, err := readPolicy(r.Context(), tx, lockPolicySQL, r.PathValue("capture_policy_id"))
+func (a *API) lock(r *http.Request, tx pgx.Tx, p authz.Principal, id string) (Policy, error) {
+	current, err := readPolicy(r.Context(), tx, lockPolicySQL, id)
 	if err != nil {
 		return Policy{}, err
 	}

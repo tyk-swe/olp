@@ -1,12 +1,10 @@
 package destination
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -21,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -75,7 +74,11 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 func (l listed) MarshalJSON() ([]byte, error) { return l.body, nil }
 
 func (a *API) detail(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	body, etag, projectID, err := readSink(r.Context(), a.server.Pool, r.PathValue("export_sink_id"))
+	id, err := httpkit.IDParam(r, "export_sink_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	body, etag, projectID, err := readSink(r.Context(), a.server.Pool, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -111,7 +114,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	projectID, err := ParseProjectID(input.ProjectID)
+	projectID, err := ids.ParseProject(input.ProjectID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -187,13 +190,17 @@ type updateRequest struct {
 }
 
 func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "export_sink_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
 	ctx := r.Context()
 	var input updateRequest
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		current, err := lockSink(ctx, tx, r.PathValue("export_sink_id"))
+		current, err := lockSink(ctx, tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -257,9 +264,13 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 }
 
 func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "export_sink_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
 	ctx := r.Context()
 	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		current, err := lockSink(ctx, tx, r.PathValue("export_sink_id"))
+		current, err := lockSink(ctx, tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -284,26 +295,19 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 }
 
 func (a *API) gaps(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "export_sink_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	gaps, err := listGaps(r.Context(), a.server.Pool, r.PathValue("export_sink_id"), page, p)
+	gaps, err := listGaps(r.Context(), a.server.Pool, id, page, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(gaps, page, func(g Gap) string { return g.ID }), nil
-}
-
-func ParseProjectID(raw *string) (*string, error) {
-	if raw == nil {
-		return nil, nil
-	}
-	project, err := ids.Parse(*raw)
-	if err != nil {
-		return nil, problem.Invalid("project_id", "project_id must be a valid UUID")
-	}
-	return &project, nil
 }
 
 func checkName(name string) error {
@@ -342,9 +346,7 @@ func (a *API) filter(ctx context.Context, q database.Queryer, raw json.RawMessag
 		return Filter{}, nil
 	}
 	var input Filter
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+	if err := oif.DecodeStrict(raw, &input); err != nil {
 		return Filter{}, problem.Invalid("filter", "filter must be an object with project, route and outcome fields")
 	}
 	project, err := filterProject(ctx, q, input.Project, sinkProject)

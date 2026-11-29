@@ -14,12 +14,13 @@ import type {
   CodePool,
   CodeRoute
 } from '#lib/features/code-mode/api.js';
+import { formProblem, type Validation } from '#lib/editing/validation.js';
 import {
   errorMessage,
   fieldIssues,
   isEtagMismatch
 } from '#lib/management/http.js';
-import { formatInteger } from '#lib/format.js';
+import { formatInteger, formatUTCDate } from '#lib/format.js';
 
 export type CodeEditing =
   | { kind: 'accounts'; current?: CodeAccount }
@@ -195,7 +196,7 @@ export function nextMonthlyReset(
   return null;
 }
 
-export function nativeModels(value: string): string[] {
+export function nativeModels(value: string): Validation<string[], never> {
   const models = value.split(/[\s,]+/).filter(Boolean);
   if (
     !models.length ||
@@ -205,25 +206,25 @@ export function nativeModels(value: string): string[] {
     ) ||
     new Set(models).size !== models.length
   ) {
-    throw new Error(
+    return formProblem(
       'Enter 1–100 unique native model identifiers, separated by spaces or commas.'
     );
   }
-  return models;
+  return { ok: true, value: models };
 }
 
-export function tokenLimit(value: string): number | null {
-  if (!value.trim()) return null;
+export function tokenLimit(value: string): Validation<number | null, never> {
+  if (!value.trim()) return { ok: true, value: null };
   if (
     !/^\d+$/.test(value) ||
     !Number.isSafeInteger(Number(value)) ||
     Number(value) < 1
   ) {
-    throw new Error(
+    return formProblem(
       'Token limits must be positive whole numbers no greater than 9007199254740991.'
     );
   }
-  return Number(value);
+  return { ok: true, value: Number(value) };
 }
 
 export function mutationError(error: unknown): string {
@@ -237,10 +238,7 @@ export function mutationError(error: unknown): string {
 }
 
 export function utcWindowStart(value: string): string {
-  return new Date(value).toLocaleString('en-US', {
-    timeZone: 'UTC',
-    timeZoneName: 'short'
-  });
+  return formatUTCDate(value);
 }
 
 export function reservationLabel(attempt: CodeAttempt): string {

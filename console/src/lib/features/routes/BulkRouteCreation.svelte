@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { useMutationIntents } from '#lib/editing/mutationIntent.svelte.js';
+  import {
+    useMutationIntents,
+    usePrincipalLifetime
+  } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
 
-  import { authLifecycle } from '#lib/session/lifecycle.js';
   import { resolve } from '$app/paths';
-  import { onDestroy } from 'svelte';
   import {
     createRouteDraft,
     activateRoute,
@@ -43,25 +44,19 @@
   let fidelity = $state<FidelityMode>('strict');
   let busy = $state(false);
   let cancelled = $state(false);
-  let lifetime = 0;
-  onDestroy(() => {
-    lifetime++;
-    cancelled = true;
-    createIntents.reset();
-  });
   let published = $state<string[]>([]);
   let errors = $state<string[]>([]);
   let created = $state<RouteDraftValidation[]>([]);
-  const unsubscribe = authLifecycle.onPrincipalChange(() => {
-    lifetime++;
+  const captureLifetime = usePrincipalLifetime(() => {
     cancelled = true;
     busy = false;
     chosen = [];
     created = [];
     published = [];
     errors = [];
+    createIntents.reset();
+    activateRouteIntent.reset();
   });
-  onDestroy(unsubscribe);
   function choose(entry: ProviderModelInventory, checked: boolean) {
     if (!checked) {
       chosen = chosen.filter((item) => item.entry.model.id !== entry.model.id);
@@ -81,8 +76,8 @@
   async function create(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !canManage || outdated) return;
-    const epoch = lifetime;
-    const isCurrent = () => epoch === lifetime && !cancelled;
+    const active = captureLifetime();
+    const isCurrent = () => active() && !cancelled;
     busy = true;
     cancelled = false;
     errors = [];
@@ -141,12 +136,12 @@
         }
       );
     }
-    if (epoch === lifetime) busy = false;
+    if (active()) busy = false;
   }
   async function publish() {
     if (busy || !canManage || outdated) return;
-    const epoch = lifetime;
-    const isCurrent = () => epoch === lifetime && !cancelled;
+    const active = captureLifetime();
+    const isCurrent = () => active() && !cancelled;
     busy = true;
     cancelled = false;
     errors = [];
@@ -177,7 +172,7 @@
         }
       );
     }
-    if (epoch === lifetime) busy = false;
+    if (active()) busy = false;
   }
 </script>
 

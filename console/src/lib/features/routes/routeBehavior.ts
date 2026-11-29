@@ -1,6 +1,6 @@
 import type { components } from '#lib/management/schema.js';
 import type { RETRY_CLASSES } from '#lib/management/enums.js';
-import { isJsonObject } from '#lib/editing/json.js';
+import { isJsonObject, parseJson } from '#lib/editing/json.js';
 
 export type RouteBehavior = components['schemas']['RouteBehavior'];
 export type RouteSelector = components['schemas']['RouteSelector'];
@@ -48,17 +48,11 @@ export function emptyBehavior(): RouteBehavior {
 export function parseSelectors(text: string): RouteSelector[] | string {
   if (!text.trim()) return [];
   const parsed = parseJson(text);
-  return Array.isArray(parsed) && parsed.every(isSelector)
-    ? parsed
+  return parsed.ok &&
+    Array.isArray(parsed.value) &&
+    parsed.value.every(isSelector)
+    ? parsed.value
     : 'Selectors must be a JSON array of selector objects.';
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }
 
 function isStringArray(value: unknown): value is string[] {

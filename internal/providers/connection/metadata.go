@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -51,9 +51,7 @@ func metadataObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
 
 func ValidateMetadata(raw json.RawMessage) error {
 	var m routing.ModelMetadata
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(&m) != nil || d.Decode(new(any)) != io.EOF {
+	if oif.DecodeStrict(raw, &m) != nil {
 		return errors.New("model metadata contains invalid or unknown fields")
 	}
 	return m.Validate()

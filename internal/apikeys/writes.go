@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/projects"
 )
 
 var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
@@ -80,7 +81,7 @@ func budgetGroup(ctx context.Context, q database.Queryer, group, project *string
 }
 
 func checkKeyReferences(r *http.Request, q database.Queryer, policy, agentResources keyauthority.KeyPolicy, project *string) error {
-	if err := access.CheckLimitTemplates(r.Context(), q, project, policy.LimitTemplate, endUserTemplate(policy.EndUserPolicy)); err != nil {
+	if err := projects.CheckLimitTemplates(r.Context(), q, project, policy.LimitTemplate, endUserTemplate(policy.EndUserPolicy)); err != nil {
 		return err
 	}
 	if err := checkKeyRouteGroups(r, q, policy.AllowedRouteGroups, project); err != nil {
@@ -89,7 +90,7 @@ func checkKeyReferences(r *http.Request, q database.Queryer, policy, agentResour
 	if err := checkKeyAgentResources(r.Context(), q, agentResources, project); err != nil {
 		return err
 	}
-	return access.ValidateRouteReferences(r, q, policy.AllowedRoutes, project)
+	return projects.ValidateRouteReferences(r.Context(), q, policy.AllowedRoutes, project)
 }
 
 func keyEvent(action, id string) access.Event {

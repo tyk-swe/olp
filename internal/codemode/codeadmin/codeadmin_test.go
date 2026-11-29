@@ -3,6 +3,8 @@ package codeadmin_test
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -104,5 +106,32 @@ func TestCodeConfigurationBudgetRequiresPositiveSafeTokenCaps(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestListUsesPrincipalProjectFilter(t *testing.T) {
+	const allowed = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
+	const other = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50602"
+	principal := authz.Principal{Projects: map[string]string{allowed: "developer"}}
+
+	cases := []struct {
+		name      string
+		projectID string
+		status    int
+		field     string
+	}{
+		{"invalid uuid", "not-a-uuid", http.StatusUnprocessableEntity, "project_id"},
+		{"non-canonical uppercase uuid", strings.ToUpper(allowed), http.StatusUnprocessableEntity, "project_id"},
+		{"out-of-scope project", other, http.StatusNotFound, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/code-accounts?project_id="+tc.projectID, nil)
+			_, err := codeadmin.List(nil, req, principal, "SELECT 1")
+			var p *problem.Problem
+			if !errors.As(err, &p) || p.Status != tc.status || p.Field != tc.field {
+				t.Fatalf("got error %v, want status=%d field=%q", err, tc.status, tc.field)
+			}
+		})
 	}
 }

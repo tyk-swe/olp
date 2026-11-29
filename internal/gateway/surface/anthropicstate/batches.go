@@ -309,28 +309,12 @@ func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
 		if failure != nil {
 			return kernel.UpstreamError(failure)
 		}
-		defer resp.Body.Close()
-		contentType := resp.Header.Get("Content-Type")
-		if contentType == "" {
-			contentType = "application/jsonl"
-		}
-		artifact, err := resp.StageBody(ctx, s.spool, "batch-results", contentType, s.kernel.Config.MaxResponseBytes)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_response_too_large", "The results exceeded the configured response bound.")
-		}
-		resp.Exchange.Complete(kernel.ClassSuccess)
-		defer func() { _ = s.spool.Remove(artifact.Handle) }()
-		opened, err := s.spool.Open(artifact.Handle)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The staged results could not be read.")
-		}
-		defer opened.File.Close()
-		kernel.SetFileDownloadHeaders(w.Header(), contentType, artifact.ContentLength)
-		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
-			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The results response could not be bounded.")
-		}
-
-		s.kernel.DeliverResourceContent(context.Background(), w, x, resp.Exchange, opened.File, artifact.ContentLength, "The results response ended before all bytes were delivered.")
-		return nil
+		defer func() { _ = resp.Body.Close() }()
+		return s.kernel.DeliverStagedResponse(ctx, w, x, resp, kernel.StagedDownload{
+			Spool:              s.spool,
+			Filename:           "batch-results",
+			DefaultContentType: "application/jsonl",
+			Label:              "results",
+		})
 	})
 }

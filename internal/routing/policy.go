@@ -1,11 +1,9 @@
 package routing
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"math/big"
 	"slices"
 	"strings"
@@ -169,9 +167,7 @@ func ParsePreferences(data []byte) (*Preferences, error) {
 		return nil, invalidValue("preferences", "Routing preferences exceed 16 KiB")
 	}
 	var p *Preferences
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || p == nil || d.Decode(new(any)) != io.EOF {
+	if oif.DecodeStrict(data, &p) != nil || p == nil {
 		return nil, invalidValue("preferences", "Use one routing preferences JSON object with supported controls")
 	}
 	return p, p.Validate("preferences")

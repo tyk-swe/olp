@@ -7,6 +7,7 @@
   import { formatDate } from '#lib/format.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import { profileKeys } from '#lib/domain/profile/profileKeys.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
@@ -54,25 +55,32 @@
     )
       kind = 'webauthn';
   });
-  async function authorize() {
+  async function authorize(): Promise<
+    | { kind: 'ready' }
+    | { kind: 'redirected' }
+    | { kind: 'blocked'; message: string }
+  > {
     if (status.data?.factors.length) {
       await confirmMFA({ kind: 'challenge', challenge: await manageMFA() });
-      return true;
+      return { kind: 'ready' };
     }
     if (oidcConfirmed) {
       oidcConfirmed = false;
-      return true;
+      return { kind: 'ready' };
     }
     if (hasLocalPassword) {
       await reauthenticateWithPassword(password, 'mfa_manage');
       password = '';
-      return true;
+      return { kind: 'ready' };
     }
     if (hasLinkedIdentity) {
       window.location.assign(await beginIdentityReauthentication('mfa_manage'));
-      return false;
+      return { kind: 'redirected' };
     }
-    throw new Error('Confirm a password or linked identity before enrollment.');
+    return {
+      kind: 'blocked',
+      message: 'Confirm a password or linked identity before enrollment.'
+    };
   }
   async function confirmLinkedIdentity() {
     await mfa.run(
@@ -91,11 +99,16 @@
     codes = null;
     await mfa.run(
       async () => {
-        if (!(await authorize())) return { authorized: false as const };
-        return { authorized: true as const, value: await work() };
+        const auth = await authorize();
+        if (auth.kind !== 'ready') return auth;
+        return { kind: 'ready' as const, value: await work() };
       },
       async (outcome, current) => {
-        if (!outcome.authorized) return;
+        if (outcome.kind === 'blocked') {
+          mfa.check(formProblem(outcome.message));
+          return;
+        }
+        if (outcome.kind !== 'ready') return;
         await complete(outcome.value, current);
         await client.invalidateQueries({ queryKey: profileKeys.mfa() });
       },

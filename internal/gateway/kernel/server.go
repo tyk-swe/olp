@@ -224,6 +224,14 @@ func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }
 // Auth returns the configured provider authenticator for standalone surfaces.
 func (s *Server) Auth() *connectors.Auth { return s.auth }
 
+func (s *Server) BindWorkflow(runs WorkflowRunStore, tools WorkflowToolRunner) {
+	if s == nil {
+		return
+	}
+	s.deps.WorkflowRuns = runs
+	s.deps.WorkflowTools = tools
+}
+
 // GeminiActions are the Gemini model actions a surface serves, keyed by the
 // name after the colon in /models/{model}:{action}.
 type GeminiActions map[string]http.HandlerFunc

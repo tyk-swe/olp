@@ -722,3 +722,44 @@ func TestSurfaceRefusalsGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		clearDep func(*kernel.Dependencies)
+	}{
+		{"nil store", func(d *kernel.Dependencies) { d.Resources = nil }},
+		{"nil spool", func(d *kernel.Dependencies) { d.Staging = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newSurfaceHarness(t, false)
+			h.pinNativeBatchProviders()
+			deps := h.deps
+			tc.clearDep(&deps)
+			gw := kernel.New(deps, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
+			mux := http.NewServeMux()
+			gateway.Register(gw, mux, deps, nil)
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+
+			body := `{"batch":{"display_name":"test","input_config":{"file_name":"files/file-1"}}}`
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/gemini/v1beta/models/"+routeSlug+":batchGenerateContent", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+fullKey)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != http.StatusNotFound {
+				raw, _ := io.ReadAll(resp.Body)
+				t.Fatalf("status = %d body = %s, want 404", resp.StatusCode, raw)
+			}
+		})
+	}
+}

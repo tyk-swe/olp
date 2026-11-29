@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatDate, stateLabel } from '#lib/format.js';
   import { timeInputType } from '#lib/listing/filters.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
@@ -143,62 +144,58 @@
     >
       No media jobs match these filters.
     </EmptyState>
-  {:else}<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the table.) -->
-    <div
-      class="table-shell job-table-shell"
-      tabindex="0"
-      role="region"
-      aria-label="Media job results"
-    >
-      <table class="data-table job-table">
-        <caption class="sr-only">Asynchronous media jobs</caption><thead>
-          <tr>
-            <th scope="col">Route / operation</th><th scope="col">
-              Provider
-            </th><th scope="col">State</th><th scope="col">Lifecycle</th><th
-              scope="col"
-            >
-              Progress
-            </th><th scope="col">Created</th><th scope="col">Updated</th><th
-              scope="col"
-            >
-              <span class="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead><tbody>
-          {#each items as job (job.id)}<tr>
-              <td data-label="Route / operation">
-                <strong>{job.route}</strong><small>{job.operation}</small>
-              </td><td data-label="Provider">
-                {job.provider_name}<small>{job.provider_model}</small><small
-                  class="mono"
-                >
-                  {job.provider_id}
-                </small>
-              </td><td data-label="State">
-                <span class={`badge ${tone(job.state)}`}>{job.state}</span>
-              </td><td data-label="Lifecycle">
-                {stateLabel(job.lifecycle)}
-              </td><td data-label="Progress">
-                {job.progress_percent == null
-                  ? '—'
-                  : `${job.progress_percent}%`}
-              </td><td data-label="Created">{formatDate(job.created_at)}</td><td
-                data-label="Updated"
+  {:else}<div class="job-table-shell">
+      <ScrollTable label="Media job results">
+        <table class="data-table job-table">
+          <caption class="sr-only">Asynchronous media jobs</caption><thead>
+            <tr>
+              <th scope="col">Route / operation</th><th scope="col">
+                Provider
+              </th><th scope="col">State</th><th scope="col">Lifecycle</th><th
+                scope="col"
               >
-                {formatDate(job.updated_at)}
-              </td><td class="job-action">
-                <a
-                  class="button button-secondary"
-                  href={resolve(`media-jobs/${job.id}${page.url.search}`)}
-                >
-                  View
-                </a>
-              </td>
+                Progress
+              </th><th scope="col">Created</th><th scope="col">Updated</th><th
+                scope="col"
+              >
+                <span class="sr-only">Actions</span>
+              </th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead><tbody>
+            {#each items as job (job.id)}<tr>
+                <td data-label="Route / operation">
+                  <strong>{job.route}</strong><small>{job.operation}</small>
+                </td><td data-label="Provider">
+                  {job.provider_name}<small>{job.provider_model}</small><small
+                    class="mono"
+                  >
+                    {job.provider_id}
+                  </small>
+                </td><td data-label="State">
+                  <span class={`badge ${tone(job.state)}`}>{job.state}</span>
+                </td><td data-label="Lifecycle">
+                  {stateLabel(job.lifecycle)}
+                </td><td data-label="Progress">
+                  {job.progress_percent == null
+                    ? '—'
+                    : `${job.progress_percent}%`}
+                </td><td data-label="Created">
+                  {formatDate(job.created_at)}
+                </td><td data-label="Updated">
+                  {formatDate(job.updated_at)}
+                </td><td class="job-action">
+                  <a
+                    class="button button-secondary"
+                    href={resolve(`media-jobs/${job.id}${page.url.search}`)}
+                  >
+                    View
+                  </a>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </ScrollTable>
     </div>
     <CursorPagination
       {...cursorPaginationProps(listState, placeholder ? null : nextCursor)}
@@ -259,7 +256,7 @@
     .filters {
       display: grid;
     }
-    .job-table-shell {
+    .job-table-shell :global(.table-shell) {
       overflow: visible;
       border: 0;
       background: transparent;

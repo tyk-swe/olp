@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -38,38 +39,39 @@ const (
 	maxExpiresIn = 10 * 365 * 24 * 60 * 60
 )
 
-// Store creates the next credential version of a provider, recording the
-// plugin build and profile that enrolled a grant, its principal and facts,
-// and holds the grant beneath it. It returns the version's ID and number.
-func Store(ctx context.Context, tx pgx.Tx, a *access.Server, providerID, digest, profileID string, grant abi.Grant) (string, int, error) {
-	id := ids.New()
-	facts, err := json.Marshal(grant.Facts)
-	if err != nil {
-		return "", 0, err
-	}
-	var version int
-	if err = tx.QueryRow(ctx, `INSERT INTO olp.provider_credentials(id,provider_id,version,plugin_digest,principal,grant_facts,profile_id)
-		VALUES($1,$2,(SELECT coalesce(max(version),0)+1 FROM olp.provider_credentials WHERE provider_id=$2),$3,$4,$5,$6) RETURNING version`,
-		id, providerID, digest, grant.Principal, facts, profileID).Scan(&version); err != nil {
-		return "", 0, err
-	}
+// Store persists the grant beneath an already-inserted provider credential
+// version, storing its served access token and optional refresh token.
+func Store(ctx context.Context, tx pgx.Tx, a *access.Server, credentialID, digest, profileID string, grant abi.Grant) error {
 	served, err := json.Marshal(connectors.GrantCredential{PluginDigest: digest, ProfileID: profileID, AccessToken: grant.AccessToken, Facts: grant.Facts})
 	if err != nil {
-		return "", 0, err
+		return err
 	}
-	if err = a.Keys.Store(ctx, tx, a.Installation, id, secrets.ProviderCredential, served, nil); err != nil {
-		return "", 0, err
+	if err = a.Keys.Store(ctx, tx, a.Installation, credentialID, secrets.ProviderCredential, served, nil); err != nil {
+		return err
 	}
 	var refresh *string
 	if grant.RefreshToken != "" {
 		refresh = new(ids.New())
 		if err = a.Keys.Store(ctx, tx, a.Installation, *refresh, secrets.ProviderGrantRefresh, []byte(grant.RefreshToken), nil); err != nil {
-			return "", 0, err
+			return err
 		}
 	}
 	expires, refreshAt := schedule(time.Now(), grant.ExpiresIn, refresh != nil)
-	_, err = tx.Exec(ctx, "INSERT INTO olp.provider_grants(credential_id,refresh_token_id,expires_at,refresh_at) VALUES($1,$2,$3,$4)", id, refresh, expires, refreshAt)
-	return id, version, err
+	_, err = tx.Exec(ctx, "INSERT INTO olp.provider_grants(credential_id,refresh_token_id,expires_at,refresh_at) VALUES($1,$2,$3,$4)", credentialID, refresh, expires, refreshAt)
+	return err
+}
+
+// RequestRefresh asks workers to refresh the grant beneath a credential
+// version at once, because the upstream refused the access token of its
+// generation. It changes nothing once a refresh replaced that token, while a
+// refresh is in flight or backs off, or when the grant can't be refreshed,
+// such as a lapsed grant.
+func RequestRefresh(ctx context.Context, db *pgxpool.Pool, credentialID string, generation int64) error {
+	_, err := db.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=now()
+		WHERE credential_id=$1 AND generation=$2 AND refresh_token_id IS NOT NULL AND refresh_attempt_id IS NULL
+			AND refresh_failures=0 AND (refresh_at IS NULL OR refresh_at>now())`,
+		credentialID, generation)
+	return err
 }
 
 // validate checks that a grant a plugin reported for a profile is one OLP can

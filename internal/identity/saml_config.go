@@ -28,6 +28,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/textfield"
 	"github.com/tyk-swe/olp/internal/identity/samlidentity"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -117,7 +119,7 @@ func validateSAMLMetadataTrust(m samlidentity.Metadata, enabled bool, now time.T
 	}) {
 		return problem.Invalid("metadata_xml", "The identity metadata needs a currently valid signing certificate.")
 	}
-	if access.CheckIdentityURL(m.RedirectURL) != nil {
+	if egress.CheckIdentityURL(m.RedirectURL) != nil {
 		return problem.Invalid("metadata_xml", "The identity provider sign-in endpoint must use a safe HTTPS URL.")
 	}
 	return nil
@@ -241,7 +243,7 @@ func (s *samlService) putSAMLConfiguration(r *http.Request, _ authz.Principal) (
 		SAMLDefinition
 		Rotate bool `json:"rotate_signing_key"`
 	}
-	if err := httpkit.DecodeUnique(r, &input, 2<<20); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 2<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := ValidateSAMLDefinition(input.SAMLDefinition); err != nil {
@@ -357,7 +359,7 @@ func (s *samlService) importSAMLMetadata(r *http.Request, _ authz.Principal) (ht
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := access.CheckIdentityURL(input.URL); err != nil {
+	if err := egress.CheckIdentityURL(input.URL); err != nil {
 		return httpkit.Reply{}, problem.Invalid("url", "Use a safe identity metadata URL.")
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, input.URL, nil)
@@ -374,7 +376,7 @@ func (s *samlService) importSAMLMetadata(r *http.Request, _ authz.Principal) (ht
 		return httpkit.Reply{}, problem.Invalid("url", "The metadata endpoint did not return a valid document.")
 	}
 	m, err := samlidentity.ParseMetadata(b)
-	if err != nil || access.CheckIdentityURL(m.RedirectURL) != nil {
+	if err != nil || egress.CheckIdentityURL(m.RedirectURL) != nil {
 		return httpkit.Reply{}, problem.Invalid("url", "Invalid or unsupported SAML identity metadata.")
 	}
 	return httpkit.OK(samlImportResponse{MetadataXML: string(b), IDPEntityID: m.Entity.EntityID}), nil

@@ -171,16 +171,18 @@
     }
     displayNameError = '';
     message = '';
+    const snapshotEtag = profileSync.snapshotEtag;
+    if (!snapshotEtag) {
+      profileSave.check(formProblem('Reload your profile before saving.'));
+      return;
+    }
     const submittedVersion = profileEditVersion;
     await profileSave.run(
-      () => {
-        if (!profileSync.snapshotEtag)
-          throw new Error('Reload your profile before saving.');
-        return updateProfile(
-          { ...profile.data, etag: profileSync.snapshotEtag },
+      () =>
+        updateProfile(
+          { ...profile.data, etag: snapshotEtag },
           { display_name: checked.value }
-        );
-      },
+        ),
       async (updated) => {
         const hasInterveningEdits = profileEditVersion !== submittedVersion;
         profileSync = markSaved(updated.etag, hasInterveningEdits);
@@ -216,12 +218,15 @@
       );
       return;
     }
+    const snapshotEtag = profileSync.snapshotEtag;
+    if (!snapshotEtag) {
+      passwords.check(formProblem('Reload your profile before saving.'));
+      return;
+    }
     let enrollmentSubmitted = false;
     await passwords.run(
       () => {
-        if (!profileSync.snapshotEtag)
-          throw new Error('Reload your profile before saving.');
-        const snapshot = { ...profile.data, etag: profileSync.snapshotEtag };
+        const snapshot = { ...profile.data, etag: snapshotEtag };
         const next = passwordEnrollmentNeeded
           ? validateNewPassword(newPassword, confirmPassword)
           : validatePassword(currentPassword, newPassword, confirmPassword);

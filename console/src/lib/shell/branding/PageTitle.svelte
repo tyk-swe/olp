@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { productName, useBranding } from './branding';
+  import { productName, useBranding } from './api';
 
   let { title }: { title: string } = $props();
   const branding = useBranding();

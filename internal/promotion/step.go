@@ -14,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
@@ -68,9 +67,6 @@ func ValidLabel(value string) bool {
 }
 
 func WithFieldPrefix(err error, prefix string) error {
-	if validation, ok := errors.AsType[*keyauthority.ValidationError](err); ok {
-		return &keyauthority.ValidationError{Field: prefix + "." + validation.Field, Detail: validation.Detail}
-	}
 	if known, ok := errors.AsType[*problem.Problem](err); ok && known.Field != "" {
 		return &problem.Problem{Status: known.Status, Code: known.Code, Detail: known.Detail, Field: prefix + "." + known.Field}
 	}

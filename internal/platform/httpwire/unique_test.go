@@ -1,6 +1,7 @@
-package httpkit
+package httpwire
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oapi-codegen/nullable"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 type uniqueInner struct {
@@ -30,17 +32,19 @@ func decodeUniqueBody(body string) (uniqueDocument, error) {
 }
 
 func TestDecodeRequiresExactJSONMediaType(t *testing.T) {
+	t.Parallel()
 	const body = `{"zone":"Europe/Berlin"}`
 	for _, decode := range []struct {
 		name string
 		run  func(*http.Request, *uniqueDocument) error
 	}{
-		{"Decode", func(request *http.Request, document *uniqueDocument) error { return Decode(request, document) }},
+		{"DecodeJSON", func(request *http.Request, document *uniqueDocument) error { return DecodeJSON(request, document) }},
 		{"DecodeUnique", func(request *http.Request, document *uniqueDocument) error {
 			return DecodeUnique(request, document, 1<<10)
 		}},
 	} {
 		t.Run(decode.name+"/case-insensitive with charset", func(t *testing.T) {
+			t.Parallel()
 			request, _ := http.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 			request.Header.Set("Content-Type", "Application/JSON; charset=utf-8")
 			var document uniqueDocument
@@ -53,12 +57,13 @@ func TestDecodeRequiresExactJSONMediaType(t *testing.T) {
 			}
 		})
 		t.Run(decode.name+"/jsonx rejected", func(t *testing.T) {
+			t.Parallel()
 			request, _ := http.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 			request.Header.Set("Content-Type", "application/jsonx")
 			var document uniqueDocument
 			err := decode.run(request, &document)
-			problem, ok := ProblemFor(err)
-			if err == nil || !ok || problem.Status != 415 || problem.Code != "unsupported_media_type" {
+			p, ok := errors.AsType[*problem.Problem](err)
+			if err == nil || !ok || p.Status != 415 || p.Code != "unsupported_media_type" {
 				t.Fatalf("application/jsonx err = %v, want 415 unsupported_media_type", err)
 			}
 		})
@@ -66,6 +71,7 @@ func TestDecodeRequiresExactJSONMediaType(t *testing.T) {
 }
 
 func TestDecodeUniqueGeneratedContractShapes(t *testing.T) {
+	t.Parallel()
 	document, err := decodeUniqueBody(`{"zone":"Europe/Berlin","inner":{"name":"a"},"at":"2026-01-02T03:04:05Z","id":"6f1c1a52-6d1f-4f5c-9a51-0d8f1b5c2e10"}`)
 	if err != nil {
 		t.Fatalf("contract values: %v", err)

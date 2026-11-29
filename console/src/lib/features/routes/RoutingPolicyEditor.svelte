@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { useAction } from '#lib/editing/action.svelte.js';
-  import { captureResult } from '#lib/editing/result.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import Callout from '#lib/components/Callout.svelte';
-  import { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
-  import { onDestroy, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
-  import { parseJsonObject } from '#lib/editing/json.js';
+  import { parseJson, parseJsonObject } from '#lib/editing/json.js';
   import RoutingPreferencesForm from './RoutingPreferencesForm.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
@@ -18,7 +18,6 @@
   } from './api';
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 
-  const replaceRoutingPolicyIntent = useMutationIntent();
   type Policy = RoutingPolicy;
   type Scope = RoutingPolicyScope;
   let {
@@ -39,26 +38,18 @@
     onSaved?: (etag: string, previousEtag: string) => void | Promise<void>;
   } = $props();
   let text = $state('{}');
-  let error = $state('');
   let notice = $state('');
   let baseline = $state('');
   let conflict = $state(false);
   let loadedResource = $state('');
   let sections = $state({ constraints: '{}', defaults: '{}' });
-  // Action lifetime: each save/reload captures the resource it started on plus
-  // an action serial. A completion applies its result only while it still owns
-  // the editor — same scope:id, no newer action, component alive — so a slow
-  // save can never clear a newer operation's flags or call the callback a
-  // different resource is now bound to.
-  const saveAction = useAction();
-  let destroyed = false;
+  const saveMutation = useMutation();
   let actionSerial = 0;
-  let busyAction = 0;
   let editSerial = 0;
-  onDestroy(() => {
-    destroyed = true;
+  const captureLifetime = usePrincipalLifetime(() => {
     actionSerial += 1;
-    busyAction = 0;
+    notice = '';
+    conflict = false;
   });
   const invalidSections = $derived(
     Object.values(sections).some((value) => parseJsonObject(value) === null)
@@ -80,12 +71,11 @@
       // values land when its policy data hydrates.
       actionSerial += 1;
       busy = false;
-      busyAction = 0;
       text = '{}';
       baseline = '';
       sections = { constraints: '{}', defaults: '{}' };
       dirty = false;
-      error = '';
+      saveMutation.reset();
       notice = '';
       conflict = false;
     });
@@ -111,8 +101,9 @@
   async function reload() {
     const resource = `${scope}:${id}`;
     const action = ++actionSerial;
+    const alive = captureLifetime();
     const response = await policy.refetch();
-    if (destroyed || action !== actionSerial || resource !== `${scope}:${id}`)
+    if (!alive() || action !== actionSerial || resource !== `${scope}:${id}`)
       return;
     if (!response.data || response.error) return;
     text = JSON.stringify(response.data.policy, null, 2);
@@ -120,7 +111,7 @@
     baseline = text;
     dirty = false;
     conflict = false;
-    error = '';
+    saveMutation.dismiss();
   }
   const current = $derived((parseJsonObject(text) ?? {}) as Partial<Policy>);
   function syncSections() {
@@ -134,16 +125,15 @@
     dirty = true;
     editSerial += 1;
     notice = '';
-    const parsed = captureResult(() => {
-      const next = JSON.parse(text) as Record<string, unknown>;
-      next[key] = JSON.parse(value);
-      return next;
-    });
-    if (parsed.ok) {
-      text = JSON.stringify(parsed.value, null, 2);
-      error = '';
+    const base = parseJsonObject(text);
+    const sectionValue = parseJson(value);
+    if (base && sectionValue.ok) {
+      text = JSON.stringify({ ...base, [key]: sectionValue.value }, null, 2);
+      saveMutation.dismiss();
     } else {
-      error = 'Correct the policy JSON before changing fields.';
+      saveMutation.check(
+        formProblem('Correct the policy JSON before changing fields.')
+      );
     }
   }
   async function save(event: SubmitEvent) {
@@ -156,29 +146,26 @@
       invalidSections
     )
       return;
+    const parsed = parseJson(text);
+    if (!parsed.ok) {
+      saveMutation.check(formProblem('Enter a valid routing policy.'));
+      return;
+    }
+    const body = parsed.value as Policy;
     const actionScope = scope;
     const actionId = id;
     const resource = `${actionScope}:${actionId}`;
     const action = ++actionSerial;
     const submittedEdit = editSerial;
+    const alive = captureLifetime();
     const isCurrent = () =>
-      !destroyed && action === actionSerial && resource === `${scope}:${id}`;
+      alive() && action === actionSerial && resource === `${scope}:${id}`;
     busy = true;
-    busyAction = action;
-    error = '';
     notice = '';
     const previousEtag = policy.data.etag;
-    await saveAction.run(
-      () => {
-        const body = JSON.parse(text) as Policy;
-        return replaceRoutingPolicyIntent.submit(
-          [actionScope, actionId, previousEtag, body] as const,
-          (input, requestId) => replaceRoutingPolicy(...input, requestId)
-        );
-      },
-      // The mutation may have committed on the server even when this editor
-      // has moved on; never replay it, but also never apply its outcome to a
-      // resource the action no longer owns.
+    await saveMutation.submit(
+      [actionScope, actionId, previousEtag, body] as const,
+      (input, requestId) => replaceRoutingPolicy(...input, requestId),
       async (saved, current) => {
         if (!isCurrent() || !current()) return;
         dirty = editSerial !== submittedEdit;
@@ -194,13 +181,7 @@
       },
       { failure: (e) => errorMessage(e, 'Enter a valid routing policy.') }
     );
-    if (isCurrent()) error = saveAction.error;
-    // A stale save must not clear a newer action's busy flag, and a
-    // destroyed component must not write through the parent's binding.
-    if (!destroyed && busyAction === action) {
-      busy = false;
-      busyAction = 0;
-    }
+    if (isCurrent()) busy = false;
   }
 </script>
 
@@ -218,11 +199,13 @@
         Retry
       </button>
     </p>{/if}
-  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+  {#if saveMutation.error}<p class="inline-problem" role="alert">
+      {saveMutation.error}
+    </p>{/if}
   {#if invalidSections}<p class="inline-problem" role="alert">
       Enter valid JSON objects in both preference sections before saving.
     </p>{/if}
-  {#if conflict || error || invalidSections}<p>
+  {#if conflict || saveMutation.error || invalidSections}<p>
       Your input is preserved. Reload to use the latest saved policy.
       <button type="button" disabled={busy} onclick={reload}>
         Reload policy

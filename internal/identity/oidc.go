@@ -23,6 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/textfield"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"golang.org/x/oauth2"
 )
@@ -108,7 +109,7 @@ func (s *oidcService) oidcConfiguration(r *http.Request, _ authz.Principal) (htt
 }
 
 func (s *oidcService) fetchOIDCMetadata(ctx context.Context, discoveryURL string) (oidcDiscoveryMetadata, error) {
-	if err := access.CheckIdentityURL(discoveryURL); err != nil {
+	if err := egress.CheckIdentityURL(discoveryURL); err != nil {
 		return oidcDiscoveryMetadata{}, problem.Invalid("discovery_url", err.Error())
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, discoveryURL, nil)
@@ -129,14 +130,14 @@ func (s *oidcService) fetchOIDCMetadata(ctx context.Context, discoveryURL string
 
 func validateOIDCEndpoints(ctx context.Context, metadata oidcDiscoveryMetadata) error {
 	for _, endpoint := range []string{metadata.IssuerURL, metadata.AuthURL, metadata.TokenURL, metadata.JWKSURL} {
-		if access.CheckIdentityURL(endpoint) != nil {
+		if egress.CheckIdentityURL(endpoint) != nil {
 			return problem.Invalid("discovery_url", "The issuer advertises an unsafe endpoint.")
 		}
 		parsed, err := url.Parse(endpoint)
 		if err != nil {
 			return problem.Invalid("discovery_url", "The issuer advertises an unsafe endpoint.")
 		}
-		if _, err := access.IdentityAddresses(ctx, parsed.Hostname()); err != nil {
+		if _, err := egress.IdentityAddresses(ctx, parsed.Hostname()); err != nil {
 			return problem.Invalid("discovery_url", "The issuer advertises an unsafe endpoint.")
 		}
 	}

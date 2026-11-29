@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useBranding } from './branding';
+  import { useBranding } from './api';
 
   const branding = useBranding();
   const steps = ['300', '400', '500', '600', '700'] as const;

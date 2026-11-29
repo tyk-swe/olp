@@ -229,9 +229,7 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 		StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
 		IsError           bool            `json:"isError,omitempty"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&result) != nil || result.Content == nil {
+	if oif.DecodeStrict(raw, &result) != nil || result.Content == nil {
 		return ToolResult{}, ErrTransport
 	}
 	if len(result.StructuredContent) > 0 && !bytes.Equal(result.StructuredContent, []byte("null")) && result.StructuredContent[0] != '{' {

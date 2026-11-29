@@ -24,11 +24,12 @@ import (
 )
 
 func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, mediaDeps *media.Deps) {
-	k.RegisterKernel(mux, geministate.Actions(k, deps.Resources, deps.Staging))
+	geminiState := geministate.New(k, deps.Resources, deps.Staging, deps.Digester)
+	k.RegisterKernel(mux, geminiState.Actions())
 	anthropicstate.Register(k, mux, deps.Resources, deps.Staging)
 	cloudbatches.Register(k, mux, deps.Resources)
 	geminiinteractions.Register(k, mux, deps.Resources, deps.Resolver, deps.Admission)
-	geministate.Register(k, mux, deps.Resources, deps.Staging, deps.Digester)
+	geminiState.Register(mux)
 	guardrails.Register(k, mux)
 	geminilive.Register(k, mux)
 	retrieval.Register(k, mux, deps.Resources)

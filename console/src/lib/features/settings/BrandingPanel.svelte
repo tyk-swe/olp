@@ -8,7 +8,7 @@
     brandingKey,
     useBranding,
     type Branding
-  } from '#lib/shell/branding/branding.js';
+  } from '#lib/shell/branding/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { updateBranding } from './api.js';
 

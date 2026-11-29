@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/contracts/duplex"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -450,5 +451,47 @@ func TestNativeDuplexUsageAccounting(t *testing.T) {
 				t.Fatalf("usage = %s, complete = %t, want %s, %t: %v", got, o.Complete(), tc.want, tc.complete, err)
 			}
 		})
+	}
+}
+
+type countingDelegationReauth struct {
+	calls     int
+	authority keyauthority.Authority
+}
+
+func (r *countingDelegationReauth) ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error) {
+	r.calls++
+	return &r.authority, nil
+}
+
+func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	reauth := &countingDelegationReauth{
+		authority: keyauthority.Authority{
+			ID: h.keyID,
+			Policy: keyauthority.KeyPolicy{
+				Scopes:          []string{"inference"},
+				TokensPerMinute: new(int64(100)),
+			},
+		},
+	}
+	h.gateway.deps.DelegationReauthenticator = reauth
+	pin := testPinnedTarget(h, 0)
+	route, ok := h.rt.Release().Snapshot().FindRoute(routeSlug)
+	if !ok {
+		t.Fatal("missing test route")
+	}
+	x := &Call{
+		request:      request{release: h.rt.Release()},
+		callIdentity: callIdentity{keyID: h.keyID, authority: keyauthority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
+	}
+	x.Route = &route
+	err := h.gateway.SessionAuthority(t.Context(), x, "token", h.keyID, pin)
+	if err == nil {
+		t.Fatal("SessionAuthority succeeded with unbounded token limit, want budget error")
+	}
+	if reauth.calls != 1 {
+		t.Fatalf("ReauthenticateDelegation calls = %d, want 1", reauth.calls)
 	}
 }

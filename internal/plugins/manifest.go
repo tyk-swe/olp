@@ -1,8 +1,6 @@
 package plugins
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -12,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -30,9 +29,7 @@ func decodeManifest(raw []byte, unconfined bool) (abi.Manifest, error) {
 	if len(raw) > maxManifestBytes {
 		return m, invalidManifest("manifest", "The manifest exceeds 64 KiB.")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&m); err != nil {
+	if err := oif.DecodeStrict(raw, &m); err != nil {
 		return m, invalidManifest("manifest", "The manifest is not one this OLP understands: "+err.Error()+".")
 	}
 	return m, validateManifest(m, unconfined)

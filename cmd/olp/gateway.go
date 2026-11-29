@@ -13,6 +13,8 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/traceingest"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
+	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
 
 type gatewayInputs struct {
@@ -23,6 +25,7 @@ type gatewayInputs struct {
 	limiter       *limitadmission.Limiter
 	shared        *sharedLimits
 	outage        *outagePolicy
+	accounting    *delivery.Delivery
 	log           *slog.Logger
 }
 
@@ -69,7 +72,7 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 				outagePolicy = in.outage.Policy
 			}
 			// Control-only processes also execute playground requests.
-			assembly.deps.Admission = quota.NewAdmission(in.limiter, in.shared.Fleet, outagePolicy, log)
+			assembly.deps.Admission = newAdmission(in, outagePolicy)
 		}
 	}
 	if in.limiter != nil && (c.Mode == Worker || c.Mode == All) {
@@ -85,7 +88,18 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			UnconfinedPlugins: core.unconfined != nil,
 		}
 		assembly.probeDeps.Business = core.business
-		assembly.probeDeps.Admission = quota.NewAdmission(in.limiter, in.shared.Fleet, nil, log)
+		assembly.probeDeps.Admission = newAdmission(in, nil)
 	}
 	return assembly
+}
+
+func newAdmission(in gatewayInputs, policy func() limitadmission.OutagePolicy) *quota.Admission {
+	admission := quota.NewAdmission(in.limiter, in.shared.Fleet, policy, in.log)
+	if in.accounting == nil {
+		return admission
+	}
+	admission.PendingCostAccountingReady = in.shared.Syncer.CheckOwnerAccounting
+	admission.PendingTokenAccountingReady = resources.New(in.pool).CheckPendingTokenOwner
+	admission.CostAccountingReady = in.accounting.Check
+	return admission
 }

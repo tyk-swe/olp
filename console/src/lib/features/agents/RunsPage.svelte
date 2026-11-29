@@ -8,8 +8,7 @@
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { listRuns } from './api';
-  import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
   import { loadingWhileFetching } from './listQuery';
   import ProjectFilter from './ProjectFilter.svelte';
@@ -17,13 +16,9 @@
   let projectID = $state('');
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
-  const runs = createQuery(() => ({
-    queryKey: agentKeys.runs(projectID, pagination.cursor),
-    queryFn: () => listRuns(projectID, pagination.cursor),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
+  const runs = createQuery(() =>
+    agentQueries.runs(projectID, pagination.cursor)
+  );
 </script>
 
 <PageTitle title="Runs" />

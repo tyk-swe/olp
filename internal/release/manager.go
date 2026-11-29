@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secretstore"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -152,6 +152,7 @@ type ManagerConfig struct {
 	Mounted                map[string]MountedProvider
 	PrepareGuardrailPlugin func(context.Context, string) (func(), error)
 	SyncSharedQuotas       func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
+	RequestGrantRefresh    func(ctx context.Context, credentialID string, generation int64) error
 	IdentityClient         *http.Client
 }
 
@@ -174,7 +175,8 @@ type Manager struct {
 	log                    *slog.Logger
 	instanceID             string
 
-	grantRefreshed func(providerID, credentialID string)
+	grantRefreshed      func(providerID, credentialID string)
+	requestGrantRefresh func(ctx context.Context, credentialID string, generation int64) error
 
 	syncSharedQuotas func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
 
@@ -211,12 +213,13 @@ type Manager struct {
 func NewManager(config ManagerConfig) *Manager {
 	tasks, cancel := context.WithCancel(context.Background())
 	return &Manager{
-		workloadKeys: workload.NewCache(cmp.Or(config.IdentityClient, access.IdentityHTTPClient())),
+		workloadKeys: workload.NewCache(cmp.Or(config.IdentityClient, egress.IdentityHTTPClient())),
 		pool:         config.Pool, readPool: config.ReadPool, installation: config.Installation,
 		auth: config.Auth, keys: config.Keys, log: config.Log, region: config.Region,
 		externalSecrets: config.ExternalSecrets, mounted: cloneMounted(config.Mounted),
 		prepareGuardrailPlugin: config.PrepareGuardrailPlugin, syncSharedQuotas: config.SyncSharedQuotas,
-		release: emptyRelease(), stop: make(chan struct{}), taskCtx: tasks,
+		requestGrantRefresh: config.RequestGrantRefresh,
+		release:             emptyRelease(), stop: make(chan struct{}), taskCtx: tasks,
 		cancelTask: cancel, stopped: make(chan struct{}), countTaskCallback: config.CountTaskCallback,
 		instanceID:       completeness.GatewayInstance(config.Hostname),
 		refreshRequested: map[string]int64{},

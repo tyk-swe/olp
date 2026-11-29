@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -157,7 +158,11 @@ func (s surface) declared(w http.ResponseWriter, r *http.Request) (declaredUploa
 }
 
 func (s surface) openSession(ctx context.Context, x *kernel.Call, p *kernel.Pin, declared declaredUpload) (*kernel.PinnedResponse, string, *fault.Error) {
-	endpoint, originErr := kernel.GeminiUploadOrigin(p.Provider.Connector(), p.Model, s.kernel.Egress)
+	generationURL, generationErr := p.Provider.Connector().URL(wire.Gemini, p.Model, false)
+	if generationErr != nil {
+		return nil, "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini upload address could not be resolved.")
+	}
+	endpoint, originErr := geminilifecycle.UploadURL(generationURL, p.Provider.Connector().Model(p.Model), s.kernel.Egress)
 	if originErr != nil {
 		return nil, "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini upload address could not be resolved.")
 	}
@@ -170,7 +175,7 @@ func (s surface) openSession(ctx context.Context, x *kernel.Call, p *kernel.Pin,
 		headers.Set("X-Goog-Upload-Header-Content-Type", declared.contentType)
 	}
 	payload := declared.startBody()
-	resp, failure := s.kernel.GeminiPinnedRequest(ctx, x, p, http.MethodPost, endpoint, bytes.NewReader(payload), int64(len(payload)), "application/json", "application/json", headers)
+	resp, failure := s.kernel.PinnedRequest(ctx, x, p, http.MethodPost, endpoint, bytes.NewReader(payload), int64(len(payload)), "application/json", "application/json", headers)
 	if failure != nil {
 		return nil, "", kernel.UpstreamError(failure)
 	}
@@ -178,8 +183,7 @@ func (s surface) openSession(ctx context.Context, x *kernel.Call, p *kernel.Pin,
 	if len(sessionURLs) != 1 {
 		return resp, "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider did not return one resumable upload URL.")
 	}
-	generationURL, _ := p.Provider.Connector().URL(wire.Gemini, p.Model, false)
-	if err := kernel.ValidateGeminiUploadURL(sessionURLs[0], generationURL, s.kernel.Egress); err != nil {
+	if err := geminilifecycle.ValidateUploadURL(sessionURLs[0], generationURL, s.kernel.Egress); err != nil {
 		return resp, "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned an invalid resumable upload URL.")
 	}
 	resp.Exchange.Complete(kernel.ClassSuccess)

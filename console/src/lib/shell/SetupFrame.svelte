@@ -3,7 +3,7 @@
   import type { Snippet } from 'svelte';
   import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
-  import { productName, useBranding } from '#lib/shell/branding/branding.js';
+  import { productName, useBranding } from '#lib/shell/branding/api.js';
   import RouteDiagram from '#lib/shell/RouteDiagram.svelte';
 
   let { children }: { children: Snippet } = $props();

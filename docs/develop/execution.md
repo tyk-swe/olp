@@ -58,7 +58,7 @@ unchanged.
 | `codemode` | shared account, route, binding, usage and allowance types | observations never replace forwarded bytes |
 | `codeadapter`, fed by `codeplans`, `codexauth`, `claudeauth` and `antigravityauth` | subscription profiles, client and upstream paths, operations, transports, conversation identity, credentials and observation rules | families sharing a client path agree on semantics, checked by `codeadapter.Validate` during snapshot validation |
 | `routing`, installed by `release` | endpoint and model eligibility compiled from the frozen revision | a failed compile leaves the previous release serving |
-| `codewire`, `codexwire` | native request classification and response observation on copies | parsing never reserializes the forwarded payload |
+| `codewire` | native request classification and response observation on copies | parsing never reserializes the forwarded payload |
 | `gateway/codeforward`, `codesessions.Store`, `limits` | dispatch, durable conversation pinning, admission and settlement, hard token budgets | one `MarkDispatched` per attributed attempt, atomic initial rebinding only after proven nonexecution, no replay of accepted or ambiguous work |
 | `codeclient`, `routes`, `codeaccounts.Authorizer` | generated client configuration, project authority, upstream credential construction | generated configuration never contains an OLP or vendor key |
 

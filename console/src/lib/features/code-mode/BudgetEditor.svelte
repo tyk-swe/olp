@@ -8,12 +8,7 @@
     type CodeRoute,
     type CodeBudgetWrite
   } from '#lib/features/code-mode/api.js';
-  import { tokenLimit } from './presentation';
-
-  import {
-    useResourceSubmission,
-    type ResourceEditorProps
-  } from './resourceSubmission.svelte';
+  import { validateBudget, type ResourceEditorProps } from './drafts';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
@@ -42,40 +37,35 @@
     (keys.data ?? []).filter((key) => key.project_id === projectId)
   );
 
-  const submission = useResourceSubmission({
-    allowed: () => allowed,
-    creating: () => !current,
-    onDraftChange: (dirty) => onDraftChange(dirty),
-    onSaved: () => onSaved(),
-    onCancel: () => onCancel(),
-    build: (): CodeBudgetWrite => {
-      const dailyTokens = tokenLimit(daily),
-        monthlyTokens = tokenLimit(monthly);
-      if (dailyTokens === null && monthlyTokens === null)
-        throw new Error('Set at least one daily or monthly token limit.');
-      return {
-        project_id: projectId,
-        route_id: routeId || null,
-        api_key_id: keyId || null,
-        daily_tokens: dailyTokens,
-        monthly_tokens: monthlyTokens,
-        enabled
-      };
-    },
-    persist: (input, requestId) =>
-      saveCodeBudget(
-        current
-          ? { kind: 'update', body: input, current }
-          : { kind: 'create', body: input, requestId }
-      )
-  });
+  function validate() {
+    return validateBudget({
+      projectId,
+      routeId,
+      keyId,
+      daily,
+      monthly,
+      enabled
+    });
+  }
+
+  function persist(input: CodeBudgetWrite, requestId: string) {
+    return saveCodeBudget(
+      current
+        ? { kind: 'update', body: input, current }
+        : { kind: 'create', body: input, requestId }
+    );
+  }
 </script>
 
 <ResourceEditorForm
   title="token budget"
   creating={!current}
   {allowed}
-  {submission}
+  {validate}
+  {persist}
+  {onDraftChange}
+  {onSaved}
+  {onCancel}
   referenceError={keys.error}
 >
   <label for="code-budget-route">Route scope</label><select

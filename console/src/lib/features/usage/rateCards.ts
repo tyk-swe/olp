@@ -8,11 +8,8 @@ export type RateCard = components['schemas']['RateCard'];
 export type RateCardRevision = components['schemas']['RateCardRevision'];
 export type CardPriceDraft = components['schemas']['RateCardPriceEntry'];
 export type RateCardOwnerKind = components['schemas']['RateCardOwner']['kind'];
-export type RateCardRevisionInput = {
-  effective_at?: string;
-  markup: string;
-  prices?: CardPriceDraft[];
-};
+export type RateCardRevisionInput =
+  components['schemas']['RateCardRevisionRequest'];
 
 export async function listRateCards(
   cursor?: string

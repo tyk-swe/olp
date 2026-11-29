@@ -17,28 +17,49 @@ type surface struct {
 	lineDigest func(string) ([]byte, bool)
 }
 
-func Actions(k *kernel.Server, store *resources.Store, spool *staging.Spool) kernel.GeminiActions {
-	return kernel.GeminiActions{"batchGenerateContent": surface{kernel: k, store: store, spool: spool}.createBatch}
+type Surface struct {
+	state surface
 }
 
-func Register(k *kernel.Server, mux *http.ServeMux, store *resources.Store, spool *staging.Spool, digester managedbatch.Digester) {
+func New(k *kernel.Server, store *resources.Store, spool *staging.Spool, digester managedbatch.Digester) *Surface {
 	if store == nil || spool == nil {
+		return nil
+	}
+	return &Surface{
+		state: surface{
+			kernel:     k,
+			store:      store,
+			spool:      spool,
+			lineDigest: managedbatch.LineDigest(digester),
+		},
+	}
+}
+
+func (s *Surface) Actions() kernel.GeminiActions {
+	if s == nil || s.state.store == nil || s.state.spool == nil {
+		return nil
+	}
+	return kernel.GeminiActions{"batchGenerateContent": s.state.createBatch}
+}
+
+func (s *Surface) Register(mux *http.ServeMux) {
+	if s == nil || s.state.store == nil || s.state.spool == nil {
 		return
 	}
-	s := surface{kernel: k, store: store, spool: spool, lineDigest: managedbatch.LineDigest(digester)}
-	mux.HandleFunc("OPTIONS /gemini/upload/", k.Preflight)
-	mux.HandleFunc("OPTIONS /gemini/download/", k.Preflight)
-	mux.HandleFunc("POST /gemini/upload/v1beta/files", s.startUpload)
-	mux.HandleFunc("POST /gemini/upload/{session}", s.continueUpload)
-	mux.HandleFunc("GET /gemini/v1beta/files", s.listFiles)
-	mux.HandleFunc("GET /gemini/v1beta/files/{name}", s.getFile)
-	mux.HandleFunc("DELETE /gemini/v1beta/files/{name}", s.deleteFile)
-	mux.HandleFunc("GET /gemini/download/v1beta/files/{action}", s.downloadFile)
+	state := s.state
+	mux.HandleFunc("OPTIONS /gemini/upload/", state.kernel.Preflight)
+	mux.HandleFunc("OPTIONS /gemini/download/", state.kernel.Preflight)
+	mux.HandleFunc("POST /gemini/upload/v1beta/files", state.startUpload)
+	mux.HandleFunc("POST /gemini/upload/{session}", state.continueUpload)
+	mux.HandleFunc("GET /gemini/v1beta/files", state.listFiles)
+	mux.HandleFunc("GET /gemini/v1beta/files/{name}", state.getFile)
+	mux.HandleFunc("DELETE /gemini/v1beta/files/{name}", state.deleteFile)
+	mux.HandleFunc("GET /gemini/download/v1beta/files/{action}", state.downloadFile)
 	for _, version := range []string{"v1", "v1beta"} {
 		prefix := "/gemini/" + version + "/batches"
-		mux.HandleFunc("GET "+prefix, s.listBatches)
-		mux.HandleFunc("GET "+prefix+"/{name}", s.getBatch)
-		mux.HandleFunc("POST "+prefix+"/{action}", s.cancelBatch)
-		mux.HandleFunc("DELETE "+prefix+"/{name}", s.deleteBatch)
+		mux.HandleFunc("GET "+prefix, state.listBatches)
+		mux.HandleFunc("GET "+prefix+"/{name}", state.getBatch)
+		mux.HandleFunc("POST "+prefix+"/{action}", state.cancelBatch)
+		mux.HandleFunc("DELETE "+prefix+"/{name}", state.deleteBatch)
 	}
 }

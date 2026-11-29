@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/textfield"
 	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type scimGroupSummary struct {
@@ -97,7 +98,7 @@ func (s *scimService) scimGroupMapping(r *http.Request, _ authz.Principal) (http
 	var input struct {
 		Mapping *SCIMGroupExtension `json:"mapping"`
 	}
-	if err = httpkit.DecodeUnique(r, &input, 64<<10); err != nil {
+	if err = httpwire.DecodeUnique(r, &input, 64<<10); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if input.Mapping == nil {

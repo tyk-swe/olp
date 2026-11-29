@@ -35,14 +35,38 @@ while IFS=' ' read -r package imports; do
     echo "check-lint: declare which gateway packages $package may import in $allowlist, one per line" >&2
     exit 1
   fi
+  gateway_imports=()
   read -r -a imported_list <<<"$imports"
-  for imported in "${imported_list[@]}"; do
+  for imported in "${imported_list[@]+"${imported_list[@]}"}"; do
     [[ $imported == "$gateway/"* ]] || continue
-    if ! grep -qxF -- "${imported#"$gateway/"}" "$allowlist"; then
+    rel=${imported#"$gateway/"}
+    gateway_imports+=("$rel")
+    if ! grep -qxF -- "$rel" "$allowlist"; then
       echo "check-lint: $package must not import $imported" >&2
       exit 1
     fi
   done
+  while IFS= read -r allowed || [[ -n $allowed ]]; do
+    if [[ -z $allowed ]]; then
+      echo "check-lint: $allowlist has an empty line" >&2
+      exit 1
+    fi
+    used=0
+    for rel in "${gateway_imports[@]+"${gateway_imports[@]}"}"; do
+      if [[ $rel == "$allowed" ]]; then
+        used=1
+        break
+      fi
+    done
+    if [[ $used -eq 0 ]]; then
+      echo "check-lint: $allowlist lists unused gateway import $allowed" >&2
+      exit 1
+    fi
+  done <"$allowlist"
+  if duplicate=$(sort "$allowlist" | uniq -d) && [[ -n $duplicate ]]; then
+    echo "check-lint: $allowlist lists duplicate gateway import $duplicate" >&2
+    exit 1
+  fi
 done <<<"$gateway_list"
 
 internal_list=$(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./internal/...)

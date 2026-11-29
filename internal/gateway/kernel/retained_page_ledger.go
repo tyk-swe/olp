@@ -84,6 +84,7 @@ func (g *RetainedPageLedger) reserve(ctx context.Context, entry RetainedListEntr
 	if refusal := g.admitRoute(ctx, entry, overall); refusal != nil {
 		return RetainedReadCost{}, refusal
 	}
+	s.refreshCommitments(x)
 	bound := x.attemptCostBound(p.attempt)
 	cost := RetainedReadCost{bound: bound, charge: x.attemptChargeBound(p.attempt, bound)}
 	if costErr := s.reserveRetainedCost(ctx, x, p, route); costErr != nil {

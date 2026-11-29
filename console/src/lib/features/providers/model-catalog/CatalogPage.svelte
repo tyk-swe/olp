@@ -6,6 +6,7 @@
   import { catalogKeys } from './catalogKeys';
   import { errorMessage } from '#lib/management/http.js';
   import { copyText } from '#lib/clipboard.js';
+  import { formatInteger } from '#lib/format.js';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -93,14 +94,17 @@
         <div>
           <dt>Context limit</dt>
           <dd>
-            {model.capabilities.context_length?.toLocaleString() ?? 'Unknown'} tokens
+            {model.capabilities.context_length != null
+              ? formatInteger(model.capabilities.context_length)
+              : 'Unknown'} tokens
           </dd>
         </div>
         <div>
           <dt>Output limit</dt>
           <dd>
-            {model.capabilities.max_output_tokens?.toLocaleString() ??
-              'Unknown'} tokens
+            {model.capabilities.max_output_tokens != null
+              ? formatInteger(model.capabilities.max_output_tokens)
+              : 'Unknown'} tokens
           </dd>
         </div>
         <div>

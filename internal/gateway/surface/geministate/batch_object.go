@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/batches/upstream"
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/managedbatch"
@@ -101,7 +102,7 @@ func outputNames(object map[string]json.RawMessage) ([]string, error) {
 			if json.Unmarshal(rawName, &name) != nil {
 				return nil, managedbatch.ErrGeminiBatchFidelity
 			}
-			if _, err := kernel.GeminiFileID(name); err != nil {
+			if _, err := geminilifecycle.FileID(name); err != nil {
 				return nil, managedbatch.ErrGeminiBatchFidelity
 			}
 			files = append(files, name)

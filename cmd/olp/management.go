@@ -9,9 +9,11 @@ import (
 	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/observability"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/settings"
 )
 
 // Management is everything the management API is composed from, so processes
@@ -53,7 +55,7 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	if err := access.PrepareInstallation(startup, stores.pool, stores.installation, core.auth, core.keys); err != nil {
 		return Management{}, err
 	}
-	identityClient := access.IdentityHTTPClient()
+	identityClient := egress.IdentityHTTPClient()
 	control := access.New(access.Config{
 		Pool: stores.pool, Installation: stores.installation, Origin: c.PublicOrigin, Auth: core.auth, Keys: core.keys, Egress: core.policy, Log: log,
 		OIDCClient: identityClient,
@@ -61,11 +63,13 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 			_, err := release.Publish(ctx, tx, actor)
 			return err
 		},
+		ConsumeRecent:      identity.ConsumeRecent,
 		ClientIP:           func(r *http.Request) string { return consumerauth.ClientIP(r, c.TrustedProxyCIDRs) },
 		LocalLoginDisabled: !c.LocalLoginEnabled, LimitsEnforced: stores.limiter != nil,
 	})
 	signIn := identity.New(control, identity.Config{
 		Bootstrap:                   func() (string, bool) { return secrets.ReadBootstrapToken(c.BootstrapTokenFile) },
+		SeedSettings:                settings.SeedDefaults,
 		ManagementNetworkRestricted: len(c.ManagementAllowedCIDRs) != 0,
 		ResponseCacheConfigured:     core.responseCache != nil,
 	})

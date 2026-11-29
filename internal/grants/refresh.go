@@ -88,22 +88,17 @@ type Refresher struct {
 // Run refreshes the grants due a refresh every few seconds until ctx ends,
 // checkpointing each pass as the grant_refresh worker task.
 func (r *Refresher) Run(ctx context.Context) {
-	ticker := time.NewTicker(refreshEvery)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		outcome, progress := r.Pass(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if err := workerhealth.New(workerhealth.TaskGrantRefresh, "").Checkpoint(ctx, r.Pool, outcome, progress); err != nil {
-			r.Log.Warn("grant refresh checkpoint failed", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	var health workerhealth.Execer
+	if r.Pool != nil {
+		health = r.Pool
 	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:        workerhealth.TaskGrantRefresh,
+		Interval:    refreshEvery,
+		Health:      health,
+		Log:         r.Log,
+		PassOutcome: r.Pass,
+	})
 }
 
 // Pass refreshes the grants due a refresh now, or retires those no

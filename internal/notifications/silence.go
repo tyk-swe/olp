@@ -1,13 +1,13 @@
 package notifications
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/management/contract"
 )
@@ -63,9 +63,7 @@ func parseSilence(ctx context.Context, tx pgx.Tx, target ruleTarget, raw json.Ra
 		StartsAt time.Time `json:"starts_at"`
 		EndsAt   time.Time `json:"ends_at"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.StartsAt.IsZero() || input.EndsAt.IsZero() {
+	if err := oif.DecodeStrict(raw, &input); err != nil || input.StartsAt.IsZero() || input.EndsAt.IsZero() {
 		return silenceWindow{}, problem.Invalid("silence", "Send both start and end as RFC 3339 timestamps.")
 	}
 	start, end := input.StartsAt.UTC().Truncate(time.Microsecond), input.EndsAt.UTC().Truncate(time.Microsecond)

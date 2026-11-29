@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatCost, formatDate } from '#lib/format.js';
   import { listExportSinkFocusDatasets, listExportSinkGaps } from './api';
   import { observabilityKeys } from './observabilityKeys';
@@ -48,54 +49,56 @@
       class="section-help"
     >
       No datasets delivered yet.
-    </span>{:else}<table class="data-table focus-datasets">
-      <thead>
-        <tr>
-          <th scope="col">Charge date</th><th scope="col">Revision</th><th
-            scope="col"
-          >
-            Delivered
-          </th><th scope="col">Rows</th><th scope="col">Billed cost</th><th
-            scope="col"
-          >
-            Commitments
-          </th><th scope="col">Status</th>
-        </tr>
-      </thead><tbody>
-        {#each focusDatasets.data?.items ?? [] as dataset (dataset.charge_date)}
+    </span>{:else}<ScrollTable label="Focus datasets">
+      <table class="data-table focus-datasets">
+        <thead>
           <tr>
-            <td class="mono">{dataset.charge_date}</td><td>
-              {dataset.revision}
-            </td><td>
-              {dataset.delivered_at
-                ? formatDate(dataset.delivered_at)
-                : 'pending'}
-            </td><td>{dataset.row_count}</td><td>
-              {formatCost(dataset.billed_cost, null)}
-            </td><td>
-              {#if dataset.commitment_totals}
-                <div>
-                  Purchased: {dataset.commitment_totals.purchased_cost}
-                </div>
-                <div>
-                  Allocated: {dataset.commitment_totals.allocated_cost}
-                </div>
-                <div>
-                  Unused: {dataset.commitment_totals.unused_cost}
-                </div>
-                <div>
-                  {dataset.commitment_totals.provisional
-                    ? 'Provisional'
-                    : 'Closed'} · {dataset.commitment_totals.complete
-                    ? 'Complete'
-                    : 'Incomplete coverage'}
-                </div>
-              {:else}Unavailable{/if}
-            </td><td>{focusDatasetStatus(dataset)}</td>
+            <th scope="col">Charge date</th><th scope="col">Revision</th><th
+              scope="col"
+            >
+              Delivered
+            </th><th scope="col">Rows</th><th scope="col">Billed cost</th><th
+              scope="col"
+            >
+              Commitments
+            </th><th scope="col">Status</th>
           </tr>
-        {/each}
-      </tbody>
-    </table>{/if}
+        </thead><tbody>
+          {#each focusDatasets.data?.items ?? [] as dataset (dataset.charge_date)}
+            <tr>
+              <td class="mono">{dataset.charge_date}</td><td>
+                {dataset.revision}
+              </td><td>
+                {dataset.delivered_at
+                  ? formatDate(dataset.delivered_at)
+                  : 'pending'}
+              </td><td>{dataset.row_count}</td><td>
+                {formatCost(dataset.billed_cost, null)}
+              </td><td>
+                {#if dataset.commitment_totals}
+                  <div>
+                    Purchased: {dataset.commitment_totals.purchased_cost}
+                  </div>
+                  <div>
+                    Allocated: {dataset.commitment_totals.allocated_cost}
+                  </div>
+                  <div>
+                    Unused: {dataset.commitment_totals.unused_cost}
+                  </div>
+                  <div>
+                    {dataset.commitment_totals.provisional
+                      ? 'Provisional'
+                      : 'Closed'} · {dataset.commitment_totals.complete
+                      ? 'Complete'
+                      : 'Incomplete coverage'}
+                  </div>
+                {:else}Unavailable{/if}
+              </td><td>{focusDatasetStatus(dataset)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </ScrollTable>{/if}
   <div class="form-actions" role="group" aria-label="Dataset pages">
     {#if datasetCursors.length > 0}
       <button

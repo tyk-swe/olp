@@ -39,30 +39,24 @@ type deliveryWorker struct{ DeliveryConfig }
 
 func RunDelivery(ctx context.Context, config DeliveryConfig) {
 	w := &deliveryWorker{config}
-	ticker := time.NewTicker(notificationEvery)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		outcome, progress := w.pass(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if err := workerhealth.New(workerhealth.TaskNotificationDelivery, "").Checkpoint(ctx, w.Pool, outcome, progress); err != nil {
-			w.Log.Warn("notification delivery checkpoint failed", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	var health workerhealth.Execer
+	if w.Pool != nil {
+		health = w.Pool
 	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:        workerhealth.TaskNotificationDelivery,
+		Interval:    notificationEvery,
+		Budget:      notificationTimeout,
+		Health:      health,
+		Log:         w.Log,
+		PassOutcome: w.pass,
+	})
 }
 
 var errLockNotHeld = errors.New("another replica holds the notification claim lock")
 
 func (w *deliveryWorker) pass(ctx context.Context) (workerhealth.Outcome, bool) {
-	passCtx, cancel := context.WithTimeout(ctx, notificationTimeout)
-	defer cancel()
-	claimed, err := w.claimDue(passCtx)
+	claimed, err := w.claimDue(ctx)
 	if errors.Is(err, errLockNotHeld) {
 		return workerhealth.OutcomeSkipped, false
 	}
@@ -70,17 +64,17 @@ func (w *deliveryWorker) pass(ctx context.Context) (workerhealth.Outcome, bool) 
 		w.Log.Warn("notification claim failed", "error", err)
 		return workerhealth.OutcomeFailure, false
 	}
-	deliveries, err := w.pending(passCtx)
+	deliveries, err := w.pending(ctx)
 	if err != nil {
 		w.Log.Warn("pending notification query failed", "error", err)
 		return workerhealth.OutcomeFailure, claimed > 0
 	}
 	sent := 0
 	for _, d := range deliveries {
-		if passCtx.Err() != nil {
+		if ctx.Err() != nil {
 			break
 		}
-		if w.deliver(passCtx, d) {
+		if w.deliver(ctx, d) {
 			sent++
 		}
 	}

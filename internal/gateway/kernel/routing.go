@@ -23,6 +23,7 @@ func (s *Server) selectionOptions(ctx context.Context, x *Call) routing.Options 
 		UnconfinedPlugins: s.Config.UnconfinedPlugins, Context: ctx,
 		CallerCostExempt: x.callerCostExempt(),
 	}
+	x.commitmentsAt = options.Now
 	if s.deps.Admission.Ready() {
 		options.Supply = s.deps.Admission
 	}

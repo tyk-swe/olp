@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type API struct{ server *access.Server }
@@ -80,7 +81,7 @@ func (a *API) viewable(r *http.Request, p authz.Principal, id string) (*Binding,
 
 func decode(r *http.Request) (Input, error) {
 	var in Input
-	if err := httpkit.DecodeUnique(r, &in, 64<<10); err != nil {
+	if err := httpwire.DecodeUnique(r, &in, 64<<10); err != nil {
 		return Input{}, err
 	}
 	return normalizeInput(in)

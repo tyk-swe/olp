@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
-	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,7 +105,7 @@ func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error 
 			return ContinuationError("continuation_unavailable", "The stored continuation contract is unavailable.")
 		}
 		parentMatches := res.ParentID == nil && len(handles) == 0 || res.ParentID != nil && len(handles) == 1 && handles[0] == resources.LocalID(resources.KindContinuation, *res.ParentID)
-		if !parentMatches || !reflect.DeepEqual(state.SemanticHeaders, continuationSemanticHeaders(x.semanticHeaders)) || !reflect.DeepEqual(state.Query, x.semanticQuery) || !interaction.SameSource(state.Source, x.generation.parsed.OIF().Document().Bytes()) || res.RouteSlug != x.generation.parsed.Route {
+		if !parentMatches || !maps.EqualFunc(state.SemanticHeaders, continuationSemanticHeaders(x.semanticHeaders), slices.Equal) || !maps.EqualFunc(state.Query, x.semanticQuery, slices.Equal) || !interaction.SameSource(state.Source, x.generation.parsed.OIF().Document().Bytes()) || res.RouteSlug != x.generation.parsed.Route {
 			return ContinuationError("continuation_mismatch", "This submission identity belongs to a different request.")
 		}
 		if e := s.AuthorizeContinuation(ctx, x, res, state); e != nil {

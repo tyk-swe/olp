@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -438,6 +439,21 @@ func (s *sessionService) grantRecent(r *http.Request, tx pgx.Tx, p authz.Princip
 	}
 	_, err := tx.Exec(r.Context(), "INSERT INTO olp.recent_auth(digest,session_id,purpose,resource_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')", s.access.Auth.Digest(secrets.RecentAuthDigest, token), p.SessionID, purpose, target)
 	return httpkit.Reply{Status: 204, Cookies: []*http.Cookie{access.NewCookie(access.RecentCookie, token, 5*time.Minute, true)}}, err
+}
+
+func ConsumeRecent(ctx context.Context, tx pgx.Tx, digest []byte, sessionID, purpose, resource string) error {
+	var target any
+	if resource != "" {
+		target = resource
+	}
+	tag, err := tx.Exec(ctx, "DELETE FROM olp.recent_auth WHERE digest=$1 AND session_id=$2 AND purpose=$3 AND resource_id IS NOT DISTINCT FROM $4::uuid AND expires_at>now()", digest, sessionID, purpose, target)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return problem.Fail(428, "reauthentication_required", "Confirm your identity again before this operation.")
+	}
+	return nil
 }
 
 func browserHint(agent string) string {

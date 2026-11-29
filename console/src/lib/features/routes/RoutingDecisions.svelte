@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatDate, formatInteger } from '#lib/format.js';
+  import { formatDate, formatInteger, formatTime } from '#lib/format.js';
   import {
     inputBreakdownRows,
     orderedRows,
@@ -50,9 +50,9 @@
         <dd>
           {#if row.performance}{row.performance.latency_ms} ms · {row
               .performance.output_tokens_per_second ?? 'unknown'} output tokens/s
-            · {row.performance.samples} samples (observed {new Date(
+            · {row.performance.samples} samples (observed {formatTime(
               row.performance.observed_at
-            ).toLocaleTimeString()}){:else}Not enough recent measurements{/if}
+            )}){:else}Not enough recent measurements{/if}
         </dd>
         {#if row.estimate && !row.contextWindow}<dt>Estimated input</dt>
           <dd>{row.estimate}</dd>{/if}

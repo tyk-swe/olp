@@ -1,6 +1,6 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { captureResult } from '#lib/editing/result.js';
+  import { parseJson } from '#lib/editing/json.js';
   import Callout from '#lib/components/Callout.svelte';
   import { onDestroy } from 'svelte';
   import {
@@ -121,9 +121,7 @@
     importInput = '';
     error = '';
     notice = '';
-    const parsed = captureResult(() => {
-      JSON.parse(credentials);
-    });
+    const parsed = parseJson(credentials);
     if (!parsed.ok) {
       error = `Paste valid ${selectedImport.file} JSON.`;
       return;

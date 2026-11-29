@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/gateway/traceingest"
 	"github.com/tyk-swe/olp/internal/grants"
+	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/retention"
@@ -203,6 +204,7 @@ func managementHTTP(t *testing.T, pool *pgxpool.Pool, register func(*http.ServeM
 	config := access.Config{
 		Pool: pool, Installation: installation, Origin: "https://test.example",
 		Auth: auth, Keys: keys, Log: slog.New(slog.DiscardHandler),
+		ConsumeRecent: identity.ConsumeRecent,
 	}
 	for _, apply := range configure {
 		config = apply(config)

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
-  import { listRequests } from '#lib/domain/requests/api.js';
-  import { requestKeys } from '#lib/domain/requests/requestKeys.js';
+  import { requestQueries } from '#lib/domain/requests/queries.js';
 
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
@@ -28,8 +27,7 @@
     queryFn: ({ signal }) => getOverview(signal)
   }));
   const recentRequests = createQuery(() => ({
-    queryKey: requestKeys.overview(),
-    queryFn: () => listRequests({ limit: 5 }),
+    ...requestQueries.overview(),
     enabled: services.retentionEnforced
   }));
   const activeProviders = $derived(overview.data?.active_providers ?? 0);

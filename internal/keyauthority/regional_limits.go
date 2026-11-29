@@ -2,9 +2,9 @@ package keyauthority
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 )
 
@@ -22,9 +22,7 @@ func (limits *RegionalRateLimits) UnmarshalJSON(raw []byte) error {
 	}
 	type fields RegionalRateLimits
 	var value fields
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&value); err != nil {
+	if err := oif.DecodeStrict(raw, &value); err != nil {
 		return err
 	}
 	*limits = RegionalRateLimits(value)

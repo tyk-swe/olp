@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/apikeys"
 	"github.com/tyk-swe/olp/internal/codemode/codeadmin"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -130,7 +129,7 @@ func owner(ctx context.Context, q database.Queryer, ref *string, project string,
 	if err != nil {
 		return nil, err
 	}
-	member, err := access.ActiveProjectMember(ctx, q, project, id)
+	member, err := activeProjectMember(ctx, q, project, id)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +137,12 @@ func owner(ctx context.Context, q database.Queryer, ref *string, project string,
 		return nil, problem.Invalid("code_bindings.users", "The personal pool owner must be an active destination project member.")
 	}
 	return &id, nil
+}
+
+func activeProjectMember(ctx context.Context, q database.Queryer, projectID, userID string) (bool, error) {
+	var member bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.effective_project_members m JOIN olp.users u ON u.id=m.user_id WHERE m.project_id=$1 AND m.user_id=$2 AND u.active)`, projectID, userID).Scan(&member)
+	return member, err
 }
 
 func key(ctx context.Context, q database.Queryer, ref, project string, owner *string, keys map[string]string) (string, error) {

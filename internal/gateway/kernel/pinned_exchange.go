@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -62,6 +64,46 @@ func (s *Server) PinnedPost(ctx context.Context, x *Call, p *Pin, endpoint strin
 		return nil, exchange.fail(ClassCredential, nil)
 	}
 	return s.doPinnedRequest(ctx, p, exchange, req, decodeError)
+}
+
+func (s *Server) PinnedRequest(ctx context.Context, x *Call, p *Pin, method, endpoint string, body io.Reader, length int64, contentType, accept string, headers http.Header) (*PinnedResponse, *AttemptFailure) {
+	exchange := s.beginPinned(ctx, x, p, method)
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.User != nil {
+		return nil, exchange.fail(ClassConnect, nil)
+	}
+	validationURL := *parsed
+	validationURL.RawQuery, validationURL.ForceQuery = "", false
+	if _, err := s.Egress.ValidateEndpoint(validationURL.String()); err != nil {
+		return nil, exchange.fail(ClassConnect, nil)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, parsed.String(), body)
+	if err != nil {
+		return nil, exchange.fail(ClassConnect, nil)
+	}
+	req.Header.Set("User-Agent", "olp/gateway")
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if body != nil {
+		req.ContentLength = length
+	}
+	if err := s.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+		if ctx.Err() != nil {
+			return nil, exchange.fail(ClassCancelled, nil)
+		}
+		return nil, exchange.fail(ClassCredential, nil)
+	}
+	for name, values := range headers {
+		req.Header.Del(name)
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	return s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
 }
 
 func (s *Server) beginPinned(ctx context.Context, x *Call, p *Pin, method string) *PinnedExchange {

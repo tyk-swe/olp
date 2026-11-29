@@ -13,6 +13,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/workload"
 )
 
@@ -41,7 +44,7 @@ func (a *API) workloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Reply,
 }
 func decodeWorkloadIssuer(r *http.Request) (workload.Config, error) {
 	var input workload.Config
-	if err := httpkit.DecodeUnique(r, &input, 65536); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 65536); err != nil {
 		return workload.Config{}, err
 	}
 	return input, ValidateWorkloadConfig(input)
@@ -141,7 +144,7 @@ func ValidateWorkloadConfig(input workload.Config) error {
 		return problem.Invalid("issuer", "Supply a bounded issuer, audiences, signature algorithms and explicit claim mappings.")
 	}
 	for _, raw := range []string{input.Issuer, input.JWKSURL} {
-		if access.CheckIdentityURL(raw) != nil {
+		if egress.CheckIdentityURL(raw) != nil {
 			return problem.Invalid("issuer", "Use secure identity endpoint URLs.")
 		}
 	}
@@ -177,7 +180,7 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 		if !input.Enabled {
 			continue
 		}
-		if e = access.CheckLimitTemplates(ctx, tx, &project, &mapping.LimitTemplate); e != nil {
+		if e = projects.CheckLimitTemplates(ctx, tx, &project, &mapping.LimitTemplate); e != nil {
 			return "", e
 		}
 		resources := keyauthority.WorkloadPolicy(mapping)

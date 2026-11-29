@@ -5,8 +5,9 @@ leg, the attempt loop, settlement, the generation routes and the retained steps
 that read call or pin state, which surfaces call without reaching into internal
 fields. A package under `internal/gateway/surface/` owns the routes of one
 surface and calls the kernel through its exported API. `internal/gateway` itself
-is the assembly, whose `Register` mounts the kernel and each surface. The other
-packages hold what the kernel uses and never import it back.
+is the assembly, whose `Register` mounts the kernel and each surface and whose
+`RegisterCode` mounts `codeforward`. The other packages hold what the kernel
+uses and never import it back.
 
 | Package | Owns | May import |
 | --- | --- | --- |
@@ -16,8 +17,7 @@ packages hold what the kernel uses and never import it back.
 | `gateway/ingress` | concurrency slots, API key authentication, Gemini client key parsing, attribution, end-user identity and bounded body reading | `fault` |
 | `gateway/health` | circuit state, credential cooldowns and fleet health | `events` |
 | `gateway/codeforward/coderesearch` | bounding, method filtering and event-ID sealing for the subscription research MCP surface | none |
-| `gateway/codeforward/codexwire` | Codex wire request classification, response observation and passive allowance header parsing without rewriting payloads | none |
-| `gateway/codeforward` | `/code/{slug}` forwarding and the research proxy | `events`, `fault`, `ingress`, `quota`, `codeforward/coderesearch`, `codeforward/codexwire` |
+| `gateway/codeforward` | `/code/{slug}` forwarding and the research proxy | `events`, `fault`, `ingress`, `quota`, `codeforward/coderesearch` |
 | `gateway/traceingest` | OTLP trace ingest on `POST /v1/traces` | none |
 | `gateway/delegation` | delegation grant creation on `POST /v1/delegations` | `fault`, `ingress` |
 | `gateway/models` | the model catalog on the OpenAI, Anthropic and Gemini surfaces | `fault`, `ingress` |
@@ -28,7 +28,7 @@ packages hold what the kernel uses and never import it back.
 | `gateway/anthropicbeta` | validating and forwarding `Anthropic-Beta` headers across compatible route targets | `fault` |
 | `gateway/duplexrelay` | shared bidirectional WebSocket relay loop, upgrade request detection, bounded single frame writes, bounded upstream writer, delegation reauth and abnormal teardown | `fault`, `ingress` |
 | `gateway/managedbatch` | managed batch JSONL line translation and line identity digests, manifest metadata and Gemini batch record and result codecs | `fault` |
-| `gateway/kernel` | the `Call`, admission, the attempt loop, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection | every top-level gateway package above except `duplexrelay` and `realtimeresponses` |
+| `gateway/kernel` | the `Call`, admission, the attempt loop, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection | every top-level gateway package above except `codeforward` and `realtimeresponses` |
 | `gateway/healthprobes` | the health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and the fleet circuit | `health`, `kernel`, `quota` |
 | `gateway/surface/anthropicstate` | Anthropic files and message batches | `fault`, `kernel` |
 | `gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` | `fault`, `kernel` |
@@ -44,13 +44,14 @@ packages hold what the kernel uses and never import it back.
 | `gateway/surface/guardrails` | Standalone guardrail evaluation under `/v1/guardrails/apply` | `fault`, `kernel` |
 | `gateway/surface/passthrough` | Pass-through routes under `/native/{dialect}/routes/{route}/` | `fault`, `ingress`, `kernel` |
 | `gateway/surface/retained` | Retained provider resources from the `retainedapi` catalog, such as fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, and Vertex tuning jobs, plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` | `fault`, `ingress`, `kernel`, `quota` |
-| `gateway/surface/playground` | The console playground, which runs a route for a signed-in member through `kernel.MemberGeneration` and exposes `Handle` and `Stream` to the management API | `fault`, `kernel`, `publishedprompt` |
+| `gateway/surface/playground` | The console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API | `fault`, `kernel`, `publishedprompt` |
 
 Each gateway package below `gateway` lists the gateway packages it may import in
 an `imports.txt` beside its code, one per line, and an empty file allows none.
-`scripts/check-lint.sh` fails on an import the file does not list and on any
-such package without the file, so a new gateway package declares its imports
-when it is added. The last column above describes those files.
+`scripts/check-lint.sh` fails on an import the file does not list, on an unused
+or duplicate entry in the file, and on any such package without the file, so a
+new gateway package declares its exact imports when it is added. The last column
+above describes those files.
 
 Most surface packages follow `surface/anthropicstate`, exporting one `Register`
 that takes the kernel, the mux and each collaborator the surface calls itself,
@@ -63,9 +64,10 @@ built the kernel and passes each surface its typed fields in
 surface cannot read dependencies from it. `retained.Register` also takes the
 retrieval query handler for vector store search. `gateway.Register` passes its
 `*media.Deps` argument to `media.Register`, which mounts media routes when the
-bundle is present. The playground wires into management, where
-`playground.NewAPI(k *kernel.Server) *API` builds the API whose `Handle` and
-`Stream` handlers `cmd/olp` mounts on the management API mux.
+bundle is present. `gateway.RegisterCode` mounts `codeforward` when code-mode
+services are present. The playground wires into management, where
+`playground.New(k *kernel.Server) *Runner` builds the runner whose `Handle` and
+`Stream` methods `cmd/olp` adapts onto the management API mux.
 
 The kernel never names a surface or a vendor flag for one. A surface that needs
 something from a shared step sets a general field on the `Call`, as
@@ -78,8 +80,8 @@ registers the same assembly, so it covers a surface's routes after it moves.
 
 The kernel owns the `/gemini/{version}/models/{model}:{action}` route because
 generation lives there. A surface that serves one of those actions returns it
-from an `Actions` function, as `surface/geministate` does for
-`batchGenerateContent`, and the assembly passes the map to `RegisterKernel`.
+from an `Actions` method on a constructed surface, as `surface/geministate` does
+for `batchGenerateContent`, and the assembly passes the map to `RegisterKernel`.
 
 A handler in a surface reads as a list of steps. `surface/geminiinteractions` is
 the example for a request that admits, pins, sends and answers. Its handler

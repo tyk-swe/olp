@@ -64,20 +64,22 @@ type Worker struct {
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	ticker := time.NewTicker(defaultPassInterval)
-	defer ticker.Stop()
 	settlements := w.settlementClient()
-	for {
-		outcome := w.runPass(ctx)
-		if settlements != nil {
-			_ = settlements.Checkpoint(ctx, outcome)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+	var checkpoint func(context.Context, workerhealth.Outcome, bool) error
+	if settlements != nil {
+		checkpoint = func(checkpointCtx context.Context, outcome workerhealth.Outcome, _ bool) error {
+			return settlements.Checkpoint(checkpointCtx, outcome)
 		}
 	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:     workerhealth.TaskRetainedSettlement,
+		Interval: defaultPassInterval,
+		Log:      w.Log,
+		PassOutcome: func(passCtx context.Context) (workerhealth.Outcome, bool) {
+			return w.runPass(passCtx), false
+		},
+		Checkpoint: checkpoint,
+	})
 }
 
 func (w *Worker) runPass(ctx context.Context) workerhealth.Outcome {

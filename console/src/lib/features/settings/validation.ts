@@ -1,4 +1,6 @@
-export const LIMITS_OUTAGE_POLICIES = ['fail_closed', 'fail_open'] as const;
+import { LIMITS_OUTAGE_POLICIES } from '#lib/management/enums.js';
+
+export { LIMITS_OUTAGE_POLICIES };
 export type LimitsOutagePolicy = (typeof LIMITS_OUTAGE_POLICIES)[number];
 
 export function isLimitsOutagePolicy(

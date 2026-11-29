@@ -1,7 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, ifMatch } from '#lib/management/http.js';
-import type { Branding } from '#lib/shell/branding/branding.js';
+import type { Branding } from '#lib/shell/branding/api.js';
 
 export type Setting = components['schemas']['SettingResponse'];
 export type BrandingUpdate =

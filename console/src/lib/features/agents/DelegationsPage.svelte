@@ -10,8 +10,7 @@
   import { page } from '$app/state';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { listDelegations } from './api';
-  import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
   import { loadingWhileFetching } from './listQuery';
 
@@ -25,18 +24,13 @@
   });
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
-  const delegations = createQuery(() => ({
-    queryKey: agentKeys.delegations(
+  const delegations = createQuery(() =>
+    agentQueries.delegations(
       applied.project,
       pagination.cursor,
       applied.delegationID
-    ),
-    queryFn: () =>
-      listDelegations(applied.project, pagination.cursor, applied.delegationID),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
+    )
+  );
 </script>
 
 <PageTitle title="Delegations" />

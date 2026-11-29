@@ -1,7 +1,6 @@
 package operatorcli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/management"
 )
@@ -116,10 +116,8 @@ func readGuardrailFixtureFile(path string) (guardrailFixtureFile, error) {
 	if err != nil || len(data) > maxGuardrailFixtureFileBytes {
 		return guardrailFixtureFile{}, errors.New("guardrail fixture file exceeds 256 KiB or cannot be read")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	var suite guardrailFixtureFile
-	if decoder.Decode(&suite) != nil || decoder.Decode(new(any)) != io.EOF {
+	if oif.DecodeStrict(data, &suite) != nil {
 		return guardrailFixtureFile{}, errors.New("guardrail fixture file must contain one JSON fixture suite")
 	}
 	return suite, nil

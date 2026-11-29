@@ -1,4 +1,4 @@
-import type { components } from '#lib/management/schema.js';
+import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import {
   createHeaders,
@@ -18,16 +18,9 @@ export type RetrievalBindingInput =
   components['schemas']['RetrievalBindingInput'];
 export type RetrievalBindingFields =
   components['schemas']['RetrievalBindingFields'];
-
-export type ProviderResourceFilters = {
-  cursor?: string;
-  limit?: number;
-  kind?: ProviderResource['kind'];
-  api_key_id?: string;
-  provider_id?: string;
-  route?: string;
-  state?: string;
-};
+export type ProviderResourceFilters = NonNullable<
+  paths['/api/v1/provider-resources']['get']['parameters']['query']
+>;
 
 const retainedEvidenceBodyPlaceholder: components['schemas']['RetainedUsageEvidenceRequest'] =
   {
