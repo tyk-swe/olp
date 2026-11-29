@@ -24,19 +24,17 @@ export function useWizardOperation(allowed: () => boolean) {
   const action = useAction<WizardField>();
   let notice = $state('');
   let problem = $state.raw(noProblem);
-  let conflict = $state(false);
+  let reportedConflict = $state(false);
   const capture = usePrincipalLifetime(() => {
     notice = '';
     problem = noProblem;
+    reportedConflict = false;
   });
   function describe(
     cause: unknown,
     shown: Readonly<Record<string, WizardField>>
   ) {
-    if (isEtagMismatch(cause)) {
-      conflict = true;
-      return '';
-    }
+    if (isEtagMismatch(cause)) return '';
     problem = {
       message: '',
       issues: fieldIssues(cause).filter(
@@ -67,17 +65,18 @@ export function useWizardOperation(allowed: () => boolean) {
       return action.fieldErrors;
     },
     get conflict() {
-      return conflict;
+      return action.conflict || reportedConflict;
     },
     resolveConflict() {
-      conflict = false;
+      reportedConflict = false;
+      action.reset();
     },
     announce(message: string) {
       notice = message;
     },
     report(message: string, cause?: unknown) {
       action.reset();
-      if (isEtagMismatch(cause)) conflict = true;
+      if (isEtagMismatch(cause)) reportedConflict = true;
       else problem = { message, issues: fieldIssues(cause) };
     },
     reportRefreshFailure(message: string) {
@@ -100,6 +99,7 @@ export function useWizardOperation(allowed: () => boolean) {
       if (action.busy || !allowed()) return Promise.resolve(false);
       notice = '';
       problem = noProblem;
+      reportedConflict = false;
       const isCurrent = capture();
       return action.run(() => send(isCurrent), accept, {
         key,

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import { useAction } from '#lib/editing/action.svelte.js';
   import { FIXED_ROLES } from '#lib/session/authorization.js';
   import type { User } from '#lib/domain/users/api.js';
   import { ROLE_DETAILS, SCOPE_DETAILS } from './roles';
@@ -18,7 +19,7 @@
 
   let role = $state(untrack(() => user.role));
   let scope = $state(untrack(() => user.access_scope));
-  let busy = $state(false);
+  const saveAction = useAction();
   const dirty = $derived(role !== user.role || scope !== user.access_scope);
 </script>
 
@@ -32,11 +33,13 @@
       class="access-form"
       onsubmit={async (event) => {
         event.preventDefault();
-        if (!dirty || busy) return;
-        busy = true;
-        const saved = await onSave({ role, access_scope: scope });
-        busy = false;
-        if (saved) close();
+        if (!dirty || saveAction.busy) return;
+        await saveAction.run(
+          () => onSave({ role, access_scope: scope }),
+          (saved) => {
+            if (saved) close();
+          }
+        );
       }}
     >
       <fieldset>
@@ -75,9 +78,9 @@
         <button
           class="button button-primary"
           type="submit"
-          disabled={!dirty || busy}
+          disabled={!dirty || saveAction.busy}
         >
-          {busy ? 'Saving…' : 'Save and sign them out'}
+          {saveAction.busy ? 'Saving…' : 'Save and sign them out'}
         </button>
       </div>
     </form>

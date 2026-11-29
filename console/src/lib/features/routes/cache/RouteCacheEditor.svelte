@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import { readResult } from '#lib/editing/result.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { listRoutes } from '#lib/domain/routes/api.js';
@@ -102,13 +103,18 @@
             item.slug === editor.slug &&
             (item.project_id ?? '') === editor.projectId
         );
-        if (!route)
-          throw new Error('Publish this route before purging its cache.');
+        if (!route) return null;
         await purgeCache({ route_id: route.id });
         return cacheStatistics(editor.slug);
       },
       (statistics, current) => {
         if (!current()) return;
+        if (!statistics) {
+          purgeAction.check(
+            formProblem('Publish this route before purging its cache.')
+          );
+          return;
+        }
         notify('Cached responses for this route were invalidated.');
         status = statistics;
       },

@@ -1,5 +1,4 @@
-import { onDestroy } from 'svelte';
-import { authLifecycle } from '#lib/session/lifecycle.js';
+import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { ApiProblem, errorMessage } from '#lib/management/http.js';
 import type { Provider } from '#lib/domain/providers/api.js';
 import {
@@ -25,7 +24,8 @@ export class GrantEnrollmentState {
   input = $state('');
   busy = $state('');
   private epoch = 0;
-  private active = true;
+  private lifetime: () => () => boolean;
+  private isAlive: () => boolean;
 
   constructor(
     private hooks: {
@@ -38,19 +38,15 @@ export class GrantEnrollmentState {
       ) => void | Promise<void>;
     }
   ) {
-    const unsubscribe = authLifecycle.onPrincipalChange(() => this.abandon());
+    this.lifetime = usePrincipalLifetime(() => this.abandon());
+    this.isAlive = this.lifetime();
     $effect(() => {
       if (!hooks.allowed()) this.abandon();
-    });
-    onDestroy(() => {
-      unsubscribe();
-      this.active = false;
-      this.abandon();
     });
   }
 
   private current(epoch: number) {
-    return this.active && this.epoch === epoch && this.hooks.allowed();
+    return this.isAlive() && this.epoch === epoch && this.hooks.allowed();
   }
 
   /** Clear sensitive input immediately; remote cleanup is best effort and
@@ -58,6 +54,7 @@ export class GrantEnrollmentState {
   abandon() {
     const enrollment = this.enrollment;
     this.epoch++;
+    this.isAlive = this.lifetime();
     this.enrollment = null;
     this.input = '';
     this.busy = '';

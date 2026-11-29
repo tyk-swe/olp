@@ -1,10 +1,8 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { collectCursorPages } from '#lib/management/pagination.js';
-  import { serializeIfMatch } from '#lib/management/http.js';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import type { Provider } from '#lib/domain/providers/api.js';
-  import { listProviderModelPage } from './models';
+  import { listProviderModelSnapshot } from './models';
   import { useBulkModelRun } from './bulkModelRun.svelte.js';
   import BulkModelInputs from './BulkModelInputs.svelte';
   import BulkModelStatus from './BulkModelStatus.svelte';
@@ -22,26 +20,7 @@
     const etag = provider.etag;
     return {
       queryKey: providerKeys.bulkModels(id, etag),
-      queryFn: async ({ signal }) => {
-        let snapshot: Provider | undefined;
-        const items = await collectCursorPages(async (cursor) => {
-          const page = await listProviderModelPage(id, cursor, signal);
-          if (
-            snapshot &&
-            serializeIfMatch(snapshot.etag) !==
-              serializeIfMatch(page.provider.etag)
-          ) {
-            throw new Error(
-              'The connection changed while models were loaded. Refresh before reviewing them.'
-            );
-          }
-          snapshot ??= page.provider;
-          return page;
-        });
-        if (!snapshot)
-          throw new Error('The model inventory has no connection version.');
-        return { items, provider: snapshot };
-      }
+      queryFn: ({ signal }) => listProviderModelSnapshot(id, signal)
     };
   });
   const run = useBulkModelRun({

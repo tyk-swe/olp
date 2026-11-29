@@ -1,16 +1,14 @@
 <script lang="ts">
   import PlanPreview from './PlanPreview.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { captureResult, readResult } from '#lib/editing/result.js';
-  import { parseExternalReference } from '#lib/features/providers/index.js';
   import { parseNativeJSON, stringifyNativeJSON } from '#lib/nativeJson.js';
   import { ApiProblem, errorMessage } from '#lib/management/http.js';
   import { copyText } from '#lib/clipboard.js';
   import { downloadBlob } from '#lib/download.js';
   import {
     applyConfiguration,
-    isCodeBindings,
     exportConfiguration,
     grantEnrollments,
     missingSecretBindings,
@@ -20,8 +18,10 @@
     type ConfigurationPlan,
     type ConfigurationPlanItem
   } from '#lib/features/settings/configuration/api.js';
+  import { parseBindingInputs } from './bindings.js';
 
-  let exportBusy = $state(false);
+  const exportAction = useAction();
+  const planAction = useAction();
   let exportDigest = $state('');
   let exportedJSON = $state('');
   let copied = $state(false);
@@ -33,8 +33,7 @@
   let codeBindingsJSON = $state('');
   let applyResult = $state<'staged' | ''>('');
   const applyMutation = useMutation();
-  let planBusy = $state(false);
-  const busy = $derived(applyMutation.busy || planBusy);
+  const busy = $derived(applyMutation.busy || planAction.busy);
   let error = $state('');
   let artifactRevision = 0;
   const captureOwner = usePrincipalLifetime(() => {
@@ -43,25 +42,19 @@
     exportedJSON = exportDigest = '';
     copied = false;
     applyResult = '';
-    exportBusy = false;
-    planBusy = false;
     error = '';
   });
 
   async function loadExport() {
-    if (exportBusy) return;
-    const isCurrent = captureOwner();
-    exportBusy = true;
     error = '';
-    const result = await readResult(() => exportConfiguration());
-    if (!isCurrent()) return;
-    exportBusy = false;
-    if (!result.ok) {
-      error = errorMessage(result.error);
-      return;
-    }
-    exportDigest = result.value.digest;
-    exportedJSON = stringifyNativeJSON(result.value.document, 2);
+    const loaded = await exportAction.run(
+      () => exportConfiguration(),
+      (value) => {
+        exportDigest = value.digest;
+        exportedJSON = stringifyNativeJSON(value.document, 2);
+      }
+    );
+    if (!loaded && exportAction.error) error = exportAction.error;
   }
 
   function downloadExport() {
@@ -121,69 +114,39 @@
     parseArtifact();
   }
 
-  function bindings(): Record<string, string> {
-    return Object.fromEntries(
-      Object.entries(secrets).filter(([, value]) => value !== '')
-    );
-  }
-
-  function bindingInputs() {
-    const codeBindings: unknown = JSON.parse(codeBindingsJSON.trim() || '{}');
-    if (!isCodeBindings(codeBindings))
-      throw new Error(
-        'Code bindings must map credentials, users and api_keys to destination IDs.'
-      );
-    const parsed: unknown = JSON.parse(externalBindingsJSON.trim() || '{}');
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-      throw new Error(
-        'External bindings must be an object keyed by artifact credential reference.'
-      );
-    const externalBindings = Object.fromEntries(
-      Object.entries(parsed).map(([name, value]) => [
-        name,
-        parseExternalReference(JSON.stringify(value))
-      ])
-    );
-    return {
-      secretBindings: bindings(),
-      externalBindings,
-      codeBindings
-    };
-  }
-
-  function withBindings(
-    operation: typeof planConfiguration,
-    document: ConfigurationDocument
-  ) {
-    const inputs = bindingInputs();
-    return operation(
-      document,
-      inputs.secretBindings,
-      undefined,
-      inputs.externalBindings,
-      inputs.codeBindings
-    );
-  }
-
   async function runPlan() {
     if (busy || !artifactDocument) return;
     // A plan answers the document it reviewed; one that arrives after the
     // artifact changed must not enable Apply for the new document.
     const planned = artifactDocument;
-    const isCurrent = captureOwner();
-    planBusy = true;
     error = '';
     applyResult = '';
-    const result = await readResult(() =>
-      withBindings(planConfiguration, planned)
+    const checked = parseBindingInputs(
+      secrets,
+      externalBindingsJSON,
+      codeBindingsJSON
     );
-    if (!isCurrent()) return;
-    planBusy = false;
-    if (artifactDocument !== planned) return;
-    if (result.ok) plan = result.value;
-    else {
+    if (!planAction.check(checked)) {
+      error = planAction.error;
+      return;
+    }
+    const succeeded = await planAction.run(
+      () =>
+        planConfiguration(
+          planned,
+          checked.value.secretBindings,
+          undefined,
+          checked.value.externalBindings,
+          checked.value.codeBindings
+        ),
+      (value) => {
+        if (artifactDocument !== planned) return;
+        plan = value;
+      }
+    );
+    if (!succeeded && artifactDocument === planned && planAction.error) {
       plan = null;
-      error = errorMessage(result.error);
+      error = planAction.error;
     }
   }
 
@@ -193,9 +156,13 @@
     const isCurrent = captureOwner();
     error = '';
     applyResult = '';
-    const inputs = captureResult(() => bindingInputs());
-    if (!inputs.ok) {
-      error = errorMessage(inputs.error);
+    const inputs = parseBindingInputs(
+      secrets,
+      externalBindingsJSON,
+      codeBindingsJSON
+    );
+    if (!applyMutation.check(inputs)) {
+      error = applyMutation.error;
       return;
     }
     const committed = await applyMutation.submit(
@@ -216,7 +183,13 @@
             problem.problem.status === 409
           ) {
             const replanned = await readResult(() =>
-              withBindings(planConfiguration, applied)
+              planConfiguration(
+                applied,
+                submission.secretBindings,
+                undefined,
+                submission.externalBindings,
+                submission.codeBindings
+              )
             );
             if (isCurrent() && artifactDocument === applied && replanned.ok)
               plan = replanned.value;
@@ -271,9 +244,9 @@
       <button
         class="button button-secondary"
         onclick={loadExport}
-        disabled={exportBusy}
+        disabled={exportAction.busy}
       >
-        {exportBusy ? 'Exporting…' : 'Export configuration'}
+        {exportAction.busy ? 'Exporting…' : 'Export configuration'}
       </button>
       {#if exportedJSON}
         <button class="button button-secondary" onclick={downloadExport}>

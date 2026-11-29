@@ -4,6 +4,7 @@ import { apiClient } from '#lib/session/client.js';
 import {
   type CursorPage,
   pageResult,
+  serializeIfMatch,
   unwrap,
   unwrapPage,
   ifMatch
@@ -73,6 +74,29 @@ export async function listProviderModelPage(
     [['provider', 'configuration']]
   );
   return { ...pageResult(page), provider: page.provider };
+}
+
+export async function listProviderModelSnapshot(
+  providerId: string,
+  signal?: AbortSignal
+): Promise<{ items: ProviderModel[]; provider: Provider }> {
+  let snapshot: Provider | undefined;
+  const items = await collectCursorPages(async (cursor) => {
+    const page = await listProviderModelPage(providerId, cursor, signal);
+    if (
+      snapshot &&
+      serializeIfMatch(snapshot.etag) !== serializeIfMatch(page.provider.etag)
+    ) {
+      throw new Error(
+        'The connection changed while models were loaded. Refresh before reviewing them.'
+      );
+    }
+    snapshot ??= page.provider;
+    return page;
+  });
+  if (!snapshot)
+    throw new Error('The model inventory has no connection version.');
+  return { items, provider: snapshot };
 }
 
 export async function listProviderModelInventoryPage(
