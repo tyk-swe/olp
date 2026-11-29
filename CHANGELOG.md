@@ -123,6 +123,11 @@ semantic versioning and take their source from root `package.json`. The
 
 ### Fixed
 
+- `POST /v1/guardrails/apply` now identifies end users and enforces required
+  labels, pinned labels and attribution budgets. Keys with an end-user policy
+  are no longer always refused. Header-source keys must send
+  `X-OLP-End-User`. Native-source keys can call the endpoint only while no
+  end-user policy covers them.
 - The API key filter on the tool calls and provisional exposure pages accepts a
   key UUID. The browser rejected every UUID, so neither list could be filtered
   by key.
