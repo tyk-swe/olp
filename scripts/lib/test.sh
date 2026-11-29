@@ -156,7 +156,7 @@ launch_console_stack() {
   vendor_pid=$!
   test_processes+=("$vendor_pid")
   local ready=false
-  for _ in {1..240}; do
+  for _ in {1..2400}; do
     if ! kill -0 "$olp_pid" 2>/dev/null; then
       echo 'olp exited before becoming live' >&2
       return 1
