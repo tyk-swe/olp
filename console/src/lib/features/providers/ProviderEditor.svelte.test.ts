@@ -5,6 +5,7 @@ import { eventually } from '#test/eventually.js';
 import {
   clickButton,
   findButton,
+  findControl,
   mountState,
   mountWithState,
   reportedError,
@@ -397,6 +398,83 @@ it('reports a refused billing import at the field that holds the problem', async
   expect(reportedError(scope)).toBe('This project is not billable.');
   expect(reportedError(key)).toBeUndefined();
   expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('leaves nothing of a removed billing import in the form', async () => {
+  const stored: BillingImport = {
+    provider_id: provider.id,
+    source: 'aws_cur',
+    enabled: false,
+    scope: {
+      payer_account_id: '111111111111',
+      bucket: 'cost-reports',
+      report_prefix: 'reports/monthly',
+      region: 'us-east-1',
+      linked_account_ids: ['222222222222']
+    },
+    credential_configured: true,
+    etag: 'stored',
+    status: {
+      next_import_at: null,
+      last_import_at: null,
+      last_success_at: null,
+      last_error_code: null,
+      imported_from: null,
+      imported_through: null,
+      source_revision: null
+    }
+  };
+  let removed = false;
+  serve(
+    (request) => {
+      if (request.method === 'GET')
+        return removed
+          ? json({ title: 'Not found', status: 404 }, 404)
+          : json(stored);
+      route(
+        request,
+        'DELETE',
+        `/api/v1/providers/${provider.id}/billing-import`
+      );
+      removed = true;
+      return new Response(null, { status: 204 });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    BillingImportSection,
+    {
+      provider: {
+        ...provider,
+        configuration: { ...provider.configuration, kind: 'bedrock' }
+      },
+      canManage: true
+    },
+    { attach: true }
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Remove')).toHaveProperty('disabled', false)
+  );
+  findControl(target, 'Replace billing credential').click();
+  flushSync();
+  setFieldValue(target.querySelector('#aws-auth')!, 'workload');
+
+  clickButton(target, 'Remove');
+  await eventually(() => assert.isDefined(findButton(document, 'Delete')));
+  clickButton(document, 'Delete');
+  await eventually(() => expect(findButton(target, 'Remove')).toBeUndefined());
+
+  const typed = [
+    ...target.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      'input:not([type="checkbox"]), textarea'
+    )
+  ];
+  expect(typed.length).toBeGreaterThan(0);
+  expect(typed.map((field) => field.value)).toEqual(typed.map(() => ''));
+  expect(target.querySelector<HTMLSelectElement>('#aws-auth')?.value).toBe(
+    'static'
+  );
+  expect(findControl(target, 'Enabled').checked).toBe(true);
 });
 
 it('opens configuration editing only once provider capabilities load', async () => {

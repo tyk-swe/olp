@@ -72,34 +72,6 @@ export function newBillingImportForm(): BillingImportFormValues {
   };
 }
 
-export function clearBillingImportSecrets(form: BillingImportFormValues): void {
-  form.adminKey = '';
-  form.payerAccount =
-    form.bucket =
-    form.reportPrefix =
-    form.region =
-    form.linkedAccounts =
-      '';
-  form.accessKeyId = form.secretAccessKey = form.sessionToken = '';
-  form.replaceCredential = false;
-  form.scopeText = '';
-  form.billingScope =
-    form.exportName =
-    form.storageAccount =
-    form.container =
-    form.prefix =
-      '';
-  form.authMode = '';
-  form.tenantId = form.clientId = form.clientSecret = '';
-  form.billingAccountID =
-    form.bigQueryProjectID =
-    form.datasetID =
-    form.tableID =
-      '';
-  form.googleAuthMode = 'service_account';
-  form.enabled = true;
-}
-
 export function scopeLines(document: BillingImport): string {
   const scope = document.scope;
   if ('payer_account_id' in scope) return '';

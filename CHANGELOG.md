@@ -180,6 +180,12 @@ semantic versioning and take their source from root `package.json`. The
 - A partial Vertex embedding token count is left unobserved.
 - Planning an unchanged configuration export no longer replaces a provider
   whose billing import has an AWS, Azure or Google scope.
+- Removing a billing import in the console clears the whole form. The payer
+  account, bucket, report prefix, region and linked accounts of a removed AWS
+  import no longer stay filled in.
+- The console's project picker keeps the loaded projects and the current choice
+  when a background refresh fails, instead of replacing the select with
+  "Projects are unavailable".
 
 ## [0.2.0] - 2026-11-03
 

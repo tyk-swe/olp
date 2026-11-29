@@ -45,7 +45,10 @@
   <label for={id}>Project</label>
   {#if memberships.isPending}<span class="inline-status" role="status">
       Loading projects…
-    </span>{:else if memberships.isError}<span class="field-error" role="alert">
+    </span>{:else if memberships.isLoadingError}<span
+      class="field-error"
+      role="alert"
+    >
       Projects are unavailable.
       <button
         class="text-button"

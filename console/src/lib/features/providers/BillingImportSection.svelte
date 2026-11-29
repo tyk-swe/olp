@@ -23,7 +23,6 @@
   } from '#lib/features/providers/billing.js';
   import {
     billingImportServerFields,
-    clearBillingImportSecrets,
     errorPhrase,
     hydrateBillingImport,
     newBillingImportForm,
@@ -77,7 +76,7 @@
   let initialized = $state(false);
 
   const captureOwner = usePrincipalLifetime(() => {
-    clearBillingImportSecrets(form);
+    Object.assign(form, newBillingImportForm());
     reloading = false;
     reloadError = '';
     initialized = false;
@@ -204,23 +203,7 @@
     await removal.run(
       () => deleteBillingImport(provider.id, etag),
       async () => {
-        form.adminKey = '';
-        form.scopeText = '';
-        form.billingScope =
-          form.exportName =
-          form.storageAccount =
-          form.container =
-          form.prefix =
-            '';
-        form.authMode = '';
-        form.tenantId = form.clientId = form.clientSecret = '';
-        form.billingAccountID =
-          form.bigQueryProjectID =
-          form.datasetID =
-          form.tableID =
-            '';
-        form.googleAuthMode = 'service_account';
-        form.enabled = true;
+        Object.assign(form, newBillingImportForm());
         notify('Billing import removed.');
         await queryClient.invalidateQueries({
           queryKey: providerKeys.billingImport(provider.id)
