@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -82,7 +83,7 @@ func (c *orderedRequestConn) Write(p []byte) (int, error) {
 }
 
 func (c *orderedRequestConn) writeBody(remaining []byte) (int, []byte, error) {
-	count := min(int64(len(remaining)), c.bodyRemaining)
+	count := boundedSliceLen(len(remaining), c.bodyRemaining)
 	written, err := writeAll(c.Conn, remaining[:count])
 	c.bodyRemaining -= int64(written)
 	return written, remaining[count:], err
@@ -162,8 +163,7 @@ func orderRequestHeader(header []byte, order RequestHeaderOrder) ([]byte, int64,
 
 func reorderHeaderLines(requestLine []byte, headerLines [][]byte, desired []string) [][]byte {
 	used := make([]bool, len(headerLines))
-	orderedLines := make([][]byte, 0, len(headerLines)+1)
-	orderedLines = append(orderedLines, requestLine)
+	orderedLines := [][]byte{requestLine}
 	for _, name := range desired {
 		for index, line := range headerLines {
 			if used[index] || !headerLineNamed(line, name) {
@@ -186,10 +186,7 @@ func rewriteHeaderName(line []byte, name string) []byte {
 	if colon <= 0 || name == "" {
 		return line
 	}
-	rewritten := make([]byte, 0, len(name)+len(line)-colon)
-	rewritten = append(rewritten, name...)
-	rewritten = append(rewritten, line[colon:]...)
-	return rewritten
+	return append(append([]byte(nil), name...), line[colon:]...)
 }
 
 func headerLineNamed(line []byte, name string) bool {
@@ -290,9 +287,9 @@ func (t *chunkedRequestTracker) consume(data []byte) (int, bool, error) {
 			}
 			_ = next
 		case chunkedReadingData:
-			chunkBytes := min(int64(len(data)-consumed), t.dataRemaining)
-			consumed += int(chunkBytes)
-			t.dataRemaining -= chunkBytes
+			chunkBytes := boundedSliceLen(len(data)-consumed, t.dataRemaining)
+			consumed += chunkBytes
+			t.dataRemaining -= int64(chunkBytes)
 			if t.dataRemaining == 0 {
 				t.crlfPosition = 0
 				t.state = chunkedReadingDataCRLF
@@ -366,6 +363,16 @@ func (t *chunkedRequestTracker) consumeTrailer(b byte) (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+func boundedSliceLen(avail int, remaining int64) int {
+	if avail <= 0 || remaining <= 0 {
+		return 0
+	}
+	if remaining > math.MaxInt || remaining >= int64(avail) {
+		return avail
+	}
+	return int(remaining)
 }
 
 func writeAll(writer io.Writer, data []byte) (int, error) {

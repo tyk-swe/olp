@@ -54,8 +54,24 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	if resA.Headers.Get("X-Codex-Routing-Hint") != "model=gpt-6.2-codex;tier=priority" {
 		t.Fatalf("unexpected routing hint: %q", resA.Headers.Get("X-Codex-Routing-Hint"))
 	}
-	if resA.Headers.Get("Session-Id") != "sess-1" || resA.Headers.Get("Thread-Id") != "sess-1" {
-		t.Fatalf("missing session/thread headers: %v", resA.Headers)
+	if resA.Headers.Get("Session-Id") != "sess-1" || resA.Headers.Get("Thread-Id") != "sess-1" || resA.SessionID != "sess-1" {
+		t.Fatalf("missing session/thread headers or SessionID: headers=%v sessionID=%q", resA.Headers, resA.SessionID)
+	}
+
+	overrideBody := []byte(`{"model":"gpt-5.4","prompt_cache_key":"cache-key-42","input":"hi"}`)
+	resOverride, err := engine.Cloak(RequestInput{
+		Profile:        ProfileCodexCLI,
+		Method:         http.MethodPost,
+		Path:           "responses",
+		Body:           overrideBody,
+		AccountID:      "acct-A",
+		ConversationID: "conv-different",
+	})
+	if err != nil {
+		t.Fatalf("Cloak(Codex prompt_cache_key) error: %v", err)
+	}
+	if resOverride.SessionID != "cache-key-42" || resOverride.Headers.Get("Session-Id") != "cache-key-42" {
+		t.Fatalf("expected resolved SessionID from prompt_cache_key, got SessionID=%q header=%q", resOverride.SessionID, resOverride.Headers.Get("Session-Id"))
 	}
 
 	plain := resA.Body

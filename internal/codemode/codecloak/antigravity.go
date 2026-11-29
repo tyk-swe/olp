@@ -2,7 +2,6 @@ package codecloak
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -103,7 +102,7 @@ func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 
 func ShapeAntigravityBody(body []byte, input RequestInput, nowMillis int64) ([]byte, error) {
 	var envelope map[string]any
-	if err := json.Unmarshal(body, &envelope); err != nil || envelope == nil {
+	if err := decodeJSONUseNumber(body, &envelope); err != nil || envelope == nil {
 		return body, nil
 	}
 	reqObj, ok := envelope["request"].(map[string]any)

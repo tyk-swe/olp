@@ -89,6 +89,7 @@ type CloakedRequest struct {
 	Query          string
 	Body           []byte
 	ContentEncoded string
+	SessionID      string
 	Uncloaker      ResponseUncloaker
 }
 

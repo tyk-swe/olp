@@ -1,11 +1,13 @@
 package codecloak
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
@@ -138,7 +140,7 @@ func AliasClaudeTools(body []byte, secret string) ([]byte, *ToolAliasTable, erro
 
 func rewriteToolDeclarations(raw json.RawMessage, secret string, table *ToolAliasTable, reserved map[string]bool) (json.RawMessage, bool) {
 	var tools []map[string]any
-	if json.Unmarshal(raw, &tools) != nil {
+	if decodeJSONUseNumber(raw, &tools) != nil {
 		return raw, false
 	}
 	for _, tool := range tools {
@@ -177,7 +179,7 @@ func rewriteToolDeclarations(raw json.RawMessage, secret string, table *ToolAlia
 
 func rewriteToolChoice(raw json.RawMessage, table *ToolAliasTable) (json.RawMessage, bool) {
 	var choice map[string]any
-	if json.Unmarshal(raw, &choice) != nil {
+	if decodeJSONUseNumber(raw, &choice) != nil {
 		return raw, false
 	}
 	name, _ := choice["name"].(string)
@@ -192,7 +194,7 @@ func rewriteToolChoice(raw json.RawMessage, table *ToolAliasTable) (json.RawMess
 
 func rewriteMessageToolUses(raw json.RawMessage, mapping map[string]string) (json.RawMessage, bool) {
 	var messages []map[string]any
-	if json.Unmarshal(raw, &messages) != nil {
+	if decodeJSONUseNumber(raw, &messages) != nil {
 		return raw, false
 	}
 	changed := false
@@ -229,7 +231,7 @@ func (t *ToolAliasTable) UncloakUnary(status int, body []byte) (int, []byte, err
 		return status, body, nil
 	}
 	var root map[string]any
-	if json.Unmarshal(body, &root) != nil {
+	if decodeJSONUseNumber(body, &root) != nil {
 		return status, body, nil
 	}
 	content, ok := root["content"].([]any)
@@ -266,7 +268,7 @@ func (t *ToolAliasTable) UncloakSSEData(data []byte) ([]byte, error) {
 		return data, nil
 	}
 	var event map[string]any
-	if json.Unmarshal(data, &event) != nil {
+	if decodeJSONUseNumber(data, &event) != nil {
 		return data, nil
 	}
 	if typ, _ := event["type"].(string); typ != "content_block_start" {
@@ -353,6 +355,19 @@ func sanitizeSemanticSuffix(original string, maxLen int) string {
 		return "tool"
 	}
 	return res
+}
+
+func decodeJSONUseNumber(data []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
 }
 
 func mcpDigest(secret, purpose, original string) [sha256.Size]byte {

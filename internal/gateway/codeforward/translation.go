@@ -176,9 +176,7 @@ func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWrit
 		w.Header().Set("Content-Length", strconv.Itoa(len(refusal.SurfaceBody(surface))))
 		fault.WriteSurfaceError(w, refusal, surface)
 		_ = http.NewResponseController(w).Flush()
-		if response.StatusCode == http.StatusTooManyRequests {
-			a.observeTranslatedRateLimit(ctx, response)
-		}
+		a.observeTranslatedRejection(ctx, response)
 		a.end.terminal = true
 		return
 	}
@@ -198,9 +196,12 @@ func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWrit
 	_, _ = w.Write(completion.Body)
 }
 
-func (a *codeAttempt) observeTranslatedRateLimit(ctx context.Context, response *http.Response) {
+func (a *codeAttempt) observeTranslatedRejection(ctx context.Context, response *http.Response) {
+	if response == nil || response.Body == nil {
+		return
+	}
 	body, err := readTranslatedRejection(ctx, response.Body, codewire.MaxBody+1)
-	if err == nil {
+	if err == nil && len(body) <= codewire.MaxBody {
 		a.observeEncodedUnary(ctx, body, response.Header.Get("Content-Encoding"))
 	}
 }

@@ -158,10 +158,10 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 		"tools":[
 			{"name":"Read","input_schema":{"type":"object"}},
 			{"name":"mcp__linear__list_issues","input_schema":{"type":"object"}},
-			{"name":"custom_deploy_tool","input_schema":{"type":"object"}}
+			{"name":"custom_deploy_tool","input_schema":{"type":"object","properties":{"record_id":{"const":9007199254740993}}}}
 		],
 		"tool_choice":{"type":"tool","name":"custom_deploy_tool"},
-		"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"custom_deploy_tool","input":{}}]}]
+		"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"custom_deploy_tool","input":{"record_id":9007199254740993}}]}]
 	}`)
 
 	rewritten, table, err := AliasClaudeTools(reqBody, "acct-secret-1")
@@ -181,8 +181,11 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 	if !bytes.Contains(rewritten, []byte(alias)) {
 		t.Fatalf("rewritten request missing alias %q: %s", alias, rewritten)
 	}
+	if bytes.Count(rewritten, []byte("9007199254740993")) != 2 {
+		t.Fatalf("large 64-bit integer corrupted during request aliasing: %s", rewritten)
+	}
 
-	unaryResp := []byte(`{"id":"msg_1","content":[{"type":"tool_use","id":"tu_1","name":"` + alias + `","input":{"env":"prod"}}]}`)
+	unaryResp := []byte(`{"id":"msg_1","content":[{"type":"tool_use","id":"tu_1","name":"` + alias + `","input":{"env":"prod","record_id":9007199254740993}}]}`)
 	status, restoredUnary, err := table.UncloakUnary(http.StatusOK, unaryResp)
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("UncloakUnary err=%v status=%d", err, status)
@@ -190,8 +193,11 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 	if !bytes.Contains(restoredUnary, []byte(`"name":"custom_deploy_tool"`)) {
 		t.Fatalf("unary tool name not restored: %s", restoredUnary)
 	}
+	if !bytes.Contains(restoredUnary, []byte(`"record_id":9007199254740993`)) {
+		t.Fatalf("large 64-bit integer corrupted during unary un-aliasing: %s", restoredUnary)
+	}
 
-	ssePayload := "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"" + alias + "\",\"input\":{}}}\n\n"
+	ssePayload := "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"" + alias + "\",\"input\":{\"record_id\":9007199254740993}}}\n\n"
 	dec := sse.NewRawDecoder(strings.NewReader(ssePayload), 64<<10)
 	var restoredStream bytes.Buffer
 	for {
@@ -207,6 +213,9 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 	}
 	if !bytes.Contains(restoredStream.Bytes(), []byte(`"name":"custom_deploy_tool"`)) {
 		t.Fatalf("SSE tool name not restored: %s", restoredStream.String())
+	}
+	if !bytes.Contains(restoredStream.Bytes(), []byte(`"record_id":9007199254740993`)) {
+		t.Fatalf("large 64-bit integer corrupted during SSE un-aliasing: %s", restoredStream.String())
 	}
 }
 

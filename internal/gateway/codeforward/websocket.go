@@ -207,7 +207,11 @@ func (f *Forwarder) connectCodeWebSocket(w http.ResponseWriter, r *http.Request,
 	dialCancel()
 	if response != nil && !forwarded {
 		if connection.adapter == codemode.AdapterCodex && f.cloak != nil {
-			f.cloak.TurnStates.Capture(connection.permit.Account.ID, connection.sessionID(r.Header), response.Header)
+			sessionID := cloaked.SessionID
+			if sessionID == "" {
+				sessionID = connection.sessionID(r.Header)
+			}
+			f.cloak.TurnStates.Capture(connection.permit.Account.ID, sessionID, response.Header)
 		}
 		connection.response(r.Context(), response.StatusCode, response.Header)
 	}

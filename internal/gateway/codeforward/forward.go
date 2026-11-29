@@ -214,7 +214,11 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 			continue
 		}
 		if attempt.adapter == codemode.AdapterCodex && f.cloak != nil {
-			f.cloak.TurnStates.Capture(attempt.permit.Account.ID, attempt.sessionID(r.Header), resp.Header)
+			sessionID := active.SessionID
+			if sessionID == "" {
+				sessionID = attempt.sessionID(r.Header)
+			}
+			f.cloak.TurnStates.Capture(attempt.permit.Account.ID, sessionID, resp.Header)
 		}
 		retry, delay := f.inspectUpstreamStatus(ctx, attempt, resp, inPlace)
 		if !retry {
@@ -349,7 +353,7 @@ func deliverCodeResponse(ctx context.Context, w http.ResponseWriter, r *http.Req
 		attempt.translateResponse(ctx, w, r, response, observation.Operation.Model, payload.stream, codeFamily(inbound.protocol), payload.includeUsage)
 		return
 	}
-	attempt.deliverNativeResponse(ctx, w, response, uncloaker)
+	attempt.deliverNativeResponse(ctx, w, response, strings.Join(r.Header.Values("Accept-Encoding"), ","), uncloaker)
 }
 
 func (f *Forwarder) codeBodyLimit() int64 {

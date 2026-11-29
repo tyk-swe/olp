@@ -7,12 +7,13 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
 	"github.com/tyk-swe/olp/internal/codemode"
 	"github.com/tyk-swe/olp/internal/codemode/codewire"
 )
 
-func TestDecodeSupportsIdentityGzipDeflateZstdAndBounds(t *testing.T) {
+func TestDecodeSupportsIdentityGzipDeflateBrotliZstdAndBounds(t *testing.T) {
 	payload := []byte(`{"model":"gpt-5.4","input":"hello"}`)
 
 	got, err := codewire.Decode(payload, "", 1024)
@@ -38,6 +39,15 @@ func TestDecodeSupportsIdentityGzipDeflateZstdAndBounds(t *testing.T) {
 		t.Fatalf("deflate decode = %q, %v", got, err)
 	}
 
+	var br bytes.Buffer
+	bw := brotli.NewWriter(&br)
+	_, _ = bw.Write(payload)
+	_ = bw.Close()
+	got, err = codewire.Decode(br.Bytes(), "br", 1024)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("brotli decode = %q, %v", got, err)
+	}
+
 	enc, _ := zstd.NewWriter(nil)
 	zs := enc.EncodeAll(payload, nil)
 	_ = enc.Close()
@@ -52,7 +62,7 @@ func TestDecodeSupportsIdentityGzipDeflateZstdAndBounds(t *testing.T) {
 	if _, err := codewire.Decode([]byte("not-gzip"), "gzip", 1024); !isRefusal(err, 400, "code_encoding_invalid") {
 		t.Fatalf("corrupt gzip err = %v, want 400", err)
 	}
-	if _, err := codewire.Decode(payload, "br", 1024); !isRefusal(err, 415, "code_encoding_unsupported") {
+	if _, err := codewire.Decode(payload, "lz4", 1024); !isRefusal(err, 415, "code_encoding_unsupported") {
 		t.Fatalf("unsupported encoding err = %v, want 415", err)
 	}
 }

@@ -28,6 +28,5 @@ func CompressZstd(body []byte) ([]byte, error) {
 	if codexZstdErr != nil {
 		return nil, codexZstdErr
 	}
-	dst := make([]byte, 0, len(body)/4+64)
-	return codexZstdEnc.EncodeAll(body, dst), nil
+	return codexZstdEnc.EncodeAll(body, nil), nil
 }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -58,6 +59,8 @@ func OpenDecoder(body io.Reader, contentEncoding string, maxBytes int64) (io.Rea
 		return reader, nil
 	case "deflate":
 		return openDeflateDecoder(body)
+	case "br":
+		return io.NopCloser(brotli.NewReader(body)), nil
 	case "zstd":
 		reader, err := zstd.NewReader(
 			body,

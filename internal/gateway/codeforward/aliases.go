@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,9 +49,10 @@ func (a *codeAttempt) copyResponse(ctx context.Context, w http.ResponseWriter, r
 	a.copyRawResponse(ctx, w, response, streaming)
 }
 
-func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.ResponseWriter, response *http.Response, uncloaker codecloak.ResponseUncloaker) {
+func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.ResponseWriter, response *http.Response, acceptEncoding string, uncloaker codecloak.ResponseUncloaker) {
 	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
-	needsTransform := a.model != a.publicModel || uncloaker != nil
+	needsDecode := !callerAcceptsEncoding(acceptEncoding, response.Header.Get("Content-Encoding"))
+	needsTransform := a.model != a.publicModel || uncloaker != nil || needsDecode
 	if needsTransform && !streaming {
 		a.deliverTransformedUnary(ctx, w, response, uncloaker)
 		return
@@ -68,6 +70,57 @@ func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.Response
 		a.copyRawResponse(ctx, w, meteredResponse, streaming)
 	}
 	copyResponseTrailers(w, response)
+}
+
+func callerAcceptsEncoding(acceptEncoding, contentEncoding string) bool {
+	coding := strings.ToLower(strings.TrimSpace(contentEncoding))
+	if coding == "" || coding == "identity" {
+		return true
+	}
+	if strings.TrimSpace(acceptEncoding) == "" {
+		return false
+	}
+	var exactFound, wildFound bool
+	var exactQ, wildQ float64
+	for part := range strings.SplitSeq(acceptEncoding, ",") {
+		name, q, ok := parseAcceptEncodingToken(part)
+		if !ok {
+			continue
+		}
+		if name == coding {
+			exactFound, exactQ = true, q
+		} else if name == "*" {
+			wildFound, wildQ = true, q
+		}
+	}
+	if exactFound {
+		return exactQ > 0
+	}
+	if wildFound {
+		return wildQ > 0
+	}
+	return false
+}
+
+func parseAcceptEncodingToken(raw string) (string, float64, bool) {
+	parts := strings.Split(raw, ";")
+	name := strings.ToLower(strings.TrimSpace(parts[0]))
+	if name == "" {
+		return "", 0, false
+	}
+	q := 1.0
+	for _, param := range parts[1:] {
+		key, val, found := strings.Cut(param, "=")
+		if !found || !strings.EqualFold(strings.TrimSpace(key), "q") {
+			continue
+		}
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
+		if err != nil || parsed < 0 || parsed > 1 {
+			return "", 0, false
+		}
+		q = parsed
+	}
+	return name, q, true
 }
 
 func copyResponseHeaders(w http.ResponseWriter, response *http.Response, stripEncoding bool) {

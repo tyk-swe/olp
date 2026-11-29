@@ -62,7 +62,7 @@ func RelocateClaudeSystemPrompt(body []byte, billingHeader, pinnedDate string, r
 		return nil, fmt.Errorf("parse claude body for system prompt: %w", err)
 	}
 	callerBlocks := extractCallerSystemBlocks(root["system"])
-	topSystem := make([]map[string]any, 0, 2+len(callerBlocks))
+	var topSystem []map[string]any
 	if billingHeader != "" {
 		topSystem = append(topSystem, map[string]any{"type": "text", "text": billingHeader})
 	}
@@ -103,7 +103,7 @@ func extractCallerSystemBlocks(raw json.RawMessage) []map[string]any {
 		return []map[string]any{{"type": "text", "text": text}}
 	}
 	var blocks []map[string]any
-	if json.Unmarshal(raw, &blocks) != nil {
+	if decodeJSONUseNumber(raw, &blocks) != nil {
 		return nil
 	}
 	out := make([]map[string]any, 0, len(blocks))
@@ -132,7 +132,7 @@ func prependSystemReminderToFirstUser(rawMessages json.RawMessage, callerBlocks 
 		return nil, nil
 	}
 	var messages []map[string]any
-	if err := json.Unmarshal(rawMessages, &messages); err != nil || len(messages) == 0 {
+	if err := decodeJSONUseNumber(rawMessages, &messages); err != nil || len(messages) == 0 {
 		return nil, nil
 	}
 	var reminders []any

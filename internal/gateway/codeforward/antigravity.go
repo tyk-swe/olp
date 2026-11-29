@@ -69,6 +69,8 @@ func codeTranslateAntigravity(body []byte, r *http.Request, model, project strin
 
 func (a *codeAttempt) antigravityResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, response *http.Response, model string, payload codePayload) {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		a.observeTranslatedRejection(ctx, response)
+		a.end.terminal = true
 		codeWriteError(w, r, codemode.Refuse(response.StatusCode, "code_upstream_rejected"))
 		return
 	}

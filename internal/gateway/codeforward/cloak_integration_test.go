@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andybalholm/brotli"
 	"github.com/coder/websocket"
 	"github.com/klauspost/compress/zstd"
 
@@ -198,7 +199,7 @@ func TestClaudeCloakEndToEndHeadersCCHToolAliasAndBetaGuard(t *testing.T) {
 		t.Fatalf("BetaGuard failed to suppress refused beta token; got %q", secondBeta)
 	}
 	w2 := httptest.NewRecorder()
-	a2.deliverNativeResponse(t.Context(), w2, resp2, c2.Uncloaker)
+	a2.deliverNativeResponse(t.Context(), w2, resp2, "", c2.Uncloaker)
 	if !strings.Contains(w2.Body.String(), `"name":"search_docs"`) {
 		t.Fatalf("unary tool un-aliasing failed: %s", w2.Body.String())
 	}
@@ -215,7 +216,7 @@ func TestClaudeCloakEndToEndHeadersCCHToolAliasAndBetaGuard(t *testing.T) {
 	}
 	defer func() { _ = resp3.Body.Close() }()
 	w3 := httptest.NewRecorder()
-	a3.deliverNativeResponse(t.Context(), w3, resp3, c3.Uncloaker)
+	a3.deliverNativeResponse(t.Context(), w3, resp3, "", c3.Uncloaker)
 	if !strings.Contains(w3.Body.String(), `"name":"search_docs"`) {
 		t.Fatalf("SSE tool un-aliasing failed: %s", w3.Body.String())
 	}
@@ -475,8 +476,20 @@ func TestAntigravityCloakEnvelopeProtoOrderRewordingAndTOSDeactivation(t *testin
 		t.Fatalf("unexpected proto-JSON key order: %s", bodyStr)
 	}
 
-	attempt.response(t.Context(), http.StatusForbidden, http.Header{})
-	attempt.observeUnary(t.Context(), []byte(`{"error":{"code":403,"message":"Account suspended due to TOS_VIOLATION","status":"PERMISSION_DENIED"}}`))
+	tosResp := &http.Response{
+		StatusCode: http.StatusForbidden,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"error":{"code":403,"message":"Account suspended due to TOS_VIOLATION","status":"PERMISSION_DENIED"}}`)),
+	}
+	attempt.response(t.Context(), tosResp.StatusCode, tosResp.Header)
+	wTOS := httptest.NewRecorder()
+	deliverCodeResponse(t.Context(), wTOS, req, attempt, tosResp, codemode.Request{Operation: codemode.Operation{Model: "gemini-2.5-pro"}}, codeIngress{protocol: codemode.ProtocolChat}, payload, cloaked.Uncloaker)
+	if wTOS.Code != http.StatusForbidden {
+		t.Fatalf("antigravity TOS_VIOLATION HTTP status = %d, want 403", wTOS.Code)
+	}
+	if !attempt.end.terminal {
+		t.Fatal("antigravity TOS_VIOLATION did not mark attempt terminal")
+	}
 	if len(rt.refusedCreds) != 1 || rt.refusedCreds[0] != "cred-ag" {
 		t.Fatalf("expected CredentialRefused(cred-ag), got %v", rt.refusedCreds)
 	}
@@ -551,7 +564,7 @@ func TestPlanCloaksZhipuUnwrapResearchUAEdgeEvictAndQwenInPlaceRetry(t *testing.
 		Body:       io.NopCloser(strings.NewReader(`{"success":false,"code":1302,"msg":"rate limit exceeded"}`)),
 	}
 	wGLM := httptest.NewRecorder()
-	glmAttempt.deliverNativeResponse(t.Context(), wGLM, glmResp, glmCloaked.Uncloaker)
+	glmAttempt.deliverNativeResponse(t.Context(), wGLM, glmResp, "", glmCloaked.Uncloaker)
 	if wGLM.Code != http.StatusTooManyRequests || !strings.Contains(wGLM.Body.String(), `"code":"1302"`) {
 		t.Fatalf("Zhipu 200 unwrap = %d %s, want 429 with code 1302", wGLM.Code, wGLM.Body.String())
 	}
@@ -743,5 +756,171 @@ func TestInspectUpstreamStatusCompressedBodiesAndUserAgentGuard(t *testing.T) {
 		if strings.Contains(strings.ToLower(wire.String()), "go-http-client") {
 			t.Fatalf("buildCodeHTTPRequest(%q) leaked Go-http-client on wire:\n%s", ua, wire.String())
 		}
+	}
+}
+
+func brotliBytes(t *testing.T, plain []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	bw := brotli.NewWriter(&buf)
+	if _, err := bw.Write(plain); err != nil {
+		t.Fatalf("brotli write: %v", err)
+	}
+	if err := bw.Close(); err != nil {
+		t.Fatalf("brotli close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func zstdBytes(t *testing.T, plain []byte) []byte {
+	t.Helper()
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatalf("zstd writer: %v", err)
+	}
+	defer func() { _ = enc.Close() }()
+	return enc.EncodeAll(plain, nil)
+}
+
+func TestNativeAcceptEncodingNegotiationAndCodexPromptCacheKeyTurnState(t *testing.T) {
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+
+	claudeVendor, _ := codeadapter.Lookup(codemode.AdapterClaude)
+	claudeEP, _ := claudeVendor.Endpoint("v1/messages")
+	makeClaudeAttempt := func() *codeAttempt {
+		f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, now)
+		return &codeAttempt{
+			attemptSpec: attemptSpec{
+				adapter:      codemode.AdapterClaude,
+				cloakProfile: codecloak.ProfileClaudeCodeCLI,
+				forwarder:    f,
+				permit:       codesessions.Permit{Account: codemode.Account{ID: "acct-ae"}, Attempt: codemode.Attempt{ID: "att-ae"}},
+				config:       routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: claudeauth.ProfileID}},
+				endpoint:     claudeEP,
+				model:        "claude-sonnet-4-6",
+				publicModel:  "claude-sonnet-4-6",
+			},
+			observer: codeObserver(claudeEP, 1),
+		}
+	}
+
+	plainUnary := []byte(`{"id":"msg_br","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"hello brotli"}],"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":3}}`)
+	brUnary := brotliBytes(t, plainUnary)
+
+	for _, ae := range []string{"identity", "", "gzip", "gzip, br;q=0"} {
+		a := makeClaudeAttempt()
+		resp := &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"br"}, "Content-Length": {"1234"}},
+			Body:       io.NopCloser(bytes.NewReader(brUnary)),
+		}
+		a.response(t.Context(), resp.StatusCode, resp.Header)
+		w := httptest.NewRecorder()
+		a.deliverNativeResponse(t.Context(), w, resp, ae, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("Accept-Encoding=%q status=%d", ae, w.Code)
+		}
+		if w.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("Accept-Encoding=%q leaked Content-Encoding=%q", ae, w.Header().Get("Content-Encoding"))
+		}
+		if w.Header().Get("Content-Length") == "1234" {
+			t.Fatalf("Accept-Encoding=%q leaked stale Content-Length", ae)
+		}
+		if !bytes.Equal(w.Body.Bytes(), plainUnary) {
+			t.Fatalf("Accept-Encoding=%q body=%q, want %q", ae, w.Body.String(), string(plainUnary))
+		}
+		if !a.end.terminal {
+			t.Fatalf("Accept-Encoding=%q did not observe unary response", ae)
+		}
+	}
+
+	plainSSE := []byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_z\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":4,\"output_tokens\":0}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+	zstdSSE := zstdBytes(t, plainSSE)
+	aSSE := makeClaudeAttempt()
+	respSSE := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"text/event-stream"}, "Content-Encoding": {"zstd"}},
+		Body:       io.NopCloser(bytes.NewReader(zstdSSE)),
+	}
+	aSSE.response(t.Context(), respSSE.StatusCode, respSSE.Header)
+	wSSE := httptest.NewRecorder()
+	aSSE.deliverNativeResponse(t.Context(), wSSE, respSSE, "identity", nil)
+	if wSSE.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("SSE identity leaked Content-Encoding=%q", wSSE.Header().Get("Content-Encoding"))
+	}
+	if !bytes.Equal(wSSE.Body.Bytes(), plainSSE) {
+		t.Fatalf("SSE zstd decoded body=%q, want %q", wSSE.Body.String(), string(plainSSE))
+	}
+	if !aSSE.end.terminal {
+		t.Fatal("SSE zstd decoded stream did not observe terminal event")
+	}
+
+	aPass := makeClaudeAttempt()
+	respPass := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"br"}},
+		Body:       io.NopCloser(bytes.NewReader(brUnary)),
+	}
+	aPass.response(t.Context(), respPass.StatusCode, respPass.Header)
+	wPass := httptest.NewRecorder()
+	aPass.deliverNativeResponse(t.Context(), wPass, respPass, "gzip, br", nil)
+	if wPass.Header().Get("Content-Encoding") != "br" || !bytes.Equal(wPass.Body.Bytes(), brUnary) {
+		t.Fatalf("Accept-Encoding=gzip,br did not preserve raw br body: encoding=%q len=%d", wPass.Header().Get("Content-Encoding"), wPass.Body.Len())
+	}
+
+	var sawTurnStates []string
+	codexServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawTurnStates = append(sawTurnStates, r.Header.Get("X-Codex-Turn-State"))
+		w.Header().Set("Content-Type", "application/json")
+		if len(sawTurnStates) == 1 {
+			w.Header().Set("X-Codex-Turn-State", "ts-prompt-cache-key-1")
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"id":"resp_1","status":"completed"}`)
+	}))
+	defer codexServer.Close()
+
+	fCodex := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, now)
+	codexVendor, _ := codeadapter.Lookup(codemode.AdapterCodex)
+	codexEP, _ := codexVendor.Endpoint("responses")
+	codexAttempt := &codeAttempt{
+		attemptSpec: attemptSpec{
+			adapter:        codemode.AdapterCodex,
+			cloakProfile:   codecloak.ProfileCodexCLI,
+			forwarder:      fCodex,
+			permit:         codesessions.Permit{Account: codemode.Account{ID: "acct-pck"}, Attempt: codemode.Attempt{ID: "att-pck"}},
+			config:         routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID, Endpoint: codexServer.URL}},
+			auth:           codemode.Authorization{Headers: http.Header{"Authorization": {"Bearer tok"}}},
+			endpoint:       codexEP,
+			model:          "gpt-5.4",
+			publicModel:    "gpt-5.4",
+			conversationID: "thread-T",
+			upstreamHost:   endpointHost(codexServer.URL),
+		},
+		observer: codeObserver(codexEP, 1),
+	}
+	codexBody := []byte(`{"model":"gpt-5.4","prompt_cache_key":"cache-key-K","input":"hello"}`)
+	codexReq := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/responses", bytes.NewReader(codexBody))
+	codexPayload := codePayload{body: codexBody}
+	codexClient, pooled, err := fCodex.codePooledClient(t.Context(), nil, codexAttempt, fingerprintConfig(codexAttempt.cloakProfile, nil, true))
+	if err != nil {
+		t.Fatalf("codex codePooledClient: %v", err)
+	}
+	for turn := 1; turn <= 2; turn++ {
+		cloaked, cloakErr := codexAttempt.cloakRequest(codexReq, codexPayload, false, false)
+		if cloakErr != nil {
+			t.Fatalf("turn %d cloakRequest: %v", turn, cloakErr)
+		}
+		if cloaked.SessionID != "cache-key-K" {
+			t.Fatalf("turn %d CloakedRequest.SessionID = %q, want cache-key-K", turn, cloaked.SessionID)
+		}
+		resp, dispErr := fCodex.dispatchCodeHTTP(t.Context(), codexReq, codexClient, codexAttempt, codexPayload, cloaked, false, pooled)
+		if dispErr != nil {
+			t.Fatalf("turn %d dispatchCodeHTTP: %v", turn, dispErr)
+		}
+		_ = resp.Body.Close()
+	}
+	if len(sawTurnStates) != 2 || sawTurnStates[0] != "" || sawTurnStates[1] != "ts-prompt-cache-key-1" {
+		t.Fatalf("prompt_cache_key TurnState capture/replay mismatch: %v", sawTurnStates)
 	}
 }

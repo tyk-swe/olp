@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -36,6 +37,13 @@ func TestDecodeSupportsAllEncodings(t *testing.T) {
 		_ = w.Close()
 		return buf.Bytes()
 	}
+	encodeBrotli := func(in []byte) []byte {
+		var buf bytes.Buffer
+		w := brotli.NewWriter(&buf)
+		_, _ = w.Write(in)
+		_ = w.Close()
+		return buf.Bytes()
+	}
 	encodeZstd := func(in []byte) []byte {
 		enc, _ := zstd.NewWriter(nil)
 		defer func() { _ = enc.Close() }()
@@ -52,6 +60,7 @@ func TestDecodeSupportsAllEncodings(t *testing.T) {
 		{"gzip", "gzip", encodeGzip(plain)},
 		{"deflate-zlib", "deflate", encodeZlib(plain)},
 		{"deflate-raw", "DEFLATE", encodeRawDeflate(plain)},
+		{"br", "br", encodeBrotli(plain)},
 		{"zstd", "zstd", encodeZstd(plain)},
 	}
 
@@ -75,16 +84,27 @@ func TestDecodeEnforcesBoundsAndErrors(t *testing.T) {
 	_, _ = gw.Write(plain)
 	_ = gw.Close()
 
+	var br bytes.Buffer
+	bw := brotli.NewWriter(&br)
+	_, _ = bw.Write(plain)
+	_ = bw.Close()
+
 	if _, err := Decode(bytes.NewReader(plain), "", 512); !errors.Is(err, ErrBodyTooLarge) {
 		t.Fatalf("plain over limit: got %v, want ErrBodyTooLarge", err)
 	}
 	if _, err := Decode(bytes.NewReader(gz.Bytes()), "gzip", 512); !errors.Is(err, ErrBodyTooLarge) {
 		t.Fatalf("gzip expansion over limit: got %v, want ErrBodyTooLarge", err)
 	}
+	if _, err := Decode(bytes.NewReader(br.Bytes()), "br", 512); !errors.Is(err, ErrBodyTooLarge) {
+		t.Fatalf("br expansion over limit: got %v, want ErrBodyTooLarge", err)
+	}
 	if _, err := Decode(bytes.NewReader([]byte("not-gzip")), "gzip", 1024); !errors.Is(err, ErrEncodingInvalid) {
 		t.Fatalf("invalid gzip: got %v, want ErrEncodingInvalid", err)
 	}
-	if _, err := Decode(bytes.NewReader([]byte("payload")), "br", 1024); !errors.Is(err, ErrEncodingUnsupported) {
+	if _, err := Decode(bytes.NewReader([]byte{0xff, 0xff, 0xff}), "br", 1024); !errors.Is(err, ErrEncodingInvalid) {
+		t.Fatalf("invalid br: got %v, want ErrEncodingInvalid", err)
+	}
+	if _, err := Decode(bytes.NewReader([]byte("payload")), "lz4", 1024); !errors.Is(err, ErrEncodingUnsupported) {
 		t.Fatalf("unsupported encoding: got %v, want ErrEncodingUnsupported", err)
 	}
 }

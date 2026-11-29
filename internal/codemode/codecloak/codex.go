@@ -63,6 +63,7 @@ func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
 		Query:          input.Query,
 		Body:           body,
 		ContentEncoded: contentEncoded,
+		SessionID:      sessionID,
 	}, nil
 }
 
