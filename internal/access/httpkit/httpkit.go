@@ -14,16 +14,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 func ProblemFor(err error) (*problem.Problem, bool) {
 	if known, ok := errors.AsType[*problem.Problem](err); ok {
 		return known, true
-	}
-	if validation, ok := errors.AsType[*keyauthority.ValidationError](err); ok {
-		return &problem.Problem{Status: 422, Code: "validation_failed", Detail: validation.Detail, Field: validation.Field}, true
 	}
 	if contract := problem.FromContract(err); contract != nil {
 		return contract, true

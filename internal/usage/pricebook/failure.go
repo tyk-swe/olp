@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
 )
 
 var (
@@ -14,7 +13,7 @@ var (
 )
 
 func invalid(field, detail string) error {
-	return &keyauthority.ValidationError{Field: field, Detail: detail}
+	return problem.Invalid(field, detail)
 }
 
 // Problem gives a price book failure its public HTTP form.

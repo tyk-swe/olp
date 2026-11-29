@@ -6,9 +6,14 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/limits"
 )
+
+func invalid(field, detail string) error {
+	return problem.Invalid(field, detail)
+}
 
 type KeyPolicy struct {
 	RunLimits               *limits.WorkflowBounds `json:"run_limits,omitempty"`

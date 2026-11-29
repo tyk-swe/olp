@@ -1,11 +1,13 @@
 package keyauthority
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
@@ -310,5 +312,15 @@ func TestDelegatedAuthorityPreservesRestrictionsAndDropsGroupRoutes(t *testing.T
 		!slices.Equal(delegated.Policy.RequiredAttributionKeys, []string{"team"}) ||
 		!delegated.Policy.ForbidResponseCache {
 		t.Fatalf("delegated authority lost parent or agent restrictions: %+v", delegated.Policy)
+	}
+}
+
+func TestValidationReturnsInvalidProblem(t *testing.T) {
+	t.Parallel()
+	badCost := "-1.00"
+	err := (&BudgetPolicy{DailyCostLimit: &badCost}).ValidateAndNormalize()
+	got, ok := errors.AsType[*problem.Problem](err)
+	if !ok || got.Status != 422 || got.Code != "validation_failed" || got.Field != "daily_cost_limit" || got.Detail == "" {
+		t.Fatalf("ValidateAndNormalize err = %#v, want 422 validation_failed for daily_cost_limit", err)
 	}
 }

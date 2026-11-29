@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -59,9 +59,9 @@ func TestPriceValidationRejectsUnusableEntries(t *testing.T) {
 			if err == nil {
 				t.Fatal("the entry was accepted")
 			}
-			var problem *keyauthority.ValidationError
-			if !errors.As(err, &problem) {
-				t.Fatalf("error = %v, want a validation failure", err)
+			var invalid *problem.Problem
+			if !errors.As(err, &invalid) || invalid.Status != 422 || invalid.Code != "validation_failed" || invalid.Field == "" {
+				t.Fatalf("error = %v, want a 422 validation_failed problem", err)
 			}
 		})
 	}
@@ -135,9 +135,9 @@ func TestCardRevisionRespectsCurrencyFailures(t *testing.T) {
 				}
 				return
 			}
-			var problem *keyauthority.ValidationError
-			if !errors.As(err, &problem) {
-				t.Fatalf("currency conflict = %v", problem)
+			var invalid *problem.Problem
+			if !errors.As(err, &invalid) || invalid.Status != 422 || invalid.Code != "validation_failed" || invalid.Field == "" {
+				t.Fatalf("currency conflict = %v, want a 422 validation_failed problem", err)
 			}
 		})
 	}
