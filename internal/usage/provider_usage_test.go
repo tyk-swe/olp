@@ -1,6 +1,7 @@
 package usage_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -22,5 +23,32 @@ func TestObservedAttemptUsageTokenlessRetained(t *testing.T) {
 	generation := usage.ObservedAttemptUsage(&wire.Usage{}, true, "generation")
 	if generation.InputTokens == nil || generation.OutputTokens == nil {
 		t.Fatalf("generation usage lost token dimensions: %+v", generation)
+	}
+}
+
+func TestObservedAttemptUsageDropsContradictoryShares(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		cached, audio int64
+		wantCached    *int64
+	}{
+		{"cached above input", 12, 1, nil},
+		{"modality above input", 4, 11, new(int64(4))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reported := &wire.Usage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15, CachedInputTokens: &tc.cached, AudioInputTokens: &tc.audio}
+			evidence := usage.ObservedAttemptUsage(reported, true, "generation")
+			if _, err := usage.ValidateUsage(&evidence, 0); err != nil {
+				t.Fatalf("accounting would discard the request: %v", err)
+			}
+			if !evidence.Evidence.Observed() || evidence.Evidence.Complete() || *evidence.InputTokens != 10 || *evidence.OutputTokens != 5 {
+				t.Fatalf("totals = %+v, want observed incomplete usage with 10 and 5", evidence)
+			}
+			if !reflect.DeepEqual(evidence.CachedInputTokens, tc.wantCached) || evidence.AudioInputTokens != nil {
+				t.Fatalf("shares = cached %v, audio %v", evidence.CachedInputTokens, evidence.AudioInputTokens)
+			}
+		})
 	}
 }

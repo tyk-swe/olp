@@ -192,7 +192,7 @@ never invents a share it was not given. When a provider's detail contradicts
 its totals (a share larger than the total it is part of, or a cached share
 larger than the cached tokens it rides on), the modality and tool detail is
 dropped and the attempt settles *incomplete* rather than being billed at text
-rates.
+rates. Cache counts that exceed the input total are dropped as well.
 
 | Provider | Mapping |
 | --- | --- |

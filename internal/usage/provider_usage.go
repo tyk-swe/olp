@@ -47,6 +47,12 @@ func ObservedAttemptUsage(u *wire.Usage, complete bool, operation string) Attemp
 		evidence.ImageInputTokens = nil
 		evidence.ImageOutputTokens = nil
 		evidence.ToolCalls = nil
+		if validateUsageDimensions(evidence.UsageQuantities) != nil {
+			evidence.CachedInputTokens = nil
+			evidence.CacheWriteInputTokens = nil
+			evidence.CacheWrite5MInputTokens = nil
+			evidence.CacheWrite1HInputTokens = nil
+		}
 		evidence.Evidence = EvidenceFrom(true, false, !complete)
 	}
 	return evidence
