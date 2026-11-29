@@ -70,22 +70,20 @@
       ([mode]) => !profile || profile.authentication.includes(mode)
     )
   );
-  const fieldsDisabled = $derived(
-    disabled || values.document?.fieldsAvailable === false
-  );
+  const fieldsDisabled = $derived(disabled || !values.document.fieldsAvailable);
   const batchStorageProfile = $derived(
     values.profileId === 'vertex-batch-prediction' ||
       values.profileId === 'bedrock-batch-inference'
   );
   const batchStorageValue = (field: string) =>
-    values.document?.text(['batch_storage', field]) ?? '';
+    values.document.text(['batch_storage', field]) ?? '';
   function setBatchStorageValue(field: string, value: string) {
-    const current = values.document?.at(['batch_storage']);
+    const current = values.document.at(['batch_storage']);
     const storage: Record<string, NativeValue> = nativeObject(current)
       ? { ...current }
       : {};
     storage[field] = value;
-    values.document?.set(['batch_storage'], storage);
+    values.document.set(['batch_storage'], storage);
     onChange?.();
   }
   const batchStoragePlaceholder = (field: 'input' | 'output') =>
@@ -96,13 +94,13 @@
     values.profileId === 'vertex-document-processing-ocr'
   );
   const documentPrefixes = () => {
-    const prefixes = values.document?.at(['options', 'document_uri_prefixes']);
+    const prefixes = values.document.at(['options', 'document_uri_prefixes']);
     return Array.isArray(prefixes)
       ? prefixes.filter((value) => typeof value === 'string').join('\n')
       : '';
   };
   function setDocumentPrefixes(value: string) {
-    values.document?.set(
+    values.document.set(
       ['options', 'document_uri_prefixes'],
       value
         .split('\n')
@@ -152,10 +150,10 @@
   <label for={`${idPrefix}-credential-source`}>Serving credentials</label>
   <select
     id={`${idPrefix}-credential-source`}
-    value={values.document?.text(['credential_source']) || 'operator'}
+    value={values.document.text(['credential_source']) || 'operator'}
     disabled={fieldsDisabled}
     onchange={(event) => {
-      values.document?.set(['credential_source'], event.currentTarget.value);
+      values.document.set(['credential_source'], event.currentTarget.value);
       onChange?.();
     }}
   >

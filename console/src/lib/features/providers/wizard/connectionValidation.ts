@@ -85,7 +85,7 @@ function credentialErrors(
       ? {}
       : { credential: 'Enter the credential.' };
   const reference = captureResult(() =>
-    parseExternalReference(draft.externalCredentialReference ?? '')
+    parseExternalReference(draft.externalCredentialReference)
   );
   if (reference.ok) return {};
   return {
@@ -101,7 +101,7 @@ export function validateConnection(
   spec: ProviderKindCapability,
   { credentialAlreadyStored, profiles, vendors }: Context
 ): Validation<CreateProviderInput, ConnectionField> {
-  const issue = draft.document?.issue;
+  const issue = draft.document.issue;
   if (issue) return { ok: false, fieldErrors: { configuration: issue } };
   const probeModelMissing =
     requiresProbeModel(draft, spec, profiles, vendors) && !draft.model.trim();

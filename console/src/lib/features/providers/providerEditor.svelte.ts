@@ -58,18 +58,6 @@ const providerEditorIntentNames = [
   'catalog'
 ] as const;
 
-function emptyEditValues(): ProviderEditValues {
-  return {
-    name: '',
-    endpoint: '',
-    apiVersion: '',
-    cloudRegion: '',
-    cloudProject: '',
-    deployment: '',
-    authMode: 'api_key'
-  };
-}
-
 export class ProviderEditor {
   private readonly queryClient = useQueryClient();
   private readonly access = useRole();
@@ -93,7 +81,7 @@ export class ProviderEditor {
   private referenceConflict = $state('');
   private pending = $state<ProviderChangeReceipt | null>(null);
   private refreshError = $state('');
-  private editValues = $state<ProviderEditValues>(emptyEditValues());
+  private editValues = $state<ProviderEditValues>();
   private sync = $state(initialConcurrentEdit());
   private readonly intents = useMutationIntentGroup(providerEditorIntentNames);
 
@@ -107,7 +95,7 @@ export class ProviderEditor {
     this.validationIssues = [];
     this.pending = null;
     this.sync = initialConcurrentEdit();
-    this.editValues = emptyEditValues();
+    this.editValues = undefined;
     this.explicitReloadEpoch += 1;
     this.intents.resetAll();
     this.resetModelPage();
@@ -227,10 +215,7 @@ export class ProviderEditor {
         throw new Error('The provider snapshot is unavailable.');
       this.sync = markSaved(result.data.provider.etag, false);
       if (this.providerSpec)
-        this.editValues = providerEditValues(
-          result.data.provider,
-          this.providerSpec
-        );
+        this.editValues = providerEditValues(result.data.provider);
       this.busy = '';
       this.pending = null;
       this.refreshError = '';
@@ -297,13 +282,12 @@ export class ProviderEditor {
   };
 
   private readonly selectNetworkCredential = (credentialId: string) => {
-    this.editValues.document?.set(networkCredentialPath, credentialId);
+    this.editValues?.document.set(networkCredentialPath, credentialId);
     this.touch();
   };
 
   readonly saveDraft = () =>
     lifecycleActions.saveDraft(this.write, this.queryClient, {
-      spec: this.providerSpec,
       snapshotEtag: this.sync.snapshotEtag,
       values: this.editValues,
       version: () => this.editVersion,
@@ -403,8 +387,7 @@ export class ProviderEditor {
         return;
       const next = reconcile(this.sync, value.etag);
       if (next.state !== this.sync) this.sync = next.state;
-      if (next.hydrate)
-        this.editValues = providerEditValues(value, this.providerSpec);
+      if (next.hydrate) this.editValues = providerEditValues(value);
     });
   }
 }

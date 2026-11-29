@@ -136,7 +136,7 @@ async function providerEditorState() {
         })
     }
   );
-  await eventually(() => expect(state.view.draft.name).toBe(provider.name));
+  await eventually(() => expect(state.view.draft?.name).toBe(provider.name));
   return state;
 }
 
@@ -220,11 +220,11 @@ it('preserves a dirty draft while acknowledging its own network credential write
     ['read', 'configure']
   );
   const state = await providerEditorState();
-  state.view.draft.name = 'Unsaved name';
+  state.view.draft!.name = 'Unsaved name';
   state.touch();
   await state.stageNetworkCredential('{"password":"secret"}');
-  expect(state.view.draft.name).toBe('Unsaved name');
-  expect(state.view.draft.document?.text(networkCredentialPath)).toBe(
+  expect(state.view.draft?.name).toBe('Unsaved name');
+  expect(state.view.draft?.document.text(networkCredentialPath)).toBe(
     'network-credential'
   );
   expect(state.view.dirty).toBe(true);

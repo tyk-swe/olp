@@ -303,26 +303,23 @@ describe('provider editing', () => {
   });
 
   it('keeps unrelated configuration when editing a saved provider', () => {
-    const values = providerEditValues(
-      {
-        name: 'Service',
-        configuration: {
-          kind: 'openai_compatible',
-          auth_mode: 'api_key',
-          endpoint: 'https://old.example.test',
-          options: {
-            ...emptyOptions,
-            vendor_id: 'hosted',
-            parameter_defaults: { response_format: 'json' }
-          }
+    const values = providerEditValues({
+      name: 'Service',
+      configuration: {
+        kind: 'openai_compatible',
+        auth_mode: 'api_key',
+        endpoint: 'https://old.example.test',
+        options: {
+          ...emptyOptions,
+          vendor_id: 'hosted',
+          parameter_defaults: { response_format: 'json' }
         }
-      },
-      spec
-    );
+      }
+    });
     values.name = '  Renamed  ';
     values.endpoint = '  https://new.example.test/v1  ';
 
-    expect(buildUpdateProviderInput(values, spec)).toMatchObject({
+    expect(buildUpdateProviderInput(values)).toMatchObject({
       name: 'Renamed',
       configuration: {
         kind: 'openai_compatible',
@@ -366,7 +363,7 @@ describe('provider editing', () => {
       authMode: 'grant',
       credential: ''
     });
-    expect(draft.document?.configuration().options?.plugin_options).toEqual({
+    expect(draft.document.configuration().options?.plugin_options).toEqual({
       keep: 'value'
     });
   });

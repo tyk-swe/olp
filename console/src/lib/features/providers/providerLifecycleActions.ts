@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { errorMessage } from '#lib/management/http.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
-import type { ProviderKindCapability } from '#lib/domain/providers/api.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import {
   activateProvider,
@@ -27,16 +26,15 @@ export async function saveDraft(
   write: ProviderWrite,
   queryClient: QueryClient,
   draft: {
-    readonly spec: ProviderKindCapability | undefined;
     readonly snapshotEtag: string | null;
-    readonly values: ProviderEditValues;
+    readonly values: ProviderEditValues | undefined;
     readonly version: () => number;
     readonly onSaved: (etag: string, stillDirty: boolean) => void;
   }
 ) {
   const current = write.writable();
-  const { spec } = draft;
-  if (!current || !spec) return false;
+  const { values } = draft;
+  if (!current || !values) return false;
   return write.run('save', async (isCurrent) => {
     if (!draft.snapshotEtag)
       throw new Error('Reload the provider before saving.');
@@ -44,7 +42,7 @@ export async function saveDraft(
     const updated = await updateProvider(
       current.id,
       draft.snapshotEtag,
-      buildUpdateProviderInput(draft.values, spec)
+      buildUpdateProviderInput(values)
     );
     if (!isCurrent()) return;
     const stillDirty = draft.version() !== submittedVersion;
