@@ -86,5 +86,6 @@ func (p Principal) OrganizationIDs() []string {
 	for id := range p.Organizations {
 		ids = append(ids, id)
 	}
+	slices.Sort(ids)
 	return ids
 }

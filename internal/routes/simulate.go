@@ -225,14 +225,14 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	routingID := d.ID
-	if err = s.Access.Pool.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE slug=$1", d.Slug).Scan(&routingID); err != nil && !isNoRows(err) {
+	if err = s.Access.Pool.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE slug=$1", d.Slug).Scan(&routingID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return httpkit.Reply{}, err
 	}
-	tx, err := s.Access.Pool.Begin(r.Context())
+	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(r.Context())
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	snapshot, err := release.ReadSnapshot(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -290,8 +290,6 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 		Fallbacks        []routing.FallbackStep      `json:"fallbacks"`
 	}{input.Seed, input.Operation, input.Surface, input.Mode, targets, named.GatewayExecution, named.Selectors, named.Affinity, explained.Legs[1:], explained.Fallbacks}), nil
 }
-
-func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 
 func draftSimulationRoute(ctx context.Context, q database.Queryer, d *draft, routingID string) (routing.Route, error) {
 	fidelity, err := routing.DecodeFidelity(d.Fidelity)
@@ -374,11 +372,11 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 	if !routeidentity.ValidSlug(slug) {
 		return httpkit.Reply{}, problem.Invalid("operation.request.route", "Name the route to simulate.")
 	}
-	tx, err := s.Access.Pool.Begin(r.Context())
+	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(r.Context())
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	snapshot, err := release.ReadSnapshot(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, err

@@ -95,15 +95,9 @@ func list(s *access.Server, r *http.Request, p authz.Principal, selectSQL string
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	project := r.URL.Query().Get("project_id")
-	if project != "" {
-		project, err = ids.Parse(project)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		if err = p.Project(&project, authz.View); err != nil {
-			return httpkit.Reply{}, err
-		}
+	project, err := p.ProjectFilter(r)
+	if err != nil {
+		return httpkit.Reply{}, err
 	}
 	where := ` WHERE x.id<$1 AND ($2 OR x.project_id=ANY($3::uuid[])) AND ($4='' OR x.project_id::text=$4)`
 	args := []any{page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit + 1}

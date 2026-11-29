@@ -163,7 +163,7 @@ func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		}
 		consumer.project = project
 	}
-	tx, err := s.Access.Pool.Begin(r.Context())
+	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
