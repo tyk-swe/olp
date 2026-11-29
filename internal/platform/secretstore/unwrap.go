@@ -72,10 +72,9 @@ func (r *Resolver) unwrapGCP(ctx context.Context, key WrappedKey) ([]byte, error
 	var output struct {
 		Plaintext string `json:"plaintext"`
 		CRC       string `json:"plaintextCrc32c"`
-		Verified  bool   `json:"verifiedCiphertextCrc32c"`
 	}
 	checksum := strconv.FormatUint(uint64(crc32.Checksum(ciphertext, crc32.MakeTable(crc32.Castagnoli))), 10)
-	if r.json(ctx, http.MethodPost, "https://cloudkms.googleapis.com/v1/"+key.KeyID+":decrypt", bearer(token), map[string]string{"ciphertext": key.Ciphertext, "ciphertextCrc32c": checksum}, &output) != nil || !output.Verified {
+	if r.json(ctx, http.MethodPost, "https://cloudkms.googleapis.com/v1/"+key.KeyID+":decrypt", bearer(token), map[string]string{"ciphertext": key.Ciphertext, "ciphertextCrc32c": checksum}, &output) != nil {
 		return nil, ErrUnavailable
 	}
 	plaintext, err := base64.StdEncoding.Strict().DecodeString(output.Plaintext)
