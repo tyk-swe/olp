@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/batches/upstream"
@@ -131,37 +130,30 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 		return kernel.UpstreamError(failure)
 	}
 	defer func() { _ = response.Body.Close() }()
-	if s.spool == nil {
-		response.Exchange.Interrupt(kernel.ClassProtocol, true)
-		return fault.ServerError(http.StatusServiceUnavailable, "media_content_unavailable", "The bounded file spool is unavailable.")
-	}
-	contentType := cmp.Or(response.Header.Get("Content-Type"), "application/jsonl")
 	limit := min(s.kernel.Config.MaxResponseBytes, batches.MaxBatchBytes)
-	raw, err := response.StageBody(ctx, s.spool, "gemini-managed-results", contentType, limit)
-	if err != nil {
-		return fault.ServerError(http.StatusBadGateway, "upstream_response_too_large", "The Gemini batch file exceeded the bounded spool limit.")
+	return s.kernel.DeliverStagedResponse(ctx, w, x, response, kernel.StagedDownload{
+		Spool:              s.spool,
+		Filename:           "gemini-managed-results",
+		DefaultContentType: "application/jsonl",
+		MaxBytes:           limit,
+		Label:              "Gemini file",
+		Transform:          s.geminiManagedTransform(resource.RouteSlug, record.Role, limit, response.Exchange),
+	})
+}
+
+func (s surface) geminiManagedTransform(routeSlug, role string, limit int64, exchange *kernel.PinnedExchange) func(context.Context, *staging.Artifact) (*staging.Artifact, *fault.Error) {
+	if role == "input" {
+		return nil
 	}
-	defer func() { _ = s.spool.Remove(raw.Handle) }()
-	staged := &staging.Part{Handle: raw.Handle, Filename: "gemini-managed-results", ContentType: raw.ContentType, Size: raw.ContentLength, Limit: limit}
-	part, projectedType := staged, contentType
-	if record.Role != "input" {
-		translated, e := s.translatedGeminiResults(ctx, resource.RouteSlug, record.Role, staged, response.Exchange)
-		if e != nil {
-			return e
+	return func(ctx context.Context, raw *staging.Artifact) (*staging.Artifact, *fault.Error) {
+		staged := &staging.Part{
+			Handle: raw.Handle, Filename: "gemini-managed-results",
+			ContentType: raw.ContentType, Size: raw.ContentLength, Limit: limit,
 		}
-		defer func() { _ = s.spool.Remove(translated.Handle) }()
-		part, projectedType = translated, "application/jsonl"
+		translated, e := s.translatedGeminiResults(ctx, routeSlug, role, staged, exchange)
+		if e != nil {
+			return nil, e
+		}
+		return &staging.Artifact{Handle: translated.Handle, ContentType: "application/jsonl", ContentLength: translated.Size}, nil
 	}
-	response.Exchange.Complete(kernel.ClassSuccess)
-	opened, err := s.spool.Open(part.Handle)
-	if err != nil {
-		return fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The staged Gemini file could not be read.")
-	}
-	defer func() { _ = opened.File.Close() }()
-	kernel.SetFileDownloadHeaders(w.Header(), projectedType, part.Size)
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
-		return fault.ServerError(http.StatusInternalServerError, "internal_error", "The Gemini file response could not be bounded.")
-	}
-	s.kernel.DeliverResourceContent(ctx, w, x, response.Exchange, opened.File, part.Size, "The Gemini file response ended before all bytes were delivered.")
-	return nil
 }

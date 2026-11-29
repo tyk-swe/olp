@@ -226,28 +226,13 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 		if failure != nil {
 			return kernel.UpstreamError(failure)
 		}
-		defer resp.Body.Close()
-		contentType := resp.Header.Get("Content-Type")
-		if contentType == "" {
-			contentType = "application/octet-stream"
-		}
-		artifact, err := resp.StageBody(ctx, s.spool, "file-content", contentType, s.kernel.Config.MaxResponseBytes)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The provider file could not be staged.")
-		}
-		resp.Exchange.Complete(kernel.ClassSuccess)
-		defer func() { _ = s.spool.Remove(artifact.Handle) }()
-		opened, err := s.spool.Open(artifact.Handle)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The staged provider file could not be read.")
-		}
-		defer opened.File.Close()
-		kernel.SetFileDownloadHeaders(w.Header(), contentType, artifact.ContentLength)
-		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
-			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The results response could not be bounded.")
-		}
-		s.kernel.DeliverResourceContent(context.Background(), w, x, resp.Exchange, opened.File, artifact.ContentLength, "The results response ended before all bytes were delivered.")
-		return nil
+		defer func() { _ = resp.Body.Close() }()
+		return s.kernel.DeliverStagedResponse(ctx, w, x, resp, kernel.StagedDownload{
+			Spool:              s.spool,
+			Filename:           "file-content",
+			DefaultContentType: "application/octet-stream",
+			Label:              "file",
+		})
 	})
 }
 
