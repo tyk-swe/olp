@@ -104,7 +104,7 @@
     <div class="body">
       <div class="secret-row">
         <code class="code-block">{secret.secret}</code>
-        <CopyButton value={secret.secret} label="Copy key" />
+        <CopyButton value={secret.secret} label="Copy key" autofocus />
       </div>
       {#if 'overlap_expires_at' in secret && secret.overlap_expires_at}<p
           class="section-help"
@@ -159,12 +159,7 @@
             {testState === 'running' ? 'Testing…' : 'Run connection test'}
           </button>
         {/if}
-        <button
-          class="button button-primary"
-          type="button"
-          data-autofocus
-          onclick={close}
-        >
+        <button class="button button-primary" type="button" onclick={close}>
           I have saved the key
         </button>
       </div>

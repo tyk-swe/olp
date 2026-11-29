@@ -37,7 +37,7 @@
 
 <style>
   .completeness {
-    margin-top: 1.25rem;
+    margin-block: 1.25rem 1rem;
   }
   .complete {
     display: flex;

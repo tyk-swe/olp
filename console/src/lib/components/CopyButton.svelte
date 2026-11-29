@@ -9,12 +9,14 @@
     label = 'Copy',
     copiedLabel = 'Copied',
     ariaLabel,
+    autofocus = false,
     class: className = 'button button-secondary button-sm'
   }: {
     value: string;
     label?: string;
     copiedLabel?: string;
     ariaLabel?: string;
+    autofocus?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -33,7 +35,13 @@
   onDestroy(() => clearTimeout(reset));
 </script>
 
-<button class={className} type="button" aria-label={ariaLabel} onclick={copy}>
+<button
+  class={className}
+  type="button"
+  aria-label={ariaLabel}
+  data-autofocus={autofocus || undefined}
+  onclick={copy}
+>
   <NavIcon name={current?.copied ? 'check' : 'copy'} size={16} />
   {current?.copied ? copiedLabel : label}
 </button>
