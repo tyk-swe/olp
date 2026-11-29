@@ -42,23 +42,22 @@
   .controls {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-    gap: 1rem;
-    margin: 1.5rem 0;
+    gap: var(--space);
   }
-  .controls a {
-    padding: 1.5rem;
-    color: var(--foreground);
-    text-decoration: none;
+
+  a {
+    padding: var(--pad-card);
   }
-  .controls a:hover {
-    border-color: var(--border-strong);
-  }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: 1.1rem;
-    font-weight: 500;
-  }
+
   p {
+    margin-top: 0.375rem;
     color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
+  }
+
+  @media (hover: hover) {
+    a:hover {
+      border-color: var(--border-strong);
+    }
   }
 </style>

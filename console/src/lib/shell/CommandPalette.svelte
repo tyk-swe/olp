@@ -87,7 +87,6 @@
       oninput={() => (cursor = 0)}
       onkeydown={keydown}
     />
-    <kbd>Esc</kbd>
   </div>
   <div class="results" id="{id}-list" role="listbox" aria-label="Results">
     {#each groups as { group, entries: items } (group)}
@@ -141,7 +140,6 @@
   .palette[open] {
     display: flex;
     flex-direction: column;
-    animation: pop-in var(--dur-enter) var(--ease-out);
   }
   .palette::backdrop {
     background: var(--backdrop);
@@ -149,46 +147,37 @@
   .field {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
-    padding: 0 1rem;
+    gap: 0.625rem;
+    padding: 0 1.125rem;
     border-bottom: 1px solid var(--border-hairline);
     color: var(--foreground-muted);
-    transition: border-color var(--motion);
-  }
-  .field:focus-within {
-    border-bottom-color: var(--signal);
   }
   input {
-    min-height: 3.25rem;
+    min-width: 0;
+    min-height: 3.5rem;
     flex: 1;
+    padding: 0;
     border: 0;
     background: transparent;
     color: var(--foreground);
     font-size: var(--text-body);
     outline: none;
-    box-shadow: none;
-  }
-  kbd {
-    padding: 0.05rem 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
   }
   .results {
     min-height: 0;
     flex: 1;
     overflow-y: auto;
-    padding: 0.4rem;
+    overscroll-behavior: contain;
+    padding: 0.375rem;
   }
   .hints {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1rem;
-    padding: 0.55rem 1rem;
+    padding: 0.625rem 1.125rem;
     border-top: 1px solid var(--border-hairline);
-    color: var(--foreground-muted);
+    color: var(--foreground-subtle);
     font-size: var(--text-caption);
   }
   .hints span {
@@ -196,34 +185,51 @@
     align-items: center;
     gap: 0.25rem;
   }
+  kbd {
+    min-width: 1.375rem;
+    padding: 0 0.375rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    font-family: var(--font-sans);
+    text-align: center;
+  }
   .group {
-    margin: 0.6rem 0 0.25rem;
-    padding: 0 0.65rem;
-    color: var(--foreground-muted);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    margin: 0.625rem 0 0.25rem;
+    padding: 0 0.75rem;
+    color: var(--foreground-subtle);
+    font-size: var(--text-caption);
+    font-weight: 500;
   }
   .option {
     display: flex;
-    min-height: 2.4rem;
+    min-height: 2.5rem;
     align-items: center;
-    gap: 0.65rem;
-    padding: 0 0.65rem;
-    border-radius: var(--radius-control);
-    color: var(--foreground-subtle);
+    gap: 0.625rem;
+    padding: 0 0.75rem;
+    border-radius: var(--radius-field);
+    color: var(--foreground-muted);
     font-size: var(--text-body-sm);
     cursor: pointer;
   }
   .option.selected {
-    background: var(--accent-soft);
-    box-shadow: inset 2px 0 0 0 var(--signal);
+    background: color-mix(in srgb, var(--foreground) 8%, transparent);
     color: var(--foreground);
   }
   .none {
-    padding: 1.5rem 0.65rem;
+    padding: 1.5rem 0.75rem;
     color: var(--foreground-muted);
     text-align: center;
+    overflow-wrap: anywhere;
+  }
+  @media (pointer: coarse) {
+    .option {
+      min-height: var(--control-height-touch);
+    }
+  }
+  @media (forced-colors: active) {
+    .option.selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 </style>

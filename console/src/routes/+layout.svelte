@@ -7,7 +7,6 @@
   import '../app.css';
   import Toaster from '#lib/components/Toaster.svelte';
   import MFAConfirmationHost from '#lib/features/identity/mfa/MFAConfirmationHost.svelte';
-  import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
   import { pageTransition } from '#lib/shell/pageTransition.js';
 
   let { children } = $props();
@@ -41,7 +40,6 @@
 </script>
 
 <QueryClientProvider client={queryClient}>
-  <BrandingHead />
   {@render children()}
   <MFAConfirmationHost />
   <Toaster />

@@ -16,6 +16,7 @@
   import { sessionKeys } from '#lib/session/sessionKeys.js';
   import type { AuthenticationSnapshot } from '#lib/session/state.js';
   import AppShell from '#lib/shell/AppShell.svelte';
+  import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
   import BrandMark from '#lib/shell/BrandMark.svelte';
 
   let { children } = $props();
@@ -137,6 +138,7 @@
   </main>
 {:else}
   {#key authLifecycle.principalPartition(authentication.user)}
+    <BrandingHead />
     <AppShell
       user={authentication.user}
       signingOut={exit.busy}
