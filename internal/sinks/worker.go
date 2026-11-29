@@ -45,34 +45,19 @@ type delivery struct {
 }
 
 func (w *Worker) Run(ctx context.Context, log *slog.Logger) {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		pass, cancel := context.WithTimeout(ctx, time.Minute)
-		progress, err := w.Deliver(pass)
-		cancel()
-		if ctx.Err() != nil {
-			return
-		}
-		outcome := workerhealth.OutcomeSuccess
-		if err != nil {
-			outcome = workerhealth.OutcomeFailure
-			log.Warn("export delivery pass failed", "error_type", "export_delivery")
-		}
-		if err = workerhealth.New(workerhealth.TaskManagedExportDelivery, "").Checkpoint(ctx, w.Pool, outcome, progress); err != nil {
-			log.Warn("export delivery checkpoint failed", "error_type", "checkpoint")
-		}
-		// Drain healthy backlog through additional bounded passes; the ticker
-		// governs idle polling, rather than limiting a busy worker's throughput.
-		if outcome == workerhealth.OutcomeSuccess && progress {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	var health workerhealth.Execer
+	if w.Pool != nil {
+		health = w.Pool
 	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:               workerhealth.TaskManagedExportDelivery,
+		Interval:           5 * time.Second,
+		Budget:             time.Minute,
+		Health:             health,
+		Log:                log,
+		Pass:               w.Deliver,
+		ContinueOnProgress: true,
+	})
 }
 
 // Deliver performs a bounded pass; failures retain the same event and schedule

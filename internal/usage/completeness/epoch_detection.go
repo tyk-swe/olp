@@ -95,34 +95,33 @@ func DetectStaleEpochs(ctx context.Context, pool *pgxpool.Pool, now time.Time) (
 // safe to run on every worker: the scan skips locked rows and each epoch is
 // recorded once.
 func RunEpochDetection(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
-	ticker := time.NewTicker(RecoveryInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			report, err := DetectStaleEpochs(ctx, pool, time.Now().UTC())
+	var health workerhealth.Execer
+	if pool != nil {
+		health = pool
+	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:     workerhealth.TaskEpochDetection,
+		Interval: RecoveryInterval,
+		Health:   health,
+		Log:      log,
+		PassOutcome: func(passCtx context.Context) (workerhealth.Outcome, bool) {
+			report, err := DetectStaleEpochs(passCtx, pool, time.Now().UTC())
 			if err != nil {
-				if ctx.Err() != nil {
-					return
+				if passCtx.Err() == nil && log != nil {
+					log.Warn("stale gateway epoch detection failed", "error", err)
 				}
-				log.Warn("stale gateway epoch detection failed", "error", err)
-				if err := workerhealth.New(workerhealth.TaskEpochDetection, "").Checkpoint(ctx, pool, workerhealth.OutcomeFailure, false); err != nil {
-					log.Warn("stale gateway epoch checkpoint failed", "error", err)
-				}
-				continue
+				return workerhealth.OutcomeFailure, false
 			}
 			progress := report.CandidateEpochs > 0 || report.DetectedEpochs > 0
-			if err := workerhealth.New(workerhealth.TaskEpochDetection, "").Checkpoint(ctx, pool, workerhealth.OutcomeSuccess, progress); err != nil {
-				log.Warn("stale gateway epoch checkpoint failed", "error", err)
+			if log != nil {
+				if report.DetectedEpochs > 0 {
+					log.Warn("unclean gateway shutdowns recorded as completeness gaps",
+						"epochs", report.DetectedEpochs, "events", report.UncertainEventLowerBound)
+				} else if report.CandidateEpochs > 0 {
+					log.Warn("gateway epochs stopped checkpointing", "epochs", report.CandidateEpochs)
+				}
 			}
-			if report.DetectedEpochs > 0 {
-				log.Warn("unclean gateway shutdowns recorded as completeness gaps",
-					"epochs", report.DetectedEpochs, "events", report.UncertainEventLowerBound)
-			} else if report.CandidateEpochs > 0 {
-				log.Warn("gateway epochs stopped checkpointing", "epochs", report.CandidateEpochs)
-			}
-		}
-	}
+			return workerhealth.OutcomeSuccess, progress
+		},
+	})
 }

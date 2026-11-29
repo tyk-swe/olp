@@ -48,35 +48,23 @@ func NewWorker(deps Deps) *Worker {
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	for {
-		passCtx, cancel := context.WithTimeout(ctx, passTimeout)
-		progress, err := w.pass(passCtx)
-		cancel()
-		w.checkpoint(ctx, progress, err)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(interval):
-		}
+	var health workerhealth.Execer
+	if w.deps.Pool != nil {
+		health = w.deps.Pool
 	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:     workerhealth.TaskBillingImport,
+		Interval: interval,
+		Budget:   passTimeout,
+		Health:   health,
+		Log:      w.deps.Log,
+		Pass:     w.pass,
+	})
 }
 
 func (w *Worker) Pass(ctx context.Context) error {
 	_, err := w.pass(ctx)
 	return err
-}
-
-func (w *Worker) checkpoint(ctx context.Context, progress bool, err error) {
-	outcome := workerhealth.OutcomeSuccess
-	if err != nil {
-		outcome = workerhealth.OutcomeFailure
-		w.deps.Log.Warn("billing import pass failed", "code", "database")
-	}
-	checkpointCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-	defer cancel()
-	if err := workerhealth.New(workerhealth.TaskBillingImport, "").Checkpoint(checkpointCtx, w.deps.Pool, outcome, progress); err != nil {
-		w.deps.Log.Warn("billing import checkpoint failed", "code", "database")
-	}
 }
 
 func (w *Worker) pass(ctx context.Context) (bool, error) {

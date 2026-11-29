@@ -96,24 +96,17 @@ func Due(account codemode.Account, now time.Time) bool {
 }
 
 func (r *Reader) Run(ctx context.Context) {
-	ticker := time.NewTicker(readEvery)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		outcome, progress := r.Pass(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if r.Pool != nil {
-			if err := workerhealth.New(workerhealth.TaskCodeAllowanceRead, "").Checkpoint(ctx, r.Pool, outcome, progress); err != nil {
-				r.Log.Warn("code allowance read checkpoint failed", "error", err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	var health workerhealth.Execer
+	if r.Pool != nil {
+		health = r.Pool
 	}
+	workerhealth.Run(ctx, workerhealth.Loop{
+		Task:        workerhealth.TaskCodeAllowanceRead,
+		Interval:    readEvery,
+		Health:      health,
+		Log:         r.Log,
+		PassOutcome: r.Pass,
+	})
 }
 
 func (r *Reader) Pass(ctx context.Context) (workerhealth.Outcome, bool) {
