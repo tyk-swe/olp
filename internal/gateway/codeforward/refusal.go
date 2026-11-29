@@ -50,7 +50,7 @@ func (f *Forwarder) codeRefuse(w http.ResponseWriter, r *http.Request, route cod
 func (f *Forwarder) recordCodeRefusal(ctx context.Context, route codemode.Route, keyID, digest, code string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	_ = f.ledger.RecordRefusal(ctx, route, keyID, digest, code)
+	_ = f.ledgerObserver().RecordRefusal(ctx, route, keyID, digest, code)
 }
 
 func codeRefusalMessage(code string) string {

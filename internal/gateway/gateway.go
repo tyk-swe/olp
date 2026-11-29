@@ -3,7 +3,9 @@ package gateway
 
 import (
 	"net/http"
+	"time"
 
+	"github.com/tyk-swe/olp/internal/gateway/codeforward"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/surface/anthropicstate"
 	"github.com/tyk-swe/olp/internal/gateway/surface/bedrock"
@@ -37,4 +39,23 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, me
 	passthrough.Register(k, mux)
 	bedrock.Register(k, mux, deps.Runtime, deps.Resources)
 	realtime.Register(k, mux, deps.Resources)
+}
+
+func RegisterCode(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, services *codeforward.Services) {
+	if services == nil || services.Ledger == nil || services.Authorizer == nil {
+		return
+	}
+	codeforward.New(codeforward.Dependencies{
+		Services:      *services,
+		Runtime:       deps.Runtime,
+		Sink:          deps.Sink,
+		Admission:     deps.Admission,
+		Gate:          k.Gate,
+		Egress:        deps.Egress,
+		Auth:          k.Auth(),
+		Log:           deps.Log,
+		Now:           time.Now,
+		MaxBodyBytes:  k.Config.MaxBodyBytes,
+		HeaderTimeout: kernel.UpstreamHeaderTimeout,
+	}).Register(mux)
 }

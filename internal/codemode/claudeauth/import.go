@@ -81,6 +81,9 @@ func (c CredentialImport) Verify(ctx context.Context, client *http.Client) (abi.
 		return abi.GrantRefresh{}, invalid()
 	}
 	request.Header.Set("Authorization", "Bearer "+c.accessToken)
+	request.Header.Set("User-Agent", claudeAuthUserAgent)
+	request.Header.Set("Anthropic-Version", claudeAPIVersion)
+	request.Header.Set("Anthropic-Beta", OAuthBeta)
 	bounded := &http.Client{Transport: client.Transport, Timeout: client.Timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := bounded.Do(request)

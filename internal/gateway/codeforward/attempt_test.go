@@ -28,7 +28,6 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/codeforward/codexwire"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -170,7 +169,7 @@ func TestTranslatedRejectionRespondsBeforeReadingUpstream(t *testing.T) {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			ledger := &fakeCodeLedger{}
 			attempt := codexAttempt(t, ledger, time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC))
-			attempt.dispatched = true
+			attempt.end.dispatched = true
 			writer := &notifyingResponseWriter{ResponseRecorder: httptest.NewRecorder(), written: make(chan struct{})}
 			premature := make(chan struct{}, 1)
 			body := afterResponseReader{ready: writer.written, premature: premature, reader: strings.NewReader(`{"error":{"type":"rate_limit_error","code":"model_at_capacity"}}`)}
@@ -199,7 +198,7 @@ func TestTranslatedRejectionRespondsBeforeReadingUpstream(t *testing.T) {
 func TestTranslatedIncompleteRateLimitFinishesClientResponse(t *testing.T) {
 	ledger := &fakeCodeLedger{}
 	attempt := codexAttempt(t, ledger, time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC))
-	attempt.dispatched = true
+	attempt.end.dispatched = true
 	body := &stalledRejectionBody{prefix: strings.NewReader(`{"error":{"type":"rate_limit_error"`), waiting: make(chan struct{}), closed: make(chan struct{})}
 	finished := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -415,7 +414,7 @@ func TestTranslatedRejectionRecordsModelCooldown(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/compressed=%t", family, compressed), func(t *testing.T) {
 				ledger := &fakeCodeLedger{}
 				attempt := codexAttempt(t, ledger, now)
-				attempt.dispatched = true
+				attempt.end.dispatched = true
 				body := []byte(`{"error":{"type":"rate_limit_error","code":"model_at_capacity"}}`)
 				header := http.Header{"Retry-After": {"120"}}
 				if compressed {
@@ -510,7 +509,7 @@ func TestCodeAttemptChatTracksEveryChoice(t *testing.T) {
 				t.Fatal(err)
 			}
 			attempt.observer = codeObserver(attempt.endpoint, request.ChatChoices)
-			attempt.dispatched = true
+			attempt.end.dispatched = true
 			body := func() string {
 				if !tc.stream {
 					return `{"choices":[` + tc.choices[0] + `],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`
@@ -634,13 +633,15 @@ func codexAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time) *codeAtte
 	}
 	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
 	return &codeAttempt{
-		forwarder:   server,
-		permit:      codesessions.Permit{Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
-		config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID}},
-		endpoint:    endpoint,
-		observer:    codeObserver(endpoint, 1),
-		model:       "gpt-model",
-		publicModel: "public-model",
+		attemptSpec: attemptSpec{
+			forwarder:   server,
+			permit:      codesessions.Permit{Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
+			config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID}},
+			endpoint:    endpoint,
+			model:       "gpt-model",
+			publicModel: "public-model",
+		},
+		observer: codeObserver(endpoint, 1),
 	}
 }
 
@@ -679,7 +680,7 @@ func TestCodeAttemptRecoveryRecordsQuotaCooldown(t *testing.T) {
 			ledger := &fakeCodeLedger{cooldownErr: tc.cooldownErr}
 			attempt := codexAttempt(t, ledger, now)
 			attempt.permit.InitialRecovery = true
-			attempt.dispatched = true
+			attempt.end.dispatched = true
 			response := &http.Response{StatusCode: 429, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"usage_limit_reached","resets_in_seconds":600}}`))}
 			attempt.response(t.Context(), response.StatusCode, response.Header)
 			recovery, err := attempt.recover(t.Context(), response, codemode.Route{InitialRecoveryAttempts: 1}, nil, false)
@@ -711,7 +712,7 @@ func TestTranslatedRecoveryBoundsStalledRejection(t *testing.T) {
 			attempt := codexAttempt(t, ledger, time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC))
 			attempt.permit.InitialRecovery = true
 			attempt.forwarder.runtime = refusalRuntime{}
-			attempt.dispatched = true
+			attempt.end.dispatched = true
 			body := &stalledRejectionBody{prefix: strings.NewReader(`{"error":`), waiting: make(chan struct{}), closed: make(chan struct{})}
 			defer body.Close()
 			response := &http.Response{StatusCode: status, Header: http.Header{}, Body: body}
@@ -746,7 +747,7 @@ func TestTranslatedRecoveryKeepsProvenReplay(t *testing.T) {
 	ledger := &fakeCodeLedger{}
 	attempt := codexAttempt(t, ledger, time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC))
 	attempt.permit.InitialRecovery = true
-	attempt.dispatched = true
+	attempt.end.dispatched = true
 	response := &http.Response{StatusCode: 429, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"usage_limit_reached","resets_in_seconds":600}}`))}
 	attempt.response(t.Context(), response.StatusCode, response.Header)
 	recovery, err := attempt.recover(t.Context(), response, codemode.Route{InitialRecoveryAttempts: 1}, nil, true)
@@ -840,14 +841,16 @@ func TestCodeAttemptObserveLogsLedgerFailuresAndPropagatesContextValues(t *testi
 	}
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	attempt := &codeAttempt{
-		forwarder: &Forwarder{
-			now:    func() time.Time { return now },
-			log:    slog.New(slog.NewTextHandler(&logs, nil)),
-			ledger: ledger,
-		},
-		permit: codesessions.Permit{
-			Account: codemode.Account{ID: "acct-1"},
-			Attempt: codemode.Attempt{ID: "att-1"},
+		attemptSpec: attemptSpec{
+			forwarder: &Forwarder{
+				now:    func() time.Time { return now },
+				log:    slog.New(slog.NewTextHandler(&logs, nil)),
+				ledger: ledger,
+			},
+			permit: codesessions.Permit{
+				Account: codemode.Account{ID: "acct-1"},
+				Attempt: codemode.Attempt{ID: "att-1"},
+			},
 		},
 	}
 	ctx := context.WithValue(t.Context(), traceKey{}, "req-42")
@@ -893,7 +896,7 @@ func TestCodeProviderDemandHoldsTheReplyBoundAsOutput(t *testing.T) {
 		},
 		"responses cap": {
 			classify: func(body []byte, headers http.Header) (codemode.Request, error) {
-				return codexwire.Classify(body, headers, "responses", false)
+				return codewire.ClassifyResponses(body, headers, "responses", false)
 			},
 			body: `{"model":"m","max_output_tokens":150,"input":"fixture"}`, want: 150,
 		},

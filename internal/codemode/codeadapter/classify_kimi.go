@@ -50,7 +50,7 @@ var (
 	kimiRateCodes     = []string{"rate_limit_exceeded", "rate_limit_reached_error", "rate_limit_error"}
 )
 
-func classifyKimi(status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+func classifyKimi(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
 	if status != 429 {
 		return Classification{}, false
 	}
@@ -96,8 +96,8 @@ type kimiEnvelope struct {
 }
 
 func extractKimiEnvelope(body []byte) (kimiEnvelope, bool) {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10})
-	if err != nil || document.Root().Kind() != oif.Object {
+	document, ok := parseErrorDocument(body)
+	if !ok {
 		return kimiEnvelope{}, false
 	}
 	root := document.Root().Members()

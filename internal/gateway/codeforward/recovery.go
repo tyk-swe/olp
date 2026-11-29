@@ -63,23 +63,23 @@ func (a *codeAttempt) recover(ctx context.Context, response *http.Response, rout
 		return nil, nil
 	}
 	adapter, ok := codeadapter.ForConnection(a.config.Kind, a.config.AuthMode, a.config.ProfileID)
-	rejection, proven := adapter.InitialRejection(a.endpoint, response.StatusCode, body, response.Header, a.forwarder.now())
+	rejection, proven := adapter.InitialRejection(a.endpoint, response.StatusCode, body, response.Header, a.forwarder.clock())
 	if !ok || !proven {
 		return nil, nil
 	}
-	if err := a.forwarder.ledger.ConfirmNonexecution(ctx, a.permit.Attempt.ID, response.StatusCode); err != nil {
+	if err := a.forwarder.ledgerAdmitter().ConfirmNonexecution(ctx, a.permit.Attempt.ID, response.StatusCode); err != nil {
 		return nil, nil
 	}
-	rejection = codeadapter.RejectionWithCycleReset(rejection, a.permit.Account.CycleAnchor, a.forwarder.now().UTC())
+	rejection = codeadapter.RejectionWithCycleReset(rejection, a.permit.Account.CycleAnchor, a.forwarder.clock().UTC())
 	zero := int64(0)
-	a.usage, a.terminal = codemode.Usage{Total: &zero}, true
+	a.end.usage, a.end.terminal = codemode.Usage{Total: &zero}, true
 	recorded := func() bool {
 		if rejection.Class != upstream.RateLimit {
 			return true
 		}
 		_, ok := a.observeCooldownClass(ctx, codemode.Observation{Status: response.StatusCode, RejectionBody: body, RetryAfter: response.Header.Values("Retry-After")})
 		if ok {
-			a.pendingHealth = nil
+			a.end.pendingHealth = nil
 		}
 		return ok
 	}()
@@ -88,7 +88,7 @@ func (a *codeAttempt) recover(ctx context.Context, response *http.Response, rout
 		return nil, nil
 	}
 	if rejection.Class == upstream.Credential {
-		if err := a.forwarder.ledger.ObserveCooldown(ctx, a.permit.Account.ID, rejection.RetryAt); err != nil {
+		if err := a.forwarder.ledgerObserver().ObserveCooldown(ctx, a.permit.Account.ID, rejection.RetryAt); err != nil {
 			return nil, nil
 		}
 	}

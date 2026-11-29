@@ -12,13 +12,16 @@ import (
 const QwenQuotaEnvelope = "qwen_insufficient_quota"
 
 const (
-	qwenRateEnvelope = "qwen_requests_rate_limit_exceeded"
-	qwenQuotaMessage = "Your token-plan quota has been exhausted."
-	qwenRateCode     = "Throttling.RateQuota"
-	qwenRatePrefix   = "Requests rate limit exceeded"
+	qwenRateEnvelope        = "qwen_requests_rate_limit_exceeded"
+	qwenConcurrencyEnvelope = "qwen_allocated_quota_busy"
+	qwenQuotaMessage        = "Your token-plan quota has been exhausted."
+	qwenRateCode            = "Throttling.RateQuota"
+	qwenRatePrefix          = "Requests rate limit exceeded"
+	qwenAllocatedPrefix     = "Allocated quota exceeded"
+	qwenConcurrencyBackoff  = 2 * time.Second
 )
 
-func classifyQwen(status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+func classifyQwen(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
 	if status != 429 {
 		return Classification{}, false
 	}
@@ -31,6 +34,9 @@ func classifyQwen(status int, body []byte, headers http.Header, now time.Time) (
 	}
 	if code == qwenRateCode && strings.HasPrefix(message, qwenRatePrefix) {
 		return Classification{Class: CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: qwenRateEnvelope}, true
+	}
+	if (code == "Throttling.AllocationQuota" || code == "insufficient_quota") && strings.HasPrefix(message, qwenAllocatedPrefix) {
+		return Classification{Class: CooldownConcurrency, Scope: ScopeCredential, RetryAt: retryAtWithDefault(time.Time{}, false, headers, now, qwenConcurrencyBackoff), Envelope: qwenConcurrencyEnvelope, RetryInPlace: true}, true
 	}
 	return Classification{}, false
 }
@@ -59,8 +65,8 @@ func cycleResetAt(envelope string, retryAt time.Time, cycleAnchor *string, now t
 }
 
 func qwenEnvelope(body []byte) (string, string, bool) {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10})
-	if err != nil || document.Root().Kind() != oif.Object {
+	document, ok := parseErrorDocument(body)
+	if !ok {
 		return "", "", false
 	}
 	code, message, messageOK := qwenCodeMessage(document)
@@ -71,20 +77,12 @@ func qwenEnvelope(body []byte) (string, string, bool) {
 }
 
 func qwenCodeMessage(document oif.Document) (string, string, bool) {
-	message, messageOK := qwenText(document, "/error/message")
+	message, messageOK := lookupText(document, "/error/message")
 	if messageOK {
-		code, _ := qwenText(document, "/error/code")
+		code, _ := lookupText(document, "/error/code")
 		return code, message, true
 	}
-	code, _ := qwenText(document, "/code")
-	topMessage, topOK := qwenText(document, "/message")
+	code, _ := lookupText(document, "/code")
+	topMessage, topOK := lookupText(document, "/message")
 	return code, topMessage, topOK
-}
-
-func qwenText(document oif.Document, pointer string) (string, bool) {
-	value, found := document.Lookup(pointer)
-	if !found {
-		return "", false
-	}
-	return value.Text()
 }

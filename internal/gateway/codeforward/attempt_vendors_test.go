@@ -35,13 +35,15 @@ func glmAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, path string
 	}
 	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
 	return &codeAttempt{
-		forwarder:   server,
-		permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
-		config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.ZAIProfile}},
-		endpoint:    endpoint,
-		observer:    codeObserver(endpoint, 1),
-		model:       "glm-model",
-		publicModel: "glm-model",
+		attemptSpec: attemptSpec{
+			forwarder:   server,
+			permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
+			config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.ZAIProfile}},
+			endpoint:    endpoint,
+			model:       "glm-model",
+			publicModel: "glm-model",
+		},
+		observer: codeObserver(endpoint, 1),
 	}
 }
 
@@ -110,13 +112,15 @@ func qwenAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, anchor *st
 	}
 	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
 	return &codeAttempt{
-		forwarder:   server,
-		permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account", CycleAnchor: anchor}, Attempt: codemode.Attempt{ID: "attempt"}},
-		config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.QwenTokenPlanProfile}},
-		endpoint:    endpoint,
-		observer:    codeObserver(endpoint, 1),
-		model:       "qwen-model",
-		publicModel: "qwen-model",
+		attemptSpec: attemptSpec{
+			forwarder:   server,
+			permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account", CycleAnchor: anchor}, Attempt: codemode.Attempt{ID: "attempt"}},
+			config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.QwenTokenPlanProfile}},
+			endpoint:    endpoint,
+			model:       "qwen-model",
+			publicModel: "qwen-model",
+		},
+		observer: codeObserver(endpoint, 1),
 	}
 }
 
@@ -187,13 +191,15 @@ func minimaxAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, path st
 	}
 	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
 	return &codeAttempt{
-		forwarder:   server,
-		permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
-		config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.MiniMaxProfile}},
-		endpoint:    endpoint,
-		observer:    codeObserver(endpoint, 1),
-		model:       "MiniMax-M3",
-		publicModel: "MiniMax-M3",
+		attemptSpec: attemptSpec{
+			forwarder:   server,
+			permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
+			config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.MiniMaxProfile}},
+			endpoint:    endpoint,
+			model:       "MiniMax-M3",
+			publicModel: "MiniMax-M3",
+		},
+		observer: codeObserver(endpoint, 1),
 	}
 }
 
@@ -255,7 +261,7 @@ func TestCodeAttemptMiniMaxStandaloneErrorCoolsOnlyTargetModel(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/alias=%t", path, alias), func(t *testing.T) {
 				ledger := &fakeCodeLedger{}
 				attempt := minimaxAttempt(t, ledger, now, path)
-				attempt.dispatched = true
+				attempt.end.dispatched = true
 				if alias {
 					attempt.publicModel = "public-model"
 				}
@@ -287,13 +293,15 @@ func kimiAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, path strin
 	}
 	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
 	return &codeAttempt{
-		forwarder:   server,
-		permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
-		config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.KimiProfile}},
-		endpoint:    endpoint,
-		observer:    codeObserver(endpoint, 1),
-		model:       "kimi-model",
-		publicModel: "kimi-model",
+		attemptSpec: attemptSpec{
+			forwarder:   server,
+			permit:      codesessions.Permit{InitialRecovery: true, Account: codemode.Account{ID: "account"}, Attempt: codemode.Attempt{ID: "attempt"}},
+			config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.KimiProfile}},
+			endpoint:    endpoint,
+			model:       "kimi-model",
+			publicModel: "kimi-model",
+		},
+		observer: codeObserver(endpoint, 1),
 	}
 }
 
@@ -406,7 +414,7 @@ func TestCodeAttemptStoresAllowanceChargeOnlyForOpenCodeGo(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ledger := &chargeLedger{}
-			attempt := &codeAttempt{forwarder: &Forwarder{ledger: ledger}, adapter: tc.adapter, permit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt-1"}}}
+			attempt := &codeAttempt{attemptSpec: attemptSpec{forwarder: &Forwarder{ledger: ledger}, adapter: tc.adapter, permit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt-1"}}}}
 			if tc.paid {
 				attempt.paid = &paidCodeAttempt{}
 			}
@@ -423,7 +431,7 @@ func TestCodeAttemptStoresAllowanceChargeOnlyForOpenCodeGo(t *testing.T) {
 
 func TestCodeAttemptLastTerminalChargeWins(t *testing.T) {
 	ledger := &chargeLedger{}
-	attempt := &codeAttempt{forwarder: &Forwarder{ledger: ledger}, adapter: codemode.AdapterOpenCodeGo, permit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt-1"}}}
+	attempt := &codeAttempt{attemptSpec: attemptSpec{forwarder: &Forwarder{ledger: ledger}, adapter: codemode.AdapterOpenCodeGo, permit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt-1"}}}}
 	attempt.observe(t.Context(), codemode.Observation{Terminal: true, AllowanceCharge: json.RawMessage(`{"billing_source":"go","allowance":0.001}`)})
 	terminal := json.RawMessage(`{"billing_source":"go","allowance":0.0021}`)
 	attempt.observe(t.Context(), codemode.Observation{Terminal: true, AllowanceCharge: terminal})

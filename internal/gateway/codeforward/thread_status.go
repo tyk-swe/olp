@@ -26,8 +26,8 @@ func (f *Forwarder) codeThreadStatus(w http.ResponseWriter, r *http.Request) {
 		codeWriteError(w, r, err)
 		return
 	}
-	now := f.now().UTC()
-	status, err := f.ledger.ThreadStatus(r.Context(), route, keyID, identity, now)
+	now := f.clock().UTC()
+	status, err := f.statusReader().ThreadStatus(r.Context(), route, keyID, identity, now)
 	if err != nil {
 		codeWriteError(w, r, err)
 		return

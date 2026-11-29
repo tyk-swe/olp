@@ -1,4 +1,4 @@
-package codexwire
+package codewire
 
 import (
 	"math"
@@ -8,17 +8,43 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codewire"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
+
+type Responses struct {
+	allowance bool
+}
+
+func NewResponses(observeAllowance bool) *Responses {
+	return &Responses{allowance: observeAllowance}
+}
+
+func (r *Responses) Event(data []byte) codemode.Observation {
+	return r.strip(ObserveResponses(data, false))
+}
+
+func (r *Responses) Unary(body []byte) codemode.Observation {
+	return r.strip(ObserveResponses(body, true))
+}
+
+func (*Responses) Finish() (codemode.Observation, bool) {
+	return codemode.Observation{}, false
+}
+
+func (r *Responses) strip(observation codemode.Observation) codemode.Observation {
+	if !r.allowance {
+		observation.Allowance = nil
+	}
+	return observation
+}
 
 func codexWindowNames() [2]string {
 	return [2]string{"primary", "secondary"}
 }
 
-func Observe(body []byte, unary bool) codemode.Observation {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: codewire.MaxBody})
+func ObserveResponses(body []byte, unary bool) codemode.Observation {
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: MaxBody})
 	if err != nil {
 		return codemode.Observation{}
 	}
@@ -29,30 +55,10 @@ func Observe(body []byte, unary bool) codemode.Observation {
 		return codemode.Observation{Allowance: eventAllowance(root, now)}
 	}
 	if kind == "error" {
-		status, _ := strconv.Atoi(field(root, "status").Raw())
-		if status == 0 {
-			status, _ = strconv.Atoi(field(root, "status_code").Raw())
-		}
-		if status < 400 || status > 599 {
-			status = 0
-		}
-		headers := http.Header{}
-		for _, member := range field(root, "headers").Members() {
-			name, value := member.Name, member.Value
-			if text, ok := value.Text(); ok {
-				headers.Add(name, text)
-			} else if value.Kind() == oif.Number {
-				headers.Add(name, value.Raw())
-			}
-		}
-		outcome := &codemode.Outcome{Origin: "upstream", Kind: "failed", ObservedAt: now}
-		if status != 0 {
-			outcome.UpstreamStatus = &status
-		}
-		return codemode.Observation{Terminal: true, Status: status, RetryAfter: headers.Values("Retry-After"), Outcome: outcome, Allowance: Allowance(headers, now), RejectionBody: codewire.RejectionBody(body)}
+		return observeResponsesError(root, body, now)
 	}
 	if unary && len(root.Members()) == 1 && field(root, "error").Kind() == oif.Object {
-		return codemode.Observation{RejectionBody: codewire.RejectionBody(body)}
+		return codemode.Observation{RejectionBody: RejectionBody(body)}
 	}
 	terminal := wire.IsTerminalResponseEvent(kind)
 	successful := kind == "response.completed"
@@ -61,43 +67,82 @@ func Observe(body []byte, unary bool) codemode.Observation {
 		root = field(root, "response")
 	}
 	if unary {
-		status, _ := field(root, "status").Text()
-		terminal = wire.IsTerminalResponseEvent("response." + status)
-		successful = status == "completed"
-		outcomeKind = status
-		object, _ := field(root, "object").Text()
-		if object == "response.compaction" && (status == "" || status == "completed") {
-			terminal = true
-			successful = field(root, "error").Kind() == oif.Absent || field(root, "error").Kind() == oif.Null
-			outcomeKind = "failed"
-			if successful {
-				outcomeKind = "completed"
-			}
-		}
+		terminal, successful, outcomeKind = unaryResponsesOutcome(root)
 	}
 	if !terminal {
 		return codemode.Observation{}
 	}
 	id, _ := field(root, "id").Text()
 	usage := field(root, "usage")
-	read := func(value oif.Value) *int64 {
-		if value.Kind() != oif.Number {
-			return nil
-		}
-		n, err := strconv.ParseInt(value.Raw(), 10, 64)
-		if err != nil || n < 0 || n > 1<<53-1 {
-			return nil
-		}
-		return &n
+	u := codemode.Usage{
+		Total:     count(field(usage, "total_tokens")),
+		Input:     count(field(usage, "input_tokens")),
+		Output:    count(field(usage, "output_tokens")),
+		Cached:    count(field(field(usage, "input_tokens_details"), "cached_tokens")),
+		Reasoning: count(field(field(usage, "output_tokens_details"), "reasoning_tokens")),
 	}
-	u := codemode.Usage{Total: read(field(usage, "total_tokens")), Input: read(field(usage, "input_tokens")), Output: read(field(usage, "output_tokens")), Cached: read(field(field(usage, "input_tokens_details"), "cached_tokens")), Reasoning: read(field(field(usage, "output_tokens_details"), "reasoning_tokens"))}
 	if u.Validate() != nil {
 		u = codemode.Usage{}
 	}
-	return codemode.Observation{Terminal: true, Successful: successful, Outcome: &codemode.Outcome{Origin: "upstream", Kind: outcomeKind, ObservedAt: now}, Usage: u, ResponseID: id, AllowanceCharge: codewire.AllowanceCharge(usage)}
+	return codemode.Observation{
+		Terminal:        true,
+		Successful:      successful,
+		Outcome:         &codemode.Outcome{Origin: "upstream", Kind: outcomeKind, ObservedAt: now},
+		Usage:           u,
+		ResponseID:      id,
+		AllowanceCharge: AllowanceCharge(usage),
+	}
 }
 
-func Allowance(headers http.Header, now time.Time) *codemode.Allowance {
+func observeResponsesError(root oif.Value, body []byte, now time.Time) codemode.Observation {
+	status, _ := strconv.Atoi(field(root, "status").Raw())
+	if status == 0 {
+		status, _ = strconv.Atoi(field(root, "status_code").Raw())
+	}
+	if status < 400 || status > 599 {
+		status = 0
+	}
+	headers := http.Header{}
+	for _, member := range field(root, "headers").Members() {
+		name, value := member.Name, member.Value
+		if text, ok := value.Text(); ok {
+			headers.Add(name, text)
+		} else if value.Kind() == oif.Number {
+			headers.Add(name, value.Raw())
+		}
+	}
+	outcome := &codemode.Outcome{Origin: "upstream", Kind: "failed", ObservedAt: now}
+	if status != 0 {
+		outcome.UpstreamStatus = &status
+	}
+	return codemode.Observation{
+		Terminal:      true,
+		Status:        status,
+		RetryAfter:    headers.Values("Retry-After"),
+		Outcome:       outcome,
+		Allowance:     CodexAllowance(headers, now),
+		RejectionBody: RejectionBody(body),
+	}
+}
+
+func unaryResponsesOutcome(root oif.Value) (terminal, successful bool, outcomeKind string) {
+	status, _ := field(root, "status").Text()
+	terminal = wire.IsTerminalResponseEvent("response." + status)
+	successful = status == "completed"
+	outcomeKind = status
+	object, _ := field(root, "object").Text()
+	if object == "response.compaction" && (status == "" || status == "completed") {
+		terminal = true
+		successful = field(root, "error").Kind() == oif.Absent || field(root, "error").Kind() == oif.Null
+		outcomeKind = "failed"
+		if successful {
+			outcomeKind = "completed"
+		}
+	}
+	return terminal, successful, outcomeKind
+}
+
+func CodexAllowance(headers http.Header, now time.Time) *codemode.Allowance {
 	result := &codemode.Allowance{ObservedAt: now}
 	prefixes := map[string]bool{"x-codex": true}
 	for name := range headers {
@@ -112,16 +157,16 @@ func Allowance(headers http.Header, now time.Time) *codemode.Allowance {
 		id, _ := codemode.NormalizeLimitID(strings.TrimPrefix(prefix, "x-"))
 		for _, kind := range codexWindowNames() {
 			base := prefix + "-" + kind
-			if w := allowanceWindow(id, kind, headerValue(headers, base+"-used-percent"), headerValue(headers, base+"-window-minutes"), headerValue(headers, base+"-reset-at"), now); w != nil && (w.UsedPercent != 0 || w.WindowMinutes != nil && *w.WindowMinutes != 0 || w.ResetsAt != nil) {
+			if w := allowanceWindow(id, kind, singleHeader(headers, base+"-used-percent"), singleHeader(headers, base+"-window-minutes"), singleHeader(headers, base+"-reset-at"), now); w != nil && (w.UsedPercent != 0 || w.WindowMinutes != nil && *w.WindowMinutes != 0 || w.ResetsAt != nil) {
 				result.Windows = append(result.Windows, *w)
 			}
 		}
 	}
-	result.Credits = credits(headerValue(headers, "x-codex-credits-has-credits"), headerValue(headers, "x-codex-credits-unlimited"), headerValue(headers, "x-codex-credits-balance"), now)
+	result.Credits = codexCredits(singleHeader(headers, "x-codex-credits-has-credits"), singleHeader(headers, "x-codex-credits-unlimited"), singleHeader(headers, "x-codex-credits-balance"), now)
 	return finishAllowance(result)
 }
 
-func headerValue(headers http.Header, name string) string {
+func singleHeader(headers http.Header, name string) string {
 	values := headers.Values(name)
 	if len(values) != 1 {
 		return ""
@@ -148,7 +193,7 @@ func allowanceWindow(id, kind, usedText, minutesText, resetText string, now time
 	return w
 }
 
-func credits(hasText, unlimitedText, balance string, now time.Time) *codemode.Credits {
+func codexCredits(hasText, unlimitedText, balance string, now time.Time) *codemode.Credits {
 	parse := func(text string) (bool, error) {
 		switch strings.ToLower(text) {
 		case "true", "1":
@@ -195,7 +240,7 @@ func eventAllowance(root oif.Value, now time.Time) *codemode.Allowance {
 	}
 	c := field(root, "credits")
 	balance, _ := field(c, "balance").Text()
-	result.Credits = credits(field(c, "has_credits").Raw(), field(c, "unlimited").Raw(), balance, now)
+	result.Credits = codexCredits(field(c, "has_credits").Raw(), field(c, "unlimited").Raw(), balance, now)
 	return finishAllowance(result)
 }
 

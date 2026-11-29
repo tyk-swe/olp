@@ -147,11 +147,22 @@ func (f *Forwarder) preparePaidCode(req codeRequest, operation codemode.Operatio
 	if labelErr != nil {
 		return nil, codemode.Refuse(labelErr.Status, "code_"+labelErr.Code)
 	}
-	permit, err := f.ledger.AdmitPaid(req.r.Context(), codesessions.PaidAdmission{Admission: codesessions.Admission{Route: req.route, APIKeyID: verified.ID, EndUserDigest: verified.EndUserDigest, Attribution: labels, Operation: operation, PreviousResponse: req.observation.PreviousResponse, InitialRecovery: req.observation.Recoverable, Recovery: recovery, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport}, Fallback: fallback, Authority: verified, Provider: priced.provider, Slot: priced.slot})
+	permit, err := f.ledgerPaid().AdmitPaid(req.r.Context(), codesessions.PaidAdmission{Admission: codesessions.Admission{Route: req.route, APIKeyID: verified.ID, EndUserDigest: verified.EndUserDigest, Attribution: labels, Operation: operation, PreviousResponse: req.observation.PreviousResponse, InitialRecovery: req.observation.Recoverable, Recovery: recovery, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport}, Fallback: fallback, Authority: verified, Provider: priced.provider, Slot: priced.slot})
 	if err != nil {
 		return nil, err
 	}
-	a := &codeAttempt{forwarder: f, model: operation.Model, publicModel: operation.PublicModel(), permit: codesessions.Permit{Authority: permit.Authority, Attempt: permit.Attempt}, endpoint: codeadapter.Endpoint{Protocol: req.inbound.protocol, ClientPath: req.inbound.path}, observer: codeObserver(codeadapter.Endpoint{Protocol: req.inbound.protocol}, req.observation.ChatChoices), paid: &paidCodeAttempt{provider: priced.provider, slot: priced.slot, connector: priced.provider.Connector(), family: priced.family, route: req.route, release: req.release, authority: permit.Authority, price: priced.price, discount: priced.discount, card: priced.card, started: priced.now, stream: priced.stream}, config: paidCodeConfiguration(priced.provider)}
+	a := &codeAttempt{
+		attemptSpec: attemptSpec{
+			forwarder:   f,
+			model:       operation.Model,
+			publicModel: operation.PublicModel(),
+			permit:      codesessions.Permit{Authority: permit.Authority, Attempt: permit.Attempt},
+			endpoint:    codeadapter.Endpoint{Protocol: req.inbound.protocol, ClientPath: req.inbound.path},
+			config:      paidCodeConfiguration(priced.provider),
+		},
+		observer: codeObserver(codeadapter.Endpoint{Protocol: req.inbound.protocol}, req.observation.ChatChoices),
+		paid:     &paidCodeAttempt{provider: priced.provider, slot: priced.slot, connector: priced.provider.Connector(), family: priced.family, route: req.route, release: req.release, authority: permit.Authority, price: priced.price, discount: priced.discount, card: priced.card, started: priced.now, stream: priced.stream},
+	}
 	ready := false
 	defer func() {
 		if !ready {
@@ -183,7 +194,7 @@ func (f *Forwarder) reservePaidCodeAttempt(r *http.Request, a *codeAttempt, veri
 	if failure != nil {
 		return codemode.Refuse(failure.Status, "code_"+failure.Code)
 	}
-	a.lease = lease
+	a.end.lease = lease
 	a.paid.demand = quota.DemandOf(priced.demand)
 	targetLease, rejection, skip := f.admission.ReserveTarget(r.Context(), &priced.provider, &priced.slot, a.paid.demand, codeGenerationTimeout+time.Minute, "code", "", 0)
 	if rejection != nil {
@@ -292,10 +303,10 @@ func (a *codeAttempt) authorizePaid(request *http.Request, body []byte) error {
 
 func (a *codeAttempt) finishPaid(ctx context.Context) {
 	p := a.paid
-	observed := p.usage != nil && p.usageComplete && a.terminal && !a.conflicting
+	observed := p.usage != nil && p.usageComplete && a.end.terminal && !a.end.conflicting
 	measured := p.usage
 	money := func() (string, string) {
-		if !a.dispatched || measured == nil {
+		if !a.end.dispatched || measured == nil {
 			return "", ""
 		}
 		cost, known := p.price.Cost(usage.ObservedAttemptUsage(measured, observed, "generation"), p.started, p.status >= 200 && p.status < 300, p.discount)
@@ -312,7 +323,7 @@ func (a *codeAttempt) finishPaid(ctx context.Context) {
 		return cost.String(), charge.String()
 	}
 	cost, charge := money()
-	a.lease.SetActualCost(cost, charge)
+	a.end.lease.SetActualCost(cost, charge)
 	for _, lease := range p.supplyLeases {
 		lease.SetActualCost(cost, cost)
 	}
@@ -328,16 +339,16 @@ func (a *codeAttempt) finishPaid(ctx context.Context) {
 		}
 		return "failure"
 	}()
-	fact := events.AttemptFact{VendorID: p.provider.VendorID, Class: outcome, TargetID: p.slot.ID, ProviderID: p.provider.ID, ProviderRevisionID: p.provider.RevisionID, UpstreamModel: a.model, SlotID: p.slot.ID, CredentialID: *p.slot.CredentialID, CredentialVersion: *p.slot.CredentialVersion, Price: p.price, PricingPinned: true, Discount: p.discount, CardPinned: true, CardRev: p.card, Budgets: []string{p.route.ID, p.provider.ID, p.slot.ID}, Ordinal: 1, Mode: mode, StartedAt: p.started, Duration: a.forwarder.now().Sub(p.started), Status: p.status, Usage: measured, UsageObserved: measured != nil, UsageComplete: observed, BillingUncertain: a.dispatched && !observed}
-	p.targetLease.Settle(ctx, a.dispatched, quota.SettledAttemptUsage(&fact, p.demand))
+	fact := events.AttemptFact{VendorID: p.provider.VendorID, Class: outcome, TargetID: p.slot.ID, ProviderID: p.provider.ID, ProviderRevisionID: p.provider.RevisionID, UpstreamModel: a.model, SlotID: p.slot.ID, CredentialID: *p.slot.CredentialID, CredentialVersion: *p.slot.CredentialVersion, Price: p.price, PricingPinned: true, Discount: p.discount, CardPinned: true, CardRev: p.card, Budgets: []string{p.route.ID, p.provider.ID, p.slot.ID}, Ordinal: 1, Mode: mode, StartedAt: p.started, Duration: a.forwarder.clock().Sub(p.started), Status: p.status, Usage: measured, UsageObserved: measured != nil, UsageComplete: observed, BillingUncertain: a.end.dispatched && !observed}
+	p.targetLease.Settle(ctx, a.end.dispatched, quota.SettledAttemptUsage(&fact, p.demand))
 	for _, lease := range p.supplyLeases {
-		quota.SettleKey(ctx, lease, a.dispatched, a.usage.Total, a.forwarder.log)
+		quota.SettleKey(ctx, lease, a.end.dispatched, a.end.usage.Total, a.forwarder.log)
 	}
-	if !a.dispatched {
+	if !a.end.dispatched {
 		return
 	}
 	if a.forwarder.sink != nil {
-		a.forwarder.sink.Terminal(events.Envelope{RequestID: a.permit.Attempt.ID, AccountingID: a.permit.Attempt.ID, KeyID: p.authority.ID, EndUserDigest: p.authority.EndUserDigest, BudgetGroupID: p.authority.BudgetGroupID, Attribution: p.authority.Attribution, Route: p.route.Slug, RouteRevisionID: p.route.RevisionID, RuntimeGenerationID: p.release.Snapshot().Generation().ID, ReleaseSequence: p.release.Sequence, Family: string(p.family), Operation: "generation", Surface: p.family.Surface(), Mode: fact.Mode, Outcome: outcome, Status: p.status, Committed: true, StartedAt: p.started, CompletedAt: a.forwarder.now(), Duration: a.forwarder.now().Sub(p.started), Usage: measured, Attempts: []events.AttemptFact{fact}})
+		a.forwarder.sink.Terminal(events.Envelope{RequestID: a.permit.Attempt.ID, AccountingID: a.permit.Attempt.ID, KeyID: p.authority.ID, EndUserDigest: p.authority.EndUserDigest, BudgetGroupID: p.authority.BudgetGroupID, Attribution: p.authority.Attribution, Route: p.route.Slug, RouteRevisionID: p.route.RevisionID, RuntimeGenerationID: p.release.Snapshot().Generation().ID, ReleaseSequence: p.release.Sequence, Family: string(p.family), Operation: "generation", Surface: p.family.Surface(), Mode: fact.Mode, Outcome: outcome, Status: p.status, Committed: true, StartedAt: p.started, CompletedAt: a.forwarder.clock(), Duration: a.forwarder.clock().Sub(p.started), Usage: measured, Attempts: []events.AttemptFact{fact}})
 	}
 }
 

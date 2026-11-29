@@ -200,88 +200,113 @@ func (s *Store) admit(ctx context.Context, admission Admission, connection bool)
 		return out, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `SELECT id FROM olp.installation WHERE singleton FOR SHARE`); err != nil {
+	if err := lockAdmitScope(ctx, tx, input, &out.Authority); err != nil {
 		return out, err
 	}
-	if err = codeAuthority(ctx, tx, input, &out.Authority); err != nil {
-		return out, err
-	}
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, input.Route.ID+":"+input.APIKeyID); err != nil {
-		return out, err
-	}
-	reference, referenced, err := codeReference(ctx, tx, input)
+	referenced, binding, rootSelection, recoverySelection, err := s.resolveAdmitBinding(ctx, tx, input)
 	if err != nil {
 		return out, err
+	}
+	out.Binding = binding
+	pins, in, err := resolveAdmitOperation(ctx, tx, referenced, out.Binding.RootID, &out.Authority)
+	if err != nil {
+		return out, err
+	}
+	pin, selection, reason, err := resolveAdmitPin(ctx, tx, in, out.Binding, pins, connection)
+	if err != nil {
+		return out, err
+	}
+	out.Pin, out.Account = pin, selection.account
+	if err := verifyAdmitOwnership(ctx, tx, in, out, connection); err != nil {
+		return out, err
+	}
+	return commitCodeAdmission(ctx, tx, in, out, connection, selection, reason, rootSelection, recoverySelection)
+}
+
+func lockAdmitScope(ctx context.Context, tx pgx.Tx, input Admission, authority *keyauthority.Authority) error {
+	if _, err := tx.Exec(ctx, `SELECT id FROM olp.installation WHERE singleton FOR SHARE`); err != nil {
+		return err
+	}
+	if err := codeAuthority(ctx, tx, input, authority); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, input.Route.ID+":"+input.APIKeyID)
+	return err
+}
+
+func (s *Store) resolveAdmitBinding(ctx context.Context, tx pgx.Tx, input Admission) (Admission, codemode.Binding, *codeSelection, *codeSelection, error) {
+	reference, referenced, err := codeReference(ctx, tx, input)
+	if err != nil {
+		return referenced, codemode.Binding{}, nil, nil, err
 	}
 	var recoverySelection *codeSelection
 	if referenced.Recovery != nil {
 		if recoverySelection, err = recoverCodeBinding(ctx, tx, referenced); err != nil {
-			return out, err
+			return referenced, codemode.Binding{}, nil, nil, err
 		}
 	}
-	var rootSelection *codeSelection
-	out.Binding, rootSelection, err = s.bind(ctx, tx, referenced)
+	binding, rootSelection, err := s.bind(ctx, tx, referenced)
 	if err != nil {
-		return out, err
+		return referenced, binding, nil, nil, err
 	}
-	if referenced.PreviousResponse != "" && reference.RootID != out.Binding.RootID {
-		return out, codemode.Refuse(409, "code_parent_conflict")
+	if referenced.PreviousResponse != "" && reference.RootID != binding.RootID {
+		return referenced, binding, nil, nil, codemode.Refuse(409, "code_parent_conflict")
 	}
-	pins, err := codePins(ctx, tx, out.Binding.RootID)
+	return referenced, binding, rootSelection, recoverySelection, nil
+}
+
+func resolveAdmitOperation(ctx context.Context, tx pgx.Tx, referenced Admission, rootID string, authority *keyauthority.Authority) ([]codemode.Pin, Admission, error) {
+	pins, err := codePins(ctx, tx, rootID)
 	if err != nil {
-		return out, err
+		return nil, referenced, err
 	}
 	selected, err := referenced.Route.ResolvePinnedModel(referenced.Operation, pins)
 	if err != nil {
-		return out, err
+		return nil, referenced, err
 	}
 	in := referenced.withOperation(selected)
 	if selected.Model != referenced.Operation.Model {
-		if err := codeAuthority(ctx, tx, in, &out.Authority); err != nil {
-			return out, err
+		if err := codeAuthority(ctx, tx, in, authority); err != nil {
+			return nil, in, err
 		}
 	}
-	reason := codemode.DecisionChosen
-	var selection codeSelection
+	return pins, in, nil
+}
+
+func resolveAdmitPin(ctx context.Context, tx pgx.Tx, in Admission, binding codemode.Binding, pins []codemode.Pin, connection bool) (codemode.Pin, codeSelection, codemode.DecisionReason, error) {
 	switch pinned := slices.IndexFunc(pins, func(p codemode.Pin) bool { return p.Model == in.Operation.PublicModel() }); {
 	case pinned >= 0:
-		// A republish can give two of the tree's accounts one adapter, so
-		// the pinned account is checked against the earlier ones.
-		reason = codemode.DecisionPin
-		out.Pin = pins[pinned]
-		tree, _ := codeTree(out.Binding, pins)
-		selection, err = codeAccount(ctx, tx, in, out.Pin.AccountID, out.Binding.RootID, tree)
-		out.Account = selection.account
+		pin := pins[pinned]
+		tree, _ := codeTree(binding, pins)
+		selection, err := codeAccount(ctx, tx, in, pin.AccountID, binding.RootID, tree)
+		return pin, selection, codemode.DecisionPin, err
 	case connection:
-		// A connection serves on the tree's own account until its model is
-		// pinned; each generation it carries admits its own model.
-		reason = codemode.DecisionConnection
-		out.Pin = codemode.Pin{AccountID: out.Binding.AccountID, Principal: out.Binding.Principal}
-		selection, err = codeAccount(ctx, tx, in, out.Pin.AccountID, "", nil)
-		out.Account = selection.account
+		pin := codemode.Pin{AccountID: binding.AccountID, Principal: binding.Principal}
+		selection, err := codeAccount(ctx, tx, in, pin.AccountID, "", nil)
+		return pin, selection, codemode.DecisionConnection, err
 	default:
-		out.Pin, selection, err = codePin(ctx, tx, in, out.Binding, pins)
-		out.Account = selection.account
+		pin, selection, err := codePin(ctx, tx, in, binding, pins)
+		return pin, selection, codemode.DecisionChosen, err
 	}
-	if err != nil {
-		return out, err
-	}
+}
+
+func verifyAdmitOwnership(ctx context.Context, tx pgx.Tx, in Admission, out Permit, connection bool) error {
 	if out.Account.Principal != out.Pin.Principal {
-		return out, codemode.Refuse(403, "code_principal_changed")
+		return codemode.Refuse(403, "code_principal_changed")
 	}
 	if in.PreviousResponse != "" {
 		var owned bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.code_references WHERE route_id=$1 AND api_key_id=$2 AND external_id=$3 AND account_id=$4 AND NOT ambiguous)`, in.Route.ID, in.APIKeyID, in.PreviousResponse, out.Account.ID).Scan(&owned); err != nil {
-			return out, err
+			return err
 		}
 		if !owned {
-			return out, codemode.Refuse(409, "code_response_account_conflict")
+			return codemode.Refuse(409, "code_response_account_conflict")
 		}
 	}
 	if !connection && !out.Authority.AllowsAttribution(in.Attribution) {
-		return out, codemode.Refuse(409, "code_attribution_changed")
+		return codemode.Refuse(409, "code_attribution_changed")
 	}
-	return commitCodeAdmission(ctx, tx, in, out, connection, selection, reason, rootSelection, recoverySelection)
+	return nil
 }
 
 // MarkDispatched is the irreversible pre-send transition. Network ambiguity

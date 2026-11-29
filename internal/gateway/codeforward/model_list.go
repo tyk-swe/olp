@@ -21,7 +21,7 @@ func (f *Forwarder) codeModels(w http.ResponseWriter, r *http.Request) {
 		codeWriteError(w, r, err)
 		return
 	}
-	offers, err := f.ledger.Models(r.Context(), route, keyID)
+	offers, err := f.statusReader().Models(r.Context(), route, keyID)
 	if err != nil {
 		codeWriteError(w, r, err)
 		return

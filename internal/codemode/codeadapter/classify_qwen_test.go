@@ -64,13 +64,31 @@ func TestClassifyQwenRequestsRateLimitIsShortRate(t *testing.T) {
 	}
 }
 
+func TestClassifyQwenAllocatedQuotaIsShortConcurrency(t *testing.T) {
+	vendor, endpoint := qwenVendor(t)
+	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	for _, body := range [][]byte{
+		[]byte(`{"error":{"code":"insufficient_quota","message":"Allocated quota exceeded, please increase your quota limit."}}`),
+		[]byte(`{"error":{"code":"Throttling.AllocationQuota","message":"Allocated quota exceeded, please try again later."}}`),
+		[]byte(`{"code":"Throttling.AllocationQuota","message":"Allocated quota exceeded."}`),
+	} {
+		got, ok := vendor.Classify(endpoint, 429, body, http.Header{}, now)
+		if !ok || got.Class != codeadapter.CooldownConcurrency || got.Scope != codeadapter.ScopeCredential || !got.RetryInPlace || got.NotExecuted || got.Envelope != "qwen_allocated_quota_busy" || !got.RetryAt.Equal(now.Add(2*time.Second)) {
+			t.Fatalf("Classify(%s) = %+v, %v", body, got, ok)
+		}
+	}
+	got, ok := vendor.Classify(endpoint, 429, []byte(`{"error":{"code":"insufficient_quota","message":"Allocated quota exceeded, please increase your quota limit."}}`), http.Header{"Retry-After": {"5"}}, now)
+	if !ok || !got.RetryAt.Equal(now.Add(5*time.Second)) {
+		t.Fatalf("Classify with Retry-After = %+v, %v", got, ok)
+	}
+}
+
 func TestClassifyQwenCodingPlanAllocatedQuotaNeverClassifies(t *testing.T) {
 	// Source: https://www.alibabacloud.com/help/en/model-studio/error-code (fetched 2026-11-05), Throttling.AllocationQuota/insufficient_quota TPS/TPM messages.
 	// Source: https://www.alibabacloud.com/help/en/model-studio/coding-plan-faq (fetched 2026-11-05), separate Coding Plan 5 hour, weekly and monthly allocated quota messages.
 	vendor, endpoint := qwenVendor(t)
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	for name, body := range map[string][]byte{
-		"allocation quota with quota code":      []byte(`{"error":{"code":"insufficient_quota","message":"Allocated quota exceeded, please increase your quota limit."}}`),
 		"generic quota message with quota code": []byte(`{"error":{"code":"insufficient_quota","message":"You exceeded your current quota, please check your plan and billing details."}}`),
 		"quota message without code":            []byte(`{"error":{"message":"Your token-plan quota has been exhausted."}}`),
 		"quota message with other code":         []byte(`{"error":{"code":"Throttling.AllocationQuota","message":"Your token-plan quota has been exhausted."}}`),

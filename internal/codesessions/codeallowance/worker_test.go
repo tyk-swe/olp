@@ -2,15 +2,27 @@ package codeallowance
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/workerhealth"
 
 	"github.com/tyk-swe/olp/internal/codemode"
@@ -157,6 +169,9 @@ func TestReadWritesActiveAllowanceFromUpstream(t *testing.T) {
 	if seen.Header.Get("Authorization") != "Bearer token" || seen.Header.Get("Chatgpt-Account-Id") != "account-1" {
 		t.Fatalf("credential headers must come from the authorizer, got %v", seen.Header)
 	}
+	if ua := seen.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(ua, "Go-http-client") || seen.Header.Get("Originator") != codexOriginator {
+		t.Fatalf("codex allowance probe must set authentic User-Agent and Originator, got UA=%q Originator=%q", ua, seen.Header.Get("Originator"))
+	}
 	if len(store.observed) != 1 || len(store.completed) != 1 {
 		t.Fatalf("observed %v completed %v", store.observed, store.completed)
 	}
@@ -249,6 +264,9 @@ func TestReadWritesActiveAllowanceFromMiniMaxRemains(t *testing.T) {
 		if seen.Header.Get("Authorization") != "Bearer token" {
 			t.Fatalf("profile %q remains must carry the authorized bearer credential, got %v", tc.profile, seen.Header)
 		}
+		if ua := seen.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(ua, "Go-http-client") {
+			t.Fatalf("profile %q remains must set authentic User-Agent, got %q", tc.profile, ua)
+		}
 		if len(store.observed) != 1 || len(store.completed) != 1 {
 			t.Fatalf("profile %q observed %v completed %v", tc.profile, store.observed, store.completed)
 		}
@@ -287,5 +305,108 @@ func assertPassSkipsProfile(t *testing.T, profile string) {
 	outcome, progress := reader(store, authorizer, fakeLocker{}, transport).Pass(t.Context())
 	if outcome != workerhealth.OutcomeSuccess || progress || calls != 0 || authorizer.calls != 0 || len(store.observed) != 0 || len(store.completed) != 0 {
 		t.Fatalf("profile %q: outcome %v progress %v calls %d auth %d observed %d completed %v, want a silent skip with no network call", profile, outcome, progress, calls, authorizer.calls, len(store.observed), store.completed)
+	}
+}
+
+func testClientCertSecret(t *testing.T) ([]byte, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "olp-allowance-test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	secret, err := json.Marshal(map[string]string{
+		"client_certificate_pem": string(certPEM),
+		"client_key_pem":         string(keyPEM),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(certPEM)
+	return secret, pool
+}
+
+func TestReaderHonorsProviderNetworkOptionsAndSecret(t *testing.T) {
+	secret, clientCAs := testClientCertSecret(t)
+	var sawClientCert bool
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ua := r.Header.Get("User-Agent"); ua != codexUserAgent {
+			t.Errorf("server observed User-Agent %q, want %q", ua, codexUserAgent)
+		}
+		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			sawClientCert = true
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	server.TLS = &tls.Config{
+		ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs:  clientCAs,
+	}
+	server.StartTLS()
+	defer server.Close()
+
+	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+
+	var gotProvider, gotCredential string
+	r := &Reader{
+		Egress: policy,
+		NetworkSecret: func(_ context.Context, providerID, credentialID string) ([]byte, error) {
+			gotProvider, gotCredential = providerID, credentialID
+			return secret, nil
+		},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	trusted := dueAccount()
+	trusted.Configuration.Options.Network = &egress.ConnectionOptions{
+		TrustRootsPEM: certPEM,
+		CredentialID:  "net-cred-1",
+	}
+	headers := http.Header{"User-Agent": {codexUserAgent}, "Accept": {"application/json"}}
+	body, ok := r.fetchJSON(t.Context(), trusted, server.URL, headers)
+	if !ok || string(body) != `{"ok":true}` {
+		t.Fatalf("fetchJSON with provider TrustRootsPEM+mTLS failed: ok=%v body=%q", ok, string(body))
+	}
+	if !sawClientCert {
+		t.Fatal("server did not receive mTLS client certificate from provider NetworkSecret")
+	}
+	if gotProvider != trusted.Account.ProviderID || gotCredential != "net-cred-1" {
+		t.Fatalf("NetworkSecret called with (%q, %q), want (%q, %q)", gotProvider, gotCredential, trusted.Account.ProviderID, "net-cred-1")
+	}
+
+	untrusted := dueAccount()
+	if _, ok := r.fetchJSON(t.Context(), untrusted, server.URL, headers); ok {
+		t.Fatal("fetchJSON without provider TrustRootsPEM must fail TLS verification")
+	}
+
+	failing := &Reader{
+		Egress: policy,
+		NetworkSecret: func(context.Context, string, string) ([]byte, error) {
+			return nil, errors.New("network secret unavailable")
+		},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	if _, ok := failing.fetchJSON(t.Context(), trusted, server.URL, headers); ok {
+		t.Fatal("fetchJSON must fail when network secret resolution fails")
 	}
 }

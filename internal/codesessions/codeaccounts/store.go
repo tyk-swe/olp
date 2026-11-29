@@ -11,6 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
 	"github.com/tyk-swe/olp/internal/codemode/codeplans"
 	"github.com/tyk-swe/olp/internal/codesessions"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/textfield"
@@ -65,12 +67,12 @@ func (s Settings) Validate() error {
 	return nil
 }
 
-func (in Input) validated() (Input, error) {
-	ids, err := ids.ParseAll([]string{in.ProjectID, in.ProviderID, in.CredentialID})
+func (in Input) Validated() (Input, error) {
+	parsed, err := ids.ParseAll([]string{in.ProjectID, in.ProviderID, in.CredentialID})
 	if err != nil {
 		return Input{}, err
 	}
-	return Input{ProjectID: ids[0], ProviderID: ids[1], CredentialID: ids[2], Settings: in.Settings}, in.Settings.Validate()
+	return Input{ProjectID: parsed[0], ProviderID: parsed[1], CredentialID: parsed[2], Settings: in.Settings}, in.Settings.Validate()
 }
 
 func ReadAccounts(ctx context.Context, q database.Queryer) ([]Account, error) {
@@ -130,7 +132,7 @@ const remainingPins = `SELECT count(*) FROM olp.code_pins pin
 	AND v.document->'models' ? coalesce(pin.target_model,pin.model)
 	AND x.models ? coalesce(pin.target_model,pin.model)`
 
-var accountJSON = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id,'provider_id',x.provider_id,'credential_id',x.credential_id,'principal',x.principal,'name',x.name,'enabled',x.enabled,'models',x.models,'extra_usage_enabled',x.extra_usage_enabled,'etag',x.etag,'health',x.health,'health_observed_at',x.health_observed_at,'unavailable_until',x.unavailable_until,'cycle_anchor',x.cycle_anchor,
+var AccountListQuery = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id,'provider_id',x.provider_id,'credential_id',x.credential_id,'principal',x.principal,'name',x.name,'enabled',x.enabled,'models',x.models,'extra_usage_enabled',x.extra_usage_enabled,'etag',x.etag,'health',x.health,'health_observed_at',x.health_observed_at,'unavailable_until',x.unavailable_until,'cycle_anchor',x.cycle_anchor,
 	'draining',x.draining,
 	'remaining_pins',CASE WHEN x.enabled AND p.state<>'disabled' AND c.revoked_at IS NULL AND ` + grants.LiveCondition + ` THEN (` + remainingPins + `) ELSE 0 END,
 	'last_activity_at',(SELECT d.created_at FROM olp.code_decisions d WHERE d.chosen_account_id=x.id ORDER BY d.created_at DESC LIMIT 1),
@@ -149,8 +151,54 @@ var accountJSON = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id
 	'grant_state',CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked' WHEN g.lapsed_at IS NOT NULL THEN 'lapsed' WHEN g.expires_at<=now() THEN 'expired' ELSE 'current' END)
 	FROM olp.code_accounts x JOIN olp.providers p ON p.id=x.provider_id JOIN olp.provider_credentials c ON c.id=x.credential_id JOIN olp.provider_grants g ON g.credential_id=c.id`
 
+type AccountProfile struct {
+	ProjectID string
+	Kind      connectors.Kind
+	AuthMode  connectors.AuthMode
+	ProfileID string
+}
+
+func ReadProjectETag(ctx context.Context, tx pgx.Tx, id string) (string, string, error) {
+	var project, etag string
+	err := tx.QueryRow(ctx, `SELECT project_id::text,etag::text FROM olp.code_accounts WHERE id=$1`, id).Scan(&project, &etag)
+	return project, etag, err
+}
+
+func SetDraining(ctx context.Context, tx pgx.Tx, id string, draining bool, etag string) (json.RawMessage, error) {
+	if _, err := tx.Exec(ctx, `UPDATE olp.code_accounts SET draining=$2,etag=$3 WHERE id=$1`, id, draining, etag); err != nil {
+		return nil, err
+	}
+	var body json.RawMessage
+	err := tx.QueryRow(ctx, AccountListQuery+` WHERE x.id=$1`, id).Scan(&body)
+	return body, err
+}
+
+func ReadProfile(ctx context.Context, tx pgx.Tx, id string) (AccountProfile, error) {
+	var project string
+	var kind, authMode, profileID *string
+	err := tx.QueryRow(ctx, `SELECT a.project_id::text,p.configuration->>'kind',p.configuration->>'auth_mode',p.configuration->>'profile_id' FROM olp.code_accounts a JOIN olp.providers p ON p.id=a.provider_id WHERE a.id=$1`, id).Scan(&project, &kind, &authMode, &profileID)
+	if err != nil {
+		return AccountProfile{}, err
+	}
+	return AccountProfile{
+		ProjectID: project,
+		Kind:      connectors.Kind(providerconfig.Value(kind)),
+		AuthMode:  connectors.AuthMode(providerconfig.Value(authMode)),
+		ProfileID: providerconfig.Value(profileID),
+	}, nil
+}
+
+func RequestAllowanceRead(ctx context.Context, tx pgx.Tx, id string) (json.RawMessage, error) {
+	if _, err := tx.Exec(ctx, `UPDATE olp.code_accounts SET allowance_read_requested_at=now() WHERE id=$1`, id); err != nil {
+		return nil, err
+	}
+	var body json.RawMessage
+	err := tx.QueryRow(ctx, AccountListQuery+` WHERE x.id=$1`, id).Scan(&body)
+	return body, err
+}
+
 func Save(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string, input Input, existing bool) (json.RawMessage, error) {
-	in, err := input.validated()
+	in, err := input.Validated()
 	if err != nil {
 		return nil, err
 	}
@@ -196,6 +244,6 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string, in
 		return nil, err
 	}
 	var body json.RawMessage
-	err = tx.QueryRow(ctx, accountJSON+` WHERE x.id=$1`, id).Scan(&body)
+	err = tx.QueryRow(ctx, AccountListQuery+` WHERE x.id=$1`, id).Scan(&body)
 	return body, err
 }
