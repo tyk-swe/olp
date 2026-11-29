@@ -6,8 +6,8 @@
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { getTask, getRemoteTask, cancelRemoteTask } from './api';
-  import { agentKeys } from './agentKeys';
+  import { getRemoteTask, cancelRemoteTask } from './api';
+  import { agentQueries } from './queries';
 
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -23,16 +23,10 @@
   });
   const acceptRemote = (value: Awaited<ReturnType<typeof getRemoteTask>>) => {
     remote = value;
-    observedAt = new Date().toLocaleString();
+    observedAt = formatDate(new Date().toISOString());
   };
   let { taskID }: { taskID: string } = $props();
-  const task = createQuery(() => ({
-    queryKey: agentKeys.task(taskID),
-    queryFn: () => getTask(taskID),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
+  const task = createQuery(() => agentQueries.task(taskID));
 </script>
 
 <PageTitle title="A2A task" />

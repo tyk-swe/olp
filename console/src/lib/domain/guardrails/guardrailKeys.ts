@@ -5,5 +5,6 @@ export const guardrailKeys = {
   credentials: () => [...root, 'credentials'] as const,
   definitions: () => [...root, 'definitions'] as const,
   policies: () => [...root, 'policies'] as const,
-  attachments: () => [...root, 'attachments'] as const
+  attachments: () => [...root, 'attachments'] as const,
+  preview: <Input>(input: Input) => [...root, 'preview', input] as const
 };

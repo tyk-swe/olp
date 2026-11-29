@@ -1,5 +1,6 @@
 import { parseJsonObject } from '#lib/editing/json.js';
 import { validated, type FieldErrors } from '#lib/editing/validation.js';
+import { UUID } from '#lib/listing/filters.js';
 import type {
   AWS_BILLING_AUTH_MODES,
   AZURE_BILLING_AUTH_MODES,
@@ -232,11 +233,7 @@ function azureProblems(
       ids.length > 100
         ? 'At most 100 scope IDs can be listed.'
         : unless(
-            ids.every((id) =>
-              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                id
-              )
-            ),
+            ids.every((id) => UUID.test(id)),
             'Subscription IDs must be UUIDs.'
           ),
     authMode: unless(

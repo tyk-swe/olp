@@ -20,7 +20,7 @@ import {
   fieldIssues,
   isEtagMismatch
 } from '#lib/management/http.js';
-import { formatInteger } from '#lib/format.js';
+import { formatInteger, formatUTCDate } from '#lib/format.js';
 
 export type CodeEditing =
   | { kind: 'accounts'; current?: CodeAccount }
@@ -238,10 +238,7 @@ export function mutationError(error: unknown): string {
 }
 
 export function utcWindowStart(value: string): string {
-  return new Date(value).toLocaleString('en-US', {
-    timeZone: 'UTC',
-    timeZoneName: 'short'
-  });
+  return formatUTCDate(value);
 }
 
 export function reservationLabel(attempt: CodeAttempt): string {

@@ -104,10 +104,7 @@
   const decisions = createQuery(() => {
     const ids = decisionAttemptIds;
     return {
-      queryKey: [
-        ...codeKeys.collection('decisions', { project_id: projectId }),
-        ids
-      ],
+      queryKey: codeKeys.attemptDecisions(projectId, ids),
       queryFn: ({ signal }) =>
         Promise.all(
           ids.map(async (id) => {

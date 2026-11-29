@@ -10,8 +10,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { listInvestigations } from './api';
-  import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
   import { loadingWhileFetching } from './listQuery';
   import ProjectFilter from './ProjectFilter.svelte';
@@ -20,13 +19,9 @@
   let projectID = $state('');
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
-  const investigations = createQuery(() => ({
-    queryKey: agentKeys.investigations(projectID, pagination.cursor),
-    queryFn: () => listInvestigations(projectID, pagination.cursor),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false
-  }));
+  const investigations = createQuery(() =>
+    agentQueries.investigations(projectID, pagination.cursor)
+  );
 </script>
 
 <PageTitle title="Investigations" />

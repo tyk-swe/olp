@@ -1,13 +1,12 @@
 <script lang="ts">
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { captureResult } from '#lib/editing/result.js';
   import { formProblem } from '#lib/editing/validation.js';
   import Callout from '#lib/components/Callout.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   import { untrack } from 'svelte';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
-  import { parseJsonObject } from '#lib/editing/json.js';
+  import { parseJson, parseJsonObject } from '#lib/editing/json.js';
   import RoutingPreferencesForm from './RoutingPreferencesForm.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
@@ -126,13 +125,10 @@
     dirty = true;
     editSerial += 1;
     notice = '';
-    const parsed = captureResult(() => {
-      const next = JSON.parse(text) as Record<string, unknown>;
-      next[key] = JSON.parse(value);
-      return next;
-    });
-    if (parsed.ok) {
-      text = JSON.stringify(parsed.value, null, 2);
+    const base = parseJsonObject(text);
+    const sectionValue = parseJson(value);
+    if (base && sectionValue.ok) {
+      text = JSON.stringify({ ...base, [key]: sectionValue.value }, null, 2);
       saveMutation.dismiss();
     } else {
       saveMutation.check(
@@ -150,11 +146,12 @@
       invalidSections
     )
       return;
-    const parsed = captureResult(() => JSON.parse(text) as Policy);
+    const parsed = parseJson(text);
     if (!parsed.ok) {
       saveMutation.check(formProblem('Enter a valid routing policy.'));
       return;
     }
+    const body = parsed.value as Policy;
     const actionScope = scope;
     const actionId = id;
     const resource = `${actionScope}:${actionId}`;
@@ -167,7 +164,7 @@
     notice = '';
     const previousEtag = policy.data.etag;
     await saveMutation.submit(
-      [actionScope, actionId, previousEtag, parsed.value] as const,
+      [actionScope, actionId, previousEtag, body] as const,
       (input, requestId) => replaceRoutingPolicy(...input, requestId),
       async (saved, current) => {
         if (!isCurrent() || !current()) return;

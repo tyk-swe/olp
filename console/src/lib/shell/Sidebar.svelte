@@ -5,7 +5,7 @@
   import InstallationSwitcher from '#lib/shell/installations/InstallationSwitcher.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
-  import { productName, useBranding } from '#lib/shell/branding/branding.js';
+  import { productName, useBranding } from '#lib/shell/branding/api.js';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import {
     owningItem,

@@ -67,7 +67,7 @@
   let secretContext = $state<'created' | 'rotated'>('created');
   let preferredRoute = $state<string | undefined>();
   const loaded = createQuery(() => ({
-    queryKey: [...apiKeyKeys.root, 'detail', keyId ?? ''] as const,
+    queryKey: apiKeyKeys.detail(keyId ?? ''),
     enabled: Boolean(keyId),
     queryFn: ({ signal }) => getApiKey(keyId ?? '', signal)
   }));

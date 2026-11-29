@@ -8,6 +8,7 @@
     usePrincipalLifetime
   } from '#lib/editing/mutationIntent.svelte.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
+  import { formatInteger } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import NativeResourceFields from './NativeResourceFields.svelte';
   import {
@@ -292,7 +293,7 @@
       href={downloadUrl}
       download={downloadName}
     >
-      Download file ({downloadBytes.toLocaleString()} bytes)
+      Download file ({formatInteger(downloadBytes)} bytes)
     </a>{/if}
   {#if result}<pre aria-label="Native resource result">{result}</pre>{/if}
 </section>

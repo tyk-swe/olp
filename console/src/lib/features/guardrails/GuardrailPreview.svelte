@@ -123,7 +123,7 @@
     ].includes(operation)
   );
   const preview = createQuery(() => ({
-    queryKey: [...guardrailKeys.root, 'preview', submitted] as const,
+    queryKey: guardrailKeys.preview(submitted),
     queryFn: ({ queryKey: [, , input], signal }) =>
       input ? getGuardrailPreview(input, signal) : null,
     enabled: submitted !== null,
