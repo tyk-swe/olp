@@ -12,6 +12,7 @@ import { formatBudget, formatDate } from '#lib/format.js';
 import { eventually } from '#test/eventually.js';
 import {
   clickButton,
+  findControl,
   mountState,
   mountWithState,
   setFieldValue,
@@ -165,6 +166,41 @@ it('applies the same supported filters to both reports and distinguishes missing
   });
 });
 
+it('keeps the shown routing rows while changed filters are loading', async () => {
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.searchParams.has('route')) return new Promise(() => {});
+      return json({
+        currency: null,
+        items: url.pathname.endsWith('selector-savings')
+          ? [
+              {
+                route: 'route',
+                selector: 'cost',
+                attempts: 5,
+                compared_attempts: 0,
+                estimated_cost: '0',
+                baseline_cost: '0',
+                savings: '0'
+              }
+            ]
+          : []
+      });
+    },
+    ['read', 'usage']
+  );
+  const { target } = mountWithState(RoutingReportsPage);
+  const row = () => target.querySelector('tbody tr')?.textContent;
+  await eventually(() => expect(row()).toContain('0 / 5'));
+  setFieldValue(target.querySelectorAll('input')[2], 'chosen-route');
+  submitForm(target);
+  await eventually(() =>
+    expect(target.querySelector('[aria-busy="true"]')).not.toBeNull()
+  );
+  expect(row()).toContain('0 / 5');
+});
+
 it('shows the invoice currencies when a mixed-currency day has no total', async () => {
   const day = '2026-10-10';
   const end = '2026-10-11';
@@ -252,20 +288,23 @@ it('names providers on reconciliation and unpriced attempts from the list the ca
     },
     ['read', 'usage']
   );
-  const { value: open } = mountState(({ target }) => {
-    const context = getAllContexts();
-    return <Props extends Record<string, unknown>>(
-      component: Component<Props>,
-      props: Props
-    ) => {
-      const screen = target.appendChild(document.createElement('div'));
-      const mounted = mount(component, { target: screen, context, props });
-      onTestFinished(() => unmount(mounted));
-      return screen;
-    };
-  });
+  const { value: open } = mountState(
+    ({ target }) => {
+      const context = getAllContexts();
+      return <Props extends Record<string, unknown>>(
+        component: Component<Props>,
+        props: Props
+      ) => {
+        const screen = target.appendChild(document.createElement('div'));
+        const mounted = mount(component, { target: screen, context, props });
+        onTestFinished(() => unmount(mounted));
+        return screen;
+      };
+    },
+    { attach: true }
+  );
   const calculator = open(CostCalculator, {});
-  await eventually(() => clickButton(calculator, 'Usage'));
+  await eventually(() => findControl(calculator, 'Usage').click());
   await eventually(() =>
     expect(calculator.textContent).toContain('Primary connection')
   );

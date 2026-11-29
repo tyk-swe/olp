@@ -1,7 +1,10 @@
 <script lang="ts">
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   import { untrack } from 'svelte';
@@ -38,7 +41,7 @@
     onSaved?: (etag: string, previousEtag: string) => void | Promise<void>;
   } = $props();
   let text = $state('{}');
-  let notice = $state('');
+  let staged = $state(false);
   let baseline = $state('');
   let conflict = $state(false);
   let loadedResource = $state('');
@@ -48,7 +51,7 @@
   let editSerial = 0;
   const captureLifetime = usePrincipalLifetime(() => {
     actionSerial += 1;
-    notice = '';
+    staged = false;
     conflict = false;
   });
   const invalidSections = $derived(
@@ -76,7 +79,7 @@
       sections = { constraints: '{}', defaults: '{}' };
       dirty = false;
       saveMutation.reset();
-      notice = '';
+      staged = false;
       conflict = false;
     });
   });
@@ -124,7 +127,7 @@
     sections[key] = value;
     dirty = true;
     editSerial += 1;
-    notice = '';
+    staged = false;
     const base = parseJsonObject(text);
     const sectionValue = parseJson(value);
     if (base && sectionValue.ok) {
@@ -161,7 +164,7 @@
     const isCurrent = () =>
       alive() && action === actionSerial && resource === `${scope}:${id}`;
     busy = true;
-    notice = '';
+    staged = false;
     const previousEtag = policy.data.etag;
     await saveMutation.submit(
       [actionScope, actionId, previousEtag, body] as const,
@@ -174,10 +177,8 @@
         if (!isCurrent()) return;
         await policy.refetch();
         if (!isCurrent()) return;
-        notice =
-          actionScope === 'route-draft'
-            ? 'Routing policy staged. Validate and publish the route to apply it.'
-            : 'Routing policy published.';
+        if (actionScope === 'route-draft') staged = true;
+        else notify('Routing policy published.');
       },
       { failure: (e) => errorMessage(e, 'Enter a valid routing policy.') }
     );
@@ -185,37 +186,52 @@
   }
 </script>
 
-<section class="card policy">
+<section class="card stack-card">
   <h2>Provider routing policy</h2>
-  <p>
+  <p class="section-help">
     Restrictions apply together with installation, route, and API-key policies.
     Requests can narrow provider access.
   </p>
-  {#if policy.isError}<p class="inline-problem" role="alert">
-      Policy could not be loaded. <button
-        type="button"
-        onclick={() => policy.refetch()}
-      >
-        Retry
-      </button>
-    </p>{/if}
+  {#if policy.isError}<Callout tone="danger">
+      Policy could not be loaded.
+      {#snippet actions()}
+        <button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => policy.refetch()}
+        >
+          Retry
+        </button>
+      {/snippet}
+    </Callout>{/if}
   {#if saveMutation.error}<p class="inline-problem" role="alert">
       {saveMutation.error}
     </p>{/if}
   {#if invalidSections}<p class="inline-problem" role="alert">
       Enter valid JSON objects in both preference sections before saving.
     </p>{/if}
-  {#if conflict || saveMutation.error || invalidSections}<p>
+  {#if conflict || saveMutation.error || invalidSections}<Callout
+      tone="warning"
+    >
       Your input is preserved. Reload to use the latest saved policy.
-      <button type="button" disabled={busy} onclick={reload}>
-        Reload policy
-      </button>
-    </p>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
+      {#snippet actions()}
+        <button
+          class="button button-secondary button-sm"
+          type="button"
+          disabled={busy}
+          onclick={reload}
+        >
+          Reload policy
+        </button>
+      {/snippet}
+    </Callout>{/if}
+  {#if staged}<Callout tone="success">
+      Routing policy staged. Activate the route to apply it.
+    </Callout>{/if}
   {#if policy.data}
     <form onsubmit={save}>
       <fieldset disabled={!canManage || busy || policy.isFetching}>
-        <legend>Policy</legend>
+        <legend class="sr-only">Policy</legend>
         <RoutingPreferencesForm
           bind:value={sections.constraints}
           id="policy-constraints-{scope}-{id}"
@@ -229,83 +245,62 @@
           disabled={!canManage || busy}
           onChange={(value) => section('defaults', value)}
         />
-        <details>
-          <summary>Advanced policy and permitted strategies</summary>
-          <label for="routing-policy-{scope}-{id}">Policy configuration</label>
-          <textarea
-            id="routing-policy-{scope}-{id}"
-            rows="16"
-            spellcheck="false"
-            oninput={(event) => {
-              text = event.currentTarget.value;
-              dirty = true;
-              editSerial += 1;
-              notice = '';
-              syncSections();
-            }}
-            bind:value={text}></textarea>
-          <p class="help">
-            Use <code>constraints.only</code> or <code>constraints.ignore</code>
-            with <code>vendor:deepseek</code> or <code>provider:UUID</code>.
-            Privacy controls are <code>deny_data_collection</code> and
-            <code>require_zero_data_retention</code>. Set
-            <code>require_parameters</code>
-            to require declared parameter support. Defaults support
-            <code>order</code>, <code>strategy</code>, and
+        <Advanced label="Advanced policy and permitted strategies">
+          <div class="form-field">
+            <label for="routing-policy-{scope}-{id}">
+              Policy configuration
+            </label>
+            <textarea
+              id="routing-policy-{scope}-{id}"
+              class="mono"
+              rows="16"
+              spellcheck="false"
+              oninput={(event) => {
+                text = event.currentTarget.value;
+                dirty = true;
+                editSerial += 1;
+                staged = false;
+                syncSections();
+              }}
+              bind:value={text}></textarea>
+          </div>
+          <p class="section-help">
+            Use <code>constraints.only</code> or
+            <code>constraints.ignore</code> with <code>vendor:deepseek</code> or
+            <code>provider:UUID</code>. Privacy controls are
+            <code>deny_data_collection</code> and
+            <code>require_zero_data_retention</code>,
+            <code>require_parameters</code> requires declared parameter support,
+            and defaults support <code>order</code>, <code>strategy</code> and
             <code>allow_fallbacks</code>.
           </p>
-        </details>
-        {#if canManage}<button
-            class="button button-primary"
+        </Advanced>
+      </fieldset>
+      {#if canManage}<div class="form-actions is-sticky">
+          <button
+            class={[
+              'button',
+              scope === 'route-draft' ? 'button-secondary' : 'button-primary'
+            ]}
             type="submit"
-            disabled={conflict || invalidSections}
+            disabled={busy || policy.isFetching || conflict || invalidSections}
+            aria-busy={busy || undefined}
           >
             {busy ? 'Saving…' : 'Save routing policy'}
-          </button>{/if}
-      </fieldset>
+          </button>
+        </div>{/if}
     </form>
+  {:else if policy.isPending}
+    <Skeleton label="Loading routing policy…" />
   {/if}
 </section>
 
 <style>
-  .policy {
-    padding: 1.5rem;
-    margin-top: 1.5rem;
-  }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  p {
-    color: var(--foreground-muted);
-  }
   fieldset {
-    border: 0;
+    display: grid;
+    min-width: 0;
+    gap: var(--space-section);
+    margin: 0;
     padding: 0;
-  }
-  /* The textarea sits outside .form-field, so the shared control recipe is
-     restated here. */
-  textarea {
-    display: block;
-    width: 100%;
-    min-height: 7rem;
-    margin-top: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    font-family: var(--font-mono);
-    resize: vertical;
-    transition: border-color var(--motion);
-  }
-  textarea:hover {
-    border-color: var(--border-strong);
-  }
-  .help {
-    font-size: 0.85rem;
-    line-height: 1.5;
   }
 </style>

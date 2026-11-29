@@ -7,6 +7,7 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
 
@@ -84,9 +85,13 @@
       const { plugin, created } = await installPlugin(upload);
       form.reset();
       module = null;
-      notice = created
-        ? `Installed ${pluginTitle(plugin)}. Review its origins and approve it before it can be used.`
-        : `${pluginTitle(plugin)} is already installed; nothing changed.`;
+      if (created)
+        notice = `Installed ${pluginTitle(plugin)}. Review its origins and approve it before it can be used.`;
+      else
+        notify(
+          `${pluginTitle(plugin)} is already installed; nothing changed.`,
+          'info'
+        );
     });
   }
 
@@ -94,7 +99,9 @@
     await run(`approve-${plugin.digest}`, async () => {
       await approvePlugin(plugin);
       reviewing = '';
-      notice = `Approved ${pluginTitle(plugin)}. It may now reach its declared origins.`;
+      notify(
+        `Approved ${pluginTitle(plugin)}. It may now reach its declared origins.`
+      );
     });
   }
 
@@ -113,7 +120,7 @@
     await run(`uninstall-${plugin.digest}`, async () => {
       await uninstallPlugin(plugin);
       if (reviewing === plugin.digest) reviewing = '';
-      notice = `Uninstalled ${pluginTitle(plugin)}.`;
+      notify(`Uninstalled ${pluginTitle(plugin)}.`);
     });
   }
 </script>
@@ -122,28 +129,25 @@
 
 <PageHeader
   title="Plugins"
-  description="Provider plugins supply authentication and hosting around built-in dialects. OpenLLMProxy runs them confined and stores each module by its digest. A plugin can't be used until an owner approves the origins it declares. A deployment may also enable experimental unconfined plugins, which an owner permits one by one."
+  description="Add provider authentication and hosting. Uploaded modules run confined, and an owner approves their declared origins before use. A deployment can also enable unconfined plugins, which an owner permits one by one."
 />
-{#if error}<div class="plugin-banner">
+{#if error}<div class="notice">
     <Callout tone="danger">{error}</Callout>
   </div>{/if}
-{#if notice}<div class="plugin-banner">
+{#if notice}<div class="notice">
     <Callout tone="success">{notice}</Callout>
   </div>{/if}
 
 {#if canManage}
-  <section class="card install-panel" aria-labelledby="plugin-install-heading">
-    <div>
-      <p class="eyebrow">Install</p>
-      <h2 id="plugin-install-heading">Upload a plugin module</h2>
-      <p>
-        OpenLLMProxy reads the manifest the module declares and holds the plugin
-        until you approve its origins. Upstream terms of use are the operator's
-        responsibility.
-      </p>
-    </div>
+  <section class="card stack-card" aria-labelledby="plugin-install-heading">
+    <h2 id="plugin-install-heading">Upload a plugin module</h2>
+    <p class="section-help">
+      OpenLLMProxy reads the manifest the module declares and holds the plugin
+      until you approve its origins. Upstream terms of use are the operator's
+      responsibility.
+    </p>
     <form onsubmit={install} novalidate>
-      <label>
+      <label class="form-field">
         <span>Plugin module (.wasm)</span><input
           type="file"
           accept=".wasm,application/wasm"
@@ -154,6 +158,7 @@
       <button
         class="button button-primary"
         type="submit"
+        aria-busy={pluginAction.key === 'install'}
         disabled={pluginAction.key === 'install'}
       >
         {pluginAction.key === 'install' ? 'Installing…' : 'Install plugin'}
@@ -207,43 +212,23 @@
 {/if}
 
 <style>
-  .plugin-banner {
-    margin-bottom: 1rem;
+  .notice {
+    margin-bottom: var(--space);
   }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .install-panel {
+  form {
     display: flex;
-    align-items: start;
-    justify-content: space-between;
-    gap: 2rem;
-    margin-bottom: 1rem;
-    padding: 1.5rem;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space);
   }
-  .install-panel p {
-    margin: 0.4rem 0 0;
-    color: var(--foreground-muted);
-  }
-  .install-panel form {
-    display: grid;
-    gap: 0.65rem;
-  }
-  .install-panel label {
-    display: grid;
-    gap: 0.4rem;
-    font-weight: 500;
-  }
-  .install-panel input[type='file'] {
-    max-width: 100%;
-    color: var(--foreground);
-    font-weight: 400;
+  form label {
+    min-width: min(100%, 20rem);
+    flex: 1 1 20rem;
+    max-width: 32rem;
   }
   .plugin-list {
     display: grid;
-    gap: 1rem;
+    gap: var(--space);
+    margin-top: 1.5rem;
   }
 </style>

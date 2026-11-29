@@ -6,7 +6,7 @@
   import ProviderConnectionFields from './ProviderConnectionFields.svelte';
   import PluginProfileField from './PluginProfileField.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import NavIcon from '#lib/components/NavIcon.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from './wizard/connectionValidation';
@@ -124,8 +124,8 @@
             <option value={preset.id}>{preset.label}</option>
           {/each}
         </select><small>
-          Presets fill reviewed connector values. Custom endpoint preserves the
-          fully manual path.
+          Presets fill reviewed connector values. Custom endpoint keeps every
+          field manual.
         </small>
       </div>{/if}
     {#if selectedVendor}<div class="vendor-note full" aria-live="polite">
@@ -207,16 +207,16 @@
           </small>
         {/snippet}
       </FormField>{/if}
-    {#if grantRequired}<div class="identity-note full">
-        <strong>Grant enrollment</strong><span>
-          This profile authenticates with a grant instead of a pasted
-          credential. {signInNext
-            ? 'After saving, sign in to the upstream account as the plugin directs: paste back what its authorization page returns, or approve its device code.'
-            : 'The draft holds a grant from an earlier sign-in.'} OLP keeps the grant
-          encrypted; the console never sees it.
-        </span>
+    {#if grantRequired}<div class="full">
+        <Callout title="Grant enrollment">
+          This profile signs in with a grant instead of a pasted credential.
+          {signInNext
+            ? 'After saving, follow the plugin to sign in upstream by pasting back what its page returns or approving its device code.'
+            : 'The draft holds a grant from an earlier sign-in.'}
+          OLP keeps the grant encrypted and the console never sees it.
+        </Callout>
       </div>{:else if credentialRequired}<div class="form-field full">
-        <label>
+        <label class="check-field">
           <input
             type="checkbox"
             bind:checked={draft.useExternalCredential}
@@ -248,12 +248,12 @@
             The plugin's hosting adaptation places it in the headers and query
             parameters the profile declares.{/if}
         </small>
-      </div>{:else}<div class="identity-note full">
-        <strong>No stored credential</strong><span>
+      </div>{:else}<div class="full">
+        <Callout title="No stored credential">
           {draft.authMode === 'none'
             ? 'No authentication will be sent to this endpoint.'
             : 'This provider uses the workload identity available to the OLP process.'}
-        </span>
+        </Callout>
       </div>{/if}
   </div>
   <ProviderProfileEditor
@@ -262,10 +262,11 @@
     disabled={Boolean(busy)}
     onChange={() => {}}
   />
-  <div class="form-actions">
+  <div class="form-actions is-sticky">
     <button
       class="button button-primary"
       type="submit"
+      aria-busy={busy === 'create'}
       disabled={Boolean(busy)}
     >
       {busy === 'create'
@@ -275,68 +276,44 @@
         : signInNext
           ? 'Save and sign in upstream'
           : 'Save and test connection'}
-      <NavIcon name="arrow" />
     </button>
   </div>
 </form>
 
 <style>
   .editor {
-    padding: 1.5rem;
-  }
-  .form-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-    margin-top: 1.35rem;
-  }
-  .identity-note {
     display: grid;
-    gap: 0.15rem;
-    padding: 0.8rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
+    gap: var(--space);
+    padding: var(--pad-card);
   }
-  .identity-note strong {
-    color: var(--foreground);
-  }
-  .identity-note.full {
+
+  .full {
     grid-column: 1 / -1;
   }
+
   .vendor-note {
     display: grid;
-    gap: 0.3rem;
-    padding: 0.85rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
+    gap: 0.25rem;
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius-card);
+    background: var(--surface-subtle);
     color: var(--foreground-muted);
     font-size: var(--text-body-sm);
   }
-  .vendor-note strong {
-    color: var(--foreground);
-  }
+
+  .vendor-note strong,
   .vendor-note code {
     color: var(--foreground);
   }
+
+  .vendor-note code {
+    overflow-wrap: anywhere;
+    font-size: var(--text-control-sm);
+  }
+
   .vendor-note a {
     color: var(--foreground);
-    font-weight: 400;
     text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 4px;
-    transition:
-      color var(--motion),
-      text-decoration-color var(--motion);
-  }
-  .vendor-note a:hover {
-    color: var(--foreground-hover);
-    text-decoration-color: currentColor;
-  }
-  code {
-    font-size: var(--text-caption);
+    text-underline-offset: 0.25rem;
   }
 </style>

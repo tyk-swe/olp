@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { page } from '$app/state';
@@ -20,10 +20,8 @@
     queryFn: ({ signal }) => listSAMLIdentities(signal)
   }));
   const saml = useAction();
-  let password = $state(''),
-    notice = $state('');
+  let password = $state('');
   async function act(kind: 'saml_link' | 'saml_unlink', id?: string) {
-    notice = '';
     await saml.run(
       async (): Promise<SamlOutcome> => {
         const verified =
@@ -54,27 +52,28 @@
         await authLifecycle.validateSession();
         await client.invalidateQueries({ queryKey: profileKeys.current() });
         if (!current()) return;
-        notice = 'SAML identity unlinked. Previous sessions were revoked.';
+        notify('SAML identity unlinked. Previous sessions were revoked.');
       },
       { fallback: 'The SAML identity operation could not be completed.' }
     );
   }
 </script>
 
-<section class="card" aria-label="SAML identities">
+<section class="card stack-card" aria-label="SAML identities">
   <h2>Linked SAML identities</h2>
-  <p>
+  <p class="section-help">
     Linking requires fresh authentication and a new signed identity-provider
     response. An email match alone never links an account. Unlinking must leave
     another usable sign-in method.
   </p>
   {#if saml.error}<p class="inline-problem" role="alert">
       {saml.error}
-    </p>{/if}{#if notice}<Callout tone="success">{notice}</Callout>{/if}
+    </p>{/if}
   <QueryView
     query={identities}
     loading="Loading SAML identities…"
     failure={errorMessage(identities.error, 'SAML identities are unavailable.')}
+    compact
   >
     {#if hasLocalPassword}<div class="form-field">
         <label for="saml-identity-password">
@@ -92,19 +91,19 @@
       >
         <div>
           <strong>{identity.email_at_link}</strong>
-          <p>{identity.issuer}</p>
+          <small>{identity.issuer}</small>
           <small>Subject: {identity.subject}</small>
         </div>
         <button
-          class="button button-secondary"
+          class="button button-secondary button-sm"
           disabled={saml.busy}
           onclick={() => act('saml_unlink', identity.id)}
         >
           Unlink SAML identity
         </button>
-      </div>{:else}<p>No SAML identities linked.</p>{/each}
+      </div>{:else}<p class="section-help">No SAML identities linked.</p>{/each}
     {#if identities.data?.linking_available}<button
-        class="button button-primary"
+        class="button button-secondary"
         disabled={saml.busy}
         onclick={() => act('saml_link')}
       >
@@ -114,25 +113,28 @@
 </section>
 
 <style>
-  section {
-    padding: 1.25rem;
-    display: grid;
-    gap: 1rem;
+  .inline-problem {
+    margin: 0;
   }
-  h2 {
-    font-weight: 500;
-  }
+
   .identity {
     display: flex;
     flex-wrap: wrap;
-    gap: 1rem;
-    justify-content: space-between;
     align-items: center;
-    border-top: 1px solid var(--border);
-    padding-top: 1rem;
+    justify-content: space-between;
+    gap: var(--space);
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-hairline);
   }
-  p,
+
+  .identity > div {
+    display: grid;
+    min-width: 0;
+    gap: 0.125rem;
+  }
+
   small {
+    color: var(--foreground-muted);
     overflow-wrap: anywhere;
   }
 </style>

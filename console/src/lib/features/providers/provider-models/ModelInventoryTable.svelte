@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { formatInteger, stateLabel } from '#lib/format.js';
+  import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { metadataFacts } from '#lib/features/providers/provider-models/modelMetadata.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
   import type { ProviderModelInventory } from '#lib/features/providers/models.js';
@@ -23,15 +23,12 @@
   } = $props();
 </script>
 
-{#if updating}
-  <p class="updating" role="status">Updating…</p>
-{/if}
 <ScrollTable label="Provider models" busy={updating}>
   <table class="data-table">
     <thead>
       <tr>
         <th>Model</th><th>Provider</th><th>Context</th><th>Max output</th><th>
-          Capability tuples / provenance
+          Capabilities and source
         </th><th>Route eligibility</th>
       </tr>
     </thead><tbody>
@@ -59,7 +56,10 @@
             {/if}
           </td>
           <td>
-            <a href={resolve(`providers/${entry.provider_id}`)}>
+            <a
+              class="table-link"
+              href={resolve(`providers/${entry.provider_id}`)}
+            >
               {entry.provider_name}
             </a>
             <br />
@@ -71,16 +71,18 @@
             <div class="capabilities">
               {#each entry.model.capabilities as capability (`${capability.operation}-${capability.surface}-${capability.mode}`)}<span
                   class:success={capability.source === 'certified'}
-                  class:accent={capability.source !== 'certified'}
                   class="badge"
                 >
-                  <strong>{capability.operation}</strong>
-                  {capability.surface} · {capability.mode} · {capability.source}
+                  <strong>{stateTitle(capability.operation)}</strong>
+                  {stateLabel(capability.surface)} · {stateLabel(
+                    capability.mode
+                  )} ·
+                  {stateLabel(capability.source)}
                 </span>{/each}
             </div>
           </td>
           <td>
-            <label class="eligibility">
+            <label class="check-field">
               {#key `${entry.model.id}:${eligibilityVersion}`}<input
                   type="checkbox"
                   checked={entry.model.enabled}
@@ -103,18 +105,18 @@
     font-size: var(--text-caption);
   }
   .model-facts {
-    margin-top: 0.4rem;
     max-width: 22rem;
+    margin-top: 0.4rem;
   }
   .model-facts summary {
-    cursor: pointer;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
   .model-facts dl {
     display: grid;
-    margin: 0.5rem 0 0;
     gap: 0.3rem;
+    margin-top: 0.5rem;
+    font-size: var(--text-caption);
   }
   .model-facts div {
     display: grid;
@@ -123,27 +125,9 @@
   }
   .model-facts dt {
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
   }
   .model-facts dd {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
     overflow-wrap: anywhere;
-  }
-  td a {
-    color: var(--foreground);
-    font-weight: 400;
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 4px;
-    transition:
-      color var(--motion),
-      text-decoration-color var(--motion);
-  }
-  td a:hover {
-    color: var(--foreground-hover);
-    text-decoration-color: currentColor;
   }
   .capabilities {
     display: flex;
@@ -153,13 +137,7 @@
   }
   .capabilities .badge {
     gap: 0.25rem;
-  }
-  .eligibility {
-    display: inline-flex;
-    min-height: 2.75rem;
-    align-items: center;
-    gap: 0.5rem;
-    font-weight: 500;
+    white-space: normal;
   }
   .lifecycle-notice {
     display: block;

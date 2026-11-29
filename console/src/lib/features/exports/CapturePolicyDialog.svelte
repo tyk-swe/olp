@@ -3,6 +3,7 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import CaptureExpiryField from './CaptureExpiryField.svelte';
+  import { stateTitle } from '#lib/format.js';
   import type {
     CapturePolicy,
     CaptureSinkOption
@@ -94,9 +95,8 @@
   placement="side"
   {onClose}
 >
-  {#if error}<Callout tone="danger">{error}</Callout>{/if}
-  <form class="create-form" onsubmit={onSubmit}>
-    <fieldset class="submission-fields" disabled={busy}>
+  <form onsubmit={onSubmit}>
+    <fieldset disabled={busy}>
       <div class="form-grid">
         <ProjectScopeField
           id="policy-project"
@@ -138,16 +138,16 @@
         <fieldset class="form-field">
           <legend>Include</legend>
           {#each CAPTURE_PARTS as part (part)}
-            <label class="inline-check">
+            <label class="check-field">
               <input
                 type="checkbox"
                 checked={policyInclude.includes(part)}
                 onchange={() => toggleInclude(part)}
-              />{part}
+              />{stateTitle(part)}
             </label>
           {/each}
         </fieldset>
-        <fieldset class="form-field">
+        <fieldset class="form-field full">
           <legend>Redactors in order</legend>
           <label for="policy-redactor">Local detector name</label>
           <input
@@ -165,7 +165,7 @@
           </datalist>
           <button
             type="button"
-            class="text-button"
+            class="button button-secondary button-sm add"
             onclick={addRedactor}
             disabled={!redactorName.trim() || policyRedactors.length >= 128}
           >
@@ -174,25 +174,28 @@
           <ol>
             {#each policyRedactors as name, index (name)}
               <li>
-                {name}
+                <span>{name}</span>
                 <button
                   type="button"
+                  class="button button-quiet button-sm"
                   aria-label={`Move ${name} up`}
                   disabled={index === 0}
                   onclick={() => moveRedactor(index, -1)}
                 >
-                  ↑
+                  Up
                 </button>
                 <button
                   type="button"
+                  class="button button-quiet button-sm"
                   aria-label={`Move ${name} down`}
                   disabled={index === policyRedactors.length - 1}
                   onclick={() => moveRedactor(index, 1)}
                 >
-                  ↓
+                  Down
                 </button>
                 <button
                   type="button"
+                  class="button button-quiet button-sm"
                   aria-label={`Remove ${name}`}
                   onclick={() =>
                     (policyRedactors = policyRedactors.filter(
@@ -215,7 +218,7 @@
             </p>
             <button
               type="button"
-              class="text-button"
+              class="button button-quiet button-sm add"
               onclick={() => (refreshRedactors = true)}
               disabled={refreshRedactors || !policyRedactors.length}
             >
@@ -260,35 +263,71 @@
           current={editingPolicy?.expires_at}
           onChange={(expiry) => (policyExpiry = expiry)}
         />
-        <div class="form-field">
-          <label class="inline-check">
-            <input type="checkbox" bind:checked={policyEnabled} />Enabled
-          </label>
-        </div>
-      </div>
-      <div class="form-actions">
-        {#if editingPolicy}<button
-            class="button button-secondary"
-            type="button"
-            onclick={onCancel}
-          >
-            Cancel
-          </button>{/if}
-        <button
-          class="button button-primary"
-          type="submit"
-          disabled={busy ||
-            !policySinkId ||
-            !policyRatio.trim() ||
-            !policyInclude.length}
-        >
-          {busy
-            ? 'Saving…'
-            : editingPolicy
-              ? 'Save capture policy'
-              : 'Create capture policy'}
-        </button>
+        <label class="check-field">
+          <input type="checkbox" bind:checked={policyEnabled} />Enabled
+        </label>
       </div>
     </fieldset>
+    <div class="form-actions is-sticky">
+      {#if error}
+        <div class="problem"><Callout tone="danger">{error}</Callout></div>
+      {/if}
+      <button
+        class="button button-primary"
+        type="submit"
+        aria-busy={busy}
+        disabled={busy ||
+          !policySinkId ||
+          !policyRatio.trim() ||
+          !policyInclude.length}
+      >
+        {busy
+          ? 'Saving…'
+          : editingPolicy
+            ? 'Save capture policy'
+            : 'Create capture policy'}
+      </button>
+      <button
+        class="button button-secondary"
+        type="button"
+        disabled={busy}
+        onclick={onCancel}
+      >
+        Cancel
+      </button>
+    </div>
   </form>
 </Dialog>
+
+<style>
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  legend {
+    margin-bottom: 0.375rem;
+    font-weight: 500;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .add {
+    justify-self: start;
+  }
+
+  .form-actions.is-sticky {
+    margin-top: 1rem;
+  }
+
+  .problem {
+    flex-basis: 100%;
+  }
+</style>

@@ -3,9 +3,14 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import PricingRevisionForm from './PricingRevisionForm.svelte';
   import {
@@ -22,7 +27,7 @@
     resetCursor
   } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { dateTimeLocalValue, formatDate } from '#lib/format.js';
+  import { dateTimeLocalValue, formatDate, stateTitle } from '#lib/format.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
 
@@ -69,7 +74,8 @@
     return {
       queryKey: pricingKeys.page(cursor),
       enabled: services.limitsEnforced,
-      queryFn: () => listPricing(cursor)
+      queryFn: () => listPricing(cursor),
+      placeholderData: keepPreviousData
     };
   });
 
@@ -111,17 +117,13 @@
 </script>
 
 {#if services.gatewayAvailable}
-  <section class="settings-section" aria-labelledby="pricing-title">
-    <div class="section-heading">
-      <div>
-        <h2 class="sr-only" id="pricing-title">Pricing revisions</h2>
-        <p>
-          Prices are exact decimals. A missing price remains visibly unpriced
-          and is never treated as zero. An empty cached input rate bills cached
-          tokens at the full input rate.
-        </p>
-      </div>
-    </div>
+  <section aria-labelledby="pricing-title">
+    <h2 class="sr-only" id="pricing-title">Pricing revisions</h2>
+    <p class="section-help">
+      Prices are exact decimals, and a missing price stays visibly unpriced
+      instead of counting as zero. An empty cached input rate bills cached
+      tokens at the full input rate.
+    </p>
     {#if !canEditPricing}<ReadOnlyNote>
         Your role can view pricing revisions but not create them.
       </ReadOnlyNote>{/if}
@@ -138,9 +140,8 @@
       onSubmit={addPricing}
     />
 
-    {#if services.pending}<div class="loading-state" role="status">
-        Loading installation capabilities…
-      </div>
+    {#if services.pending}
+      <Skeleton label="Loading installation capabilities…" />
     {:else if services.error}<Callout tone="danger">
         Installation capabilities are unavailable, so pricing revisions cannot
         be listed.
@@ -164,7 +165,9 @@
         loading="Loading revisions…"
         failure={errorMessage(pricing.error)}
         retryLabel="Try again"
-        emptyWhen={pricing.data?.items.length === 0 &&
+        updating={pricing.isPlaceholderData}
+        emptyWhen={!pricing.isPlaceholderData &&
+          pricing.data?.items.length === 0 &&
           pricingPagination.history.length === 0}
       >
         {#snippet empty()}
@@ -172,7 +175,7 @@
             Usage cost will be marked unpriced.
           </EmptyState>
         {/snippet}
-        <div class="revision-list">
+        <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
           {#each pricing.data?.items ?? [] as revision (revision.id)}
             <details class="card">
               <summary>
@@ -222,7 +225,7 @@
                           </strong>{#if price.provider_id}<small>
                               {price.provider_id}
                             </small>{/if}<small>{price.model}</small>
-                        </td><td>{price.operation}</td><td>
+                        </td><td>{stateTitle(price.operation)}</td><td>
                           {price.input_per_million ?? '—'}
                         </td><td>
                           {price.cached_input_per_million ?? 'Billed as input'}
@@ -248,7 +251,7 @@
         <CursorPagination
           {...cursorPaginationProps(
             pricingPagination,
-            pricing.data?.nextCursor
+            pricing.isPlaceholderData ? null : pricing.data?.nextCursor
           )}
           label="Pricing revision pages"
         />
@@ -258,24 +261,6 @@
 {/if}
 
 <style>
-  .settings-section {
-    margin-top: 2.5rem;
-  }
-  .section-heading {
-    margin-bottom: 1rem;
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .section-heading p:last-child {
-    max-width: 44rem;
-    margin: 0.5rem 0 0;
-    color: var(--foreground-muted);
-    line-height: 1.5;
-  }
   summary .mono {
     font-size: var(--text-caption);
     overflow-wrap: anywhere;
@@ -283,13 +268,14 @@
   .revision-list {
     display: grid;
     gap: 0.75rem;
-    margin-top: 1rem;
+    margin-top: 1.5rem;
   }
   details {
     overflow: hidden;
   }
-  /* The price table sits flush inside its revision card; the hairline on top
-     separates it from the summary instead of stacking a second frame. */
+  details :global(.scroll-table) {
+    margin-top: 0;
+  }
   details :global(.table-shell) {
     border: 0;
     border-top: 1px solid var(--border-hairline);
@@ -301,7 +287,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.75rem 1.25rem;
+    padding: 0.75rem var(--pad-card);
     cursor: pointer;
   }
   summary strong,

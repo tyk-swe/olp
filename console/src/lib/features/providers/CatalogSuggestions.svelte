@@ -41,20 +41,19 @@
   {@const catalog = suggestions.data.catalog}
   <section class="catalog-suggestions" aria-labelledby="catalog-heading">
     <h3 id="catalog-heading">Reference catalog facts</h3>
-    <p class="note">
-      The signed reference catalog, published {formatDate(
-        catalog.published_at
-      )}, documents {suggestions.data.items.length} of these models under the
-      <code>{suggestions.data.vendor_id}</code> vendor. Accepting stores its facts
-      as operator facts tagged with the catalog's digest. It changes the provider
-      configuration, so certified capabilities return to declared and must be certified
-      again; the catalog certifies nothing.
+    <p class="section-help">
+      The signed reference catalog from {formatDate(catalog.published_at)}
+      documents {suggestions.data.items.length} of these models under
+      <code>{suggestions.data.vendor_id}</code>. Accepting saves its facts,
+      tagged with the catalog digest, and changes the provider configuration.
+      Certified capabilities return to declared and must be certified again. The
+      catalog certifies nothing.
     </p>
     <ul>
       {#each suggestions.data.items as item (item.model_id)}
         {@const notice = lifecycleNotice(item.lifecycle)}
         <li>
-          <label class="suggestion-head">
+          <label class="check-field">
             <input
               type="checkbox"
               value={item.upstream_model}
@@ -111,6 +110,7 @@
     </ul>
     {#if canManage}<button
         class="button button-secondary"
+        aria-busy={busy === 'catalog-accept'}
         type="button"
         disabled={locked ||
           editorView.refreshPending ||
@@ -129,44 +129,28 @@
   .catalog-suggestions {
     display: grid;
     gap: 0.75rem;
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--border);
-  }
-  h3 {
-    margin: 0;
-    font-size: var(--text-body);
-  }
-  .note,
-  .changes,
-  .hints {
-    margin: 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
   ul {
     display: grid;
     gap: 0.75rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   li {
     display: grid;
     gap: 0.3rem;
   }
-  .suggestion-head {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-  .suggestion-head small {
+  small {
     margin-left: 0.4rem;
     color: var(--foreground-muted);
   }
+  .changes,
+  .hints {
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
+  }
   .conflict,
   .lifecycle {
-    margin: 0;
     color: var(--warning);
     font-size: var(--text-body-sm);
   }
@@ -176,7 +160,7 @@
   dl {
     display: grid;
     gap: 0.2rem;
-    margin: 0.4rem 0 0;
+    margin-top: 0.4rem;
     font-size: var(--text-caption);
   }
   dl div {
@@ -185,9 +169,6 @@
   }
   dt {
     color: var(--foreground-muted);
-  }
-  dd {
-    margin: 0;
   }
   button {
     justify-self: start;

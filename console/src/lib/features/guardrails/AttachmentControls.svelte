@@ -38,6 +38,7 @@
       class="button button-secondary"
       type="button"
       disabled={action.busy}
+      aria-busy={action.busy || undefined}
       onclick={() =>
         action.run(
           () =>

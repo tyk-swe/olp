@@ -63,7 +63,7 @@
   });
 </script>
 
-<button class="text-button" type="button" onclick={show}>
+<button class="button button-quiet button-sm" type="button" onclick={show}>
   {actionId ? 'Test status' : 'Send test'}
 </button>
 
@@ -81,8 +81,13 @@
             ? 'A new test could deliver another message.'
             : 'This does not trigger any notification rules.'}
         </p>
-        <div class="test-actions">
-          <button class="button" type="button" data-autofocus onclick={close}>
+        <div class="form-actions">
+          <button
+            class="button button-secondary"
+            type="button"
+            data-autofocus
+            onclick={close}
+          >
             Cancel
           </button>
           <button class="button button-primary" type="button" onclick={confirm}>
@@ -112,18 +117,19 @@
               Error code: <code>{result.failure}</code>
             </p>{/if}
         </div>
-        <div class="test-actions">
+        <div class="form-actions">
           <button
-            class="button"
+            class="button button-secondary"
             type="button"
             disabled={action.busy}
+            aria-busy={action.busy}
             onclick={refresh}
           >
             Refresh status
           </button>
           {#if result?.status === 'missing' || (!result && !action.busy)}
             <button
-              class="button"
+              class="button button-secondary"
               type="button"
               disabled={action.busy}
               onclick={() => send(actionId)}
@@ -132,7 +138,7 @@
             </button>
           {:else if result && result.status !== 'pending'}
             <button
-              class="button"
+              class="button button-secondary"
               type="button"
               disabled={action.busy}
               onclick={() => (confirming = true)}
@@ -147,11 +153,8 @@
 {/if}
 
 <style>
-  .test-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: end;
-    gap: 0.5rem;
+  .form-actions {
+    justify-content: flex-end;
     margin-top: 1rem;
   }
 </style>

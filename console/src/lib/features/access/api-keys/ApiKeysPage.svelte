@@ -20,6 +20,7 @@
   import ApiKeyInventory from '#lib/features/access/api-keys/ApiKeyInventory.svelte';
   import ApiKeyPolicyForm from '#lib/features/access/api-keys/ApiKeyPolicyForm.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ApiKeySecretDialog from '#lib/features/access/api-keys/ApiKeySecretDialog.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
@@ -182,7 +183,7 @@
 {/if}
 
 {#if keyId && loaded.isPending}
-  <div class="loading-state" role="status">Loading API key…</div>
+  <Skeleton label="Loading API key…" />
 {:else if keyId && loaded.isError && !loaded.data}
   <Callout tone="danger" title="API key didn’t load">
     {errorMessage(loaded.error)}

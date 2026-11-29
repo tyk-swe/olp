@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import type { ApiKeyFormState } from './apiKeyPolicy.js';
   import type { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
@@ -43,9 +44,10 @@
     <div class="form-field">
       <label for="budget-group">
         Shared budget group (optional)
-      </label>{#if groups.isPending}<span class="inline-status" role="status">
-          Loading groups…
-        </span>{:else}<select
+      </label>{#if groups.isPending}<Skeleton
+          label="Loading groups…"
+          rows={1}
+        />{:else}<select
           id="budget-group"
           bind:value={form.budgetGroupId}
           disabled={!canManage}
@@ -184,56 +186,38 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  section {
-    padding-top: 1.5rem;
-    border-top: 1px solid var(--border-hairline);
-  }
-  .budget-inputs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .budget-detail {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.75rem;
-    margin-top: 1rem;
+    gap: var(--space-tight);
   }
+
   .budget-detail div {
     display: grid;
-    gap: 0.35rem;
-    padding: 1rem;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
+    align-content: start;
+    gap: 0.25rem;
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius-item);
+    background: var(--surface-subtle);
   }
-  .budget-detail span {
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  .budget-detail strong {
-    font-size: 1.25rem;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
-    line-height: 1.2;
-  }
+
+  .budget-detail span,
   .budget-detail small {
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
+
+  .budget-detail strong {
+    font-size: var(--text-body);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
   .budget-detail .danger-text {
     color: var(--danger);
   }
-  @media (max-width: 48rem) {
-    .budget-inputs,
+
+  @media (max-width: 40rem) {
     .budget-detail {
       grid-template-columns: 1fr;
     }

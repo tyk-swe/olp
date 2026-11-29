@@ -4,8 +4,8 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import { createQuery } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import { stateTitle } from '#lib/format.js';
   import { listExposures } from './api';
   import { agentKeys } from './agentKeys';
   import ListPager from './ListPager.svelte';
@@ -14,7 +14,8 @@
   const pagination = $state(emptyCursorHistory());
   const exposure = createQuery(() => ({
     queryKey: agentKeys.exposures(filter, pagination.cursor),
-    queryFn: () => listExposures(filter, pagination.cursor)
+    queryFn: () => listExposures(filter, pagination.cursor),
+    placeholderData: keepPreviousData
   }));
 </script>
 
@@ -37,13 +38,13 @@
 <QueryView
   query={exposure}
   loading="Loading exposure…"
-  failure={errorMessage(exposure.error)}
-  emptyWhen={!exposure.data?.items.length}
+  updating={exposure.isFetching}
+  emptyWhen={!exposure.isPlaceholderData && !exposure.data?.items.length}
 >
   {#snippet empty()}
     <EmptyState title="No execution debit records" />
   {/snippet}
-  <ScrollTable label="Provisional exposure">
+  <ScrollTable label="Provisional exposure" busy={exposure.isFetching}>
     <table class="data-table">
       <thead>
         <tr>
@@ -59,7 +60,7 @@
         {#each exposure.data?.items ?? [] as value (value.id)}<tr>
             <td>
               <code>{value.id}</code><br /><code>{value.api_key_id}</code>
-            </td><td>{value.state}</td><td>{value.currency}</td><td>
+            </td><td>{stateTitle(value.state)}</td><td>{value.currency}</td><td>
               {value.remaining_cost} / {value.remaining_charge}
             </td><td>{value.observed_cost} / {value.observed_charge}</td><td>
               {value.bound_violation ? 'Yes, investigate' : 'No'}

@@ -38,8 +38,8 @@
 
 <PageTitle title="Reconciliation" />
 
-<form class="toolbar range" aria-label="Time range" onsubmit={apply}>
-  <label class="filter-control">
+<form class="filter-bar" aria-label="Time range" onsubmit={apply}>
+  <label class="form-field">
     From <input
       name="start"
       value={shown.start}
@@ -47,7 +47,7 @@
       required
     />
   </label>
-  <label class="filter-control">
+  <label class="form-field">
     To <input name="end" value={shown.end} type="datetime-local" required />
   </label>
   <button class="button button-secondary" type="submit">Apply</button>
@@ -61,10 +61,3 @@
     end={applied.filters.end}
   />
 {/if}
-
-<style>
-  .range {
-    align-items: end;
-    justify-content: flex-start;
-  }
-</style>

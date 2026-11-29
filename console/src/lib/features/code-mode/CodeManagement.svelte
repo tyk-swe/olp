@@ -3,7 +3,11 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import {
     listCodeAccounts,
     listCodePools,
@@ -20,6 +24,9 @@
   } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { codeKeys } from './codeKeys';
   import { mutationError, type CodeEditing } from './presentation';
@@ -52,29 +59,33 @@
   const paging = $state(emptyCursorHistory());
   const publishMutation = useMutation();
   let error = $state('');
-  let notice = $state('');
+  let draftSaved = $state(false);
   let detail = $state('');
   const client = useQueryClient();
   const filters = $derived({ project_id: projectId, cursor: paging.cursor });
   const accounts = createQuery(() => ({
     queryKey: codeKeys.collection('accounts', filters),
     queryFn: ({ signal }) => listCodeAccounts(filters, signal),
-    enabled: kind === 'accounts'
+    enabled: kind === 'accounts',
+    placeholderData: keepPreviousData
   }));
   const pools = createQuery(() => ({
     queryKey: codeKeys.collection('pools', filters),
     queryFn: ({ signal }) => listCodePools(filters, signal),
-    enabled: kind === 'pools'
+    enabled: kind === 'pools',
+    placeholderData: keepPreviousData
   }));
   const routes = createQuery(() => ({
     queryKey: codeKeys.collection('routes', filters),
     queryFn: ({ signal }) => listCodeRoutes(filters, signal),
-    enabled: kind === 'routes'
+    enabled: kind === 'routes',
+    placeholderData: keepPreviousData
   }));
   const budgets = createQuery(() => ({
     queryKey: codeKeys.collection('budgets', filters),
     queryFn: ({ signal }) => listCodeBudgets(filters, signal),
-    enabled: kind === 'budgets'
+    enabled: kind === 'budgets',
+    placeholderData: keepPreviousData
   }));
   const selected = $derived({ accounts, pools, routes, budgets }[kind]);
 
@@ -126,10 +137,8 @@
   async function saved() {
     editing = null;
     onDraftChange(false);
-    notice =
-      kind === 'routes'
-        ? 'Draft saved. Publish to change serving configuration.'
-        : 'Changes saved.';
+    draftSaved = kind === 'routes';
+    if (kind !== 'routes') notify('Changes saved.');
     const refreshed = await readResult(() =>
       client.invalidateQueries(
         { queryKey: codeKeys.root },
@@ -151,13 +160,14 @@
     )
       return;
     error = '';
-    notice = '';
+    draftSaved = false;
     await publishMutation.submit(
       { id: route.id, etag: route.etag },
       (submission, requestId) => publishCodeRoute(submission, requestId),
       async (_, current) => {
-        notice =
-          'Route published without synthetic inference. Serving health and qualification remain separate.';
+        notify(
+          'Route published without synthetic inference. Serving health and qualification remain separate.'
+        );
         await client.invalidateQueries(
           { queryKey: codeKeys.root },
           { throwOnError: true }
@@ -176,32 +186,37 @@
   }
 </script>
 
-<div class="management">
-  <div class="actions">
+<div class="section management">
+  <div class="section-heading">
     <h2>{section.title}</h2>
-    {#if allowed}<button
+    <div class="page-actions">
+      {#if allowed}<button
+          type="button"
+          class="button button-primary button-sm"
+          disabled={!!editing || publishMutation.busy}
+          onclick={() => (editing = { kind })}
+        >
+          Create {section.noun}
+        </button>{/if}
+      <button
         type="button"
-        class="button button-primary"
-        disabled={!!editing || publishMutation.busy}
-        onclick={() => (editing = { kind })}
+        class="button button-secondary button-sm"
+        disabled={publishMutation.busy || selected.isFetching}
+        aria-busy={selected.isFetching}
+        onclick={() => selected.refetch()}
       >
-        Create {section.noun}
-      </button>{/if}
-    <button
-      type="button"
-      class="button button-secondary"
-      disabled={publishMutation.busy || selected.isFetching}
-      onclick={() => selected.refetch()}
-    >
-      Refresh
-    </button>
+        Refresh
+      </button>
+    </div>
   </div>
   {#if !allowed}<ReadOnlyNote>
       Read only. Changes require configure permission and project manager or
       global authority.
     </ReadOnlyNote>{/if}
-  {#if error}<p role="alert" class="field-error">{error}</p>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
+  {#if error}<p role="alert" class="inline-problem">{error}</p>{/if}
+  {#if draftSaved}<Callout tone="success">
+      Draft saved. Publish to change serving configuration.
+    </Callout>{/if}
   {#if editing}
     {#if inventory.isError}<Callout tone="danger">
         {errorMessage(inventory.error)}
@@ -232,35 +247,36 @@
           onSaved={saved}
           onCancel={() => (editing = null)}
         />{/key}
-    {:else}<p role="status">Loading editor choices…</p>{/if}
+    {:else}<Skeleton label="Loading editor choices…" rows={3} />{/if}
   {/if}
   <QueryView
     query={selected}
     loading={`Loading ${kind}…`}
-    emptyWhen={!selected.data?.items.length}
+    updating={selected.isPlaceholderData}
+    emptyWhen={!selected.isPlaceholderData && !selected.data?.items.length}
   >
-    {#snippet empty()}<p class="empty">
-        No {section.empty} in this project.
-      </p>{/snippet}
+    {#snippet empty()}
+      <EmptyState title={`No ${section.empty} in this project`} />
+    {/snippet}
     {#if kind === 'accounts'}
       <CodeAccountList
         items={accounts.data?.items ?? []}
         {allowed}
-        busy={!!editing || publishMutation.busy}
+        busy={!!editing || publishMutation.busy || accounts.isPlaceholderData}
         onEdit={(account) => (editing = { kind: 'accounts', current: account })}
       />
     {:else if kind === 'pools'}
       <CodePoolList
         items={pools.data?.items ?? []}
         {allowed}
-        busy={!!editing}
+        busy={!!editing || pools.isPlaceholderData}
         onEdit={(pool) => (editing = { kind: 'pools', current: pool })}
       />
     {:else if kind === 'routes'}
       <CodeRouteList
         items={routes.data?.items ?? []}
         {allowed}
-        busy={!!editing || publishMutation.busy}
+        busy={!!editing || publishMutation.busy || routes.isPlaceholderData}
         bind:detail
         {gatewayURL}
         onEdit={(route) => (editing = { kind: 'routes', current: route })}
@@ -270,13 +286,16 @@
       <CodeBudgetList
         items={budgets.data?.items ?? []}
         {allowed}
-        busy={!!editing}
+        busy={!!editing || budgets.isPlaceholderData}
         onEdit={(budget) => (editing = { kind: 'budgets', current: budget })}
       />
     {/if}
   </QueryView>
   <CursorPagination
-    {...cursorPaginationProps(paging, selected.data?.nextCursor)}
+    {...cursorPaginationProps(
+      paging,
+      selected.isPlaceholderData ? undefined : selected.data?.nextCursor
+    )}
     label={`${kind} pages`}
   />
 </div>
@@ -285,20 +304,6 @@
   .management {
     display: grid;
     gap: 1rem;
-  }
-  .actions {
-    display: flex;
-    gap: 0.65rem;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  h2 {
-    flex: 1;
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  .empty {
-    padding: 2rem;
-    border: 1px dashed var(--border);
+    margin-top: 0;
   }
 </style>

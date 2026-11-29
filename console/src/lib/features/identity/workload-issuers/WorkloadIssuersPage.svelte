@@ -8,7 +8,6 @@
   } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import FormField from '#lib/components/FormField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import {
     listIssuers,
@@ -18,6 +17,7 @@
     type IssuerWrite
   } from './api';
   import { issuerDraft, validateIssuer, type IssuerField } from './issuerDraft';
+  import IssuerFields from './IssuerFields.svelte';
   import { workloadIssuerKeys } from './workloadIssuerKeys';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
@@ -25,7 +25,6 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { SIGNATURE_ALGORITHMS } from '#lib/management/enums.js';
   import { notify } from '#lib/components/toasts.svelte.js';
 
   const access = useRole();
@@ -36,7 +35,6 @@
     enabled: access.allows('GET /api/v1/workload-issuers')
   }));
   const editable = $derived(access.allows('POST /api/v1/workload-issuers'));
-  const id = $props.id();
   let editing = $state<Issuer>();
   let opened = $state(false);
   let draft = $state(issuerDraft());
@@ -149,9 +147,9 @@
       </button>
     </div>{/if}
 </div>
-{#if write.error && !opened}<Callout tone="danger">
-    {write.error}
-  </Callout>{/if}
+{#if write.error && !opened}<div class="problem">
+    <Callout tone="danger">{write.error}</Callout>
+  </div>{/if}
 <QueryView
   {query}
   loading="Loading issuers…"
@@ -177,29 +175,33 @@
         {#each query.data ?? [] as value (value.id)}
           <tr>
             <td><strong>{value.name}</strong></td>
-            <td><code class="mono">{value.issuer}</code></td>
+            <td><code class="issuer">{value.issuer}</code></td>
             <td>
               <StatusBadge
                 label={value.enabled ? 'Enabled' : 'Disabled'}
                 tone={value.enabled ? 'success' : 'neutral'}
               />
             </td>
-            <td class="row-actions">
-              <button
-                class="text-button"
-                disabled={write.busy}
-                onclick={() => open(value)}
-                aria-label={`Edit ${value.name}`}
-              >
-                {editable ? 'Edit' : 'View'}
-              </button>{#if editable && value.enabled}<button
-                  class="text-button danger"
+            <td>
+              <div class="row-actions">
+                <button
+                  class="button button-secondary button-sm"
+                  type="button"
                   disabled={write.busy}
-                  onclick={() => disable(value)}
-                  aria-label={`Disable ${value.name}`}
+                  onclick={() => open(value)}
+                  aria-label={`Edit ${value.name}`}
                 >
-                  Disable
-                </button>{/if}
+                  {editable ? 'Edit' : 'View'}
+                </button>{#if editable && value.enabled}<button
+                    class="button button-danger button-sm"
+                    type="button"
+                    disabled={write.busy}
+                    onclick={() => disable(value)}
+                    aria-label={`Disable ${value.name}`}
+                  >
+                    Disable
+                  </button>{/if}
+              </div>
             </td>
           </tr>
         {/each}
@@ -218,116 +220,16 @@
     }}
   >
     <form onsubmit={submit}>
-      <fieldset disabled={!editable || write.busy || Boolean(pending)}>
-        <div class="form-field">
-          <label for="issuer-name">Name</label><input
-            id="issuer-name"
-            bind:value={draft.name}
-            required
-            maxlength="100"
-          />
-        </div>
-        <div class="form-field">
-          <label for="issuer-url">Issuer URL</label><input
-            id="issuer-url"
-            type="url"
-            bind:value={draft.issuer}
-            required
-            readonly={Boolean(editing)}
-          /><small>
-            Must exactly match the token’s issuer. This identity cannot be
-            renamed.
-          </small>
-        </div>
-        <div class="form-field">
-          <label for="issuer-jwks">JWKS URL</label><input
-            id="issuer-jwks"
-            type="url"
-            bind:value={draft.jwks}
-            required
-          /><small>
-            Fetched through the separate identity egress policy. Redirects and
-            unsafe destinations are refused.
-          </small>
-        </div>
-        <label>
-          <input type="checkbox" bind:checked={draft.enabled} /> Enabled
-        </label>
-        <div class="form-field">
-          <label for="issuer-audiences">Accepted audiences</label><textarea
-            id="issuer-audiences"
-            bind:value={draft.audiences}
-            required
-            rows="2"></textarea><small>
-            Separate exact audience values with commas or newlines.
-          </small>
-        </div>
-        <fieldset class="algorithms">
-          <legend>
-            Signature algorithms
-          </legend>{#each SIGNATURE_ALGORITHMS as alg (alg)}<label>
-              <input
-                type="checkbox"
-                bind:group={draft.algorithms}
-                value={alg}
-                aria-invalid={write.fieldErrors.algorithms ? 'true' : undefined}
-                aria-describedby={write.fieldErrors.algorithms
-                  ? `${id}-algorithms`
-                  : undefined}
-              />
-              {alg}
-            </label>{/each}
-          {#if write.fieldErrors.algorithms}<p
-              class="field-error"
-              id="{id}-algorithms"
-            >
-              {write.fieldErrors.algorithms}
-            </p>{/if}
-        </fieldset>
-        <FormField
-          label="Maximum token lifetime (seconds)"
-          error={write.fieldErrors.lifetime}
-        >
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              type="text"
-              inputmode="numeric"
-              bind:value={draft.lifetime}
-              required
-            />
-          {/snippet}
-        </FormField>
-        <div class="form-field">
-          <label for="issuer-disabled-keys">
-            Disabled signing key IDs
-          </label><textarea
-            id="issuer-disabled-keys"
-            bind:value={draft.disabledKeys}
-            rows="2"></textarea>
-        </div>
-        <FormField
-          label="Claim mappings (JSON)"
-          error={write.fieldErrors.mappings}
-        >
-          {#snippet control(attributes)}
-            <textarea
-              {...attributes}
-              bind:value={draft.mappings}
-              rows="17"
-              spellcheck="false"></textarea><small>
-              Ordered mappings use exact string matches at JSON pointers. Create
-              the project template and route groups first. The first matching
-              mapping wins. An optional end_user_claim must contain a bounded
-              machine identifier; the gateway retains only its digest.
-            </small>
-          {/snippet}
-        </FormField>
-      </fieldset>
-      {#if pending}<p>
+      <IssuerFields
+        bind:draft
+        existing={Boolean(editing)}
+        disabled={!editable || write.busy || Boolean(pending)}
+        errors={write.fieldErrors}
+      />
+      {#if pending}<Callout>
           The submitted configuration is locked for a safe retry. Reopen the
           issuer to change it.
-        </p>{/if}
+        </Callout>{/if}
       {#if write.error}<p
           class="inline-problem"
           role="alert"
@@ -336,10 +238,11 @@
         >
           {write.error}
         </p>{/if}
-      <div class="actions">
+      <div class="form-actions">
         <button
           class="button button-primary"
           disabled={write.busy || !editable}
+          aria-busy={write.busy}
         >
           {write.busy
             ? 'Saving…'
@@ -363,25 +266,24 @@
 {/if}
 
 <style>
-  fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
+  .problem {
+    margin-top: var(--space);
+  }
+
+  form {
     display: grid;
-    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space);
   }
-  .algorithms,
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
+
+  .issuer {
+    overflow-wrap: anywhere;
   }
-  .algorithms .field-error {
-    flex-basis: 100%;
-  }
+
   .row-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 0.75rem;
+    gap: var(--space-tight);
   }
 </style>

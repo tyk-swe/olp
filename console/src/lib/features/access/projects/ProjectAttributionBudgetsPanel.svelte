@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import Fields from './AttributionBudgetFields.svelte';
   import {
     budgetError,
@@ -35,8 +36,7 @@
 >
   {#snippet extra(doc: ProjectAttributionBudgets)}
     {#if Object.keys(doc.usage).length}
-      <details>
-        <summary>Current attributed spending</summary>
+      <Advanced label="Current attributed spending">
         <ul>
           {#each Object.entries(doc.usage) as [label, values] (label)}
             {#each Object.entries(values) as [value, usage] (value)}
@@ -48,7 +48,7 @@
             {/each}
           {/each}
         </ul>
-      </details>
+      </Advanced>
     {/if}
   {/snippet}
 </ProjectPolicyEditor>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -118,14 +119,16 @@
 
 <section
   bind:this={section}
-  class="card agent-resources"
+  class="card stack-card"
   aria-labelledby="agent-resources-title"
 >
-  <h2 id="agent-resources-title">Managed agents</h2>
-  <p>
-    Create and manage Gemini agent definitions with an inference API key. The
-    key stays in this page until you leave.
-  </p>
+  <div>
+    <h2 id="agent-resources-title">Managed agents</h2>
+    <p class="section-help">
+      Create and manage Gemini agent definitions with an inference API key. The
+      key stays in this page until you leave.
+    </p>
+  </div>
   <div class="resource-fields">
     <FormField label="Inference API key" error={undefined}>
       {#snippet control(attributes)}
@@ -142,10 +145,11 @@
       query={routes}
       loading="Loading published routes…"
       failure={errorMessage(routes.error, 'Routes could not be loaded.')}
+      compact
       emptyWhen={eligible.length === 0}
     >
       {#snippet empty()}
-        <p class="muted">
+        <p class="section-help">
           Publish a strict Gemini managed-agent route to enable creation.
         </p>
       {/snippet}
@@ -168,13 +172,14 @@
     {#snippet control(attributes)}
       <textarea
         {...attributes}
+        class="mono"
         rows="7"
         bind:value={definition}
         disabled={mutation.busy}
         spellcheck="false"></textarea>
     {/snippet}
   </FormField>
-  <div class="resource-actions">
+  <div class="form-actions">
     <button
       class="button button-primary"
       type="button"
@@ -196,13 +201,14 @@
     {#snippet control(attributes)}
       <input
         {...attributes}
+        class="mono"
         bind:value={id}
         disabled={mutation.busy}
         placeholder="agent_resource_…"
       />
     {/snippet}
   </FormField>
-  <div class="resource-actions">
+  <div class="form-actions">
     <button
       class="button button-secondary"
       type="button"
@@ -212,7 +218,7 @@
       Inspect agent
     </button>
     <button
-      class="button button-secondary"
+      class="button button-danger"
       type="button"
       onclick={confirmDelete}
       disabled={mutation.busy || !id || !apiKey}
@@ -228,46 +234,31 @@
         Next page
       </button>{/if}
     {#if mutation.busy}<button
-        class="button button-secondary"
+        class="button button-quiet"
         type="button"
         onclick={() => controller?.abort()}
       >
         Stop waiting
       </button>{/if}
   </div>
-  {#if mutation.busy}<p role="status">
+  {#if mutation.busy}<p class="inline-status" role="status">
       Waiting for the resource operation…
     </p>{/if}
-  {#if mutation.error}<p class="inline-problem" role="alert">
-      {mutation.error}
-    </p>{/if}
-  {#if result}<pre aria-label="Agent resource result">{result}</pre>{/if}
+  {#if mutation.error}<Callout tone="danger">{mutation.error}</Callout>{/if}
+  {#if result}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete result.) -->
+    <pre
+      class="code-block"
+      aria-label="Agent resource result"
+      tabindex="0">{result}</pre>
+  {/if}
 </section>
 
 <style>
-  .agent-resources {
-    display: grid;
-    gap: 1rem;
-    margin-block: 1rem;
-  }
   .resource-fields {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-    gap: 1rem;
-  }
-  .resource-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-  }
-  textarea,
-  pre {
-    font-family: var(--font-mono, monospace);
-  }
-  pre {
-    max-height: 28rem;
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    align-items: start;
+    gap: var(--space);
   }
 </style>

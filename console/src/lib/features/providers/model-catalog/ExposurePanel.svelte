@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -44,21 +45,19 @@
   }
 </script>
 
-<section class="card" aria-label="Catalog disclosure">
+<section class="card stack-card" aria-label="Catalog disclosure">
   <h2>Catalog disclosure</h2>
-  <p>
+  <p class="section-help">
     Catalogs show the public route name by default. Provider identities and
     endpoints remain private.
   </p>
-  {#if exposure.isError}<p role="alert" class="inline-problem">
+  {#if exposure.isError}<Callout tone="danger">
       {errorMessage(exposure.error)}
-    </p>{/if}
-  {#if action.error}<p role="alert" class="inline-problem">
-      {action.error}
-    </p>{/if}
+    </Callout>{/if}
+  {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
 
   <form onsubmit={save}>
-    <label>
+    <label class="check-field">
       <input
         type="checkbox"
         bind:checked={exposed}
@@ -67,9 +66,10 @@
           !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
       /> Disclose upstream model names in authenticated and published catalogs
     </label>
-    <div class="actions">
+    <div class="form-actions">
       <button
         class="button button-primary"
+        aria-busy={action.busy}
         disabled={action.busy ||
           !etag ||
           !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
@@ -88,27 +88,8 @@
 </section>
 
 <style>
-  section {
-    padding: 1.5rem;
-  }
-  h2 {
-    font-size: 1.125rem;
-    font-weight: 600;
-  }
-  p {
-    margin: 0.75rem 0;
-    line-height: 1.6;
-    max-width: 70ch;
-  }
-  label {
-    display: flex;
-    align-items: start;
-    gap: 0.5rem;
-    margin: 1rem 0;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
+  form {
+    display: grid;
+    gap: var(--space);
   }
 </style>

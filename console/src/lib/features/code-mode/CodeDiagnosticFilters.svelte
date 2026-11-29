@@ -24,46 +24,59 @@
 </script>
 
 {#if section.filters.route || section.filters.key}
-  <form class="filters form-field" onsubmit={onApply}>
+  <form class="filter-bar" onsubmit={onApply}>
     {#if kind === 'attempts'}
-      <div>
-        <label for="code-filter-attempt">Attempt ID</label><input
+      <div class="form-field">
+        <label for="code-filter-attempt">Attempt ID</label>
+        <input
           id="code-filter-attempt"
           bind:value={filterForm.attempt}
           placeholder="All attempts"
         />
       </div>
     {/if}
-    {#if section.filters.route}<div>
-        <label for="code-filter-route">Route ID</label><input
+    {#if section.filters.route}
+      <div class="form-field">
+        <label for="code-filter-route">Route ID</label>
+        <input
           id="code-filter-route"
           bind:value={filterForm.route}
           placeholder="All routes"
         />
-      </div>{/if}
-    {#if section.filters.key}<div>
-        <label for="code-filter-key">API-key ID</label><input
+      </div>
+    {/if}
+    {#if section.filters.key}
+      <div class="form-field">
+        <label for="code-filter-key">API-key ID</label>
+        <input
           id="code-filter-key"
           bind:value={filterForm.key}
           placeholder="All keys"
         />
-      </div>{/if}
-    {#if section.filters.account}<div>
-        <label for="code-filter-account">Account ID</label><input
+      </div>
+    {/if}
+    {#if section.filters.account}
+      <div class="form-field">
+        <label for="code-filter-account">Account ID</label>
+        <input
           id="code-filter-account"
           bind:value={filterForm.account}
           placeholder="All accounts"
         />
-      </div>{/if}
-    {#if section.filters.binding}<div>
-        <label for="code-filter-binding">Binding ID</label><input
+      </div>
+    {/if}
+    {#if section.filters.binding}
+      <div class="form-field">
+        <label for="code-filter-binding">Binding ID</label>
+        <input
           id="code-filter-binding"
           bind:value={filterForm.binding}
           placeholder="All bindings"
         />
-      </div>{/if}
+      </div>
+    {/if}
     {#if section.filters.endUser}
-      <div>
+      <div class="form-field">
         <label for="code-filter-end-user">End-user digest</label>
         <input
           id="code-filter-end-user"
@@ -78,26 +91,17 @@
       </div>
     {/if}
     <button class="button button-secondary" type="submit">Apply filters</button>
-    <button class="button button-secondary" type="button" onclick={onClear}>
+    <button class="button button-quiet" type="button" onclick={onClear}>
       Clear filters
     </button>
   </form>
 {/if}
 
 <style>
-  .filters {
-    display: flex;
-    align-items: end;
-    flex-wrap: wrap;
-    gap: 0.75rem;
+  .filter-bar {
+    margin-top: 0;
   }
-  .filters > div {
-    display: grid;
-    gap: 0.4rem;
+  .form-field {
     flex: 1 1 12rem;
-  }
-  label {
-    font-size: var(--text-body-sm);
-    font-weight: 500;
   }
 </style>

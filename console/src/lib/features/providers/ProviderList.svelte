@@ -11,7 +11,6 @@
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import NavIcon from '#lib/components/NavIcon.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { listProviderPage } from '#lib/domain/providers/api.js';
@@ -80,7 +79,7 @@
         class="button button-primary"
         href={resolve('providers/new')}
       >
-        Add provider <NavIcon name="arrow" />
+        Add provider
       </a>
     {/if}
   {/snippet}
@@ -95,7 +94,6 @@
   <label class="search">
     <span class="sr-only">Search connections</span><input
       id="provider-search"
-      class="filter-control"
       type="search"
       bind:value={listState.search}
       oninput={() => {
@@ -130,7 +128,7 @@
       Connect an upstream and test it before building a route.
       {#snippet action()}
         {#if canManage}<a
-            class="button button-primary"
+            class="button button-secondary"
             href={resolve('providers/new')}
           >
             Connect provider
@@ -155,7 +153,9 @@
               class="vendor-group"
             >
               <th colspan="7" scope="rowgroup">
-                {vendor} · {connections.length} connections on this page
+                {vendor} · {connections.length}
+                {connections.length === 1 ? 'connection' : 'connections'} on this
+                page
               </th>
             </tr>{#each connections as item (item.id)}<tr>
                 <td>
@@ -196,7 +196,7 @@
                 </td>
                 <td>
                   <a
-                    class="button button-secondary"
+                    class="button button-secondary button-sm"
                     href={resolve(`providers/${item.id}`)}
                   >
                     {canManage ? 'Manage' : 'View'}
@@ -220,26 +220,32 @@
 </QueryView>
 
 <style>
-  /* Vendor group rows read as a band between the column headers and the
-     connections they group; the heading itself keeps the mono caption. */
   .vendor-group th {
-    border-bottom-color: var(--border-hairline);
-    background: var(--surface-raised);
+    background: var(--surface-subtle);
   }
+
   .search {
-    flex: 1 1 auto;
     max-width: 30rem;
+    flex: 1 1 auto;
   }
+
   .search input {
     width: 100%;
   }
+
+  small,
   .connector-name {
-    display: block;
     color: var(--foreground-muted);
   }
+
+  .connector-name {
+    display: block;
+  }
+
   .provider-table {
     margin-top: 0.75rem;
   }
+
   .provider-table :global(.scroll-table) {
     margin-top: 0;
   }

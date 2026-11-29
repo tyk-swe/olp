@@ -8,6 +8,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { profileKeys } from '#lib/domain/profile/profileKeys.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
@@ -39,7 +40,6 @@
     webauthn: status.data?.webauthn_available === false
   });
   const mfa = useAction();
-  let notice = $state('');
   let codes = $state<string[] | null>(null);
   let oidcConfirmed = $state(false);
   onMount(() => {
@@ -95,7 +95,6 @@
     work: () => Promise<R>,
     complete: (value: R, current: () => boolean) => Promise<void> | void
   ) {
-    notice = '';
     codes = null;
     await mfa.run(
       async () => {
@@ -120,7 +119,7 @@
       () => enrollMFA(kind, name),
       async (enrollment) => {
         await confirmMFA({ kind: 'enrollment', enrollment });
-        notice = 'Authenticator enrolled. Other sessions have ended.';
+        notify('Authenticator enrolled. Other sessions have ended.');
       }
     );
   }
@@ -139,7 +138,7 @@
     await action(
       () => removeMFA(factor.id, etag),
       () => {
-        notice = 'Authenticator removed.';
+        notify('Authenticator removed.');
       }
     );
   }
@@ -159,28 +158,28 @@
       async () => (await recoveryMFA(etag)).recovery_codes,
       (result) => {
         codes = result;
-        notice = 'Previous recovery codes no longer work.';
       }
     );
   }
 </script>
 
-<section class="mfa-panel" aria-labelledby="mfa-heading">
+<section class="card stack-card" aria-labelledby="mfa-heading">
   <h2 id="mfa-heading">Multi-factor authentication</h2>
-  <p>
+  <p class="section-help">
     Protect password sign-in with an authenticator app or a security key. Linked
     identity sign-in follows your identity provider’s policy.
   </p>
   {#if mfa.error}<p class="inline-problem" role="alert">
       {mfa.error}
-    </p>{/if}{#if notice}<Callout tone="success">{notice}</Callout>{/if}
+    </p>{/if}
   <QueryView
     query={status}
     loading="Loading authenticators…"
     failure={errorMessage(status.error, 'Authenticators could not be loaded.')}
+    compact
   >
     {#if status.data}
-      {#if status.data.webauthn_available === false}<p>
+      {#if status.data.webauthn_available === false}<p class="section-help">
           Security keys need an HTTPS DNS public origin, or localhost for
           development. Authenticator apps remain available.
         </p>{/if}
@@ -200,7 +199,7 @@
                 </span>
               </div>
               <button
-                class="button button-secondary"
+                class="button button-secondary button-sm"
                 disabled={mfa.busy ||
                   (status.data.required && status.data.factors.length === 1)}
                 onclick={() => remove(factor)}
@@ -209,7 +208,7 @@
               </button>
             </li>{/each}
         </ul>
-        <p>
+        <p class="section-help">
           {status.data.recovery_codes_remaining} recovery codes remain. Each works
           once.
         </p>
@@ -222,12 +221,17 @@
         </button>{/if}
       {#if codes}<div class="form-field">
           <label for="profile-recovery-codes">
-            New recovery codes — save privately
+            New recovery codes
           </label><textarea
             id="profile-recovery-codes"
+            class="mono"
+            aria-describedby="profile-recovery-codes-help"
             readonly
             rows="10"
             value={codes.join('\n')}></textarea>
+          <small id="profile-recovery-codes-help">
+            Save these privately. Previous recovery codes no longer work.
+          </small>
         </div>
         <button
           class="button button-secondary"
@@ -303,41 +307,46 @@
 </section>
 
 <style>
-  .mfa-panel {
-    display: grid;
-    gap: 1rem;
-    border-top: 1px solid var(--border);
-    padding-top: 1.5rem;
-    margin-top: 1.5rem;
+  .inline-problem {
+    margin: 0;
   }
-  h2 {
-    font-size: 1.2rem;
-  }
+
   fieldset {
     display: grid;
-    gap: 1rem;
-    border: 0;
+    gap: var(--space);
+    margin: 0;
     padding: 0;
+    border: 0;
   }
+
+  fieldset > .button {
+    justify-self: start;
+  }
+
   legend {
+    margin-bottom: 0.75rem;
     font-weight: 600;
-    margin-bottom: 1rem;
   }
+
   ul {
+    margin: 0;
     padding: 0;
     list-style: none;
-    display: grid;
-    gap: 0.75rem;
   }
+
   li {
     display: flex;
-    gap: 1rem;
-    justify-content: space-between;
-    align-items: center;
     flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space);
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--border-hairline);
   }
+
   li span {
     display: block;
     color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
 </style>

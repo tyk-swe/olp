@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
+  import { stateTitle } from '#lib/format.js';
   import { operationKinds } from './history/api.js';
   import type { listProviders } from '#lib/domain/providers/api.js';
   import type { Project } from '#lib/domain/projects/api.js';
@@ -58,107 +60,122 @@
   } = $props();
 </script>
 
-<div class="calculator-form">
-  <label for="calc-provider">Provider</label><select
-    id="calc-provider"
-    bind:value={providerId}
-  >
-    {#each providers as provider (provider.id)}<option value={provider.id}>
-        {provider.name}
-      </option>{/each}
-  </select>
-  <label for="calc-model">Model</label><input
-    id="calc-model"
-    bind:value={model}
-  />
-  <label for="calc-operation">Operation</label><select
-    id="calc-operation"
-    bind:value={operation}
-  >
-    {#each operationKinds as option (option)}<option value={option}>
-        {option.replaceAll('_', ' ')}
-      </option>{/each}
-  </select>
-  <label for="calc-input">Input tokens</label><input
-    id="calc-input"
-    bind:value={inputTokens}
-    inputmode="numeric"
-  />
-  <label for="calc-output">Output tokens</label><input
-    id="calc-output"
-    bind:value={outputTokens}
-    inputmode="numeric"
-  />
-  <label for="calc-cached">Cached input tokens</label><input
-    id="calc-cached"
-    bind:value={cachedInputTokens}
-    inputmode="numeric"
-  />
-  <details class="more-usage">
-    <summary>More usage</summary>
-    <label for="calc-cache-write">Cache write tokens</label><input
-      id="calc-cache-write"
-      bind:value={cacheWriteTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-cache-write-5m">5-minute cache writes</label><input
-      id="calc-cache-write-5m"
-      bind:value={cacheWrite5mTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-cache-write-1h">1-hour cache writes</label><input
-      id="calc-cache-write-1h"
-      bind:value={cacheWrite1hTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-audio-input">Audio input tokens</label><input
-      id="calc-audio-input"
-      bind:value={audioInputTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-cached-audio-input">Cached audio input tokens</label><input
-      id="calc-cached-audio-input"
-      bind:value={cachedAudioInputTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-audio-output">Audio output tokens</label><input
-      id="calc-audio-output"
-      bind:value={audioOutputTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-image-input">Image input tokens</label><input
-      id="calc-image-input"
-      bind:value={imageInputTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-cached-image-input">Cached image input tokens</label><input
-      id="calc-cached-image-input"
-      bind:value={cachedImageInputTokens}
-      inputmode="numeric"
-    />
-    <label for="calc-image-output">Image output tokens</label><input
-      id="calc-image-output"
-      bind:value={imageOutputTokens}
-      inputmode="numeric"
-    />
+<form
+  class="usage-form"
+  onsubmit={(event) => {
+    event.preventDefault();
+    onSubmit();
+  }}
+>
+  <div class="form-grid">
+    <label class="form-field">
+      Provider
+      <select bind:value={providerId}>
+        {#each providers as provider (provider.id)}<option value={provider.id}>
+            {provider.name}
+          </option>{/each}
+      </select>
+    </label>
+    <label class="form-field">
+      Model
+      <input bind:value={model} />
+    </label>
+    <label class="form-field">
+      Operation
+      <select bind:value={operation}>
+        {#each operationKinds as option (option)}<option value={option}>
+            {stateTitle(option)}
+          </option>{/each}
+      </select>
+    </label>
+    <label class="form-field">
+      Input tokens
+      <input bind:value={inputTokens} inputmode="numeric" />
+    </label>
+    <label class="form-field">
+      Output tokens
+      <input bind:value={outputTokens} inputmode="numeric" />
+    </label>
+    <label class="form-field">
+      Cached input tokens
+      <input bind:value={cachedInputTokens} inputmode="numeric" />
+    </label>
+    <label class="form-field">
+      Media units
+      <input bind:value={mediaUnits} inputmode="decimal" />
+    </label>
+    <label class="form-field">
+      Started at
+      <input type="datetime-local" bind:value={startedAt} />
+    </label>
+    <label class="form-field">
+      Consumer project
+      <select bind:value={projectId}>
+        <option value="">
+          Installation card
+        </option>{#each projects as project (project.id)}<option
+            value={project.id}
+          >
+            {project.name}
+          </option>{/each}
+      </select>
+    </label>
+  </div>
+  <Advanced label="More usage">
+    <div class="form-grid">
+      <label class="form-field">
+        Cache write tokens
+        <input bind:value={cacheWriteTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        5-minute cache writes
+        <input bind:value={cacheWrite5mTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        1-hour cache writes
+        <input bind:value={cacheWrite1hTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        Audio input tokens
+        <input bind:value={audioInputTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        Cached audio input tokens
+        <input bind:value={cachedAudioInputTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        Audio output tokens
+        <input bind:value={audioOutputTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        Image input tokens
+        <input bind:value={imageInputTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        Cached image input tokens
+        <input bind:value={cachedImageInputTokens} inputmode="numeric" />
+      </label>
+      <label class="form-field">
+        Image output tokens
+        <input bind:value={imageOutputTokens} inputmode="numeric" />
+      </label>
+    </div>
     {#each toolCalls as row, index (index)}
       <div class="tool-call-row">
-        <label class="sr-only" for="calc-tool-name-{index}">
-          Tool name
-        </label><input
-          id="calc-tool-name-{index}"
+        <input
           bind:value={row.name}
-          placeholder="tool name"
+          aria-label="Tool name"
+          placeholder="Tool name"
         />
-        <label class="sr-only" for="calc-tool-count-{index}">Calls</label><input
-          id="calc-tool-count-{index}"
+        <input
           bind:value={row.count}
+          aria-label="Calls"
           inputmode="numeric"
-          placeholder="count"
+          placeholder="Count"
         />
         <button
           type="button"
-          class="link"
+          class="text-button"
           aria-label="Remove tool call"
           onclick={() => toolCalls.splice(index, 1)}
         >
@@ -166,84 +183,43 @@
         </button>
       </div>
     {/each}
-    <button
-      type="button"
-      class="link"
-      onclick={() => toolCalls.push({ name: '', count: '1' })}
-    >
-      Add tool call
-    </button>
-  </details>
-  <label for="calc-media">Media units</label><input
-    id="calc-media"
-    bind:value={mediaUnits}
-    inputmode="decimal"
-  />
-  <label for="calc-started">Started at</label><input
-    id="calc-started"
-    type="datetime-local"
-    bind:value={startedAt}
-  />
-  <label for="calc-project">Consumer project</label><select
-    id="calc-project"
-    bind:value={projectId}
-  >
-    <option value="">
-      Installation card
-    </option>{#each projects as project (project.id)}<option value={project.id}>
-        {project.name}
-      </option>{/each}
-  </select>
-  <label class="check">
+    <div>
+      <button
+        type="button"
+        class="button button-secondary button-sm"
+        onclick={() => toolCalls.push({ name: '', count: '1' })}
+      >
+        Add tool call
+      </button>
+    </div>
+  </Advanced>
+  <label class="check-field">
     <input type="checkbox" bind:checked={batch} />Batch discount applies
   </label>
-  <label class="check">
+  <label class="check-field">
     <input type="checkbox" bind:checked={successful} />Successful attempt
   </label>
-  <button disabled={busy} onclick={onSubmit}>
-    {busy ? 'Pricing…' : 'Quote'}
-  </button>
-</div>
+  <div class="form-actions">
+    <button
+      class="button button-primary"
+      type="submit"
+      disabled={busy}
+      aria-busy={busy}
+    >
+      {busy ? 'Pricing…' : 'Quote'}
+    </button>
+  </div>
+</form>
 
 <style>
-  .calculator-form {
+  .usage-form {
     display: grid;
-    grid-template-columns: 12rem minmax(0, 20rem);
-    gap: 0.6rem 1rem;
-    align-items: center;
-    margin: 1rem 0;
-  }
-  .check {
-    grid-column: 2;
-  }
-  button {
-    width: fit-content;
-  }
-  .more-usage {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: 12rem minmax(0, 20rem);
-    gap: 0.6rem 1rem;
-    align-items: center;
-  }
-  .more-usage summary {
-    grid-column: 1 / -1;
-    cursor: pointer;
-    color: var(--foreground-muted);
+    gap: var(--space);
   }
   .tool-call-row {
-    display: contents;
-  }
-  .tool-call-row > * {
-    grid-column: auto;
-  }
-  .link {
-    width: fit-content;
-    padding: 0;
-    background: none;
-    border: none;
-    color: var(--accent);
-    cursor: pointer;
-    text-decoration: underline;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 7rem auto;
+    align-items: center;
+    gap: var(--space-tight);
   }
 </style>

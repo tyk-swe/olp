@@ -98,7 +98,7 @@
       it.
     </p>{/if}
   <button
-    class="button button-secondary"
+    class="button button-secondary remove"
     type="button"
     {disabled}
     onclick={() => {
@@ -129,21 +129,18 @@
 {#if issue}<p class="inline-problem" role="alert">{issue}</p>{/if}
 
 <style>
-  .muted {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
   .add-binding {
     display: flex;
     gap: 0.75rem;
     align-items: flex-end;
     flex-wrap: wrap;
-    margin-top: 1.25rem;
   }
+
   .add-binding .form-field {
     flex: 1 1 15rem;
   }
-  .form-grid {
-    margin-top: 1rem;
+
+  .remove {
+    justify-self: start;
   }
 </style>

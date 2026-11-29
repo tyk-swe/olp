@@ -1,4 +1,5 @@
 <script lang="ts" generics="T">
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import {
     useMutationIntent,
@@ -12,6 +13,7 @@
     done = () => {},
     disabled = false,
     danger = false,
+    small = false,
     action = useAction()
   }: {
     label: string;
@@ -21,6 +23,7 @@
     done?: (result: T) => void | Promise<void>;
     disabled?: boolean;
     danger?: boolean;
+    small?: boolean;
     action?: ReturnType<typeof useAction>;
   } = $props();
   let confirming = $state(false);
@@ -28,59 +31,48 @@
   usePrincipalLifetime(() => {
     confirming = false;
   });
+
+  function settle(confirmed: boolean) {
+    if (!confirming) return;
+    if (!confirmed) {
+      intent.reset();
+      return;
+    }
+    void action.run(
+      () => intent.submit(identity, (_, requestId) => run(requestId)),
+      async (result) => {
+        await done(result);
+      }
+    );
+  }
 </script>
 
+<button
+  class={[
+    'button',
+    danger ? 'button-danger' : 'button-secondary',
+    small && 'button-sm'
+  ]}
+  type="button"
+  disabled={disabled || action.busy}
+  aria-busy={action.busy || undefined}
+  onclick={() => {
+    confirming = true;
+  }}
+>
+  {label}
+</button>
 {#if confirming}
-  <span class="confirm-bar">
-    <span class="inline-status">{description}</span>
-    <button
-      class="button button-secondary"
-      class:button-danger={danger}
-      type="button"
-      disabled={disabled || action.busy}
-      onclick={() =>
-        action.run(
-          () => intent.submit(identity, (_, requestId) => run(requestId)),
-          async (result) => {
-            confirming = false;
-            await done(result);
-          }
-        )}
-    >
-      Confirm {label.toLowerCase()}
-    </button>
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={action.busy}
-      onclick={() => {
-        confirming = false;
-        intent.reset();
-      }}
-    >
-      Cancel
-    </button>
-  </span>
-{:else}
-  <button
-    class="button button-secondary"
-    class:button-danger={danger}
-    type="button"
+  <ConfirmDialog
+    title={`${label}?`}
+    body={description}
+    confirmLabel={`Confirm ${label.toLowerCase()}`}
+    {danger}
     disabled={disabled || action.busy}
-    onclick={() => {
-      confirming = true;
+    onSettle={settle}
+    onClose={() => {
+      confirming = false;
     }}
-  >
-    {label}
-  </button>
+  />
 {/if}
 {#if action.error}<p class="inline-problem" role="alert">{action.error}</p>{/if}
-
-<style>
-  .confirm-bar {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-</style>

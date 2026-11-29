@@ -4,6 +4,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PublicationPanel from './PublicationPanel.svelte';
   import { AggregateBudgetPanel } from '#lib/features/budgets/index.js';
@@ -125,7 +126,10 @@
     </EmptyState>
   {/snippet}
   {#if selected}
-    <PageHeader title={selected.name}>
+    <PageHeader
+      title={selected.name}
+      back={{ href: resolve('projects'), label: 'Projects' }}
+    >
       {#snippet actions()}{#if detail.data}<Menu label="Project actions">
             {#if access.allows('PATCH /api/v1/projects/{project_id}')}<button
                 type="button"
@@ -152,10 +156,10 @@
         />{/snippet}
     </PageHeader>
     {#if !editable}
-      <p class="read-only-note">
+      <ReadOnlyNote>
         You can see these settings. Changing them needs a project manager who
         can manage keys.
-      </p>
+      </ReadOnlyNote>
     {/if}
     {#if (rename.error || removal.error) && !renaming}<Callout tone="danger">
         {rename.error || removal.error}
@@ -202,10 +206,8 @@
             disabled={rename.busy}
           />
         </div>
-        {#if rename.error}<p class="inline-problem" role="alert">
-            {rename.error}
-          </p>{/if}
-        <div class="page-actions">
+        {#if rename.error}<Callout tone="danger">{rename.error}</Callout>{/if}
+        <div class="form-actions">
           <button class="button button-secondary" type="button" onclick={close}>
             Cancel
           </button>
@@ -213,6 +215,7 @@
             class="button button-primary"
             type="submit"
             disabled={rename.busy || !renameValue.trim()}
+            aria-busy={rename.busy}
           >
             {rename.busy ? 'Saving…' : 'Save'}
           </button>
@@ -225,17 +228,25 @@
 <style>
   .group {
     display: grid;
-    gap: 1rem;
-    margin-top: 2.5rem;
+    gap: var(--space);
+    margin-top: var(--space-section);
   }
-  .dialog-form {
-    display: grid;
-    gap: 1rem;
-  }
-  .dialog-form .page-actions {
-    justify-content: flex-end;
-  }
+
   .group > h2 {
     font-size: var(--text-heading);
+    font-weight: 600;
+  }
+
+  .group > :global(.card) {
+    margin-top: 0;
+  }
+
+  .dialog-form {
+    display: grid;
+    gap: var(--space);
+  }
+
+  .dialog-form .form-actions {
+    justify-content: flex-end;
   }
 </style>

@@ -1,11 +1,11 @@
 <script lang="ts">
   import PlanPreview from './PlanPreview.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { captureResult, readResult } from '#lib/editing/result.js';
   import { parseNativeJSON, stringifyNativeJSON } from '#lib/nativeJson.js';
   import { ApiProblem, errorMessage } from '#lib/management/http.js';
-  import { copyText } from '#lib/clipboard.js';
   import { downloadBlob } from '#lib/download.js';
   import {
     applyConfiguration,
@@ -24,7 +24,6 @@
   const planAction = useAction();
   let exportDigest = $state('');
   let exportedJSON = $state('');
-  let copied = $state(false);
   let artifact = $state('');
   let artifactDocument = $state.raw<ConfigurationDocument | null>(null);
   let plan = $state<ConfigurationPlan | null>(null);
@@ -40,7 +39,6 @@
     retireArtifact();
     artifact = '';
     exportedJSON = exportDigest = '';
-    copied = false;
     applyResult = '';
     error = '';
   });
@@ -61,13 +59,6 @@
     if (!exportedJSON) return;
     const blob = new Blob([exportedJSON], { type: 'application/json' });
     downloadBlob(blob, 'openllmproxy-configuration.json');
-  }
-
-  async function copyExport() {
-    if (!exportedJSON) return;
-    const isCurrent = captureOwner();
-    const result = await copyText(exportedJSON);
-    if (isCurrent()) copied = result;
   }
 
   function retireArtifact() {
@@ -221,56 +212,66 @@
 
   function itemLabel(item: ConfigurationPlanItem): string {
     return item.detail
-      ? `${item.key} — ${item.action}: ${item.detail}`
-      : `${item.key} — ${item.action}`;
+      ? `${item.key} · ${item.action}: ${item.detail}`
+      : `${item.key} · ${item.action}`;
   }
 </script>
 
-<section class="settings-section" aria-labelledby="promotion-title">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Configuration</p>
-      <h2 id="promotion-title">Configuration promotion</h2>
-    </div>
-  </div>
-  <div class="card">
-    <p>
-      Export the logical configuration as a secret-free artifact, then plan and
-      stage it on another installation or project. Ordinary providers and routes
-      are staged as drafts. Coding routes retain their draft and latest
-      publication after explicit destination enrollment and binding.
-    </p>
-    <div class="promotion-actions">
+<section class="promotion" aria-labelledby="promotion-title">
+  <h2 id="promotion-title">Configuration promotion</h2>
+  <p class="section-help">
+    Export a copy of the configuration without secrets, then plan and apply it
+    on another installation or project. Providers and ordinary routes arrive as
+    drafts. Coding routes keep their draft and latest publication, which goes
+    live when you apply, so enroll destination credentials and bind them first.
+  </p>
+
+  <div class="card stack-card">
+    <h3>Export</h3>
+    <div class="page-actions">
       <button
         class="button button-secondary"
+        type="button"
         onclick={loadExport}
         disabled={exportAction.busy}
+        aria-busy={exportAction.busy}
       >
         {exportAction.busy ? 'Exporting…' : 'Export configuration'}
       </button>
       {#if exportedJSON}
-        <button class="button button-secondary" onclick={downloadExport}>
+        <button
+          class="button button-secondary"
+          type="button"
+          onclick={downloadExport}
+        >
           Download JSON
         </button>
-        <button class="button button-secondary" onclick={copyExport}>
-          {copied ? 'Copied' : 'Copy JSON'}
-        </button>
+        <CopyButton
+          value={exportedJSON}
+          label="Copy JSON"
+          class="button button-secondary"
+        />
       {/if}
     </div>
-    {#if exportDigest}<small class="mono" data-testid="export-digest">
+    {#if exportDigest}<small class="mono muted" data-testid="export-digest">
         Digest {exportDigest}
       </small>{/if}
   </div>
 
-  <div class="card">
-    <label for="promotion-artifact">Artifact</label>
-    <textarea
-      id="promotion-artifact"
-      rows="8"
-      placeholder="Paste an exported artifact, or choose a file"
-      bind:value={artifact}
-      readonly={busy}
-      oninput={parseArtifact}></textarea>
+  <div class="card stack-card">
+    <h3>Import</h3>
+    <div class="form-field">
+      <label for="promotion-artifact">Artifact</label>
+      <textarea
+        id="promotion-artifact"
+        class="mono"
+        rows="8"
+        placeholder="Paste an exported artifact, or choose a file"
+        spellcheck="false"
+        bind:value={artifact}
+        readonly={busy}
+        oninput={parseArtifact}></textarea>
+    </div>
     <input
       aria-label="Upload artifact"
       type="file"
@@ -279,9 +280,14 @@
       onchange={upload}
     />
     {#if artifactDocument}
-      <label>
-        External credential bindings<textarea
-          class="filter-control"
+      <div class="form-field">
+        <label for="promotion-external-bindings">
+          External credential bindings
+        </label>
+        <textarea
+          id="promotion-external-bindings"
+          class="mono"
+          aria-describedby="promotion-external-bindings-help"
           bind:value={externalBindingsJSON}
           oninput={() => {
             plan = null;
@@ -293,14 +299,19 @@
           spellcheck="false"
           placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
         ></textarea>
-      </label>
-      <p>
-        Optionally bind artifact references to immutable secret-store versions.
-        A reference must use either an external binding or a plaintext binding.
-      </p>
+        <small id="promotion-external-bindings-help">
+          Optionally bind artifact references to immutable secret-store
+          versions. A reference must use either an external binding or a
+          plaintext binding.
+        </small>
+      </div>
       {#if artifactDocument.code}
-        <label>
-          Code destination bindings<textarea
+        <div class="form-field">
+          <label for="promotion-code-bindings">Code destination bindings</label>
+          <textarea
+            id="promotion-code-bindings"
+            class="mono"
+            aria-describedby="promotion-code-bindings-help"
             bind:value={codeBindingsJSON}
             oninput={() => {
               plan = null;
@@ -312,18 +323,20 @@
             spellcheck="false"
             placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
           ></textarea>
-        </label>
-        <p>
-          Enroll destination credentials first, then bind every credential,
-          personal owner and API key reference to its destination ID. Rename
-          route slugs when copying into another project on this installation.
-        </p>
+          <small id="promotion-code-bindings-help">
+            Enroll destination credentials first, then bind every credential,
+            personal owner and API key reference to its destination ID. Rename
+            route slugs when copying into another project on this installation.
+          </small>
+        </div>
       {/if}
-      <div class="promotion-actions">
+      <div class="form-actions">
         <button
-          class="button button-secondary"
+          class={['button', plan ? 'button-secondary' : 'button-primary']}
+          type="button"
           onclick={runPlan}
           disabled={busy}
+          aria-busy={planAction.busy}
         >
           Plan
         </button>
@@ -338,6 +351,7 @@
       {requiredSecrets}
       bind:secrets
       {busy}
+      applying={applyMutation.busy}
       {applyResult}
       hasCode={Boolean(artifactDocument?.code)}
       {apply}
@@ -346,3 +360,13 @@
     />{/if}
   {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
 </section>
+
+<style>
+  .promotion {
+    margin-top: 1.5rem;
+  }
+
+  .promotion > .section-help {
+    margin-top: var(--space-tight);
+  }
+</style>

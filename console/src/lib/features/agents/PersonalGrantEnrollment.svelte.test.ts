@@ -1,4 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -132,7 +133,7 @@ it('retires a pending authorization and its secrets when the principal changes',
   expect(state.view.authorization).toBeUndefined();
 });
 
-it('shows the latest personal grant result after saving authorization settings', async () => {
+it('reports saved authorization settings and a claimed enrollment', async () => {
   serve(
     async (request) => {
       const path = new URL(request.url).pathname;
@@ -165,22 +166,16 @@ it('shows the latest personal grant result after saving authorization settings',
   button('Save authorization settings')
     ?.closest('form')
     ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  const reported = () => toasts.items.map((toast) => toast.message);
   await eventually(() =>
-    expect(target.textContent).toContain(
-      'Personal authorization configuration saved'
-    )
+    expect(reported()).toContain('Personal authorization configuration saved')
   );
   window.history.replaceState(null, '', '#grant.token');
   window.dispatchEvent(new HashChangeEvent('hashchange'));
   await eventually(() => expect(button('Claim enrollment')).toBeDefined());
   button('Claim enrollment')?.click();
   await eventually(() =>
-    expect(target.textContent).toContain(
-      'Enrollment claimed. Authorization is pending'
-    )
-  );
-  expect(target.textContent).not.toContain(
-    'Personal authorization configuration saved'
+    expect(reported()).toContain('Enrollment claimed. Authorization is pending')
   );
 });
 

@@ -1,0 +1,93 @@
+:root {
+  color-scheme: light dark;
+
+  --color-ink: #101010;
+  --color-ink-hover: #242424;
+  --color-paper-hover: #ededed;
+
+  --canvas: light-dark(#ffffff, var(--color-ink));
+  --sidebar: light-dark(#f7f7f7, #0a0a0a);
+  --surface: light-dark(#ffffff, #171717);
+  --surface-subtle: light-dark(#f5f5f5, #202020);
+  --surface-hover: light-dark(var(--color-paper-hover), var(--color-ink-hover));
+  --surface-raised: light-dark(#ffffff, #1c1c1c);
+  --surface-selected: light-dark(#ffffff, #2e2e2e);
+  --field: light-dark(#ffffff, #141414);
+  --foreground: light-dark(#0a0a0a, #ededed);
+  --foreground-muted: light-dark(#525252, #a8a8a8);
+  --foreground-subtle: light-dark(#636363, #949494);
+  --border-hairline: light-dark(#ededed, #232323);
+  --border: light-dark(#e2e2e2, #2c2c2c);
+  --border-strong: light-dark(#cccccc, #3d3d3d);
+  --border-field: light-dark(#858585, #6e6e6e);
+
+  --primary: var(--brand-fill, light-dark(#0a0a0a, #ededed));
+  --primary-hover: var(--brand-fill-hover, light-dark(#2e2e2e, #d4d4d4));
+  --primary-foreground: var(--brand-foreground, light-dark(#ffffff, #0a0a0a));
+  --primary-edge: light-dark(transparent, var(--brand-on-dark, transparent));
+  --focus: light-dark(
+    var(--brand-fill, #0a0a0a),
+    var(--brand-on-dark, #fafafa)
+  );
+  --chart: light-dark(
+    var(--brand-fill, #0a0a0a),
+    var(--brand-on-dark, #ededed)
+  );
+
+  --success: light-dark(#0b6b34, #5ccf8b);
+  --success-soft: light-dark(#e8f5ec, #12251a);
+  --warning: light-dark(#855100, #eeb450);
+  --warning-soft: light-dark(#fdf1da, #2a2110);
+  --danger: light-dark(#b3261e, #ff8077);
+  --danger-soft: light-dark(#fdecea, #2d1614);
+
+  --code-bg: var(--surface-subtle);
+  --code-foreground: var(--foreground);
+  --backdrop: light-dark(rgb(0 0 0 / 32%), rgb(0 0 0 / 64%));
+  --shadow-popover: 0 8px 24px -8px
+    light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 60%));
+  --shadow-overlay: 0 24px 64px -16px
+    light-dark(rgb(0 0 0 / 24%), rgb(0 0 0 / 70%));
+
+  --font-sans: 'Geist Variable', Geist, ui-sans-serif, system-ui, sans-serif;
+  --font-mono:
+    'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+  --text-caption: 0.75rem;
+  --text-control-sm: 0.8125rem;
+  --text-body-sm: 0.875rem;
+  --text-body: 1rem;
+  --text-heading: 1.5rem;
+  --text-display: 2rem;
+
+  --radius-pill: 999px;
+  --radius-field: 0.625rem;
+  --radius-item: 0.5rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1.25rem;
+
+  --space-tight: 0.5rem;
+  --space: 1rem;
+  --space-section: 2rem;
+  --pad-card: 1.25rem;
+  --page-max: 75rem;
+  --control-height: 2.25rem;
+  --control-height-sm: 1.875rem;
+  --control-height-touch: 2.75rem;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --duration-press: 140ms;
+  --duration-popover: 160ms;
+  --duration-popover-exit: 125ms;
+  --duration-dialog: 240ms;
+  --duration-dialog-exit: 200ms;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

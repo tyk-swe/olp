@@ -1,8 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#050608"/>
-  <path d="M8 10.5h6.25a4 4 0 0 1 4 4v3a4 4 0 0 0 4 4H24M8 21.5h4.25a4 4 0 0 0 4-4v-3a4 4 0 0 1 4-4H24" fill="none" stroke="#e7eaf0" stroke-width="2.5" stroke-linecap="round"/>
-  <circle cx="8" cy="10.5" r="2.25" fill="#5c8dff"/>
-  <circle cx="8" cy="21.5" r="2.25" fill="#5c8dff"/>
-  <circle cx="24" cy="10.5" r="2.25" fill="#5c8dff"/>
-  <circle cx="24" cy="21.5" r="2.25" fill="#5c8dff"/>
+  <style>
+    rect { fill: #0a0a0a }
+    path { fill: none; stroke: #ffffff }
+    circle { fill: #ffffff }
+    @media (prefers-color-scheme: dark) {
+      rect { fill: #ededed }
+      path { stroke: #0a0a0a }
+      circle { fill: #0a0a0a }
+    }
+  </style>
+  <rect width="32" height="32" rx="9"/>
+  <path d="M8 10.5h6.25a4 4 0 0 1 4 4v3a4 4 0 0 0 4 4H24M8 21.5h4.25a4 4 0 0 0 4-4v-3a4 4 0 0 1 4-4H24" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="8" cy="10.5" r="2.25"/>
+  <circle cx="8" cy="21.5" r="2.25"/>
+  <circle cx="24" cy="10.5" r="2.25"/>
+  <circle cx="24" cy="21.5" r="2.25"/>
 </svg>

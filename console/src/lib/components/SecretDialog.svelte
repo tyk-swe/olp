@@ -3,14 +3,12 @@
   import Dialog from '#lib/components/Dialog.svelte';
 
   let {
-    eyebrow,
     title,
     description,
     size = 'normal',
     children,
     onClose = () => {}
   }: {
-    eyebrow: string;
     title: string;
     description: string;
     size?: 'normal' | 'wide';
@@ -20,7 +18,6 @@
 </script>
 
 <Dialog
-  {eyebrow}
   {title}
   {description}
   {size}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { stateTitle } from '#lib/format.js';
   import type { UserProfile } from '#lib/domain/profile/api.js';
 
   type Props = {
@@ -22,11 +23,8 @@
   }: Props = $props();
 </script>
 
-<form class="card panel" onsubmit={onSave}>
-  <div>
-    <p class="eyebrow">Identity</p>
-    <h2>Profile details</h2>
-  </div>
+<form class="card stack-card" onsubmit={onSave}>
+  <h2>Profile details</h2>
   <div class="form-field">
     <label for="profile-name">Display name</label>
     <input
@@ -47,56 +45,27 @@
         {displayNameError}
       </small>{/if}
   </div>
-  <dl>
-    <div>
-      <dt>Email</dt>
-      <dd>{profile.email}</dd>
-    </div>
-    <div>
-      <dt>Role</dt>
-      <dd><span class="badge accent">{profile.role}</span></dd>
-    </div>
+  <dl class="detail-list">
+    <dt>Email</dt>
+    <dd>{profile.email}</dd>
+    <dt>Role</dt>
+    <dd><span class="badge">{stateTitle(profile.role)}</span></dd>
   </dl>
   {#if profileError}<p id="profile-error" class="field-error" role="alert">
       {profileError}
     </p>{/if}
-  <button class="button button-primary" type="submit" disabled={saving}>
+  <button
+    class="button button-primary"
+    type="submit"
+    disabled={saving}
+    aria-busy={saving}
+  >
     {saving ? 'Saving…' : 'Save profile'}
   </button>
 </form>
 
 <style>
-  .panel {
-    display: grid;
-    gap: 1rem;
-    padding: 1.5rem;
-  }
-  h2 {
+  .detail-list {
     margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-    margin: 0;
-  }
-  dt {
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  dd {
-    margin: 0.35rem 0 0;
-  }
-  @media (max-width: 40rem) {
-    .panel {
-      padding: 1rem;
-    }
   }
 </style>

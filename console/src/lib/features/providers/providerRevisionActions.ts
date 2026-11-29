@@ -1,7 +1,7 @@
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
 import type { Provider } from '#lib/domain/providers/api.js';
 import { diffProviderRevisions, restoreProviderRevision } from './revisions';
-import { activationReceipt, type ProviderWrite } from './providerWrite';
+import { followUpReceipt, type ProviderWrite } from './providerWrite';
 
 export async function restoreRevision(
   write: ProviderWrite,
@@ -27,7 +27,7 @@ export async function restoreRevision(
     intent.reset();
     write.resetModelPage();
     await write.observe(
-      activationReceipt(
+      followUpReceipt(
         current.id,
         `Revision ${target.revision} restored as a new draft. No historical credential was restored; the current credential selection was preserved. Test and certify before activation.`
       ),

@@ -110,7 +110,7 @@ export const sinkTypeLabels: Record<string, string> = {
   azure_blob: 'Azure Blob',
   stripe_meter: 'Stripe meter'
 } satisfies Record<ExportSink['type'], string>;
-const sinkStreamLabels: Record<ExportSink['streams'][number], string> = {
+export const sinkStreamLabels: Record<string, string> = {
   requests: 'Requests',
   attempts: 'Attempts',
   usage_rollups: 'Usage rollups',
@@ -120,10 +120,16 @@ const sinkStreamLabels: Record<ExportSink['streams'][number], string> = {
   runs: 'Runs (gateway observed)',
   trace_spans: 'Trace spans (client asserted)',
   focus: 'FOCUS'
-};
+} satisfies Record<ExportSink['streams'][number], string>;
 export const sinkStreamOptions = (
   Object.keys(sinkStreamLabels) as ExportSink['streams'][number][]
 ).map((value) => ({ value, label: sinkStreamLabels[value] }));
+export function sinkFormatLabel(sink: ExportSink): string {
+  return (
+    sinkTypeFormats[sink.type]?.find((option) => option.value === sink.format)
+      ?.label ?? sink.format
+  );
+}
 export type SinkOutcome = NonNullable<
   NonNullable<ExportSink['filter']>['outcome']
 >;

@@ -109,14 +109,14 @@
 
 {#if authentication.phase === 'checking' || authentication.phase === 'transitioning'}
   <main class="session-gate" aria-busy="true">
-    <p role="status"><BrandMark size={36} animated />Verifying your session…</p>
+    <p role="status"><BrandMark size={36} />Verifying your session…</p>
   </main>
 {:else if authentication.phase !== 'authenticated' || !authentication.user}
   <main class="session-gate" aria-busy={authentication.phase === 'anonymous'}>
     {#if authentication.phase === 'anonymous'}
       <!-- Anonymous here means the redirect to login is still being resolved. -->
       <p role="status">
-        <BrandMark size={36} animated />Verifying your session…
+        <BrandMark size={36} />Verifying your session…
       </p>
     {:else if authentication.phase === 'unavailable'}
       <div class="problem-banner" role="alert">
@@ -184,11 +184,13 @@
     align-items: center;
     gap: 1rem;
     color: var(--foreground-muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    letter-spacing: -0.24px;
-    text-transform: uppercase;
-    animation: fade var(--dur-enter) var(--ease-out) 120ms backwards;
+    animation: reveal var(--duration-dialog) var(--ease-out) 150ms backwards;
+  }
+
+  @keyframes reveal {
+    from {
+      opacity: 0;
+    }
   }
 
   .session-gate .problem-banner {

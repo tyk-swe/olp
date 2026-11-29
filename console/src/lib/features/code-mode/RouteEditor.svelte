@@ -8,7 +8,7 @@
     type CodeRoute,
     type CodeRouteWrite
   } from '#lib/features/code-mode/api.js';
-  import { type PaidTargetOption } from './presentation';
+  import { poolKindLabels, type PaidTargetOption } from './presentation';
 
   import { validateRoute, type ResourceEditorProps } from './drafts';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
@@ -141,32 +141,32 @@
   {onSaved}
   {onCancel}
 >
-  <label for="code-slug">Route slug</label><input
-    id="code-slug"
-    bind:value={slug}
-    required
-    disabled={!!current}
-  />
-  <label for="code-pool">Pool</label><select
-    id="code-pool"
-    bind:value={poolId}
-    onchange={() => (researchAccount = '')}
-    required
-  >
-    <option value="">
-      Choose a pool
-    </option>{#each pools as pool (pool.id)}<option value={pool.id}>
-        {pool.name} · {pool.kind}
-      </option>{/each}
-    {#if poolId && !pools.some((p) => p.id === poolId)}
-      <option value={poolId}>{poolId} · current selection</option>
-    {/if}
-  </select>
-  <p>
+  <p class="section-help">
     Saving changes only the draft. Publish to update the immutable route and its
-    frozen provider connections. Republish after connection changes or adding an
+    frozen provider connections, including after connection changes or adding an
     account from a new provider.
   </p>
+  <div class="form-field">
+    <label for="code-slug">Route slug</label>
+    <input id="code-slug" bind:value={slug} required disabled={!!current} />
+  </div>
+  <div class="form-field">
+    <label for="code-pool">Pool</label>
+    <select
+      id="code-pool"
+      bind:value={poolId}
+      onchange={() => (researchAccount = '')}
+      required
+    >
+      <option value="">Choose a pool</option>
+      {#each pools as pool (pool.id)}<option value={pool.id}>
+          {pool.name} · {poolKindLabels[pool.kind]}
+        </option>{/each}
+      {#if poolId && !pools.some((p) => p.id === poolId)}
+        <option value={poolId}>{poolId} · current selection</option>
+      {/if}
+    </select>
+  </div>
   <div class="form-field">
     <label for="code-max-body">Maximum request body (bytes)</label>
     <input
@@ -176,8 +176,8 @@
       placeholder="Installation limit"
     />
     <small>
-      Limits encoded and decoded requests and client WebSocket messages; cannot
-      raise installation limits.
+      Limits encoded and decoded requests and client WebSocket messages, and
+      cannot raise installation limits.
     </small>
   </div>
   <CodePaidRoutingFields
@@ -187,16 +187,19 @@
     models={draftModels}
     {providers}
   />
-  <label for="code-models">Native models</label><textarea
-    id="code-models"
-    bind:value={models}
-    required
-    rows="3"
-    placeholder="One native model identifier per line"></textarea>
-  <p>
-    Model names pass through unchanged. An allowed model is not proof of client
-    or inference qualification.
-  </p>
+  <div class="form-field">
+    <label for="code-models">Native models</label>
+    <textarea
+      id="code-models"
+      bind:value={models}
+      required
+      rows="3"
+      placeholder="One native model identifier per line"></textarea>
+    <small>
+      Model names pass through unchanged. An allowed model is not proof of
+      client or inference qualification.
+    </small>
+  </div>
   <CodeRewritingFields
     bind:modelRewriting
     bind:aliases
@@ -216,7 +219,7 @@
     {researchAccounts}
     {services}
   />
-  <label class="choice">
+  <label class="check-field">
     <input type="checkbox" bind:checked={enabled} />Enabled in next publication
   </label>
 </ResourceEditorForm>

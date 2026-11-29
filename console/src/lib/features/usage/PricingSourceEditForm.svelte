@@ -40,24 +40,21 @@
       required={source.format === 'prices'}
     />
   </div>
-  <div class="form-field">
-    <label for={`edit-enabled-${source.id}`}>Enabled</label><input
-      id={`edit-enabled-${source.id}`}
-      type="checkbox"
-      bind:checked={enabled}
-    />
-  </div>
+  <label class="check-field">
+    <input type="checkbox" bind:checked={enabled} />
+    Enabled
+  </label>
 </div>
 <div class="form-actions">
   <button
-    class="text-button"
+    class="button button-primary button-sm"
     type="button"
     disabled={busy === source.id}
     onclick={onSave}
   >
     {busy === source.id ? 'Saving…' : 'Save'}
   </button><button
-    class="text-button"
+    class="button button-quiet button-sm"
     type="button"
     disabled={Boolean(busy)}
     onclick={onCancel}
@@ -65,11 +62,3 @@
     Cancel
   </button>
 </div>
-
-<style>
-  .form-actions {
-    display: flex;
-    gap: 0.75rem;
-    justify-content: flex-end;
-  }
-</style>

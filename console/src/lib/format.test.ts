@@ -12,6 +12,7 @@ import {
   formatTime,
   shortDigest,
   stateLabel,
+  stateTitle,
   statusLabel,
   statusTone
 } from './format';
@@ -130,5 +131,7 @@ describe('byte and status presentation', () => {
     expect(statusLabel(200)).toBe('200');
     expect(stateLabel('not_ready')).toBe('not ready');
     expect(stateLabel()).toBe('unknown');
+    expect(stateTitle('partially_ready')).toBe('Partially ready');
+    expect(stateTitle(null)).toBe('Unknown');
   });
 });

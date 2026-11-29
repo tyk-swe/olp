@@ -18,7 +18,7 @@
 
 <nav class="pagination" aria-label={label}>
   <button
-    class="button button-secondary"
+    class="button button-secondary button-sm"
     type="button"
     onclick={onPrevious}
     disabled={!hasPrevious}
@@ -27,7 +27,7 @@
   </button>
   <span aria-live="polite" aria-atomic="true">Page {page}</span>
   <button
-    class="button button-secondary"
+    class="button button-secondary button-sm"
     type="button"
     onclick={onNext}
     disabled={!hasNext}
@@ -40,7 +40,7 @@
   .pagination {
     display: flex;
     flex-wrap: wrap;
-    min-height: 2.75rem;
+    min-height: var(--control-height);
     align-items: center;
     justify-content: flex-end;
     gap: 0.65rem;
@@ -49,7 +49,8 @@
   .pagination span {
     min-width: 4rem;
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
+    font-variant-numeric: tabular-nums;
     text-align: center;
   }
   @media (max-width: 36rem) {

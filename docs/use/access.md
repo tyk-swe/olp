@@ -192,7 +192,7 @@ Set `OLP_PUBLIC_ORIGIN` to the exact HTTPS browser origin (loopback development 
 
 Session and capability verification has a ten-second body-inclusive deadline. Passive failures retain page content with a Retry action and block writes until verification succeeds. Rotation invalidates older replies and sibling tabs without sharing credentials. `csrf_invalid` triggers verification and explicit review or retry rather than automatic mutation replay. Other 403 responses do not log the member out.
 
-OIDC failures redirect with allowlisted reasons, and retrying creates a fresh flow. Recent authentication can use a linked identity provider even after password enrollment. Session inventory's **Last session verification** updates at most once a minute, and coarse device labels are untrusted display hints.
+OIDC failures redirect with allowlisted reasons, and retrying creates a fresh flow. Recent authentication can use a linked identity provider even after password enrollment. Session inventory's **Last verified** updates at most once a minute, and coarse device labels are untrusted display hints.
 
 ## Project limit templates
 

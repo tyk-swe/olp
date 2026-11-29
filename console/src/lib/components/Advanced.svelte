@@ -20,17 +20,14 @@
 
   summary {
     display: flex;
-    min-height: 2.75rem;
+    width: fit-content;
+    min-height: var(--control-height-touch);
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.625rem;
+    border-radius: var(--radius-item);
     color: var(--foreground-muted);
-    cursor: pointer;
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    letter-spacing: -0.24px;
+    font-weight: 500;
     list-style: none;
-    text-transform: uppercase;
-    transition: color var(--motion);
   }
 
   summary::-webkit-details-marker {
@@ -41,18 +38,20 @@
     content: '';
     width: 0.4rem;
     height: 0.4rem;
-    border-right: 1px solid currentColor;
-    border-bottom: 1px solid currentColor;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
     transform: rotate(-45deg);
-    transition: transform var(--motion);
+    transition: transform var(--duration-popover) var(--ease-out);
   }
 
   .advanced[open] > summary::before {
     transform: rotate(45deg);
   }
 
-  summary:hover {
-    color: var(--foreground);
+  @media (hover: hover) {
+    summary:hover {
+      color: var(--foreground);
+    }
   }
 
   .content {

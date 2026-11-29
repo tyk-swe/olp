@@ -65,85 +65,77 @@
 </script>
 
 <details class="saved-views">
-  <summary>Saved views</summary>
-  <p class="muted">
-    Save the current filters for this sign-in session and browser tab. A new
-    session starts with no saved views.
-  </p>
-  <div class="view-actions">
-    <label>
-      Saved view<select
-        class="filter-control"
-        aria-label="Saved view"
-        bind:value={selected}
+  <summary class="button button-secondary">Saved views</summary>
+  <div class="card panel">
+    <p class="section-help">
+      Save the current filters for this sign-in session and browser tab. A new
+      session starts with no saved views.
+    </p>
+    <div class="filter-bar">
+      <label class="form-field">
+        Saved view<select aria-label="Saved view" bind:value={selected}>
+          <option value="">
+            Choose a view
+          </option>{#each filters as filter (filter.name)}<option
+              value={filter.name}
+            >
+              {filter.name}
+            </option>{/each}
+        </select>
+      </label>
+      <button
+        class="button button-secondary"
+        type="button"
+        disabled={!selected || !session}
+        onclick={() => {
+          const view = filters.find((entry) => entry.name === selected);
+          if (view) apply(view.search);
+        }}
       >
-        <option value="">
-          Choose a view
-        </option>{#each filters as filter (filter.name)}<option
-            value={filter.name}
-          >
-            {filter.name}
-          </option>{/each}
-      </select>
-    </label>
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={!selected || !session}
-      onclick={() => {
-        const view = filters.find((entry) => entry.name === selected);
-        if (view) apply(view.search);
-      }}
-    >
-      Apply view
-    </button>
-    <button
-      class="button button-quiet"
-      type="button"
-      disabled={!selected || !session}
-      onclick={remove}
-    >
-      Delete view
-    </button>
+        Apply view
+      </button>
+      <button
+        class="button button-quiet"
+        type="button"
+        disabled={!selected || !session}
+        onclick={remove}
+      >
+        Delete view
+      </button>
+    </div>
+    <form class="filter-bar" onsubmit={save}>
+      <label class="form-field">
+        View name<input
+          bind:value={name}
+          maxlength="60"
+          required
+          disabled={!session}
+        />
+      </label><button class="button button-secondary" disabled={!session}>
+        Save current filters
+      </button>
+    </form>
+    {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
   </div>
-  <form onsubmit={save}>
-    <label>
-      View name<input
-        class="filter-control"
-        bind:value={name}
-        maxlength="60"
-        required
-        disabled={!session}
-      />
-    </label><button class="button button-secondary" disabled={!session}>
-      Save current filters
-    </button>
-  </form>
-  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
 </details>
 
 <style>
   .saved-views {
-    margin-block: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    padding: 1rem;
+    min-width: 0;
   }
-  summary {
-    cursor: pointer;
-    color: var(--foreground);
+  .saved-views[open] {
+    flex: 1 1 100%;
   }
-  .view-actions,
-  form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: end;
-    margin-top: 1rem;
-  }
-  label {
+  .panel {
     display: grid;
-    gap: 0.4rem;
-    min-width: 12rem;
+    gap: var(--space);
+    margin-top: var(--space-tight);
+    padding: var(--pad-card);
+  }
+  .panel .filter-bar {
+    margin-top: 0;
+  }
+  .form-field {
+    flex: 0 1 18rem;
   }
 </style>

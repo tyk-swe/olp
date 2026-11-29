@@ -11,8 +11,12 @@ test('a new API key serves the published route and its usage is reported', async
   await page.goto('/keys/new');
   await page.getByRole('textbox', { name: 'Key name' }).fill(name);
   await page.getByLabel('Expires at (optional)', { exact: true }).fill(expiryA);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Create and show key' }).click();
   const issued = page.getByRole('dialog', { name: 'Copy this secret now.' });
+  await expect(issued.locator('code').first()).toBeInViewport();
+  await page.setViewportSize(desktop);
   const secret = (await issued.locator('code').first().innerText()).trim();
 
   const client = await playwright.request.newContext({ baseURL });

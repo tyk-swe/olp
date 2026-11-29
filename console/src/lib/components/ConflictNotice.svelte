@@ -32,7 +32,7 @@
       <small>Reloading discards your unsaved changes.</small>
     </div>
     <button
-      class="button button-secondary"
+      class="button button-secondary button-sm"
       type="button"
       onclick={onReload}
       {disabled}
@@ -49,14 +49,12 @@
     justify-content: space-between;
     gap: 1rem;
     margin: 1rem 0;
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--warning);
-    border-radius: var(--radius-control);
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius-card);
     background: var(--warning-soft);
     color: var(--warning);
   }
   .concurrent-notice.conflict {
-    border-color: var(--danger);
     background: var(--danger-soft);
     color: var(--danger);
   }
@@ -67,7 +65,12 @@
   .concurrent-notice span,
   .concurrent-notice small {
     color: var(--foreground);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
+  }
+  @media (forced-colors: active) {
+    .concurrent-notice {
+      border: 1px solid CanvasText;
+    }
   }
   @media (max-width: 36rem) {
     .concurrent-notice {

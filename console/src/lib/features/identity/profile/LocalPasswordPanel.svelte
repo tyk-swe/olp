@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { PASSWORD_TOO_SHORT } from '#lib/passwordPolicy.js';
 
   type Props = {
@@ -32,28 +34,29 @@
   }: Props = $props();
 </script>
 
-<form class="card panel" aria-busy={identitiesPending} onsubmit={onSave}>
-  <div>
-    <p class="eyebrow">Local authentication</p>
-    <h2>
-      {identitiesPending || identitiesError
-        ? 'Local password'
-        : enrollmentNeeded
-          ? 'Add a local password'
-          : 'Change password'}
-    </h2>
-  </div>
+<form class="card stack-card" aria-busy={identitiesPending} onsubmit={onSave}>
+  <h2>
+    {identitiesPending || identitiesError
+      ? 'Local password'
+      : enrollmentNeeded
+        ? 'Add a local password'
+        : 'Change password'}
+  </h2>
   {#if identitiesPending}
-    <p class="inline-status" role="status">Checking your sign-in methods…</p>
+    <Skeleton label="Checking your sign-in methods…" rows={3} />
   {:else if identitiesError}
-    <p class="field-error" role="alert">
+    <Callout tone="danger">
       Your sign-in methods are unavailable.
-      <button class="text-button" type="button" onclick={onRetryIdentities}>
-        Try again
-      </button>
-    </p>
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={onRetryIdentities}
+        >
+          Try again
+        </button>{/snippet}
+    </Callout>
   {:else if enrollmentNeeded && !enrollmentVerified}
-    <p class="security-note">
+    <p class="section-help">
       A fresh identity-provider sign-in is required before adding a durable
       local credential.
     </p>
@@ -65,6 +68,7 @@
       type="button"
       onclick={onVerifyEnrollment}
       disabled={saving}
+      aria-busy={saving}
     >
       {saving ? 'Redirecting…' : 'Verify identity with OIDC'}
     </button>
@@ -108,40 +112,21 @@
     {#if passwordError}<p id="password-error" class="field-error" role="alert">
         {passwordError}
       </p>{/if}
-    <button class="button button-primary" type="submit" disabled={saving}>
+    <button
+      class="button button-primary"
+      type="submit"
+      disabled={saving}
+      aria-busy={saving}
+    >
       {saving
         ? 'Saving…'
         : enrollmentNeeded
           ? 'Add local password'
           : 'Change password'}
     </button>
-    <p class="security-note">
+    <p class="section-help">
       This change revokes every previous session and rotates this browser to a
       new session.
     </p>
   {/if}
 </form>
-
-<style>
-  .panel {
-    display: grid;
-    gap: 1rem;
-    padding: 1.5rem;
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .security-note {
-    margin: 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  @media (max-width: 40rem) {
-    .panel {
-      padding: 1rem;
-    }
-  }
-</style>

@@ -2,6 +2,47 @@
   import type { ProviderRevisionDiff } from '#lib/features/providers/revisions.js';
   let { revisionDiff }: { revisionDiff: ProviderRevisionDiff | null } =
     $props();
+
+  const flags = $derived(
+    revisionDiff
+      ? [
+          revisionDiff.name_changed && 'Name changed',
+          revisionDiff.connector_changed && 'Connector changed',
+          revisionDiff.endpoint_changed && 'Endpoint changed',
+          revisionDiff.cloud_context_changed && 'Cloud context changed',
+          revisionDiff.deployment_changed && 'Deployment changed',
+          revisionDiff.api_version_changed && 'API version changed',
+          revisionDiff.credential_changed &&
+            'Credential version changed (secret remains redacted)',
+          revisionDiff.profile_changed && 'Provider profile changed',
+          revisionDiff.plugin_changed && 'Plugin digest changed',
+          revisionDiff.plugin_options_changed && 'Plugin options changed',
+          revisionDiff.serving_binding_changed &&
+            'Model serving identity or binding changed',
+          revisionDiff.semantic_configuration_changed &&
+            'Semantic headers, query settings, or defaults changed',
+          revisionDiff.network_configuration_changed &&
+            'Network transport configuration changed'
+        ].filter((flag) => typeof flag === 'string')
+      : []
+  );
+  const groups = $derived(
+    revisionDiff
+      ? [
+          { title: 'Models added', values: revisionDiff.models_added },
+          { title: 'Models changed', values: revisionDiff.models_changed },
+          { title: 'Models removed', values: revisionDiff.models_removed },
+          {
+            title: 'Capabilities added',
+            values: revisionDiff.capabilities_added
+          },
+          {
+            title: 'Capabilities removed',
+            values: revisionDiff.capabilities_removed
+          }
+        ].filter((group) => group.values.length)
+      : []
+  );
 </script>
 
 {#if revisionDiff}<div
@@ -10,126 +51,54 @@
     aria-label={`Provider revision ${revisionDiff.from_revision} to ${revisionDiff.to_revision} diff`}
   >
     <h3>
-      Revision {revisionDiff.from_revision} → {revisionDiff.to_revision}
+      Revision {revisionDiff.from_revision} to {revisionDiff.to_revision}
     </h3>
-    <ul class="diff-flags">
-      {#if revisionDiff.name_changed}<li>
-          Name changed
-        </li>{/if}{#if revisionDiff.connector_changed}<li>
-          Connector changed
-        </li>{/if}{#if revisionDiff.endpoint_changed}<li>
-          Endpoint changed
-        </li>{/if}{#if revisionDiff.cloud_context_changed}<li>
-          Cloud context changed
-        </li>{/if}{#if revisionDiff.deployment_changed}<li>
-          Deployment changed
-        </li>{/if}{#if revisionDiff.api_version_changed}<li>
-          API version changed
-        </li>{/if}{#if revisionDiff.credential_changed}<li>
-          Credential version changed (secret remains redacted)
-        </li>{/if}
-      {#if revisionDiff.profile_changed}<li>Provider profile changed</li>{/if}
-      {#if revisionDiff.plugin_changed}<li>Plugin digest changed</li>{/if}
-      {#if revisionDiff.plugin_options_changed}<li>
-          Plugin options changed
-        </li>{/if}
-      {#if revisionDiff.serving_binding_changed}<li>
-          Model serving identity or binding changed
-        </li>{/if}
-      {#if revisionDiff.semantic_configuration_changed}<li>
-          Semantic headers, query settings, or defaults changed
-        </li>{/if}
-      {#if revisionDiff.network_configuration_changed}<li>
-          Network transport configuration changed
-        </li>{/if}
-    </ul>
-    <div class="diff-columns">
-      <div>
-        <strong>Models added</strong>
-        <ul>
-          {#each revisionDiff.models_added as value (value)}<li>
-              <code>{value}</code>
-            </li>{/each}
-        </ul>
-      </div>
-      <div>
-        <strong>Models changed</strong>
-        <ul>
-          {#each revisionDiff.models_changed as value (value)}<li>
-              <code>{value}</code>
-            </li>{/each}
-        </ul>
-      </div>
-      <div>
-        <strong>Models removed</strong>
-        <ul>
-          {#each revisionDiff.models_removed as value (value)}<li>
-              <code>{value}</code>
-            </li>{/each}
-        </ul>
-      </div>
-      <div>
-        <strong>Capabilities added</strong>
-        <ul>
-          {#each revisionDiff.capabilities_added as value (value)}<li>
-              <code>{value}</code>
-            </li>{/each}
-        </ul>
-      </div>
-      <div>
-        <strong>Capabilities removed</strong>
-        <ul>
-          {#each revisionDiff.capabilities_removed as value (value)}<li>
-              <code>{value}</code>
-            </li>{/each}
-        </ul>
-      </div>
-    </div>
+    {#if flags.length}<ul class="diff-flags">
+        {#each flags as flag (flag)}<li class="badge">{flag}</li>{/each}
+      </ul>{/if}
+    {#if groups.length}<div class="diff-columns">
+        {#each groups as group (group.title)}<div>
+            <strong>{group.title}</strong>
+            <ul>
+              {#each group.values as value (value)}<li>
+                  <code>{value}</code>
+                </li>{/each}
+            </ul>
+          </div>{/each}
+      </div>{/if}
+    {#if !flags.length && !groups.length}<p class="muted">
+        These revisions match.
+      </p>{/if}
   </div>{/if}
 
 <style>
   .revision-diff {
-    margin: 1rem 0;
-    padding: 1rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
-  }
-  .revision-diff h3 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+    display: grid;
+    gap: var(--space);
+    padding: var(--space);
+    border-radius: var(--radius-card);
+    background: var(--surface-subtle);
   }
   .diff-flags {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem 1.2rem;
-    padding-left: 1.2rem;
+    gap: var(--space-tight);
+  }
+  .diff-flags .badge {
+    white-space: normal;
   }
   .diff-columns {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: var(--space);
   }
   .diff-columns ul {
-    margin: 0.35rem 0 0;
-    padding-left: 1.1rem;
+    margin-top: 0.35rem;
   }
   .diff-columns li {
     overflow-wrap: anywhere;
   }
   code {
     font-size: var(--text-caption);
-  }
-  @media (max-width: 64rem) {
-    .diff-columns {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 42rem) {
-    .diff-columns {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

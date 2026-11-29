@@ -2,10 +2,6 @@
   import type { FieldIssue } from '#lib/management/http.js';
   import { stateLabel } from '#lib/format.js';
 
-  // The API rejects a provider field with prose and a machine-readable code.
-  // Both are shown: the prose explains, the code is what an operator quotes in
-  // a bug report or looks up in the connector reference.
-  //
   let { issues }: { issues: FieldIssue[] } = $props();
 </script>
 
@@ -24,21 +20,16 @@
   .field-issues {
     margin: 0.5rem 0 0;
     padding-left: 1.1rem;
-    /* The global reset strips list markers; the indent only reads as a list
-       once they are back. */
     list-style: disc;
   }
   .field-issues li {
     margin-top: 0.2rem;
   }
-  strong {
-    text-transform: capitalize;
-  }
   code {
     margin-left: 0.35rem;
     padding: 0.05rem 0.3rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-item);
     font-size: var(--text-caption);
   }
 </style>

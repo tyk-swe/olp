@@ -142,7 +142,7 @@ describe('playground composer', () => {
         values('select option').filter((value) => value === 'route-a')
       ).toHaveLength(3);
       expect(values('select option')).not.toContain('old-route');
-      expect(target.querySelector('#calc-route')).toHaveProperty(
+      expect(target.querySelector('form.route-form select')).toHaveProperty(
         'value',
         'route-a'
       );

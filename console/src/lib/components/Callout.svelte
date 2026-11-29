@@ -27,43 +27,49 @@
 
 <style>
   .callout {
-    --tone: var(--signal);
+    --tone: var(--foreground);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem 1rem;
     padding: 0.75rem 1rem;
-    border: 1px solid var(--border-hairline);
-    border-left: 2px solid var(--tone);
-    border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--tone) 6%, var(--surface));
-    color: var(--foreground-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-subtle);
+    color: var(--foreground);
     font-size: var(--text-body-sm);
     line-height: 1.5;
   }
 
   .warning {
     --tone: var(--warning);
+    border-color: transparent;
+    background: var(--warning-soft);
   }
 
   .danger {
     --tone: var(--danger);
+    border-color: transparent;
+    background: var(--danger-soft);
   }
 
   .success {
     --tone: var(--success);
+    border-color: transparent;
+    background: var(--success-soft);
   }
 
   .body {
     display: grid;
     min-width: 0;
     flex: 1 1 18rem;
-    gap: 0.15rem;
+    gap: 0.125rem;
+    overflow-wrap: anywhere;
   }
 
   strong {
-    color: var(--foreground);
+    color: var(--tone);
   }
 
   .text :global(p) {
@@ -78,7 +84,7 @@
 
   @media (forced-colors: active) {
     .callout {
-      border-left-width: 4px;
+      border: 1px solid CanvasText;
     }
   }
 </style>

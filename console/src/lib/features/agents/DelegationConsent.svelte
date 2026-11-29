@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formatDate } from '#lib/format.js';
   import { onMount } from 'svelte';
@@ -126,6 +128,7 @@
         remoteAgents.indexOf(agent) === index
     )
   );
+  const identityVerified = $derived(!!verifiedKey && verifiedKey === keyID);
   const ready = $derived(
     !!selectedKey &&
       !!selectedAgent &&
@@ -204,20 +207,18 @@
 {#if role.allows('POST /api/v1/delegation-consents')}
   <section class="card stack-card" aria-labelledby="agent-consent-heading">
     <h2 id="agent-consent-heading">Allow an agent to use a key</h2>
-    <p>
+    <p class="section-help">
       Choose a key you manage and an agent-enabled workload in the same project.
       Access is limited by both policies.
     </p>
     {#if inventory.isPending || profile.isPending}
-      <p class="inline-status" role="status">
-        Loading keys and project access…
-      </p>
+      <Skeleton label="Loading keys and project access…" rows={3} />
     {:else if inventory.isError || profile.isError}
-      <p class="inline-problem" role="alert">
+      <Callout tone="danger">
         Keys or project access could not be loaded.
-      </p>
+      </Callout>
     {:else}
-      <div class="form-field">
+      <div class="form-grid">
         <label class="form-field">
           Consumer key
           <select id="delegation-key" bind:value={keyID} disabled={action.busy}>
@@ -227,8 +228,6 @@
               </option>{/each}
           </select>
         </label>
-      </div>
-      <div class="form-field">
         <label class="form-field">
           Agent workload
           <select
@@ -242,35 +241,47 @@
               </option>{/each}
           </select>
         </label>
-      </div>
-      <div class="form-field">
-        <label class="form-field">
+        <label class="form-field full">
           Allowed inference routes
           <input
             bind:value={routeInput}
             disabled={action.busy}
             placeholder="route-one, route-two"
           />
+          {#if selectedAgent}
+            <small>
+              Available routes {selectedAgent.eligibleRoutes.join(', ') ||
+                'None'}
+            </small>
+          {/if}
         </label>
-      </div>
-      <div class="form-field">
-        <label class="form-field">
+        <label class="form-field full">
           Allowed toolsets
           <input
             bind:value={toolsetInput}
             disabled={action.busy}
             placeholder="toolset UUIDs separated by commas"
           />
+          {#if selectedAgent}
+            <small>
+              Available toolsets {selectedAgent.eligibleToolsets.join(', ') ||
+                'None'}
+            </small>
+          {/if}
         </label>
-      </div>
-      <div class="form-field">
-        <label class="form-field">
+        <label class="form-field full">
           Allowed A2A agents
           <input
             bind:value={remoteAgentInput}
             disabled={action.busy}
             placeholder="agent UUIDs separated by commas"
           />
+          {#if selectedAgent}
+            <small>
+              Available A2A agents {selectedAgent.eligibleAgents.join(', ') ||
+                'None'}
+            </small>
+          {/if}
         </label>
       </div>
       {#if selectedKey && options.isError}
@@ -284,18 +295,7 @@
         </p>
       {/if}
       {#if selectedAgent}
-        <p>
-          Available routes {selectedAgent.eligibleRoutes.join(', ') || 'None'}
-        </p>
-        <p>
-          Available toolsets {selectedAgent.eligibleToolsets.join(', ') ||
-            'None'}
-        </p>
-        <p>
-          Available A2A agents {selectedAgent.eligibleAgents.join(', ') ||
-            'None'}
-        </p>
-        <p>
+        <p class="section-help">
           Enter unique route names, toolset UUIDs and agent UUIDs separated by
           commas
         </p>
@@ -316,72 +316,74 @@
         {/if}
       {/if}
       {#if ready}
-        <p>
-          Allow {selectedAgent?.name} to use {selectedKey?.name} in {selectedKey?.project_name ??
-            selectedKey?.project_id}
-        </p>
-        {#if routes.length}<p>Inference routes {routes.join(', ')}</p>{/if}
-        {#if toolsets.length}<p>Toolsets {toolsets.join(', ')}</p>{/if}
-        {#if remoteAgents.length}
-          <p>A2A agents {remoteAgents.join(', ')}</p>
-          <p>OLP cannot count or stop hidden remote iterations</p>
-        {/if}
-        <p>
-          The key pays for the request. The consent expires after five minutes
-          and can be used once
-        </p>
+        <Callout>
+          <p>
+            Allow {selectedAgent?.name} to use {selectedKey?.name} in {selectedKey?.project_name ??
+              selectedKey?.project_id}
+          </p>
+          {#if routes.length}<p>Inference routes {routes.join(', ')}</p>{/if}
+          {#if toolsets.length}<p>Toolsets {toolsets.join(', ')}</p>{/if}
+          {#if remoteAgents.length}
+            <p>A2A agents {remoteAgents.join(', ')}</p>
+            <p>OLP cannot count or stop hidden remote iterations</p>
+          {/if}
+          <p>
+            The key pays for the request. The consent expires after five minutes
+            and can be used once
+          </p>
+        </Callout>
       {/if}
-      {#if verifiedKey === keyID && verifiedKey}
-        <p class="inline-status" role="status">
+      {#if identityVerified}
+        <Callout tone="success">
           Identity verified. Select the workload and resources again, then
           confirm within five minutes.
-        </p>
+        </Callout>
       {:else}
-        <div class="form-field">
-          <label class="form-field">
-            Current password
-            <input
-              type="password"
-              autocomplete="current-password"
-              bind:value={password}
-              disabled={action.busy}
-            />
-          </label>
-        </div>
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={action.busy || !selectedKey}
-          onclick={verifyIdentity}
-        >
-          Verify with linked identity
-        </button>
+        <label class="form-field">
+          Current password
+          <input
+            type="password"
+            autocomplete="current-password"
+            bind:value={password}
+            disabled={action.busy}
+          />
+        </label>
       {/if}
-      <button
-        class="button button-secondary"
-        type="button"
-        disabled={action.busy || !ready}
-        onclick={confirm}
-      >
-        Confirm agent access
-      </button>
       {#if action.error}<p class="inline-problem" role="alert">
           {action.error}
         </p>{/if}
+      <div class="page-actions">
+        <button
+          class="button button-primary"
+          type="button"
+          disabled={action.busy || !ready}
+          onclick={confirm}
+        >
+          Confirm agent access
+        </button>
+        {#if !identityVerified}
+          <button
+            class="button button-quiet"
+            type="button"
+            disabled={action.busy || !selectedKey}
+            onclick={verifyIdentity}
+          >
+            Verify with linked identity
+          </button>
+        {/if}
+      </div>
       {#if consent}
-        <p class="inline-status" role="status">
+        <Callout tone="success">
           Copy this one-use consent code to the selected agent through your
           approved channel. It expires at {formatDate(consent.expires_at)}.
-        </p>
+        </Callout>
         <label class="form-field">
           Consent code <input readonly value={consent.consent} />
         </label>
-        <div class="form-field">
-          <label class="form-field">
-            Pair budget ID
-            <input readonly size="64" value={consent.delegation_pair_digest} />
-          </label>
-        </div>
+        <label class="form-field">
+          Pair budget ID
+          <input readonly size="64" value={consent.delegation_pair_digest} />
+        </label>
       {/if}
     {/if}
   </section>

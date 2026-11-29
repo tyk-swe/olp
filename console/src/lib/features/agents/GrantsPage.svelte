@@ -1,8 +1,8 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { onMount } from 'svelte';
   import { writable } from 'svelte/store';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -64,7 +64,7 @@
   function consumeLocation(location: URL) {
     const sanitized = enrollment.consumeLocation(location);
     if (sanitized !== null) {
-      patch({ error: '', message: '' });
+      patch({ error: '' });
       window.history.replaceState(null, '', sanitized);
     }
   }
@@ -123,7 +123,7 @@
     const owner = captureOwner();
     const active = () => owner() && $state.selection === observed.selection;
     const fields = observed.fields;
-    patch({ error: '', message: '' });
+    patch({ error: '' });
     const committed = await saveMutation.submit(
       {
         current: observed.server,
@@ -177,9 +177,9 @@
               $state.fields.signingKey === fields.signingKey
                 ? ''
                 : $state.fields.signingKey
-          },
-          message: 'Personal authorization configuration saved'
+          }
         });
+        notify('Personal authorization configuration saved');
         await refresh(agentKeys.servers(), active);
       },
       { failure: (cause) => errorMessage(cause) }
@@ -189,7 +189,7 @@
 
   async function startEnrollment() {
     if (!$state.server || working) return;
-    patch({ error: '', message: '' });
+    patch({ error: '' });
     await enrollment.begin({
       kind: 'server',
       id: $state.server.id,
@@ -198,7 +198,7 @@
   }
   async function startAgentEnrollment() {
     if (working) return;
-    patch({ error: '', message: '' });
+    patch({ error: '' });
     await enrollment.begin({
       kind: 'agent',
       id: $state.agentID,
@@ -207,7 +207,7 @@
   }
 
   async function runEnrollment(action: () => Promise<void>) {
-    patch({ error: '', message: '' });
+    patch({ error: '' });
     await action();
   }
 
@@ -242,42 +242,45 @@
 <PageTitle title="Personal tool grants" />
 <PageHeader
   title="My connections"
-  description="Grant standing is bound to one individual and the resource's authorization settings."
+  description="Each connection is tied to one person and to the resource's authorization settings."
 />
 <DelegationConsent />
 {#if $state.error || grantView.error}<p class="inline-problem" role="alert">
     {$state.error || grantView.error}
   </p>{/if}
-{#if $state.message || grantView.message}<Callout tone="success">
-    {$state.message || grantView.message}
-  </Callout>{/if}
 {#if grantView.handoffToken}
-  <section class="section">
+  <section class="card stack-card">
     <h2>Claim enrollment</h2>
-    <p>This one-use link binds enrollment to your signed-in account</p>
-    <button
-      class="button button-secondary"
-      disabled={working}
-      onclick={() => runEnrollment(enrollment.claim)}
-    >
-      Claim enrollment
-    </button>
+    <p class="section-help">
+      This one-use link binds enrollment to your signed-in account
+    </p>
+    <div class="page-actions">
+      <button
+        class="button button-primary"
+        disabled={working}
+        onclick={() => runEnrollment(enrollment.claim)}
+      >
+        Claim enrollment
+      </button>
+    </div>
   </section>
 {/if}
 {#if grantView.enrollmentID && !grantView.handoffToken && grantView.authorization?.state !== 'active'}
-  <section class="section">
+  <section class="card stack-card">
     <h2>Authorize personal access</h2>
     {#if grantView.callbackCode}
-      <button
-        class="button button-secondary"
-        disabled={working}
-        onclick={() => runEnrollment(enrollment.completeCallback)}
-      >
-        Complete authorization
-      </button>
+      <div class="page-actions">
+        <button
+          class="button button-primary"
+          disabled={working}
+          onclick={() => runEnrollment(enrollment.completeCallback)}
+        >
+          Complete authorization
+        </button>
+      </div>
     {:else if grantView.authorization?.device}
       <p>
-        Enter {grantView.authorization.device.user_code} at
+        Enter <code>{grantView.authorization.device.user_code}</code> at
         <a
           href={grantView.authorization.device.verification_url}
           target="_blank"
@@ -286,37 +289,46 @@
           the authorization page
         </a>
       </p>
-      <p>Check again after {grantView.authorization.device.interval} seconds</p>
-      <button
-        class="button button-secondary"
-        disabled={working}
-        onclick={() => runEnrollment(enrollment.poll)}
-      >
-        Check device approval
-      </button>
+      <p class="section-help">
+        Check again after {grantView.authorization.device.interval} seconds
+      </p>
+      <div class="page-actions">
+        <button
+          class="button button-primary"
+          disabled={working}
+          onclick={() => runEnrollment(enrollment.poll)}
+        >
+          Check device approval
+        </button>
+      </div>
     {:else if grantView.authorization?.authorization_url}
-      <a
-        class="button button-primary"
-        href={grantView.authorization.authorization_url}
-      >
-        Sign in upstream
-      </a>
+      <div class="page-actions">
+        <a
+          class="button button-primary"
+          href={grantView.authorization.authorization_url}
+        >
+          Sign in upstream
+        </a>
+      </div>
     {:else}
-      <button
-        class="button button-secondary"
-        disabled={working}
-        onclick={() =>
-          runEnrollment(() => enrollment.authorize('authorization_code'))}
-      >
-        Authorize in browser
-      </button>
-      <button
-        class="button button-secondary"
-        disabled={working}
-        onclick={() => runEnrollment(() => enrollment.authorize('device_code'))}
-      >
-        Use device authorization
-      </button>
+      <div class="page-actions">
+        <button
+          class="button button-primary"
+          disabled={working}
+          onclick={() =>
+            runEnrollment(() => enrollment.authorize('authorization_code'))}
+        >
+          Authorize in browser
+        </button>
+        <button
+          class="button button-secondary"
+          disabled={working}
+          onclick={() =>
+            runEnrollment(() => enrollment.authorize('device_code'))}
+        >
+          Use device authorization
+        </button>
+      </div>
     {/if}
   </section>
 {/if}
@@ -345,8 +357,9 @@
     />
   </section>
 {/if}
-{#if grantView.enrollmentURL}<p>
+{#if grantView.enrollmentURL}<div class="page-actions continue">
     <a
+      class="button button-primary"
       href={grantView.enrollmentURL}
       onclick={(event) => {
         event.preventDefault();
@@ -360,21 +373,11 @@
     >
       Continue personal enrollment
     </a>
-  </p>{/if}
-<GrantStanding
-  error={grants.error ? errorMessage(grants.error) : null}
-  pending={grants.isPending}
-  items={grants.data ?? []}
-  {working}
-  onRevoke={revoke}
-/>
+  </div>{/if}
+<GrantStanding {grants} {working} onRevoke={revoke} />
 
 <style>
-  section {
-    display: grid;
-    gap: 0.75rem;
-  }
-  section > :is(h2, .button) {
-    justify-self: start;
+  .continue {
+    margin-top: var(--space);
   }
 </style>

@@ -70,7 +70,7 @@
   }
 </script>
 
-<div class="form-field native-field">
+<div class="form-field">
   <div class="field-heading">
     <label for={id}>{label}</label>
     <span class="presence">
@@ -104,6 +104,7 @@
   {:else if multiline}
     <textarea
       {id}
+      class="mono"
       value={source}
       oninput={(event) => edit(event.currentTarget.value)}
       rows="4"
@@ -113,6 +114,7 @@
   {:else if native}
     <textarea
       {id}
+      class="mono"
       value={source}
       oninput={(event) => edit(event.currentTarget.value)}
       rows={source.length > 100 || source.includes('\n') ? 5 : 2}
@@ -144,7 +146,7 @@
   </small>
   <div class="field-actions">
     {#if native}<button
-        class="button button-secondary"
+        class="button button-quiet button-sm"
         type="button"
         onclick={setNull}
         {disabled}
@@ -152,7 +154,7 @@
         Use native null
       </button>{/if}
     <button
-      class="button button-secondary"
+      class="button button-quiet button-sm"
       type="button"
       onclick={remove}
       disabled={disabled || !present}
@@ -169,31 +171,18 @@
     align-items: baseline;
     gap: 1rem;
   }
+
   .presence {
     font-size: var(--text-caption);
     color: var(--foreground-muted);
   }
-  textarea {
-    width: 100%;
-    font-family: var(--font-mono);
-    color: var(--foreground);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    padding: 0.6rem;
-    resize: vertical;
-  }
+
   .field-actions {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.25rem;
     flex-wrap: wrap;
-    margin-top: 0.35rem;
   }
-  .field-actions .button {
-    min-height: 2rem;
-    padding: 0.25rem 0.6rem;
-    font-size: var(--text-caption);
-  }
+
   [role='alert'] {
     color: var(--danger);
   }

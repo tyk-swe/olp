@@ -1,11 +1,11 @@
 <script lang="ts">
   import FormField from '#lib/components/FormField.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import {
     getBudget,
@@ -102,14 +102,7 @@
     applicable budget must allow a request. Subscription token allowances remain
     separate.
   </p>
-  {#if query.isPending}
-    <p role="status">Loading budget…</p>
-  {:else if query.isError}
-    <p class="inline-problem" role="alert">{errorMessage(query.error)}</p>
-    <button class="button button-secondary" type="button" onclick={reload}>
-      Retry budget
-    </button>
-  {:else}
+  <QueryView {query} loading="Loading budget…" retryLabel="Retry budget">
     <form onsubmit={submit}>
       <fieldset disabled={action.busy || !editable}>
         <div class="form-field">
@@ -207,13 +200,18 @@
         </button>
       </div>
     </form>
-  {/if}
+  </QueryView>
 </section>
 
 <style>
   section {
     border-top: 1px solid var(--border);
     padding-top: 1.5rem;
+  }
+  form {
+    display: grid;
+    gap: var(--space);
+    margin-top: var(--space);
   }
   fieldset {
     border: 0;

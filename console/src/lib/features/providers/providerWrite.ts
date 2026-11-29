@@ -22,3 +22,10 @@ export function activationReceipt(
 ): ProviderChangeReceipt {
   return { change: { kind: 'activation', id: providerId }, notice, snapshot };
 }
+
+export function followUpReceipt(
+  providerId: string,
+  notice: string
+): ProviderChangeReceipt {
+  return { ...activationReceipt(providerId, notice), followUp: true };
+}

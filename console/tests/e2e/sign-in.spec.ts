@@ -3,6 +3,8 @@ import { expect, owner, test } from './journey';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
+const lightCanvas = 'rgb(255, 255, 255)';
+
 async function signIn(page: Page) {
   await page.getByLabel('Email').fill(owner.email);
   await page.getByLabel('Password', { exact: true }).fill(owner.password);
@@ -55,6 +57,19 @@ test('a bookmark opens the destination overview behind its own login', async ({
   ).toBeVisible();
 });
 
+test('a signed-out theme choice survives a reload', async ({ page }) => {
+  await page.goto('/login');
+  const canvas = page.locator('body');
+  await expect(canvas).toHaveCSS('background-color', lightCanvas);
+
+  await page.getByTitle('Dark', { exact: true }).click();
+  await expect(canvas).not.toHaveCSS('background-color', lightCanvas);
+
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await expect(canvas).not.toHaveCSS('background-color', lightCanvas);
+});
+
 test('installation branding restyles the sign-in page for signed-out visitors', async ({
   page,
   browser
@@ -85,9 +100,23 @@ test('installation branding restyles the sign-in page for signed-out visitors', 
         visitor.getByText('Sign in to manage Harbor Proxy.')
       ).toBeVisible();
       await expect(visitor).toHaveTitle(/· Harbor Proxy$/);
-      await expect(
-        visitor.getByRole('button', { name: 'Sign in', exact: true })
-      ).toHaveCSS('background-color', 'rgb(15, 118, 110)');
+      const signInButton = visitor.getByRole('button', {
+        name: 'Sign in',
+        exact: true
+      });
+      await expect(signInButton).toHaveCSS(
+        'background-color',
+        'rgb(15, 118, 110)'
+      );
+      await visitor.emulateMedia({ colorScheme: 'dark' });
+      await expect(visitor.locator('body')).not.toHaveCSS(
+        'background-color',
+        lightCanvas
+      );
+      await expect(signInButton).toHaveCSS(
+        'background-color',
+        'rgb(15, 118, 110)'
+      );
     } finally {
       await visitor.close();
     }

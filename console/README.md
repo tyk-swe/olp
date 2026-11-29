@@ -298,39 +298,55 @@ validator.
 ## Page building blocks
 
 Pages are built from the shared components in `src/lib/components/` rather than
-hand-rolled markup. A standalone page starts with `PageHeader`. A page with
-several views is a route folder whose `+layout.svelte` renders `SectionLayout`,
-which reads the title, description and tabs from the navigation tree in
-`src/lib/shell/navigationTree/`, so each tab is its own URL. A query-backed
-region goes through `QueryView`, which renders the loading status, a danger
-`Callout` with the failure message and a retry button, an optional empty state,
-or its children. Lists open create and edit forms in a `Dialog` with
-`placement="side"`. Errors and empty states use `Callout` and `EmptyState`.
-Rarely used fields go in `Advanced`. Destructive or hard-to-undo actions await
-`confirmAction` from `confirm.ts`, and successful saves call `notify` from
-`toasts.svelte.ts` instead of leaving a notice on the page. A new page also
-needs an entry in the file for its area under `src/lib/shell/navigationTree/` so
-it appears in the sidebar, breadcrumbs and command palette.
+hand-rolled markup. A standalone page starts with `PageHeader`, whose `back` link
+names the page it returns to. A page with several views is a route folder whose
+`+layout.svelte` renders `SectionLayout`, which reads the title, description and
+tabs from the navigation tree in `src/lib/shell/navigationTree/`, so each tab is
+its own URL. A query-backed region goes through `QueryView`, which renders a
+`Skeleton` while loading, a danger `Callout` with the failure message and a retry
+button, an optional empty state, or its children. A refetch keeps the current
+content on screen and a `ScrollTable` marks itself busy. Lists open create and
+edit forms in a `Dialog` with `placement="side"`. Errors use `Callout` and empty
+regions use `EmptyState`. Rarely used fields go in `Advanced`, copy buttons are
+`CopyButton`, and a switch between a few views of the same data is a
+`SegmentedRadioGroup`. A state from the API is shown through `stateTitle` from
+`format.ts`. A long editor keeps its actions in `.form-actions.is-sticky`.
+Destructive or hard-to-undo actions await `confirmAction` from `confirm.ts` or
+use `ConfirmAction`, which opens the same dialog, and successful saves call
+`notify` from `toasts.svelte.ts` instead of leaving a notice on the page. A new
+page also needs an entry in the file for its area under
+`src/lib/shell/navigationTree/` so it appears in the sidebar, breadcrumbs and
+command palette.
 
 ## Design system
 
-The console is dark-only, using a near-black canvas, carbon surfaces and
-electric blue as the default brand accent. An installation's configured brand
-color dynamically replaces the `--color-accent-*` token scale at runtime. Use
-semantic tokens from `src/app.css`, never raw colors, because `.card-light`
-remaps those tokens for the paper hero card. Blue (or the active installation
-brand accent) means active or primary, green means success, amber means warning
-and red means danger. Text must meet WCAG AA contrast across every surface. Go
-unit tests in `internal/settings/accent_test.go` check WCAG AA contrast for
-every accepted installation brand color and its derived accent shades against
-the surfaces in `src/app.css`, while no browser suite enforces contrast for
-other style changes, so verify contrast whenever editing palette tokens or
-component colors.
+The console is black and white, with a light and a dark theme. Each color is
+declared once in `src/styles/tokens.css` with `light-dark()`. The console follows
+the operating system until the visitor picks Light or Dark in the theme toggle,
+which stores the choice as `olp-theme` in `localStorage`. An inline script in
+`src/app.html` applies the stored choice before the first paint. Never set
+`color-scheme` on a subtree, and use semantic tokens instead of raw colors.
 
-Use CSS motion on `transform` and `opacity`, with shared keyframes and
-`--ease-out` and `--dur-*` tokens. Disable hover and entrance effects under
-`prefers-reduced-motion`. Keep text readable on hover, preserve its wording and
-avoid gradients behind copy.
+Color carries meaning only. Green means success, amber means warning and red
+means danger. An installation's brand color sets the `--brand-*` properties at
+runtime, and only the primary button, focus ring and chart tokens read them.
+Links, navigation and selection stay monochrome. Text must meet WCAG AA contrast
+on every surface. Go unit tests in `internal/settings/accent_test.go` check the
+accepted brand colors and their derived shades against the reference surfaces in
+`src/styles/tokens.css`, while no browser suite enforces contrast for other style
+changes, so verify contrast whenever you edit palette tokens or component colors.
+
+The files in `src/styles/` hold the global classes for buttons, fields, cards,
+badges and tables. Extend them instead of restyling them in a component, whose
+own styles should only handle layout. Buttons, badges and tabs are pills. Fields,
+list items, cards and panels each have a radius token, and nested corners stay
+concentric. Text is in sentence case, and the mono font is only for code and
+identifiers.
+
+Motion is short and only changes `transform` and `opacity`, using `--ease-out`
+and the `--duration-*` tokens. Hover colors change instantly, page changes
+cross-fade through `src/lib/shell/pageTransition.ts`, and the command palette
+does not animate. Everything stays still under `prefers-reduced-motion`.
 
 ## Testing
 

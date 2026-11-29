@@ -11,6 +11,8 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import CodeManagement from './CodeManagement.svelte';
   import CodeDiagnostics from './CodeDiagnostics.svelte';
   import {
@@ -41,6 +43,22 @@
     } else select.value = projectId;
   }
   let tab = $state<CodeSection>('accounts');
+  let sectionPicker = $state<HTMLElement>();
+  function changeSection(value: string) {
+    const section = codeSections.find((item) => item.id === value)?.id;
+    if (!section || section === tab) return;
+    if (confirmDiscardChanges(draftDirty)) {
+      draftDirty = false;
+      tab = section;
+      return;
+    }
+    const selected = sectionPicker?.querySelector<HTMLInputElement>(
+      `input[value="${tab}"]`
+    );
+    if (!selected) return;
+    selected.checked = true;
+    selected.focus();
+  }
   $effect(() => {
     if (
       projects.data &&
@@ -66,9 +84,8 @@
     <EmptyState title="Nothing here for your role">
       Ask an operator for access to code mode.
     </EmptyState>
-  {:else if projects.isPending}<p class="loading-state" role="status">
-      Loading projects…
-    </p>
+  {:else if projects.isPending}
+    <Skeleton label="Loading projects…" rows={3} />
   {:else if projects.isLoadingError}
     <Callout tone="danger" title="Projects could not be loaded">
       Check your connection and try again.
@@ -104,27 +121,25 @@
         <div class="form-field">
           <label for="code-gateway-url">Public gateway URL</label>
           <input id="code-gateway-url" type="url" bind:value={gatewayURL} />
-          <p>
+          <small>
             Change this when the gateway is served from a different address than
             this console. Client setup snippets use it.
-          </p>
+          </small>
         </div>
       </Advanced>
     </div>
-    <nav class="page-tabs" aria-label="Code mode sections">
-      {#each codeSections as item (item.id)}<button
-          type="button"
-          aria-current={tab === item.id ? 'page' : undefined}
-          onclick={() => {
-            if (tab !== item.id && confirmDiscardChanges(draftDirty)) {
-              draftDirty = false;
-              tab = item.id;
-            }
-          }}
-        >
-          {item.label}
-        </button>{/each}
-    </nav>
+    <div bind:this={sectionPicker}>
+      <SegmentedRadioGroup
+        label="Code mode sections"
+        name="code-section"
+        value={tab}
+        items={codeSections.map((item) => ({
+          value: item.id,
+          label: item.label
+        }))}
+        onChange={changeSection}
+      />
+    </div>
     {#if projectId}
       {#key `${principal}:${projectId}:${tab}`}
         {#if isManagementSection(tab)}
@@ -150,8 +165,5 @@
     display: grid;
     gap: 1rem;
     max-width: 32rem;
-  }
-  .page-tabs {
-    margin-top: 0;
   }
 </style>

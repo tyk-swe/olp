@@ -1,5 +1,6 @@
 import type { MediaJob } from './api';
 import { timeOrder } from '#lib/listing/filters.js';
+import { stateLabel } from '#lib/format.js';
 
 export type MediaMilestone = {
   label: string;
@@ -32,13 +33,13 @@ export function mediaTimeline(job: MediaJob): {
     recorded.push({
       label: 'Terminal state recorded',
       at: job.completed_at,
-      detail: `OLP recorded ${job.state}; provider-side completion may have occurred earlier.`
+      detail: `OLP recorded ${stateLabel(job.state)}; provider-side completion may have occurred earlier.`
     });
   if (job.updated_at !== job.created_at)
     recorded.push({
       label: 'Last metadata update',
       at: job.updated_at,
-      detail: `Current local lifecycle: ${job.lifecycle}.`
+      detail: `Current local lifecycle: ${stateLabel(job.lifecycle)}.`
     });
   if (job.deleted_at)
     recorded.push({

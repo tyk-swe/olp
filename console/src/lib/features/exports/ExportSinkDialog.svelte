@@ -17,9 +17,9 @@
     sinkStreamOptions,
     sinkTypeFormats,
     sinkTypeLabels,
-    stripeMeterValues,
     type SinkOutcome
   } from './presentation';
+  import StripeMeterFields from './StripeMeterFields.svelte';
 
   let {
     editingSink,
@@ -37,7 +37,7 @@
     sinkCredential = $bindable(),
     sinkClearCredential = $bindable(),
     sinkStripeKey = $bindable(),
-    sinkStripeAdvanced = $bindable(),
+    sinkStripeAdvanced,
     onClose,
     onSubmit,
     onCancel
@@ -84,20 +84,6 @@
   function toggleStream(stream: ExportSink['streams'][number]) {
     delivery = toggleSinkStream(delivery, stream);
   }
-  function removeCustomer(index: number) {
-    if (delivery.format !== 'stripe') return;
-    delivery = {
-      ...delivery,
-      customers: delivery.customers.filter((_, position) => position !== index)
-    };
-  }
-  function addCustomer() {
-    if (delivery.format !== 'stripe') return;
-    delivery = {
-      ...delivery,
-      customers: [...delivery.customers, { project: '', customer: '' }]
-    };
-  }
 </script>
 
 <Dialog
@@ -106,9 +92,8 @@
   placement="side"
   {onClose}
 >
-  {#if error}<Callout tone="danger">{error}</Callout>{/if}
-  <form class="create-form" onsubmit={onSubmit}>
-    <fieldset class="submission-fields" disabled={busy}>
+  <form onsubmit={onSubmit}>
+    <fieldset disabled={busy}>
       <div class="form-grid">
         <div class="form-field">
           <label for="sink-name">Name</label><input
@@ -171,7 +156,7 @@
           <legend>Streams</legend>
           {#each sinkStreamOptions as stream (stream.value)}
             {#if stream.value !== 'focus' || focusVisible}
-              <label class="inline-check">
+              <label class="check-field">
                 <input
                   type="checkbox"
                   checked={delivery.streams.some(
@@ -229,9 +214,9 @@
               bind:value={sinkCredential}
               rows="2"
               placeholder={editingSink
-                ? 'Optional sealed replacement — blank keeps current'
+                ? 'Optional replacement, blank keeps the current one'
                 : 'Optional sealed credential object'}></textarea>
-            {#if editingSink}<label class="inline-check">
+            {#if editingSink}<label class="check-field">
                 <input
                   type="checkbox"
                   aria-label="Clear stored credential"
@@ -271,103 +256,54 @@
             />
           </div>
         {:else if delivery.format === 'stripe'}
-          <div class="form-field">
-            <label for="sink-stripe-event">Stripe event name</label><input
-              id="sink-stripe-event"
-              bind:value={delivery.stripeEvent}
-              required
-              placeholder="olp.charge"
-            />
-          </div>
-          <div class="form-field">
-            <label for="sink-stripe-value">Meter value</label><select
-              id="sink-stripe-value"
-              bind:value={delivery.stripeValue}
-            >
-              {#each stripeMeterValues as option (option.value)}<option
-                  value={option.value}
-                >
-                  {option.label}
-                </option>{/each}
-            </select>
-          </div>
-          <fieldset class="form-field">
-            <legend>Stripe customers</legend>
-            {#each delivery.customers as row, i (i)}
-              <div class="customer-row">
-                <select aria-label="Project" bind:value={row.project}>
-                  {#each memberships as membership (membership.id)}<option
-                      value={membership.id}
-                    >
-                      {membership.name ?? membership.id}
-                    </option>{/each}
-                </select><input
-                  aria-label="Stripe customer"
-                  class="mono"
-                  bind:value={row.customer}
-                  placeholder="cus_…"
-                /><button
-                  class="text-button"
-                  type="button"
-                  aria-label="Remove mapping"
-                  disabled={delivery.customers.length <= 1}
-                  onclick={() => removeCustomer(i)}
-                >
-                  &times;
-                </button>
-              </div>
-            {/each}
-            <button class="text-button" type="button" onclick={addCustomer}>
-              Add mapping
-            </button>
-          </fieldset>
-          <button
-            class="text-button"
-            type="button"
-            aria-expanded={sinkStripeAdvanced}
-            onclick={() => (sinkStripeAdvanced = !sinkStripeAdvanced)}
-          >
-            Advanced
-          </button>
-          {#if sinkStripeAdvanced}
-            <div class="form-field">
-              <label for="sink-stripe-customer-key">Customer key</label><input
-                id="sink-stripe-customer-key"
-                class="mono"
-                bind:value={delivery.stripeCustomerKey}
-                placeholder="olp_project"
-              />
-            </div>
-            <div class="form-field">
-              <label for="sink-stripe-value-key">Value key</label><input
-                id="sink-stripe-value-key"
-                class="mono"
-                bind:value={delivery.stripeValueKey}
-                placeholder="olp_value"
-              />
-            </div>
-          {/if}
+          <StripeMeterFields bind:delivery {memberships} {sinkStripeAdvanced} />
         {/if}
       </div>
-      <div class="form-actions">
-        {#if editingSink}<button
-            class="button button-secondary"
-            type="button"
-            onclick={onCancel}
-          >
-            Cancel
-          </button>{/if}
-        <button
-          class="button button-primary"
-          type="submit"
-          disabled={busy ||
-            !sinkName.trim() ||
-            !sinkDestination.trim() ||
-            (!editingSink && !delivery.streams.length)}
-        >
-          {busy ? 'Saving…' : editingSink ? 'Save sink' : 'Create sink'}
-        </button>
-      </div>
     </fieldset>
+    <div class="form-actions is-sticky">
+      {#if error}
+        <div class="problem"><Callout tone="danger">{error}</Callout></div>
+      {/if}
+      <button
+        class="button button-primary"
+        type="submit"
+        aria-busy={busy}
+        disabled={busy ||
+          !sinkName.trim() ||
+          !sinkDestination.trim() ||
+          (!editingSink && !delivery.streams.length)}
+      >
+        {busy ? 'Saving…' : editingSink ? 'Save sink' : 'Create sink'}
+      </button>
+      <button
+        class="button button-secondary"
+        type="button"
+        disabled={busy}
+        onclick={onCancel}
+      >
+        Cancel
+      </button>
+    </div>
   </form>
 </Dialog>
+
+<style>
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  legend {
+    margin-bottom: 0.375rem;
+    font-weight: 500;
+  }
+
+  .form-actions.is-sticky {
+    margin-top: 1rem;
+  }
+
+  .problem {
+    flex-basis: 100%;
+  }
+</style>

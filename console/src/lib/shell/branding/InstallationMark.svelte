@@ -17,6 +17,6 @@
 <style>
   .installation-logo {
     object-fit: contain;
-    border-radius: var(--radius-control);
+    border-radius: calc(var(--radius-item) / 2);
   }
 </style>

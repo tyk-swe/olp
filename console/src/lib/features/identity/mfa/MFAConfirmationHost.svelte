@@ -16,7 +16,6 @@
   {#key mfaPrompt.current.id}
     {@const prompt = mfaPrompt.current}
     <SecretDialog
-      eyebrow="Account security"
       title="Multi-factor authentication"
       description="Complete verification to continue. Authentication challenges and recovery codes stay in this window."
       onClose={() =>

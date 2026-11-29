@@ -4,7 +4,8 @@
     formatBudget,
     formatCompact,
     formatDate,
-    formatInteger
+    formatInteger,
+    stateTitle
   } from '#lib/format.js';
   import {
     budgetStateNote,
@@ -32,10 +33,6 @@
   } = $props();
 
   const budgetWindows = ['daily', 'weekly', 'monthly'] as const;
-
-  function titleCase(value: string) {
-    return value.charAt(0).toUpperCase() + value.slice(1);
-  }
 </script>
 
 {#if apiKey}
@@ -54,7 +51,7 @@
         {@const state = budgetWindowState(budget, name)}
         {@const note = budgetStateNote(state)}
         <div>
-          <p>{titleCase(name)} accrued / limit</p>
+          <p>{stateTitle(name)} accrued / limit</p>
           <strong class:danger-text={state === 'exhausted'}>
             {formatBudget(window.accrued, currency)} / {limit === null
               ? 'No limit'
@@ -82,16 +79,16 @@
   open={presentUsageCompleteness(completeness).kind !== 'complete'}
 >
   <section
-    class="pipeline-grid"
+    class="metric-grid pipeline-grid"
     aria-label="Request metadata persistence and usage range coverage"
   >
-    <article class="card pipeline-card">
+    <article class="card metric-card">
       <p>Request metadata consumer</p>
       <strong
         class:danger-text={completeness.request_metadata_consumer.state ===
           'stale'}
       >
-        {titleCase(completeness.request_metadata_consumer.state)}
+        {stateTitle(completeness.request_metadata_consumer.state)}
       </strong>
       <span>
         {!completeness.request_metadata_consumer.checked_at
@@ -101,7 +98,7 @@
             : `Checkpoint ${completeness.request_metadata_consumer.heartbeat_age_seconds}s ago`}
       </span>
     </article>
-    <article class="card pipeline-card">
+    <article class="card metric-card">
       <p>Pending acknowledgements</p>
       <strong>
         {formatCompact(completeness.request_metadata_consumer.pending_events)}
@@ -112,14 +109,14 @@
           : 'No delivered events waiting'}
       </span>
     </article>
-    <article class="card pipeline-card">
+    <article class="card metric-card">
       <p>Stream lag</p>
       <strong>
         {formatCompact(completeness.request_metadata_consumer.lag_events)}
       </strong>
       <span>Events not yet delivered to the worker</span>
     </article>
-    <article class="card pipeline-card">
+    <article class="card metric-card">
       <p>Range coverage</p>
       <strong class:danger-text={completeness.coverage.approximate}>
         {completeness.coverage.range_complete ? 'Exact' : 'Incomplete'}
@@ -134,14 +131,14 @@
           : 'boundaries'} excluded
       </span>
     </article>
-    <article class="card pipeline-card">
+    <article class="card metric-card">
       <p>Priced requests</p>
       <strong>{formatCompact(completeness.priced_count)}</strong>
       <span>
         of {formatCompact(completeness.request_count)} requests in range
       </span>
     </article>
-    <article class="card pipeline-card">
+    <article class="card metric-card">
       <p>Gateway epoch uncertainty</p>
       <strong
         class:danger-text={completeness.uncertain_request_metadata_gap_count >
@@ -155,82 +152,48 @@
 </Advanced>
 
 <style>
-  .pipeline-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-    gap: 0.75rem;
-    margin-top: 1rem;
-  }
   .budget-line {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--space);
     margin-top: 1rem;
-    padding: 1.5rem;
+    padding: var(--pad-card);
   }
   .budget-line > div {
     display: grid;
     align-content: start;
     gap: 0.2rem;
   }
-  .budget-line p {
-    margin: 0;
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
+  .budget-line p,
   .budget-line span {
-    margin: 0;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
+  }
+  .budget-line strong {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
   }
   .budget-key .mono {
     overflow-wrap: anywhere;
   }
-  /* Wins over the muted caption colour the notes would otherwise inherit. */
   .budget-line .danger-text {
     color: var(--danger);
   }
-  .pipeline-card {
-    display: grid;
-    gap: 0.2rem;
-    padding: 1rem 1.25rem;
-  }
-  .pipeline-card p {
-    margin: 0;
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  .pipeline-card span {
-    margin: 0;
+  .metric-card span {
+    display: block;
+    margin-top: 0.5rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
-  }
-  .pipeline-card strong {
-    font-size: 1.25rem;
-    font-weight: 400;
-    letter-spacing: -0.02em;
   }
   .danger-text {
     color: var(--danger);
   }
-  @media (max-width: 68rem) {
-    .pipeline-grid,
-    .budget-line {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  .unpriced {
+    color: var(--warning);
   }
-  @media (max-width: 40rem) {
-    .pipeline-grid,
-    .budget-line {
-      grid-template-columns: 1fr;
+  @media (min-width: 64.0625rem) {
+    .metric-grid.pipeline-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 </style>

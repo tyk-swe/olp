@@ -18,6 +18,7 @@
     clearedSecrets,
     serverDraft,
     serverFields,
+    transportLabels,
     validateServer,
     type ServerField
   } from './serverDraft';
@@ -32,11 +33,6 @@
     reload?: () => void;
     onsaved: (server: MCPServer) => Promise<void>;
   } = $props();
-  const transportLabels: Record<MCPServer['transport'], string> = {
-    streamable_http: 'Streamable HTTP',
-    sse: 'SSE',
-    stdio: 'Local stdio'
-  };
   const initial = untrack(() => current);
   let baseline = $state.raw(initial);
   let draft = $state(serverDraft(initial));
@@ -175,11 +171,6 @@
   {#if draft.transport !== 'stdio'}
     <MCPServerAuthorizationFields bind:draft errors={action.fieldErrors} />
   {/if}
-  <div class="page-actions">
-    <button class="button button-primary" disabled={action.busy}>
-      Save and certify
-    </button>
-  </div>
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
@@ -191,4 +182,13 @@
     >
       {action.error}
     </p>{/if}
+  <div class="form-actions is-sticky">
+    <button
+      class="button button-primary"
+      disabled={action.busy}
+      aria-busy={action.busy}
+    >
+      Save and certify
+    </button>
+  </div>
 </form>

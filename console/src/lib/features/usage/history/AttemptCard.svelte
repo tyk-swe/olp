@@ -95,7 +95,7 @@
     </div>
     <div>
       <dt>Response committed</dt>
-      <dd>{attempt.committed ? 'Yes — failover stopped' : 'No'}</dd>
+      <dd>{attempt.committed ? 'Yes, so failover stopped' : 'No'}</dd>
     </div>
   </dl>
   {#if attempt.routing}
@@ -191,7 +191,7 @@
       {#if attempt.batch === true}
         <div>
           <dt>Batch pricing</dt>
-          <dd>Yes — settled at batch terms</dd>
+          <dd>Yes, settled at batch terms</dd>
         </div>
       {/if}
       {#if attempt.pricing_components && attempt.pricing_components.length > 0}
@@ -273,29 +273,33 @@
 <style>
   li {
     position: relative;
-    margin-left: 1.4rem;
-    padding: 1.25rem 1.25rem 1.25rem 1.5rem;
+    margin-left: 1.25rem;
+    padding: var(--pad-card) var(--pad-card) var(--pad-card) 1.5rem;
   }
-  /* The marker straddles the card edge, so it needs the opaque canvas behind
-     it to mask the hairline it crosses. */
   .timeline-marker {
     position: absolute;
-    top: 0.85rem;
-    left: -1.4rem;
+    top: 0.875rem;
+    left: -1.25rem;
     display: grid;
     width: 2rem;
     height: 2rem;
     place-items: center;
     border: 1px solid var(--border);
-    border-radius: 50%;
+    border-radius: var(--radius-pill);
     background: var(--canvas);
-    color: var(--foreground);
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
-    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
   }
   .unpriced {
     color: var(--warning);
+  }
+  .attempt-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
   }
   .attempt-heading strong,
   .attempt-heading .mono {
@@ -310,41 +314,40 @@
     text-decoration: underline;
     text-decoration-color: var(--border-strong);
     text-underline-offset: 4px;
-    transition: text-decoration-color var(--motion);
   }
-  .provider-link:hover {
-    text-decoration-color: currentColor;
+  @media (hover: hover) {
+    .provider-link:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+  li > p {
+    margin-top: var(--space);
+    color: var(--foreground-muted);
   }
   dl {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    gap: 1rem;
-    margin: 1.25rem 0 0;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+    gap: var(--space);
+    margin-top: var(--space);
+  }
+  dl[aria-label='Attempt usage and pricing'] {
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
   dl div {
     min-width: 0;
   }
   dt {
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
+    color: var(--foreground-muted);
     font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
   }
   dd {
     overflow-wrap: anywhere;
-    margin: 0.25rem 0 0;
+    margin-top: 0.25rem;
   }
-  @media (max-width: 72rem) {
-    dl {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
+  dd small {
+    display: block;
+    color: var(--foreground-muted);
   }
   @media (forced-colors: active) {
     .timeline-marker {

@@ -128,3 +128,36 @@ it('never publishes a revision that would drop an unfinished price', async () =>
     })
   );
 });
+
+it('keeps previous rate cards read only while the next page loads', async () => {
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-vendors') return json([]);
+      if (url.pathname !== '/api/v1/rate-cards')
+        return json({ items: [], next_cursor: null });
+      return url.searchParams.has('cursor')
+        ? new Promise<Response>(() => {})
+        : json({ items: [card], next_cursor: 'older' });
+    },
+    ['usage', 'settings', 'read', 'access_read']
+  );
+  const { target } = mountWithState(RateCardsPanel, {}, { attach: true });
+  await eventually(() =>
+    expect(findButton(target, 'Publish revision')?.disabled).toBe(false)
+  );
+  clickButton(target, 'Publish revision');
+  await eventually(() =>
+    expect(target.querySelector('.revision-form')).not.toBeNull()
+  );
+  const form = target.querySelector<HTMLFormElement>('.revision-form')!;
+  clickButton(form, 'Add explicit price');
+
+  clickButton(target, 'Next');
+
+  await eventually(() =>
+    expect(findButton(form, 'Add explicit price')?.disabled).toBe(true)
+  );
+  expect(findButton(form, 'Remove price')?.disabled).toBe(true);
+  expect(findButton(form, 'Publish revision')?.disabled).toBe(true);
+});

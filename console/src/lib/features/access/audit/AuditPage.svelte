@@ -7,6 +7,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { auditKeys } from '#lib/features/access/audit/auditKeys.js';
 
   import { createQuery } from '@tanstack/svelte-query';
@@ -20,7 +21,7 @@
     syncListWithUrl
   } from '#lib/listing/urlSync.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import {
     auditFilters,
     auditProblem,
@@ -93,12 +94,22 @@
     </button>
   {/snippet}
 </PageHeader>
-<form class="card filters" aria-label="Audit filters" onsubmit={applyFilters}>
-  <label>
-    Action <input bind:value={listState.action} placeholder="All actions" />
-  </label>
-  <label>
-    Outcome <select class="filter-control" bind:value={listState.outcome}>
+<form
+  class="filter-bar filters"
+  aria-label="Audit filters"
+  onsubmit={applyFilters}
+>
+  <div class="form-field">
+    <label for="audit-action">Action</label>
+    <input
+      id="audit-action"
+      bind:value={listState.action}
+      placeholder="All actions"
+    />
+  </div>
+  <div class="form-field">
+    <label for="audit-outcome">Outcome</label>
+    <select id="audit-outcome" bind:value={listState.outcome}>
       <option value="">
         All outcomes
       </option>{#if listState.outcome && !['success', 'failure'].includes(listState.outcome)}<option
@@ -111,56 +122,69 @@
         Failed
       </option>
     </select>
-  </label>
-  <label>
-    From <input
+  </div>
+  <div class="form-field">
+    <label for="audit-from">From</label>
+    <input
+      id="audit-from"
       bind:value={listState.occurredAfter}
       type={timeInputType(listState.occurredAfter)}
       aria-invalid={rangeError ? 'true' : undefined}
       aria-describedby={rangeError ? 'audit-range-error' : undefined}
     />
-  </label>
-  <label>
-    To <input
+  </div>
+  <div class="form-field">
+    <label for="audit-to">To</label>
+    <input
+      id="audit-to"
       bind:value={listState.occurredBefore}
       type={timeInputType(listState.occurredBefore)}
       aria-invalid={rangeError ? 'true' : undefined}
       aria-describedby={rangeError ? 'audit-range-error' : undefined}
     />
-  </label>
-  <div class="more-filters">
+  </div>
+  <div class="wide">
     <Advanced label="More filters" open={hasMoreFilters}>
       <div class="more-grid">
-        <label>
-          Resource type <input
+        <div class="form-field">
+          <label for="audit-resource-type">Resource type</label>
+          <input
+            id="audit-resource-type"
             bind:value={listState.resourceType}
             placeholder="All resource types"
           />
-        </label>
-        <label>
-          Resource ID <input
+        </div>
+        <div class="form-field">
+          <label for="audit-resource-id">Resource ID</label>
+          <input
+            id="audit-resource-id"
             bind:value={listState.resourceId}
             class="mono"
             placeholder="All resources"
           />
-        </label>
-        <label>
-          Done by <EntityPicker
+        </div>
+        <div class="form-field">
+          <label for="audit-actor">Done by</label>
+          <EntityPicker
             id="audit-actor"
             source={personOptions}
             bind:value={listState.actorUserId}
             emptyLabel="Anyone"
           />
-        </label>
+        </div>
       </div>
     </Advanced>
   </div>
-  {#if filterError}<p class="range-error" id="audit-range-error" role="alert">
+  {#if filterError}<p
+      class="field-error wide"
+      id="audit-range-error"
+      role="alert"
+    >
       {filterError}
     </p>{/if}
-  <div class="filter-actions">
+  <div class="form-actions wide">
     <button class="button button-primary" type="submit">Apply</button><button
-      class="button button-secondary"
+      class="button button-quiet"
       type="button"
       onclick={clearFilters}
     >
@@ -209,13 +233,10 @@
                       {event.resource_id}
                     </small>{/if}
                 </td><td>
-                  <span
-                    class="badge"
-                    class:success={event.outcome === 'success'}
-                    class:danger={event.outcome !== 'success'}
-                  >
-                    {event.outcome}
-                  </span>
+                  <StatusBadge
+                    label={stateTitle(event.outcome)}
+                    tone={event.outcome === 'success' ? 'success' : 'danger'}
+                  />
                 </td><td class="mono">{event.source_ip ?? '—'}</td><td>
                   {event.user_agent_family ?? '—'}
                 </td>
@@ -235,76 +256,37 @@
 {/if}
 
 <style>
-  .filters {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-    align-items: end;
-    gap: 1rem;
-    margin: 1.25rem 0;
-    padding: 1.25rem;
+  .filters > .form-field {
+    flex: 1 1 11rem;
   }
-  .more-filters {
-    grid-column: 1 / -1;
+
+  .wide {
+    flex-basis: 100%;
   }
+
   .more-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-    gap: 1rem;
+    gap: var(--space);
   }
-  .filters label {
-    display: grid;
-    min-width: 0;
-    gap: 0.4rem;
-    font-weight: 500;
-  }
-  /* Operator-typed values are content, not labels: they keep the body weight
-     instead of inheriting the label's emphasis. */
-  .filters input,
-  .filters select {
-    width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    font-weight: 400;
-    transition: border-color var(--motion);
-  }
-  .filters input:hover,
-  .filters select:hover {
-    border-color: var(--border-strong);
-  }
-  .filters input::placeholder {
-    color: var(--foreground-muted);
-  }
-  .filters input[aria-invalid='true'] {
-    border-color: var(--danger);
-  }
-  .range-error {
-    grid-column: 1 / -1;
-    margin: 0;
-    color: var(--danger);
-  }
-  .filter-actions {
-    display: flex;
-    grid-column: 1 / -1;
-    gap: 0.5rem;
-  }
+
   .audit-table {
     margin-top: 1.5rem;
   }
+
   .audit-table :global(.scroll-table) {
     margin-top: 0;
   }
+
   code {
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
   }
+
   td strong,
   td small {
     display: block;
   }
+
   td small {
     margin-top: 0.15rem;
     color: var(--foreground-muted);

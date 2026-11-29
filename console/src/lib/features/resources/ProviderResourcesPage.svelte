@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import {
     cursorPaginationProps,
     emptyCursorHistory,
@@ -36,7 +36,7 @@
   const resources = createQuery(() => ({
     queryKey: resourceKeys.page(applied, paging.cursor),
     queryFn: () => listProviderResources({ ...applied, cursor: paging.cursor }),
-    placeholderData: (previous) => previous
+    placeholderData: keepPreviousData
   }));
   const selected = $derived(
     resources.data?.items.find((item) => item.id === selectedId) ?? null
@@ -53,6 +53,11 @@
       provider_id: providerId.trim() || undefined
     };
     resetCursor(paging);
+  }
+
+  function reveal(node: HTMLElement) {
+    node.scrollIntoView({ block: 'nearest' });
+    node.focus({ preventScroll: true });
   }
 
   function clear() {
@@ -78,6 +83,7 @@
       type="button"
       onclick={() => resources.refetch()}
       disabled={resources.isFetching}
+      aria-busy={resources.isFetching}
     >
       Refresh
     </button>
@@ -86,60 +92,62 @@
 <AgentResources />
 <NativeResources />
 <RetrievalBindings />
-{#if selected}{#key selected.id}<RetainedResourceControls
-      resource={selected}
-      changed={() => {
-        void resources.refetch();
-      }}
-    />{/key}{/if}
 <form
-  class="card filters"
+  class="filter-bar"
   aria-label="Provider resource filters"
   onsubmit={apply}
 >
-  <label>
+  <label class="form-field">
     Kind <select bind:value={kind}>
       <option value="">
         All kinds
       </option>{#each PROVIDER_RESOURCE_KINDS as value (value)}<option {value}>
-          {value}
+          {stateTitle(value)}
         </option>{/each}
     </select>
   </label>
-  <label>Route <input bind:value={route} placeholder="All routes" /></label>
-  <label>
+  <label class="form-field">
+    Route <input bind:value={route} placeholder="All routes" />
+  </label>
+  <label class="form-field">
     State <input bind:value={resourceState} placeholder="All states" />
   </label>
-  <label>
+  <label class="form-field">
     API key ID <input
       bind:value={apiKeyId}
       class="mono"
       placeholder="All keys"
     />
   </label>
-  <label>
+  <label class="form-field">
     Provider ID <input
       bind:value={providerId}
       class="mono"
       placeholder="All providers"
     />
   </label>
-  <div class="filter-actions">
-    <button class="button button-primary" type="submit">
+  <div class="form-actions">
+    <button class="button button-secondary" type="submit">
       Apply filters
-    </button><button
-      class="button button-secondary"
-      type="button"
-      onclick={clear}
-    >
+    </button><button class="button button-quiet" type="button" onclick={clear}>
       Clear
     </button>
   </div>
 </form>
+{#if selected}{#key selected.id}<div tabindex="-1" use:reveal>
+      <RetainedResourceControls
+        resource={selected}
+        stale={resources.isPlaceholderData}
+        changed={() => {
+          void resources.refetch();
+        }}
+      />
+    </div>{/key}{/if}
 <QueryView
   query={resources}
   loading="Loading provider resources…"
   failure={errorMessage(resources.error, 'Provider resources are unavailable.')}
+  updating={resources.isPlaceholderData}
   emptyWhen={resources.data?.items.length === 0 && paging.history.length === 0}
 >
   {#snippet empty()}
@@ -147,7 +155,10 @@
       No provider resources match these filters.
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Provider resource results">
+  <ScrollTable
+    label="Provider resource results"
+    busy={resources.isPlaceholderData}
+  >
     <table class="data-table">
       <caption class="sr-only">Provider resource mappings</caption><thead>
         <tr>
@@ -164,7 +175,7 @@
             <td data-label="ID"><code>{item.id}</code></td><td
               data-label="Kind"
             >
-              {item.kind}
+              {stateTitle(item.kind)}
             </td><td data-label="Route">{item.route}</td><td
               data-label="Provider"
             >
@@ -172,15 +183,16 @@
             </td><td data-label="API key">
               {item.api_key_name}<small class="mono">{item.api_key_id}</small>
             </td><td data-label="State">
-              {item.state}
+              <span class="badge">{stateTitle(item.state)}</span>
               {#if item.retained_settlement}<small>
-                  Settlement {item.retained_settlement.state}{item
+                  Settlement {stateLabel(item.retained_settlement.state)}{item
                     .retained_settlement.missing_evidence
                     ? ' · usage evidence pending'
                     : ''}
                 </small><button
-                  class="button button-secondary"
+                  class="button button-secondary button-sm"
                   type="button"
+                  disabled={resources.isPlaceholderData}
                   onclick={() => {
                     selectedId = item.id;
                   }}
@@ -189,7 +201,7 @@
                 </button>{/if}
               {#if item.settlement}
                 <small>
-                  Settlement {item.settlement.state} ·
+                  Settlement {stateLabel(item.settlement.state)} ·
                   {item.settlement.settled_results}/{item.settlement
                     .expected_results ?? '—'} settled · {item.settlement
                     .uncertain_results} uncertain
@@ -212,47 +224,13 @@
 </QueryView>
 
 <style>
-  .filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 0.75rem;
-    margin: 1.5rem 0;
-    padding: 1.25rem;
-  }
-  .filters label {
-    display: grid;
-    gap: 0.4rem;
-    font-size: var(--text-body-sm);
-    font-weight: 500;
-  }
-  .filters input,
-  .filters select {
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    font-size: var(--text-body-sm);
-    font-weight: 400;
-    transition: border-color var(--motion);
-  }
-  .filters input:hover,
-  .filters select:hover {
-    border-color: var(--border-strong);
-  }
-  .filter-actions {
-    display: flex;
-    gap: 0.5rem;
-  }
   td small {
     display: block;
     color: var(--foreground-muted);
   }
+
   td code {
     overflow-wrap: anywhere;
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
   }
 </style>

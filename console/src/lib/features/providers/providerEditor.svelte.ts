@@ -4,6 +4,7 @@ import {
   keepPreviousData,
   useQueryClient
 } from '@tanstack/svelte-query';
+import { notify } from '#lib/components/toasts.svelte.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
 import {
   EditorSession,
@@ -156,11 +157,6 @@ export class ProviderEditor {
     this.validationIssues = [];
     this.notice = '';
   };
-  readonly reportNotice = (message: string) => {
-    this.error = '';
-    this.validationIssues = [];
-    this.notice = message;
-  };
   readonly markConflict = () => {
     this.sync = markConflict(this.sync);
   };
@@ -251,8 +247,16 @@ export class ProviderEditor {
     isCurrent: () => boolean
   ) => {
     if (!isCurrent()) return;
+    if (!receipt.followUp) notify(receipt.notice);
+    await this.settle(receipt, isCurrent);
+  };
+
+  private settle = async (
+    receipt: ProviderChangeReceipt,
+    isCurrent: () => boolean
+  ) => {
     this.pending = receipt;
-    this.notice = receipt.notice;
+    this.notice = receipt.followUp ? receipt.notice : '';
     this.refreshError = '';
     const result = await refreshProviderReceipt(
       this.queryClient,
@@ -266,15 +270,12 @@ export class ProviderEditor {
       return;
     }
     this.pending = null;
-    this.reportNotice(receipt.notice);
   };
 
   readonly retryRefresh = async () => {
     const receipt = this.pending;
     if (receipt)
-      await this.run('refresh', (isCurrent) =>
-        this.observe(receipt, isCurrent)
-      );
+      await this.run('refresh', (isCurrent) => this.settle(receipt, isCurrent));
   };
 
   private readonly write: ProviderWrite = {

@@ -106,3 +106,31 @@ it('serializes remote status fetching and cancellation', async () => {
     expect(button('Fetch remote status')?.disabled).toBe(false)
   );
 });
+
+it('keeps the task on screen while it refreshes', async () => {
+  const held = Promise.withResolvers<Response>();
+  const task = () =>
+    json({
+      state: 'submitted',
+      project_id: 'sample-project',
+      remote_fees: [],
+      callback_models: [],
+      callback_tools: []
+    });
+  const read = vi.fn((): Response | Promise<Response> => task());
+  serve(() => read());
+  const { target } = mountWithState(TaskDetailPage, { taskID: 'task' });
+  await eventually(() =>
+    expect(target.textContent).toContain('sample-project')
+  );
+
+  read.mockImplementationOnce(() => held.promise);
+  findButton(target, 'Refresh')?.click();
+  await eventually(() => expect(read).toHaveBeenCalledTimes(2));
+  flushSync();
+  expect(target.textContent).toContain('sample-project');
+  held.resolve(task());
+  await eventually(() =>
+    expect(findButton(target, 'Refresh')?.disabled).toBe(false)
+  );
+});

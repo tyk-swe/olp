@@ -5,7 +5,8 @@
   import { getSetupStatus } from '#lib/features/identity/setup/api.js';
   import OwnerSetup from '#lib/features/identity/setup/OwnerSetup.svelte';
   import SetupFrame from '#lib/shell/SetupFrame.svelte';
-  import BrandMark from '#lib/shell/BrandMark.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
 
   let { onDone }: { onDone: () => void } = $props();
 
@@ -46,27 +47,18 @@
 
 <SetupFrame>
   {#if setupView === 'checking'}
-    <div class="status-card" role="status">
-      <BrandMark size={40} animated />
-      <h2>Checking this installation</h2>
-      <p>
-        The console is asking the local control API whether first-run setup is
-        required.
-      </p>
-    </div>
+    <PageHeader title="Checking this installation" />
+    <Skeleton label="Checking whether first-run setup is required…" rows={3} />
   {:else if setupView === 'error'}
-    <div class="status-card" role="alert">
-      <span class="error-symbol" aria-hidden="true">!</span>
-      <h2>Setup is not reachable</h2>
-      <p>{message}</p>
+    <div role="alert">
+      <PageHeader title="Setup is not reachable" description={message} />
       <button class="button button-primary" type="button" onclick={checkStatus}>
         Try again
       </button>
     </div>
   {:else if setupView === 'no-token'}
-    <div class="status-card" role="alert">
-      <span class="error-symbol" aria-hidden="true">!</span>
-      <h2>No setup token on the server</h2>
+    <div role="alert">
+      <PageHeader title="No setup token on the server" />
       <p>
         The owner account can only be created with the server's one-time setup
         token, and this server has none it can read. Mount one at
@@ -83,33 +75,9 @@
 </SetupFrame>
 
 <style>
-  .status-card {
-    display: grid;
-    justify-items: start;
-  }
-
-  .status-card h2 {
-    margin: 1.25rem 0 0;
-    font-size: 1.75rem;
-    font-weight: 400;
-    letter-spacing: -0.031em;
-    line-height: 1.1;
-  }
-
-  .status-card p {
-    margin: 0.65rem 0 1.25rem;
+  p {
+    margin: 0 0 1.5rem;
     color: var(--foreground-muted);
-  }
-
-  .error-symbol {
-    display: grid;
-    width: 2.5rem;
-    height: 2.5rem;
-    place-items: center;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-control);
-    color: var(--danger);
-    font-size: 1.25rem;
-    font-weight: 500;
+    overflow-wrap: anywhere;
   }
 </style>

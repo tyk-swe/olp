@@ -1,4 +1,8 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -42,6 +46,7 @@
 
   async function checkPolicy() {
     view = 'checking';
+    message = '';
     const result = await readResult(() =>
       authenticationCapabilities(controller.signal)
     );
@@ -147,129 +152,108 @@
 
 <SetupFrame>
   {#if view === 'checking'}
-    <div class="state" role="status"><h1>Opening invitation…</h1></div>
+    <PageHeader title="Opening invitation" />
+    <Skeleton label="Opening invitation…" rows={3} />
   {:else if view === 'blocked'}
-    <div class="state" role="alert">
-      <h1>This invitation requires password sign-in.</h1>
-      <p>
-        Local sign-in is disabled. Ask an owner to configure an OIDC role
-        mapping and sign in with single sign-on, or enable local sign-in before
-        accepting this invitation. Your invitation has not been consumed.
-      </p>
-
-      <a class="button button-secondary" href={resolve('login')}>
-        Go to sign in
-      </a>
-
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={checkPolicy}
-      >
-        Retry
-      </button>
+    <div role="alert">
+      <PageHeader
+        title="This invitation requires password sign-in"
+        description="Local sign-in is disabled. Ask an owner to configure an OIDC role mapping and sign in with single sign-on, or enable local sign-in before accepting this invitation. Your invitation has not been consumed."
+      />
+      <div class="page-actions">
+        <a class="button button-primary" href={resolve('login')}>
+          Go to sign in
+        </a>
+        <button
+          class="button button-secondary"
+          type="button"
+          onclick={checkPolicy}
+        >
+          Retry
+        </button>
+      </div>
     </div>
   {:else if view === 'unavailable'}
-    <div class="state" role="alert">
-      <h1>Invitation verification unavailable</h1>
-      <p>{message}</p>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={checkPolicy}
-      >
-        Retry
-      </button>
+    <div role="alert">
+      <PageHeader
+        title="Invitation verification unavailable"
+        description={message}
+      />
+      <div class="page-actions">
+        <button
+          class="button button-primary"
+          type="button"
+          onclick={checkPolicy}
+        >
+          Retry
+        </button>
+      </div>
     </div>
-  {:else if view === 'invalid'}
-    <div class="state" role="alert">
-      <p class="eyebrow">Invitation unavailable</p>
-      <h1>This invitation link is incomplete.</h1>
-      <p>Ask an installation owner for a fresh one-time invitation link.</p>
-
-      <a class="button button-secondary" href={resolve('login')}>
-        Go to sign in
-      </a>
-    </div>
-  {:else if view === 'expired'}
-    <div class="state" role="alert">
-      <p class="eyebrow">Invitation unavailable</p>
-      <h1>This invitation can no longer be used.</h1>
-      <p>
-        It may be expired, revoked, or already accepted. Ask an installation
-        owner for a new link.
-      </p>
-
-      <a class="button button-secondary" href={resolve('login')}>
-        Go to sign in
-      </a>
+  {:else if view === 'invalid' || view === 'expired'}
+    <div role="alert">
+      <PageHeader
+        title={view === 'invalid'
+          ? 'This invitation link is incomplete'
+          : 'This invitation can no longer be used'}
+        description={view === 'invalid'
+          ? 'Ask an installation owner for a new invitation link.'
+          : 'It may be expired, revoked or already accepted. Ask an installation owner for a new link.'}
+      />
+      <div class="page-actions">
+        <a class="button button-primary" href={resolve('login')}>
+          Go to sign in
+        </a>
+      </div>
     </div>
   {:else}
-    <div class="heading">
-      <p class="eyebrow">Member invitation</p>
-      <h1>Finish creating your account.</h1>
-      <p>Your email and fixed role were selected by the installation owner.</p>
-    </div>
-
-    {#if message || accept.error}<div class="form-alert" role="alert">
-        {message || accept.error}
-      </div>{/if}
+    <PageHeader
+      title="Finish creating your account"
+      description="The installation owner chose your email and role."
+    />
 
     <form novalidate onsubmit={submit}>
-      <label for="invited-display-name">Display name</label>
-      <input
-        id="invited-display-name"
-        autocomplete="name"
-        maxlength="100"
-        bind:value={values.displayName}
-        aria-invalid={errors.displayName ? 'true' : undefined}
-        aria-describedby={errors.displayName ? 'display-name-error' : undefined}
-        disabled={accept.busy}
-      />
-      {#if errors.displayName}<small
-          id="display-name-error"
-          class="field-error"
-        >
-          {errors.displayName}
-        </small>{/if}
-
-      <label for="invited-password">Password</label>
-      <input
-        id="invited-password"
-        type="password"
-        autocomplete="new-password"
-        minlength={PASSWORD_MIN_LENGTH}
-        maxlength={PASSWORD_MAX_LENGTH}
-        bind:value={values.password}
-        aria-invalid={errors.password ? 'true' : undefined}
-        aria-describedby={errors.password
-          ? 'password-help password-error'
-          : 'password-help'}
-        disabled={accept.busy}
-      />
-      <small id="password-help">{PASSWORD_TOO_SHORT}</small>
-      {#if errors.password}<small id="password-error" class="field-error">
-          {errors.password}
-        </small>{/if}
-
-      <label for="invited-confirm-password">Confirm password</label>
-      <input
-        id="invited-confirm-password"
-        type="password"
-        autocomplete="new-password"
-        bind:value={values.confirmPassword}
-        aria-invalid={errors.confirmPassword ? 'true' : undefined}
-        aria-describedby={errors.confirmPassword
-          ? 'confirm-password-error'
-          : undefined}
-        disabled={accept.busy}
-      />
-      {#if errors.confirmPassword}<small
-          id="confirm-password-error"
-          class="field-error"
-        >
-          {errors.confirmPassword}
-        </small>{/if}
+      {#if message || accept.error}
+        <Callout tone="danger">{message || accept.error}</Callout>
+      {/if}
+      <FormField label="Display name" error={errors.displayName}>
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            autocomplete="name"
+            maxlength="100"
+            bind:value={values.displayName}
+            disabled={accept.busy}
+          />
+        {/snippet}
+      </FormField>
+      <FormField
+        label="Password"
+        error={errors.password}
+        hint={PASSWORD_TOO_SHORT}
+      >
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            type="password"
+            autocomplete="new-password"
+            minlength={PASSWORD_MIN_LENGTH}
+            maxlength={PASSWORD_MAX_LENGTH}
+            bind:value={values.password}
+            disabled={accept.busy}
+          />
+        {/snippet}
+      </FormField>
+      <FormField label="Confirm password" error={errors.confirmPassword}>
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            type="password"
+            autocomplete="new-password"
+            bind:value={values.confirmPassword}
+            disabled={accept.busy}
+          />
+        {/snippet}
+      </FormField>
 
       <button
         class="button button-primary"
@@ -284,64 +268,8 @@
 </SetupFrame>
 
 <style>
-  .heading {
-    margin-bottom: 1.5rem;
-  }
-  h1 {
-    margin: 0;
-    font-size: 1.75rem;
-    font-weight: 400;
-    letter-spacing: -0.031em;
-    line-height: 1.1;
-  }
-  .heading > p:last-child,
-  .state p,
-  form small {
-    color: var(--foreground-muted);
-  }
   form {
     display: grid;
-    gap: 0.45rem;
-  }
-  form label {
-    margin-top: 0.55rem;
-    font-weight: 500;
-  }
-  form input {
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
-  }
-  form input:hover:not(:disabled) {
-    border-color: var(--border-strong);
-  }
-  form input[aria-invalid='true'] {
-    border-color: var(--danger);
-  }
-  form .button {
-    margin-top: 1rem;
-  }
-  form .field-error {
-    color: var(--danger);
-  }
-  .form-alert {
-    margin-bottom: 1rem;
-    padding: 0.7rem 0.8rem;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-control);
-    background: var(--danger-soft);
-    color: var(--danger);
-  }
-  .state {
-    display: grid;
-    justify-items: start;
-    gap: 0.8rem;
-  }
-  .state p {
-    margin: 0;
+    gap: var(--space);
   }
 </style>

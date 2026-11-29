@@ -9,7 +9,7 @@
 
 <fieldset {disabled}>
   <legend>Attribution policy</legend>
-  <p class="muted">
+  <p class="section-help">
     Required labels must be supplied by the caller or a pinned default. Project
     requirements also apply. Callers cannot change pinned values.
   </p>
@@ -44,7 +44,7 @@
         />
       </div>
       <button
-        class="button button-secondary"
+        class="button button-quiet button-sm"
         type="button"
         onclick={() =>
           (form.defaults = form.defaults.filter(
@@ -56,7 +56,7 @@
     </div>
   {/each}
   <button
-    class="button button-secondary"
+    class="button button-secondary button-sm"
     type="button"
     disabled={form.defaults.length >= 4}
     onclick={() =>

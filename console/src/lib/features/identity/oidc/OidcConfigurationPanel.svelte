@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
+  import { stateTitle } from '#lib/format.js';
   import { oidcKeys } from '#lib/features/identity/oidc/oidcKeys.js';
 
   import { onDestroy } from 'svelte';
@@ -54,7 +55,6 @@
   let editVersion = 0;
   const write = useAction<OidcField>();
   const reauth = useAction();
-  let notice = $state('');
   let reauthenticating = $state(false);
   const concurrentNotice = $derived(conflictNotice(sync));
 
@@ -86,7 +86,6 @@
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     if (!canManage || write.busy) return;
-    notice = '';
     const checked = validateOidc(draft);
     if (!write.check(checked)) return focusFormError(form);
 
@@ -107,9 +106,11 @@
         const savedNotice = updated.enabled
           ? 'OIDC configuration validated and enabled.'
           : 'OIDC configuration saved but disabled.';
-        notice = sync.dirty
-          ? `${savedNotice} You have additional unsaved changes.`
-          : savedNotice;
+        notify(
+          sync.dirty
+            ? `${savedNotice} You have additional unsaved changes.`
+            : savedNotice
+        );
       },
       {
         key: 'oidc-save',
@@ -127,7 +128,6 @@
   }
 
   async function linkIdentity() {
-    notice = '';
     await write.run(
       async () => {
         const identities = await listOidcIdentities();
@@ -179,8 +179,6 @@
   />
 {/if}
 
-{#if notice}<Callout tone="success">{notice}</Callout>{/if}
-
 <QueryView
   query={oidc}
   loading="Loading OIDC configuration…"
@@ -211,12 +209,10 @@
       >
         {write.error}
       </div>{/if}
-    <section class="card oidc-form" aria-labelledby="oidc-heading">
-      <div class="section-heading">
-        <div>
-          <h2 id="oidc-heading">OpenID Connect</h2>
-        </div>
-        <label class="enabled">
+    <section class="card stack-card" aria-labelledby="oidc-heading">
+      <div class="heading-row">
+        <h2 id="oidc-heading">OpenID Connect</h2>
+        <label class="check-field">
           <input
             type="checkbox"
             bind:checked={draft.enabled}
@@ -224,12 +220,12 @@
           /> Enabled
         </label>
       </div>
-      <p class="muted">
-        Discovery metadata is validated server-side and must match the issuer
-        configured with your identity provider. Every flow uses PKCE, state, and
-        nonce; identities require explicit linking.
+      <p class="section-help">
+        The discovery document must match the issuer from your identity
+        provider. Every sign-in uses PKCE, state and nonce, and people link
+        identities explicitly.
       </p>
-      {#if oidc.data}<p class="muted">
+      {#if oidc.data}<p class="section-help">
           Updated by {oidc.data.updated_by_email ?? 'a removed account'}
         </p>{/if}
       <div class="form-grid">
@@ -327,7 +323,7 @@
               <option value="">
                 No default (mapping required)
               </option>{#each FIXED_ROLES as role (role)}<option value={role}>
-                  {role}
+                  {stateTitle(role)}
                 </option>{/each}
             </select>
           {/snippet}
@@ -344,46 +340,50 @@
       busyKey={write.key}
       onLinkIdentity={linkIdentity}
     />
+    <div class="form-actions is-sticky">
+      <button
+        class="button button-primary"
+        type="submit"
+        disabled={!canManage || write.busy}
+      >
+        {write.key === 'oidc-save' ? 'Validating…' : 'Save and validate'}
+      </button>
+    </div>
   </form>
 </QueryView>
 
 <style>
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
   .oidc-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(22rem, 0.8fr);
-    gap: 1rem;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    align-items: start;
+    gap: var(--space);
+    margin-top: 1.5rem;
   }
-  .oidc-grid > .inline-problem {
+
+  .oidc-grid > :global(.card) {
+    margin-top: 0;
+  }
+
+  .oidc-grid > .inline-problem,
+  .oidc-grid > .form-actions {
     grid-column: 1 / -1;
   }
-  .oidc-form {
-    display: grid;
-    align-content: start;
-    gap: 1rem;
-    padding: 1.5rem;
+
+  .oidc-grid > .inline-problem {
+    margin: 0;
   }
-  .section-heading {
+
+  .heading-row {
     display: flex;
-    align-items: start;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-  .enabled {
-    display: flex;
-    min-height: 2.75rem;
     align-items: center;
-    gap: 0.45rem;
-    font-weight: 500;
+    justify-content: space-between;
+    gap: var(--space);
   }
+
   @media (max-width: 64rem) {
     .oidc-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

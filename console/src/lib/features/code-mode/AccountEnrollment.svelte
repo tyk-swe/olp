@@ -2,6 +2,7 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { parseJson } from '#lib/editing/json.js';
   import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { onDestroy } from 'svelte';
   import {
     importSubscriptionCredentials,
@@ -159,29 +160,31 @@
 </script>
 
 <div class="enrollment">
-  <p>
-    Enroll through the provider's supported grant flow. Use device sign-in for
-    Codex, browser sign-in for Claude, or a pasted API key for OpenCode Go and
-    the coding plans. Upstream credentials stay in OLP. Developers receive only
-    an OLP key
+  <p class="section-help">
+    Sign in with a device code for Codex or the browser for Claude, or paste an
+    API key for OpenCode Go and the coding plans. Upstream credentials stay in
+    OLP and developers get only an OLP key.
   </p>
-  {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
   {#if notice}<Callout tone="success">{notice}</Callout>{/if}
   {#if provider.isPending || kinds.isPending}
-    <p role="status">Loading grant capabilities…</p>
+    <Skeleton label="Loading grant capabilities…" rows={2} />
   {:else if provider.isError || kinds.isError}
-    <p class="inline-problem" role="alert">
-      Could not load grant capabilities. <button
-        class="text-button"
-        type="button"
-        onclick={() => {
-          void provider.refetch();
-          void kinds.refetch();
-        }}
-      >
-        Retry
-      </button>
-    </p>
+    <Callout tone="danger">
+      Could not load grant capabilities.
+      {#snippet actions()}
+        <button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => {
+            void provider.refetch();
+            void kinds.refetch();
+          }}
+        >
+          Retry
+        </button>
+      {/snippet}
+    </Callout>
   {:else if grant.enrollment}
     <GrantEnrollmentPanel
       profileId={provider.data?.configuration.profile_id}
@@ -218,32 +221,36 @@
       {grant.busy ? 'Starting…' : 'Enroll subscription account'}
     </button>
     {#if supported && importProfile}
-      <label for="subscription-credential-import">
-        Import {importProfile.name} credentials once
-      </label>
-      <p>
-        {#if importProfile.id === 'antigravity-subscription'}
-          Paste migration JSON with type "antigravity", access_token,
-          refresh_token, client_id and client_secret for the original OAuth
-          client. The client_id must match this provider. Raw IDE stores and
-          credentials missing the original client authorization are unsupported.
-        {:else}
-          Paste the contents of {importProfile.file} with subscription tokens.
-        {/if}
-        OLP owns refresh after import. This does not synchronize local files.
-      </p>
-      <input
-        type="password"
-        id="subscription-credential-import"
-        aria-label={importProfile.file}
-        autocomplete="off"
-        spellcheck="false"
-        bind:value={importInput}
-        disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}
-      />
+      <div class="form-field">
+        <label for="subscription-credential-import">
+          Import {importProfile.name} credentials once
+        </label>
+        <input
+          type="password"
+          id="subscription-credential-import"
+          aria-label={importProfile.file}
+          autocomplete="off"
+          spellcheck="false"
+          bind:value={importInput}
+          disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}
+        />
+        <small>
+          {#if importProfile.id === 'antigravity-subscription'}
+            Paste migration JSON with type "antigravity", access_token,
+            refresh_token, client_id and client_secret for the original OAuth
+            client. The client_id must match this provider. Raw IDE stores and
+            credentials missing the original client authorization are
+            unsupported.
+          {:else}
+            Paste the contents of {importProfile.file} with subscription tokens.
+          {/if}
+          OLP owns refresh after import. This does not synchronize local files.
+        </small>
+      </div>
       <button
         class="button button-secondary"
         type="button"
+        aria-busy={importAction.busy}
         disabled={!enrollmentAllowed ||
           !!grant.busy ||
           importAction.busy ||
@@ -255,7 +262,9 @@
           : `Import ${importProfile.name} credentials`}
       </button>
     {/if}
-    {#if provider.data && !supported && !kinds.isPending}<p>
+    {#if provider.data && !supported && !kinds.isPending}<p
+        class="section-help"
+      >
         A supported grant authentication mode must be configured on this
         provider first.
       </p>{/if}
@@ -265,10 +274,11 @@
 <style>
   .enrollment {
     display: grid;
-    gap: 0.75rem;
+    gap: var(--space);
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
-  p {
-    color: var(--foreground-subtle);
-    line-height: 1.6;
+  .enrollment > .button {
+    justify-self: start;
   }
 </style>

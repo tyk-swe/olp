@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -8,6 +9,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { stateTitle } from '#lib/format.js';
   import {
     createInvestigation,
     type InvestigationEvidence,
@@ -30,7 +32,6 @@
   };
   let evidenceID = $state('');
   let evidenceError = $state('');
-  let error = $state('');
   const saveAction = useMutation();
   const projects = createQuery(projectQueries.memberships);
 
@@ -73,44 +74,38 @@
       evidence,
       summary: value('summary')
     };
-    error = '';
     await saveAction.submit(
       input,
       (submission, id) => createInvestigation(submission, id),
       async (saved) => {
         await goto(resolve(`investigations/${saved.id}`));
-      },
-      { failure: (cause) => errorMessage(cause) }
+      }
     );
-    error = saveAction.error;
   }
 </script>
 
 <PageTitle title="New investigation" />
-
-<a class="text-button" href={resolve('investigations')}>All investigations</a>
-
 <PageHeader
   title="New investigation"
   description="Save filters, references and your summary. Source payloads are not saved."
+  back={{ href: resolve('investigations'), label: 'All investigations' }}
 />
-{#if projects.error}<p class="inline-problem" role="alert">
-    {errorMessage(projects.error)}
-  </p>{/if}
-{#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+{#if projects.error}
+  <Callout tone="danger">{errorMessage(projects.error)}</Callout>
+{/if}
 <form onsubmit={save}>
   <label class="form-field">
     Project
     <select name="project_id" required value={initialProject}>
       <option value="">Choose a project</option>
-      {#each !projects.isFetching && !projects.error ? (projects.data ?? []) : [] as project (project.id)}
+      {#each projects.data ?? [] as project (project.id)}
         <option value={project.id}>{project.name}</option>
       {/each}
     </select>
   </label>
   <fieldset>
     <legend>Filters</legend>
-    <div class="fields">
+    <div class="form-grid">
       <label class="form-field">
         From <input type="datetime-local" name="from" />
       </label>
@@ -119,6 +114,9 @@
       </label>
       <label class="form-field">
         Run ID <input name="run_id" value={initialRun} />
+      </label>
+      <label class="form-field">
+        Tool <input name="tool" maxlength="256" />
       </label>
       <label class="form-field">
         Minimum duration (ms) <input
@@ -136,25 +134,19 @@
           step="1"
         />
       </label>
-
       <label class="form-field">
         Error
-
         <select name="error">
           <option value="">Any</option>
           <option value="true">Error</option>
           <option value="false">No error</option>
         </select>
       </label>
-
-      <label class="form-field">
-        Tool <input name="tool" maxlength="256" />
-      </label>
     </div>
   </fieldset>
   <fieldset>
     <legend>Evidence references ({evidence.length} of 100)</legend>
-    <p>
+    <p class="section-help">
       References must belong to the chosen project. Source evidence may expire
       independently.
     </p>
@@ -162,9 +154,9 @@
       <ul>
         {#each evidence as item, index (index)}
           <li>
-            {item.kind} <code>{item.id}</code>
+            <span>{stateTitle(item.kind)} <code>{item.id}</code></span>
             <button
-              class="button button-secondary"
+              class="button button-quiet button-sm"
               type="button"
               aria-label={`Remove ${item.kind} ${item.id}`}
               onclick={() =>
@@ -176,7 +168,7 @@
         {/each}
       </ul>
     {/if}
-    <div class="fields">
+    <div class="add-evidence">
       <label class="form-field">
         Evidence kind
         <select bind:value={evidenceKind}>
@@ -204,37 +196,72 @@
     Summary <textarea name="summary" required maxlength="4096" rows="5"
     ></textarea>
   </label>
-  <button
-    class="button button-primary"
-    type="submit"
-    disabled={saveAction.busy || projects.isFetching}
-  >
-    {saveAction.busy ? 'Saving…' : 'Save investigation'}
-  </button>
+  <div class="form-actions is-sticky">
+    {#if saveAction.error}
+      <p class="inline-problem" role="alert">{saveAction.error}</p>
+    {/if}
+    <button
+      class="button button-primary"
+      type="submit"
+      disabled={saveAction.busy || projects.isFetching || projects.isError}
+      aria-busy={saveAction.busy}
+    >
+      {saveAction.busy ? 'Saving…' : 'Save investigation'}
+    </button>
+  </div>
 </form>
 
 <style>
   form {
     display: grid;
-    gap: 1rem;
+    gap: var(--space);
     max-width: 60rem;
-    margin-top: 1.5rem;
   }
+
   fieldset {
-    padding: 1rem;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-control);
+    display: grid;
+    min-width: 0;
+    gap: var(--space);
+    margin: 0;
+    padding: var(--pad-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
   }
-  .fields {
+
+  legend {
+    padding-inline: 0.375rem;
+    font-weight: 600;
+  }
+
+  ul {
+    display: grid;
+    gap: 0.375rem;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .add-evidence {
     display: flex;
     flex-wrap: wrap;
     align-items: end;
-    gap: 1rem;
+    gap: var(--space);
   }
+
+  .add-evidence > label {
+    flex: 1 1 14rem;
+  }
+
+  .form-actions .inline-problem {
+    width: 100%;
+  }
+
   code {
     overflow-wrap: anywhere;
-  }
-  li {
-    margin: 0.5rem 0;
   }
 </style>

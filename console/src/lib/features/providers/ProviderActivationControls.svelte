@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import ActivationChecklist from './ActivationChecklist.svelte';
   import type { Provider } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from './providerEditor.svelte';
   import {
@@ -39,17 +41,17 @@
 </script>
 
 {#if hasDraft}
-  <ol
-    class="activation-checklist compact"
-    aria-label="Provider activation requirements"
-  >
-    <li class:complete={capabilitiesCertified(current)}>
-      {capabilitiesCertified(current) ? '✓' : '1'} Capabilities certified
-    </li>
-    <li class:complete={probeReady(current)}>
-      {probeReady(current) ? '✓' : '2'} Completed draft tested
-    </li>
-  </ol>
+  <div class="requirements">
+    <ActivationChecklist
+      items={[
+        {
+          label: 'Capabilities certified',
+          done: capabilitiesCertified(current)
+        },
+        { label: 'Completed draft tested', done: probeReady(current) }
+      ]}
+    />
+  </div>
   {#if !current.connector_ready}<p class="live-note">
       This build carries no connector for {stateLabel(
         current.configuration.kind
@@ -69,10 +71,11 @@
 {#if dirty}<p class="live-note">
     Save the complete configuration draft before testing or activating it.
   </p>{/if}
-<div class="form-actions">
+<div class="form-actions is-sticky">
   <button
-    class="button button-secondary"
+    class={['button', dirty ? 'button-primary' : 'button-secondary']}
     type="button"
+    aria-busy={busy === 'save' || undefined}
     onclick={editor.saveDraft}
     disabled={!canManage ||
       Boolean(busy) ||
@@ -86,6 +89,7 @@
     <button
       class="button button-secondary"
       type="button"
+      aria-busy={busy === 'detail-probe' || undefined}
       onclick={editor.probe}
       disabled={!canManage ||
         Boolean(busy) ||
@@ -99,8 +103,12 @@
         : 'Test completed draft'}
     </button>
     <button
-      class="button button-primary"
+      class={[
+        'button',
+        dirty || editingLocked ? 'button-secondary' : 'button-primary'
+      ]}
       type="button"
+      aria-busy={busy === 'detail-activate' || undefined}
       onclick={editor.activate}
       disabled={!canManage ||
         Boolean(busy) ||
@@ -116,6 +124,7 @@
     <button
       class="button button-primary"
       type="button"
+      aria-busy={busy === 'detail-restore-draft' || undefined}
       onclick={editor.restoreDraft}
       disabled={Boolean(busy) || Boolean(pendingRefresh)}
     >
@@ -125,8 +134,9 @@
     </button>
   {:else if canManage && current.active_revision != null}
     <button
-      class="button button-secondary button-danger"
+      class="button button-danger"
       type="button"
+      aria-busy={busy === 'detail-disable' || undefined}
       onclick={disable}
       disabled={Boolean(busy) || Boolean(pendingRefresh)}
     >
@@ -134,59 +144,46 @@
     </button>
   {/if}
 </div>
-{#if pendingRefresh}<p class="inline-problem" role="status">
-    The provider change succeeded. Retry refreshing the view before another
-    change.
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={Boolean(busy)}
-      onclick={editor.retryRefresh}
-    >
-      Retry refresh
-    </button>
-  </p>{/if}
+{#if pendingRefresh}
+  <div class="notice">
+    <Callout tone="warning">
+      <p role="status">
+        The provider change succeeded. Retry refreshing the view before another
+        change.
+      </p>
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
+          Retry refresh
+        </button>{/snippet}
+    </Callout>
+  </div>
+{/if}
 {#if editorView.referenceConflict}<p class="inline-problem" role="alert">
     {editorView.referenceConflict} Retarget every route that still uses this provider's
     models, and let live media jobs finish, before disabling it.
   </p>{/if}
-{#if current.last_probe_at}<p class="audit-note">
-    Last probe {formatDate(current.last_probe_at)}: {current.last_probe_status}
-    — {current.last_probe_detail}
+{#if current.last_probe_at}<p class="live-note">
+    Last probe {stateLabel(current.last_probe_status)} on {formatDate(
+      current.last_probe_at
+    )}. {current.last_probe_detail}
   </p>{/if}
 
 <style>
-  .audit-note,
+  .requirements,
+  .live-note,
+  .notice {
+    margin-top: 1rem;
+  }
+
   .live-note {
     color: var(--foreground-muted);
   }
-  .live-note {
-    margin: 1rem 0 0;
-    font-size: var(--text-body-sm);
-  }
+
   .form-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-    margin-top: 1.35rem;
-  }
-  .activation-checklist {
-    display: grid;
-    gap: 0.4rem;
-    margin: 1rem 0 0;
-    padding: 0;
-    list-style: none;
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
-  .activation-checklist li {
-    min-height: 1.5rem;
-  }
-  .activation-checklist li.complete {
-    color: var(--success);
-    font-weight: 500;
-  }
-  .activation-checklist.compact {
-    margin-top: 1.1rem;
+    margin-top: 1rem;
   }
 </style>

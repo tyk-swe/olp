@@ -38,7 +38,7 @@ it('resolves held amounts from the call screen and shows the resulting recorded 
     })
   );
   await eventually(() =>
-    expect(target.textContent).toContain('Outcome settled')
+    expect(target.textContent).toContain('Outcome Settled')
   );
   expect(target.querySelector('form')).toBeNull();
   expect(target.textContent).toContain('"remaining_cost": "0"');

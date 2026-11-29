@@ -7,6 +7,8 @@
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
   import { productName, useBranding } from '#lib/shell/branding/api.js';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import { stateTitle } from '#lib/format.js';
+  import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
   import {
     owningItem,
     visibleItem,
@@ -79,7 +81,11 @@
     <InstallationSwitcher name={branding.data?.name ?? productName} />
   </div>
 
-  <button class="search" type="button" onclick={onSearch}>
+  <button
+    class="button button-secondary search"
+    type="button"
+    onclick={onSearch}
+  >
     <NavIcon name="search" size={16} />
     <span>Search</span>
     <kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
@@ -114,7 +120,7 @@
         </span>
         <span class="who">
           <strong>{user.display_name}</strong>
-          <small>{user.role}</small>
+          <small>{stateTitle(user.role)}</small>
         </span>
       </a>
       <Menu label="Account">
@@ -130,6 +136,7 @@
         </button>
       </Menu>
     </div>
+    <div class="theme"><ThemeToggle /></div>
   </div>
 </div>
 
@@ -139,119 +146,96 @@
     height: 100%;
     flex-direction: column;
     gap: 0.75rem;
-    padding: 0.9rem 0.75rem 0.75rem;
+    padding: 0.625rem;
   }
   .identity {
     display: flex;
     min-width: 0;
+    min-height: var(--control-height);
     align-items: center;
-    gap: 0.55rem;
-    padding: 0 0.35rem;
+    gap: 0.25rem;
+    padding: 0 var(--sidebar-identity-inset, 0) 0 0.5rem;
   }
   .search {
-    display: flex;
-    min-height: 2.25rem;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--surface-subtle);
+    justify-content: flex-start;
     color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-    text-align: left;
-    transition:
-      border-color var(--motion),
-      color var(--motion);
-  }
-  .search:hover {
-    border-color: var(--border-strong);
-    color: var(--foreground-hover);
+    font-weight: 400;
   }
   .search span {
     flex: 1;
+    text-align: left;
   }
   kbd {
-    padding: 0.05rem 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    color: var(--foreground-muted);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
+    color: var(--foreground-subtle);
+    font-family: var(--font-sans);
+    font-size: var(--text-caption);
   }
   nav {
     min-height: 0;
     flex: 1;
-    margin: 0 -0.75rem;
-    padding: 0 0.75rem 1rem;
+    margin: 0 -0.625rem;
+    padding: 0.125rem 0.625rem 0.75rem;
     overflow-y: auto;
     scrollbar-width: thin;
   }
   h2 {
-    margin: 1.1rem 0 0.3rem;
-    padding: 0 0.6rem;
-    color: var(--foreground-muted);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
+    margin: 1.125rem 0 0.25rem;
+    padding: 0 0.625rem;
+    color: var(--foreground-subtle);
+    font-size: var(--text-caption);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   ul {
     display: grid;
     gap: 1px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   li a,
   .person {
     display: flex;
-    min-height: 2.1rem;
+    min-height: 2rem;
     align-items: center;
-    gap: 0.65rem;
-    padding: 0 0.6rem;
-    border-radius: var(--radius-control);
-    color: var(--foreground-subtle);
+    gap: 0.625rem;
+    padding: 0 0.625rem;
+    border-radius: var(--radius-item);
+    color: var(--foreground-muted);
     font-size: var(--text-body-sm);
     text-decoration: none;
-    transition:
-      background-color var(--motion),
-      color var(--motion);
-  }
-  li a:hover,
-  .person:hover {
-    background: var(--surface-hover);
-    color: var(--foreground-hover);
-  }
-  li a.active,
-  .person.active {
-    background: var(--accent-soft);
-    box-shadow: inset 2px 0 0 0 var(--signal);
-    color: var(--foreground);
-  }
-  li a.active :global(.icon) {
-    color: var(--accent);
   }
   li a :global(.icon) {
     flex: none;
-    color: var(--foreground-muted);
+    color: var(--foreground-subtle);
+  }
+  @media (hover: hover) {
+    li a:hover,
+    .person:hover {
+      background: color-mix(in srgb, var(--foreground) 4%, transparent);
+      color: var(--foreground);
+    }
+  }
+  li a.active,
+  .person.active {
+    background: color-mix(in srgb, var(--foreground) 8%, transparent);
+    color: var(--foreground);
+    font-weight: 500;
+  }
+  li a.active :global(.icon) {
+    color: var(--foreground);
   }
   .footer {
     display: grid;
     gap: 0.5rem;
-    padding-top: 0.6rem;
+    padding-top: 0.625rem;
     border-top: 1px solid var(--border-hairline);
   }
   .account {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.25rem;
   }
   .person {
     min-width: 0;
-    flex: 1;
     min-height: 2.75rem;
+    flex: 1;
   }
   .avatar {
     display: grid;
@@ -259,15 +243,17 @@
     height: 1.75rem;
     flex: none;
     place-items: center;
+    border: 1px solid var(--border);
     border-radius: 50%;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 0.8rem;
+    background: var(--surface);
+    color: var(--foreground);
+    font-size: var(--text-control-sm);
     font-weight: 600;
   }
   .who {
     display: grid;
     min-width: 0;
+    line-height: 1.35;
   }
   .who strong,
   .who small {
@@ -280,8 +266,16 @@
     font-weight: 500;
   }
   .who small {
-    color: var(--foreground-muted);
+    color: var(--foreground-subtle);
     font-size: var(--text-caption);
-    text-transform: capitalize;
+    font-weight: 400;
+  }
+  .theme {
+    padding: 0 0.25rem;
+  }
+  @media (pointer: coarse) {
+    li a {
+      min-height: var(--control-height-touch);
+    }
   }
 </style>

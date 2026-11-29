@@ -7,6 +7,9 @@
       .filter(Boolean);
   }
   import { resolve } from '$app/paths';
+  import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
   import {
     eligibleTargetTuples,
     missingTargetOperations,
@@ -26,12 +29,9 @@
   }
 </script>
 
-<section class="card editor" aria-labelledby="targets-heading">
+<section class="card stack-card" aria-labelledby="targets-heading">
   <div class="section-heading">
-    <div>
-      <p class="eyebrow">Attempt order</p>
-      <h2 id="targets-heading">Eligible targets</h2>
-    </div>
+    <h2 id="targets-heading">Eligible targets</h2>
     <button
       class="button button-secondary"
       type="button"
@@ -41,13 +41,15 @@
       Add target
     </button>
   </div>
-  {#if !editor.modelOptions.length}<div class="empty-state compact">
-      <p>
-        No enabled models are available.
-        <a href={resolve('models')}>Review model eligibility</a>
-        .
-      </p>
-    </div>{/if}
+  {#if !editor.modelOptions.length}
+    <EmptyState title="No enabled models are available">
+      {#snippet action()}
+        <a class="button button-secondary" href={resolve('models')}>
+          Review model eligibility
+        </a>
+      {/snippet}
+    </EmptyState>
+  {/if}
   <ol class="targets">
     {#each editor.targets as target, index (index)}
       {@const notice = targetNotice(target)}
@@ -63,7 +65,7 @@
             >
               {#if !editor.modelOptions.some((option) => option.id === target.providerModelId)}
                 <option value={target.providerModelId}>
-                  {storedTargetLabel(target)} — unavailable
+                  {storedTargetLabel(target)} (unavailable)
                 </option>
               {/if}{#each editor.modelOptions as option (option.id)}
                 <option value={option.id}>{option.label}</option>
@@ -137,13 +139,13 @@
           </div>
         </div>
         <button
-          class="remove-target"
+          class="button button-quiet button-icon remove-target"
           type="button"
           aria-label={`Remove target ${index + 1}`}
           onclick={() => editor.removeTarget(index)}
           disabled={!editor.canManage}
         >
-          ×
+          <NavIcon name="close" size={18} />
         </button>
         <div
           class:warning={targetUnavailable(target) ||
@@ -192,174 +194,96 @@
       </li>
     {/each}
   </ol>
-  {#if editor.routeLifecycleWarnings.length}<div
-      class="eligibility-warning"
-      role="status"
-    >
-      <strong>Some targets are deprecated or retiring.</strong><span>
+  {#if editor.routeLifecycleWarnings.length}<div role="status">
+      <Callout tone="warning" title="Some targets are deprecated or retiring.">
         {editor.routeLifecycleWarnings
           .map((warning) => `${warning.label}: ${warning.notice.text}`)
           .join(' ')} Add a replacement target before the vendor retires them.
-      </span>
+      </Callout>
     </div>{/if}
-  {#if editor.routeEligibilityWarnings.length}<div
-      class="eligibility-warning"
-      role="status"
-    >
-      <strong>Route eligibility is incomplete.</strong><span>
+  {#if editor.routeEligibilityWarnings.length}<div role="status">
+      <Callout tone="warning" title="Route eligibility is incomplete.">
         No selected target has a certified tuple for: {editor.routeEligibilityWarnings.join(
           ', '
         )}.
-      </span>
+      </Callout>
     </div>{/if}
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-
-  .editor {
-    padding: clamp(1.1rem, 2.5vw, 1.5rem);
-  }
-
-  .section-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-  }
   .targets {
     display: grid;
-    gap: 0.65rem;
-    margin: 1rem 0 0;
-    padding: 0;
-    list-style: none;
   }
   .targets li {
     display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr) 2.75rem;
-    gap: 0.65rem;
-    align-items: end;
-    padding: 0.75rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
+    grid-template-columns: 2rem minmax(0, 1fr) var(--control-height-touch);
+    gap: 0.75rem;
+    align-items: start;
+    padding: var(--space) 0;
+    border-top: 1px solid var(--border-hairline);
   }
   .target-number {
     display: grid;
     width: 2rem;
     height: 2rem;
     place-items: center;
-    margin-bottom: 0.35rem;
+    margin-top: 1.5rem;
     border: 1px solid var(--border);
-    border-radius: 50%;
-    background: transparent;
-    color: var(--foreground);
-    font-family: var(--font-mono);
+    border-radius: var(--radius-pill);
+    color: var(--foreground-muted);
     font-size: var(--text-caption);
-    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
   .target-fields {
     display: grid;
     grid-column: 2;
-    grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(7rem, 1fr));
-    gap: 0.6rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
   }
-  .target-fields small {
-    color: var(--foreground-subtle);
-    font-size: var(--text-caption);
+  .model-select {
+    grid-column: 1 / -1;
   }
   .remove-target {
     grid-column: 3;
     grid-row: 1;
-    width: 2.5rem;
-    height: 2.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
+    margin-top: 1.375rem;
     color: var(--danger);
-    font-size: 1.3rem;
   }
   .target-eligibility {
     display: grid;
     grid-column: 2 / -1;
     gap: 0.2rem;
     color: var(--success);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
   .target-eligibility.warning {
     color: var(--warning);
   }
   .target-lifecycle {
     grid-column: 1 / -1;
-    margin: 0;
     color: var(--warning);
     font-size: var(--text-body-sm);
   }
   .target-lifecycle.danger {
     color: var(--danger);
   }
-  .eligibility-warning {
-    display: grid;
-    gap: 0.2rem;
-    margin-top: 0.75rem;
-    padding: 0.75rem;
-    border: 1px solid var(--warning);
-    border-radius: var(--radius-control);
-    background: var(--warning-soft);
-    color: var(--foreground);
-    font-size: var(--text-caption);
-  }
-  .eligibility-warning strong {
-    color: var(--warning);
-  }
 
-  .compact {
-    min-height: 6rem;
-  }
-  .compact a {
-    color: var(--foreground);
-    font-weight: 400;
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 4px;
-    transition: text-decoration-color var(--motion);
-  }
-  .compact a:hover {
-    text-decoration-color: currentColor;
-  }
-
-  @media (max-width: 76rem) {
-    .target-fields {
-      grid-template-columns: repeat(3, 1fr);
-    }
-    .model-select {
-      grid-column: 1 / -1;
-    }
-  }
-  @media (max-width: 48rem) {
+  @media (max-width: 40rem) {
     .targets li {
-      grid-template-columns: 1fr 2.75rem;
+      grid-template-columns: minmax(0, 1fr) var(--control-height-touch);
     }
     .target-number {
       display: none;
     }
     .target-fields {
       grid-column: 1;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .remove-target {
       grid-column: 2;
     }
     .target-eligibility {
       grid-column: 1 / -1;
-    }
-    .model-select {
-      grid-column: auto;
     }
   }
 </style>

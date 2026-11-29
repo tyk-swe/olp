@@ -20,7 +20,11 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import {
     cursorPaginationProps,
@@ -38,7 +42,6 @@
   import { listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import NavIcon from '#lib/components/NavIcon.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
 
@@ -95,7 +98,8 @@
   });
   const keys = createQuery(() => ({
     queryKey: apiKeyKeys.page(cursor, createdBy),
-    queryFn: ({ signal }) => listApiKeyPage(cursor, signal, createdBy)
+    queryFn: ({ signal }) => listApiKeyPage(cursor, signal, createdBy),
+    placeholderData: keepPreviousData
   }));
 
   async function filterIssuer(value: string) {
@@ -219,20 +223,22 @@
 >
   {#snippet actions()}
     {#if canManage}<a class="button button-primary" href={resolve('keys/new')}>
-        New API key <NavIcon name="arrow" />
+        New API key
       </a>
     {/if}
   {/snippet}
 </PageHeader>
-{#if !services.limitsEnforced}<p class="muted" role="status">
-    Limit and budget policies are saved but not enforced yet.
-  </p>{/if}
+{#if !services.limitsEnforced}<div class="key-notice">
+    <Callout tone="info">
+      Limit and budget policies are saved but not enforced yet.
+    </Callout>
+  </div>{/if}
 {#if !canManage}
   <ReadOnlyNote>
     Your role can view API keys but not create, edit, rotate, or revoke them.
   </ReadOnlyNote>
 {/if}
-{#if submitError || write.error}<div class="key-problem">
+{#if submitError || write.error}<div class="key-notice">
     <Callout tone="danger">{submitError || write.error}</Callout>
   </div>{/if}
 {#if pauseSavedFor}<p class="muted" role="status">
@@ -241,23 +247,27 @@
       : 'Pause saved. Enforcement across replicas is not yet confirmed.'}
   </p>{/if}
 
-<div class="toolbar issuer-filter">
-  <label for="key-issuer">
-    Created by <EntityPicker
+<div class="filter-bar issuer-filter">
+  <div class="form-field">
+    <label for="key-issuer">Created by</label>
+    <EntityPicker
       id="key-issuer"
       source={personOptions}
       bind:value={issuer}
       emptyLabel="Anyone"
       onchange={filterIssuer}
     />
-  </label>
+  </div>
 </div>
 
 <QueryView
   query={keys}
   loading="Loading API keys…"
   failure={errorMessage(keys.error)}
-  emptyWhen={!keys.data?.items.length && listState.history.length === 0}
+  emptyWhen={!keys.isPlaceholderData &&
+    !keys.data?.items.length &&
+    listState.history.length === 0}
+  updating={keys.isPlaceholderData}
 >
   {#snippet empty()}
     <EmptyState
@@ -289,7 +299,8 @@
     {canManage}
     limitsEnforced={services.limitsEnforced}
     gatewayAvailable={services.gatewayAvailable}
-    busy={write.busy}
+    busy={write.busy || keys.isPlaceholderData}
+    refreshing={keys.isPlaceholderData}
     busyKey={write.key}
     onRotate={openRotation}
     onPause={pause}
@@ -297,14 +308,16 @@
     onRevoke={revoke}
   />
   <CursorPagination
-    {...cursorPaginationProps(listState, keys.data?.nextCursor)}
+    {...cursorPaginationProps(
+      listState,
+      keys.isPlaceholderData ? null : keys.data?.nextCursor
+    )}
     label="API key pages"
   />
 </QueryView>
 
 {#if rotating}
   <SecretDialog
-    eyebrow="Explicit rotation"
     title={`Rotate ${rotating.name}`}
     description="Generate a new secret and choose how long the previous secret remains valid. All versions share the key's current permissions, limits and budgets."
     onClose={() => {
@@ -313,12 +326,13 @@
   >
     {#snippet children(close)}
       <form
+        class="rotation"
         onsubmit={(event) => {
           event.preventDefault();
           if (rotating) void rotate(rotating);
         }}
       >
-        <div class="form-field full">
+        <div class="form-field">
           <label for="rotation-overlap">
             Previous-secret overlap (seconds)
           </label><input
@@ -330,28 +344,29 @@
             aria-describedby="rotation-overlap-help"
           /><small id="rotation-overlap-help">
             0 ends all previous overlaps when gateways refresh. A positive value
-            allows up to 24 hours, bounded by key expiry; existing overlap
+            allows up to 24 hours, bounded by key expiry. Existing overlap
             deadlines stay unchanged.
           </small>
         </div>
-        {#if rotationError}<div class="inline-problem" role="alert">
+        {#if rotationError}<Callout tone="danger">
             {rotationError} Retry uses the same request and overlap to recover its
             result. Close this dialog to start a new rotation.
-          </div>{/if}
+          </Callout>{/if}
         <div class="form-actions">
           <button
-            class="button button-primary"
-            type="submit"
-            disabled={write.busy}
-          >
-            Rotate key
-          </button><button
             class="button button-secondary"
             type="button"
             onclick={close}
             disabled={write.busy}
           >
             Cancel
+          </button><button
+            class="button button-primary"
+            type="submit"
+            disabled={write.busy}
+            aria-busy={write.busy}
+          >
+            Rotate key
           </button>
         </div>
       </form>
@@ -360,20 +375,20 @@
 {/if}
 
 <style>
-  .key-problem {
+  .key-notice {
     margin-top: 1rem;
   }
-  .issuer-filter {
-    margin-top: 1.5rem;
+
+  .issuer-filter .form-field {
+    width: min(18rem, 100%);
   }
-  .issuer-filter label {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
+
+  .rotation {
+    display: grid;
+    gap: var(--space);
   }
-  .issuer-filter :global(:is(select, input)) {
-    min-width: min(18rem, 60vw);
+
+  .rotation .form-actions {
+    justify-content: flex-end;
   }
 </style>

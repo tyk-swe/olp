@@ -14,9 +14,9 @@ export function confirmAction(confirmation: Confirmation): Promise<boolean> {
       target: document.body,
       props: {
         ...confirmation,
-        onSettle(confirmed: boolean) {
+        onSettle: settle,
+        onClose() {
           void unmount(instance);
-          settle(confirmed);
         }
       }
     });

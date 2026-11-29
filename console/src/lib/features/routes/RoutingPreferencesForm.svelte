@@ -107,132 +107,157 @@
 </script>
 
 {#snippet more()}
-  {#each listFields as field (field.key)}
-    <label for="{id}-{field.key}">{field.label}</label><input
-      id="{id}-{field.key}"
-      value={joined(field.key)}
-      placeholder={field.hint}
-      oninput={(e) => list(field.key, e.currentTarget.value)}
-    />
-  {/each}
-  {#each [{ key: 'deny_data_collection', label: 'Require no data collection' }, { key: 'require_zero_data_retention', label: 'Require zero data retention' }, { key: 'require_parameters', label: 'Require declared parameter support' }] as field (field.key)}
-    <label class="check">
-      <input
-        type="checkbox"
-        checked={current[field.key] === true}
-        onchange={(e) => set(field.key, e.currentTarget.checked || undefined)}
-      />{field.label}
-    </label>
-  {/each}
+  <div class="fields">
+    {#each listFields as field (field.key)}
+      <div class="form-field">
+        <label for="{id}-{field.key}">{field.label}</label><input
+          id="{id}-{field.key}"
+          value={joined(field.key)}
+          placeholder={field.hint}
+          oninput={(e) => list(field.key, e.currentTarget.value)}
+        />
+      </div>
+    {/each}
+  </div>
+  <div class="checks">
+    {#each [{ key: 'deny_data_collection', label: 'Require no data collection' }, { key: 'require_zero_data_retention', label: 'Require zero data retention' }, { key: 'require_parameters', label: 'Require declared parameter support' }] as field (field.key)}
+      <label class="check-field">
+        <input
+          type="checkbox"
+          checked={current[field.key] === true}
+          onchange={(e) => set(field.key, e.currentTarget.checked || undefined)}
+        />{field.label}
+      </label>
+    {/each}
+  </div>
   <div class="group" role="group" aria-labelledby="{id}-price-heading">
     <p class="group-heading" id="{id}-price-heading">Price ceiling</p>
-    {#each [{ key: 'input_per_million', label: 'Max input price per million' }, { key: 'output_per_million', label: 'Max output price per million' }, { key: 'unit_price', label: 'Max unit price' }] as field (field.key)}
-      <label for="{id}-{field.key}">{field.label}</label><input
-        id="{id}-{field.key}"
-        value={price(field.key)}
-        inputmode="decimal"
-        placeholder="No ceiling"
-        oninput={(e) => setPrice(field.key, e.currentTarget.value)}
-      />
-    {/each}
-    <label for="{id}-max-cost">Maximum cost per request</label><input
-      id="{id}-max-cost"
-      value={typeof current.max_cost === 'string' ? current.max_cost : ''}
-      inputmode="decimal"
-      placeholder="No ceiling"
-      oninput={(e) =>
-        set('max_cost', e.currentTarget.value.trim() || undefined)}
-    />
-    <p class="hint">
+    <div class="fields">
+      {#each [{ key: 'input_per_million', label: 'Max input price per million' }, { key: 'output_per_million', label: 'Max output price per million' }, { key: 'unit_price', label: 'Max unit price' }] as field (field.key)}
+        <div class="form-field">
+          <label for="{id}-{field.key}">{field.label}</label><input
+            id="{id}-{field.key}"
+            value={price(field.key)}
+            inputmode="decimal"
+            placeholder="No ceiling"
+            oninput={(e) => setPrice(field.key, e.currentTarget.value)}
+          />
+        </div>
+      {/each}
+      <div class="form-field">
+        <label for="{id}-max-cost">Maximum cost per request</label><input
+          id="{id}-max-cost"
+          value={typeof current.max_cost === 'string' ? current.max_cost : ''}
+          inputmode="decimal"
+          placeholder="No ceiling"
+          oninput={(e) =>
+            set('max_cost', e.currentTarget.value.trim() || undefined)}
+        />
+      </div>
+    </div>
+    <p class="section-help">
       Decimal amounts in the model's own currency. A target priced above any
-      ceiling you set is excluded; the maximum cost compares each target's
+      ceiling you set is excluded, and the maximum cost compares each target's
       worst-case request cost.
     </p>
   </div>
   {#if !constraintsOnly}
     <div class="group" role="group" aria-labelledby="{id}-performance-heading">
       <p class="group-heading" id="{id}-performance-heading">Performance</p>
-      <label for="{id}-preferred_max_latency_ms">
-        Preferred maximum latency
-      </label><input
-        id="{id}-preferred_max_latency_ms"
-        value={count('preferred_max_latency_ms')}
-        type="number"
-        min="1"
-        step="1"
-        placeholder="No preference"
-        oninput={(e) =>
-          setCount('preferred_max_latency_ms', e.currentTarget.value)}
-      />
-      <label for="{id}-preferred_min_throughput">
-        Preferred minimum throughput
-      </label><input
-        id="{id}-preferred_min_throughput"
-        value={count('preferred_min_throughput')}
-        type="number"
-        min="1"
-        step="1"
-        placeholder="No preference"
-        oninput={(e) =>
-          setCount('preferred_min_throughput', e.currentTarget.value)}
-      />
-      <p class="hint">
+      <div class="fields">
+        <div class="form-field">
+          <label for="{id}-preferred_max_latency_ms">
+            Preferred maximum latency
+          </label><input
+            id="{id}-preferred_max_latency_ms"
+            value={count('preferred_max_latency_ms')}
+            type="number"
+            min="1"
+            step="1"
+            placeholder="No preference"
+            oninput={(e) =>
+              setCount('preferred_max_latency_ms', e.currentTarget.value)}
+          />
+        </div>
+        <div class="form-field">
+          <label for="{id}-preferred_min_throughput">
+            Preferred minimum throughput
+          </label><input
+            id="{id}-preferred_min_throughput"
+            value={count('preferred_min_throughput')}
+            type="number"
+            min="1"
+            step="1"
+            placeholder="No preference"
+            oninput={(e) =>
+              setCount('preferred_min_throughput', e.currentTarget.value)}
+          />
+        </div>
+      </div>
+      <p class="section-help">
         Latency in milliseconds and throughput in output tokens per second,
-        measured from recent traffic. These order the attempts; they never
-        exclude a target on their own.
+        measured from recent traffic. These order the attempts and never exclude
+        a target on their own.
       </p>
     </div>
   {/if}
-  <details>
-    <summary>Edit as JSON</summary><label for="{id}-json">
-      Preferences JSON
-    </label><textarea
-      id="{id}-json"
-      bind:value
-      oninput={() => onChange(value)}
-      rows="8"
-      spellcheck="false"></textarea>
-    <p class="hint">
-      Every control above writes into this document. Edit it directly to set
-      fields the form does not render.
-    </p>
-  </details>
+  <Advanced label="Edit as JSON">
+    <div class="form-field">
+      <label for="{id}-json">Preferences JSON</label><textarea
+        id="{id}-json"
+        class="mono"
+        bind:value
+        oninput={() => onChange(value)}
+        rows="8"
+        spellcheck="false"></textarea>
+      <small>
+        Every control above writes into this document. Edit it directly to set
+        fields the form does not render.
+      </small>
+    </div>
+  </Advanced>
 {/snippet}
 
-<fieldset {disabled} class="preferences">
+<fieldset {disabled}>
   <legend>
     {constraintsOnly ? 'Required constraints' : 'Routing preferences'}
   </legend>
   {#if !constraintsOnly}
-    <label for="{id}-strategy">Strategy</label><select
-      id="{id}-strategy"
-      value={String(current.strategy ?? '')}
-      onchange={(e) => set('strategy', e.currentTarget.value || undefined)}
-    >
-      <option value="">Use configured default</option>
-      {#each Object.entries(strategyLabels) as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-  {/if}
-  {#if !constraintsOnly}
-    <label for="{id}-fallbacks">Fallback attempts</label><select
-      id="{id}-fallbacks"
-      value={current.allow_fallbacks === true
-        ? 'true'
-        : current.allow_fallbacks === false
-          ? 'false'
-          : ''}
-      onchange={(e) =>
-        set(
-          'allow_fallbacks',
-          e.currentTarget.value ? e.currentTarget.value === 'true' : undefined
-        )}
-    >
-      <option value="">Use configured default</option><option value="true">
-        Allow fallback attempts
-      </option><option value="false">Disable fallback</option>
-    </select>
+    <div class="fields">
+      <div class="form-field">
+        <label for="{id}-strategy">Strategy</label><select
+          id="{id}-strategy"
+          value={String(current.strategy ?? '')}
+          onchange={(e) => set('strategy', e.currentTarget.value || undefined)}
+        >
+          <option value="">Use configured default</option>
+          {#each Object.entries(strategyLabels) as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="{id}-fallbacks">Fallback attempts</label><select
+          id="{id}-fallbacks"
+          value={current.allow_fallbacks === true
+            ? 'true'
+            : current.allow_fallbacks === false
+              ? 'false'
+              : ''}
+          onchange={(e) =>
+            set(
+              'allow_fallbacks',
+              e.currentTarget.value
+                ? e.currentTarget.value === 'true'
+                : undefined
+            )}
+        >
+          <option value="">Use configured default</option><option value="true">
+            Allow fallback attempts
+          </option><option value="false">Disable fallback</option>
+        </select>
+      </div>
+    </div>
   {/if}
   {#if constraintsOnly}
     {@render more()}
@@ -245,73 +270,32 @@
 
 <style>
   fieldset {
-    margin: 1rem 0;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-card);
-    padding: 1rem;
+    display: grid;
+    min-width: 0;
+    gap: var(--space);
+    margin: 0;
+    padding: 0;
   }
   legend {
-    font-weight: 500;
+    margin-bottom: 0.75rem;
+    font-weight: 600;
   }
-  label {
-    display: block;
-    margin: 0.65rem 0 0.25rem;
-    font-size: 0.85rem;
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
+    gap: var(--space);
   }
-  /* These controls sit outside .form-field, so the shared control recipe is
-     restated here. */
-  input:not([type='checkbox']),
-  select,
-  textarea {
-    width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
-  }
-  input:not([type='checkbox']):hover,
-  select:hover,
-  textarea:hover {
-    border-color: var(--border-strong);
-  }
-  input::placeholder {
-    color: var(--foreground-muted);
-  }
-  .check {
+  .checks {
     display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .check input {
-    margin: 0;
-  }
-  details {
-    margin-top: 1rem;
-  }
-  summary {
-    cursor: pointer;
-  }
-  textarea {
-    min-height: 7rem;
-    font-family: var(--font-mono);
-    resize: vertical;
-  }
-  .hint {
-    margin: 0.5rem 0 0;
-    color: var(--foreground-muted);
-    font-size: 0.8rem;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
   }
   .group {
-    margin-top: 1rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border-hairline);
+    display: grid;
+    gap: 0.75rem;
   }
   .group-heading {
-    margin: 0;
-    font-size: 0.85rem;
-    font-weight: 500;
+    font-size: var(--text-body-sm);
+    font-weight: 600;
   }
 </style>

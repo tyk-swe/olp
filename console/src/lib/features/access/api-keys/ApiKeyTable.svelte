@@ -1,6 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import StatusBadge, {
+    type StatusTone
+  } from '#lib/components/StatusBadge.svelte';
   import { formatBudget, formatDate } from '#lib/format.js';
   import {
     budgetState,
@@ -20,6 +23,7 @@
     gatewayAvailable,
     busy,
     busyKey,
+    refreshing = false,
     onRotate,
     onPause,
     onResume,
@@ -31,15 +35,23 @@
     gatewayAvailable: boolean;
     busy: boolean;
     busyKey: string;
+    refreshing?: boolean;
     onRotate: (key: ApiKey) => void;
     onPause: (key: ApiKey) => void;
     onResume: (key: ApiKey) => void;
     onRevoke: (key: ApiKey) => void;
   } = $props();
+
+  function status(key: ApiKey): { label: string; tone: StatusTone } {
+    if (key.revoked_at) return { label: 'Revoked', tone: 'danger' };
+    if (isApiKeyExpired(key)) return { label: 'Expired', tone: 'warning' };
+    if (key.paused_at) return { label: 'Paused', tone: 'warning' };
+    return { label: 'Active', tone: 'success' };
+  }
 </script>
 
 <div class="key-table">
-  <ScrollTable label="API keys">
+  <ScrollTable label="API keys" busy={refreshing}>
     <table class="data-table">
       <thead>
         <tr>
@@ -54,7 +66,6 @@
         {#each items as key (key.id)}
           {@const budget = budgetState(key.budget)}
           {@const rates = key.effective_limits ?? key}
-          {@const expired = isApiKeyExpired(key)}
           {@const usable = isApiKeyUsable(key)}
           <tr>
             <td>
@@ -62,20 +73,7 @@
               /><small>{key.project_name ?? 'Installation-wide'}</small>
             </td>
             <td>
-              <span
-                class:danger={Boolean(key.revoked_at)}
-                class:warning={expired || Boolean(key.paused_at)}
-                class:success={usable && !key.paused_at}
-                class="badge"
-              >
-                {key.revoked_at
-                  ? 'revoked'
-                  : expired
-                    ? 'expired'
-                    : key.paused_at
-                      ? 'paused'
-                      : 'active'}
-              </span><br /><small>
+              <StatusBadge {...status(key)} /><br /><small>
                 {key.expires_at
                   ? `Expires ${formatDate(key.expires_at)}`
                   : 'No expiry'}
@@ -95,7 +93,7 @@
                 </small>{/each}
             </td>
             <td>
-              {key.scopes.join(', ') || 'none'}<br />
+              {key.scopes.join(', ') || 'None'}<br />
               {#if key.allowed_routes.length}<small>
                   {key.allowed_routes.join(', ')}
                 </small>{/if}
@@ -104,16 +102,16 @@
                   Groups: {key.allowed_route_groups.join(', ')}
                 </small>
               {:else if !key.allowed_routes.length}<small>
-                  all routes
+                  All routes
                 </small>{/if}
             </td>
             <td>
               <small>
                 {rates.requests_per_minute
                   ? `${rates.requests_per_minute} RPM`
-                  : 'unlimited RPM'}<br />{rates.tokens_per_minute
+                  : 'Unlimited RPM'}<br />{rates.tokens_per_minute
                   ? `${rates.tokens_per_minute} TPM`
-                  : 'unlimited TPM'} · {rates.max_concurrency
+                  : 'Unlimited TPM'} · {rates.max_concurrency
                   ? `${rates.max_concurrency} concurrent`
                   : 'unlimited concurrency'}
               </small>
@@ -141,13 +139,11 @@
                       currentBudgetLimit(key.budget.monthly)
                     )}{/if}
                 </small>
-                {#if budget === 'exhausted' || budget === 'unknown'}<br /><span
-                    class="badge"
-                    class:danger={budget === 'exhausted'}
-                    class:warning={budget === 'unknown'}
-                  >
-                    {budgetStateLabel(budget)}
-                  </span>{/if}
+                {#if budget === 'exhausted' || budget === 'unknown'}<br
+                  /><StatusBadge
+                    label={budgetStateLabel(budget)}
+                    tone={budget === 'exhausted' ? 'danger' : 'warning'}
+                  />{/if}
               {:else}
                 <small>No cost budget</small>
               {/if}
@@ -163,7 +159,7 @@
             <td>
               <div class="row-actions">
                 {#if gatewayAvailable}<a
-                    class="button button-secondary"
+                    class="button button-secondary button-sm"
                     href={resolve(`usage?api_key_id=${key.id}`)}
                     aria-label={`Usage for ${key.name}`}
                   >
@@ -172,35 +168,35 @@
                 {/if}
 
                 <a
-                  class="button button-secondary"
+                  class="button button-secondary button-sm"
                   href={resolve(`keys/${key.id}`)}
                 >
                   {canManage && usable && !key.workload_issuer_id
                     ? 'Edit'
                     : 'View'}
                 </a>{#if canManage && usable}{#if key.paused_at}<button
-                      class="button button-secondary"
+                      class="button button-secondary button-sm"
                       type="button"
                       onclick={() => onResume(key)}
                       disabled={busy}
                     >
                       {busyKey === `resume-${key.id}` ? 'Resuming…' : 'Resume'}
                     </button>{:else}<button
-                      class="button button-secondary"
+                      class="button button-secondary button-sm"
                       type="button"
                       onclick={() => onPause(key)}
                       disabled={busy}
                     >
                       {busyKey === `pause-${key.id}` ? 'Pausing…' : 'Pause'}
                     </button>{/if}{/if}{#if canManage && !key.revoked_at}{#if usable && !key.workload_issuer_id}<button
-                      class="button button-secondary"
+                      class="button button-secondary button-sm"
                       type="button"
                       onclick={() => onRotate(key)}
                       disabled={busy}
                     >
                       {busyKey === `rotate-${key.id}` ? 'Rotating…' : 'Rotate'}
                     </button>{/if}<button
-                    class="button button-secondary button-danger"
+                    class="button button-danger button-sm"
                     type="button"
                     onclick={() => onRevoke(key)}
                     disabled={busy}
@@ -220,14 +216,22 @@
   .key-table {
     margin-top: 1.5rem;
   }
+
+  .key-table :global(.scroll-table) {
+    margin-top: 0;
+  }
+
   code {
     font-size: var(--text-caption);
   }
+
   td small {
     color: var(--foreground-muted);
   }
+
   .row-actions {
     display: flex;
-    gap: 0.4rem;
+    justify-content: flex-end;
+    gap: var(--space-tight);
   }
 </style>

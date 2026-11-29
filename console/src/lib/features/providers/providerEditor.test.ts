@@ -495,7 +495,7 @@ describe('provider activation readiness', () => {
         active_revision: 2,
         pending_activation: true
       })
-    ).toBe('disabled · not serving');
+    ).toBe('Disabled · not serving');
     expect(
       providerStatusTone({
         state: 'disabled',
@@ -509,7 +509,7 @@ describe('provider activation readiness', () => {
         active_revision: 2,
         pending_activation: true
       })
-    ).toBe('revision 2 live · changes pending');
+    ).toBe('Revision 2 live · changes pending');
     expect(
       providerStatusTone({
         state: 'active',
@@ -523,7 +523,7 @@ describe('provider activation readiness', () => {
         active_revision: 2,
         pending_activation: false
       })
-    ).toBe('revision 2 active');
+    ).toBe('Revision 2 active');
     expect(
       providerStatusTone({
         state: 'active',
@@ -532,7 +532,7 @@ describe('provider activation readiness', () => {
       })
     ).toBe('success');
     expect(providerStatus({ state: 'draft', pending_activation: false })).toBe(
-      'draft'
+      'Draft'
     );
     expect(
       providerStatusTone({ state: 'draft', pending_activation: false })

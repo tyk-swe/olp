@@ -1,9 +1,14 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import {
     listCodeBindings,
     listCodeAttempts,
@@ -31,7 +36,8 @@
   import CodeAttemptList from './CodeAttemptList.svelte';
   import CodeBindingList from './CodeBindingList.svelte';
   import CodeDiagnosticFilters from './CodeDiagnosticFilters.svelte';
-  import { formatDate } from '#lib/format.js';
+  import ResourceCard from './ResourceCard.svelte';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import { codeKeys } from './codeKeys';
   import {
     mutationError,
@@ -68,7 +74,6 @@
   let paging = $state(emptyCursorHistory());
 
   let error = $state('');
-  let notice = $state('');
   const client = useQueryClient();
   const filters = $derived({
     ...applied,
@@ -78,12 +83,14 @@
   const bindings = createQuery(() => ({
     queryKey: codeKeys.collection('bindings', filters),
     queryFn: ({ signal }) => listCodeBindings(filters, signal),
-    enabled: kind === 'bindings'
+    enabled: kind === 'bindings',
+    placeholderData: keepPreviousData
   }));
   const attempts = createQuery(() => ({
     queryKey: codeKeys.collection('attempts', filters),
     queryFn: ({ signal }) => listCodeAttempts(filters, signal),
-    enabled: kind === 'attempts'
+    enabled: kind === 'attempts',
+    placeholderData: keepPreviousData
   }));
   const accounts = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'attempt-eligibility'),
@@ -134,12 +141,14 @@
   const refusals = createQuery(() => ({
     queryKey: codeKeys.collection('refusals', filters),
     queryFn: ({ signal }) => listCodeRefusals(filters, signal),
-    enabled: kind === 'refusals'
+    enabled: kind === 'refusals',
+    placeholderData: keepPreviousData
   }));
   const windows = createQuery(() => ({
     queryKey: codeKeys.collection('token-windows', filters),
     queryFn: ({ signal }) => listCodeTokenWindows(filters, signal),
-    enabled: kind === 'token-windows'
+    enabled: kind === 'token-windows',
+    placeholderData: keepPreviousData
   }));
   const selected = $derived(
     {
@@ -217,13 +226,13 @@
     )
       return;
     error = '';
-    notice = '';
     await retireMutation.submit(
       item.id,
       (input, requestId) => retireCodeBinding(input, requestId),
       async (_, current) => {
-        notice =
-          'Tree permanently retired. Start a fresh independent conversation to use another eligible account.';
+        notify(
+          'Tree permanently retired. Start a fresh independent conversation to use another eligible account.'
+        );
         await client.invalidateQueries(
           { queryKey: codeKeys.root },
           { throwOnError: true }
@@ -242,24 +251,25 @@
   }
 </script>
 
-<section class="diagnostics" aria-label="Code-mode diagnostics">
-  <div class="actions">
+<section class="section diagnostics" aria-label="Code-mode diagnostics">
+  <div class="section-heading">
     <h2>{section.title}</h2>
     <button
       type="button"
-      class="button button-secondary"
+      class="button button-secondary button-sm"
       disabled={selected.isFetching ||
         accounts.isFetching ||
         !!retireMutation.key}
+      aria-busy={selected.isFetching}
       onclick={refresh}
     >
       Refresh
     </button>
   </div>
-  <p>
-    Metadata only: no prompts, outputs, tool payloads, raw headers or
-    credentials. Account recovery requires proven nonexecution and a safe
-    continuation. Accepted work and uncertain consumption are never replayed
+  <p class="section-help">
+    Only metadata is shown, never prompts, outputs, tool payloads, raw headers
+    or credentials. Recovery needs proven nonexecution and a safe continuation,
+    so accepted work and uncertain consumption are never replayed.
   </p>
   <CodeDiagnosticFilters
     bind:filterForm
@@ -268,24 +278,26 @@
     onApply={apply}
     onClear={clearFilters}
   />
-  {#if error}<p class="field-error" role="alert">{error}</p>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
+  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
   <QueryView
     query={selected}
     loading="Loading diagnostics…"
-    emptyWhen={!selected.data?.items.length}
+    updating={selected.isPlaceholderData}
+    emptyWhen={!selected.isPlaceholderData && !selected.data?.items.length}
   >
-    {#snippet empty()}<p>
-        No matching {section.empty}.
+    {#snippet empty()}
+      <EmptyState title={`No matching ${section.empty}`}>
         {#if kind === 'attempts' && applied.attempt_id}
-          The source may be unavailable under your current project access
+          The source may be unavailable under your current project access.
         {/if}
-      </p>{/snippet}
+      </EmptyState>
+    {/snippet}
     {#if kind === 'bindings'}
       <CodeBindingList
         items={bindings.data?.items ?? []}
         {allowed}
         retiringKey={retireMutation.key}
+        stale={bindings.isPlaceholderData}
         onRetire={retire}
       />
     {:else if kind === 'attempts'}
@@ -295,14 +307,14 @@
         accountsPending={accounts.isPending}
         {decisionByAttempt}
         decisionsPending={decisions.isPending}
+        stale={attempts.isPlaceholderData}
         onShowSource={showSource}
         onShowConversation={showConversation}
       />
     {:else if kind === 'refusals'}
       {#each refusals.data?.items ?? [] as refusal (refusal.id)}
-        <article class="card">
-          <h3>{refusal.code}</h3>
-          <dl>
+        <ResourceCard title={refusal.code}>
+          <dl class="detail-list">
             <dt>When</dt>
             <dd>{formatDate(refusal.occurred_at)}</dd>
             <dt>Route / key</dt>
@@ -312,38 +324,39 @@
             <dt>Refusal ID</dt>
             <dd>{refusal.id}</dd>
           </dl>
-          <p>{refusalAdvice(refusal.code)}</p>
-        </article>
+          <p class="section-help">{refusalAdvice(refusal.code)}</p>
+        </ResourceCard>
       {/each}
     {:else}
-      <p>
-        UTC windows show reservations and measured tokens charged to each
-        budget. Reserved includes pending and retained uncertain reservations;
-        inspect attempts to distinguish them. Admission also includes matching
-        consumption before a budget was enabled, so these counters alone are not
-        remaining capacity. Overlapping budgets must not be summed.
+      <p class="section-help">
+        Reserved tokens include pending and uncertain reservations, so check
+        attempts to tell them apart. Admission also counts matching use from
+        before a budget was enabled, so these numbers are not remaining capacity
+        and overlapping budgets must not be added up.
       </p>
       {#each windows.data?.items ?? [] as budget (budget.id)}
-        <article class="card">
-          <h3>Budget {budget.id}</h3>
+        <ResourceCard title={`Budget ${budget.id}`}>
           {#each budget.windows as window (`${window.period}:${window.starts_at}`)}
-            <dl>
+            <dl class="detail-list">
               <dt>Window</dt>
               <dd>
-                {window.period} · {utcWindowStart(window.starts_at)}
+                {stateTitle(window.period)} · {utcWindowStart(window.starts_at)}
               </dd>
               <dt>Pending + uncertain reserved tokens</dt>
               <dd>{tokenCount(window.reserved)}</dd>
               <dt>Measured tokens</dt>
               <dd>{tokenCount(window.measured)}</dd>
             </dl>
-          {:else}<p>No recorded budget windows.</p>{/each}
-        </article>
+          {:else}<p class="section-help">No recorded budget windows.</p>{/each}
+        </ResourceCard>
       {/each}
     {/if}
   </QueryView>
   <CursorPagination
-    {...cursorPaginationProps(paging, selected.data?.nextCursor)}
+    {...cursorPaginationProps(
+      paging,
+      selected.isPlaceholderData ? undefined : selected.data?.nextCursor
+    )}
     label="Diagnostic pages"
   />
 </section>
@@ -352,21 +365,6 @@
   .diagnostics {
     display: grid;
     gap: 1rem;
-  }
-  h2 {
-    flex: 1;
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  .actions {
-    display: flex;
-    align-items: end;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-  p {
-    color: var(--foreground-subtle);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
+    margin-top: 0;
   }
 </style>

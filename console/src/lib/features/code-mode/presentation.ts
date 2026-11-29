@@ -22,6 +22,11 @@ import {
 } from '#lib/management/http.js';
 import { formatInteger, formatUTCDate } from '#lib/format.js';
 
+export const poolKindLabels: Record<CodePool['kind'], string> = {
+  personal: 'Personal',
+  shared: 'Shared'
+};
+
 export type CodeEditing =
   | { kind: 'accounts'; current?: CodeAccount }
   | { kind: 'pools'; current?: CodePool }
@@ -245,7 +250,7 @@ export function reservationLabel(attempt: CodeAttempt): string {
   if (attempt.state === 'prepared') return 'Pending reservation';
   if (attempt.state === 'uncertain') return 'Retained uncertain reservation';
   if (attempt.state === 'bound_violation')
-    return 'Bound violated — budgeted admission blocked';
+    return 'Bound violated, budgeted admission blocked';
   return 'Original reservation';
 }
 

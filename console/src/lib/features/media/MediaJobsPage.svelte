@@ -6,13 +6,18 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import { mediaJobKeys } from '#lib/features/media/mediaJobKeys.js';
 
   import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { applyListSearch } from '#lib/listing/urlSync.svelte.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import {
     deleteMediaJob,
     downloadMediaJobContent,
@@ -73,7 +78,7 @@
     return {
       queryKey: mediaJobKeys.page(applied, cursor),
       queryFn: () => listMediaJobs({ ...applied, cursor }),
-      placeholderData: (previous) => previous,
+      placeholderData: keepPreviousData,
       enabled: !jobId && !urlProblem,
       refetchInterval: (query) =>
         mediaJobPollInterval(
@@ -185,51 +190,40 @@
   <PageHeader
     title="Media job"
     description="Lifecycle and reconciliation metadata only. Uploaded and generated media never appears in the console."
+    back={{
+      href: resolve(`media-jobs${page.url.search}`),
+      label: 'All media jobs'
+    }}
   >
     {#snippet actions()}
-      <div class="page-actions">
-        <a
-          class="button button-secondary"
-          href={resolve(`media-jobs${page.url.search}`)}
-        >
-          All media jobs
-        </a>
-        <button
-          class="button button-secondary"
-          type="button"
-          onclick={() => detail.refetch()}
-          disabled={detail.isFetching}
-        >
-          Refresh
-        </button>
-      </div>
-    {/snippet}
-  </PageHeader>
-  {#if detail.isPending}<div class="loading-state" role="status">
-      Loading media job…
-    </div>
-  {:else if detail.isError}<div class="inline-problem" role="alert">
-      {errorMessage(detail.error, 'The media job could not be loaded.')}
       <button
-        class="text-button"
+        class="button button-secondary"
         type="button"
         onclick={() => detail.refetch()}
+        disabled={detail.isFetching}
       >
-        Retry
+        Refresh
       </button>
-    </div>
-  {:else if detail.data}
-    <MediaJobDetail
-      job={detail.data}
-      {canOperate}
-      {actionBusy}
-      {actionError}
-      bind:downloadVariant
-      onDownload={download}
-      onRefresh={refreshNow}
-      onRemove={remove}
-    />
-  {/if}
+    {/snippet}
+  </PageHeader>
+  <QueryView
+    query={detail}
+    loading="Loading media job…"
+    failure={errorMessage(detail.error, 'The media job could not be loaded.')}
+  >
+    {#if detail.data}
+      <MediaJobDetail
+        job={detail.data}
+        {canOperate}
+        {actionBusy}
+        {actionError}
+        bind:downloadVariant
+        onDownload={download}
+        onRefresh={refreshNow}
+        onRemove={remove}
+      />
+    {/if}
+  </QueryView>
 {:else}
   <PageHeader
     title="Media jobs"
@@ -250,16 +244,8 @@
     bind:listState
     problem={validation ?? urlProblem}
     blocked={Boolean(urlProblem)}
-    pending={jobs.isPending}
-    error={jobs.isError
-      ? errorMessage(jobs.error, 'Media jobs are unavailable.')
-      : null}
-    items={jobs.data?.items ?? []}
-    hasHistory={listState.history.length > 0}
-    placeholder={jobs.isPlaceholderData}
-    nextCursor={jobs.data?.nextCursor}
+    query={jobs}
     onApply={apply}
     onClear={clear}
-    onRetry={() => jobs.refetch()}
   />
 {/if}

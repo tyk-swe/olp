@@ -160,6 +160,7 @@
       type="button"
       onclick={exportCsv}
       disabled={exporting || Boolean(urlProblem)}
+      aria-busy={exporting}
     >
       {exporting ? 'Exporting…' : 'Download CSV'}
     </button>

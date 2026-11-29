@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { stateLabel } from '#lib/format.js';
   import OperationResult from './OperationResult.svelte';
   import PublicKeyField from './PublicKeyField.svelte';
   import {
@@ -51,17 +52,16 @@
   }
 </script>
 
-<section class="card native-client" aria-labelledby="native-client-heading">
-  <p class="eyebrow">Public native operation · billed on execution</p>
+<section class="card stack-card" aria-labelledby="native-client-heading">
   <h2 id="native-client-heading">
-    Run a registered {operation.replaceAll('_', ' ')} operation
+    Run a registered {stateLabel(operation)} operation
   </h2>
-  <p>
-    The Advanced request JSON above is sent to a trusted registered dialect on
+  <p class="section-help">
+    Sends the Advanced request JSON above to a trusted registered dialect on
     this strict route. This action can bill provider work. The no-inference
-    inspector remains separate.
+    inspector stays separate.
   </p>
-  <div class="fields">
+  <div class="form-grid">
     <div class="form-field">
       <label for="native-operation-dialect">Registered native dialect</label>
       <select id="native-operation-dialect" bind:value={dialect}>
@@ -77,18 +77,19 @@
     />
   </div>
   {#if operation === 'embeddings'}
-    <p class="scope-note">
+    <p class="section-help">
       This browser client explicitly requests <code>raw-vector-storage/1</code>
       and retains the native response bytes. Packed, integer, binary, sparse and multivector
       output is not converted to float arrays.
     </p>
   {/if}
-  <div class="actions">
+  <div class="form-actions">
     <button
       type="button"
       class="button button-primary"
       onclick={run}
       disabled={client.busy || !key || !route || !dialect}
+      aria-busy={client.busy || undefined}
     >
       {client.busy ? 'Running public operation…' : 'Run billable operation'}
     </button>
@@ -101,7 +102,7 @@
       </button>{/if}
     {#if result}<button
         type="button"
-        class="button button-secondary"
+        class="button button-quiet"
         onclick={clear}
       >
         Clear result
@@ -119,39 +120,3 @@
     />
   {/if}
 </section>
-
-<style>
-  .native-client {
-    display: grid;
-    min-width: 0;
-    gap: 0.8rem;
-    padding: 1.5rem;
-    margin-top: 1rem;
-  }
-  h2,
-  p {
-    margin: 0;
-  }
-  h2 {
-    font-size: 1.15rem;
-  }
-  .fields {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-  }
-  .scope-note {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-  @media (max-width: 48rem) {
-    .fields {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>

@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -46,8 +46,8 @@ it.each([true, false])(
           '1',
           expect.stringContaining('project-policy'),
           expect.stringContaining('project-check'),
-          'project',
-          'output',
+          'Project',
+          'Output',
           'Enforce',
           'This guardrail cannot inspect the selected stream.'
         ],
@@ -55,14 +55,14 @@ it.each([true, false])(
           '2',
           expect.stringContaining('key-policy'),
           expect.stringContaining('project-check'),
-          'api-key',
-          'input',
+          'API key',
+          'Input',
           'Monitor',
           'None'
         ]
       ]);
     } else {
-      expect(baseline).toContain('No visible guardrails for this selection.');
+      expect(baseline).toContain('No visible guardrails for this selection');
     }
     await view.inspect('one-hidden');
     expect(view.result().textContent).toEqual(baseline);
@@ -116,13 +116,29 @@ it.each([
   }
 );
 
+it('keeps the preview on screen while the same selection is inspected again', async () => {
+  const held = Promise.withResolvers<void>();
+  onTestFinished(() => held.resolve());
+  const view = await mountPreview(
+    { partial_visibility: false, entries: [keyEntry] },
+    undefined,
+    held.promise
+  );
+  await view.inspect('zero-hidden');
+  view.submit();
+  await eventually(() => expect(view.requested).toHaveBeenCalledTimes(2));
+  flushSync();
+  expect(view.result().querySelectorAll('tbody tr')).toHaveLength(1);
+});
+
 async function mountPreview(
   payload: {
     partial_visibility: boolean;
     static_compatible?: boolean;
     entries: PreviewEntry[];
   },
-  selection = { operation: 'generation', surface: 'openai-chat' }
+  selection = { operation: 'generation', surface: 'openai-chat' },
+  repeatResponse = Promise.resolve()
 ) {
   const fixtures = ['zero-hidden', 'one-hidden', 'several-hidden'];
   const requested = vi.fn<(route: string) => void>();
@@ -167,12 +183,16 @@ async function mountPreview(
             retains_output: 'false'
           });
           requested(url.searchParams.get('route_id') ?? '');
-          return json({
-            release_id: 'release-id',
-            release_sequence: 41,
-            stale: true,
-            ...payload
-          });
+          return (
+            requested.mock.calls.length > 1 ? repeatResponse : Promise.resolve()
+          ).then(() =>
+            json({
+              release_id: 'release-id',
+              release_sequence: 41,
+              stale: true,
+              ...payload
+            })
+          );
         default:
           return json({ title: 'unexpected request' }, 404);
       }
@@ -196,8 +216,16 @@ async function mountPreview(
     field.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
   }
+  function submit() {
+    const button = target.querySelector('button');
+    expect(button?.disabled).toBe(false);
+    button?.click();
+    flushSync();
+  }
   return {
     result,
+    requested,
+    submit,
     inspect: async (route: string) => {
       select(0, route);
       expect(target.querySelector('option[value="other-key"]')).toBeNull();
@@ -205,10 +233,7 @@ async function mountPreview(
       select(2, selection.operation);
       select(3, selection.surface);
       select(4, 'streaming');
-      const button = target.querySelector('button');
-      expect(button?.disabled).toBe(false);
-      button?.click();
-      flushSync();
+      submit();
       await eventually(() => {
         expect(requested).toHaveBeenLastCalledWith(route);
         expect(result().textContent).toContain('Serving release 41');

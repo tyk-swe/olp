@@ -1,5 +1,8 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -8,7 +11,7 @@
     usePrincipalLifetime
   } from '#lib/editing/mutationIntent.svelte.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
-  import { formatInteger } from '#lib/format.js';
+  import { formatInteger, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import NativeResourceFields from './NativeResourceFields.svelte';
   import {
@@ -198,10 +201,10 @@
   }
 </script>
 
-<section class="card native-resources" aria-labelledby="native-resources-title">
+<section class="card stack-card" aria-labelledby="native-resources-title">
   <div>
-    <h2 id="native-resources-title">Native resource lifecycle</h2>
-    <p>
+    <h2 id="native-resources-title">Native resources</h2>
+    <p class="section-help">
       Create, inspect and manage retained resources using an inference API key.
       The key, request content and results stay in this page until you leave.
     </p>
@@ -216,36 +219,50 @@
     emptyWhen={!contracts.data?.length}
   >
     {#snippet empty()}
-      <p>The server has not published selectable resource lifecycle actions.</p>
+      <EmptyState title="No resource actions">
+        The server has not published selectable resource lifecycle actions.
+      </EmptyState>
     {/snippet}
     <form onsubmit={run}>
       <fieldset disabled={action.busy}>
         <div class="resource-fields">
-          <label>
-            Resource family<select
-              bind:value={operation}
-              onchange={selectEndpoint}
-            >
-              {#each operations as value (value)}<option {value}>
-                  {value.replaceAll('_', ' ')}
-                </option>{/each}
-            </select>
-          </label>
-          <label>
-            Action<select bind:value={endpointKey} onchange={selectEndpoint}>
-              {#each available as item (key(item))}<option value={key(item)}>
-                  {item.action} · {item.kind.replaceAll('_', ' ')} ({item.surface})
-                </option>{/each}
-            </select>
-          </label>
-          <label>
-            Inference API key<input
-              type="password"
-              autocomplete="off"
-              bind:value={apiKey}
-              required
-            />
-          </label>
+          <FormField label="Resource family" error={undefined}>
+            {#snippet control(attributes)}
+              <select
+                {...attributes}
+                bind:value={operation}
+                onchange={selectEndpoint}
+              >
+                {#each operations as value (value)}<option {value}>
+                    {stateTitle(value)}
+                  </option>{/each}
+              </select>
+            {/snippet}
+          </FormField>
+          <FormField label="Action" error={undefined}>
+            {#snippet control(attributes)}
+              <select
+                {...attributes}
+                bind:value={endpointKey}
+                onchange={selectEndpoint}
+              >
+                {#each available as item (key(item))}<option value={key(item)}>
+                    {stateTitle(item.action)} · {item.kind.replaceAll('_', ' ')} ({item.surface})
+                  </option>{/each}
+              </select>
+            {/snippet}
+          </FormField>
+          <FormField label="Inference API key" error={undefined}>
+            {#snippet control(attributes)}
+              <input
+                {...attributes}
+                type="password"
+                autocomplete="off"
+                bind:value={apiKey}
+                required
+              />
+            {/snippet}
+          </FormField>
         </div>
         {#if endpoint}
           <NativeResourceFields
@@ -273,10 +290,12 @@
           />
         {/if}
       </fieldset>
-      {#if action.busy}<div class="resource-actions">
-          <p role="status">Waiting for the resource operation…</p>
+      {#if action.busy}<div class="form-actions">
+          <p class="inline-status" role="status">
+            Waiting for the resource operation…
+          </p>
           <button
-            class="button button-secondary"
+            class="button button-quiet button-sm"
             type="button"
             onclick={() => controller?.abort()}
           >
@@ -285,9 +304,7 @@
         </div>{/if}
     </form>
   </QueryView>
-  {#if action.error}<p class="inline-problem" role="alert">
-      {action.error}
-    </p>{/if}
+  {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
   {#if downloadUrl}<a
       class="button button-secondary"
       href={downloadUrl}
@@ -295,44 +312,32 @@
     >
       Download file ({formatInteger(downloadBytes)} bytes)
     </a>{/if}
-  {#if result}<pre aria-label="Native resource result">{result}</pre>{/if}
+  {#if result}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete result.) -->
+    <pre
+      class="code-block"
+      aria-label="Native resource result"
+      tabindex="0">{result}</pre>
+  {/if}
 </section>
 
 <style>
-  .native-resources,
   form,
   fieldset {
     display: grid;
-    gap: 1rem;
+    gap: var(--space);
   }
-  .native-resources {
-    margin-block: 1rem;
-  }
+
   fieldset {
-    border: 0;
-    padding: 0;
+    min-width: 0;
     margin: 0;
+    padding: 0;
+    border: 0;
   }
+
   .resource-fields {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-    gap: 1rem;
-  }
-  label {
-    display: grid;
-    gap: 0.4rem;
-  }
-  .resource-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    align-items: center;
-  }
-  pre {
-    font-family: var(--font-mono, monospace);
-    max-height: 28rem;
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: var(--space);
   }
 </style>

@@ -1,5 +1,8 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import type {
     CapabilityCertification,
     CapabilityDeclaration,
@@ -56,32 +59,28 @@
   const disabled = $derived(Boolean(busy));
 </script>
 
-<p class="eyebrow">Capability review</p>
 <h2 id="capability-heading">Review model capabilities</h2>
 <p class="description">
-  Operator review is recorded as <code>declared</code>. Every native and
-  compatible capability tuple must receive server-owned certification for this
-  exact draft.
+  Your review is recorded as <code>declared</code>. Every native and compatible
+  capability tuple also needs server certification for this exact draft.
 </p>
 {#if modelsError}
-  <div class="inline-problem" role="alert">
-    The discovered models could not be loaded. <button
-      class="button button-secondary"
-      type="button"
-      onclick={onRetryModels}
-    >
-      Retry
-    </button>
-  </div>
+  <Callout tone="danger">
+    The discovered models could not be loaded.
+    {#snippet actions()}<button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={onRetryModels}
+      >
+        Retry
+      </button>{/snippet}
+  </Callout>
 {:else if modelsPending}
-  <div class="loading-state" role="status">Loading discovered models…</div>
+  <Skeleton label="Loading discovered models…" />
 {:else if !models.length && pagination.history.length === 0}
-  <div class="empty-state">
-    <p>
-      No models are available for review. Run discovery again, or declare
-      upstream model identifiers.
-    </p>
-  </div>
+  <EmptyState title="No models to review">
+    Run discovery again, or declare upstream model identifiers.
+  </EmptyState>
 {:else}
   <ScrollTable label="Models to review">
     <table class="data-table">
@@ -111,9 +110,10 @@
               />
               <div class="certification-action">
                 <button
-                  class="button button-secondary"
+                  class="button button-secondary button-sm"
                   type="button"
                   onclick={() => onCertify(model.id)}
+                  aria-busy={busy === `certify-${model.id}`}
                   disabled={disabled || !model.capabilities.length}
                 >
                   {busy === `certify-${model.id}`
@@ -123,8 +123,9 @@
                 {#if certificationResults[model.id]}
                   {@const certification = certificationResults[model.id]}
                   <span
-                    class:success={certification.status === 'succeeded'}
-                    class:warning={certification.status !== 'succeeded'}
+                    class="badge {certification.status === 'succeeded'
+                      ? 'success'
+                      : 'warning'}"
                   >
                     {certification.certified_count}/{certification.attempted_count}
                     certified
@@ -145,30 +146,28 @@
 
 <style>
   h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+    margin-bottom: 0.5rem;
   }
+
   .description {
     color: var(--foreground-muted);
   }
+
   .discovered {
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
   }
+
   .certification-action {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.625rem;
     margin-top: 0.75rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--border-hairline);
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
   }
+
   code {
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Callout from '#lib/components/Callout.svelte';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import type { Provider } from '#lib/domain/providers/api.js';
   import { listProviderModelSnapshot } from './models';
@@ -37,21 +38,21 @@
 </script>
 
 <section class="card bulk" aria-labelledby="bulk-heading">
-  <p class="eyebrow">Bulk validation</p>
   <h2 id="bulk-heading">Validate models in bulk</h2>
   <p class="description">
     Select the models to enable. Validation uses bounded upstream requests and
     records a result for each capability.
   </p>
-  {#if models.isError}<div class="inline-problem" role="alert">
-      Models could not be loaded. <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => models.refetch()}
-      >
-        Retry
-      </button>
-    </div>{/if}
+  {#if models.isError}<Callout tone="danger">
+      Models could not be loaded.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => models.refetch()}
+        >
+          Retry
+        </button>{/snippet}
+    </Callout>{/if}
   <BulkModelInputs
     items={models.data?.items ?? []}
     bind:operation={run.selection.operation}
@@ -76,18 +77,13 @@
 
 <style>
   .bulk {
-    padding: 1.5rem;
+    display: grid;
+    gap: var(--space);
+    padding: var(--pad-card);
   }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
+
   .description {
+    margin-top: -0.5rem;
     color: var(--foreground-muted);
-  }
-  .description {
-    margin-bottom: 1rem;
   }
 </style>

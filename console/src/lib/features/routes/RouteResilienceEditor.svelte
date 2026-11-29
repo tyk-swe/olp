@@ -67,70 +67,72 @@
   }
 </script>
 
-<fieldset disabled={locked}>
-  <legend>Caller-paid usage</legend>
-  <label>
-    <input
-      type="checkbox"
-      bind:checked={editor.behavior.caller_cost_exempt}
-      onchange={() => editor.touch()}
-    /> Exempt caller-paid attempts from cost budgets
-  </label>
-  <small>
-    All foreground targets must use caller credentials. Usage and prices remain
-    visible; request, token and concurrency limits still apply. Fallback and
-    selector routes must use the same policy.
-  </small>
-</fieldset>
-<fieldset disabled={locked}>
-  <legend>Provider-fetched documents</legend>
-  <label>
-    <input
-      type="checkbox"
-      bind:checked={editor.behavior.provider_fetched_documents}
-      onchange={() => editor.touch()}
-    /> Allow the provider to fetch https document URLs named by callers
-  </label>
-  <small>
-    The gateway never fetches document bytes itself. Leave this off unless this
-    route is meant to send caller-named document URLs to the provider.
-  </small>
-</fieldset>
-<fieldset disabled={locked}>
-  <legend>Request size</legend>
-  <div class="form-field">
-    <label for="route-max-body">Maximum request body (bytes)</label>
-    <input
-      id="route-max-body"
-      type="number"
-      min="1"
-      max="1073741824"
-      step="1"
-      placeholder="Installation limit"
-      value={editor.behavior.max_body_bytes ?? ''}
-      oninput={(event) => {
-        editor.behavior.max_body_bytes =
-          event.currentTarget.value === ''
-            ? null
-            : Number(event.currentTarget.value);
-        editor.touch();
-      }}
-      aria-describedby="route-max-body-help"
-    />
-    <small id="route-max-body-help">
-      Lowers the installation limit for JSON, uploads and client WebSocket
-      messages. Empty inherits the installation limit.
-    </small>
-  </div>
-</fieldset>
+<section class="card stack-card" aria-labelledby="route-limits-heading">
+  <h2 id="route-limits-heading">Billing and request limits</h2>
+  <fieldset disabled={locked}>
+    <legend>Caller-paid usage</legend>
+    <label class="check-field">
+      <input
+        type="checkbox"
+        bind:checked={editor.behavior.caller_cost_exempt}
+        onchange={() => editor.touch()}
+      /> Exempt caller-paid attempts from cost budgets
+    </label>
+    <p class="section-help">
+      All foreground targets must use caller credentials. Usage and prices
+      remain visible, and request, token and concurrency limits still apply.
+      Fallback and selector routes must use the same policy.
+    </p>
+  </fieldset>
+  <fieldset disabled={locked}>
+    <legend>Provider-fetched documents</legend>
+    <label class="check-field">
+      <input
+        type="checkbox"
+        bind:checked={editor.behavior.provider_fetched_documents}
+        onchange={() => editor.touch()}
+      /> Allow the provider to fetch https document URLs named by callers
+    </label>
+    <p class="section-help">
+      The gateway never fetches document bytes itself. Leave this off unless
+      this route is meant to send caller-named document URLs to the provider.
+    </p>
+  </fieldset>
+  <fieldset disabled={locked}>
+    <legend>Request size</legend>
+    <div class="form-field">
+      <label for="route-max-body">Maximum request body (bytes)</label>
+      <input
+        id="route-max-body"
+        type="number"
+        min="1"
+        max="1073741824"
+        step="1"
+        placeholder="Installation limit"
+        value={editor.behavior.max_body_bytes ?? ''}
+        oninput={(event) => {
+          editor.behavior.max_body_bytes =
+            event.currentTarget.value === ''
+              ? null
+              : Number(event.currentTarget.value);
+          editor.touch();
+        }}
+        aria-describedby="route-max-body-help"
+      />
+      <small id="route-max-body-help">
+        Lowers the installation limit for JSON, uploads and client WebSocket
+        messages. Empty inherits the installation limit.
+      </small>
+    </div>
+  </fieldset>
+</section>
 
-<section class="card resilience" aria-labelledby="resilience-heading">
-  <p class="eyebrow">Resilience</p>
+<section class="card stack-card" aria-labelledby="resilience-heading">
   <h2 id="resilience-heading">Fallbacks, selectors and retries</h2>
 
   <fieldset>
     <legend>Fallback routes</legend>
-    <p class="muted">
+    <p class="section-help">
       When this route cannot serve a request for a named reason, OLP tries these
       routes in order, within this route's deadline and attempt budget. A
       committed stream never falls back.
@@ -151,7 +153,7 @@
           aria-label={`Conditions for fallback ${index + 1}`}
         >
           {#each fallbackConditions as [condition, label] (condition)}
-            <label class="check">
+            <label class="check-field">
               <input
                 type="checkbox"
                 checked={fallback.on.includes(condition)}
@@ -163,7 +165,7 @@
         </div>
         <button
           type="button"
-          class="secondary"
+          class="button button-quiet button-sm"
           aria-label={`Remove fallback ${index + 1}`}
           onclick={() => removeFallback(index)}
           disabled={locked}
@@ -174,7 +176,7 @@
     {/each}
     <button
       type="button"
-      class="secondary"
+      class="button button-secondary add-fallback"
       onclick={addFallback}
       disabled={locked || editor.behavior.fallbacks.length >= 4}
     >
@@ -184,14 +186,14 @@
 
   <fieldset>
     <legend>Retries on the same target</legend>
-    <p class="muted">
+    <p class="section-help">
       Retries wait with full jitter, count against the attempt budget and the
       deadline, and never follow a committed response or an ambiguous creation.
     </p>
     {#each retryClasses as [kind, label] (kind)}
       {@const rule = editor.behavior.retry[kind]}
       <div class="retry">
-        <label class="check">
+        <label class="check-field">
           <input
             type="checkbox"
             checked={Boolean(rule)}
@@ -233,7 +235,7 @@
               disabled={locked}
             />
           </div>
-          <label class="check">
+          <label class="check-field">
             <input
               type="checkbox"
               bind:checked={rule.respect_retry_after}
@@ -303,6 +305,7 @@
     <label for="route-selectors">Request selectors (JSON)</label>
     <textarea
       id="route-selectors"
+      class="mono"
       rows="6"
       spellcheck="false"
       bind:value={editor.selectorsText}
@@ -325,64 +328,39 @@
 </section>
 
 <style>
-  .resilience {
-    padding: clamp(1.1rem, 2.5vw, 1.5rem);
-    display: grid;
-    gap: 1.1rem;
-  }
-  h2 {
-    margin: 0.3rem 0 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
   fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
     display: grid;
-    gap: 0.6rem;
+    min-width: 0;
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0;
   }
   legend {
-    font-weight: 500;
-    margin-bottom: 0.3rem;
+    margin-bottom: 0.375rem;
+    font-weight: 600;
+  }
+  .add-fallback {
+    justify-self: start;
   }
   .fallback,
   .retry {
     display: grid;
     grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr) auto;
-    gap: 0.6rem;
+    gap: 0.625rem;
     align-items: end;
   }
   .retry {
-    grid-template-columns: minmax(12rem, 1fr) repeat(3, minmax(7rem, 1fr)) auto;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   }
   .conditions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem 0.9rem;
-  }
-  .check {
-    display: inline-flex;
-    gap: 0.4rem;
-    align-items: center;
-  }
-  textarea {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-  }
-  small,
-  .muted {
-    color: var(--foreground-subtle);
-    font-size: var(--text-caption);
-  }
-  code {
-    font-family: var(--font-mono);
+    gap: 0.5rem 1rem;
+    min-height: var(--control-height);
   }
   @media (max-width: 64rem) {
-    .fallback,
-    .retry {
-      grid-template-columns: 1fr;
+    .fallback {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

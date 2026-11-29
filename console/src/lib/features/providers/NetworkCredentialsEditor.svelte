@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
@@ -64,18 +66,22 @@
 </script>
 
 <div class="network-credentials">
-  {#if editorView.refreshPending}<p class="inline-problem" role="status">
-      The network credential change succeeded. Refresh the view before another
-      change.
-      <button
-        type="button"
-        class="button button-secondary"
-        {disabled}
-        onclick={editor.retryRefresh}
-      >
-        Retry refresh
-      </button>
-    </p>{/if}
+  {#if editorView.refreshPending}
+    <Callout tone="warning">
+      <p role="status">
+        The network credential change succeeded. Refresh the view before another
+        change.
+      </p>
+      {#snippet actions()}<button
+          type="button"
+          class="button button-secondary button-sm"
+          {disabled}
+          onclick={editor.retryRefresh}
+        >
+          Retry refresh
+        </button>{/snippet}
+    </Callout>
+  {/if}
   <div class="form-field">
     <label for={`${idPrefix}-credential`}>Network credential</label>
     <select
@@ -117,9 +123,8 @@
         Retry
       </button>
     </p>{/if}
-  <details>
-    <summary>Add or revoke network credentials</summary>
-    <p>
+  <Advanced label="Add or revoke network credentials">
+    <p class="muted">
       Store proxy authentication or a matching client certificate and key as a
       new encrypted version. Public trust roots belong in the connection fields.
     </p>
@@ -137,7 +142,7 @@
       />
     </div>
     <button
-      class="button button-secondary"
+      class="button button-secondary store"
       type="button"
       onclick={create}
       disabled={editingDisabled || !secret}
@@ -152,7 +157,7 @@
             credential.created_at
           )}{credential.revoked_at ? ' · revoked' : ''}
         </span>{#if !credential.revoked_at}<button
-            class="button button-secondary"
+            class="button button-danger button-sm"
             type="button"
             disabled={editingDisabled}
             onclick={() => revoke(credential.id)}
@@ -160,33 +165,24 @@
             Revoke version {credential.version}
           </button>{/if}
       </div>{/each}
-  </details>
+  </Advanced>
 </div>
 
 <style>
   .network-credentials {
-    margin-top: 1rem;
+    display: grid;
+    gap: var(--space);
   }
-  details {
-    margin-top: 1rem;
-  }
-  summary {
-    cursor: pointer;
-    font-weight: 500;
-  }
-  p {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
+
   .credential-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 1rem;
     justify-content: space-between;
-    margin-top: 0.75rem;
   }
-  .network-credentials > details > button {
-    margin-top: 0.75rem;
+
+  .store {
+    justify-self: start;
   }
 </style>

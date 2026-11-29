@@ -7,7 +7,9 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { userKeys } from '#lib/domain/users/userKeys.js';
 
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import Callout from '#lib/components/Callout.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { logout } from '#lib/session/api.js';
   import {
     listSessionPage,
@@ -38,7 +40,9 @@
   }));
   const sessions = createQuery(() => ({
     queryKey: userKeys.sessions(selectedUser, pagination.cursor),
-    queryFn: () => listSessionPage(selectedUser || undefined, pagination.cursor)
+    queryFn: () =>
+      listSessionPage(selectedUser || undefined, pagination.cursor),
+    placeholderData: keepPreviousData
   }));
 
   // Resetting inside the change handler keeps the cursor and the member in one
@@ -80,17 +84,10 @@
   }
 </script>
 
-{#if revoke.error || exit.error}<div class="inline-problem" role="alert">
-    {revoke.error || exit.error}
-  </div>{/if}
-
 <div class="toolbar">
-  <div>
-    <p class="eyebrow">Active sessions</p>
-    <h2>Opaque server-side sessions</h2>
-  </div>
+  <p class="lede">Browsers and devices that are signed in right now.</p>
   {#if canManage}
-    <label class="session-filter">
+    <label class="form-field">
       <span>Member</span>
       <select
         value={selectedUser}
@@ -105,22 +102,27 @@
   {/if}
 </div>
 
+{#if revoke.error || exit.error}<div class="problem">
+    <Callout tone="danger">{revoke.error || exit.error}</Callout>
+  </div>{/if}
+
 <QueryView
   query={sessions}
   loading="Loading sessions…"
   emptyWhen={!sessions.data?.items.length && pagination.history.length === 0}
+  updating={sessions.isPlaceholderData}
 >
   {#snippet empty()}
     <EmptyState title="No active sessions">
-      Nobody is signed in that matches this view.
+      No one matching this view is signed in.
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Sessions">
+  <ScrollTable label="Sessions" busy={sessions.isPlaceholderData}>
     <table class="data-table">
       <thead>
         <tr>
-          <th>Browser / device</th><th>Status</th><th>Created</th><th>
-            Last session verification
+          <th>Browser or device</th><th>Status</th><th>Created</th><th>
+            Last verified
           </th><th>Expires</th><th><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
@@ -128,24 +130,31 @@
         {#each sessions.data?.items ?? [] as session (session.id)}
           <tr>
             <td>{session.browser_hint || 'Unknown browser'}</td><td>
-              <span class:accent={session.current} class="badge">
-                {session.current ? 'current' : 'active'}
-              </span>
+              <StatusBadge
+                label={session.current ? 'Current' : 'Active'}
+                tone={session.current ? 'success' : 'neutral'}
+              />
             </td>
             <td>{formatDate(session.created_at)}</td><td>
               {formatDate(session.last_seen_at)}
             </td><td>{formatDate(session.expires_at)}</td>
-            <td>
+            <td class="row-actions">
               {#if canManage || session.current}<button
-                  class="button button-secondary button-danger"
+                  class="button button-danger button-sm"
                   type="button"
                   onclick={() => removeSession(session.id, session.current)}
-                  disabled={revoke.busy || exit.busy}
+                  disabled={revoke.busy ||
+                    exit.busy ||
+                    sessions.isPlaceholderData}
+                  aria-busy={revoke.key === session.id ||
+                    exit.key === session.id}
                 >
-                  {revoke.key === session.id || exit.key === session.id
-                    ? 'Revoking…'
-                    : session.current
-                      ? 'Sign out'
+                  {session.current
+                    ? exit.key === session.id
+                      ? 'Signing out…'
+                      : 'Sign out'
+                    : revoke.key === session.id
+                      ? 'Revoking…'
                       : 'Revoke'}
                 </button>{/if}
             </td>
@@ -155,34 +164,20 @@
     </table>
   </ScrollTable>
   <CursorPagination
-    {...cursorPaginationProps(pagination, sessions.data?.nextCursor)}
+    {...cursorPaginationProps(
+      pagination,
+      sessions.isPlaceholderData ? null : sessions.data?.nextCursor
+    )}
     label="Session pages"
   />
 </QueryView>
 
 <style>
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+  .problem {
+    margin-top: var(--space);
   }
-  .session-filter {
-    display: grid;
-    gap: 0.4rem;
-    font-weight: 500;
-  }
-  .session-filter select {
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    font-weight: 400;
-    transition: border-color var(--motion);
-  }
-  .session-filter select:hover {
-    border-color: var(--border-strong);
+
+  .row-actions {
+    text-align: right;
   }
 </style>

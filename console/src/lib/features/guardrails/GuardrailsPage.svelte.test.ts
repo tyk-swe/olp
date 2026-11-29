@@ -467,6 +467,70 @@ it.each(
   }
 );
 
+it('recovers the check list when a failed load is retried', async () => {
+  const reads = vi.fn();
+  serve(
+    (request) => {
+      if (new URL(request.url).pathname !== '/api/v1/guardrails')
+        return json({ items: [] });
+      reads();
+      return reads.mock.calls.length === 1
+        ? json({ title: 'Inventory unavailable', status: 500 }, 500)
+        : json({ items: [original] });
+    },
+    ['read']
+  );
+  const { target } = mountWithState(
+    GuardrailsPage,
+    { tab: 'checks' },
+    {
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  await eventually(() =>
+    expect(target.querySelector('[role=alert]')?.textContent).toContain(
+      'Inventory unavailable'
+    )
+  );
+  clickButton(target, 'Retry');
+  await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
+});
+
+it('keeps an attachment draft on screen when a background refresh fails', async () => {
+  const reads = vi.fn();
+  serve(
+    (request) => {
+      if (new URL(request.url).pathname !== '/api/v1/guardrail-policies')
+        return json({ items: [] });
+      reads();
+      return reads.mock.calls.length === 1
+        ? json({ items: [] })
+        : json({ title: 'Policies unavailable', status: 500 }, 500);
+    },
+    ['read', 'configure']
+  );
+  const { target, client } = mountWithState(
+    GuardrailsPage,
+    { tab: 'attachments' },
+    {
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  const position = () =>
+    target.querySelector<HTMLInputElement>('input[type=number]');
+  await eventually(() => expect(position()).not.toBeNull());
+  setFieldValue(position()!, '7');
+  await client.refetchQueries();
+  await eventually(() =>
+    expect(target.querySelector('[role=alert]')?.textContent).toContain(
+      'Policies unavailable'
+    )
+  );
+  expect(position()?.value).toBe('7');
+});
+
 it('retries a failed policy save and activation with the same idempotency key', async () => {
   const keys = vi.fn<(key: string | null) => void>();
   const failed = new Set<string>();
@@ -535,4 +599,20 @@ it('retries a failed policy save and activation with the same idempotency key', 
   expect(activateKey).toBeTruthy();
   expect(activateKey).not.toBe(saveKey);
   expect(activateRetryKey).toBe(activateKey);
+});
+
+it('lists checks for a user who may not list projects', async () => {
+  serve(
+    (request) =>
+      new URL(request.url).pathname === '/api/v1/projects'
+        ? json({ title: 'Forbidden', status: 403 }, 403)
+        : json({ items: [original] }),
+    ['read']
+  );
+  const { target } = mountWithState(
+    GuardrailsPage,
+    { tab: 'checks' },
+    { attach: true }
+  );
+  await eventually(() => expect(target.textContent).toContain('Original'));
 });

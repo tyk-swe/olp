@@ -17,7 +17,11 @@ import {
   type ProviderEditValues
 } from './providerEditor';
 import { disableNotice, probeSummary } from './providerReadiness';
-import { activationReceipt, type ProviderWrite } from './providerWrite';
+import {
+  activationReceipt,
+  followUpReceipt,
+  type ProviderWrite
+} from './providerWrite';
 
 export async function saveDraft(
   write: ProviderWrite,
@@ -153,7 +157,7 @@ export async function restoreAsDraft(
     if (!isCurrent()) return;
     intent.reset();
     await write.observe(
-      activationReceipt(
+      followUpReceipt(
         current.id,
         'Provider restored as a draft. Stored capabilities are declared again: re-certify and test before activation.'
       ),

@@ -1,3 +1,5 @@
+import { flushSync } from 'svelte';
+import type { QueryClient } from '@tanstack/svelte-query';
 import { expect, it, vi } from 'vitest';
 import { projectKeys } from '#lib/domain/projects/projectKeys.js';
 import { json, serve } from '#lib/session/test/transport.js';
@@ -7,10 +9,18 @@ import InvestigationsPage from './InvestigationsPage.svelte';
 import RunsPage from './RunsPage.svelte';
 import TasksPage from './TasksPage.svelte';
 
+const options = {
+  configureClient: (client: QueryClient) =>
+    client.setDefaultOptions({ queries: { retry: false } })
+};
+
 it.each([
-  { name: 'runs', mount: () => mountWithState(RunsPage) },
-  { name: 'tasks', mount: () => mountWithState(TasksPage) },
-  { name: 'investigations', mount: () => mountWithState(InvestigationsPage) }
+  { name: 'runs', mount: () => mountWithState(RunsPage, {}, options) },
+  { name: 'tasks', mount: () => mountWithState(TasksPage, {}, options) },
+  {
+    name: 'investigations',
+    mount: () => mountWithState(InvestigationsPage, {}, options)
+  }
 ])(
   'keeps the chosen $name project while the project list reloads',
   async ({ mount }) => {
@@ -34,10 +44,16 @@ it.each([
     const held = Promise.withResolvers<Response>();
     respond.mockImplementationOnce(() => held.promise);
     void client.refetchQueries({ queryKey: projectKeys.memberships });
-    await eventually(() => expect(select.options).toHaveLength(1));
-    held.resolve(memberships());
+    await eventually(() => expect(respond).toHaveBeenCalledTimes(2));
+    flushSync();
+    expect(select.options).toHaveLength(2);
+    expect(select.value).toBe('project');
+    held.resolve(json({ title: 'Projects are unavailable.' }, 503));
 
-    await eventually(() => expect(select.options).toHaveLength(2));
-    await eventually(() => expect(select.value).toBe('project'));
+    await eventually(() =>
+      expect(target.textContent).toContain('Projects are unavailable.')
+    );
+    expect(select.options).toHaveLength(2);
+    expect(select.value).toBe('project');
   }
 );

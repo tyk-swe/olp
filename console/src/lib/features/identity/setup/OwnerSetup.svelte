@@ -5,7 +5,8 @@
   import { ApiProblem } from '#lib/management/http.js';
   import { createOwner } from '#lib/features/identity/setup/api.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
-  import NavIcon from '#lib/components/NavIcon.svelte';
+  import Callout from '#lib/components/Callout.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
   import {
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH
@@ -75,24 +76,21 @@
   onDestroy(() => authLifecycle.abortAuthenticationWork());
 </script>
 
-<div class="heading">
-  <p class="eyebrow">Installation owner</p>
-  <h2>Create your account</h2>
-  <p>
-    This first account owns the installation. You can invite operators and
-    developers next.
-  </p>
-</div>
+<PageHeader
+  title="Create your account"
+  description="This first account owns the installation. You can invite operators and developers next."
+/>
 
 <form novalidate onsubmit={submit}>
   {#if action.error}
-    <div class="form-alert" role="alert" tabindex="-1" data-error-summary>
-      <strong>Setup could not continue</strong>
-      <span>{action.error}</span>
+    <div class="summary" tabindex="-1" data-error-summary>
+      <Callout tone="danger" title="Setup could not continue">
+        {action.error}
+      </Callout>
     </div>
   {/if}
 
-  <div class="field">
+  <div class="form-field">
     <label for="display-name">Display name</label>
     <input
       id="display-name"
@@ -110,7 +108,7 @@
       </p>{/if}
   </div>
 
-  <div class="field">
+  <div class="form-field">
     <label for="installation-name">Installation name (optional)</label>
     <input
       id="installation-name"
@@ -126,9 +124,9 @@
       )}
       disabled={action.busy}
     />
-    <p class="field-hint" id="installation-name-hint">
+    <small id="installation-name-hint">
       Names this deployment in the console. Leave blank to keep the default.
-    </p>
+    </small>
     {#if errors.installationName}<p
         class="field-error"
         id="installationName-error"
@@ -137,7 +135,7 @@
       </p>{/if}
   </div>
 
-  <div class="field">
+  <div class="form-field">
     <label for="owner-email">Work email</label>
     <input
       id="owner-email"
@@ -158,7 +156,7 @@
       </p>{/if}
   </div>
 
-  <div class="field">
+  <div class="form-field">
     <label for="owner-password">Password</label>
     <input
       id="owner-password"
@@ -172,15 +170,15 @@
       aria-describedby={describedBy('password', 'password-hint')}
       disabled={action.busy}
     />
-    <p class="field-hint" id="password-hint">
+    <small id="password-hint">
       At least {PASSWORD_MIN_LENGTH} characters. A password manager is recommended.
-    </p>
+    </small>
     {#if errors.password}<p class="field-error" id="password-error">
         {errors.password}
       </p>{/if}
   </div>
 
-  <div class="field">
+  <div class="form-field">
     <label for="confirm-password">Confirm password</label>
     <input
       id="confirm-password"
@@ -200,7 +198,7 @@
       </p>{/if}
   </div>
 
-  <div class="field">
+  <div class="form-field">
     <label for="setup-token">Setup token</label>
     <input
       id="setup-token"
@@ -213,23 +211,22 @@
       aria-describedby={describedBy('setupToken', 'setup-token-hint')}
       disabled={action.busy}
     />
-    <p class="field-hint" id="setup-token-hint">
+    <small id="setup-token-hint">
       Print it on the server with <code>olp setup-token</code>. It is not saved
       by this console.
-    </p>
+    </small>
     {#if errors.setupToken}<p class="field-error" id="setupToken-error">
         {errors.setupToken}
       </p>{/if}
   </div>
 
   <button
-    class="button button-primary submit"
+    class="button button-primary"
     type="submit"
     disabled={action.busy}
     aria-busy={action.busy}
   >
     {action.busy ? 'Creating owner…' : 'Create owner account'}
-    {#if !action.busy}<NavIcon name="arrow" />{/if}
   </button>
 </form>
 
@@ -239,87 +236,18 @@
 </p>
 
 <style>
-  .heading {
-    margin-bottom: 1.75rem;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 1.75rem;
-    font-weight: 400;
-    letter-spacing: -0.031em;
-    line-height: 1.1;
-  }
-
-  .heading > p:last-child {
-    margin: 0.75rem 0 0;
-    color: var(--foreground-muted);
-  }
-
-  .form-alert {
-    display: grid;
-    gap: 0.15rem;
-    padding: 0.75rem 0.85rem;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-control);
-    background: var(--danger-soft);
-    color: var(--foreground);
-  }
-
-  .form-alert strong {
-    color: var(--danger);
-  }
-
   form {
     display: grid;
-    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space);
   }
 
-  .field {
-    display: grid;
-    gap: 0.4rem;
-  }
-
-  label {
-    font-weight: 500;
-  }
-
-  input {
-    width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
-  }
-
-  input:hover:not(:disabled) {
-    border-color: var(--border-strong);
-  }
-
-  input[aria-invalid='true'] {
-    border-color: var(--danger);
-  }
-
-  .field-hint,
-  .field-error {
-    margin: 0;
-    font-size: var(--text-caption);
-  }
-
-  .field-hint {
-    color: var(--foreground-muted);
-  }
-
-  .submit {
-    width: 100%;
-    margin-top: 0.35rem;
+  .summary {
+    border-radius: var(--radius-card);
   }
 
   .privacy-note {
-    margin: 1.15rem 0 0;
+    margin: var(--space) 0 0;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
     text-align: center;

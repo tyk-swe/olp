@@ -1,5 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -13,13 +15,18 @@
     validateSlotReference,
     type SlotField
   } from './credentialSlotDraft';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import {
     type Provider,
     listCredentialSlots,
     type CredentialSlot as Slot
   } from '#lib/domain/providers/api.js';
+  import CredentialSlotRow from './CredentialSlotRow.svelte';
   import GrantEnrollmentPanel from './GrantEnrollmentPanel.svelte';
   import {
     deleteCredentialSlot,
@@ -93,8 +100,10 @@
   });
   const pool = createQuery(() => ({
     queryKey: providerKeys.slots(provider.id, provider.etag),
-    queryFn: ({ signal }) => listCredentialSlots(provider.id, signal)
+    queryFn: ({ signal }) => listCredentialSlots(provider.id, signal),
+    placeholderData: keepPreviousData
   }));
+  const refreshing = $derived(pool.isPlaceholderData);
   function clearDraft() {
     saveMutation.reset();
     secret = externalValue = editingEtag = '';
@@ -181,7 +190,7 @@
     await validateAction.run(
       () => validateCredentialSlot(provider.id, slotId, etag),
       async () => {
-        notice = `${slot.name}: model access validated.`;
+        notify(`${slot.name}: model access validated.`);
         await pool.refetch({ throwOnError: true });
       },
       { key: slotId, failure: (e) => errorMessage(e) }
@@ -194,17 +203,19 @@
   class="card pool"
   aria-labelledby="credential-pool-heading"
 >
-  <h2 id="credential-pool-heading">Credential pool</h2>
-  {#if grant}<p>
-      Every slot signs in to the same upstream account; pool other accounts
-      through other providers on a route. Re-enrolling a slot's grant with that
-      account rotates its credential, while another account changes the
-      provider's serving identity. Lower priorities are tried first; weights
-      distribute requests within a priority.
-    </p>{:else}<p>
-      Use multiple accounts or keys on this connection. Lower priorities are
-      tried first; weights distribute requests within a priority.
-    </p>{/if}
+  <div class="intro">
+    <h2 id="credential-pool-heading">Credential pool</h2>
+    <p class="section-help">
+      {#if grant}
+        All slots use one upstream account, and re-enrolling with it rotates the
+        credential while another account changes the provider's serving
+        identity. Pool other accounts through other providers on a route.
+      {:else}
+        Use several accounts or keys on this connection.
+      {/if}
+      Lower priorities are tried first, and weights split requests within a priority.
+    </p>
+  </div>
   {#if saveMutation.error || validateAction.error || error}<p
       class="inline-problem"
       role="alert"
@@ -214,121 +225,68 @@
       {saveMutation.error || validateAction.error || error}
     </p>{/if}
   {#if notice}<Callout tone="success">{notice}</Callout>{/if}
-  {#if pool.isError}<p class="inline-problem" role="alert">
-      Credentials could not be loaded. <button
-        type="button"
-        onclick={() => pool.refetch()}
-      >
-        Retry
-      </button>
-    </p>{/if}
-  {#if pool.isPending}<p class="inline-status" role="status">
-      Loading credentials…
-    </p>{/if}
-  {#if pool.data?.connection_usage}<p>
+  {#if pool.isError}
+    <Callout tone="danger">
+      Credentials could not be loaded.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => pool.refetch()}
+        >
+          Retry
+        </button>{/snippet}
+    </Callout>
+  {/if}
+  {#if pool.isPending}
+    <Skeleton label="Loading credentials…" rows={2} />
+  {/if}
+  {#if pool.data?.connection_usage}<p class="section-help">
       Connection usage this minute: {pool.data.connection_usage
         .requests_this_minute} requests · {pool.data.connection_usage
         .tokens_this_minute} tokens · {pool.data.connection_usage
         .concurrent_requests} concurrent requests.
     </p>{/if}
-  {#each Object.entries(pool.data?.shared_group_usage ?? {}) as [group, usage] (group)}<p>
+  {#each Object.entries(pool.data?.shared_group_usage ?? {}) as [group, usage] (group)}<p
+      class="section-help"
+    >
       Shared token quota {group} this minute: {usage.tokens_this_minute} / {usage.tokens_per_minute}
       tokens across every member connection.
     </p>{/each}
-  <ul>
+  <ul aria-busy={refreshing}>
     {#each pool.data?.items ?? [] as slot (slot.id)}
-      {@const lapsed = Boolean(pool.data?.health?.[slot.id]?.lapsed)}
-      <li>
-        <div>
-          <strong>{slot.name}</strong><span>
-            {slot.enabled ? 'Enabled' : 'Disabled'} · Priority {slot.priority} · Weight
-            {slot.weight}
-          </span>{#if pool.data?.health?.[slot.id]}{@const health =
-              pool.data.health[slot.id]}<small>
-              <span class:revoked={health.revoked || lapsed}>
-                {health.revoked
-                  ? grant
-                    ? 'Revoked — re-enroll its grant'
-                    : 'Revoked — stage a replacement secret'
-                  : lapsed
-                    ? 'Grant lapsed — re-enroll it'
-                    : health.active_credential_version_id ===
-                          slot.credential_version_id &&
-                        slot.credential_version_id
-                      ? 'Active'
-                      : health.active_credential_version_id
-                        ? 'Change staged'
-                        : 'Draft'}
-              </span>
-              · {health.cooling_down
-                ? 'Cooling down'
-                : health.cooling_down === false
-                  ? 'Available'
-                  : 'Live health unknown'} · {health.validated_at
-                ? 'Access validated'
-                : 'Access validation required'}
-            </small>{#if health.usage}<small>
-                {health.usage.requests_this_minute} / {slot.requests_per_minute ??
-                  'unlimited'} requests this minute · {health.usage
-                  .tokens_this_minute} / {slot.tokens_per_minute ?? 'unlimited'} tokens{#if slot.input_tokens_per_minute != null}
-                  · {health.usage.input_tokens_this_minute} / {slot.input_tokens_per_minute}
-                  input tokens{/if}{#if slot.output_tokens_per_minute != null}
-                  · {health.usage.output_tokens_this_minute} / {slot.output_tokens_per_minute}
-                  output tokens{/if}
-                · {health.usage.concurrent_requests} / {slot.max_concurrency ??
-                  'unlimited'} concurrent
-              </small>{/if}{/if}<small>
-            {slot.allowed_models?.length || 'All'} models · {slot.allowed_routes
-              ?.length || 'All'} routes
-          </small>
-        </div>
-        {#if canManage}<button
-            class="button button-secondary"
-            type="button"
-            disabled={Boolean(busy)}
-            onclick={() => edit(slot)}
-          >
-            {grant ? 'Edit' : 'Edit / rotate'}
-          </button>{#if grant}<button
-              class="button"
-              class:button-primary={lapsed}
-              class:button-secondary={!lapsed}
-              type="button"
-              disabled={Boolean(busy) || Boolean(enrollment)}
-              onclick={() => enroll(slot)}
-            >
-              {busy === `enroll-${slot.id}`
-                ? 'Starting sign-in…'
-                : slot.credential_version_id
-                  ? 'Re-enroll grant'
-                  : 'Enroll grant'}
-            </button>{/if}<button
-            class="button button-secondary"
-            type="button"
-            disabled={Boolean(busy) || !slot.credential_version_id}
-            onclick={() => validate(slot)}
-          >
-            {busy === slot.id ? 'Validating…' : 'Validate access'}
-          </button>{/if}
-        {#if slot.id && pool.data && access.allows('DELETE /api/v1/providers/{provider_id}/credential-slots/{slot_id}')}<ConfirmAction
-            danger
-            label="Delete slot"
-            description={`Remove ${slot.name} from the provider credential pool`}
-            identity={`${slot.id}:${pool.data.etag}`}
-            disabled={Boolean(busy)}
-            run={(requestId) =>
-              deleteCredentialSlot(
-                provider.id,
-                slot.id ?? '',
-                pool.data?.etag ?? '',
-                requestId
-              )}
-            done={async () => {
-              await onChanged();
-              await pool.refetch();
-            }}
-          />{/if}
-      </li>
+      <CredentialSlotRow
+        {slot}
+        health={slot.id == null ? undefined : pool.data?.health?.[slot.id]}
+        {grant}
+        {canManage}
+        busy={refreshing ? 'refresh' : busy}
+        enrolling={Boolean(enrollment)}
+        onEdit={() => edit(slot)}
+        onEnroll={() => enroll(slot)}
+        onValidate={() => validate(slot)}
+      >
+        {#snippet removal()}
+          {#if slot.id && pool.data && access.allows('DELETE /api/v1/providers/{provider_id}/credential-slots/{slot_id}')}<ConfirmAction
+              small
+              danger
+              label="Delete slot"
+              description={`Remove ${slot.name} from the provider credential pool`}
+              identity={`${slot.id}:${pool.data.etag}`}
+              disabled={Boolean(busy) || refreshing}
+              run={(requestId) =>
+                deleteCredentialSlot(
+                  provider.id,
+                  slot.id ?? '',
+                  pool.data?.etag ?? '',
+                  requestId
+                )}
+              done={async () => {
+                await onChanged();
+                await pool.refetch();
+              }}
+            />{/if}
+        {/snippet}
+      </CredentialSlotRow>
     {/each}
   </ul>
   {#if enrollment}<GrantEnrollmentPanel
@@ -341,7 +299,7 @@
       onCancel={() => grantState.cancel()}
     />{/if}
   {#if canManage && !editing}<button
-      class="button button-secondary"
+      class="button button-secondary add"
       type="button"
       disabled={!pool.data || pool.isFetching || Boolean(busy)}
       onclick={() => edit()}
@@ -368,34 +326,30 @@
 </section>
 
 <style>
-  .pool {
-    padding: 1.5rem;
-    margin-top: 1.5rem;
-  }
-  .revoked {
-    color: var(--warning);
-  }
-  p,
-  span,
-  small {
-    color: var(--foreground-muted);
-  }
-  ul {
-    padding: 0;
-    list-style: none;
-  }
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 0.85rem 0;
-    border-top: 1px solid var(--border-hairline);
-  }
-  li div {
+  .pool,
+  .intro {
     display: grid;
-    gap: 0.2rem;
-    flex: 1;
-    min-width: 12rem;
+    gap: var(--space);
+  }
+
+  .pool {
+    margin-top: var(--space);
+    padding: var(--pad-card);
+  }
+
+  .intro {
+    gap: var(--space-tight);
+  }
+
+  .add {
+    justify-self: start;
+  }
+
+  .pool > :global(.grant) {
+    padding: var(--space) 0 0;
+    border: 0;
+    border-top: 1px solid var(--border-hairline);
+    border-radius: 0;
+    background: transparent;
   }
 </style>

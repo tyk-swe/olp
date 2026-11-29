@@ -68,57 +68,56 @@
   {onCancel}
   referenceError={keys.error}
 >
-  <label for="code-budget-route">Route scope</label><select
-    id="code-budget-route"
-    bind:value={routeId}
-    disabled={!!current}
-  >
-    <option value="">
-      All project routes
-    </option>{#each routes as route (route.id)}<option value={route.id}>
-        {route.slug}
-      </option>{/each}
-    {#if routeId && !routes.some((r) => r.id === routeId)}
-      <option value={routeId}>{routeId} · current selection</option>
-    {/if}
-  </select>
-  <label for="code-budget-key">Key scope</label><select
-    id="code-budget-key"
-    bind:value={keyId}
-    disabled={!!current}
-  >
-    <option value="">
-      All project keys
-    </option>{#each projectKeysList as key (key.id)}<option value={key.id}>
-        {key.name}
-      </option>{/each}
-    {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
-      <option value={keyId}>{keyId} · current selection</option>
-    {/if}
-  </select>
-  <label for="code-daily">Daily hard token limit (UTC)</label><input
-    id="code-daily"
-    inputmode="numeric"
-    bind:value={daily}
-    placeholder="No daily cap"
-  />
-  <label for="code-monthly">Monthly hard token limit (UTC)</label><input
-    id="code-monthly"
-    inputmode="numeric"
-    bind:value={monthly}
-    placeholder="No monthly cap"
-  />
-  <p>
-    Hard budgets are optional. Every matching budget reserves a proven safe
-    bound before each generation. Operations without a proven bound are refused
-    only when a matching hard budget is enabled. No output limit is injected.
+  <p class="section-help">
+    Budgets are optional. Every enabled matching budget reserves a proven safe
+    bound before each generation, without injecting an output limit. Operations
+    with no proven bound are refused only when an enabled budget matches.
+    Earlier and unknown consumption count, disabling a budget keeps its
+    reservations, scope cannot change and all matching budgets apply together.
   </p>
-  <p>
-    Earlier usage and unknown consumption count. Disabling a budget does not
-    erase reservations. Scope is immutable; all matching route, key and project
-    budgets apply together.
-  </p>
-  <label class="choice">
+  <div class="form-field">
+    <label for="code-budget-route">Route scope</label>
+    <select id="code-budget-route" bind:value={routeId} disabled={!!current}>
+      <option value="">All project routes</option>
+      {#each routes as route (route.id)}<option value={route.id}>
+          {route.slug}
+        </option>{/each}
+      {#if routeId && !routes.some((r) => r.id === routeId)}
+        <option value={routeId}>{routeId} · current selection</option>
+      {/if}
+    </select>
+  </div>
+  <div class="form-field">
+    <label for="code-budget-key">Key scope</label>
+    <select id="code-budget-key" bind:value={keyId} disabled={!!current}>
+      <option value="">All project keys</option>
+      {#each projectKeysList as key (key.id)}<option value={key.id}>
+          {key.name}
+        </option>{/each}
+      {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
+        <option value={keyId}>{keyId} · current selection</option>
+      {/if}
+    </select>
+  </div>
+  <div class="form-field">
+    <label for="code-daily">Daily hard token limit (UTC)</label>
+    <input
+      id="code-daily"
+      inputmode="numeric"
+      bind:value={daily}
+      placeholder="No daily cap"
+    />
+  </div>
+  <div class="form-field">
+    <label for="code-monthly">Monthly hard token limit (UTC)</label>
+    <input
+      id="code-monthly"
+      inputmode="numeric"
+      bind:value={monthly}
+      placeholder="No monthly cap"
+    />
+  </div>
+  <label class="check-field">
     <input type="checkbox" bind:checked={enabled} />Enabled
   </label>
 </ResourceEditorForm>

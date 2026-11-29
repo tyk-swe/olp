@@ -12,12 +12,12 @@
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { stateLabel } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import MCPServerEditor from './MCPServerEditor.svelte';
   import MCPCatalogReview from './MCPCatalogReview.svelte';
   import { listServers, getServer, retireServer, type MCPServer } from './api';
   import { agentKeys } from './agentKeys';
+  import { transportLabels } from './serverDraft';
 
   const access = useRole();
   const client = useQueryClient();
@@ -104,7 +104,7 @@
         {#each servers.data ?? [] as server (server.id)}
           <tr>
             <td><strong>{server.name}</strong></td>
-            <td>{stateLabel(server.transport)}</td>
+            <td>{transportLabels[server.transport]}</td>
             <td>
               {#if server.retired_at}
                 <span class="badge">Retired</span>
@@ -118,7 +118,7 @@
             <td>
               <div class="page-actions">
                 <button
-                  class="button button-secondary"
+                  class="button button-secondary button-sm"
                   type="button"
                   onclick={() => select(server.id)}
                 >
@@ -126,6 +126,7 @@
                 </button>
                 {#if !server.retired_at && access.allows('DELETE /api/v1/mcp-servers/{server_id}')}
                   <ConfirmAction
+                    small
                     danger
                     label="Retire server"
                     description={`Retire ${server.name} and stop new use of this server.`}

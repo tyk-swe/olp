@@ -426,6 +426,30 @@ describe('notification delivery history', () => {
     );
     expect(target.textContent).not.toContain('Older delivery');
   });
+
+  it('keeps deliveries on screen without paging on from them while the next page loads', async () => {
+    const olderPage = Promise.withResolvers<Response>();
+    serve((request) =>
+      new URL(request.url).searchParams.get('cursor') === 'older-page'
+        ? olderPage.promise
+        : json({ items: [delivery], next_cursor: 'older-page' })
+    );
+    const { target, button } = renderDeliveries();
+
+    await eventually(() => expect(button('Next')?.disabled).toBe(false));
+    button('Next')?.click();
+    await eventually(() => expect(target.textContent).toContain('Page 2'));
+    expect(target.textContent).toContain(delivery.rule_name);
+    expect(button('Next')?.disabled).toBe(true);
+
+    olderPage.resolve(
+      json({ items: [{ ...delivery, rule_name: 'Older delivery' }] })
+    );
+    await eventually(() =>
+      expect(target.textContent).toContain('Older delivery')
+    );
+    expect(target.textContent).not.toContain(delivery.rule_name);
+  });
 });
 
 describe.each([

@@ -5,6 +5,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import {
@@ -32,7 +33,6 @@
 
   const epochAction = useAction();
   const busyEpoch = $derived(epochAction.key);
-  let epochNotice = $state('');
 
   async function acknowledgeEpoch(processEpoch: string, gateway: string) {
     if (
@@ -43,13 +43,13 @@
       }))
     )
       return;
-    epochNotice = '';
     await epochAction.run(
       () => acknowledgeRequestMetadataGatewayEpoch(processEpoch),
-      async (_, current) => {
-        epochNotice = `Epoch ${processEpoch} acknowledged. Historical completeness evidence remains retained.`;
+      async () => {
+        notify(
+          `Epoch ${processEpoch} acknowledged. Historical completeness evidence remains retained.`
+        );
         await Promise.all([epochs.refetch(), readiness.refetch()]);
-        if (!current()) return;
       },
       {
         key: processEpoch,
@@ -63,25 +63,14 @@
 <section class="section" aria-labelledby="epochs-title">
   <div class="section-heading">
     <div>
-      <p class="eyebrow">Request metadata durability</p>
       <h2 id="epochs-title">Unresolved gateway epochs</h2>
-      <p class="section-description">
-        An unclean process epoch keeps readiness degraded until an operator
+      <p class="section-help">
+        An unclean shutdown keeps readiness degraded until an operator
         investigates and acknowledges it. Acknowledgement is audited and never
-        deletes its retained loss or uncertainty evidence.
+        deletes the retained loss or uncertainty evidence.
       </p>
     </div>
-    {#if epochs.data}<span
-        class:warning={epochs.data.items.length > 0}
-        class:success={epochs.data.items.length === 0}
-        class="badge"
-      >
-        {epochs.data.items.length} on page
-      </span>{/if}
   </div>
-  {#if epochNotice}<Callout tone="success">
-      {epochNotice}
-    </Callout>{/if}
   {#if epochAction.error}<div class="epoch-problem">
       <Callout tone="danger">{epochAction.error}</Callout>
     </div>{/if}
@@ -90,14 +79,13 @@
     compact
     loading="Loading gateway epochs…"
     failure={errorMessage(epochs.error, 'Gateway epochs are unavailable.')}
-    retryLabel="Try again"
     updating={epochs.isPlaceholderData}
     emptyWhen={epochs.data?.items.length === 0 &&
       pagination.history.length === 0}
   >
     {#snippet empty()}
       <EmptyState title="No unclean gateway epochs">
-        No unclean gateway epoch awaits acknowledgement.
+        Nothing is waiting for acknowledgement.
       </EmptyState>
     {/snippet}
     <ScrollTable
@@ -154,14 +142,15 @@
                   </small>{/if}
               </td><td>
                 <button
-                  class="button button-secondary"
+                  class="button button-secondary button-sm"
                   type="button"
                   onclick={() =>
                     acknowledgeEpoch(
                       epoch.process_epoch,
                       epoch.gateway_instance
                     )}
-                  disabled={Boolean(busyEpoch)}
+                  disabled={Boolean(busyEpoch) || epochs.isPlaceholderData}
+                  aria-busy={busyEpoch === epoch.process_epoch || undefined}
                 >
                   {busyEpoch === epoch.process_epoch
                     ? 'Acknowledging…'
@@ -186,23 +175,14 @@
   .epoch-problem {
     margin-bottom: 0.75rem;
   }
-  .section-description {
-    max-width: 58rem;
-    margin: 0.35rem 0 0;
-    color: var(--foreground-muted);
-    font-size: 0.8rem;
-  }
-  code {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    overflow-wrap: anywhere;
+  .section-help {
+    max-width: 48rem;
   }
   td small,
   td code {
     display: block;
-    margin-top: 0.15rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
-    font-weight: 400;
+    overflow-wrap: anywhere;
   }
 </style>

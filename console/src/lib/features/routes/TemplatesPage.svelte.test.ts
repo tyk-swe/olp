@@ -68,7 +68,7 @@ it('requires confirmation before publishing template placements and displays ski
     expect(target.textContent).toContain('No active price')
   );
   expect(apply.mock.calls[0][0].headers.get('Idempotency-Key')).toBeTruthy();
-  expect(target.textContent).toContain('skipped');
+  expect(target.textContent).toContain('Skipped');
 });
 
 it.each(['draft', 'conflict', 'project'] as const)(
@@ -216,8 +216,10 @@ it.each([false, true])(
     button('Apply template')?.click();
     flushSync();
     button('Confirm apply template')?.click();
-    await eventually(() => expect(button('Apply template')).toBeDefined());
-    expect(applied).toHaveBeenCalledOnce();
+    await eventually(() => expect(applied).toHaveBeenCalledOnce());
+    await eventually(() =>
+      expect(button('Apply template')?.disabled).toBe(false)
+    );
     expect((await fetchListing()).items).toEqual([placed]);
   }
 );

@@ -4,6 +4,7 @@
   import type { NotificationDestination, NotificationRule } from './api';
   import type { RuleConfigurationDraft, RuleField } from './ruleDraft';
   import type { FieldErrors } from '#lib/editing/validation.js';
+  import { subjectLabel, windowLabel } from './presentation';
 
   let {
     rule,
@@ -16,9 +17,7 @@
     editingRule,
     onSave,
     onCancel,
-    onSilenceSaved,
-    subjectLabel,
-    windowLabel
+    onSilenceSaved
   }: {
     rule: NotificationRule;
     name: string;
@@ -31,8 +30,6 @@
     onSave: () => void;
     onCancel: () => void;
     onSilenceSaved: (value: NotificationRule) => Promise<void>;
-    subjectLabel: (rule: NotificationRule) => string;
-    windowLabel: (windowKind: NotificationRule['window_kind']) => string;
   } = $props();
 
   const id = $props.id();
@@ -60,7 +57,7 @@
       bind:value={name}
       disabled={busy}
       required
-    />{@render problemAt('name')}<br /><small>
+    />{@render problemAt('name')}<small>
       {rule.project_name ?? 'Installation-wide'}
     </small>
   </td><td>{notificationEvents[rule.event].label}</td><td>
@@ -68,19 +65,22 @@
   </td><td>{windowLabel(rule.window_kind)}</td><td>
     <div class="form-grid">
       {#each notificationEvents[rule.event].fields as field (field.key)}
-        <input
-          {...reported(field.key)}
-          aria-label={field.label}
-          inputmode={field.inputmode}
-          value={configuration.values[field.key] ?? ''}
-          disabled={busy}
-          oninput={(e) =>
-            (configuration.values = {
-              ...configuration.values,
-              [field.key]: e.currentTarget.value
-            })}
-          placeholder={`${field.key} (default)`}
-        />
+        <label class="form-field">
+          <small>{field.label}</small>
+          <input
+            {...reported(field.key)}
+            aria-label={field.label}
+            inputmode={field.inputmode}
+            value={configuration.values[field.key] ?? ''}
+            disabled={busy}
+            oninput={(e) =>
+              (configuration.values = {
+                ...configuration.values,
+                [field.key]: e.currentTarget.value
+              })}
+            placeholder="Default"
+          />
+        </label>
       {/each}
       {#if configuration.event === 'route.latency'}<select
           aria-label="Metric"
@@ -120,21 +120,24 @@
         </option>{/each}
     </select>{@render problemAt('destinationId')}
   </td><td>{rule.enabled ? 'Yes' : 'No'}</td><td>
-    <button
-      class="text-button"
-      type="button"
-      disabled={busy}
-      onclick={() => onSave()}
-    >
-      {busy ? 'Saving…' : 'Save'}
-    </button><button
-      class="text-button"
-      type="button"
-      disabled={busy}
-      onclick={onCancel}
-    >
-      Cancel
-    </button>
+    <div class="row-actions">
+      <button
+        class="button button-primary button-sm"
+        type="button"
+        disabled={busy}
+        aria-busy={busy}
+        onclick={() => onSave()}
+      >
+        {busy ? 'Saving…' : 'Save'}
+      </button><button
+        class="button button-quiet button-sm"
+        type="button"
+        disabled={busy}
+        onclick={onCancel}
+      >
+        Cancel
+      </button>
+    </div>
   </td>
 </tr>
 {#if editingRule?.event === 'route.latency' && editingRule.project_id && destinations.some((destination) => destination.id === editingRule?.destination_id && destination.type === 'webhook')}
@@ -148,3 +151,16 @@
     </td>
   </tr>
 {/if}
+
+<style>
+  td > small {
+    display: block;
+    color: var(--foreground-muted);
+  }
+
+  .row-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-tight);
+  }
+</style>

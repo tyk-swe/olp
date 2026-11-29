@@ -12,6 +12,7 @@
     type UsageFilters
   } from './usage.js';
   import { usageKeys } from './usageKeys.js';
+  import { filterLabels } from './usageState.js';
 
   let { filters }: { filters: UsageFilters } = $props();
 
@@ -110,9 +111,9 @@
   }
 </script>
 
-<section class="comparison" aria-labelledby="usage-comparison-title">
+<section class="section" aria-labelledby="usage-comparison-title">
   <h2 id="usage-comparison-title">Compare estimated cost by route</h2>
-  <p>
+  <p class="section-help">
     The previous period is the same length and ends when the current period
     starts. Dates are UTC, with an inclusive start and an exclusive end.
   </p>
@@ -147,16 +148,16 @@
       {errorMessage(projects.error, 'Projects could not be loaded.')}
     </p>
   {:else if projects.data?.length === 0}
-    <p>No projects are available to compare.</p>
+    <p class="section-help">No projects are available to compare.</p>
   {/if}
   {#if carriedFilters.length}
-    <p>
+    <p class="section-help">
       Filters from Usage apply to both periods. Turn comparison off to edit
       them.
     </p>
     <dl class="detail-list">
       {#each carriedFilters as [key, value] (key)}
-        <dt>{key.replaceAll('_', ' ')}</dt>
+        <dt>{filterLabels[key]}</dt>
         <dd>{value}</dd>
       {/each}
     </dl>
@@ -166,7 +167,7 @@
   {/if}
 
   {#if applied}
-    <div class:failed={comparison.isError}>
+    <div class="results">
       <QueryView
         query={comparison}
         loading="Comparing usage…"
@@ -228,20 +229,26 @@
                 <thead>
                   <tr>
                     <th scope="col">Route</th>
-                    <th scope="col">Previous cost</th>
-                    <th scope="col">Current cost</th>
-                    <th scope="col">Change</th>
-                    <th scope="col">Percent change</th>
+                    <th scope="col" class="num">Previous cost</th>
+                    <th scope="col" class="num">Current cost</th>
+                    <th scope="col" class="num">Change</th>
+                    <th scope="col" class="num">Percent change</th>
                   </tr>
                 </thead>
                 <tbody>
                   {#each report.items as row (row.route)}
                     <tr>
                       <th scope="row">{row.route}</th>
-                      <td>{amount(row.previous_cost, report.currency)}</td>
-                      <td>{amount(row.current_cost, report.currency)}</td>
-                      <td>{signedAmount(row.change, report.currency)}</td>
-                      <td>{signedPercent(row.percent_change)}</td>
+                      <td class="num">
+                        {amount(row.previous_cost, report.currency)}
+                      </td>
+                      <td class="num">
+                        {amount(row.current_cost, report.currency)}
+                      </td>
+                      <td class="num">
+                        {signedAmount(row.change, report.currency)}
+                      </td>
+                      <td class="num">{signedPercent(row.percent_change)}</td>
                     </tr>
                   {/each}
                 </tbody>
@@ -266,22 +273,25 @@
 </section>
 
 <style>
-  .comparison {
-    margin-top: 1.5rem;
-  }
-  .failed {
+  .results {
     margin-top: 1rem;
   }
   .periods {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
     gap: 1rem;
-    margin-block: 1.5rem;
+    margin-block: 1rem 1.5rem;
   }
   .period {
-    padding: 1rem;
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: var(--space-tight);
+    padding: var(--pad-card);
   }
-  .period h3 {
-    margin-top: 0;
+  .period h4 {
+    margin-top: var(--space-tight);
+    font-size: var(--text-body-sm);
+    font-weight: 600;
   }
 </style>

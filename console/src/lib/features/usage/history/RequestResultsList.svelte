@@ -13,6 +13,7 @@
     formatCost,
     formatDate,
     formatInteger,
+    stateTitle,
     statusLabel,
     statusTone
   } from '#lib/format.js';
@@ -47,24 +48,30 @@
 
 {#if !queryProblem}
   <div class="toolbar">
-    <p class="result-note" aria-live="polite">
-      {requests.data?.items.length ?? 0} requests on this page
+    <p class="muted" aria-live="polite">
+      {#if requests.data}
+        {requests.data.items.length} requests on this page
+      {/if}
     </p>
-    <button
-      class="text-button"
-      type="button"
-      onclick={onExport}
-      disabled={exporting}
-    >
-      {exporting ? 'Exporting…' : 'Export CSV'}
-    </button><button
-      class="text-button"
-      type="button"
-      onclick={() => requests.refetch()}
-      disabled={requests.isFetching}
-    >
-      Refresh
-    </button>
+    <div class="page-actions">
+      <button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={onExport}
+        disabled={exporting}
+        aria-busy={exporting}
+      >
+        {exporting ? 'Exporting…' : 'Export CSV'}
+      </button>
+      <button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={() => requests.refetch()}
+        disabled={requests.isFetching}
+      >
+        Refresh
+      </button>
+    </div>
   </div>
   {#if exportError}<div class="export-problem">
       <Callout tone="danger">{exportError}</Callout>
@@ -116,7 +123,7 @@
                 </td>
                 <td>
                   <strong>{request.route}</strong><small>
-                    {request.operation} · {request.surface}
+                    {stateTitle(request.operation)} · {request.surface}
                   </small>
                 </td>
                 <td>
@@ -129,7 +136,7 @@
                     {statusLabel(request.status_code, request.error_class)}
                   </span>{#if request.payload_captured}<br /><small
                       class="capture-note"
-                      title="Queued in the volatile capture queue — does not guarantee delivery"
+                      title="Queued for capture, so delivery is not guaranteed"
                     >
                       Capture queued
                     </small>{/if}
@@ -182,7 +189,7 @@
           <div class="mobile-result-heading">
             <div>
               <strong>{request.route}</strong><small>
-                {request.operation} · {request.surface}
+                {stateTitle(request.operation)} · {request.surface}
               </small>
             </div>
             <span
@@ -195,7 +202,7 @@
             </span>
             {#if request.payload_captured}<small
                 class="capture-note"
-                title="Queued in the volatile capture queue — does not guarantee delivery"
+                title="Queued for capture, so delivery is not guaranteed"
               >
                 Capture queued
               </small>{/if}
@@ -269,13 +276,6 @@
     color: var(--warning);
     font-size: var(--text-caption);
   }
-  .result-note {
-    margin: 0;
-    color: var(--foreground-muted);
-  }
-  .text-button {
-    padding: 0.4rem 0.65rem;
-  }
   td strong,
   td small {
     display: block;
@@ -290,16 +290,13 @@
   }
   .mobile-results {
     display: none;
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   .mobile-results li {
-    padding: 1.25rem;
+    padding: var(--pad-card);
   }
   .mobile-results li > .button {
     width: 100%;
-    margin-top: 0.85rem;
+    margin-top: var(--space);
   }
   .mobile-result-heading {
     display: flex;
@@ -315,49 +312,31 @@
     margin-top: 0.15rem;
     color: var(--foreground-muted);
   }
-
   dl {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1rem;
-    margin: 1.25rem 0 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space);
+    margin-top: var(--space);
   }
   dl div {
     min-width: 0;
   }
   dt {
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
+    color: var(--foreground-muted);
     font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
   }
   dd {
     overflow-wrap: anywhere;
-    margin: 0.25rem 0 0;
+    margin-top: 0.15rem;
   }
-
-  @media (max-width: 72rem) {
-    dl {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 44rem) {
+  @media (max-width: 40rem) {
     .desktop-results {
       display: none;
     }
     .mobile-results {
       display: grid;
       gap: 0.75rem;
-    }
-  }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
-    .mobile-results dl {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin-top: var(--space);
     }
   }
 </style>

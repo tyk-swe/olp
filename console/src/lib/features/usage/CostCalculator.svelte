@@ -1,6 +1,8 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import { stateTitle } from '#lib/format.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
@@ -14,17 +16,19 @@
   import { providerQueries } from '#lib/domain/providers/queries.js';
 
   const services = useServiceCapabilities();
+  const modes = [
+    { value: 'route', label: 'Route' },
+    { value: 'usage', label: 'Usage' }
+  ];
 
   let mode = $state<'route' | 'usage'>('route');
 
-  // Route mode: a published simulation explains each target's price bounds.
   let route = $state('');
   let routeInput = $state('');
   let routeOutput = $state('');
   let routeResult = $state<ExplanationRow[] | null>(null);
   const routeAction = useAction();
 
-  // Usage mode: price one attempt's usage exactly as accounting records it.
   let providerId = $state('');
   let model = $state('');
   let operation = $state('generation');
@@ -126,7 +130,6 @@
     for (const [key, raw] of tokens) {
       if (raw.trim()) usage[key] = Math.max(0, Math.trunc(Number(raw)));
     }
-    // Shares stay inside the totals they are part of, as events require.
     const total = (key: string) => Number(usage[key] ?? 0);
     const cached = total('cached_input_tokens');
     const cachedAudio = total('cached_audio_input_tokens');
@@ -179,61 +182,66 @@
 
 {#if services.gatewayAvailable}
   <section class="card calculator" aria-labelledby="calculator-title">
-    <div class="section-heading">
-      <div>
-        <h2 class="sr-only" id="calculator-title">Cost calculator</h2>
-        <p>
-          Bound a route's attempt costs or price usage exactly as accounting
-          records it.
-        </p>
-      </div>
-      <div role="tablist" aria-label="Calculator mode">
-        <button
-          role="tab"
-          aria-selected={mode === 'route'}
-          class:active={mode === 'route'}
-          onclick={() => (mode = 'route')}
-        >
-          Route
-        </button><button
-          role="tab"
-          aria-selected={mode === 'usage'}
-          class:active={mode === 'usage'}
-          onclick={() => (mode = 'usage')}
-        >
-          Usage
-        </button>
-      </div>
-    </div>
+    <h2 class="sr-only" id="calculator-title">Cost calculator</h2>
+    <p class="section-help">
+      Estimate the cost range of a route's attempts, or price usage numbers the
+      same way accounting records them.
+    </p>
+    <SegmentedRadioGroup
+      label="Calculator mode"
+      name="calculator-mode"
+      value={mode}
+      items={modes}
+      onChange={(value) => (mode = value === 'usage' ? 'usage' : 'route')}
+    />
 
     {#if mode === 'route'}
-      <div class="calculator-form">
-        <label for="calc-route">Route</label><select
-          id="calc-route"
-          bind:value={route}
-        >
-          {#each routes.data ?? [] as option (option.id)}<option
-              value={option.slug}
-            >
-              {option.slug}
-            </option>{/each}
-        </select>
-        <label for="calc-route-input">Input tokens</label><input
-          id="calc-route-input"
-          bind:value={routeInput}
-          inputmode="numeric"
-          placeholder="Counted estimate"
-        />
-        <label for="calc-route-output">Output token limit</label><input
-          id="calc-route-output"
-          bind:value={routeOutput}
-          inputmode="numeric"
-          placeholder="Default reply allowance"
-        />
-        <button disabled={routeAction.busy} onclick={simulate}>
-          {routeAction.busy ? 'Simulating…' : 'Simulate'}
-        </button>
-      </div>
+      <form
+        class="route-form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void simulate();
+        }}
+      >
+        <div class="form-grid">
+          <label class="form-field full">
+            Route
+            <select bind:value={route}>
+              {#each routes.data ?? [] as option (option.id)}<option
+                  value={option.slug}
+                >
+                  {option.slug}
+                </option>{/each}
+            </select>
+          </label>
+          <label class="form-field">
+            Input tokens
+            <input
+              bind:value={routeInput}
+              inputmode="numeric"
+              placeholder="Counted estimate"
+            />
+          </label>
+          <label class="form-field">
+            Output token limit
+            <input
+              bind:value={routeOutput}
+              inputmode="numeric"
+              placeholder="Default reply allowance"
+            />
+          </label>
+        </div>
+        <div class="form-actions">
+          <button
+            class="button button-primary"
+            type="submit"
+            disabled={routeAction.busy}
+            aria-busy={routeAction.busy}
+          >
+            {routeAction.busy ? 'Simulating…' : 'Simulate'}
+          </button>
+        </div>
+      </form>
       {#if routeAction.error}<p class="field-error" role="alert">
           {routeAction.error}
         </p>{/if}
@@ -243,10 +251,11 @@
             <thead>
               <tr>
                 <th scope="col">Target</th><th scope="col">Eligible</th><th
+                  class="num"
                   scope="col"
                 >
                   Minimum
-                </th><th scope="col">Maximum</th>
+                </th><th class="num" scope="col">Maximum</th>
               </tr>
             </thead>
             <tbody>
@@ -258,12 +267,14 @@
                   </td><td>
                     {row.eligible
                       ? 'Yes'
-                      : (row.reason?.replaceAll('_', ' ') ?? 'No')}
-                  </td><td>
+                      : row.reason
+                        ? stateTitle(row.reason)
+                        : 'No'}
+                  </td><td class="num">
                     {row.estimatedCost
                       ? `${row.estimatedCost.minimum} ${row.estimatedCost.currency}`
                       : '—'}
-                  </td><td>
+                  </td><td class="num">
                     {row.estimatedCost
                       ? `${row.estimatedCost.maximum} ${row.estimatedCost.currency}`
                       : '—'}
@@ -305,9 +316,9 @@
           {quoteAction.error}
         </p>{/if}
       {#if quoteResult}
-        <dl class="quote-result">
+        <dl class="detail-list" aria-label="Quote">
           <dt>Cost</dt>
-          <dd>{quoteResult.cost ?? 'unpriced'} {quoteResult.currency ?? ''}</dd>
+          <dd>{quoteResult.cost ?? 'Unpriced'} {quoteResult.currency ?? ''}</dd>
           <dt>List cost</dt>
           <dd>{quoteResult.list_cost ?? '—'}</dd>
           <dt>Charge</dt>
@@ -318,7 +329,7 @@
                 .period}
             </dd>{/if}
           {#if quoteResult.components.length}<dt>Components</dt>
-            <dd>{quoteResult.components.join(' · ')}</dd>{/if}
+            <dd>{quoteResult.components.join(', ')}</dd>{/if}
           {#if !quoteResult.complete}<dt>Completeness</dt>
             <dd>Some dimensions have no rate.</dd>{/if}
         </dl>
@@ -329,25 +340,22 @@
 
 <style>
   .calculator {
-    margin-top: 1.5rem;
-    padding: 1.5rem;
-  }
-  [role='tablist'] button {
-    border: 1px solid var(--border-hairline);
-    padding: 0.3rem 0.9rem;
-  }
-  [role='tablist'] .active {
-    background: var(--accent-soft);
-  }
-  .quote-result {
     display: grid;
-    grid-template-columns: 10rem minmax(0, 1fr);
-    gap: 0.35rem 0.75rem;
+    min-width: 0;
+    gap: var(--space);
+    margin-top: 1.5rem;
+    padding: var(--pad-card);
   }
-  .quote-result dt {
-    color: var(--foreground-muted);
+  .route-form {
+    display: grid;
+    gap: var(--space);
+  }
+  .calculator :global(.scroll-table),
+  .calculator .detail-list {
+    margin-top: 0;
   }
   td small {
     display: block;
+    color: var(--foreground-muted);
   }
 </style>

@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/svelte-query';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { confirmAction } from '#lib/components/confirm.js';
+import { notify } from '#lib/components/toasts.svelte.js';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { errorMessage } from '#lib/management/http.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
@@ -34,7 +35,6 @@ export type RouteDraftPort = {
   ) => Promise<void>;
   readonly sync: () => ConcurrentEditState;
   readonly setSync: (next: ConcurrentEditState) => void;
-  readonly setNotice: (message: string) => void;
 };
 
 export function openCreatedDraft(port: RouteDraftPort, id: string) {
@@ -62,7 +62,7 @@ export function createDraft(
     if (isCurrent()) {
       submission.onCreated(id);
       port.setSync(initialConcurrentEdit());
-      port.setNotice('Draft saved.');
+      notify('Draft saved.');
     }
     try {
       await port.queryClient.invalidateQueries(
@@ -99,10 +99,11 @@ export function saveDraft(
     if (!isCurrent()) return;
     const stillDirty = editVersion() !== submittedVersion;
     port.setSync(markSaved(updated.etag, stillDirty));
-    port.setNotice(
+    notify(
       stillDirty
         ? 'Draft saved. You have additional unsaved changes.'
-        : 'Draft saved. Validate to preview, or activate directly; activation validates the saved draft.'
+        : 'Draft saved. Validate it to preview, or activate it directly.',
+      stillDirty ? 'info' : 'success'
     );
   });
 }

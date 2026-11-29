@@ -6,6 +6,7 @@ import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+import { notify } from '#lib/components/toasts.svelte.js';
 import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
 import {
   acceptRemote,
@@ -59,7 +60,6 @@ import {
 import {
   activateDraft,
   simulateDraft,
-  simulationNotice,
   validateDraft
 } from './routePublishActions';
 import { validateRouteEditor } from './routeEditor';
@@ -127,7 +127,6 @@ export class RouteDraftEditorState {
     Boolean(this.busy) || this.policyBusy || this.hasUnsavedChanges
   );
   errorMessage = $state('');
-  notice = $state('');
   routingPreferences = $state('{}');
   seed = $state('setup-preview');
   simulationOperation = $state('generation');
@@ -197,7 +196,6 @@ export class RouteDraftEditorState {
     this.policyBusy = false;
     this.busy = '';
     this.errorMessage = '';
-    this.notice = '';
     this.routingPreferences = '{}';
     this.seed = 'setup-preview';
     this.simulationOperation = 'generation';
@@ -221,7 +219,6 @@ export class RouteDraftEditorState {
     const { isCurrent, samePrincipal } = this.session.capture();
     this.busy = label;
     this.errorMessage = '';
-    this.notice = '';
     try {
       await action(isCurrent, samePrincipal);
     } catch (error) {
@@ -236,7 +233,6 @@ export class RouteDraftEditorState {
   invalidateSimulation = () => {
     this.simulationVersion += 1;
     this.simulation = null;
-    if (this.notice === simulationNotice) this.notice = '';
   };
 
   touch = () => {
@@ -303,9 +299,6 @@ export class RouteDraftEditorState {
     sync: () => this.sync,
     setSync: (next) => {
       this.sync = next;
-    },
-    setNotice: (message) => {
-      this.notice = message;
     }
   };
 
@@ -340,7 +333,7 @@ export class RouteDraftEditorState {
     if (!this.canManage || this.busy) return;
     if (!this.sync.dirty) {
       this.errorMessage = '';
-      this.notice = 'No unsaved changes.';
+      notify('No unsaved changes.', 'info');
       return;
     }
     if (this.rejectInvalidDraft()) return;

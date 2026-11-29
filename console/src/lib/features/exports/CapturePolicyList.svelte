@@ -1,16 +1,14 @@
 <script lang="ts">
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { formatUTCDate } from '#lib/format.js';
+  import { formatUTCDate, stateTitle } from '#lib/format.js';
   import type { CapturePolicy } from '#lib/features/exports/api.js';
 
   let {
     canCreate,
     onCreate,
-    pending,
-    failed,
-    items,
-    onRetry,
+    list,
     canMutate,
     busy,
     onEdit,
@@ -20,10 +18,14 @@
   }: {
     canCreate: boolean;
     onCreate: () => void;
-    pending: boolean;
-    failed: boolean;
-    items: CapturePolicy[];
-    onRetry: () => void;
+    list: {
+      data?: CapturePolicy[];
+      error: unknown;
+      isError: boolean;
+      isFetching: boolean;
+      isPending: boolean;
+      refetch: () => Promise<unknown>;
+    };
     canMutate: (projectId: string | null) => boolean;
     busy: boolean;
     onEdit: (policy: CapturePolicy) => void;
@@ -45,18 +47,19 @@
     </div>
   </div>{/if}
 
-{#if pending}<span class="inline-status" role="status">
-    Loading capture policies…
-  </span>
-{:else if failed}<span class="inline-problem" role="alert">
-    Capture policies are unavailable.
-    <button class="text-button" type="button" onclick={onRetry}>Retry</button>
-  </span>
-{:else if !items.length}<EmptyState title="No capture policies yet">
-    Prompts and responses are not stored unless a policy turns capture on.
-  </EmptyState>
-{:else}
-  <ScrollTable label="Capture policies">
+<QueryView
+  query={list}
+  loading="Loading capture policies…"
+  updating={list.isFetching}
+  errorTitle="Capture policies are unavailable."
+  emptyWhen={!list.data?.length}
+>
+  {#snippet empty()}
+    <EmptyState title="No capture policies yet">
+      Prompts and responses are not stored unless a policy turns capture on.
+    </EmptyState>
+  {/snippet}
+  <ScrollTable label="Capture policies" busy={list.isFetching}>
     <table class="data-table">
       <thead>
         <tr>
@@ -72,7 +75,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each items as policy (policy.id)}
+        {#each list.data ?? [] as policy (policy.id)}
           <tr>
             <td>
               {policy.project_id ? 'Project' : 'Installation'}{policy.route_slug
@@ -80,7 +83,7 @@
                 : ''}
             </td><td>{sinkOptionLabel(policy.sink)}</td><td>
               <span class="mono">{policy.sample_ratio}</span>
-            </td><td>{policy.include.join(', ')}</td><td>
+            </td><td>{stateTitle(policy.include.join(', '))}</td><td>
               {#if policy.redact.length}
                 <ol>
                   {#each policy.redactor_revisions ?? [] as pin (pin.revision_id)}<li>
@@ -96,32 +99,45 @@
                 </time>
               {:else}Never{/if}
             </td><td>
-              {#if canMutate(policy.project_id)}<button
-                  class="text-button"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => onEdit(policy)}
-                >
-                  Edit
-                </button><button
-                  class="text-button"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => onToggle(policy)}
-                >
-                  {policy.enabled ? 'Disable' : 'Enable'}
-                </button><button
-                  class="text-button"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => onRemove(policy)}
-                >
-                  Delete
-                </button>{/if}
+              {#if canMutate(policy.project_id)}
+                <div class="page-actions">
+                  <button
+                    class="button button-quiet button-sm"
+                    type="button"
+                    disabled={busy}
+                    onclick={() => onEdit(policy)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    class="button button-quiet button-sm"
+                    type="button"
+                    disabled={busy}
+                    onclick={() => onToggle(policy)}
+                  >
+                    {policy.enabled ? 'Disable' : 'Enable'}
+                  </button>
+                  <button
+                    class="button button-quiet button-sm"
+                    type="button"
+                    disabled={busy}
+                    onclick={() => onRemove(policy)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              {/if}
             </td>
           </tr>
         {/each}
       </tbody>
     </table>
   </ScrollTable>
-{/if}
+</QueryView>
+
+<style>
+  ol {
+    padding-left: 1.25rem;
+    list-style: decimal;
+  }
+</style>

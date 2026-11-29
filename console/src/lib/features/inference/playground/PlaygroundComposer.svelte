@@ -1,5 +1,6 @@
 <script lang="ts">
   import { RoutingPreferencesForm } from '#lib/features/routes/index.js';
+  import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
   import { publicNativeOperations } from './nativeOperation';
@@ -50,25 +51,19 @@
     globalThis.navigator?.userAgent ?? ''
   );
 
+  const running = $derived(
+    playground.mutation.isPending || playground.streaming
+  );
+
   function submitShortcut(event: KeyboardEvent) {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
-    if (
-      playground.mutation.isPending ||
-      playground.streaming ||
-      Boolean(playground.plan.submissionError)
-    )
-      return;
+    if (running || Boolean(playground.plan.submissionError)) return;
     (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
   }
 </script>
 
 <form class="card composer" onsubmit={playground.submit}>
-  <RoutingPreferencesForm
-    bind:value={playground.routing}
-    id="playground-routing"
-    disabled={playground.mutation.isPending || playground.streaming}
-  />
   <SegmentedRadioGroup
     label="Composer"
     name="playground-composer"
@@ -98,8 +93,8 @@
             class="policy-note"
             role="status"
           >
-            Route capabilities are unknown until a matching active route is
-            entered — the route enforces the final decision.
+            Route capabilities are unknown until you enter an active route. The
+            route makes the final decision.
           </small>{/if}
       </div>
       {#if playground.operation === 'realtime'}
@@ -157,31 +152,19 @@
         Choose an active route suggestion or enter its public slug.
       </small>
       <div id="route-status">
-        {#if playground.routes.isPending}
-          <small class="inline-status" role="status">
-            Loading active routes…
-          </small>
-        {:else if playground.routes.isError}
-          <p class="field-error" role="alert">
-            {errorMessage(
-              playground.routes.error,
-              'Active routes could not be loaded.'
-            )}
-          </p>
-          <small>You can still enter a route slug.</small>
-          <button
-            type="button"
-            class="button button-secondary"
-            onclick={() => playground.routes.refetch()}
-            disabled={playground.routes.isFetching}
-          >
-            Retry routes
-          </button>
-        {:else if playground.routes.data?.length === 0}
-          <small>
-            No active routes are available. Activate a route to get started.
-          </small>
-        {/if}
+        <QueryView
+          query={playground.routes}
+          loading="Loading active routes…"
+          failure={`${errorMessage(playground.routes.error, 'Active routes could not be loaded.')} You can still enter a route slug.`}
+          retryLabel="Retry routes"
+          compact
+        >
+          {#if playground.routes.data?.length === 0}
+            <small>
+              No active routes are available. Activate a route to get started.
+            </small>
+          {/if}
+        </QueryView>
       </div>
     </div>
     <div class="form-field">
@@ -268,14 +251,14 @@
         spellcheck="false"
         aria-describedby="raw-help"></textarea>
       <small id="raw-help">
-        Raw public request body. The route slug above replaces its model field —
-        provider addresses cannot be set here.
+        Raw public request body. The route slug above replaces its model field,
+        and provider addresses cannot be set here.
       </small>
     </div>
   {/if}
   {#if playground.activeOperation === 'generation'}
-    <div class="form-field stream-toggle">
-      <label class="checkbox-label">
+    <div class="form-field">
+      <label class="check-field">
         <input
           type="checkbox"
           checked={playground.streamEnabled}
@@ -309,19 +292,21 @@
       continuation contract. Use the public strict client below with an
       authorized inference key.
     </p>{/if}
+  <RoutingPreferencesForm
+    bind:value={playground.routing}
+    id="playground-routing"
+    disabled={running}
+  />
   <PlaygroundDryRun {playground} />
 
-  <div class="run-actions">
+  <div class="form-actions is-sticky">
     <button
       class="button button-primary"
       type="submit"
-      disabled={playground.mutation.isPending ||
-        playground.streaming ||
-        Boolean(playground.plan.submissionError)}
+      disabled={running || Boolean(playground.plan.submissionError)}
+      aria-busy={running || undefined}
     >
-      {playground.mutation.isPending || playground.streaming
-        ? 'Running…'
-        : 'Run test'}
+      {running ? 'Running…' : 'Run test'}
     </button>
     {#if playground.streaming}<button
         class="button button-secondary"
@@ -346,19 +331,15 @@
 <style>
   .composer {
     display: grid;
-    gap: 1rem;
-    padding: 1.5rem;
+    min-width: 0;
+    gap: var(--space);
+    padding: var(--pad-card);
   }
   .route-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.8rem;
-  }
-  .run-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
+    gap: var(--space);
+    align-items: start;
   }
   .shortcut-hint {
     display: inline-flex;
@@ -369,37 +350,25 @@
     font-size: var(--text-caption);
   }
   .shortcut-hint kbd {
-    padding: 0.05rem 0.35rem;
+    padding: 0.05rem 0.4rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-item);
     font-family: var(--font-mono);
-    font-size: 0.68rem;
-  }
-  .stream-toggle {
-    margin: 0;
-  }
-  .checkbox-label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-weight: 500;
   }
   .policy-note {
-    margin-top: 0.35rem;
     color: var(--warning);
   }
-  .form-field small {
-    display: block;
-    margin-top: 0.25rem;
-    font-size: var(--text-caption);
+  .form-field small.policy-note {
+    color: var(--warning);
   }
-  @media (max-width: 38rem) {
-    .composer {
-      padding: 1rem;
-    }
+  @media (max-width: 40rem) {
     .route-grid {
-      display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (hover: none) {
+    .shortcut-hint {
+      display: none;
     }
   }
 </style>

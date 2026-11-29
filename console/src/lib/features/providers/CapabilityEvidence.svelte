@@ -55,25 +55,22 @@
 <style>
   .capability-evidence {
     display: grid;
-    gap: 0.4rem;
-    padding: 0.7rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    font-size: var(--text-caption);
+    gap: 0.5rem;
+    padding: 0.75rem 0.875rem;
+    border-radius: var(--radius-card);
+    background: var(--surface-subtle);
+    font-size: var(--text-control-sm);
   }
-  p,
+
   ul {
-    margin: 0;
+    display: grid;
+    gap: 0.25rem;
   }
-  ul {
-    padding-left: 1.2rem;
-  }
-  li {
-    padding: 0.15rem 0;
-  }
+
   .scope-note {
     color: var(--foreground-muted);
   }
+
   code {
     overflow-wrap: anywhere;
   }

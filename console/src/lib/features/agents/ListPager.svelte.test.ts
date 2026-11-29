@@ -1,5 +1,5 @@
-import type { QueryClient } from '@tanstack/svelte-query';
-import { describe, expect, it, vi } from 'vitest';
+import { onlineManager, type QueryClient } from '@tanstack/svelte-query';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
@@ -36,28 +36,24 @@ const options = {
 const filteredLists = [
   {
     name: 'runs',
-    keepsRowsWhileRefreshing: false,
     path: '/api/v1/agent-runs',
     mount: () => mountWithState(RunsPage, {}, options),
     row: (id: string) => ({ ...owned, id })
   },
   {
     name: 'tasks',
-    keepsRowsWhileRefreshing: false,
     path: '/api/v1/a2a-tasks',
     mount: () => mountWithState(TasksPage, {}, options),
     row: (id: string) => ({ ...owned, id, state: 'completed' })
   },
   {
     name: 'investigations',
-    keepsRowsWhileRefreshing: false,
     path: '/api/v1/investigations',
     mount: () => mountWithState(InvestigationsPage, {}, options),
     row: (id: string) => ({ ...owned, id, summary: id })
   },
   {
     name: 'delegations',
-    keepsRowsWhileRefreshing: false,
     path: '/api/v1/agent-delegations',
     mount: () => mountWithState(DelegationsPage, {}, options),
     row: (id: string) => ({
@@ -70,7 +66,6 @@ const filteredLists = [
   },
   {
     name: 'tool calls',
-    keepsRowsWhileRefreshing: true,
     path: '/api/v1/mcp-tool-calls',
     mount: () => mountWithState(ToolCallsPage, {}, options),
     row: (id: string) => ({
@@ -86,7 +81,6 @@ const filteredLists = [
   },
   {
     name: 'provisional exposure',
-    keepsRowsWhileRefreshing: true,
     path: '/api/v1/execution-debits',
     mount: () => mountWithState(ExposurePage, {}, options),
     row: (id: string) => ({ ...owned, ...amounts, id, state: 'provisional' })
@@ -97,7 +91,6 @@ const lists = [
   ...filteredLists,
   {
     name: 'run spans',
-    keepsRowsWhileRefreshing: false,
     path: '/api/v1/agent-runs/run/spans',
     mount: () => mountWithState(RunDetailPage, { runID: 'run' }, options),
     row: (id: string) => ({
@@ -162,6 +155,7 @@ describe('agent list pages', () => {
       expect(target.textContent).toContain('Page 2');
       expect(findButton(target, 'Previous')?.disabled).toBe(false);
       expect(findButton(target, 'Next')?.disabled).toBe(true);
+      expect(target.textContent).toMatch(/item-[23]/);
       held.resolve(pageResponse('2'));
       await shows('item-2');
 
@@ -174,9 +168,8 @@ describe('agent list pages', () => {
       await eventually(() =>
         expect(findButton(target, 'Refresh')?.disabled).toBe(true)
       );
-      expect(target.textContent?.includes('item-2')).toBe(
-        list.keepsRowsWhileRefreshing
-      );
+      expect(target.textContent).toContain('item-2');
+      expect(findButton(target, 'Next')?.disabled).toBe(true);
       refreshed.resolve(pageResponse('2'));
       await shows('item-2');
 
@@ -193,6 +186,22 @@ describe('agent list pages', () => {
       expect(findButton(target, 'Previous')?.disabled).toBe(false);
     }
   );
+
+  it('does not page past rows left from another cursor while a request waits', async () => {
+    const { target, shows, next } = openList(filteredLists[0]);
+    onTestFinished(() => onlineManager.setOnline(true));
+
+    await shows('item-1');
+    await next('item-2');
+    onlineManager.setOnline(false);
+    clickButton(target, 'Previous');
+    await eventually(() => expect(target.textContent).toContain('Page 1'));
+    expect(target.textContent).toContain('item-2');
+    expect(findButton(target, 'Next')?.disabled).toBe(true);
+
+    onlineManager.setOnline(true);
+    await shows('item-1');
+  });
 
   it.each(filteredLists)(
     'returns $name to the first page when the filter is applied',

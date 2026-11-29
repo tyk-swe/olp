@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import {
     useMutationIntents,
     usePrincipalLifetime
@@ -224,12 +226,12 @@
 </script>
 
 {#if selected.length}
-  <section class="card bulk-actions" aria-label="Selected connections">
+  <section class="card stack-card" aria-label="Selected connections">
     <strong>{selected.length} connections selected</strong>
     <div class="actions">
       {#each [{ action: 'activate', label: 'Activate selected' }, { action: 'disable', label: 'Disable selected' }, { action: 'restore', label: 'Restore as drafts' }] as item (item.action)}<button
           type="button"
-          class="button button-secondary"
+          class="button button-secondary button-sm"
           disabled={busy}
           onclick={() => beginReview(item.action as Action)}
         >
@@ -240,29 +242,37 @@
         Review {selected.map((provider) => provider.name).join(', ')} before applying
         {preview}.
       </p>
-      {#if routes.isPending || routes.isFetching}<p
-          class="inline-status"
-          role="status"
-        >
-          Checking affected routes…
-        </p>{:else if routes.isError}<p class="inline-problem" role="alert">
-          Route preview unavailable. <button onclick={() => routes.refetch()}>
-            Retry
-          </button>
-        </p>{:else}<p>
+      {#if routes.isPending || routes.isFetching}<Skeleton
+          label="Checking affected routes…"
+          rows={2}
+        />{:else if routes.isError}<Callout tone="danger">
+          Route preview unavailable.
+          {#snippet actions()}<button
+              class="button button-secondary button-sm"
+              type="button"
+              onclick={() => routes.refetch()}
+            >
+              Retry
+            </button>{/snippet}
+        </Callout>{:else}<p class="section-help">
           {affected.length
             ? `Published routes referencing these connections: ${affected.map((route) => route.slug).join(', ')}.`
             : 'No published routes reference these connections.'}
         </p>
-        <p>
+        <p class="section-help">
           {preview === 'disable'
             ? 'Remove referenced targets before disabling a connection. Connections with live media jobs remain protected.'
             : preview === 'activate'
               ? 'Each connection must have valid credentials and certified models. Changes apply to the listed routes.'
-              : 'Connections return as drafts; review and validate them before activation.'}
+              : 'Connections return as drafts. Review and validate them before activation.'}
         </p>
         <button
-          class="button button-primary"
+          class={[
+            'button',
+            preview === 'disable' ? 'button-danger' : 'button-primary'
+          ]}
+          type="button"
+          aria-busy={busy}
           disabled={busy || refreshPending}
           onclick={apply}
         >
@@ -271,29 +281,31 @@
     {/if}
   </section>
 {/if}
-{#if refreshPending && !busy}<button
-    class="button button-secondary"
-    type="button"
-    onclick={retryRefresh}
-  >
-    Retry refresh
-  </button>{/if}
-{#if outcomes.length}<ul role="status">
+{#if refreshPending && !busy}<Callout tone="warning">
+    The list has not been refreshed since the last change.
+    {#snippet actions()}<button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={retryRefresh}
+      >
+        Retry refresh
+      </button>{/snippet}
+  </Callout>{/if}
+{#if outcomes.length}<ul class="outcomes" role="status">
     {#each outcomes as outcome (outcome)}<li>{outcome}</li>{/each}
   </ul>{/if}
 
 <style>
-  .bulk-actions {
-    padding: 1.5rem;
-    margin: 1rem 0;
-  }
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    margin: 0.75rem 0;
+    gap: var(--space-tight);
   }
-  p {
+  .outcomes {
+    display: grid;
+    gap: 0.25rem;
+    margin-block: var(--space);
     color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
 </style>

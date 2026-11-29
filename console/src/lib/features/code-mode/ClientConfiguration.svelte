@@ -1,8 +1,9 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import { untrack } from 'svelte';
-  import { copyText } from '#lib/clipboard.js';
   import Callout from '#lib/components/Callout.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import {
@@ -23,7 +24,6 @@
     route: CodeRoute;
     gatewayURL: string;
   } = $props();
-  let copied = $state('');
 
   const platformLabels: Record<CodeClientPlatform, string> = {
     linux: 'Linux',
@@ -83,7 +83,6 @@
   );
 
   function choose(selection: CodeClientSelection) {
-    copied = '';
     chosen = { revisionId: route.revision_id, selection };
   }
 
@@ -96,7 +95,7 @@
   }
 </script>
 
-<section class="card" aria-label="Client configuration">
+<section aria-label="Client configuration">
   <h3>Client configuration</h3>
   {#if pickerConfig}
     <div class="selection" aria-busy={configuration.isFetching}>
@@ -186,7 +185,7 @@
       {errorMessage(configuration.error)}
       {#snippet actions()}
         <button
-          class="button button-secondary"
+          class="button button-secondary button-sm"
           type="button"
           onclick={() => configuration.refetch()}
         >
@@ -194,16 +193,19 @@
         </button>
         {#if Object.keys(selection).length}<button
             type="button"
-            class="button button-secondary"
+            class="button button-quiet button-sm"
             onclick={() => (chosen = undefined)}
           >
             Use defaults
           </button>{/if}
       {/snippet}
     </Callout>
-  {:else if !config}<p role="status">Loading supported configuration…</p>
+  {:else if !config}<Skeleton
+      label="Loading supported configuration…"
+      rows={4}
+    />
   {:else}
-    <dl>
+    <dl class="detail-list">
       <dt>{config.adapters.length > 1 ? 'Subscriptions' : 'Subscription'}</dt>
       <dd class="badges">
         {#each config.adapters as adapter (adapter)}
@@ -220,17 +222,14 @@
       <dt>Published models</dt>
       <dd>{config.native_models.join(', ')}</dd>
     </dl>
-    <p>
-      Use your authorized OLP key. No upstream subscription credential belongs
-      on the client machine.
+    <p class="section-help">
+      Use your authorized OLP key, never an upstream subscription credential.
+      Merge the generated entries into your existing files so other tools and
+      settings are preserved.
     </p>
-    <p>
-      Merge generated entries into your existing files, preserving other tools
-      and settings. Choose which tools to use in your client.
-    </p>
-    <p>{config.instructions}</p>
+    <p class="section-help">{config.instructions}</p>
     {#if config.qualification_gaps.length}<h4>Qualification gaps</h4>
-      <ul>
+      <ul class="section-help">
         {#each config.qualification_gaps as gap (gap)}<li>{gap}</li>{/each}
       </ul>{/if}
     <div class="form-field">
@@ -249,16 +248,13 @@
           : 'Source this file in your shell before starting the client.'}
       </small>
     </div>
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={async () =>
-        (copied = (await copyText(config.configuration))
-          ? 'Configuration copied.'
-          : 'Clipboard unavailable; select and copy the configuration.')}
-    >
-      Copy configuration
-    </button>
+    <div>
+      <CopyButton
+        value={config.configuration}
+        label="Copy configuration"
+        copiedLabel="Configuration copied"
+      />
+    </div>
     {#each config.additional_files ?? [] as file, index (file.file)}
       <div class="form-field">
         <label for="{ids.configuration}-additional-{index}">
@@ -274,47 +270,34 @@
           environment.
         </small>
       </div>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={async () =>
-          (copied = (await copyText(file.configuration))
-            ? `${file.file} copied.`
-            : 'Clipboard unavailable; select and copy the configuration.')}
-      >
-        Copy {file.file}
-      </button>
+      <div>
+        <CopyButton
+          value={file.configuration}
+          label={`Copy ${file.file}`}
+          copiedLabel={`${file.file} copied`}
+        />
+      </div>
     {/each}
-    <p role="status">{copied}</p>
   {/if}
 </section>
 
 <style>
   section {
-    padding: 1.25rem;
     display: grid;
-    gap: 0.75rem;
+    gap: var(--space);
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
   h3,
-  h4,
-  dt {
+  h4 {
     font-weight: 600;
   }
   .selection {
     display: grid;
-    gap: 0.75rem;
+    gap: var(--space);
   }
-  dl {
-    display: grid;
-    gap: 0.4rem;
-  }
-  dd,
-  p,
-  li,
-  small {
-    color: var(--foreground-subtle);
-    overflow-wrap: anywhere;
-    line-height: 1.6;
+  .detail-list {
+    margin-top: 0;
   }
   .badges {
     display: flex;
@@ -326,9 +309,9 @@
     padding-left: 1.25rem;
   }
   textarea {
-    overflow: auto;
     max-height: 30rem;
     background: var(--code-bg);
-    padding: 1rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-control-sm);
   }
 </style>

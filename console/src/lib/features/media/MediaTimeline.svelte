@@ -8,7 +8,7 @@
 </script>
 
 <section class="media-timeline" aria-labelledby="media-timeline-heading">
-  <h3 id="media-timeline-heading">Recorded media lifecycle</h3>
+  <h3 id="media-timeline-heading">Timeline</h3>
   <ol>
     {#each timeline.recorded as event (`${event.label}-${event.at}`)}
       <li>
@@ -21,41 +21,35 @@
   {#if timeline.expiry}<p>
       Retention deadline: <time datetime={timeline.expiry}>
         {formatDate(timeline.expiry)}
-      </time>. This is a scheduled boundary, not a completion event.
+      </time>. This is a scheduled cutoff and does not mean the job completed.
     </p>{/if}
   <p>
-    Native media bytes, codecs, frame timing and masks stay with the authorized
-    provider resource. This metadata view does not download or transform them.
+    The media files stay with the provider. This timeline is built from metadata
+    and never downloads or changes them.
   </p>
 </section>
 
 <style>
   .media-timeline {
+    display: grid;
+    gap: var(--space-tight);
+    padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);
-    padding-top: 0.8rem;
-  }
-  h3,
-  p {
-    margin: 0 0 0.6rem;
-  }
-  h3 {
-    font-size: 0.95rem;
-  }
-  ol {
-    margin: 0 0 0.6rem;
-    padding-left: 1.2rem;
   }
   li {
-    padding: 0.35rem 0;
+    padding: 0.375rem 0;
+  }
+  li strong {
+    font-weight: 500;
   }
   li time,
   li span {
     display: block;
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
   p {
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
 </style>

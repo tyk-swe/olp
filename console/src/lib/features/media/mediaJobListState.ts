@@ -84,6 +84,12 @@ export const mediaJobLifecycles = [
   'deleted'
 ];
 
+export function mediaJobTone(state: string): 'success' | 'warning' | 'danger' {
+  if (state === 'succeeded') return 'success';
+  if (state === 'failed' || state === 'cancelled') return 'danger';
+  return 'warning';
+}
+
 const reconcilingLifecycles = new Set([
   'creating',
   'create_ambiguous',

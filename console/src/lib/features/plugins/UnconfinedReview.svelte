@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { pluginTitle, type UnconfinedExecutableReview } from './api';
 
@@ -58,27 +59,28 @@
         ? ', '
         : ''}<code>{origin}</code>{:else}none{/each}.
   </p>
-  <div class="risk" role="note">
-    <strong>High risk.</strong> An unconfined plugin runs outside every confinement,
-    with the operating system privileges of each OpenLLMProxy process that serves
-    its providers. It receives their credentials and requests, can read whatever those
-    processes can, reaches any network and bypasses the egress policy. Permit only
-    an executable you trust as much as OpenLLMProxy itself.
-  </div>
-  <label class="acknowledge">
+  <Callout tone="warning" title="High risk">
+    An unconfined plugin runs outside every confinement, with the operating
+    system privileges of each OpenLLMProxy process that serves its providers. It
+    receives their credentials and requests, can read whatever those processes
+    can, reaches any network and bypasses the egress policy. Permit only an
+    executable you trust as much as OpenLLMProxy itself.
+  </Callout>
+  <label class="check-field">
     <input type="checkbox" bind:checked={acknowledged} /> I understand that {review.name}
     will run unconfined, with OpenLLMProxy's privileges.
   </label>
-  <div class="actions">
+  <div class="form-actions">
     <button
       class="button button-primary"
       type="button"
+      aria-busy={busy === 'permit'}
       disabled={!acknowledged || Boolean(busy)}
       onclick={permit}
     >
       {busy === 'permit' ? 'Permitting…' : 'Permit unconfined plugin'}
     </button><button
-      class="button button-secondary"
+      class="button button-quiet"
       type="button"
       disabled={Boolean(busy)}
       onclick={oncancel}
@@ -89,56 +91,27 @@
 </section>
 
 <style>
-  .facts dt {
-    margin: 0;
-    color: var(--foreground-muted);
-  }
   .review {
     display: grid;
-    gap: 0.9rem;
-    padding: 1rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-control);
-  }
-  .review p {
-    margin: 0;
+    gap: var(--space);
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
   .facts {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-    gap: 1rem;
-    margin: 0;
+    gap: var(--space);
   }
-  .facts dt {
-    font-size: var(--text-caption);
+  dt {
+    color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
   }
-  .facts dd {
-    margin: 0.25rem 0 0;
+  dd {
     min-width: 0;
+    margin-top: 0.25rem;
   }
   .digest,
   .address {
     overflow-wrap: anywhere;
-  }
-  .risk {
-    padding: 0.9rem 1rem;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-control);
-    background: var(--danger-soft);
-    color: var(--foreground);
-  }
-  .risk strong {
-    color: var(--danger);
-  }
-  .acknowledge {
-    display: flex;
-    align-items: start;
-    gap: 0.5rem;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.65rem;
   }
 </style>

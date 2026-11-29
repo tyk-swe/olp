@@ -1,33 +1,47 @@
 <script lang="ts">
   import { formatDate } from '#lib/format.js';
+  import ResourceCard from './ResourceCard.svelte';
   import type { CodeBinding } from '#lib/features/code-mode/api.js';
 
   let {
     items,
     allowed,
     retiringKey,
+    stale,
     onRetire
   }: {
     items: CodeBinding[];
     allowed: boolean;
     retiringKey: string | null;
+    stale: boolean;
     onRetire: (item: CodeBinding) => void;
   } = $props();
 </script>
 
-<p>
-  A tree pins an account to each model at its first use and holds at most one
-  account of each subscription. Parents, children, resumes, reconnects and
-  compaction stay on that model's account. Recovery can change the account only
-  after proven nonexecution and safe continuation checks. Revoked permissions
-  still refuse access. Retirement is permanent for the entire tree
+<p class="section-help">
+  Each tree pins one account per model at first use, with at most one account of
+  each subscription family, and its parents, children, resumes, reconnects and
+  compaction stay there. Recovery changes the account only after proven
+  nonexecution and safe continuation checks, revoked permissions still refuse
+  access, and retiring a tree is permanent.
 </p>
 {#each items as item (item.id)}
-  <article class="card">
-    <h3>
-      {item.retired_at ? 'Retired tree binding' : 'Pinned tree binding'}
-    </h3>
-    <dl>
+  {#snippet actions()}
+    <button
+      type="button"
+      class="button button-danger button-sm"
+      disabled={stale || !!retiringKey}
+      aria-busy={retiringKey === item.id}
+      onclick={() => onRetire(item)}
+    >
+      {retiringKey === item.id ? 'Retiring…' : 'Retire entire tree'}
+    </button>
+  {/snippet}
+  <ResourceCard
+    title={item.retired_at ? 'Retired tree binding' : 'Pinned tree binding'}
+    actions={allowed && !item.retired_at ? actions : undefined}
+  >
+    <dl class="detail-list">
       <dt>Conversation</dt>
       <dd>{item.conversation}</dd>
       <dt>Binding / root</dt>
@@ -57,41 +71,5 @@
           : 'Not retired'}
       </dd>
     </dl>
-    {#if allowed && !item.retired_at}<button
-        type="button"
-        class="button button-secondary button-danger"
-        disabled={!!retiringKey}
-        onclick={() => onRetire(item)}
-      >
-        {retiringKey === item.id ? 'Retiring…' : 'Retire entire tree'}
-      </button>{/if}
-  </article>
+  </ResourceCard>
 {/each}
-
-<style>
-  article {
-    display: grid;
-    gap: 1rem;
-    padding: 1.25rem;
-  }
-  h3 {
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1fr) 3fr;
-    gap: 0.6rem 1rem;
-  }
-  dd,
-  p {
-    color: var(--foreground-subtle);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>

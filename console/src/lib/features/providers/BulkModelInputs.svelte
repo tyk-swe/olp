@@ -34,7 +34,7 @@
   </select>
 </div>
 <div class="model-list">
-  {#each items as model (model.id)}<label>
+  {#each items as model (model.id)}<label class="check-field">
       <input
         type="checkbox"
         value={model.id}
@@ -46,19 +46,25 @@
 
 <style>
   .model-list {
-    max-height: 20rem;
-    overflow: auto;
-    margin: 1rem 0;
     display: grid;
+    max-height: 20rem;
     grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-    gap: 0.5rem;
+    gap: 0.25rem;
+    overflow: auto;
   }
+
   .model-list label {
-    display: flex;
     align-items: start;
-    gap: 0.5rem;
-    padding: 0.6rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: var(--radius-item);
   }
+
+  @media (hover: hover) {
+    .model-list label:hover {
+      background: var(--surface-hover);
+    }
+  }
+
   small {
     display: block;
     overflow-wrap: anywhere;

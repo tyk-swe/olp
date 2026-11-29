@@ -24,16 +24,12 @@
   description="Test an active route from the console. Basic runs use your signed-in session."
 />
 
-<div class="privacy-note">
-  <Callout tone="success" title="Request retention">
-    <p>
-      When request metadata retention is enabled, Request Explorer can show
-      route, timing, and usage information. Standard runs keep prompts and
-      outputs out of request history. Negotiated tool recovery can retain the
-      source request and original response encrypted for up to 24 hours.
-    </p>
-  </Callout>
-</div>
+<Callout tone="info" title="Request retention">
+  Standard runs keep prompts and outputs out of request history, though Request
+  Explorer can show route, timing and usage when metadata retention is on.
+  Negotiated tool recovery can keep the source request and original response,
+  encrypted, for up to 24 hours.
+</Callout>
 
 <div class="playground-grid">
   <PlaygroundComposer {playground} />
@@ -60,9 +56,9 @@
 {:else if playground.plan.kind === 'unavailable'}
   <div class="strict-client-unavailable">
     <Callout tone="info">
-      This route needs a native or negotiated public client. Choose Advanced,
-      Generation, OpenAI and the negotiated tool template for the currently
-      qualified tool workflow.
+      This route needs a native or negotiated public client. For the qualified
+      tool workflow, choose Advanced, Generation, OpenAI and the negotiated tool
+      template.
     </Callout>
   </div>
 {:else if playground.plan.kind === 'audio'}
@@ -73,9 +69,9 @@
   <RealtimeTrace />
 {/if}
 
-{#if playground.explanation}<section class="card explanation-card">
+{#if playground.explanation}<section class="card stack-card">
     <h2>Routing explanation</h2>
-    <p class="explanation-source">
+    <p class="section-help">
       {playground.explanation.dryRun
         ? 'Dry run against the published runtime. No provider request was sent.'
         : 'From the request that just ran.'}
@@ -85,36 +81,18 @@
 
 <style>
   .strict-client-unavailable {
-    margin-top: 1rem;
-  }
-  .explanation-card {
-    margin-top: 1rem;
-    padding: 1.5rem;
-  }
-  .explanation-card h2 {
-    margin: 0 0 0.35rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .explanation-source {
-    margin: 0 0 1rem;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .privacy-note {
-    margin-top: 1.25rem;
+    margin-top: var(--space);
   }
   .playground-grid {
     display: grid;
-    grid-template-columns: minmax(22rem, 0.9fr) minmax(24rem, 1.1fr);
-    gap: 1rem;
-    margin-top: 1rem;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: var(--space);
+    margin-top: var(--space);
     align-items: start;
   }
-  @media (max-width: 68rem) {
+  @media (max-width: 64rem) {
     .playground-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

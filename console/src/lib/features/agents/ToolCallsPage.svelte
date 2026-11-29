@@ -4,10 +4,10 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import { formatDate, stateLabel } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { resolve } from '$app/paths';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentKeys } from './agentKeys';
@@ -26,7 +26,8 @@
       pagination.cursor
     ),
     queryFn: () =>
-      listToolCalls(applied.project, applied.key, pagination.cursor)
+      listToolCalls(applied.project, applied.key, pagination.cursor),
+    placeholderData: keepPreviousData
   }));
 </script>
 
@@ -63,13 +64,13 @@
 <QueryView
   query={calls}
   loading="Loading tool calls…"
-  failure={errorMessage(calls.error)}
-  emptyWhen={!calls.data?.items.length}
+  updating={calls.isFetching}
+  emptyWhen={!calls.isPlaceholderData && !calls.data?.items.length}
 >
   {#snippet empty()}
     <EmptyState title="No tool calls in this view" />
   {/snippet}
-  <ScrollTable label="Tool calls">
+  <ScrollTable label="Tool calls" busy={calls.isFetching}>
     <table class="data-table">
       <thead>
         <tr>
@@ -118,13 +119,13 @@
                   </dd>
                 </dl>
                 {#if value.identity_decisions.length}
-                  <h2>Identity decisions</h2>
+                  <h3>Identity decisions</h3>
                   {#each value.identity_decisions as decision (decision.hook)}
-                    <p>{decision.hook}: {decision.outcome}</p>
+                    <p>{decision.hook}: {stateTitle(decision.outcome)}</p>
                   {/each}
                 {/if}
                 {#if value.guardrail_decisions.length}
-                  <h2>Guardrail decisions</h2>
+                  <h3>Guardrail decisions</h3>
                   <pre class="code-block">{JSON.stringify(
                       value.guardrail_decisions,
                       null,
@@ -134,11 +135,11 @@
               </details>
             </td>
             <td>
-              {stateLabel(value.status)}<br />{stateLabel(value.debit_state)}
+              {stateTitle(value.status)}<br />{stateTitle(value.debit_state)}
             </td>
             <td>
               {value.unit_price ?? 'Unpriced'}
-              {value.currency ?? ''}<br />{value.pricing_state}
+              {value.currency ?? ''}<br />{stateTitle(value.pricing_state)}
             </td>
             <td aria-label="Observed cost and charge">
               {value.observed_cost} / {value.observed_charge}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { page } from '$app/state';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
@@ -35,6 +36,16 @@
   const providerSpec = $derived(editor.providerSpec);
   const editorView = $derived(editor.view);
   const busy = $derived(editorView.busy);
+  const current = $derived(
+    snapshot.data?.provider.id === providerId
+      ? snapshot.data.provider
+      : undefined
+  );
+  const loading = $derived(
+    providerKinds.isPending ||
+      snapshot.isPending ||
+      Boolean(snapshot.data && !current)
+  );
   const VIEWS = [
     { key: 'settings', label: 'Settings' },
     { key: 'models', label: 'Models' },
@@ -57,15 +68,16 @@
 </script>
 
 <PageHeader
-  title={snapshot.data?.provider?.name ?? 'Provider'}
-  description={snapshot.data?.provider
-    ? `Added by ${snapshot.data.provider.created_by_email ?? 'a removed account'}`
+  back={{ href: resolve('providers'), label: 'Providers' }}
+  title={current?.name ?? 'Provider'}
+  description={current
+    ? `Added by ${current.created_by_email ?? 'a removed account'}`
     : undefined}
 >
   {#snippet actions()}
-    {#if canManage && snapshot.data?.provider}<a
+    {#if canManage && current}<a
         class="button button-secondary"
-        href={`${resolve('providers/new')}?copy=${snapshot.data.provider.id}`}
+        href={`${resolve('providers/new')}?copy=${current.id}`}
       >
         Duplicate
       </a>{/if}
@@ -76,112 +88,115 @@
   {tabs}
   active={tabs[VIEWS.findIndex((item) => item.key === view)]?.href}
 />
-{#if editorView.refreshError}
-  <div class="inline-problem" role="alert">
-    <p>
+<div class="notices">
+  {#if editorView.refreshError}
+    <Callout tone="danger">
       The provider change succeeded, but refreshing failed. {editorView.refreshError}
-    </p>
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={Boolean(busy)}
-      onclick={editor.retryRefresh}
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
+          Retry refresh
+        </button>{/snippet}
+    </Callout>
+  {/if}
+  {#if editorView.error}<div
+      class="inline-problem"
+      role="alert"
+      tabindex="-1"
+      use:focusErrorSummary
     >
-      Retry refresh
-    </button>
-  </div>
-{/if}
+      {editorView.error}
+      <ProviderValidationIssues issues={editorView.validationIssues} />
+    </div>{/if}
+  {#if editorView.notice}<Callout tone="success">
+      {editorView.notice}
+    </Callout>{/if}
+  <ConflictNotice
+    notice={editorView.concurrentNotice}
+    onReload={editor.reload}
+    disabled={Boolean(busy)}
+  />
+  {#if providerKinds.isError}
+    <Callout tone="danger">
+      Provider capabilities could not be loaded. Configuration editing is
+      unavailable until a retry succeeds.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => providerKinds.refetch()}
+        >
+          Retry
+        </button>{/snippet}
+    </Callout>
+  {/if}
+  {#if snapshot.isError && current && !editorView.refreshError}
+    <Callout tone="danger">
+      {providerDetailError(snapshot.error)} The last loaded provider remains available
+      below.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => snapshot.refetch()}
+        >
+          Retry
+        </button>{/snippet}
+    </Callout>
+  {/if}
+</div>
 
-{#if editorView.error}<div
-    class="inline-problem"
-    role="alert"
-    tabindex="-1"
-    use:focusErrorSummary
-  >
-    {editorView.error}
-    <ProviderValidationIssues issues={editorView.validationIssues} />
-  </div>{/if}
-{#if editorView.notice}<Callout tone="success">
-    {editorView.notice}
-  </Callout>{/if}
-<ConflictNotice
-  notice={editorView.concurrentNotice}
-  onReload={editor.reload}
-  disabled={Boolean(busy)}
-/>
-
-{#if providerKinds.isError}
-  <div class="inline-problem" role="alert">
-    Provider capabilities could not be loaded. Configuration editing is
-    unavailable until a retry succeeds. <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => providerKinds.refetch()}
-    >
-      Retry
-    </button>
-  </div>
-{/if}
-{#if snapshot.isError && snapshot.data?.provider && !editorView.refreshError}
-  <div class="inline-problem" role="alert">
-    {providerDetailError(snapshot.error)} The last loaded provider remains available
-    below.
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => snapshot.refetch()}
-    >
-      Retry
-    </button>
-  </div>
-{/if}
-
-{#if providerKinds.isPending || (snapshot.isPending && !snapshot.data) || (snapshot.data && snapshot.data.provider.id !== providerId)}
-  <div class="loading-state" role="status">Loading provider…</div>
-{:else if !snapshot.data?.provider}
-  <div class="inline-problem" role="alert">
+{#if loading}
+  <Skeleton label="Loading provider…" rows={8} />
+{:else if !current}
+  <Callout tone="danger">
     {providerDetailError(snapshot.error)}
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => snapshot.refetch()}
-    >
-      Retry
-    </button>
-  </div>
+    {#snippet actions()}<button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={() => snapshot.refetch()}
+      >
+        Retry
+      </button>{/snippet}
+  </Callout>
 {:else}
-  {@const current = snapshot.data?.provider}
   {#key editorView.explicitReloadEpoch}
     {#if !canManage}<ReadOnlyNote>
         Your role can view this provider but not change, test, or activate it.
       </ReadOnlyNote>{/if}
-    {#if current.pending_activation && current.active_revision != null}<div
-        class="pending-banner"
-        role="status"
-      >
-        <strong>Revision {current.active_revision} remains live.</strong><span>
-          Draft configuration and the draft-selected credential are not serving
-          traffic. Test, certify, and activate to replace the runtime revision
-          atomically.
-        </span>
-      </div>{/if}
+    {#if current.pending_activation && current.active_revision != null}
+      <div class="pending">
+        <Callout
+          tone="warning"
+          title={`Revision ${current.active_revision} remains live`}
+        >
+          The draft and its selected credential are not serving traffic. Test,
+          certify, and activate to replace the live revision in one step.
+        </Callout>
+      </div>
+    {/if}
     {#if view === 'settings'}
       <div class="detail-grid">
         <ProviderConfigurationSection {current} {providerSpec} {editor} />
-        <ProviderCredentialsSection {current} {providerSpec} {editor} />
-        {#key current.id}
-          <BillingImportSection provider={current} {canManage} />
-        {/key}
+        <div class="side">
+          <ProviderCredentialsSection {current} {providerSpec} {editor} />
+          {#key current.id}
+            <BillingImportSection provider={current} {canManage} />
+          {/key}
+        </div>
       </div>
-      <ProviderCredentialPool
-        provider={current}
-        {canManage}
-        grant={Boolean(
-          providerSpec &&
-          requiresGrant(providerSpec, current.configuration.auth_mode)
-        )}
-        onChanged={editor.refresh}
-      />
+      {#key current.id}
+        <ProviderCredentialPool
+          provider={current}
+          {canManage}
+          grant={Boolean(
+            providerSpec &&
+            requiresGrant(providerSpec, current.configuration.auth_mode)
+          )}
+          onChanged={editor.refresh}
+        />
+      {/key}
       {#if current.state === 'draft' && !current.active_revision && access.allows('DELETE /api/v1/providers/{provider_id}')}<ConfirmAction
           danger
           label="Delete unused provider"
@@ -202,39 +217,43 @@
         {canManage}
         onChanged={editor.refresh}
       />
-      <ProviderModelsSection {current} {editor} />
+      {#key current.id}
+        <ProviderModelsSection {current} {editor} />
+      {/key}
     {:else}
-      <ProviderRevisionsSection {current} {editor} />
+      {#key current.id}
+        <ProviderRevisionsSection {current} {editor} />
+      {/key}
     {/if}
   {/key}
 {/if}
 
 <style>
-  .pending-banner {
-    display: grid;
-    gap: 0.2rem;
-    margin: 1rem 0;
-    padding: 0.9rem 1rem;
-    border: 1px solid var(--warning);
-    border-radius: var(--radius-control);
-    background: var(--warning-soft);
-    color: var(--foreground);
+  .notices > :global(*) {
+    margin-block: var(--space);
   }
-  .pending-banner strong {
-    color: var(--warning);
+
+  .pending {
+    margin-top: var(--space);
   }
-  .pending-banner span {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
+
   .detail-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 0.65fr);
-    gap: 1rem;
+    align-items: start;
+    gap: var(--space);
+    margin-top: var(--space);
   }
+
+  .side {
+    display: grid;
+    min-width: 0;
+    gap: var(--space);
+  }
+
   @media (max-width: 64rem) {
     .detail-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

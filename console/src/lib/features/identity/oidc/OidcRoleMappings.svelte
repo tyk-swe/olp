@@ -25,9 +25,9 @@
   } = $props();
 </script>
 
-<section class="card mapping-form" aria-labelledby="mapping-heading">
+<section class="card stack-card" aria-labelledby="mapping-heading">
   <h2 id="mapping-heading">Roles from your identity provider</h2>
-  <p class="muted">
+  <p class="section-help">
     One mapping per line in <code>claim-value=role</code> form. Email mappings take
     precedence over group mappings and the default.
   </p>
@@ -35,6 +35,7 @@
     {#snippet control(attributes)}
       <textarea
         {...attributes}
+        class="mono"
         bind:value={emailMappings}
         disabled={!canManage}
         placeholder="owner@example.com=owner"></textarea>
@@ -44,6 +45,7 @@
     {#snippet control(attributes)}
       <textarea
         {...attributes}
+        class="mono"
         bind:value={groupMappings}
         disabled={!canManage}
         placeholder="platform-team=operator"></textarea>
@@ -54,52 +56,12 @@
       Save with OIDC enabled before linking your identity.
     </ReadOnlyNote>
   {/if}
-  <div class="oidc-actions">
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={onLinkIdentity}
-      disabled={!oidcEnabled || busy}
-    >
-      {busyKey === 'oidc-link' ? 'Redirecting…' : 'Link my identity'}
-    </button><button
-      class="button button-primary"
-      type="submit"
-      disabled={!canManage || busy}
-    >
-      {busyKey === 'oidc-save' ? 'Validating…' : 'Save and validate'}
-    </button>
-  </div>
+  <button
+    class="button button-secondary"
+    type="button"
+    onclick={onLinkIdentity}
+    disabled={!oidcEnabled || busy}
+  >
+    {busyKey === 'oidc-link' ? 'Redirecting…' : 'Link my identity'}
+  </button>
 </section>
-
-<style>
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .mapping-form {
-    display: grid;
-    align-content: start;
-    gap: 1rem;
-    padding: 1.5rem;
-  }
-  .mapping-form h2,
-  .mapping-form p {
-    margin: 0;
-  }
-  .oidc-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.65rem;
-  }
-  code {
-    font-size: var(--text-caption);
-  }
-  @media (max-width: 42rem) {
-    .oidc-actions {
-      display: grid;
-    }
-  }
-</style>

@@ -6,14 +6,12 @@
   import type { Definition } from '#lib/domain/guardrails/api.js';
 
   let {
-    pending,
     items,
     canRetire,
     onEdit,
     onRetire,
     onRetired
   }: {
-    pending: boolean;
     items: Definition[];
     canRetire: boolean;
     onEdit: (value: Definition | null) => void;
@@ -22,7 +20,7 @@
   } = $props();
 </script>
 
-{#if !pending && !items.length}<EmptyState title="No checks yet">
+{#if !items.length}<EmptyState title="No checks yet">
     Create a check, then add it to a policy.
   </EmptyState>{:else}
   <ScrollTable label="Checks">
@@ -37,11 +35,11 @@
       <tbody>
         {#each items as value (value.id)}<tr>
             <td>
-              <button class="text-button" onclick={() => onEdit(value)}>
+              <button class="table-link" onclick={() => onEdit(value)}>
                 {value.name}
               </button>
             </td>
-            <td class="mono">{value.type}</td>
+            <td><code>{value.type}</code></td>
             <td>
               {value.revision}
               <StatusBadge
@@ -55,6 +53,7 @@
             </td>
             <td>
               {#if !value.retired_at && canRetire}<ConfirmAction
+                  small
                   danger
                   label="Retire check"
                   description={`Retire ${value.name}`}

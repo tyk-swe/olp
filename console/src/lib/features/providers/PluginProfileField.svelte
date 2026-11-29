@@ -23,8 +23,6 @@
     issues = [],
     error,
     onChange
-
-    /** Field issues the server reported, shown at the options they name. */
   }: {
     values: ProviderEditValues;
     idPrefix: string;
@@ -202,8 +200,8 @@
   }
   .plugin-pin {
     padding: 0.85rem;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
     font-size: var(--text-body-sm);
   }
   .plugin-pin dl {

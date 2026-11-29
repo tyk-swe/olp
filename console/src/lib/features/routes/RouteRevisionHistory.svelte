@@ -4,7 +4,9 @@
   import { readResult } from '#lib/editing/result.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { routeTabs } from './routeTabs.js';
@@ -24,7 +26,7 @@
   } from '#lib/features/routes/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { fidelityLabel } from '#lib/features/routes/routeFidelity.js';
-  import { formatDate, formatInteger } from '#lib/format.js';
+  import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
 
   const restoreIntent = useMutationIntent();
 
@@ -111,65 +113,59 @@
 <PageHeader
   title={revisions.data?.[0]?.slug ?? 'Route'}
   description="Restoring an old revision opens it as a new draft. Keys and provider credentials are not rolled back."
->
-  {#snippet actions()}
-    <a class="button button-secondary" href={resolve('routes')}>All routes</a>
-  {/snippet}
-</PageHeader>
+  back={{ href: resolve('routes'), label: 'All routes' }}
+/>
 <Tabs label="Route" tabs={routeTabs(routeId)} />
 {#if errorMessage}<div class="inline-problem" role="alert">
     {errorMessage}
   </div>{/if}
-{#if revisions.isPending}
-  <div class="loading-state" role="status">Loading revision history…</div>
-{:else if revisions.isError}
-  <div class="inline-problem" role="alert">
-    {message(revisions.error)}
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => revisions.refetch()}
-    >
-      Retry
-    </button>
-  </div>
-{:else if !revisions.data?.length}
-  <section class="card empty-state">
-    <div>
-      <h2>No activated revisions</h2>
-      <p>Activate a validated route draft to create revision 1.</p>
+<QueryView
+  query={revisions}
+  loading="Loading revision history…"
+  emptyWhen={!revisions.data?.length}
+>
+  {#snippet empty()}
+    <EmptyState title="No activated revisions">
+      Activate a validated route draft to create revision 1.
+    </EmptyState>
+  {/snippet}
+  <section class="card stack-card" aria-labelledby="compare-heading">
+    <h2 id="compare-heading">Compare revisions</h2>
+    <div class="compare-fields">
+      <div class="form-field">
+        <label for="compare-from">From</label><select
+          id="compare-from"
+          bind:value={fromRevision}
+        >
+          {#each revisions.data ?? [] as revision (revision.id)}<option
+              value={revision.id}
+            >
+              Revision {revision.revision}
+            </option>{/each}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="compare-to">To</label><select
+          id="compare-to"
+          bind:value={toRevision}
+        >
+          {#each revisions.data ?? [] as revision (revision.id)}<option
+              value={revision.id}
+            >
+              Revision {revision.revision}
+            </option>{/each}
+        </select>
+      </div>
+      <button
+        class="button button-secondary"
+        type="button"
+        onclick={compareRevisions}
+        disabled={busy === 'diff'}
+        aria-busy={busy === 'diff' || undefined}
+      >
+        {busy === 'diff' ? 'Comparing…' : 'Compare'}
+      </button>
     </div>
-  </section>
-{:else}
-  <section class="card revision-compare" aria-labelledby="compare-heading">
-    <div>
-      <p class="eyebrow">Revision diff</p>
-      <h2 id="compare-heading">Compare configuration</h2>
-    </div>
-    <label>
-      From<select bind:value={fromRevision}>
-        {#each revisions.data as revision (revision.id)}<option
-            value={revision.id}
-          >
-            Revision {revision.revision}
-          </option>{/each}
-      </select>
-    </label><label>
-      To<select bind:value={toRevision}>
-        {#each revisions.data as revision (revision.id)}<option
-            value={revision.id}
-          >
-            Revision {revision.revision}
-          </option>{/each}
-      </select>
-    </label><button
-      class="button button-secondary"
-      type="button"
-      onclick={compareRevisions}
-      disabled={busy === 'diff'}
-    >
-      {busy === 'diff' ? 'Comparing…' : 'Compare'}
-    </button>
   </section>
   {#if revisionDiff}<RevisionDiff diff={revisionDiff} />{/if}
   <div class="revision-table-shell">
@@ -184,7 +180,7 @@
             </th>
           </tr>
         </thead><tbody>
-          {#each revisions.data as revision (revision.id)}<tr
+          {#each revisions.data ?? [] as revision (revision.id)}<tr
               id={`revision-${revision.id}`}
             >
               <td data-label="Revision">
@@ -195,7 +191,11 @@
                 </small>
                 <details>
                   <summary>Routing policy</summary>
-                  <pre>{JSON.stringify(revision.routing_policy, null, 2)}</pre>
+                  <pre class="code-block">{JSON.stringify(
+                      revision.routing_policy,
+                      null,
+                      2
+                    )}</pre>
                 </details>
               </td><td data-label="Activated">
                 {formatDate(revision.activated_at)}<br /><small>
@@ -204,17 +204,18 @@
               </td><td data-label="Fidelity">
                 {fidelityLabel(revision.fidelity, revision.passthrough)}
               </td><td data-label="Operations">
-                {revision.operations.join(', ')}
+                {revision.operations.map(stateTitle).join(', ')}
               </td><td data-label="Deadline / attempts">
                 {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
               </td><td data-label="Targets">{revision.targets.length}</td><td
                 class="revision-action"
               >
                 {#if canManage}<button
-                    class="button button-secondary"
+                    class="button button-secondary button-sm"
                     type="button"
                     onclick={() => restore(revision)}
                     disabled={Boolean(busy)}
+                    aria-busy={busy === `restore-${revision.id}` || undefined}
                   >
                     {busy === `restore-${revision.id}`
                       ? 'Restoring…'
@@ -226,74 +227,32 @@
       </table>
     </ScrollTable>
   </div>
-{/if}
+</QueryView>
 
 <style>
   pre {
     max-width: 40rem;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  summary {
-    cursor: pointer;
-  }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
   }
   code {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
+    overflow-wrap: anywhere;
   }
   .revision-table small {
     color: var(--foreground-muted);
   }
-  .revision-compare {
+  .compare-fields {
     display: flex;
+    flex-wrap: wrap;
     align-items: end;
-    gap: 0.75rem;
-    margin: 1.5rem 0 1rem;
-    padding: clamp(1.1rem, 2.5vw, 1.5rem);
+    gap: var(--space);
   }
-  .revision-compare > div {
-    margin-right: auto;
+  .compare-fields .form-field {
+    flex: 1 1 12rem;
+    max-width: 20rem;
   }
-  .revision-compare h2 {
-    margin: 0;
-  }
-  .revision-compare label {
-    display: grid;
-    gap: 0.3rem;
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  /* The select sits inside its caption label, so the control typography is
-     reset here. */
-  .revision-compare select {
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
-    font-family: var(--font-sans);
-    font-size: var(--text-body-sm);
-    letter-spacing: normal;
-    text-transform: none;
-  }
-  .revision-compare select:hover {
-    border-color: var(--border-strong);
-  }
-  @media (max-width: 48rem) {
-    .revision-compare {
-      display: grid;
+  @media (max-width: 40rem) {
+    .compare-fields .form-field {
+      max-width: none;
     }
     .revision-table-shell :global(.table-shell) {
       overflow: visible;
@@ -317,10 +276,9 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 0.75rem;
-      padding: 1.25rem;
+      padding: var(--pad-card);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-card);
-      background: transparent;
     }
     .revision-table tbody td {
       display: block;
@@ -334,12 +292,8 @@
       display: block;
       margin-bottom: 0.2rem;
       content: attr(data-label);
-      color: var(--foreground-subtle);
-      font-family: var(--font-mono);
+      color: var(--foreground-muted);
       font-size: var(--text-caption);
-      font-weight: 400;
-      letter-spacing: -0.02em;
-      text-transform: uppercase;
     }
     .revision-table tbody td:first-child,
     .revision-table tbody .revision-action {

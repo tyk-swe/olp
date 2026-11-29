@@ -10,7 +10,6 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
-  import { loadingWhileFetching } from './listQuery';
   import ProjectFilter from './ProjectFilter.svelte';
 
   let projectID = $state('');
@@ -30,12 +29,13 @@
   }}
 />
 <QueryView
-  query={loadingWhileFetching(runs)}
+  query={runs}
   loading="Loading runs…"
-  emptyWhen={!runs.data?.items.length}
+  updating={runs.isFetching}
+  emptyWhen={!runs.isPlaceholderData && !runs.data?.items.length}
 >
   {#snippet empty()}<EmptyState title="No runs in this view" />{/snippet}
-  <ScrollTable label="Agent runs">
+  <ScrollTable label="Agent runs" busy={runs.isFetching}>
     <table class="data-table">
       <thead>
         <tr>

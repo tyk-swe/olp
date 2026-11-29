@@ -1,9 +1,10 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { formatInteger } from '#lib/format.js';
+  import { formatInteger, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { components } from '#lib/management/schema.js';
   import { unpricedBreakdown, type UsageFilters } from './usage.js';
@@ -36,14 +37,12 @@
   };
 </script>
 
-<section aria-labelledby="unpriced-breakdown-title">
-  <header>
-    <h2 id="unpriced-breakdown-title">Unpriced attempts</h2>
-    <p>
-      Top groups by affected attempt count. Retained totals cover whole hours
-      only.
-    </p>
-  </header>
+<section class="section" aria-labelledby="unpriced-breakdown-title">
+  <h2 id="unpriced-breakdown-title">Unpriced attempts</h2>
+  <p class="section-help">
+    Top groups by affected attempt count. Retained totals cover whole hours
+    only.
+  </p>
   <QueryView
     query={report}
     loading="Loading unpriced attempts…"
@@ -51,7 +50,9 @@
     compact
   >
     {#snippet empty()}
-      <p>No unpriced attempts in this time range.</p>
+      <EmptyState title="No unpriced attempts">
+        No unpriced attempts in this time range.
+      </EmptyState>
     {/snippet}
     <ScrollTable
       label="Unpriced attempts by provider, model, operation and cause"
@@ -63,7 +64,7 @@
             <th scope="col">Model</th>
             <th scope="col">Operation</th>
             <th scope="col">Cause</th>
-            <th scope="col" aria-sort="descending">Attempts</th>
+            <th scope="col" class="num" aria-sort="descending">Attempts</th>
             <th scope="col">Inspect</th>
           </tr>
         </thead>
@@ -72,16 +73,21 @@
             <tr>
               <td>{providerNames[row.provider_id] ?? row.provider_id}</td>
               <td>{row.model}</td>
-              <td>{row.operation}</td>
+              <td>{stateTitle(row.operation)}</td>
               <td>{causes[row.cause]}</td>
-              <td>{formatInteger(row.attempt_count)}</td>
+              <td class="num">{formatInteger(row.attempt_count)}</td>
               <td>
                 {#if row.sample_request_id && access.allows('GET /api/v1/requests/{request_id}')}
-                  <a href={resolve(`requests/${row.sample_request_id}`)}>
+                  <a
+                    class="table-link"
+                    href={resolve(`requests/${row.sample_request_id}`)}
+                  >
                     View request
                   </a>
                 {:else if (row.cause === 'no_applicable_price' || row.cause === 'missing_price_component') && access.globalScope && access.allows('GET /api/v1/pricing/revisions')}
-                  <a href={resolve('pricing/revisions')}>View pricing</a>
+                  <a class="table-link" href={resolve('pricing/revisions')}>
+                    View pricing
+                  </a>
                 {:else}
                   Unavailable
                 {/if}
@@ -93,14 +99,3 @@
     </ScrollTable>
   </QueryView>
 </section>
-
-<style>
-  section {
-    display: grid;
-    gap: 1rem;
-  }
-
-  p {
-    color: var(--foreground-muted);
-  }
-</style>

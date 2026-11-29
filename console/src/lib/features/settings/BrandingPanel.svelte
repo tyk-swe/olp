@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -12,7 +14,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { updateBranding } from './api.js';
 
-  const defaultAccent = '#2f64ee';
+  const defaultAccent = '#000000';
   const access = useRole();
   const queryClient = useQueryClient();
   const identity = useBranding();
@@ -85,151 +87,141 @@
   }
 </script>
 
-<section class="panel branding-panel" aria-labelledby="branding-title">
+<section class="card stack-card" aria-labelledby="branding-title">
   <h2 id="branding-title">Installation identity</h2>
-  <p class="muted">
-    Name this installation, embed a logo and pick a brand color. They appear on
-    the sign-in page, in browser tabs and across the console. Images stay in
-    this installation.
+  <p class="section-help">
+    The name, logo and brand color appear on the sign-in page, in browser tabs
+    and across the console. Images stay in this installation.
   </p>
-  {#if identity.isPending}<p role="status">
-      Loading installation identity…
-    </p>{/if}
-  {#if identity.isError}<p class="inline-problem" role="alert">
+  {#if identity.isError}<Callout tone="danger">
       {errorMessage(identity.error)}
-    </p>{/if}
+    </Callout>{/if}
   {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
 
-  <form onsubmit={save}>
-    <label>
-      Installation name<input
-        class="filter-control"
-        bind:value={name}
-        maxlength="100"
-        required
-        disabled={!editable}
-      />
-    </label>
-    <label>
-      Logo<input
-        type="file"
-        accept="image/png,image/jpeg"
-        onchange={(event) => chooseLogo(event.currentTarget.files?.[0])}
-        disabled={!editable}
-      />
-    </label>
-    <p class="muted">
-      PNG or JPEG, at most 64 KiB and 512 × 512 pixels. Leave the logo empty to
-      use the default brand mark.
-    </p>
-    <fieldset class="accent">
-      <legend>Brand color</legend>
-      <input
-        type="color"
-        aria-label="Brand color picker"
-        value={accent || defaultAccent}
-        oninput={(event) => (accent = event.currentTarget.value)}
-        disabled={!editable}
-      />
-      <input
-        class="filter-control"
-        aria-label="Brand color hex"
-        bind:value={accent}
-        placeholder="Default"
-        pattern={'#[0-9a-fA-F]{6}'}
-        maxlength="7"
-        disabled={!editable}
-      />
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => (accent = '')}
-        disabled={!accent || !editable}
-      >
-        Use default color
-      </button>
-    </fieldset>
-    <p class="muted">
-      Primary buttons use this color with white text, so it needs at least 4.5:1
-      contrast against white. The console derives lighter and darker shades that
-      stay readable on every surface.
-    </p>
-    {#if logo}<img
-        class="logo-preview"
-        src={logo}
-        alt="Installation logo preview"
-      />{/if}
-    <div class="button-row">
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => (logo = '')}
-        disabled={!logo || !access.can('settings.update') || busy}
-      >
-        Use default logo
-      </button>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={reload}
-        disabled={busy}
-      >
-        Reload identity
-      </button>
-      {#if access.can('settings.update')}<button
-          class="button button-primary"
-          disabled={busy || !etag}
+  {#if identity.isPending}
+    <Skeleton label="Loading installation identity…" rows={3} />
+  {:else}
+    <form onsubmit={save}>
+      <label class="form-field">
+        Installation name<input
+          bind:value={name}
+          maxlength="100"
+          required
+          disabled={!editable}
+        />
+      </label>
+      <div class="form-field">
+        <label for="branding-logo">Logo</label>
+        <input
+          id="branding-logo"
+          type="file"
+          accept="image/png,image/jpeg"
+          aria-describedby="branding-logo-help"
+          onchange={(event) => chooseLogo(event.currentTarget.files?.[0])}
+          disabled={!editable}
+        />
+        <small id="branding-logo-help">
+          PNG or JPEG, at most 64 KiB and 512 × 512 pixels. Leave the logo empty
+          to use the default brand mark.
+        </small>
+      </div>
+      {#if logo}<img
+          class="logo-preview"
+          src={logo}
+          alt="Installation logo preview"
+        />{/if}
+      <fieldset class="accent">
+        <legend>Brand color</legend>
+        <input
+          type="color"
+          aria-label="Brand color picker"
+          value={accent || defaultAccent}
+          oninput={(event) => (accent = event.currentTarget.value)}
+          disabled={!editable}
+        />
+        <input
+          class="hex"
+          aria-label="Brand color hex"
+          aria-describedby="branding-color-help"
+          bind:value={accent}
+          placeholder="Default"
+          pattern={'#[0-9a-fA-F]{6}'}
+          maxlength="7"
+          disabled={!editable}
+        />
+        <button
+          class="button button-quiet button-sm"
+          type="button"
+          onclick={() => (accent = '')}
+          disabled={!accent || !editable}
         >
-          {busy ? 'Saving…' : 'Save identity'}
-        </button>{/if}
-    </div>
-  </form>
+          Use default color
+        </button>
+      </fieldset>
+      <p class="section-help" id="branding-color-help">
+        Primary buttons, focus rings and charts use this color. White text sits
+        on it, so it needs 4.5:1 contrast against white.
+      </p>
+      <div class="form-actions">
+        {#if access.can('settings.update')}<button
+            class="button button-primary"
+            disabled={busy || !etag}
+            aria-busy={busy}
+          >
+            {busy ? 'Saving…' : 'Save identity'}
+          </button>{/if}
+        <button
+          class="button button-quiet"
+          type="button"
+          onclick={() => (logo = '')}
+          disabled={!logo || !access.can('settings.update') || busy}
+        >
+          Use default logo
+        </button>
+        <button
+          class="button button-quiet"
+          type="button"
+          onclick={reload}
+          disabled={busy}
+        >
+          Reload identity
+        </button>
+      </div>
+    </form>
+  {/if}
 </section>
 
 <style>
-  .branding-panel {
-    margin-bottom: 2rem;
-  }
   form {
     display: grid;
-    gap: 1rem;
     max-width: 40rem;
+    gap: var(--space);
   }
-  label {
-    display: grid;
-    gap: 0.4rem;
-  }
+
   .logo-preview {
     width: 4rem;
     height: 4rem;
+    border-radius: var(--radius-item);
     object-fit: contain;
-    border-radius: var(--radius-control);
   }
+
   .accent {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-tight);
     margin: 0;
     padding: 0;
+    border: 0;
   }
+
   .accent legend {
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.375rem;
     padding: 0;
+    font-weight: 500;
   }
-  .accent input[type='color'] {
-    width: 2.75rem;
-    height: 2.75rem;
-    padding: 0;
-    border-radius: var(--radius-control);
-    background: none;
-  }
-  .accent .filter-control {
+
+  .accent .hex {
     width: 8rem;
-  }
-  .button-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
   }
 </style>

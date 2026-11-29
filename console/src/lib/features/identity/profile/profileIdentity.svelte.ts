@@ -1,3 +1,4 @@
+import { notify } from '#lib/components/toasts.svelte.js';
 import { useAction } from '#lib/editing/action.svelte.js';
 import { formProblem } from '#lib/editing/validation.js';
 import type { OidcIdentityList } from '#lib/domain/profile/api.js';
@@ -62,7 +63,8 @@ export function useProfileIdentity(deps: ProfileIdentityDependencies) {
     if (change.purpose === 'oidc_link') return startOidcLink(identity);
     return unlinkOidc(identity, change.resourceId, async () => {
       pendingIdentityAction = undefined;
-      deps.setMessage(IDENTITY_UNLINKED);
+      deps.setMessage('');
+      notify(IDENTITY_UNLINKED);
       await deps.refreshSecurityData();
     });
   }

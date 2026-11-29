@@ -101,7 +101,7 @@
             {/each}
           </select>
 
-          <small id="priority-help" class="section-help">
+          <small id="priority-help">
             The class a saturated gateway queues this key's requests in.
           </small>
 
@@ -125,7 +125,7 @@
             {/each}
           </select>
 
-          <small id="max-priority-help" class="section-help">
+          <small id="max-priority-help">
             Callers may ask for up to this class in the X-OLP-Routing header.
           </small>
         </div>
@@ -141,25 +141,16 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  section {
-    padding-top: 1.5rem;
-    border-top: 1px solid var(--border-hairline);
-  }
   .advanced-fields {
     display: grid;
     gap: 1.25rem;
-    padding-top: 1rem;
   }
+
   .limits {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  @media (max-width: 48rem) {
+
+  @media (max-width: 40rem) {
     .limits {
       grid-template-columns: 1fr;
     }

@@ -10,19 +10,17 @@
 </script>
 
 {#if editor.simulation}<section
-    class="card simulation"
+    class="card stack-card simulation"
     aria-labelledby="simulation-heading"
   >
-    <div class="section-heading">
-      <div>
-        <p class="eyebrow">Plan only · no provider request</p>
-        <h2 id="simulation-heading">Attempt explanation</h2>
-      </div>
-      <code>
-        {editor.simulation.operation} · {editor.simulation.surface} · {editor
-          .simulation.mode} · seed: {editor.simulation.deterministic_seed}
-      </code>
-    </div>
+    <h2 id="simulation-heading">Attempt explanation</h2>
+    <p class="section-help">
+      Plan only, so no provider request is sent. Operation
+      <code>{editor.simulation.operation}</code>, surface
+      <code>{editor.simulation.surface}</code>, mode
+      <code>{editor.simulation.mode}</code>, seed
+      <code>{editor.simulation.deterministic_seed}</code>.
+    </p>
     {#if editor.simulation.selectors.length}<ol
         class="trace"
         aria-label="Selectors evaluated"
@@ -35,7 +33,7 @@
               · label <code>{outcome.label}</code>{/if}
           </li>{/each}
       </ol>{/if}
-    {#if editor.simulation.affinity}<p class="muted">
+    {#if editor.simulation.affinity}<p class="section-help">
         Session affinity by {words(
           editor.simulation.affinity.source
         )}{#if editor.simulation.affinity.label}
@@ -55,7 +53,7 @@
     {#if editor.simulation.fallbacks.length}<h3>Fallback routes</h3>
       <ul class="fallbacks">
         {#each editor.simulation.fallbacks as step, index (index)}<li>
-            <code>{step.from}</code> → <code>{step.route}</code> on
+            <code>{step.from}</code> falls back to <code>{step.route}</code> on
             {step.conditions.map(words).join(', ')}:
             <strong>{words(step.outcome)}</strong>
           </li>{/each}
@@ -63,43 +61,19 @@
   </section>{/if}
 
 <style>
-  .simulation {
-    padding: 1.5rem;
-    margin-top: 1rem;
-  }
-  .section-heading {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-  h2 {
-    margin: 0.3rem 0 1rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  h3 {
-    margin: 1.2rem 0 0.6rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-  }
   .trace,
   .fallbacks {
-    margin: 0 0 1rem;
-    padding-left: 1.2rem;
     display: grid;
     gap: 0.25rem;
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
   .trace .matched {
-    color: var(--signal);
-  }
-  .muted {
-    color: var(--foreground-subtle);
-    font-size: var(--text-caption);
+    color: var(--foreground);
+    font-weight: 600;
   }
   code {
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
+    overflow-wrap: anywhere;
   }
 </style>

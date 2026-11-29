@@ -1,25 +1,29 @@
 <script lang="ts">
-  type Item = { value: string; label: string };
+  import NavIcon from '#lib/components/NavIcon.svelte';
+  import type { IconName } from '#lib/components/icons.js';
+  type Item = { value: string; label: string; icon?: IconName };
   let {
     label,
     name,
     value,
     items,
+    iconsOnly = false,
     onChange
   }: {
     label: string;
     name: string;
     value: string;
-    items: Item[];
+    items: readonly Item[];
+    iconsOnly?: boolean;
     onChange: (value: string) => void;
   } = $props();
 </script>
 
 <fieldset>
-  <legend>{label}</legend>
+  <legend class:sr-only={iconsOnly}>{label}</legend>
   <div class="segmented-root">
     {#each items as item (item.value)}
-      <label class="segmented-item">
+      <label class="segmented-item" title={iconsOnly ? item.label : undefined}>
         <input
           type="radio"
           {name}
@@ -27,7 +31,10 @@
           checked={value === item.value}
           onchange={() => onChange(item.value)}
         />
-        <span>{item.label}</span>
+        <span class={['segment', { 'icon-only': iconsOnly && item.icon }]}>
+          {#if item.icon}<NavIcon name={item.icon} size={16} />{/if}
+          <span class:sr-only={iconsOnly && item.icon}>{item.label}</span>
+        </span>
       </label>
     {/each}
   </div>
@@ -41,18 +48,22 @@
     border: 0;
   }
   legend {
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.375rem;
+    padding: 0;
     font-weight: 500;
   }
   .segmented-root {
-    display: flex;
-    min-width: 0;
-    gap: 0.4rem;
+    display: inline-flex;
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 1.375rem;
+    background: var(--surface-subtle);
   }
   .segmented-item {
     position: relative;
-    min-height: 2.5rem;
-    flex: 1;
     cursor: pointer;
   }
   input {
@@ -61,46 +72,46 @@
     height: 1px;
     opacity: 0;
   }
-  span {
+  .segment {
     display: flex;
-    min-height: 2.5rem;
+    min-width: var(--control-height-sm);
+    min-height: var(--control-height-sm);
     align-items: center;
     justify-content: center;
-    padding: 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
     color: var(--foreground-muted);
-    transition:
-      background-color var(--motion),
-      border-color var(--motion),
-      box-shadow var(--motion),
-      color var(--motion);
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+    white-space: nowrap;
   }
-  .segmented-item:hover span {
-    background: var(--surface-hover);
-    color: var(--foreground-hover);
+  .segment.icon-only {
+    padding-inline: 0.375rem;
   }
-  input:focus-visible + span {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-  input:checked + span {
-    border-color: var(--signal);
-    background: var(--accent-soft);
-    box-shadow: inset 0 -2px 0 0 var(--signal);
-    color: var(--foreground-hover);
-  }
-  @media (max-width: 38rem) {
-    .segmented-root {
-      display: grid;
+  @media (hover: hover) {
+    .segmented-item:hover .segment {
+      color: var(--foreground);
     }
-    span {
-      justify-content: flex-start;
+  }
+  input:focus-visible + .segment {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  input:checked + .segment {
+    border-color: var(--border);
+    background: var(--surface-selected);
+    color: var(--foreground);
+  }
+  @media (pointer: coarse) {
+    .segment {
+      min-width: var(--control-height-touch);
+      min-height: var(--control-height-touch);
     }
   }
   @media (forced-colors: active) {
-    input:checked + span {
+    input:checked + .segment {
       border: 2px solid Highlight;
     }
   }

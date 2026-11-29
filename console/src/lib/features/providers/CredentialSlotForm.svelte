@@ -74,11 +74,11 @@
         {/snippet}
       </FormField>
       {#if !grant}
-        <label>
+        <label class="check-field">
           <input type="checkbox" bind:checked={useExternal} />Use an external
           credential version
         </label>
-        {#if useExternal}<div>
+        {#if useExternal}<div class="form-field full">
             <ExternalReferenceEditor
               bind:value={externalValue}
               error={errors.reference}
@@ -133,32 +133,30 @@
           {/snippet}
         </FormField>
       {/each}
-      <label>
+      <label class="check-field">
         <input type="checkbox" bind:checked={slot.enabled} /> Enabled
       </label>
     </div>
-    <button class="button button-primary" disabled={Boolean(busy)}>
-      Save credential
-    </button>
-    <button class="button button-secondary" type="button" onclick={onCancel}>
-      Cancel
-    </button>
+    <div class="form-actions is-sticky">
+      <button
+        class="button button-primary"
+        aria-busy={busy}
+        disabled={Boolean(busy)}
+      >
+        Save credential
+      </button>
+      <button class="button button-secondary" type="button" onclick={onCancel}>
+        Cancel
+      </button>
+    </div>
   </fieldset>
 </form>
 
 <style>
   fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
-    min-width: 0;
-  }
-  label {
     display: grid;
-    align-content: start;
-    gap: 0.35rem;
-  }
-  fieldset > button {
-    margin-top: 1rem;
+    min-width: 0;
+    gap: var(--space);
+    padding: 0;
   }
 </style>

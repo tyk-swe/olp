@@ -19,7 +19,7 @@
   } = $props();
 </script>
 
-<label class="choice">
+<label class="check-field">
   <input
     id="code-research-enabled"
     type="checkbox"
@@ -43,15 +43,15 @@
       route's models.
     </small>
     {#if !researchAccounts.length}
-      <p>
+      <small>
         Add an eligible Z.ai global account to this pool to enable research.
-      </p>
+      </small>
     {/if}
   </div>
   <fieldset>
     <legend>Research services</legend>
     {#each services as service (service.id)}
-      <label class="choice">
+      <label class="check-field">
         <input
           type="checkbox"
           value={service.id}
@@ -61,7 +61,7 @@
       </label>
     {/each}
   </fieldset>
-  <p>
+  <p class="section-help">
     Publish, then copy the client configuration. Your existing OLP key
     authorizes these tools.
   </p>

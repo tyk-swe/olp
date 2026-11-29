@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -95,7 +96,7 @@
             <td>
               <StatusBadge
                 label={project.role === 'manager' ? 'Manager' : 'Viewer'}
-                tone={project.role === 'manager' ? 'accent' : 'neutral'}
+                tone="neutral"
               />
             </td>
           </tr>
@@ -120,10 +121,10 @@
             disabled={creation.busy}
           />
         </div>
-        {#if creation.error}<p class="inline-problem" role="alert">
+        {#if creation.error}<Callout tone="danger">
             {creation.error}
-          </p>{/if}
-        <div class="page-actions">
+          </Callout>{/if}
+        <div class="form-actions">
           <button class="button button-secondary" type="button" onclick={close}>
             Cancel
           </button>
@@ -131,6 +132,7 @@
             class="button button-primary"
             type="submit"
             disabled={creation.busy || !name.trim()}
+            aria-busy={creation.busy}
           >
             {creation.busy ? 'Creating…' : 'Create project'}
           </button>
@@ -143,9 +145,10 @@
 <style>
   .dialog-form {
     display: grid;
-    gap: 1rem;
+    gap: var(--space);
   }
-  .dialog-form .page-actions {
+
+  .dialog-form .form-actions {
     justify-content: flex-end;
   }
 </style>

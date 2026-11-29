@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -78,9 +79,9 @@
 </script>
 
 <PageTitle title="SCIM provisioning" />
-<section class="card setup" aria-labelledby="scim-setup">
+<section class="card stack-card" aria-labelledby="scim-setup">
   <h2 id="scim-setup">Connect a directory</h2>
-  <p>
+  <p class="section-help">
     Use this installation’s public origin with <code>/scim/v2</code> as the base
     URL. Create an installation-wide management token with the
     <code>access</code>
@@ -88,17 +89,17 @@
     <a href={resolve('identity/tokens')}>Management tokens</a>, and supply it as
     the Bearer credential in your directory.
   </p>
-  <p>
+  <p class="section-help">
     Discovery is available at <code>/ServiceProviderConfig</code>,
     <code>/ResourceTypes</code>, and <code>/Schemas</code>. Users start with the
-    viewer role and assigned project access. Passwords are managed separately;
-    SCIM does not create sign-in credentials.
+    viewer role and assigned project access. Passwords are managed separately,
+    and SCIM does not create sign-in credentials.
   </p>
-  <p>
+  <p class="section-help">
     Group grants below combine with base user grants. Removing a group removes
-    its inherited access; direct memberships remain. Disabling a user revokes
-    their sessions. An owner’s local takeover prevents further SCIM edits to
-    that identity.
+    its inherited access, while direct memberships remain. Disabling a user
+    revokes their sessions. An owner’s local takeover prevents further SCIM
+    edits to that identity.
   </p>
 </section>
 <QueryView
@@ -107,26 +108,28 @@
   failure="Could not load SCIM groups."
   emptyWhen={!groups.data?.length}
 >
-  {#snippet empty()}<p>
-      No SCIM groups have been provisioned yet. Synchronize a group from your
-      directory to configure its access here.
-    </p>{/snippet}
-  <section aria-labelledby="scim-groups">
+  {#snippet empty()}
+    <EmptyState title="No SCIM groups have been provisioned yet">
+      Synchronize a group from your directory to configure its access here.
+    </EmptyState>
+  {/snippet}
+  <section class="section" aria-labelledby="scim-groups">
     <h2 id="scim-groups">Provisioned groups</h2>
-    <ul class="groups">
+    <ul class="card groups">
       {#each groups.data as group (group.id)}<li>
           <div>
             <strong>{group.display_name}</strong>
-            <p>
-              {group.member_count} managed members · {group.mapping.role ??
-                'No additional role'} · {group.mapping.projects?.length ?? 0}
+            <p class="section-help">
+              {group.member_count} managed members · {group.mapping.role
+                ? roleLabels[group.mapping.role]
+                : 'No additional role'} · {group.mapping.projects?.length ?? 0}
               {(group.mapping.projects?.length ?? 0) === 1
                 ? 'project'
                 : 'projects'}
             </p>
           </div>
           <button
-            class="button button-secondary"
+            class="button button-secondary button-sm"
             disabled={write.busy}
             onclick={() => edit(group)}
           >
@@ -137,11 +140,15 @@
     </ul>
   </section>
 </QueryView>
-{#if current}<form onsubmit={submit} aria-label="SCIM group mapping">
+{#if current}<form
+    class="card stack-card"
+    onsubmit={submit}
+    aria-label="SCIM group mapping"
+  >
     <h2>{current.display_name}</h2>
-    <p>
+    <p class="section-help">
       Edits revoke affected managed-user sessions. A directory update preserves
-      an omitted OLP extension; explicitly supplied mappings replace these
+      an omitted OLP extension, and explicitly supplied mappings replace these
       values.
     </p>
     <fieldset disabled={!editable || write.busy}>
@@ -196,7 +203,7 @@
           </div>
           <button
             type="button"
-            class="button button-secondary"
+            class="button button-quiet button-sm"
             onclick={() =>
               (memberships = memberships.filter((p) => p.id !== member.id))}
           >
@@ -225,7 +232,7 @@
       >
         {write.error}
       </p>{/if}
-    <div class="actions">
+    <div class="form-actions is-sticky">
       {#if editable}<button class="button button-primary" disabled={write.busy}>
           {write.busy ? 'Saving…' : 'Save group access'}
         </button>{/if}<button
@@ -240,62 +247,54 @@
   </form>{/if}
 
 <style>
-  .setup {
-    padding: 1.25rem;
-    margin-bottom: 1.5rem;
-  }
   .groups {
-    list-style: none;
+    margin: 0;
     padding: 0;
+    list-style: none;
   }
+
   .groups li {
     display: flex;
-    justify-content: space-between;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 1rem;
-    padding: 1rem 0;
-    border-bottom: 1px solid var(--border);
+    justify-content: space-between;
+    gap: var(--space);
+    padding: 0.75rem var(--pad-card);
   }
+
+  .groups li + li {
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .groups p {
+    margin: 0;
+  }
+
   fieldset {
-    border: 0;
+    display: grid;
+    gap: var(--space);
+    margin: 0;
     padding: 0;
-    margin: 0 0 1rem;
+    border: 0;
   }
+
+  fieldset > .button {
+    justify-self: start;
+  }
+
   .membership {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: 1rem;
-    margin-bottom: 1rem;
+    gap: var(--space);
   }
-  .membership > :global(.form-field) {
-    flex: 1;
-    min-width: 12rem;
-  }
+
   .membership > button {
-    margin-top: calc(1lh + 0.4rem);
-    line-height: inherit;
+    grid-column: 1 / -1;
+    justify-self: start;
   }
-  form {
-    display: grid;
-    gap: 1rem;
-    padding-top: 1rem;
-  }
-  fieldset {
-    display: grid;
-    gap: 1rem;
-  }
-  .setup p + p {
-    margin-top: 0.75rem;
-  }
-  .setup h2,
-  form h2 {
-    font-size: 1.125rem;
-    font-weight: 600;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
+
+  .inline-problem {
+    margin: 0;
   }
 </style>

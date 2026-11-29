@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/svelte-query';
+import { keepPreviousData, queryOptions } from '@tanstack/svelte-query';
 import {
   getInvestigation,
   getRun,
@@ -22,7 +22,8 @@ export const agentQueries = {
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.delegations(project, cursor, delegationID),
-      queryFn: () => listDelegations(project, cursor, delegationID)
+      queryFn: () => listDelegations(project, cursor, delegationID),
+      placeholderData: keepPreviousData
     }),
   investigation: (investigationID: string) =>
     queryOptions({
@@ -34,7 +35,8 @@ export const agentQueries = {
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.investigations(projectID, cursor),
-      queryFn: () => listInvestigations(projectID, cursor)
+      queryFn: () => listInvestigations(projectID, cursor),
+      placeholderData: keepPreviousData
     }),
   run: (runID: string) =>
     queryOptions({
@@ -42,17 +44,25 @@ export const agentQueries = {
       queryKey: agentKeys.run(runID),
       queryFn: () => getRun(runID)
     }),
-  runSpans: (runID: string, cursor?: string, spanID?: string) =>
+  runSpan: (runID: string, spanID: string) =>
     queryOptions({
       ...liveQuery,
-      queryKey: agentKeys.runSpans(runID, cursor, spanID),
-      queryFn: () => listRunSpans(runID, cursor, spanID)
+      queryKey: agentKeys.runSpans(runID, undefined, spanID),
+      queryFn: () => listRunSpans(runID, undefined, spanID)
+    }),
+  runSpans: (runID: string, cursor?: string) =>
+    queryOptions({
+      ...liveQuery,
+      queryKey: agentKeys.runSpans(runID, cursor),
+      queryFn: () => listRunSpans(runID, cursor),
+      placeholderData: keepPreviousData
     }),
   runs: (projectID: string, cursor?: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.runs(projectID, cursor),
-      queryFn: () => listRuns(projectID, cursor)
+      queryFn: () => listRuns(projectID, cursor),
+      placeholderData: keepPreviousData
     }),
   task: (taskID: string) =>
     queryOptions({
@@ -64,6 +74,7 @@ export const agentQueries = {
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.tasks(projectID, cursor),
-      queryFn: () => listTasks(projectID, cursor)
+      queryFn: () => listTasks(projectID, cursor),
+      placeholderData: keepPreviousData
     })
 };

@@ -57,7 +57,7 @@
 
 <section class="stack-card">
   <h3>Live catalog review</h3>
-  <p>
+  <p class="section-help">
     Rediscover the tools this server offers now and compare them with the
     certified catalog. Previewing never calls a tool and never changes the
     certified catalog.
@@ -67,6 +67,7 @@
       class="button button-secondary"
       type="button"
       disabled={busy}
+      aria-busy={preview.busy}
       onclick={runPreview}
     >
       {review ? 'Preview again' : 'Preview live catalog'}
@@ -146,6 +147,7 @@
           class="button button-primary"
           type="button"
           disabled={busy}
+          aria-busy={approval.busy}
           onclick={runApproval}
         >
           Approve and certify

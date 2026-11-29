@@ -56,12 +56,11 @@
       update((event.currentTarget as HTMLInputElement).value, period)}
   />
   <small>
-    Provisioned capacity: attempts that settle under a price cost zero, and the
-    commitment allocates across the period's priced usage. Disabling traffic
-    retains the commitment. Published amount changes and removal apply after the
-    current UTC period; period changes wait for a boundary shared by both
-    periods. First activation incurs the full current period without proration.
-    Empty queues removal.
+    For provisioned capacity, priced attempts cost zero, this amount is spread
+    across the period's priced usage, and first activation charges the full
+    current period. Disabling traffic keeps the commitment, while published
+    changes and removal (leave empty) apply after the current UTC period, with
+    period changes waiting for a boundary both periods share.
   </small>
 </div>
 <div class="form-field">

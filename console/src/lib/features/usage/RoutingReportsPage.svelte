@@ -1,9 +1,10 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { dateTimeLocalValue, formatInteger } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { defaultUsageState } from './usageState';
   import {
@@ -32,15 +33,23 @@
     start: initial.start,
     end: initial.end
   });
+  const canReadSavings = $derived(
+    access.allows('GET /api/v1/usage/selector-savings')
+  );
+  const canReadShadows = $derived(
+    access.allows('GET /api/v1/usage/shadow-experiments')
+  );
   const savings = createQuery(() => ({
     queryKey: usageKeys.routing('savings', applied),
     queryFn: ({ signal }) => selectorSavings(applied, signal),
-    enabled: access.allows('GET /api/v1/usage/selector-savings')
+    placeholderData: keepPreviousData,
+    enabled: canReadSavings
   }));
   const shadows = createQuery(() => ({
     queryKey: usageKeys.routing('shadows', applied),
     queryFn: ({ signal }) => shadowExperiments(applied, signal),
-    enabled: access.allows('GET /api/v1/usage/shadow-experiments')
+    placeholderData: keepPreviousData,
+    enabled: canReadShadows
   }));
   function apply(event: SubmitEvent) {
     event.preventDefault();
@@ -79,27 +88,24 @@
   </div>
 </form>
 {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
-{#if savings.error || shadows.error}
-  <p class="inline-problem" role="alert">
-    {errorMessage(savings.error ?? shadows.error)}
-  </p>
-{/if}
-{#if savings.isFetching || shadows.isFetching}
-  <p class="inline-status" role="status">Loading reports…</p>
-{/if}
-{#if savings.data}
+{#if canReadSavings}
   <section class="section" aria-labelledby="selector-savings">
     <h2 id="selector-savings">Selector savings</h2>
-    <p class="inline-status">
-      Currency {savings.data.currency ?? 'Unavailable'}. Compared attempts have
-      prices for both the selected and avoided targets.
-    </p>
-    {#if !savings.data.items.length}
-      <div class="card empty-state">
-        No selector comparisons in this interval
-      </div>
-    {:else}
-      <ScrollTable label="Selector savings">
+    <QueryView
+      query={savings}
+      loading="Loading selector savings…"
+      updating={savings.isPlaceholderData}
+      keepOnRefreshError
+      emptyWhen={!savings.isPlaceholderData && !savings.data?.items.length}
+    >
+      {#snippet empty()}
+        <EmptyState title="No selector comparisons in this interval" />
+      {/snippet}
+      <p class="section-help">
+        Currency {savings.data?.currency ?? 'Unavailable'}. Compared attempts
+        have prices for both the selected and avoided targets.
+      </p>
+      <ScrollTable label="Selector savings" busy={savings.isPlaceholderData}>
         <table class="data-table">
           <caption class="sr-only">Selector savings by route</caption>
           <thead>
@@ -113,7 +119,7 @@
             </tr>
           </thead>
           <tbody>
-            {#each savings.data.items as value (`${value.route}:${value.selector}`)}
+            {#each savings.data?.items ?? [] as value (`${value.route}:${value.selector}`)}
               <tr>
                 <td>{value.route}</td>
                 <td>{value.selector}</td>
@@ -140,48 +146,68 @@
           </tbody>
         </table>
       </ScrollTable>
-    {/if}
+    </QueryView>
   </section>
 {/if}
-{#if shadows.data}
+{#if canReadShadows}
   <section class="section" aria-labelledby="shadow-comparisons">
     <h2 id="shadow-comparisons">Shadow comparisons</h2>
-    <p class="inline-status">
-      Currency {shadows.data.currency ?? 'Unavailable'}
-    </p>
-    {#if !shadows.data.items.length}
-      <div class="card empty-state">No shadow comparisons in this interval</div>
-    {/if}
-    {#each shadows.data.items as value (`${value.route}:${value.provider_id}:${value.upstream_model}`)}
-      <article class="card stack-card">
-        <h3>{value.route} · {value.upstream_model}</h3>
-        <p class="inline-status">
-          {formatInteger(value.pairs)} mirrored pairs · {value.provider_id}
-        </p>
-        <ScrollTable label={`Shadow comparison for ${value.route}`}>
-          <table class="data-table">
-            <caption class="sr-only">
-              Primary and shadow measurements for {value.route}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Measurement</th>
-                <th scope="col">Primary</th>
-                <th scope="col">Shadow</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each measurements as [label, key] (key)}
+    <QueryView
+      query={shadows}
+      loading="Loading shadow comparisons…"
+      updating={shadows.isPlaceholderData}
+      keepOnRefreshError
+      emptyWhen={!shadows.isPlaceholderData && !shadows.data?.items.length}
+    >
+      {#snippet empty()}
+        <EmptyState title="No shadow comparisons in this interval" />
+      {/snippet}
+      <p class="section-help">
+        Currency {shadows.data?.currency ?? 'Unavailable'}
+      </p>
+      {#each shadows.data?.items ?? [] as value (`${value.route}:${value.provider_id}:${value.upstream_model}`)}
+        <article class="comparison">
+          <h3>{value.route} · {value.upstream_model}</h3>
+          <p class="section-help">
+            {formatInteger(value.pairs)} mirrored pairs · {value.provider_id}
+          </p>
+          <ScrollTable
+            label={`Shadow comparison for ${value.route}`}
+            busy={shadows.isPlaceholderData}
+          >
+            <table class="data-table">
+              <caption class="sr-only">
+                Primary and shadow measurements for {value.route}
+              </caption>
+              <thead>
                 <tr>
-                  <th scope="row">{label}</th>
-                  <td>{value.primary[key] ?? 'Unavailable'}</td>
-                  <td>{value.shadow[key] ?? 'Unavailable'}</td>
+                  <th scope="col">Measurement</th>
+                  <th scope="col">Primary</th>
+                  <th scope="col">Shadow</th>
                 </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      </article>
-    {/each}
+              </thead>
+              <tbody>
+                {#each measurements as [label, key] (key)}
+                  <tr>
+                    <th scope="row">{label}</th>
+                    <td>{value.primary[key] ?? 'Unavailable'}</td>
+                    <td>{value.shadow[key] ?? 'Unavailable'}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </ScrollTable>
+        </article>
+      {/each}
+    </QueryView>
   </section>
 {/if}
+
+<style>
+  .comparison {
+    margin-top: 1.5rem;
+  }
+  .comparison :global(.scroll-table) {
+    margin-top: 0.75rem;
+  }
+</style>
