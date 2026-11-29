@@ -3,7 +3,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { findButton, mountWithState } from '#test/mount.js';
 import ConfirmAction from './ConfirmAction.svelte';
 
-function openConfirmationThatNeverFinishesClosing() {
+it('runs the confirmed action while the dialog is still closing', () => {
   const unfinished = () => [{ finished: new Promise(() => {}) }];
   Object.defineProperty(HTMLDialogElement.prototype, 'getAnimations', {
     configurable: true,
@@ -21,23 +21,7 @@ function openConfirmationThatNeverFinishesClosing() {
 
   findButton(target, 'Delete slot')!.click();
   flushSync();
-  return { target, run };
-}
-
-it('runs the confirmed action while the dialog is still closing', () => {
-  const { target, run } = openConfirmationThatNeverFinishesClosing();
-
   findButton(target, 'Confirm delete slot')!.click();
 
   expect(run).toHaveBeenCalledOnce();
-});
-
-it('ignores a confirmation clicked after the dialog was cancelled', () => {
-  const { target, run } = openConfirmationThatNeverFinishesClosing();
-
-  findButton(target, 'Cancel')!.click();
-  flushSync();
-  findButton(target, 'Confirm delete slot')!.click();
-
-  expect(run).not.toHaveBeenCalled();
 });

@@ -70,11 +70,6 @@
     if (!canClose()) event.preventDefault();
   }}
   onclose={settleClose}
-  onclickcapture={(event) => {
-    if (dialog.open) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }}
   onclick={(event) => {
     if (dismissOnBackdrop && event.target === dialog) close();
   }}
