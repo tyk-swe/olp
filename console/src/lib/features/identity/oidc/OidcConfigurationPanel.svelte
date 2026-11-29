@@ -10,10 +10,8 @@
     getOidcConfiguration,
     putOidcConfiguration
   } from '#lib/features/identity/oidc/api.js';
-  import {
-    beginIdentityReauthentication,
-    listOidcIdentities
-  } from '#lib/features/identity/profile/api.js';
+  import { listOidcIdentities } from '#lib/domain/profile/api.js';
+  import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import { FIXED_ROLES } from '#lib/session/authorization.js';
   import { useRole } from '#lib/session/useRole.svelte.js';

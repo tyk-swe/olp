@@ -1,11 +1,12 @@
 import type {
   Draft,
-  Kind,
   MCPServer,
   MCPServerUpdate,
   Publication,
+  PublicationLabel,
   ToolPin
 } from './api';
+import type { PublicationKind } from '#lib/domain/publications/api.js';
 import { validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 
@@ -208,7 +209,10 @@ export function publicationForm(
     routeRevisions: d?.agent?.route_revisions.join('\n') ?? ''
   };
 }
-export function publicationInput(kind: Kind, form: PublicationForm): Draft {
+export function publicationInput(
+  kind: PublicationKind,
+  form: PublicationForm
+): Draft {
   const base = { project_id: form.project, name: form.name.trim() };
   if (kind === 'toolsets')
     return {
@@ -303,20 +307,21 @@ export function publicationInput(kind: Kind, form: PublicationForm): Draft {
   };
 }
 export type PublicationIdentity = Pick<Publication, 'id' | 'etag'>;
-type PublicationLabel = NonNullable<
-  components['schemas']['AgentPublicationRevision']['labels']
->[number];
 export type PublicationAction =
   'save' | 'publish' | 'retire' | PublicationLabel;
 export type PublicationCommand =
-  | { action: 'create'; kind: Kind; input: Draft }
+  | { action: 'create'; kind: PublicationKind; input: Draft }
   | {
       action: 'update';
-      kind: Kind;
+      kind: PublicationKind;
       observed: PublicationIdentity;
       input: Draft;
     }
-  | { action: 'publish' | 'retire'; kind: Kind; observed: PublicationIdentity }
+  | {
+      action: 'publish' | 'retire';
+      kind: PublicationKind;
+      observed: PublicationIdentity;
+    }
   | {
       action: 'label';
       observed: PublicationIdentity;
@@ -327,7 +332,7 @@ export type PublicationCommandResult =
   { ok: true; command: PublicationCommand } | { ok: false; message: string };
 
 type PublicationEdits = {
-  kind: Kind;
+  kind: PublicationKind;
   current: Publication | null;
   action: PublicationAction;
   form: PublicationForm;

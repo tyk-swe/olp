@@ -4,7 +4,7 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { profileKeys } from '#lib/features/identity/profile/profileKeys.js';
+  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
 
   import { createQuery } from '@tanstack/svelte-query';
   import { logout } from '#lib/session/api.js';

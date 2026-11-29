@@ -48,6 +48,8 @@ export const revokeMCPGrant = async (grantID: string) =>
 
 export type MCPGrantAuthorization =
   components['schemas']['MCPGrantAuthorization'];
+export type MCPGrantFlow =
+  components['schemas']['MCPGrantAuthorizationRequest']['flow'];
 
 function grantAuthorization(fetched: Fetched<MCPGrantAuthorization>) {
   const authorization = unwrap(fetched);
@@ -72,7 +74,7 @@ function grantAuthorization(fetched: Fetched<MCPGrantAuthorization>) {
 
 export async function authorizeMCPGrant(
   enrollmentID: string,
-  flow: 'authorization_code' | 'device_code'
+  flow: MCPGrantFlow
 ) {
   return grantAuthorization(
     await apiClient.POST(

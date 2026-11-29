@@ -5,7 +5,7 @@ import type { CursorPage } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 
 export type PricingDiscount = components['schemas']['Discount'];
-export type DiscountDraft = components['schemas']['DiscountRequest'];
+export type DiscountInput = components['schemas']['DiscountRequest'];
 
 export async function listDiscounts(
   cursor?: string
@@ -18,14 +18,14 @@ export async function listDiscounts(
 }
 
 export async function createDiscount(
-  draft: DiscountDraft,
+  input: DiscountInput,
   requestId: string
 ): Promise<PricingDiscount> {
   const { data, error, response } = await apiClient.POST(
     '/api/v1/pricing/discounts',
     {
       params: { header: createHeaders(requestId) },
-      body: draft
+      body: input
     }
   );
   return unwrap({ data, error, response });

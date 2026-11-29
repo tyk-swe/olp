@@ -77,9 +77,6 @@ export function useAction<Field extends string = never>(
     get error() {
       return error;
     },
-    set error(value: string) {
-      error = value;
-    },
     get fieldErrors() {
       return fieldErrors;
     },
@@ -151,9 +148,6 @@ export function useMutation<Field extends string = never>(
     },
     get error() {
       return action.error;
-    },
-    set error(value: string) {
-      action.error = value;
     },
     get fieldErrors() {
       return action.fieldErrors;

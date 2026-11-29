@@ -7,7 +7,7 @@
   import { formatDate } from '#lib/format.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { profileKeys } from '#lib/features/identity/profile/profileKeys.js';
+  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import {

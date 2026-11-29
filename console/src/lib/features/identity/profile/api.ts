@@ -1,3 +1,5 @@
+import type { UserProfile } from '#lib/domain/profile/api.js';
+import { listSAMLIdentities } from '#lib/features/identity/saml/api.js';
 import { parseMFAChallenge } from '#lib/session/mfaChallenge.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
@@ -8,10 +10,6 @@ import {
   unwrapOutcome,
   ifMatch
 } from '#lib/management/http.js';
-
-export type UserProfile = components['schemas']['UserDetailResponse'];
-export type OidcIdentityList =
-  components['schemas']['OidcIdentityListResponse'];
 
 export type ProfileUpdate = { display_name: string };
 export type PasswordChange = { current_password: string; new_password: string };
@@ -25,11 +23,6 @@ export type RecentAuthenticationPurpose =
   | 'agent_delegation'
   | 'saml_link'
   | 'saml_unlink';
-
-export async function getProfile(): Promise<UserProfile> {
-  const { data, error, response } = await apiClient.GET('/api/v1/profile');
-  return unwrap({ data, error, response });
-}
 
 export async function updateProfile(
   profile: UserProfile,
@@ -100,13 +93,6 @@ export async function enrollPassword(
   return unwrap({ data, error, response });
 }
 
-export async function listOidcIdentities(): Promise<OidcIdentityList> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/oidc/identities'
-  );
-  return unwrap({ data, error, response });
-}
-
 export async function beginOidcReauthentication(
   purpose: RecentAuthenticationPurpose,
   resourceId?: string
@@ -133,9 +119,7 @@ export async function beginIdentityReauthentication(
   purpose: RecentAuthenticationPurpose,
   resourceId?: string
 ): Promise<string> {
-  const identities = unwrap(
-    await apiClient.GET('/api/v1/profile/saml-identities')
-  );
+  const identities = await listSAMLIdentities();
   if (!identities.reauthentication_available)
     return beginOidcReauthentication(purpose, resourceId);
   const response = await apiClient.POST('/api/v1/profile/saml/reauthenticate', {

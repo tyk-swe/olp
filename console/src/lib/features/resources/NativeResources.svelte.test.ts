@@ -128,6 +128,7 @@ describe('NativeResources', () => {
     expect(firstKey).toBeTruthy();
 
     setValue(actionSelect, 'GET /v1/fine_tuning/jobs/{id}', 'change');
+    expect(target.querySelector('[role="alert"]')).toBeNull();
     expect(control<HTMLInputElement>('fine tuning job ID')?.value).toBe(
       recoveryId
     );

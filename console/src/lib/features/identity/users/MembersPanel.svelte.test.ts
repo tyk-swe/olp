@@ -81,6 +81,48 @@ it('changes a member role only after the change is confirmed', async () => {
   expect(button('Reactivate')?.disabled).toBe(false);
 });
 
+it('names each person whose bulk change failed', async () => {
+  const second = {
+    ...member,
+    id: 'second-member',
+    display_name: 'Sam Second'
+  };
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method !== 'PATCH') return json({ items: [member, second] });
+      if (path.endsWith(member.id)) return json({ ...member, active: false });
+      return json(
+        { title: 'Conflict', status: 409, detail: 'This member changed.' },
+        409
+      );
+    },
+    ['access_read', 'access']
+  );
+  const { target } = mountWithState(MembersPanel, undefined, { attach: true });
+  const selectAll = () =>
+    target.querySelector<HTMLInputElement>(
+      'input[aria-label="Select everyone on this page"]'
+    );
+
+  await eventually(() => expect(selectAll()?.disabled).toBe(false));
+  selectAll()?.click();
+  flushSync();
+  clickButton(target, 'Apply');
+  const confirmation = await eventually(() => {
+    const dialog = document.querySelector('dialog');
+    expect(dialog).not.toBeNull();
+    return dialog!;
+  });
+  clickButton(confirmation, 'Deactivate');
+
+  await eventually(() =>
+    expect(target.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Sam Second: This member changed.'
+    )
+  );
+});
+
 it('can return to the previous member page when the next page is empty', async () => {
   serve(
     (request) => {

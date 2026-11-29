@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { OidcIdentityList } from '#lib/features/identity/profile/api.js';
+  import type { OidcIdentityList } from '#lib/domain/profile/api.js';
   import { formatDate } from '#lib/format.js';
   import type { PendingIdentityAction } from '#lib/features/identity/profile/recentAuthentication.js';
 

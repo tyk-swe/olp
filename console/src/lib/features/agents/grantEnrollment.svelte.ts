@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/svelte-query';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { errorMessage } from '#lib/management/http.js';
-import type { components } from '#lib/management/schema.js';
 import { agentKeys } from './agentKeys';
 import {
   authorizeMCPGrant,
@@ -10,7 +9,8 @@ import {
   pollMCPGrant,
   startAgentGrant,
   startMCPGrant,
-  type MCPGrantAuthorization
+  type MCPGrantAuthorization,
+  type MCPGrantFlow
 } from './grants/api';
 
 export type PersonalGrantPhase =
@@ -147,9 +147,7 @@ export class PersonalGrantEnrollment {
     });
   };
 
-  authorize = async (
-    flow: components['schemas']['MCPGrantAuthorizationRequest']['flow']
-  ) => {
+  authorize = async (flow: MCPGrantFlow) => {
     const phase = this.phase;
     if (phase.kind !== 'claimed' && phase.kind !== 'authorization') return;
     await this.run(async (isCurrent) => {

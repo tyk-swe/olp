@@ -11,6 +11,7 @@
     emptyCursorHistory,
     resetCursor
   } from '#lib/listing/pagination.js';
+  import { PROVIDER_RESOURCE_KINDS } from '#lib/management/enums.js';
   import { errorMessage } from '#lib/management/http.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import AgentResources from './AgentResources.svelte';
@@ -21,41 +22,6 @@
   import { resourceKeys } from './resourceKeys';
 
   type ResourceKind = NonNullable<ProviderResourceFilters['kind']>;
-
-  const kinds: readonly ResourceKind[] = [
-    'file',
-    'batch',
-    'response',
-    'continuation',
-    'strict_response',
-    'interaction',
-    'strict_file',
-    'strict_batch',
-    'anthropic_file',
-    'anthropic_batch',
-    'gemini_upload',
-    'gemini_file',
-    'gemini_batch',
-    'cloud_batch',
-    'agent_resource',
-    'fine_tuning_job',
-    'vertex_tuning_job',
-    'fine_tuning_event',
-    'fine_tuning_checkpoint',
-    'vector_store',
-    'vector_store_file',
-    'vector_store_batch',
-    'conversation',
-    'conversation_item',
-    'container',
-    'container_file',
-    'eval',
-    'eval_run',
-    'eval_output_item',
-    'skill',
-    'skill_version',
-    'context_cache'
-  ];
 
   let selectedId = $state<string | null>(null);
   let kind = $state<ResourceKind | ''>('');
@@ -133,9 +99,9 @@
 >
   <label>
     Kind <select bind:value={kind}>
-      <option value="">All kinds</option>{#each kinds as value (value)}<option
-          {value}
-        >
+      <option value="">
+        All kinds
+      </option>{#each PROVIDER_RESOURCE_KINDS as value (value)}<option {value}>
           {value}
         </option>{/each}
     </select>

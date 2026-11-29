@@ -22,7 +22,7 @@ import {
   type RouteDraft,
   type RouteSimulation
 } from '#lib/features/routes/api.js';
-import { listPublications, agentKeys } from '#lib/features/agents/index.js';
+import { publicationQueries } from '#lib/domain/publications/queries.js';
 import {
   discoveredOperations,
   discoveredSurfaces,
@@ -412,8 +412,7 @@ export class RouteDraftEditorState {
       queryFn: ({ signal }) => listProviderModelInventory(true, signal)
     }));
     this.toolsets = createQuery(() => ({
-      queryKey: agentKeys.toolsets(),
-      queryFn: () => listPublications('toolsets'),
+      ...publicationQueries.list('toolsets'),
       enabled: this.behavior.tool_execution === 'gateway'
     }));
     $effect(() => {

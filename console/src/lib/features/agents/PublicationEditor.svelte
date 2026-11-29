@@ -10,8 +10,7 @@
   } from './form.js';
   import { listServers } from './api.js';
   import type { MCPServer, Publication, Revision } from './api.js';
-
-  type Kind = 'agents' | 'prompts' | 'toolsets';
+  import type { PublicationKind } from '#lib/domain/publications/api.js';
 
   let {
     kind,
@@ -40,7 +39,7 @@
     onAddTool,
     onInspect
   }: {
-    kind: Kind;
+    kind: PublicationKind;
     current: Publication | null;
     busy: boolean;
     canPrice: boolean;

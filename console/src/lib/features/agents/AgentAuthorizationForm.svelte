@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Writable } from 'svelte/store';
-  import { listPublications } from './api.js';
+  import type { PublicationSummary } from '#lib/domain/publications/api.js';
   import type { PageState } from './grantsState.js';
   import type { PersonalGrantEnrollment } from './grantEnrollment.svelte';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
@@ -14,7 +14,7 @@
     startAgentEnrollment
   }: {
     pageState: Writable<PageState>;
-    agents: CreateQueryResult<Awaited<ReturnType<typeof listPublications>>>;
+    agents: CreateQueryResult<PublicationSummary[]>;
     working: boolean;
     patch: (values: Partial<PageState>) => void;
     enrollment: PersonalGrantEnrollment;

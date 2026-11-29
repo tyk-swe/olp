@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { UserProfile } from '#lib/features/identity/profile/api.js';
+  import type { UserProfile } from '#lib/domain/profile/api.js';
 
   type Props = {
     profile: UserProfile;

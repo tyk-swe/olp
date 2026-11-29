@@ -1,3 +1,7 @@
+import {
+  publicationCollections,
+  type PublicationKind
+} from '#lib/domain/publications/api.js';
 import { apiClient } from '#lib/session/client.js';
 import type { components } from '#lib/management/schema.js';
 import {
@@ -10,7 +14,6 @@ import {
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { PublicationCommand, PublicationIdentity } from './form';
 
-export type Kind = 'toolsets' | 'agents' | 'prompts';
 export type Publication = components['schemas']['AgentPublication'];
 export type Draft = components['schemas']['AgentPublicationWrite'];
 export type ToolPin = components['schemas']['AgentToolPin'];
@@ -19,6 +22,7 @@ export type MCPCatalogPreview =
   components['schemas']['MCPCatalogPreviewResponse'];
 export type MCPServerUpdate = components['schemas']['UpdateMCPServerRequest'];
 export type Revision = components['schemas']['AgentPublicationRevision'];
+export type PublicationLabel = NonNullable<Revision['labels']>[number];
 export type Exposure = components['schemas']['ExecutionDebit'];
 export type ToolCall = components['schemas']['MCPToolCallResponse'];
 export type DelegationConsentRequest =
@@ -45,11 +49,6 @@ export async function createDelegationConsent(
   );
 }
 
-const collections = {
-  toolsets: '/api/v1/toolsets',
-  agents: '/api/v1/agents',
-  prompts: '/api/v1/prompts'
-} as const;
 const details = {
   toolsets: '/api/v1/toolsets/{publication_id}',
   agents: '/api/v1/agents/{publication_id}',
@@ -66,21 +65,17 @@ const revisions = {
   prompts: '/api/v1/prompts/{publication_id}/revisions/{revision_id}'
 } as const;
 
-export const listPublications = (kind: Kind) =>
-  collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET(collections[kind], {
-        params: { query: { cursor, limit: 200 } }
-      })
-    )
-  );
-export const getPublication = async (kind: Kind, id: string) =>
+export const getPublication = async (kind: PublicationKind, id: string) =>
   unwrap(
     await apiClient.GET(details[kind], {
       params: { path: { publication_id: id } }
     })
   );
-export const getRevision = async (kind: Kind, id: string, revision: string) =>
+export const getRevision = async (
+  kind: PublicationKind,
+  id: string,
+  revision: string
+) =>
   unwrap(
     await apiClient.GET(revisions[kind], {
       params: { path: { publication_id: id, revision_id: revision } }
@@ -230,7 +225,7 @@ export const listToolCalls = async (
   );
 
 export async function savePublication(
-  kind: Kind,
+  kind: PublicationKind,
   current: PublicationIdentity | null,
   input: Draft,
   requestId: string
@@ -246,14 +241,14 @@ export async function savePublication(
         })
       )
     : unwrap(
-        await apiClient.POST(collections[kind], {
+        await apiClient.POST(publicationCollections[kind], {
           params: { header: createHeaders(requestId) },
           body: input
         })
       );
 }
 export async function publish(
-  kind: Kind,
+  kind: PublicationKind,
   current: PublicationIdentity,
   requestId: string
 ) {
@@ -267,7 +262,7 @@ export async function publish(
   );
 }
 export async function retire(
-  kind: Kind,
+  kind: PublicationKind,
   current: PublicationIdentity,
   requestId: string
 ) {
@@ -282,7 +277,7 @@ export async function retire(
 }
 export async function setLabel(
   current: PublicationIdentity,
-  label: 'production' | 'staging',
+  label: PublicationLabel,
   revision: string,
   requestId: string
 ) {

@@ -4,6 +4,9 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { providerOptions } from '#lib/features/providers/index.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
@@ -17,45 +20,38 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import {
-    listProviderKinds,
-    listProviderVendors,
-    providerKeys
-  } from '#lib/features/providers/index.js';
+  import { providerQueries } from '#lib/domain/providers/queries.js';
   import {
     createDiscount,
-    listDiscounts,
-    type DiscountDraft
+    listDiscounts
   } from '#lib/features/usage/discounts.js';
+  import {
+    discountServerFields,
+    emptyDiscountDraft,
+    validateDiscount,
+    type DiscountField
+  } from './discountDraft';
   import { discountKeys } from '#lib/features/usage/discountKeys.js';
 
-  const create = useMutation();
+  const create = useMutation<DiscountField>();
   const queryClient = useQueryClient();
   const services = useServiceCapabilities();
   const access = useRole();
   const canEdit = $derived(access.can('pricing.update'));
 
-  let providerKind = $state('');
-  let vendorId = $state('');
-  let providerId = $state('');
-  let multiplier = $state('');
-  let effectiveAt = $state('');
+  let draft = $state(emptyDiscountDraft());
   let notice = $state('');
   const pagination = $state(emptyCursorHistory());
 
   const providerKinds = createQuery(() => ({
-    queryKey: providerKeys.kinds(),
-    enabled: services.gatewayAvailable,
-    queryFn: ({ signal }) => listProviderKinds(signal)
+    ...providerQueries.kinds(),
+    enabled: services.gatewayAvailable
   }));
-  const providerVendors = createQuery(() => ({
-    queryKey: providerKeys.vendors(),
-    queryFn: () => listProviderVendors()
-  }));
+  const providerVendors = createQuery(providerQueries.vendors);
 
   $effect(() => {
-    if (!providerKind && providerKinds.data?.[0])
-      providerKind = providerKinds.data[0].kind;
+    if (!draft.providerKind && providerKinds.data?.[0])
+      draft.providerKind = providerKinds.data[0].kind;
   });
 
   const discounts = createQuery(() => {
@@ -78,35 +74,31 @@
     return discount.provider_kind;
   }
 
-  async function addDiscount(event: SubmitEvent) {
+  async function addDiscount(
+    event: SubmitEvent & { currentTarget: HTMLFormElement }
+  ) {
     event.preventDefault();
+    const form = event.currentTarget;
     if (!canEdit || create.busy) return;
     notice = '';
-    if (!providerKind || !multiplier.trim()) {
-      create.error = 'Provider kind and multiplier are required.';
-      return;
-    }
-    await create.submit(
-      {
-        provider_kind: providerKind as DiscountDraft['provider_kind'],
-        vendor_id: vendorId || null,
-        provider_id: providerId || null,
-        multiplier: multiplier.trim(),
-        effective_at: effectiveAt
-          ? new Date(effectiveAt).toISOString()
-          : undefined
-      },
+    const checked = validateDiscount(
+      $state.snapshot(draft),
+      holdsIncompleteDateTime(form)
+    );
+    if (!create.check(checked)) return focusFormError(form);
+    const accepted = await create.submit(
+      checked.value,
       (input, requestId) => createDiscount(input, requestId),
       async () => {
         notice = 'Discount published. New usage will price under it.';
-        multiplier = '';
-        providerId = '';
+        draft = { ...draft, multiplier: '', providerId: '' };
         await queryClient.invalidateQueries({
           queryKey: discountKeys.all
         });
       },
-      { failure: (problem) => errorMessage(problem) }
+      { serverFields: discountServerFields }
     );
+    if (!accepted) await focusFormError(form);
   }
 </script>
 
@@ -123,75 +115,99 @@
   {#if !canEdit}<ReadOnlyNote>
       Your role can view discounts but not publish them.
     </ReadOnlyNote>{/if}
-  {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
   {#if notice}<Callout tone="success">{notice}</Callout>{/if}
-  <form class="card discount-form" onsubmit={addDiscount}>
+  <form class="card discount-form" novalidate onsubmit={addDiscount}>
     <div class="form-grid">
-      <div class="form-field">
-        <label for="discount-kind">Provider kind</label><select
-          id="discount-kind"
-          bind:value={providerKind}
-          disabled={!canEdit ||
-            providerKinds.isPending ||
-            providerKinds.isError}
-        >
-          {#each providerKinds.data ?? [] as option (option.kind)}<option
-              value={option.kind}
-            >
-              {option.label}
-            </option>{/each}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="discount-vendor">Vendor scope</label><select
-          id="discount-vendor"
-          bind:value={vendorId}
-          disabled={!canEdit}
-        >
-          <option value="">
-            All vendors using this connector
-          </option>{#each (providerVendors.data ?? []).filter((vendor) => vendor.connector === providerKind) as vendor (vendor.id)}<option
-              value={vendor.id}
-            >
-              {vendor.name}
-            </option>{/each}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="discount-provider">Provider</label><EntityPicker
-          id="discount-provider"
-          source={providerOptions}
-          bind:value={providerId}
-          emptyLabel="Every provider of this kind"
-          disabled={!canEdit}
-        />
-      </div>
-      <div class="form-field">
-        <label for="discount-multiplier">Multiplier</label><input
-          id="discount-multiplier"
-          bind:value={multiplier}
-          inputmode="decimal"
-          placeholder="0.90"
-          required
-          disabled={!canEdit}
-        /><small>Provider cost is multiplied by this; 1 ends the scope.</small>
-      </div>
-      <div class="form-field">
-        <label for="discount-effective">Effective at</label><input
-          id="discount-effective"
-          bind:value={effectiveAt}
-          type="datetime-local"
-          aria-describedby="discount-effective-help"
-          disabled={!canEdit}
-        /><small id="discount-effective-help">
-          Leave blank to apply immediately.
-        </small>
-      </div>
+      <FormField label="Provider kind" error={create.fieldErrors.providerKind}>
+        {#snippet control(attributes)}
+          <select
+            {...attributes}
+            bind:value={draft.providerKind}
+            disabled={!canEdit ||
+              providerKinds.isPending ||
+              providerKinds.isError}
+          >
+            {#each providerKinds.data ?? [] as option (option.kind)}<option
+                value={option.kind}
+              >
+                {option.label}
+              </option>{/each}
+          </select>
+        {/snippet}
+      </FormField>
+      <FormField label="Vendor scope" error={create.fieldErrors.vendorId}>
+        {#snippet control(attributes)}
+          <select
+            {...attributes}
+            bind:value={draft.vendorId}
+            disabled={!canEdit}
+          >
+            <option value="">
+              All vendors using this connector
+            </option>{#each (providerVendors.data ?? []).filter((vendor) => vendor.connector === draft.providerKind) as vendor (vendor.id)}<option
+                value={vendor.id}
+              >
+                {vendor.name}
+              </option>{/each}
+          </select>
+        {/snippet}
+      </FormField>
+      <FormField label="Provider" error={create.fieldErrors.providerId}>
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            source={providerOptions}
+            bind:value={draft.providerId}
+            emptyLabel="Every provider of this kind"
+            disabled={!canEdit}
+          />
+        {/snippet}
+      </FormField>
+      <FormField label="Multiplier" error={create.fieldErrors.multiplier}>
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            bind:value={draft.multiplier}
+            inputmode="decimal"
+            placeholder="0.90"
+            required
+            disabled={!canEdit}
+          /><small>
+            Provider cost is multiplied by this; 1 ends the scope.
+          </small>
+        {/snippet}
+      </FormField>
+      <FormField label="Effective at" error={create.fieldErrors.effectiveAt}>
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            aria-describedby={[
+              attributes['aria-describedby'],
+              'discount-effective-help'
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            bind:value={draft.effectiveAt}
+            type="datetime-local"
+            disabled={!canEdit}
+          /><small id="discount-effective-help">
+            Leave blank to apply immediately.
+          </small>
+        {/snippet}
+      </FormField>
     </div>
+    {#if create.error}<p
+        class="inline-problem"
+        role="alert"
+        tabindex="-1"
+        data-error-summary
+      >
+        {create.error}
+      </p>{/if}
     <button
       class="button button-primary"
       type="submit"
-      disabled={!canEdit || create.busy || !providerKind}
+      disabled={!canEdit || create.busy || !draft.providerKind}
     >
       {create.busy ? 'Publishing…' : 'Publish discount'}
     </button>

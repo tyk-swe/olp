@@ -1,14 +1,12 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { userKeys } from '#lib/features/identity/users/userKeys.js';
+  import type { User } from '#lib/domain/users/api.js';
+  import { userQueries } from '#lib/domain/users/queries.js';
+  import { userKeys } from '#lib/domain/users/userKeys.js';
 
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import {
-    listUserPage,
-    updateUser,
-    type User
-  } from '#lib/features/identity/users/api.js';
+  import { updateUser } from '#lib/features/identity/users/api.js';
   import type { CursorPage } from '#lib/management/http.js';
   import { errorMessage } from '#lib/management/http.js';
   import {
@@ -26,6 +24,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { formatDay } from '#lib/format.js';
   import { updateMembers } from './bulk';
@@ -45,10 +44,7 @@
     selected = [];
   });
 
-  const users = createQuery(() => ({
-    queryKey: userKeys.page(pagination.cursor),
-    queryFn: () => listUserPage(pagination.cursor)
-  }));
+  const users = createQuery(() => userQueries.page(pagination.cursor));
 
   /** Role changes and deactivation update the user and revoke sessions. */
   async function refreshUserViews() {
@@ -129,9 +125,14 @@
         await refreshUserViews();
         if (result.updated.length)
           notify(`Updated ${result.updated.length} of ${members.length}`);
-        write.error = result.failed
-          .map(({ user, message }) => `${user.display_name}: ${message}`)
-          .join(' ');
+        if (result.failed.length)
+          write.check(
+            formProblem(
+              result.failed
+                .map(({ user, message }) => `${user.display_name}: ${message}`)
+                .join(' ')
+            )
+          );
       },
       { key: 'bulk' }
     );

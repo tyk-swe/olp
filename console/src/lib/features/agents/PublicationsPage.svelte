@@ -8,6 +8,9 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
+  import type { PublicationKind } from '#lib/domain/publications/api.js';
+  import { publicationQueries } from '#lib/domain/publications/queries.js';
+  import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     useMutationIntent,
@@ -18,12 +21,10 @@
     getPublication,
     getRevision,
     getServer,
-    listPublications,
     listServers,
     executePublication,
     saveServer,
     type PublicationReceipt,
-    type Kind,
     type MCPServer,
     type Publication,
     type Revision
@@ -43,9 +44,9 @@
   const access = useRole();
   const client = useQueryClient();
   const intent = useMutationIntent();
-  let { kind }: { kind: Kind } = $props();
+  let { kind }: { kind: PublicationKind } = $props();
 
-  const EMPTY: Record<Kind, { title: string; body: string }> = {
+  const EMPTY: Record<PublicationKind, { title: string; body: string }> = {
     toolsets: {
       title: 'No toolsets yet',
       body: 'A toolset bundles MCP tools so routes and agents can use them together.'
@@ -93,10 +94,7 @@
     notice = '';
     pendingReceipt = null;
   });
-  const items = createQuery(() => ({
-    queryKey: agentKeys.publication(kind),
-    queryFn: () => listPublications(kind)
-  }));
+  const items = createQuery(() => publicationQueries.list(kind));
   const projects = createQuery(projectQueries.all);
   const servers = createQuery(() => ({
     queryKey: agentKeys.servers(),
@@ -261,7 +259,7 @@
     pendingReceipt = receipt;
     const result = await readResult(() =>
       client.invalidateQueries(
-        { queryKey: agentKeys.publications },
+        { queryKey: publicationKeys.root },
         { throwOnError: true }
       )
     );
