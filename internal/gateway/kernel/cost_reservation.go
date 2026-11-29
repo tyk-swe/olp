@@ -44,6 +44,17 @@ func (x *Call) attemptCostReservation(authority keyauthority.Authority, attempt 
 	return quota.CostReservation{Amount: bound.String(), Charge: charge.String(), RequestID: x.request.accountingID()}
 }
 
+func (s *Server) refreshCommitments(x *Call) {
+	if s.Now != nil {
+		x.commitmentsAt = s.Now()
+	}
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
+			x.currentCommitments = release.Snapshot()
+		}
+	}
+}
+
 // costReservation prices the request for admission: the most it could cost
 // across the attempts it may dispatch, from the price list the gateway holds,
 // which is the revision accounting will pin it to. Settlement bills every
@@ -54,11 +65,7 @@ func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quot
 	if x.workflow != nil {
 		return quota.CostReservation{}
 	}
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
-		}
-	}
+	s.refreshCommitments(x)
 	if !x.costBudgeted(authority) {
 		return quota.CostReservation{}
 	}
@@ -112,15 +119,10 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 	if x.workflow != nil {
 		return nil
 	}
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
-		}
-	}
+	s.refreshCommitments(x)
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil
 	}
-	x.commitmentsAt = s.Now()
 	bound := x.spentCost.Add(s.routeCostBound(x))
 	charge := x.spentCharge.Add(s.routeChargeBound(x))
 	if bound.IsZero() && charge.IsZero() {
@@ -138,11 +140,7 @@ func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keya
 }
 
 func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
-		}
-	}
+	s.refreshCommitments(x)
 	if x.routingInputs == nil && s.deps.Runtime != nil {
 		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}

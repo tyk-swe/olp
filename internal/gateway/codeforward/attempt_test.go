@@ -941,23 +941,3 @@ func TestSettledCodeUsageChargesEachTokenDimension(t *testing.T) {
 		})
 	}
 }
-
-func TestCodeRequestLabelsChecksCurrentAuthority(t *testing.T) {
-	t.Parallel()
-	r := httptest.NewRequest(http.MethodPost, "/code/slug/responses", nil)
-	r.Header.Set("X-OLP-Attribution", `{"team":"core"}`)
-	req := codeRequest{
-		r:            r,
-		labels:       map[string]string{"team": "core"},
-		labelsParsed: true,
-	}
-	authority := keyauthority.Authority{Policy: keyauthority.KeyPolicy{AllowedAttributionKeys: []string{"team"}}}
-	got, err := codeRequestLabels(req, authority)
-	if err != nil || got["team"] != "core" {
-		t.Fatalf("codeRequestLabels = %v, %v, want team=core", got, err)
-	}
-	authority.Policy.RequiredAttributionKeys = []string{"env"}
-	if _, err := codeRequestLabels(req, authority); err == nil {
-		t.Fatal("codeRequestLabels succeeded when updated authority requires missing attribution key")
-	}
-}

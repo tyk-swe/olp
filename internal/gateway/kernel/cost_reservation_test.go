@@ -541,6 +541,17 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	if bound := x.attemptCostBound(attempt); bound.IsZero() {
 		t.Fatal("attemptCostBound after commitment window = 0, want positive cost bound")
 	}
+
+	x.request.startedAt = start.Add(time.Hour)
+	now := end.Add(time.Hour)
+	s := &Server{Now: func() time.Time { return now }}
+	if hold := s.costReservation(x, budgeted()); hold.Amount == "" {
+		t.Fatal("costReservation after commitment window expired = empty, want positive reservation")
+	}
+	now = start.Add(2 * time.Hour)
+	if hold := s.costReservation(x, budgeted()); hold.Amount != "" {
+		t.Fatalf("costReservation during active commitment = %+v, want empty", hold)
+	}
 }
 
 func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {

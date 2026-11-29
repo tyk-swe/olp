@@ -252,11 +252,7 @@ func ObserveRetainedUsage(exchange *PinnedExchange, source oif.Document, generat
 }
 
 func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
-		}
-	}
+	s.refreshCommitments(x)
 	if x.routingInputs == nil && s.deps.Runtime != nil {
 		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
