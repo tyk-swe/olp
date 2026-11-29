@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -44,9 +44,7 @@ func (s *Server) putProjectAttributionPolicy(r *http.Request, _ authz.Principal)
 		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
 	}
 	var input struct{ Policy *attribution.Policy }
-	decoder := json.NewDecoder(bytes.NewReader(body.Policy))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&input.Policy); err != nil {
+	if err = oif.DecodeStrict(body.Policy, &input.Policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The attribution policy is invalid.")
 	}
 	if err = attribution.ValidatePolicy(input.Policy); err != nil {

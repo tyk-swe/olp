@@ -1,9 +1,7 @@
 package pricebook
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/catalog"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/signing"
@@ -71,11 +70,7 @@ func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSou
 		return fetchedSource{}, err
 	}
 	var doc sourceDocument
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	var trailing any
-	if err := decoder.Decode(&doc); err != nil || doc.Prices == nil ||
-		decoder.Decode(&trailing) != io.EOF {
+	if err := oif.DecodeStrict(body, &doc); err != nil || doc.Prices == nil {
 		return fetchedSource{}, problem.Fail(422, "invalid_source_document",
 			"The pricing source document is not a valid pricing catalogue.")
 	}

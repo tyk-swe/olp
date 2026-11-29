@@ -80,8 +80,8 @@ registers the same assembly, so it covers a surface's routes after it moves.
 
 The kernel owns the `/gemini/{version}/models/{model}:{action}` route because
 generation lives there. A surface that serves one of those actions returns it
-from an `Actions` function, as `surface/geministate` does for
-`batchGenerateContent`, and the assembly passes the map to `RegisterKernel`.
+from an `Actions` method on a constructed surface, as `surface/geministate` does
+for `batchGenerateContent`, and the assembly passes the map to `RegisterKernel`.
 
 A handler in a surface reads as a list of steps. `surface/geminiinteractions` is
 the example for a request that admits, pins, sends and answers. Its handler
