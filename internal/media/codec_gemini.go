@@ -141,7 +141,7 @@ func readGemini(body []byte) (*geminiResult, *ImageUsage, *Error) {
 	}
 	usage, err := protocols.GeminiUsage(result.Usage)
 	if err != nil {
-		return nil, nil, ProtocolError("The provider result has invalid usage.")
+		return &result, nil, nil
 	}
 	return &result, geminiTokens(usage), nil
 }

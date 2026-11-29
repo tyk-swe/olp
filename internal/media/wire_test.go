@@ -295,9 +295,9 @@ func TestMediaReplyUsageAccounting(t *testing.T) {
 		"Gemini thought and cached tokens are counted": {decode: gemini,
 			body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":40,"candidatesTokenCount":5,"thoughtsTokenCount":7,"totalTokenCount":112,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":90}],"cacheTokensDetails":[{"modality":"AUDIO","tokenCount":40}]}}`,
 			want: &ImageUsage{InputTokens: 100, OutputTokens: 12, TotalTokens: 112, CachedInputTokens: new(int64(40)), AudioInputTokens: new(int64(90)), CachedAudioInputTokens: new(int64(40)), ReasoningTokens: new(int64(7))}},
-		"Gemini without usage":                {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}]}`},
-		"Gemini usage without a prompt count": {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":5}}`},
-		"Gemini negative count":               {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":-1,"candidatesTokenCount":5}}`, rejected: true},
+		"Gemini without usage":                   {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}]}`},
+		"Gemini usage without a prompt count":    {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":5}}`},
+		"Gemini negative count stays unobserved": {decode: gemini, body: `{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":-1,"candidatesTokenCount":5}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
