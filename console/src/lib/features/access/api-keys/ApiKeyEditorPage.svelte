@@ -1,10 +1,8 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  const services = useServiceCapabilities();
   import { apiKeyKeys } from '#lib/domain/api-keys/apiKeyKeys.js';
   import { overviewKeys } from '#lib/features/overview/index.js';
-
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -25,12 +23,12 @@
   import type { ApiKeyPolicyCommand } from '#lib/features/access/api-keys/apiKeyPolicy.js';
   import { isApiKeyUsable } from './apiKeyLifecycle';
   import type { ConnectionPolicy } from './connectionExample';
-
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import type { Component } from 'svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
+  const services = useServiceCapabilities();
   const write = useMutation();
 
   let {
