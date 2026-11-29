@@ -2,6 +2,10 @@
 
 <!-- Explain the problem and resulting behavior. -->
 
+## Contributor License Agreement
+
+- [ ] I have read and agree to the [Contributor License Agreement](https://github.com/tyk-swe/olp/blob/main/CLA.md), including that the project owner may relicense or commercially license my contribution, and I am legally authorized to submit this change
+
 ## Validation
 
 - [ ] `make check` passes

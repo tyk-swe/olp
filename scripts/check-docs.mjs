@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
 
 const repoRoot = resolve(import.meta.dirname, '..');
-const rootDocs = ['CHANGELOG.md', 'CONTRIBUTING.md', 'README.md', 'SECURITY.md'];
+const rootDocs = ['CHANGELOG.md', 'CLA.md', 'CONTRIBUTING.md', 'LICENSING.md', 'README.md', 'SECURITY.md'];
 const moduleMapFile = 'docs/develop/architecture.md';
 
 export const liveProvenClaimPatterns = [

@@ -1,0 +1,19 @@
+OpenLLMProxy
+Copyright (c) 2026 OpenLLMProxy Maintainers (tyk-swe)
+
+This software is licensed under the GNU Affero General Public License v3.0
+only (AGPL-3.0-only). See the LICENSE file for the complete license text,
+LICENSING.md for licensing scope and commercial licensing inquiries
+(support@mail.tyk.sh), and CLA.md for the Contributor License Agreement.
+
+Trademarks
+The license does not grant permission to use the trade names, trademarks,
+service marks, or product names "OpenLLMProxy" or "OLP", except as required
+for reasonable and customary use in describing the origin of the software and
+reproducing the content of this NOTICE file.
+
+Third-Party Notices
+This distribution embeds OpenAI tiktoken BPE rank tables under the MIT License
+(Copyright (c) 2022 OpenAI, Shantanu Jain). See
+internal/domain/operations/tokenization/estimate/ranks/LICENSE (packaged as
+TIKTOKEN-LICENSE in container images) for the full notice.
