@@ -12,10 +12,7 @@
   } from '#lib/features/code-mode/api.js';
 
   import { adapterLabel } from './presentation';
-  import {
-    useResourceSubmission,
-    type ResourceEditorProps
-  } from './resourceSubmission.svelte';
+  import { validatePool, type ResourceEditorProps } from './drafts';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
@@ -68,43 +65,36 @@
     accountIds.filter((id) => !accounts.some((account) => account.id === id))
   );
 
-  const submission = useResourceSubmission({
-    allowed: () => allowed,
-    creating: () => !current,
-    onDraftChange: (dirty) => onDraftChange(dirty),
-    onSaved: () => onSaved(),
-    onCancel: () => onCancel(),
-    build: (): CodePoolWrite => {
-      if (accountIds.length > 100 || keyIds.length > 100)
-        throw new Error(
-          'A pool accepts at most 100 accounts and 100 explicit keys.'
-        );
-      return {
-        project_id: projectId,
-        name,
-        kind,
-        owner_user_id: kind === 'personal' ? owner : null,
-        account_ids: accountIds,
-        account_weights: Object.fromEntries(
-          accountIds.map((id) => [id, accountWeights[id] ?? 1])
-        ),
-        api_key_ids: keyIds
-      };
-    },
-    persist: (input, requestId) =>
-      saveCodePool(
-        current
-          ? { kind: 'update', body: input, current }
-          : { kind: 'create', body: input, requestId }
-      )
-  });
+  function validate() {
+    return validatePool({
+      projectId,
+      name,
+      kind,
+      owner,
+      accountIds,
+      accountWeights,
+      keyIds
+    });
+  }
+
+  function persist(input: CodePoolWrite, requestId: string) {
+    return saveCodePool(
+      current
+        ? { kind: 'update', body: input, current }
+        : { kind: 'create', body: input, requestId }
+    );
+  }
 </script>
 
 <ResourceEditorForm
   title="pool"
   creating={!current}
   {allowed}
-  {submission}
+  {validate}
+  {persist}
+  {onDraftChange}
+  {onSaved}
+  {onCancel}
   referenceError={keys.error || members.error}
 >
   <label for="code-name">Name</label><input

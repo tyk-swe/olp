@@ -2,8 +2,9 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { untrack } from 'svelte';
   import { copyText } from '#lib/clipboard.js';
+  import Callout from '#lib/components/Callout.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
-  import LoadError from './LoadError.svelte';
+  import { errorMessage } from '#lib/management/http.js';
   import {
     getCodeClientConfiguration,
     type CodeClient,
@@ -181,18 +182,25 @@
       {/if}
     </div>
   {/if}
-  {#if configuration.isError}<LoadError
-      error={configuration.error}
-      onRetry={() => configuration.refetch()}
-    >
-      {#if Object.keys(selection).length}<button
+  {#if configuration.isError}<Callout tone="danger">
+      {errorMessage(configuration.error)}
+      {#snippet actions()}
+        <button
+          class="button button-secondary"
           type="button"
-          class="text-button"
-          onclick={() => (chosen = undefined)}
+          onclick={() => configuration.refetch()}
         >
-          Use defaults
-        </button>{/if}
-    </LoadError>
+          Retry
+        </button>
+        {#if Object.keys(selection).length}<button
+            type="button"
+            class="button button-secondary"
+            onclick={() => (chosen = undefined)}
+          >
+            Use defaults
+          </button>{/if}
+      {/snippet}
+    </Callout>
   {:else if !config}<p role="status">Loading supported configuration…</p>
   {:else}
     <dl>

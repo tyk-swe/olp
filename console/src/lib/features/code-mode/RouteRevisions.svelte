@@ -6,7 +6,7 @@
     cursorPaginationProps
   } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import LoadError from './LoadError.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import { formatDate } from '#lib/format.js';
   import { codeKeys } from './codeKeys';
   let { id }: { id: string } = $props();
@@ -23,12 +23,7 @@
     Provider connections are frozen at publication. Connection edits require a
     new publication; account and key permissions remain live.
   </p>
-  {#if revisions.isPending}<p role="status">Loading revisions…</p>
-  {:else if revisions.isError}<LoadError
-      error={revisions.error}
-      onRetry={() => revisions.refetch()}
-    />
-  {:else}
+  <QueryView query={revisions} loading="Loading revisions…">
     <ul>
       {#each revisions.data?.items ?? [] as revision (revision.id)}<li>
           <strong>Revision {revision.route.revision}</strong> · {formatDate(
@@ -49,7 +44,7 @@
       {...cursorPaginationProps(paging, revisions.data?.nextCursor)}
       label="Revision pages"
     />
-  {/if}
+  </QueryView>
 </section>
 
 <style>

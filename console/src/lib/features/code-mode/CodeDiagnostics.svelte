@@ -27,7 +27,7 @@
     resetCursor
   } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import LoadError from './LoadError.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import CodeAttemptList from './CodeAttemptList.svelte';
   import CodeBindingList from './CodeBindingList.svelte';
   import CodeDiagnosticFilters from './CodeDiagnosticFilters.svelte';
@@ -273,77 +273,78 @@
   />
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
   {#if notice}<Callout tone="success">{notice}</Callout>{/if}
-  {#if selected.isPending}<p role="status">Loading diagnostics…</p>
-  {:else if selected.isError}<LoadError
-      error={selected.error}
-      onRetry={() => selected.refetch()}
-    />
-  {:else if !selected.data?.items.length}<p>
-      No matching {section.empty}.
-      {#if kind === 'attempts' && applied.attempt_id}
-        The source may be unavailable under your current project access
-      {/if}
-    </p>
-  {:else if kind === 'bindings'}
-    <CodeBindingList
-      items={bindings.data?.items ?? []}
-      {allowed}
-      retiringKey={retireMutation.key}
-      onRetire={retire}
-    />
-  {:else if kind === 'attempts'}
-    <CodeAttemptList
-      items={attempts.data?.items ?? []}
-      accounts={accounts.data ?? []}
-      accountsPending={accounts.isPending}
-      {decisionByAttempt}
-      decisionsPending={decisions.isPending}
-      onShowSource={showSource}
-      onShowConversation={showConversation}
-    />
-  {:else if kind === 'refusals'}
-    {#each refusals.data?.items ?? [] as refusal (refusal.id)}
-      <article class="card">
-        <h3>{refusal.code}</h3>
-        <dl>
-          <dt>When</dt>
-          <dd>{formatDate(refusal.occurred_at)}</dd>
-          <dt>Route / key</dt>
-          <dd>{refusal.route_id} / {refusal.api_key_id}</dd>
-          <dt>End user</dt>
-          <dd>{refusal.end_user_digest || 'Unidentified'}</dd>
-          <dt>Refusal ID</dt>
-          <dd>{refusal.id}</dd>
-        </dl>
-        <p>{refusalAdvice(refusal.code)}</p>
-      </article>
-    {/each}
-  {:else}
-    <p>
-      UTC windows show reservations and measured tokens charged to each budget.
-      Reserved includes pending and retained uncertain reservations; inspect
-      attempts to distinguish them. Admission also includes matching consumption
-      before a budget was enabled, so these counters alone are not remaining
-      capacity. Overlapping budgets must not be summed.
-    </p>
-    {#each windows.data?.items ?? [] as budget (budget.id)}
-      <article class="card">
-        <h3>Budget {budget.id}</h3>
-        {#each budget.windows as window (`${window.period}:${window.starts_at}`)}
+  <QueryView
+    query={selected}
+    loading="Loading diagnostics…"
+    emptyWhen={!selected.data?.items.length}
+  >
+    {#snippet empty()}<p>
+        No matching {section.empty}.
+        {#if kind === 'attempts' && applied.attempt_id}
+          The source may be unavailable under your current project access
+        {/if}
+      </p>{/snippet}
+    {#if kind === 'bindings'}
+      <CodeBindingList
+        items={bindings.data?.items ?? []}
+        {allowed}
+        retiringKey={retireMutation.key}
+        onRetire={retire}
+      />
+    {:else if kind === 'attempts'}
+      <CodeAttemptList
+        items={attempts.data?.items ?? []}
+        accounts={accounts.data ?? []}
+        accountsPending={accounts.isPending}
+        {decisionByAttempt}
+        decisionsPending={decisions.isPending}
+        onShowSource={showSource}
+        onShowConversation={showConversation}
+      />
+    {:else if kind === 'refusals'}
+      {#each refusals.data?.items ?? [] as refusal (refusal.id)}
+        <article class="card">
+          <h3>{refusal.code}</h3>
           <dl>
-            <dt>Window</dt>
-            <dd>
-              {window.period} · {utcWindowStart(window.starts_at)}
-            </dd>
-            <dt>Pending + uncertain reserved tokens</dt>
-            <dd>{tokenCount(window.reserved)}</dd>
-            <dt>Measured tokens</dt>
-            <dd>{tokenCount(window.measured)}</dd>
+            <dt>When</dt>
+            <dd>{formatDate(refusal.occurred_at)}</dd>
+            <dt>Route / key</dt>
+            <dd>{refusal.route_id} / {refusal.api_key_id}</dd>
+            <dt>End user</dt>
+            <dd>{refusal.end_user_digest || 'Unidentified'}</dd>
+            <dt>Refusal ID</dt>
+            <dd>{refusal.id}</dd>
           </dl>
-        {:else}<p>No recorded budget windows.</p>{/each}
-      </article>
-    {/each}
-  {/if}
+          <p>{refusalAdvice(refusal.code)}</p>
+        </article>
+      {/each}
+    {:else}
+      <p>
+        UTC windows show reservations and measured tokens charged to each
+        budget. Reserved includes pending and retained uncertain reservations;
+        inspect attempts to distinguish them. Admission also includes matching
+        consumption before a budget was enabled, so these counters alone are not
+        remaining capacity. Overlapping budgets must not be summed.
+      </p>
+      {#each windows.data?.items ?? [] as budget (budget.id)}
+        <article class="card">
+          <h3>Budget {budget.id}</h3>
+          {#each budget.windows as window (`${window.period}:${window.starts_at}`)}
+            <dl>
+              <dt>Window</dt>
+              <dd>
+                {window.period} · {utcWindowStart(window.starts_at)}
+              </dd>
+              <dt>Pending + uncertain reserved tokens</dt>
+              <dd>{tokenCount(window.reserved)}</dd>
+              <dt>Measured tokens</dt>
+              <dd>{tokenCount(window.measured)}</dd>
+            </dl>
+          {:else}<p>No recorded budget windows.</p>{/each}
+        </article>
+      {/each}
+    {/if}
+  </QueryView>
   <CursorPagination
     {...cursorPaginationProps(paging, selected.data?.nextCursor)}
     label="Diagnostic pages"

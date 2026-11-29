@@ -12,17 +12,12 @@
 
   import {
     extraUsageAdapterFor,
-    extraUsageValue,
-    nativeModels,
     providerProfilePending,
     showsExtraUsage
   } from './presentation';
 
   import AccountEnrollment from './AccountEnrollment.svelte';
-  import {
-    useResourceSubmission,
-    type ResourceEditorProps
-  } from './resourceSubmission.svelte';
+  import { validateAccount, type ResourceEditorProps } from './drafts';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
   import { providerQueries } from '#lib/domain/providers/queries.js';
 
@@ -74,46 +69,47 @@
       provider.data?.configuration.profile_id === 'qwen-token-plan' ||
       provider.data?.configuration.profile_id === 'qwen-token-plan-cn'
   );
-  const submission = useResourceSubmission({
-    allowed: () => allowed,
-    creating: () => !current,
-    onDraftChange: (dirty) => onDraftChange(dirty),
-    onSaved: () => onSaved(),
-    onCancel: () => onCancel(),
-    blocked: () => enrolling || profilePending,
-    build: (): CodeAccountWrite => ({
-      project_id: projectId,
+  function validate() {
+    return validateAccount({
+      projectId,
       name,
-      provider_id: providerId,
-      credential_id: credentialId,
-      models: nativeModels(models),
-      cycle_anchor: qwenTokenPlan && cycleAnchor ? cycleAnchor : null,
-      max_concurrency: maxConcurrency ?? null,
+      providerId,
+      credentialId,
+      models,
+      qwenTokenPlan,
+      cycleAnchor,
+      maxConcurrency,
       enabled,
-      extra_usage_enabled: extraUsageValue(
-        extraUsageAdapter,
-        extraUsage,
-        initial?.extra_usage_enabled
-      )
-    }),
-    persist: (input, requestId) =>
-      saveCodeAccount(
-        current
-          ? { kind: 'update', body: input, current }
-          : { kind: 'create', body: input, requestId }
-      )
-  });
+      extraUsageAdapter,
+      extraUsage,
+      recordedExtraUsage: initial?.extra_usage_enabled
+    });
+  }
+
+  function persist(input: CodeAccountWrite, requestId: string) {
+    return saveCodeAccount(
+      current
+        ? { kind: 'update', body: input, current }
+        : { kind: 'create', body: input, requestId }
+    );
+  }
 </script>
 
-{#snippet enrollment()}
+{#snippet enrollment({
+  locked,
+  markDirty
+}: {
+  locked: boolean;
+  markDirty: () => void;
+})}
   {#if providerId}
     {#key providerId}
       <AccountEnrollment
         {providerId}
-        allowed={allowed && !submission.busy && !submission.submitted}
+        allowed={allowed && !locked}
         onComplete={(id) => {
           credentialId = id;
-          submission.markDirty();
+          markDirty();
         }}
         onBusyChange={(value) => (enrolling = value)}
       />
@@ -125,7 +121,11 @@
   title="account"
   creating={!current}
   {allowed}
-  {submission}
+  {validate}
+  {persist}
+  {onDraftChange}
+  {onSaved}
+  {onCancel}
   referenceError={providers.error || credentials.error || provider.error}
   {enrolling}
   saveBlocked={profilePending}

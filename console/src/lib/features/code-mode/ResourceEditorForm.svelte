@@ -1,12 +1,26 @@
-<script lang="ts">
-  import type { Snippet } from 'svelte';
-  import type { ResourceSubmission } from './resourceSubmission.svelte';
+<script lang="ts" generics="Input">
+  import { onDestroy, type Snippet } from 'svelte';
+  import { confirmAction } from '#lib/components/confirm.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
+  import type { Validation } from '#lib/editing/validation.js';
+  import {
+    ApiProblem,
+    errorMessage,
+    unanswered
+  } from '#lib/management/http.js';
+  import { mutationError } from './presentation';
 
   let {
     title,
     creating,
     allowed,
-    submission,
+    validate,
+    persist,
+    onDraftChange,
+    onSaved,
+    onCancel,
     referenceError = null,
     enrolling = false,
     saveBlocked = false,
@@ -16,13 +30,88 @@
     title: string;
     creating: boolean;
     allowed: boolean;
-    submission: ResourceSubmission;
+    validate: () => Validation<Input, never>;
+    persist: (input: Input, requestId: string) => Promise<unknown>;
+    onDraftChange: (dirty: boolean) => void;
+    onSaved: () => Promise<void>;
+    onCancel: () => void;
     referenceError?: unknown;
     enrolling?: boolean;
     saveBlocked?: boolean;
     children: Snippet;
-    enrollment?: Snippet;
+    enrollment?: Snippet<[{ locked: boolean; markDirty: () => void }]>;
   } = $props();
+
+  const mutation = useMutation();
+  let dirty = $state(false);
+  let locked = $state.raw<Input>();
+  const blocked = $derived(enrolling || saveBlocked);
+  const submitted = $derived(locked !== undefined);
+
+  const capture = usePrincipalLifetime(() => {
+    dirty = false;
+    locked = undefined;
+  });
+
+  $effect(() => onDraftChange(dirty || submitted || blocked || mutation.busy));
+  onDestroy(() => onDraftChange(false));
+
+  function markDirty() {
+    dirty = true;
+  }
+
+  function cancel() {
+    if (confirmDiscardChanges(dirty || submitted || blocked)) onCancel();
+  }
+
+  async function editRequest() {
+    const current = capture();
+    if (
+      !(await confirmAction({
+        title: 'Start a new request?',
+        body: 'The last request may already have been saved. Check before submitting again.',
+        confirmLabel: 'Start over'
+      })) ||
+      !current()
+    )
+      return;
+    locked = undefined;
+    mutation.reset();
+  }
+
+  function resolveInput(): Input | undefined {
+    if (locked !== undefined) return locked;
+    const checked = validate();
+    return mutation.check(checked) ? checked.value : undefined;
+  }
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    if (mutation.busy || blocked || !allowed) return;
+    const input = resolveInput();
+    if (input === undefined) return;
+    await mutation.submit(
+      input,
+      persist,
+      async () => {
+        dirty = false;
+        locked = undefined;
+        await onSaved();
+      },
+      {
+        failure: (cause, stage) => {
+          if (stage === 'accept') {
+            return `Changes saved, but the page could not update. ${errorMessage(cause)}`;
+          }
+          locked =
+            creating && (unanswered(cause) || !(cause instanceof ApiProblem))
+              ? input
+              : undefined;
+          return mutationError(cause);
+        }
+      }
+    );
+  }
 </script>
 
 {#snippet actions()}
@@ -30,26 +119,22 @@
     <button
       class="button button-primary"
       type="submit"
-      disabled={submission.busy || enrolling || saveBlocked || !allowed}
+      disabled={mutation.busy || blocked || !allowed}
     >
-      {submission.busy
-        ? 'Saving…'
-        : submission.submitted
-          ? 'Retry save'
-          : 'Save'}
+      {mutation.busy ? 'Saving…' : submitted ? 'Retry save' : 'Save'}
     </button><button
       class="button button-secondary"
       type="button"
-      disabled={submission.busy || enrolling}
-      onclick={submission.cancel}
+      disabled={mutation.busy || enrolling}
+      onclick={cancel}
     >
       Cancel
     </button>
-    {#if submission.submitted}<button
+    {#if submitted}<button
         class="button button-secondary"
         type="button"
-        disabled={submission.busy || !allowed}
-        onclick={submission.editRequest}
+        disabled={mutation.busy || !allowed}
+        onclick={editRequest}
       >
         Edit request
       </button>
@@ -61,8 +146,8 @@
 
 <section class="card editor" aria-label="Code-mode editor">
   <h2>{creating ? 'Create' : 'Edit'} {title}</h2>
-  {#if submission.error}<p role="alert" class="field-error">
-      {submission.error}
+  {#if mutation.error}<p role="alert" class="field-error">
+      {mutation.error}
     </p>{/if}
   {#if referenceError}<p role="alert" class="field-error">
       Some choices could not be loaded. Existing selections are retained. Cancel
@@ -70,16 +155,16 @@
     </p>{/if}
   <form
     class="form-field"
-    onsubmit={submission.save}
-    oninput={submission.markDirty}
-    onchange={submission.markDirty}
+    onsubmit={save}
+    oninput={markDirty}
+    onchange={markDirty}
   >
-    <fieldset disabled={submission.busy || submission.submitted || !allowed}>
+    <fieldset disabled={mutation.busy || submitted || !allowed}>
       {@render children()}
     </fieldset>
     {@render actions()}
   </form>
-  {@render enrollment?.()}
+  {@render enrollment?.({ locked: mutation.busy || submitted, markDirty })}
 </section>
 
 <style>
