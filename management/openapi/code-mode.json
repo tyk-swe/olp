@@ -946,6 +946,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "attempt_ids",
+            "in": "query",
+            "required": false,
+            "description": "Select the decisions recorded for up to 100 attempts, given as comma-separated attempt IDs, within current project visibility. Other filters still apply.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

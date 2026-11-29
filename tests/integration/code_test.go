@@ -6,15 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/codemode"
 	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
 	"github.com/tyk-swe/olp/internal/codesessions"
+	"github.com/tyk-swe/olp/internal/usage/reports"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -706,6 +711,56 @@ func TestCodeDecisionsKeepRecordsContentFree(t *testing.T) {
 		if _, err := pool.Exec(t.Context(), insert, args...); err == nil {
 			t.Fatalf("%s accepted", rejectedInsert.name)
 		}
+	}
+}
+
+func TestCodeDecisionListSelectsOnlyRequestedAttemptsInVisibleProjects(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	_, elsewhere := keyOwner(t, pool)
+	outsider := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag)
+		VALUES($1::uuid,$1::text||'@example.test','Outsider','developer','assigned',$1::uuid)`, outsider)
+	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'manager',$3)`, elsewhere, outsider, owner)
+	provider, credential, account, key, route, revision, binding := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1::uuid,'decision-list','plugin','active','{}',$1::uuid,$1::uuid,$2)`, provider, owner)
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id,provider_id,version) VALUES($1,$2,1)`, credential, provider)
+	mustExec(t, pool, `INSERT INTO olp.code_accounts(id,project_id,provider_id,credential_id,principal,name,models,etag,created_by) VALUES($1::uuid,$2,$3,$4,'principal','account','["model"]',$1::uuid,$5)`, account, project, provider, credential, owner)
+	mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id) VALUES($1::uuid,'decision-list','\x00','decision-list',$2,'{}',$1::uuid,$3)`, key, owner, project)
+	mustExec(t, pool, `INSERT INTO olp.code_routes(id,project_id,slug,draft,etag,created_by) VALUES($1::uuid,$2,'decision-list','{}',$1::uuid,$3)`, route, project, owner)
+	mustExec(t, pool, `INSERT INTO olp.code_route_revisions(id,route_id,revision,document,connections,created_by) VALUES($1,$2,1,'{}','{}',$3)`, revision, route, owner)
+	mustExec(t, pool, `INSERT INTO olp.code_bindings(id,project_id,route_id,api_key_id,conversation,root_id,account_id,principal) VALUES($1::uuid,$2,$3,$4,'conversation',$1::uuid,$5,'principal')`, binding, project, route, key, account)
+	attempts := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
+	for _, attempt := range attempts {
+		mustExec(t, pool, `INSERT INTO olp.code_attempts(id,project_id,route_id,route_revision_id,api_key_id,binding_id,account_id,operation,model,state,reserved_tokens) VALUES($1,$2,$3,$4,$5,$6,$7,'responses','model','prepared',0)`, attempt, project, route, revision, key, binding, account)
+		mustExec(t, pool, `INSERT INTO olp.code_decisions(id,attempt_id,project_id,route_id,route_revision_id,api_key_id,binding_id,root_id,chosen_account_id,reason,skipped)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,'chosen','[]')`, uuid.NewString(), attempt, project, route, revision, key, binding, account)
+	}
+	clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
+		(&reports.API{Access: server}).Register(mux)
+	})
+	path := "/api/v1/code/decisions?attempt_ids=" + url.QueryEscape(attempts[0]+","+attempts[2])
+	selected := func(user string) []string {
+		reply := expectStatus(t, "list decisions", clients.as(t, user).call(t, "GET", path, "", ""), http.StatusOK)
+		var page struct {
+			Items []codemode.Decision `json:"items"`
+		}
+		if err := json.Unmarshal(reply.body, &page); err != nil {
+			t.Fatal(err)
+		}
+		found := make([]string, len(page.Items))
+		for i, decision := range page.Items {
+			found[i] = *decision.AttemptID
+		}
+		slices.Sort(found)
+		return found
+	}
+	if got, want := selected(owner), slices.Sorted(slices.Values([]string{attempts[0], attempts[2]})); !slices.Equal(got, want) {
+		t.Errorf("decisions for attempts = %v, want %v", got, want)
+	}
+	if got := selected(outsider); len(got) != 0 {
+		t.Errorf("another project's manager read decisions for %v", got)
 	}
 }
 

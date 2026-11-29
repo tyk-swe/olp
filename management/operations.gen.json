@@ -22446,6 +22446,12 @@
         "in": "query",
         "required": false,
         "type": "string"
+      },
+      {
+        "name": "attempt_ids",
+        "in": "query",
+        "required": false,
+        "type": "string"
       }
     ],
     "response_headers": {
@@ -22490,6 +22496,9 @@
             "attempt_id": {
               "type": "string",
               "format": "uuid"
+            },
+            "attempt_ids": {
+              "type": "string"
             }
           },
           "additionalProperties": false

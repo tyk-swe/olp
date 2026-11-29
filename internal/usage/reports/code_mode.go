@@ -18,7 +18,8 @@ func (s *API) registerCodeMode(mux *http.ServeMux) {
 func (s *API) codeDecisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	return codeadmin.List(s.Access, r, p, `SELECT to_jsonb(x) FROM olp.code_decisions x`,
 		codeadmin.Match{Field: "account_id", SQL: `x.chosen_account_id=$%[1]d::uuid`},
-		codeadmin.Match{Field: "attempt_id", SQL: `x.attempt_id=$%[1]d::uuid`})
+		codeadmin.Match{Field: "attempt_id", SQL: `x.attempt_id=$%[1]d::uuid`},
+		codeadmin.Match{Field: "attempt_ids", SQL: `x.attempt_id=ANY($%[1]d::uuid[])`, Many: true})
 }
 
 func (s *API) codeAttempts(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

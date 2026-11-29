@@ -52,7 +52,7 @@ function render() {
   ).target;
 }
 
-it('loads decisions only for attempts on the displayed page', async () => {
+it('loads the displayed page of decisions in one request', async () => {
   const requested: string[] = [];
   serve((request) => {
     const url = new URL(request.url);
@@ -66,9 +66,14 @@ it('loads decisions only for attempts on the displayed page', async () => {
     }
     if (url.pathname === '/api/v1/code/accounts') return json({ items: [] });
     if (url.pathname === '/api/v1/code/decisions') {
-      const id = url.searchParams.get('attempt_id') ?? '';
-      requested.push(id);
-      return json({ items: id === 'second' ? [] : [decision(id)] });
+      const ids = url.searchParams.get('attempt_ids') ?? '';
+      requested.push(ids);
+      return json({
+        items: ids
+          .split(',')
+          .filter((id) => id !== 'second')
+          .map(decision)
+      });
     }
     return json({ title: 'Unexpected request', status: 404 }, 404);
   });
@@ -79,33 +84,28 @@ it('loads decisions only for attempts on the displayed page', async () => {
       'No decision recorded for this attempt'
     );
   });
-  expect(requested.toSorted()).toEqual(['first', 'second']);
+  expect(requested).toEqual(['first,second']);
   const next = findButton(target, 'Next');
   expect(next).toBeDefined();
   next?.click();
   await eventually(() => expect(target.textContent).toContain('chosen-third'));
-  expect(requested.toSorted()).toEqual(['first', 'second', 'third']);
+  expect(requested).toEqual(['first,second', 'third']);
 });
 
-it('shows lookup errors without hiding successful decisions', async () => {
+it('never reports a failed decision lookup as no decision', async () => {
   serve((request) => {
     const url = new URL(request.url);
     if (url.pathname === '/api/v1/code/attempts')
       return json({ items: [attempt('first'), attempt('second')] });
     if (url.pathname === '/api/v1/code/accounts') return json({ items: [] });
-    if (url.pathname === '/api/v1/code/decisions') {
-      const id = url.searchParams.get('attempt_id');
-      return id === 'second'
-        ? json({ items: [decision(id)] })
-        : json({ title: 'Decision lookup failed', status: 503 }, 503);
-    }
+    if (url.pathname === '/api/v1/code/decisions')
+      return json({ title: 'Decision lookup failed', status: 503 }, 503);
     return json({ title: 'Unexpected request', status: 404 }, 404);
   });
   const target = render();
-  await eventually(() => {
-    expect(target.textContent).toContain('Decision lookup failed');
-    expect(target.textContent).toContain('chosen-second');
-  });
+  await eventually(() =>
+    expect(target.textContent?.match(/Decision lookup failed/g)).toHaveLength(2)
+  );
   expect(target.textContent).not.toContain(
     'No decision recorded for this attempt'
   );

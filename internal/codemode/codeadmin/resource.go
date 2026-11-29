@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -79,7 +80,23 @@ func (resource Resource) written(id string) access.Event {
 // Match matches a listing's rows to a query field by SQL other than its
 // equality with the field of x: a condition on the field's value, written
 // $%[1]d.
-type Match struct{ Field, SQL string }
+type Match struct {
+	Field, SQL string
+	Many       bool
+}
+
+const maxMatchedIDs = 100
+
+func matchValue(field, value string, many bool) (any, error) {
+	if !many {
+		return ids.Parse(value)
+	}
+	parsed, err := ids.ParseAll(strings.Split(value, ","))
+	if err != nil || len(parsed) > maxMatchedIDs {
+		return nil, problem.Invalid(field, fmt.Sprintf("Use at most %d comma-separated UUIDs.", maxMatchedIDs))
+	}
+	return parsed, nil
+}
 
 func List(s *access.Server, r *http.Request, p authz.Principal, selectSQL string, matches ...Match) (httpkit.Reply, error) {
 	return list(s, r, p, selectSQL, false, matches)
@@ -120,13 +137,14 @@ func list(s *access.Server, r *http.Request, p authz.Principal, selectSQL string
 	})
 	for _, field := range slices.Concat(fields, extra) {
 		if value := r.URL.Query().Get(field); value != "" {
-			id, err := ids.Parse(value)
+			i := slices.IndexFunc(matches, func(m Match) bool { return m.Field == field })
+			matched, err := matchValue(field, value, i >= 0 && matches[i].Many)
 			if err != nil {
 				return httpkit.Reply{}, err
 			}
-			args = append(args, id)
+			args = append(args, matched)
 			condition := fmt.Sprintf("to_jsonb(x)->>'%s'=$%d", field, len(args))
-			if i := slices.IndexFunc(matches, func(m Match) bool { return m.Field == field }); i >= 0 {
+			if i >= 0 {
 				condition = fmt.Sprintf(matches[i].SQL, len(args))
 			}
 			where += " AND " + condition

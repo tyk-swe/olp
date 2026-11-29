@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -131,6 +132,25 @@ func TestListUsesPrincipalProjectFilter(t *testing.T) {
 			var p *problem.Problem
 			if !errors.As(err, &p) || p.Status != tc.status || p.Field != tc.field {
 				t.Fatalf("got error %v, want status=%d field=%q", err, tc.status, tc.field)
+			}
+		})
+	}
+}
+
+func TestListRefusesAMalformedOrOversizedIDList(t *testing.T) {
+	const id = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
+	match := codeadmin.Match{Field: "attempt_ids", SQL: `x.attempt_id=ANY($%[1]d::uuid[])`, Many: true}
+	for name, value := range map[string]string{
+		"empty entry": id + ",",
+		"not a uuid":  id + ",attempt",
+		"too many":    strings.Repeat(id+",", 100) + id,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/code/decisions?attempt_ids="+url.QueryEscape(value), nil)
+			_, err := codeadmin.List(nil, req, authz.Principal{AllProjects: true}, "SELECT 1", match)
+			var p *problem.Problem
+			if !errors.As(err, &p) || p.Status != http.StatusUnprocessableEntity || p.Field != match.Field {
+				t.Fatalf("got error %v, want a refusal of %s", err, match.Field)
 			}
 		})
 	}
