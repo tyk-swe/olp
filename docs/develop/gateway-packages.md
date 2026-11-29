@@ -48,9 +48,10 @@ uses and never import it back.
 
 Each gateway package below `gateway` lists the gateway packages it may import in
 an `imports.txt` beside its code, one per line, and an empty file allows none.
-`scripts/check-lint.sh` fails on an import the file does not list and on any
-such package without the file, so a new gateway package declares its imports
-when it is added. The last column above describes those files.
+`scripts/check-lint.sh` fails on an import the file does not list, on an unused
+or duplicate entry in the file, and on any such package without the file, so a
+new gateway package declares its exact imports when it is added. The last column
+above describes those files.
 
 Most surface packages follow `surface/anthropicstate`, exporting one `Register`
 that takes the kernel, the mux and each collaborator the surface calls itself,

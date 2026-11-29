@@ -18,11 +18,11 @@ export function findLiveProvenClaims(text) {
     .map((pattern) => visible.match(pattern)[0]);
 }
 
-function defaultListMarkdown(directory) {
+function listMarkdown(directory) {
   const entries = readdirSync(join(repoRoot, directory), { withFileTypes: true });
   return entries.flatMap((entry) => {
     const child = join(directory, entry.name);
-    if (entry.isDirectory()) return defaultListMarkdown(child);
+    if (entry.isDirectory()) return listMarkdown(child);
     return entry.isFile() && entry.name.endsWith('.md') ? [child] : [];
   });
 }
@@ -48,17 +48,8 @@ function findUnmappedDirectories(markdown, listDirectories) {
   return [...unmapped('internal', modules), ...unmapped('console/src/lib/features', features)];
 }
 
-export function listScopedDocs(listDirectory) {
-  if (listDirectory) {
-    const legacyDirs = ['docs', 'docs/develop', 'docs/operate', 'docs/use', 'docs/use/providers'];
-    const handbook = legacyDirs.flatMap((directory) =>
-      listDirectory(directory)
-        .filter((entry) => entry.endsWith('.md'))
-        .map((entry) => join(directory, entry))
-    );
-    return [...rootDocs, ...handbook].sort();
-  }
-  return [...rootDocs, ...defaultListMarkdown('docs')].sort();
+export function listScopedDocs() {
+  return [...rootDocs, ...listMarkdown('docs')].sort();
 }
 
 function withoutEmphasisMarkers(text) {
