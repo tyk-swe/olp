@@ -150,6 +150,12 @@ semantic versioning and take their source from root `package.json`. The
 
 - A retrieval binding update that names a different project is refused before
   anything in that project is looked up.
+- Gemini Live and Vertex realtime sessions record Google Search grounding
+  queries, so grounding fees are settled. A grounded session bills as unpriced
+  when its price is missing the `google_search_query` or `google_search_prompt`
+  fee.
+- Gemini Interactions audio and image token shares are read from the documented
+  `*_tokens_by_modality` fields.
 - Creating a provider network credential with a `credential_reference` member
   now fails with `invalid_json`, as the contract declares. Before, the request
   succeeded and the reference was silently dropped, so the stored credential

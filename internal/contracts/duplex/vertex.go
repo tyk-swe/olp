@@ -102,6 +102,7 @@ type vertexObserver struct {
 	coveredSeq int
 	incomplete bool
 	setupDone  bool
+	searches   int64
 }
 
 func (o *vertexObserver) serverFrame(frame []byte) (ServerFrame, error) {
@@ -115,6 +116,7 @@ func (o *vertexObserver) serverFrame(frame []byte) (ServerFrame, error) {
 		}
 		o.setupDone = true
 	}
+	o.searches = addTokens(o.searches, observed.SearchQueries)
 	var turnUsage *wire.Usage
 	if observed.Usage != nil {
 		turnUsage = vertexUsage(observed.Usage)
@@ -180,9 +182,7 @@ func (o *vertexObserver) flushTurn() {
 		o.submitted--
 	}
 	if o.usage == nil {
-		o.usage = o.turn
-		o.turn = nil
-		return
+		o.usage = &wire.Usage{}
 	}
 	o.usage.InputTokens = addTokens(o.usage.InputTokens, o.turn.InputTokens)
 	o.usage.OutputTokens = addTokens(o.usage.OutputTokens, o.turn.OutputTokens)
@@ -195,6 +195,7 @@ func (o *vertexObserver) flushTurn() {
 	mergeShare(&o.usage.ImageInputTokens, o.turn.ImageInputTokens)
 	mergeShare(&o.usage.CachedImageInputTokens, o.turn.CachedImageInputTokens)
 	mergeShare(&o.usage.ImageOutputTokens, o.turn.ImageOutputTokens)
+	o.usage.ToolCalls = geminilifecycle.SearchToolCalls(o.searches)
 	o.turn = nil
 }
 

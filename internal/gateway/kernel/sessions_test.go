@@ -326,12 +326,14 @@ func TestGeminiLiveUsageAccumulatesAcrossTurns(t *testing.T) {
 	surface.final = `{"serverContent":{"turnComplete":true}}`
 	surface.upstream = []sessionStep{
 		{read: true}, {write: `{"setupComplete":{}}`},
-		{write: `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":5,"toolUsePromptTokenCount":3,"thoughtsTokenCount":2,"cachedContentTokenCount":4,"totalTokenCount":12,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":6}],"cacheTokensDetails":[{"modality":"IMAGE","tokenCount":2}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":1}]}}`},
+		// groundingMetadata is a serverContent field, https://ai.google.dev/api/live, accessed 2026-11-28.
+		{write: `{"serverContent":{"turnComplete":true,"groundingMetadata":{"webSearchQueries":["a","b"]}},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":5,"toolUsePromptTokenCount":3,"thoughtsTokenCount":2,"cachedContentTokenCount":4,"totalTokenCount":12,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":6}],"cacheTokensDetails":[{"modality":"IMAGE","tokenCount":2}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":1}]}}`},
+		{write: `{"serverContent":{"groundingMetadata":{"webSearchQueries":["c"]}}}`},
 		{write: `{"usageMetadata":{"promptTokenCount":7,"responseTokenCount":3,"thoughtsTokenCount":1,"cachedContentTokenCount":2,"totalTokenCount":99,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":2}],"cacheTokensDetails":[{"modality":"IMAGE","tokenCount":1}]}}`},
 		{write: `{"serverContent":{"turnComplete":true}}`},
 	}
 	settled := settledSessionUsage(t, runSessionCase(t, surface, sessionCondition{name: "two turns"}))
-	const want = `{"input_tokens":20,"output_tokens":11,"total_tokens":119,"cached_input_tokens":6,"audio_input_tokens":8,"audio_output_tokens":1,"cached_image_input_tokens":3,"reasoning_tokens":3}`
+	const want = `{"input_tokens":20,"output_tokens":11,"total_tokens":119,"cached_input_tokens":6,"audio_input_tokens":8,"audio_output_tokens":1,"cached_image_input_tokens":3,"tool_calls":{"google_search_prompt":1,"google_search_query":3},"reasoning_tokens":3}`
 	if got, err := json.Marshal(settled); err != nil || string(got) != want {
 		t.Fatalf("usage = %s, want %s: %v", got, want, err)
 	}
@@ -392,10 +394,12 @@ func TestNativeDuplexUsageAccounting(t *testing.T) {
 		complete       bool
 	}{
 		{"Vertex sums turns and reads trailing usage", vertex, nil, []string{
+			// grounding_metadata is server content, https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/multimodal-live, accessed 2026-11-28.
+			`{"serverContent":{"groundingMetadata":{"webSearchQueries":["a","b"]}}}`,
 			`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":5,"toolUsePromptTokenCount":3,"thoughtsTokenCount":2,"cachedContentTokenCount":4,"totalTokenCount":12,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":6}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":1}]}}`,
-			`{"serverContent":{"turnComplete":true}}`,
+			`{"serverContent":{"turnComplete":true,"groundingMetadata":{"webSearchQueries":["c"]}}}`,
 			`{"usageMetadata":{"promptTokenCount":7,"responseTokenCount":3,"totalTokenCount":99,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":2}]}}`,
-		}, `{"input_tokens":20,"output_tokens":10,"total_tokens":119,"cached_input_tokens":4,"audio_input_tokens":8,"audio_output_tokens":1,"reasoning_tokens":2}`, true},
+		}, `{"input_tokens":20,"output_tokens":10,"total_tokens":119,"cached_input_tokens":4,"audio_input_tokens":8,"audio_output_tokens":1,"tool_calls":{"google_search_prompt":1,"google_search_query":3},"reasoning_tokens":2}`, true},
 		{"Vertex turn without usage", vertex, nil, []string{`{"serverContent":{"turnComplete":true}}`}, `null`, false},
 		{"Nova Sonic keeps the largest running total", bedrock, nil, []string{
 			`{"event":{"completionStart":{}}}`,

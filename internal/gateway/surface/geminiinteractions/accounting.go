@@ -3,6 +3,8 @@ package geminiinteractions
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -11,6 +13,11 @@ import (
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/usage"
 )
+
+type modalityTokens struct {
+	Modality string `json:"modality"`
+	Tokens   int64  `json:"tokens"`
+}
 
 type snapshotInstaller interface {
 	InstallSnapshots(context.Context, []limits.Snapshot) error
@@ -57,55 +64,44 @@ func interactionUsage(object oif.Value) *wire.Usage {
 		return nil
 	}
 	var native struct {
-		Input            *int64                            `json:"total_input_tokens"`
-		Output           *int64                            `json:"total_output_tokens"`
-		Cached           *int64                            `json:"total_cached_tokens"`
-		Thoughts         *int64                            `json:"total_thought_tokens"`
-		ToolUse          *int64                            `json:"total_tool_use_tokens"`
-		Total            *int64                            `json:"total_tokens"`
-		PromptDetails    []geminilifecycle.LiveUsageDetail `json:"prompt_tokens_details"`
-		CacheDetails     []geminilifecycle.LiveUsageDetail `json:"cache_tokens_details"`
-		CandidateDetails []geminilifecycle.LiveUsageDetail `json:"candidates_tokens_details"`
-		ResponseDetails  []geminilifecycle.LiveUsageDetail `json:"response_tokens_details"`
+		Input            *int64           `json:"total_input_tokens"`
+		Output           *int64           `json:"total_output_tokens"`
+		Cached           *int64           `json:"total_cached_tokens"`
+		Thoughts         *int64           `json:"total_thought_tokens"`
+		ToolUse          *int64           `json:"total_tool_use_tokens"`
+		Total            *int64           `json:"total_tokens"`
+		InputModalities  []modalityTokens `json:"input_tokens_by_modality"`
+		CachedModalities []modalityTokens `json:"cached_tokens_by_modality"`
+		OutputModalities []modalityTokens `json:"output_tokens_by_modality"`
 	}
 	if json.Unmarshal(usageValue.Bytes(), &native) != nil || native.Input == nil || native.Output == nil || *native.Input < 0 || *native.Output < 0 || native.Cached != nil && (*native.Cached < 0 || *native.Cached > *native.Input) {
+		return nil
+	}
+	if slices.ContainsFunc(slices.Concat(native.InputModalities, native.CachedModalities, native.OutputModalities), func(count modalityTokens) bool { return count.Tokens < 0 }) {
 		return nil
 	}
 	extended := kernel.GeminiExtendedUsage(*native.Input, *native.Output, native.Cached, native.Thoughts, native.ToolUse, native.Total)
 	if extended == nil {
 		return nil
 	}
-	if audio, image := kernel.GeminiUsageDetails(native.PromptDetails); audio > 0 || image > 0 {
-		if audio > 0 {
-			extended.AudioInputTokens = &audio
-		}
-		if image > 0 {
-			extended.ImageInputTokens = &image
-		}
-	}
-	if audio, image := kernel.GeminiUsageDetails(native.CacheDetails); audio > 0 || image > 0 {
-		if audio > 0 {
-			extended.CachedAudioInputTokens = &audio
-		}
-		if image > 0 {
-			extended.CachedImageInputTokens = &image
-		}
-	}
-	if audio, image := kernel.GeminiUsageDetails(native.CandidateDetails); audio > 0 || image > 0 {
-		if audio > 0 {
-			extended.AudioOutputTokens = &audio
-		}
-		if image > 0 {
-			extended.ImageOutputTokens = &image
-		}
-	}
-	if audio, image := kernel.GeminiUsageDetails(native.ResponseDetails); audio > 0 || image > 0 {
-		if audio > 0 {
-			extended.AudioOutputTokens = &audio
-		}
-		if image > 0 {
-			extended.ImageOutputTokens = &image
-		}
-	}
+	extended.AudioInputTokens, extended.ImageInputTokens = modalityShares(native.InputModalities)
+	extended.CachedAudioInputTokens, extended.CachedImageInputTokens = modalityShares(native.CachedModalities)
+	extended.AudioOutputTokens, extended.ImageOutputTokens = modalityShares(native.OutputModalities)
 	return extended
+}
+
+func modalityShares(counts []modalityTokens) (audio, image *int64) {
+	details := make([]geminilifecycle.LiveUsageDetail, len(counts))
+	for i, count := range counts {
+		details[i] = geminilifecycle.LiveUsageDetail{Modality: strings.ToUpper(count.Modality), TokenCount: count.Tokens}
+	}
+	audioTokens, imageTokens := kernel.GeminiUsageDetails(details)
+	return positive(audioTokens), positive(imageTokens)
+}
+
+func positive(tokens int64) *int64 {
+	if tokens <= 0 {
+		return nil
+	}
+	return &tokens
 }

@@ -22,6 +22,10 @@ func TestInteractionUsageAccounting(t *testing.T) {
 		{"negative thoughts", `{"usage":{"total_input_tokens":10,"total_output_tokens":5,"total_thought_tokens":-1}}`, `null`},
 		{"cached above input", `{"usage":{"total_input_tokens":10,"total_output_tokens":5,"total_cached_tokens":11}}`, `null`},
 		{"fractional count", `{"usage":{"total_input_tokens":10.5,"total_output_tokens":5}}`, `null`},
+		// Usage and ModalityTokens in https://ai.google.dev/static/api/interactions.openapi.json, accessed 2026-11-28.
+		{"modality shares", `{"usage":{"total_input_tokens":20,"total_output_tokens":9,"total_cached_tokens":8,"input_tokens_by_modality":[{"modality":"text","tokens":5},{"modality":"audio","tokens":7},{"modality":"image","tokens":3},{"modality":"video","tokens":5}],"cached_tokens_by_modality":[{"modality":"audio","tokens":2},{"modality":"image","tokens":4}],"output_tokens_by_modality":[{"modality":"text","tokens":2},{"modality":"audio","tokens":6},{"modality":"image","tokens":1}]}}`,
+			`{"input_tokens":20,"output_tokens":9,"total_tokens":29,"cached_input_tokens":8,"audio_input_tokens":7,"cached_audio_input_tokens":2,"audio_output_tokens":6,"image_input_tokens":8,"cached_image_input_tokens":4,"image_output_tokens":1}`},
+		{"negative modality tokens", `{"usage":{"total_input_tokens":10,"total_output_tokens":5,"output_tokens_by_modality":[{"modality":"audio","tokens":-1}]}}`, `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
