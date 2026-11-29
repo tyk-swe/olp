@@ -10,7 +10,10 @@
     usageSeries,
     usageBreakdown
   } from '#lib/features/usage/usage.js';
-  import type { UsageState } from '#lib/features/usage/usageState.js';
+  import {
+    dimensionLabels,
+    type UsageState
+  } from '#lib/features/usage/usageState.js';
 
   type Report = {
     summary: Awaited<ReturnType<typeof usageSummary>>;
@@ -27,6 +30,7 @@
   } = $props();
 
   const estimate = $derived(presentEstimate(report.summary));
+  const dimensionLabel = $derived(dimensionLabels[applied.dimension]);
 </script>
 
 <section class="metric-grid usage-metrics" aria-label="Usage summary">
@@ -63,9 +67,9 @@
       )}
     </strong>
     <small>
-      in — {formatCompact(report.summary.audio_output_tokens)} · {formatCompact(
-        report.summary.image_output_tokens
-      )} out
+      Audio and image input. Output {formatCompact(
+        report.summary.audio_output_tokens
+      )} · {formatCompact(report.summary.image_output_tokens)}
     </small>
   </article>
   <article class="card metric-card">
@@ -74,36 +78,35 @@
   </article>
   <article class="card metric-card">
     <p>Allocated commitment</p>
-    <small>
-      Provisioned-capacity share priced at zero above, allocated across the
-      period's committed usage.
-    </small>
     <strong>
       {formatCost(report.summary.allocated_commitment, report.summary.currency)}
     </strong>
+    <small>
+      Share of provisioned capacity, priced at zero above and spread across the
+      period's committed usage.
+    </small>
   </article>
   <article class="card metric-card">
     <p>Charge</p>
-    <small>
-      What consumers are billed under the applicable rate card; identical to
-      cost when no card applies.
-    </small>
     <strong class:unpriced={report.summary.charge == null}>
       {formatCost(report.summary.charge, report.summary.currency)}
     </strong>
+    <small>
+      What consumers pay under the rate card. Same as cost when no card applies.
+    </small>
     {#if report.summary.uncharged_attempt_count > 0}<span class="badge warning">
         {report.summary.uncharged_attempt_count} uncharged
       </span>{/if}
   </article>
   <article class="card metric-card">
     <p>Estimated cost</p>
-    <small>
-      Estimate from recorded, priced usage. Review delivery and coverage above;
-      this is not an upstream invoice.
-    </small>
     <strong class:unpriced={report.summary.estimated_cost == null}>
       {formatCost(report.summary.estimated_cost, report.summary.currency)}
     </strong>
+    <small>
+      Estimate from recorded, priced usage, not an upstream invoice. Check
+      delivery and coverage above.
+    </small>
   </article>
   <article class="card metric-card">
     <p>Input estimate error</p>
@@ -126,16 +129,13 @@
 
 <UnpricedBreakdown filters={applied.filters} />
 
-<section class="breakdown" aria-labelledby="breakdown-title">
+<section class="section" aria-labelledby="breakdown-title">
   <div class="section-heading">
-    <div>
-      <p class="eyebrow">Breakdown</p>
-      <h2 id="breakdown-title">
-        By {applied.dimension === 'attribution'
-          ? `attribution: ${applied.filters.attribution_key ?? ''}`
-          : applied.dimension.replace('_', ' ')}
-      </h2>
-    </div>
+    <h2 id="breakdown-title">
+      {dimensionLabel} breakdown{applied.dimension === 'attribution'
+        ? ` (${applied.filters.attribution_key ?? ''})`
+        : ''}
+    </h2>
     <span class="badge">Top {report.breakdown.length}</span>
   </div>
   {#if report.breakdown.length === 0}
@@ -146,11 +146,11 @@
     <ScrollTable label="Usage breakdown">
       <table class="data-table">
         <caption class="sr-only">
-          Usage breakdown by {applied.dimension}
+          Usage breakdown by {dimensionLabel}
         </caption>
         <thead>
           <tr>
-            <th scope="col">{applied.dimension.replace('_', ' ')}</th>
+            <th scope="col">{dimensionLabel}</th>
             <th scope="col" class="num">Requests</th>
             <th scope="col" class="num">Input tokens</th>
             <th scope="col" class="num">Cached input</th>
@@ -226,13 +226,9 @@
 </section>
 
 <style>
-  /* Five summary cards do not divide into the shared four-column grid, so this
-     page fits as many as the row holds. Scoped to its own class and its own
-     widths so Health and Models keep the shared 4 -> 2 -> 1 rhythm, and so the
-     app.css breakpoints below still take over on narrow screens. */
-  @media (min-width: 56.0625rem) {
+  @media (min-width: 64.0625rem) {
     .metric-grid.usage-metrics {
-      grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
   }
   .usage-metrics small {
@@ -243,21 +239,5 @@
   }
   .unpriced {
     color: var(--warning);
-  }
-  .breakdown {
-    margin-top: 2rem;
-  }
-  .section-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 0.75rem;
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
   }
 </style>

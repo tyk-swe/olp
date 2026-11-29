@@ -55,8 +55,6 @@
     top: 12,
     bottom: 36
   });
-  const uid = $props.id();
-  const gradientId = `usage-area-${uid}`;
   const bucketLabel = $derived(granularity === 'day' ? formatDay : formatDate);
   const chart = $derived(buildUsageChart(points, bounds));
 
@@ -90,18 +88,15 @@
 </script>
 
 <figure
-  class="usage-chart"
+  class="card usage-chart"
   aria-labelledby="usage-chart-title"
   aria-describedby="usage-chart-description"
 >
   <figcaption>
-    <div>
-      <h2 id="usage-chart-title">{title}</h2>
-      <p id="usage-chart-description">
-        Request count by time bucket. Exact values follow the chart.
-      </p>
-    </div>
-    <span class="legend"><span aria-hidden="true"></span>Requests</span>
+    <h2 id="usage-chart-title">{title}</h2>
+    <p id="usage-chart-description">
+      Request count by time bucket. Exact values follow the chart.
+    </p>
   </figcaption>
   {#if points.length === 0}
     <div class="chart-empty">
@@ -152,12 +147,6 @@
         onkeydown={handleKey}
       />
       <svg viewBox={`0 0 ${bounds.width} ${bounds.height}`} aria-hidden="true">
-        <defs>
-          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" class="area-top" />
-            <stop offset="1" class="area-bottom" />
-          </linearGradient>
-        </defs>
         {#each chart.ticks as tick (tick.y)}
           <line
             class="grid"
@@ -184,23 +173,17 @@
             y2={bounds.height - bounds.bottom}
           />
         {/if}
-        <g class="plot">
-          <polygon
-            class="area"
-            points={chart.area}
-            fill={`url(#${gradientId})`}
+        <polygon class="area" points={chart.area} />
+        <polyline class="series" points={chart.polyline} />
+        {#each chart.coordinates as point, index (points[index].bucket)}
+          <circle
+            class="point"
+            class:active={index === activeIndex}
+            cx={point.x}
+            cy={point.y}
+            r={index === activeIndex ? 4.5 : 2.5}
           />
-          <polyline class="series" points={chart.polyline} />
-          {#each chart.coordinates as point, index (points[index].bucket)}
-            <circle
-              class="point"
-              class:active={index === activeIndex}
-              cx={point.x}
-              cy={point.y}
-              r={index === activeIndex ? 4.5 : 2.5}
-            />
-          {/each}
-        </g>
+        {/each}
         <text class="axis-label" x={bounds.left} y={bounds.height - 8}>
           {bucketLabel(points[0].bucket)}
         </text>
@@ -223,43 +206,12 @@
 <style>
   .usage-chart {
     margin: 1rem 0 0;
-    padding: 1.5rem;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-card);
-    background: transparent;
-  }
-  figcaption {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+    padding: var(--pad-card);
   }
   figcaption p {
-    margin: 0.25rem 0 0;
+    margin-top: 0.25rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
-  }
-  .legend {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  .legend span {
-    width: 1rem;
-    height: 2px;
-    background: var(--chart);
   }
   .chart-empty {
     margin-top: 1rem;
@@ -272,7 +224,6 @@
     min-height: 1.5rem;
     margin-top: 1rem;
     color: var(--foreground-subtle);
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
   }
@@ -284,7 +235,7 @@
     width: 100%;
     height: 18rem;
     margin-top: 0.35rem;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-item);
     cursor: crosshair;
   }
   .chart:has(:focus-visible) {
@@ -308,25 +259,15 @@
   }
   .grid {
     stroke: var(--border-hairline);
-    stroke-dasharray: 2 4;
     stroke-width: 1;
   }
   .crosshair {
     stroke: var(--border-strong);
-    stroke-dasharray: 3 3;
     stroke-width: 1;
   }
-  /* The series and its area draw in from the left when the chart renders. */
-  .plot {
-    animation: draw-x var(--dur-slow) var(--ease-out) backwards;
-  }
-  .area-top {
-    stop-color: var(--chart);
-    stop-opacity: 0.28;
-  }
-  .area-bottom {
-    stop-color: var(--chart);
-    stop-opacity: 0;
+  .area {
+    fill: var(--chart);
+    fill-opacity: 0.08;
   }
   .series {
     fill: none;
@@ -336,36 +277,28 @@
     stroke-linecap: round;
   }
   .point {
-    fill: var(--canvas);
+    fill: var(--surface);
     stroke: var(--chart);
     stroke-width: 1.5;
   }
   .point.active {
     fill: var(--chart);
-    stroke: var(--foreground-hover);
+    stroke: var(--foreground);
   }
   .axis-label {
     fill: var(--foreground-subtle);
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
   }
-  @media (max-width: 36rem) {
+  @media (max-width: 40rem) {
     .usage-chart {
       padding: 1rem;
     }
     .chart {
       height: 15rem;
     }
-    figcaption {
-      display: grid;
-    }
   }
   @media (forced-colors: active) {
-    .legend span {
-      background: CanvasText;
-    }
     .area {
       display: none;
     }

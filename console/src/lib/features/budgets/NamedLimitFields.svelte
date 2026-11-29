@@ -33,7 +33,7 @@
       </div>
       <LimitFields prefix={`route-limit-${row.id}`} bind:form={row.limits} />
       <button
-        class="button button-secondary"
+        class="button button-quiet button-sm"
         type="button"
         onclick={() => {
           form = form.filter((entry) => entry.id !== row.id);
@@ -67,9 +67,11 @@
   .limit-row {
     display: grid;
     gap: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    padding: 1rem;
+    border-top: 1px solid var(--border-hairline);
+    padding-top: 1rem;
     margin: 1rem 0;
+  }
+  .limit-row button {
+    justify-self: start;
   }
 </style>

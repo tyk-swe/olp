@@ -5,7 +5,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { currentBudgetLimit } from '../budgetLimit.js';
-  import { costBasisLabels } from '../limitForm.js';
+  import { costBasisLabels, limitFields } from '../limitForm.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -46,11 +46,7 @@
 
   let creating = $state(false);
 
-  const rateFields = [
-    'requests_per_minute',
-    'tokens_per_minute',
-    'max_concurrency'
-  ] as const;
+  const rateFields = limitFields.filter((field) => field.numeric);
 
   let editingId = $state('');
   let editingGroup = $state.raw<BudgetGroup | null>(null);
@@ -144,10 +140,10 @@
   {#if error}<p class="field-error" id={errorId}>{error}</p>{/if}
 {/snippet}
 
-<section class="groups-panel" aria-labelledby="budget-groups-heading">
+<section aria-labelledby="budget-groups-heading">
   <div class="toolbar">
     <h2 id="budget-groups-heading" class="sr-only">Budget groups</h2>
-    <p class="section-help">
+    <p class="lede">
       Keys in a group share one spending limit and keep their own rate limits.
       {#if !services.limitsEnforced}Limits are saved but not enforced yet.{/if}
     </p>
@@ -257,11 +253,9 @@
                   <strong>{group.name}</strong>{#if group.limit_template}<br
                     /><small>
                       Template: {group.limit_template}
-                    </small>{/if}{#each rateFields as field (field)}{#if group.effective_limits?.[field] != null}<br
+                    </small>{/if}{#each rateFields as { key, label } (key)}{#if group.effective_limits?.[key] != null}<br
                       /><small>
-                        {field.replaceAll('_', ' ')}: {group.effective_limits?.[
-                          field
-                        ]}
+                        {label}: {group.effective_limits?.[key]}
                       </small>{/if}{/each}
                 </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
                   {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(
@@ -328,26 +322,17 @@
       </table>
     </ScrollTable>
     {#if items.some((group) => !group.budget.enforcement_active)}
-      <p class="section-help">
-        Limits are stored policy only; accrued amounts are not live accounting
-        on this installation.
+      <p class="section-help enforcement-note">
+        Limits are saved but not enforced on this installation, so accrued
+        amounts are not live.
       </p>
     {/if}
   </QueryView>
 </section>
 
 <style>
-  .groups-panel {
-    display: grid;
-    gap: 1rem;
-    margin-top: 1.5rem;
-    padding: 1.5rem;
-  }
-  .groups-panel h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+  .enforcement-note {
+    margin-top: 0.75rem;
   }
   td small {
     color: var(--foreground-muted);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { formatDate, statusLabel } from '#lib/format.js';
+  import { formatDate, stateTitle, statusLabel } from '#lib/format.js';
   import { timeOrder } from '#lib/listing/filters.js';
   import type { RequestSummary } from '#lib/domain/requests/api.js';
 
@@ -26,8 +26,8 @@
     Session timeline <small class="mono">{sessionId}</small>
   </h2>
   <p class="section-help">
-    Current page, oldest first; use request pagination for earlier or later
-    pages.
+    Shows this page of requests, oldest first. Use the page controls to see
+    earlier or later requests.
   </p>
   {#if sessionItems.length}
     <ol class="session-list">
@@ -37,12 +37,17 @@
             {formatDate(request.started_at)}
           </time>
           <span>
-            {request.route} · {request.operation} · {statusLabel(
+            {request.route} · {stateTitle(request.operation)} · {statusLabel(
               request.status_code,
               request.error_class
             )}
           </span>
-          <a href={resolve(`requests/${request.id}${page.url.search}`)}>View</a>
+          <a
+            class="table-link"
+            href={resolve(`requests/${request.id}${page.url.search}`)}
+          >
+            View
+          </a>
         </li>
       {/each}
     </ol>
@@ -55,19 +60,12 @@
   .session-card {
     display: grid;
     gap: 0.75rem;
-    padding: 1rem;
-    margin-bottom: 1rem;
-  }
-  .session-card h2 {
-    margin: 0;
-    font-size: 0.9rem;
-    font-weight: 500;
+    margin-top: var(--space);
+    padding: var(--pad-card);
   }
   .session-list {
-    margin: 0;
-    padding-left: 1.25rem;
-    font-size: 0.8rem;
     color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
   .session-list li {
     display: flex;

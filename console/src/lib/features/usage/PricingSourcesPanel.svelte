@@ -2,6 +2,8 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -56,8 +58,6 @@
     staleTime: Infinity
   }));
 
-  let notice = $state('');
-
   let createName = $state('');
   let createFormat = $state<PricingSourceFormat>('prices');
   let createUrl = $state('');
@@ -109,7 +109,6 @@
   async function submitCreate(event: SubmitEvent) {
     event.preventDefault();
     if (!canEdit || create.busy || !createReady) return;
-    notice = '';
     await create.submit(
       {
         name: createName.trim(),
@@ -120,7 +119,7 @@
       async () => {
         createName = createUrl = '';
         createFormat = 'prices';
-        notice = 'Pricing source created.';
+        notify('Pricing source created.');
         await queryClient.invalidateQueries(
           { queryKey: pricingKeys.sources() },
           { throwOnError: true }
@@ -149,7 +148,6 @@
       (source.format === 'prices' && !editUrl.trim())
     )
       return;
-    notice = '';
     await editAction.run(
       () =>
         updatePricingSource(source, {
@@ -159,7 +157,7 @@
         }),
       () => {
         editId = '';
-        notice = 'Pricing source updated.';
+        notify('Pricing source updated.');
       },
       {
         key: source.id,
@@ -175,7 +173,6 @@
 
   async function toggle(source: PricingSource) {
     if (!canEdit || busy) return;
-    notice = '';
     await toggleAction.run(
       () => updatePricingSource(source, { enabled: !source.enabled }),
       undefined,
@@ -186,7 +183,6 @@
 
   async function refresh(source: PricingSource) {
     if (!canEdit || busy) return;
-    notice = '';
     await refreshAction.run(
       () => refreshPricingSource(source),
       async (result) => {
@@ -195,9 +191,12 @@
           ...snapshots,
           [source.id]: await listPricingSourceSnapshots(source)
         };
-        notice = `Snapshot ${result.snapshot.sha256.slice(0, 12)}… fetched: ${result.diff.added_count} added, ${result.diff.changed_count} changed, ${result.diff.removed_count} removed against the latest revision.`;
-        if (result.skipped.length)
-          notice += ` ${result.skipped.length} catalog prices name a vendor or operation this release does not know and were skipped.`;
+        const summary = `Snapshot ${result.snapshot.sha256.slice(0, 12)}… fetched: ${result.diff.added_count} added, ${result.diff.changed_count} changed, ${result.diff.removed_count} removed against the latest revision.`;
+        notify(
+          result.skipped.length
+            ? `${summary} ${result.skipped.length} catalog prices name a vendor or operation this release does not know and were skipped.`
+            : summary
+        );
       },
       {
         key: source.id,
@@ -222,7 +221,6 @@
     if (!canEdit || busy) return;
     const checked = validatePublication(publishEffectiveAt, publishOverrides);
     if (!publish.check(checked)) return focusProblem();
-    notice = '';
     const accepted = await publish.submit(
       { snapshot: { id: snapshot.id }, input: checked.value },
       (submission, requestId) =>
@@ -233,7 +231,9 @@
         ),
       async (revision) => {
         publishId = '';
-        notice = `Published pricing revision ${revision.revision} from ${snapshot.sha256.slice(0, 12)}….`;
+        notify(
+          `Published pricing revision ${revision.revision} from ${snapshot.sha256.slice(0, 12)}….`
+        );
         await queryClient.invalidateQueries(
           { queryKey: pricingKeys.root },
           { throwOnError: true }
@@ -244,7 +244,7 @@
         serverFields: publicationServerFields,
         failure: (cause, stage) =>
           stage === 'accept'
-            ? `${notice} Refresh failed. ${errorMessage(cause)}`
+            ? `Pricing revision published, but refreshing failed. ${errorMessage(cause)}`
             : errorMessage(cause, 'The snapshot could not be published.')
       }
     );
@@ -252,28 +252,19 @@
   }
 </script>
 
-<section
-  class="settings-section"
-  aria-labelledby="pricing-sources-title"
-  bind:this={panel}
->
-  <div class="section-heading">
-    <div>
-      <h2 class="sr-only" id="pricing-sources-title">Pricing sources</h2>
-      <p>
-        Sources publish external price documents into immutable revisions. A
-        source is advisory: negotiated rates need publish-time overrides.
-        Refreshing never publishes on its own. A signed reference catalog is
-        verified against the keys this release trusts before any price is read.
-      </p>
-    </div>
-  </div>
+<section aria-labelledby="pricing-sources-title" bind:this={panel}>
+  <h2 class="sr-only" id="pricing-sources-title">Pricing sources</h2>
+  <p class="section-help">
+    Refreshing a source never publishes on its own, and its prices are advisory,
+    so add overrides for negotiated rates when you publish an immutable
+    revision. A signed reference catalog is verified against the keys this
+    release trusts before any price is read.
+  </p>
 
-  {#if !canEdit}<p class="section-help">
+  {#if !canEdit}<ReadOnlyNote>
       Your role can view pricing sources but not change them.
-    </p>{/if}
+    </ReadOnlyNote>{/if}
   {#if error}<Callout tone="danger">{error}</Callout>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
 
   {#if canEdit}
     <PricingSourceCreateForm
@@ -296,7 +287,7 @@
   >
     {#snippet empty()}
       <EmptyState title="No pricing sources">
-        Revisions can still be created manually below.
+        You can still create revisions by hand on the Revisions tab.
       </EmptyState>
     {/snippet}
     <div class="source-list">
@@ -328,21 +319,21 @@
               {#if canEdit}
                 <div class="row-actions">
                   <button
-                    class="text-button"
+                    class="button button-secondary button-sm"
                     type="button"
                     disabled={Boolean(busy)}
                     onclick={() => refresh(source)}
                   >
                     {busy === source.id ? 'Fetching…' : 'Refresh'}
                   </button><button
-                    class="text-button"
+                    class="button button-quiet button-sm"
                     type="button"
                     disabled={Boolean(busy)}
                     onclick={() => startEdit(source)}
                   >
                     Edit
                   </button><button
-                    class="text-button"
+                    class="button button-quiet button-sm"
                     type="button"
                     disabled={Boolean(busy)}
                     onclick={() => toggle(source)}
@@ -376,21 +367,25 @@
   .source-list {
     display: grid;
     gap: 0.75rem;
+    margin-top: 1.5rem;
   }
   .source-row {
     display: grid;
     gap: 0.75rem;
-    padding: 1rem 1.25rem;
+    padding: var(--pad-card);
   }
   .source-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
   }
   .source-head > div:first-child {
     display: grid;
+    min-width: 0;
     gap: 0.2rem;
+    overflow-wrap: anywhere;
   }
   .source-head small {
     color: var(--foreground-muted);
@@ -398,7 +393,7 @@
   }
   .row-actions {
     display: flex;
-    gap: 0.75rem;
-    white-space: nowrap;
+    flex-wrap: wrap;
+    gap: var(--space-tight);
   }
 </style>

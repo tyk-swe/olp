@@ -1,6 +1,7 @@
 <script lang="ts">
   import FormField from '#lib/components/FormField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
+  import { stateTitle } from '#lib/format.js';
   import PriceFields from './PriceFields.svelte';
   import { operationKinds } from './history/api';
   import { emptyPriceRow } from './priceEntry.js';
@@ -70,7 +71,7 @@
     </FormField>
   </div>
   {#each draft.rows as row, index (index)}
-    <fieldset class="extra-components card">
+    <fieldset class="explicit-price">
       <legend>Explicit price {index + 1}</legend>
       <div class="form-grid">
         <div class="form-field">
@@ -116,41 +117,41 @@
             disabled={!canEdit}
           >
             {#each operationKinds as option (option)}<option value={option}>
-                {option}
+                {stateTitle(option)}
               </option>{/each}
           </select>
         </div>
+        <PriceFields
+          idPrefix={`card-${index}`}
+          {canEdit}
+          bind:inputPrice={row.inputPrice}
+          bind:cachedInputPrice={row.cachedInputPrice}
+          bind:cacheWritePrice={row.cacheWritePrice}
+          bind:cacheWrite5mPrice={row.cacheWrite5mPrice}
+          bind:cacheWrite1hPrice={row.cacheWrite1hPrice}
+          bind:outputPrice={row.outputPrice}
+          bind:unitPrice={row.unitPrice}
+          bind:audioInputPrice={row.audioInputPrice}
+          bind:cachedAudioInputPrice={row.cachedAudioInputPrice}
+          bind:audioOutputPrice={row.audioOutputPrice}
+          bind:imageInputPrice={row.imageInputPrice}
+          bind:cachedImageInputPrice={row.cachedImageInputPrice}
+          bind:imageOutputPrice={row.imageOutputPrice}
+          bind:perRequestPrice={row.perRequestPrice}
+          bind:trainingPrice={row.trainingPrice}
+          bind:storagePrice={row.storagePrice}
+          bind:cacheStoragePrice={row.cacheStoragePrice}
+          bind:containerFees={row.containerFees}
+          bind:batchMultiplier={row.batchMultiplier}
+          bind:toolFees={row.toolFees}
+          bind:tiers={row.tiers}
+          bind:windowZone={row.windowZone}
+          bind:windowPeriods={row.windowPeriods}
+        />
       </div>
-      <PriceFields
-        idPrefix={`card-${index}`}
-        {canEdit}
-        bind:inputPrice={row.inputPrice}
-        bind:cachedInputPrice={row.cachedInputPrice}
-        bind:cacheWritePrice={row.cacheWritePrice}
-        bind:cacheWrite5mPrice={row.cacheWrite5mPrice}
-        bind:cacheWrite1hPrice={row.cacheWrite1hPrice}
-        bind:outputPrice={row.outputPrice}
-        bind:unitPrice={row.unitPrice}
-        bind:audioInputPrice={row.audioInputPrice}
-        bind:cachedAudioInputPrice={row.cachedAudioInputPrice}
-        bind:audioOutputPrice={row.audioOutputPrice}
-        bind:imageInputPrice={row.imageInputPrice}
-        bind:cachedImageInputPrice={row.cachedImageInputPrice}
-        bind:imageOutputPrice={row.imageOutputPrice}
-        bind:perRequestPrice={row.perRequestPrice}
-        bind:trainingPrice={row.trainingPrice}
-        bind:storagePrice={row.storagePrice}
-        bind:cacheStoragePrice={row.cacheStoragePrice}
-        bind:containerFees={row.containerFees}
-        bind:batchMultiplier={row.batchMultiplier}
-        bind:toolFees={row.toolFees}
-        bind:tiers={row.tiers}
-        bind:windowZone={row.windowZone}
-        bind:windowPeriods={row.windowPeriods}
-      />
       <button
         type="button"
-        class="text-button"
+        class="button button-quiet button-sm"
         onclick={() => {
           draft.rows = draft.rows.filter((_, i) => i !== index);
           onRemovePrice();
@@ -162,7 +163,7 @@
   {/each}
   <button
     type="button"
-    class="text-button"
+    class="button button-secondary button-sm add"
     onclick={() => {
       draft.rows = [...draft.rows, emptyPriceRow(kinds[0]?.kind ?? '')];
     }}
@@ -177,11 +178,38 @@
     >
       {error}
     </p>{/if}
-  <button
-    class="button button-primary"
-    type="submit"
-    disabled={!canEdit || busy}
-  >
-    {busy ? 'Publishing…' : 'Publish revision'}
-  </button>
+  <div class="form-actions">
+    <button
+      class="button button-primary"
+      type="submit"
+      disabled={!canEdit || busy}
+    >
+      {busy ? 'Publishing…' : 'Publish revision'}
+    </button>
+  </div>
 </form>
+
+<style>
+  .revision-form {
+    display: grid;
+    gap: var(--space);
+    padding-block: 0.5rem;
+  }
+  .explicit-price {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    margin-bottom: 0.75rem;
+    padding: 0;
+    font-weight: 600;
+  }
+  .explicit-price > .button {
+    margin-top: 0.75rem;
+  }
+  .add {
+    justify-self: start;
+  }
+</style>

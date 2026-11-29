@@ -20,7 +20,8 @@
     targetPicker,
     kinds,
     onSubmit,
-    onReset
+    onReset,
+    onCancel
   }: {
     draft: IncreaseDraft;
     errors: FieldErrors<IncreaseField>;
@@ -32,6 +33,7 @@
     kinds: { value: IncreaseInput['target']['kind']; label: string }[];
     onSubmit: (event: SubmitEvent & { currentTarget: HTMLFormElement }) => void;
     onReset: () => void;
+    onCancel: () => void;
   } = $props();
 
   const targets = $derived<typeof kinds>([
@@ -47,7 +49,7 @@
 
 <form onsubmit={onSubmit}>
   <fieldset disabled={busy || submitted !== null}>
-    <div class="fields">
+    <div class="form-grid">
       <FormField label="Budget boundary" error={errors.kind}>
         {#snippet control(attributes)}
           <select {...attributes} bind:value={draft.kind}>
@@ -162,32 +164,45 @@
       </FormField>
     </div>
   </fieldset>
-  <button class="button button-primary" disabled={busy} type="submit">
-    {submitted ? 'Retry increase' : 'Create increase'}
-  </button>
-  {#if submitted}<button
-      class="button button-secondary"
-      type="button"
-      disabled={busy}
-      onclick={onReset}
-    >
-      Start another request
-    </button>
-    <p>
+  {#if submitted}<p class="section-help">
       Retry preserves the original request to recover a lost response without
       adding another increase.
     </p>{/if}
+  <div class="form-actions">
+    <button
+      class="button button-secondary"
+      type="button"
+      disabled={busy}
+      onclick={onCancel}
+    >
+      Cancel
+    </button>
+    {#if submitted}<button
+        class="button button-secondary"
+        type="button"
+        disabled={busy}
+        onclick={onReset}
+      >
+        Start another request
+      </button>{/if}
+    <button class="button button-primary" disabled={busy} type="submit">
+      {submitted ? 'Retry increase' : 'Create increase'}
+    </button>
+  </div>
 </form>
 
 <style>
-  .fields {
+  form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-    gap: 1rem;
+    gap: var(--space);
   }
   fieldset {
+    min-width: 0;
     border: 0;
     padding: 0;
-    margin: 1rem 0;
+    margin: 0;
+  }
+  .form-actions {
+    justify-content: flex-end;
   }
 </style>

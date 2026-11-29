@@ -3,12 +3,14 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import SavedFilters from '../SavedFilters.svelte';
   import { requestQueries } from '#lib/domain/requests/queries.js';
   import { requestKeys } from '#lib/domain/requests/requestKeys.js';
 
   import RequestTimeline from '#lib/features/usage/history/RequestTimeline.svelte';
   import RequestResults from '#lib/features/usage/history/RequestResults.svelte';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { applyListSearch } from '#lib/listing/urlSync.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
@@ -85,17 +87,22 @@
   description={requestId
     ? 'How this request was routed and what each upstream attempt returned. Prompts and responses are never stored.'
     : 'Every request the gateway handled. Prompts and responses are never stored.'}
+  back={requestId
+    ? { href: resolve(`requests${page.url.search}`), label: 'All requests' }
+    : undefined}
 />
 
-{#if !requestId}<SavedFilters
-    scope="history"
-    search={`?${requestSearch(urlFilters)}`}
-    apply={(search) =>
-      applyListSearch(listState, requestUrl, search.replace(/^\?/, ''))}
-  />{/if}
+{#if !requestId}<div class="toolbar">
+    <SavedFilters
+      scope="history"
+      search={`?${requestSearch(urlFilters)}`}
+      apply={(search) =>
+        applyListSearch(listState, requestUrl, search.replace(/^\?/, ''))}
+    />
+  </div>{/if}
 
-{#if services.pending}<div class="loading-state" role="status">
-    Loading request history…
+{#if services.pending}<div class="service-state">
+    <Skeleton label="Loading request history…" />
   </div>
 {:else if services.error}<div class="service-state">
     <Callout tone="danger">

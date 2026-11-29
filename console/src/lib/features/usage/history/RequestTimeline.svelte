@@ -1,5 +1,6 @@
 <script lang="ts">
   import QueryView from '#lib/components/QueryView.svelte';
+  import { stateLabel } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestDetail } from '#lib/features/usage/history/api.js';
@@ -42,10 +43,7 @@
     {/if}
     {#if detail.data.budget_boundary}
       <p class="inline-problem" role="status">
-        Cost budget exhausted: {detail.data.budget_boundary.replaceAll(
-          '_',
-          ' '
-        )}.
+        Cost budget exhausted: {stateLabel(detail.data.budget_boundary)}.
       </p>
     {/if}
     <RequestFacts data={detail.data} />

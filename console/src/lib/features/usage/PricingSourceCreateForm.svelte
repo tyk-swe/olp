@@ -26,7 +26,7 @@
   };
 </script>
 
-<form class="card source-form" onsubmit={onSubmit}>
+<form class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
     <div class="form-field">
       <label for="source-name">Source name</label><input
@@ -68,14 +68,3 @@
     {busy ? 'Creating…' : 'Create pricing source'}
   </button>
 </form>
-
-<style>
-  .source-form {
-    display: grid;
-    gap: 1rem;
-    padding: 1.25rem;
-  }
-  .full {
-    grid-column: 1 / -1;
-  }
-</style>

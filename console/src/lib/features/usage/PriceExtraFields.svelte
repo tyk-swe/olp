@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { stateTitle } from '#lib/format.js';
   import type {
     TierRow,
     ToolFeeRow,
@@ -39,35 +40,39 @@
 
 <fieldset class="extra-components" disabled={!canEdit}>
   <legend>Additional components</legend>
-  <p class="muted">
-    Tool fees bill each invocation; tiers replace the per-million rate set above
-    an input threshold; windows multiply the charge by time of day.
+  <p class="section-help">
+    Tool fees bill each call. Tiers replace the per-million rates above an input
+    threshold. Time windows multiply the charge by time of day.
   </p>
-  <div class="component-rows" aria-label="Container session fees">
+  <div class="component-rows" role="group" aria-label="Container session fees">
     <p>Container session fees by memory tier</p>
     {#each containerFees as row, index (index)}
       <div class="component-row">
-        <label class="sr-only" for={`${idPrefix}-container-tier-${index}`}>
-          Container memory tier
-        </label>
-        <input
-          id={`${idPrefix}-container-tier-${index}`}
-          bind:value={row.tier}
-          placeholder="1g"
-          class="mono"
-        />
-        <label class="sr-only" for={`${idPrefix}-container-fee-${index}`}>
-          Fee per session
-        </label>
-        <input
-          id={`${idPrefix}-container-fee-${index}`}
-          bind:value={row.fee}
-          inputmode="decimal"
-          placeholder="0.03"
-        />
+        <div class="form-field">
+          <label for={`${idPrefix}-container-tier-${index}`}>
+            Container memory tier
+          </label>
+          <input
+            id={`${idPrefix}-container-tier-${index}`}
+            bind:value={row.tier}
+            placeholder="1g"
+            class="mono"
+          />
+        </div>
+        <div class="form-field">
+          <label for={`${idPrefix}-container-fee-${index}`}>
+            Fee per session
+          </label>
+          <input
+            id={`${idPrefix}-container-fee-${index}`}
+            bind:value={row.fee}
+            inputmode="decimal"
+            placeholder="0.03"
+          />
+        </div>
         <button
           type="button"
-          class="text-button"
+          class="button button-quiet button-sm"
           onclick={() => {
             containerFees = containerFees.filter(
               (_: ContainerFeeRow, i: number) => i !== index
@@ -80,7 +85,7 @@
     {/each}
     <button
       type="button"
-      class="text-button"
+      class="button button-secondary button-sm add"
       onclick={() => {
         containerFees = [...containerFees, { tier: '', fee: '' }];
       }}
@@ -88,28 +93,30 @@
       Add container tier
     </button>
   </div>
-  <div class="component-rows" aria-label="Tool fees">
+  <div class="component-rows" role="group" aria-label="Tool fees">
     {#each toolFees as row, index (index)}
       <div class="component-row">
-        <label class="sr-only" for={`${idPrefix}-tool-name-${index}`}>
-          Tool name
-        </label>
-        <input
-          id={`${idPrefix}-tool-name-${index}`}
-          bind:value={row.name}
-          placeholder="web_search"
-          class="mono"
-        />
-        <label class="sr-only" for={`${idPrefix}-tool-fee-${index}`}>Fee</label>
-        <input
-          id={`${idPrefix}-tool-fee-${index}`}
-          bind:value={row.fee}
-          inputmode="decimal"
-          placeholder="0.010"
-        />
+        <div class="form-field">
+          <label for={`${idPrefix}-tool-name-${index}`}>Tool name</label>
+          <input
+            id={`${idPrefix}-tool-name-${index}`}
+            bind:value={row.name}
+            placeholder="web_search"
+            class="mono"
+          />
+        </div>
+        <div class="form-field">
+          <label for={`${idPrefix}-tool-fee-${index}`}>Fee</label>
+          <input
+            id={`${idPrefix}-tool-fee-${index}`}
+            bind:value={row.fee}
+            inputmode="decimal"
+            placeholder="0.010"
+          />
+        </div>
         <button
           type="button"
-          class="text-button"
+          class="button button-quiet button-sm"
           onclick={() => {
             toolFees = toolFees.filter(
               (_: ToolFeeRow, i: number) => i !== index
@@ -122,7 +129,7 @@
     {/each}
     <button
       type="button"
-      class="text-button"
+      class="button button-secondary button-sm add"
       onclick={() => {
         toolFees = [...toolFees, { name: '', fee: '' }];
       }}
@@ -130,33 +137,36 @@
       Add tool fee
     </button>
   </div>
-  <div class="component-rows" aria-label="Input-token tiers">
+  <div class="component-rows" role="group" aria-label="Input-token tiers">
     {#each tiers as row, index (index)}
-      <div class="component-row tier-row">
-        <label for={`${idPrefix}-tier-threshold-${index}`}>
-          Above input tokens
-        </label>
-        <input
-          id={`${idPrefix}-tier-threshold-${index}`}
-          bind:value={row.threshold}
-          inputmode="numeric"
-          placeholder="1000000"
-        />
-        {#each rateFields.filter(([, value]) => value.trim() !== '') as [field, parentValue] (field)}
-          <label class="sr-only" for={`${idPrefix}-tier-${index}-${field}`}>
-            {field.replaceAll('_', ' ')}
+      <div class="component-row">
+        <div class="form-field">
+          <label for={`${idPrefix}-tier-threshold-${index}`}>
+            Above input tokens
           </label>
           <input
-            id={`${idPrefix}-tier-${index}-${field}`}
-            bind:value={row.rates[field]}
-            inputmode="decimal"
-            placeholder={parentValue}
-            title={field.replaceAll('_', ' ')}
+            id={`${idPrefix}-tier-threshold-${index}`}
+            bind:value={row.threshold}
+            inputmode="numeric"
+            placeholder="1000000"
           />
+        </div>
+        {#each rateFields.filter(([, value]) => value.trim() !== '') as [field, parentValue] (field)}
+          <div class="form-field">
+            <label for={`${idPrefix}-tier-${index}-${field}`}>
+              {stateTitle(field)}
+            </label>
+            <input
+              id={`${idPrefix}-tier-${index}-${field}`}
+              bind:value={row.rates[field]}
+              inputmode="decimal"
+              placeholder={parentValue}
+            />
+          </div>
         {/each}
         <button
           type="button"
-          class="text-button"
+          class="button button-quiet button-sm"
           onclick={() => {
             tiers = tiers.filter((_: TierRow, i: number) => i !== index);
           }}
@@ -167,7 +177,7 @@
     {/each}
     <button
       type="button"
-      class="text-button"
+      class="button button-secondary button-sm add"
       onclick={() => {
         const rates: Record<string, string> = {};
         for (const [field, value] of rateFields)
@@ -178,18 +188,20 @@
       Add tier
     </button>
   </div>
-  <div class="component-rows" aria-label="Time windows">
+  <div class="component-rows" role="group" aria-label="Time windows">
     <div class="component-row">
-      <label for={`${idPrefix}-window-zone`}>Window time zone</label>
-      <input
-        id={`${idPrefix}-window-zone`}
-        bind:value={windowZone}
-        class="mono"
-        placeholder="America/New_York"
-      />
+      <div class="form-field">
+        <label for={`${idPrefix}-window-zone`}>Window time zone</label>
+        <input
+          id={`${idPrefix}-window-zone`}
+          bind:value={windowZone}
+          class="mono"
+          placeholder="America/New_York"
+        />
+      </div>
     </div>
     {#each windowPeriods as period, index (index)}
-      <div class="component-row window-row">
+      <div class="component-row">
         <div
           class="weekday-toggles"
           role="group"
@@ -198,7 +210,12 @@
           {#each weekDays as [day, label] (day)}
             <button
               type="button"
-              class:selected={period.days.includes(Number(day))}
+              class={[
+                'button button-sm',
+                period.days.includes(Number(day))
+                  ? 'button-primary'
+                  : 'button-secondary'
+              ]}
               aria-pressed={period.days.includes(Number(day))}
               onclick={() => {
                 const value = Number(day);
@@ -211,36 +228,38 @@
             </button>
           {/each}
         </div>
-        <label class="sr-only" for={`${idPrefix}-window-start-${index}`}>
-          Start
-        </label>
-        <input
-          id={`${idPrefix}-window-start-${index}`}
-          bind:value={period.start}
-          placeholder="00:00"
-          inputmode="numeric"
-        />
-        <label class="sr-only" for={`${idPrefix}-window-end-${index}`}>
-          End
-        </label>
-        <input
-          id={`${idPrefix}-window-end-${index}`}
-          bind:value={period.end}
-          placeholder="24:00"
-          inputmode="numeric"
-        />
-        <label class="sr-only" for={`${idPrefix}-window-multiplier-${index}`}>
-          Multiplier
-        </label>
-        <input
-          id={`${idPrefix}-window-multiplier-${index}`}
-          bind:value={period.multiplier}
-          inputmode="decimal"
-          placeholder="0.75"
-        />
+        <div class="form-field">
+          <label for={`${idPrefix}-window-start-${index}`}>Start</label>
+          <input
+            id={`${idPrefix}-window-start-${index}`}
+            bind:value={period.start}
+            placeholder="00:00"
+            inputmode="numeric"
+          />
+        </div>
+        <div class="form-field">
+          <label for={`${idPrefix}-window-end-${index}`}>End</label>
+          <input
+            id={`${idPrefix}-window-end-${index}`}
+            bind:value={period.end}
+            placeholder="24:00"
+            inputmode="numeric"
+          />
+        </div>
+        <div class="form-field">
+          <label for={`${idPrefix}-window-multiplier-${index}`}>
+            Multiplier
+          </label>
+          <input
+            id={`${idPrefix}-window-multiplier-${index}`}
+            bind:value={period.multiplier}
+            inputmode="decimal"
+            placeholder="0.75"
+          />
+        </div>
         <button
           type="button"
-          class="text-button"
+          class="button button-quiet button-sm"
           onclick={() => {
             windowPeriods = windowPeriods.filter(
               (_: WindowPeriodRow, i: number) => i !== index
@@ -253,7 +272,7 @@
     {/each}
     <button
       type="button"
-      class="text-button"
+      class="button button-secondary button-sm add"
       onclick={() => {
         windowPeriods = [
           ...windowPeriods,
@@ -265,3 +284,40 @@
     </button>
   </div>
 </fieldset>
+
+<style>
+  .extra-components {
+    display: grid;
+    grid-column: 1 / -1;
+    min-width: 0;
+    gap: var(--space);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    margin-bottom: var(--space-tight);
+    padding: 0;
+    font-weight: 600;
+  }
+  .component-rows {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .component-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    align-items: end;
+    gap: 0.75rem;
+  }
+  .weekday-toggles {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: var(--space-tight);
+  }
+  .component-row > .button,
+  .add {
+    justify-self: start;
+  }
+</style>

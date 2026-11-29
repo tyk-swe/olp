@@ -6,7 +6,12 @@
   import FormField from '#lib/components/FormField.svelte';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import {
@@ -73,7 +78,8 @@
     const cursor = pagination.cursor;
     return {
       queryKey: rateCardKeys.page(cursor),
-      queryFn: () => listRateCards(cursor)
+      queryFn: () => listRateCards(cursor),
+      placeholderData: keepPreviousData
     };
   });
 
@@ -135,7 +141,7 @@
       ({ cardId, revision }, requestId) =>
         createRateCardRevision(cardId, revision, requestId),
       async () => {
-        notice = 'Revision published. New usage will charge under it.';
+        notify('Revision published. New usage will charge under it.');
         publishCardId = '';
         revisionDraft = { ...revisionDraft, markup: '', rows: [] };
         await queryClient.invalidateQueries({ queryKey: rateCardKeys.all });
@@ -153,17 +159,13 @@
   }
 </script>
 
-<section class="stack" aria-labelledby="rate-cards-title">
-  <div class="section-heading">
-    <div>
-      <h2 class="sr-only" id="rate-cards-title">Consumer charge terms</h2>
-      <p class="section-description">
-        Each card charges its owner's consumers a markup on provider cost, or
-        explicit rates; a project card wins over its organization's, then the
-        installation's.
-      </p>
-    </div>
-  </div>
+<section aria-labelledby="rate-cards-title">
+  <h2 class="sr-only" id="rate-cards-title">Consumer charge terms</h2>
+  <p class="section-help">
+    Each card charges its owner's consumers a markup on provider cost, or
+    explicit rates. A project card wins over its organization's card, which wins
+    over the installation's card.
+  </p>
   {#if !canEdit}<ReadOnlyNote>
       Your role can view rate cards but not publish them.
     </ReadOnlyNote>{/if}
@@ -171,7 +173,7 @@
       {unseenPublishError}
     </Callout>{/if}
   {#if notice}<Callout tone="success">{notice}</Callout>{/if}
-  <form class="card card-form" novalidate onsubmit={addCard}>
+  <form class="card stack-card" novalidate onsubmit={addCard}>
     <div class="form-grid">
       <FormField label="Owner kind" error={create.fieldErrors.kind}>
         {#snippet control(attributes)}
@@ -245,7 +247,10 @@
     loading="Loading rate cards…"
     failure={errorMessage(cards.error)}
     retryLabel="Try again"
-    emptyWhen={!cards.data?.items.length && pagination.history.length === 0}
+    updating={cards.isPlaceholderData}
+    emptyWhen={!cards.isPlaceholderData &&
+      !cards.data?.items.length &&
+      pagination.history.length === 0}
   >
     {#snippet empty()}
       <EmptyState title="No rate cards yet">
@@ -253,7 +258,7 @@
         provider costs you.
       </EmptyState>
     {/snippet}
-    <ScrollTable label="Rate cards">
+    <ScrollTable label="Rate cards" busy={cards.isPlaceholderData}>
       <table class="data-table">
         <caption class="sr-only">Rate cards by owner</caption>
         <thead>
@@ -269,18 +274,19 @@
           {#each cards.data?.items ?? [] as card (card.id)}<tr>
               <td>{ownerText(card)}</td>
               <td>
-                {#each card.revisions ?? [] as revision (revision.id)}<span
-                    class="mono"
-                  >
-                    r{revision.revision} ×{revision.markup}
-                    {formatDate(revision.effective_at)}
-                  </span><br
-                  />{/each}{#if (card.revisions ?? []).length === 0}—{/if}
+                <ul>
+                  {#each card.revisions ?? [] as revision (revision.id)}<li>
+                      Revision {revision.revision}, ×{revision.markup} from {formatDate(
+                        revision.effective_at
+                      )}
+                    </li>{/each}
+                </ul>
+                {#if (card.revisions ?? []).length === 0}—{/if}
               </td>
               <td>{formatDate(card.created_at)}</td>
               <td>
                 <button
-                  class="text-button"
+                  class="button button-secondary button-sm"
                   type="button"
                   disabled={!canEdit || publish.busy}
                   onclick={() => startPublish(card)}
@@ -311,7 +317,10 @@
       </table>
     </ScrollTable>
     <CursorPagination
-      {...cursorPaginationProps(pagination, cards.data?.nextCursor)}
+      {...cursorPaginationProps(
+        pagination,
+        cards.isPlaceholderData ? null : cards.data?.nextCursor
+      )}
       label="Rate card pages"
     />
   </QueryView>

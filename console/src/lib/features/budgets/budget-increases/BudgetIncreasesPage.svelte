@@ -4,9 +4,13 @@
   import { budgetGroupOptions } from '#lib/domain/budget-groups/budgetGroupOptions.js';
   import { organizationOptions } from '#lib/domain/organizations/organizationOptions.js';
   import { projectOptions } from '#lib/domain/projects/projectOptions.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     createIncrease,
@@ -27,6 +31,7 @@
   import BudgetIncreaseForm from './BudgetIncreaseForm.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { budgetIncreaseKeys } from './budgetIncreaseKeys';
+  import { budgetWindowLabels } from './increaseDraft';
   import BudgetIncreaseRequests from './BudgetIncreaseRequests.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -40,7 +45,8 @@
   let before = $state<string | undefined>();
   const query = createQuery(() => ({
     queryKey: budgetIncreaseKeys.page(before),
-    queryFn: ({ signal }) => listIncreases(before, signal)
+    queryFn: ({ signal }) => listIncreases(before, signal),
+    placeholderData: keepPreviousData
   }));
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
   const canInstall = $derived(
@@ -175,33 +181,39 @@
     placement="side"
     onClose={() => (creating = false)}
   >
-    {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
-    <BudgetIncreaseForm
-      bind:draft
-      errors={increases.fieldErrors}
-      {busy}
-      {submitted}
-      {canOrganize}
-      {canInstall}
-      {targetPicker}
-      {kinds}
-      onSubmit={submit}
-      onReset={reset}
-    />
+    {#snippet children(close)}
+      <div class="dialog-body">
+        {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
+        <BudgetIncreaseForm
+          bind:draft
+          errors={increases.fieldErrors}
+          {busy}
+          {submitted}
+          {canOrganize}
+          {canInstall}
+          {targetPicker}
+          {kinds}
+          onSubmit={submit}
+          onReset={reset}
+          onCancel={close}
+        />
+      </div>
+    {/snippet}
   </Dialog>
 {/if}
 <QueryView
   {query}
   loading="Loading increases…"
   errorTitle="Increases could not be loaded"
-  emptyWhen={!query.data?.items.length && !before}
+  updating={query.isPlaceholderData}
+  emptyWhen={!query.data?.items.length && !before && !query.isPlaceholderData}
 >
   {#snippet empty()}
     <EmptyState title="No budget increases">
       Increases you grant show up here until they expire.
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Budget increases">
+  <ScrollTable label="Budget increases" busy={query.isPlaceholderData}>
     <table class="data-table">
       <thead>
         <tr>
@@ -223,9 +235,11 @@
             <td>
               <strong>
                 {kinds.find((choice) => choice.value === item.target.kind)
-                  ?.label ?? item.target.kind}
+                  ?.label ?? stateTitle(item.target.kind)}
               </strong>
-              <span class="muted">{item.window_kind} window</span>
+              <span class="muted">
+                {budgetWindowLabels[item.window_kind]} window
+              </span>
               {#if item.target.id}<code class="mono">
                   {item.target.id}
                 </code>{/if}{#if item.target.route}<code class="mono">
@@ -234,7 +248,7 @@
                   {item.target.label}={item.target.value}
                 </code>{/if}
             </td>
-            <td class="mono">+${item.amount}</td>
+            <td>+${item.amount}</td>
             <td>{item.reason}</td>
             <td>
               {#if item.revoked_at}<StatusBadge
@@ -272,6 +286,7 @@
     {#if before}<button
         type="button"
         class="button button-secondary"
+        disabled={query.isPlaceholderData}
         onclick={() => {
           before = undefined;
         }}
@@ -280,6 +295,7 @@
       </button>{/if}{#if query.data?.next_cursor}<button
         type="button"
         class="button button-secondary"
+        disabled={query.isPlaceholderData}
         onclick={() => {
           before = query.data?.next_cursor ?? undefined;
         }}
@@ -292,6 +308,10 @@
 <BudgetIncreaseRequests />
 
 <style>
+  .dialog-body {
+    display: grid;
+    gap: var(--space);
+  }
   td code,
   .muted {
     display: block;

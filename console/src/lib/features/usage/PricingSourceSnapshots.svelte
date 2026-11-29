@@ -116,8 +116,10 @@
         {#if canEdit}
           {#if publishId === snapshot.id}
             <div class="publish-form">
-              <div>
+              <div class="form-field">
+                <label for="{id}-effective-at-input">Effective at</label>
                 <input
+                  id="{id}-effective-at-input"
                   aria-label="Effective at"
                   type="datetime-local"
                   bind:value={publishEffectiveAt}
@@ -125,34 +127,39 @@
                 />
                 {@render problemAt('effective_at')}
               </div>
-              <div>
+              <div class="form-field">
+                <label for="{id}-overrides-input">Overrides JSON</label>
                 <input
+                  id="{id}-overrides-input"
                   aria-label="Overrides JSON"
+                  class="mono"
                   bind:value={publishOverrides}
                   placeholder="Optional overrides JSON array"
                   {...reported('overrides')}
                 />
                 {@render problemAt('overrides')}
               </div>
-              <button
-                class="text-button"
-                type="button"
-                disabled={busy === snapshot.id}
-                onclick={() => onSubmitPublish(snapshot)}
-              >
-                {busy === snapshot.id ? 'Publishing…' : 'Publish'}
-              </button><button
-                class="text-button"
-                type="button"
-                disabled={Boolean(busy)}
-                onclick={onCancelPublish}
-              >
-                Cancel
-              </button>
+              <div class="form-actions">
+                <button
+                  class="button button-primary button-sm"
+                  type="button"
+                  disabled={busy === snapshot.id}
+                  onclick={() => onSubmitPublish(snapshot)}
+                >
+                  {busy === snapshot.id ? 'Publishing…' : 'Publish'}
+                </button><button
+                  class="button button-quiet button-sm"
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onclick={onCancelPublish}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           {:else}
             <button
-              class="text-button"
+              class="button button-secondary button-sm"
               type="button"
               disabled={Boolean(busy)}
               onclick={() => onStartPublish(snapshot)}
@@ -171,36 +178,38 @@
     display: grid;
     gap: 0.25rem;
     padding: 0.75rem;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
-    font-size: 0.8rem;
-  }
-  .diff p {
-    margin: 0;
+    border-radius: var(--radius-item);
+    background: var(--surface-subtle);
+    font-size: var(--text-body-sm);
+    overflow-wrap: anywhere;
   }
   .diff ul {
-    margin: 0.4rem 0 0;
+    margin-top: 0.4rem;
     padding-left: 1.1rem;
+    list-style: disc;
   }
   .snapshot-list {
     display: grid;
-    gap: 0.4rem;
+    gap: 0.75rem;
   }
   .snapshot-row {
     display: flex;
-    align-items: center;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.75rem;
-    font-size: 0.8rem;
+    font-size: var(--text-body-sm);
   }
   .snapshot-row small {
     color: var(--foreground-muted);
   }
   .publish-form {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    display: grid;
     width: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    align-items: start;
+    gap: 0.75rem;
+  }
+  .publish-form .form-actions {
+    grid-column: 1 / -1;
   }
 </style>

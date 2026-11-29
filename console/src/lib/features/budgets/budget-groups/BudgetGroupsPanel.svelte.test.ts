@@ -203,7 +203,7 @@ it('reports each refused limit at the input that holds it', async () => {
   flushSync();
   const inDialog = (label: string) => findControl(document, label);
   setFieldValue(inDialog('Group name'), 'Created');
-  setFieldValue(inDialog('requests per minute'), '  ');
+  setFieldValue(inDialog('Requests per minute'), '  ');
   button('Create group').click();
   await eventually(() =>
     expect(
@@ -212,11 +212,11 @@ it('reports each refused limit at the input that holds it', async () => {
   );
   expect(written).toHaveBeenCalledOnce();
 
-  setFieldValue(inDialog('requests per minute'), '1.5');
+  setFieldValue(inDialog('Requests per minute'), '1.5');
   setFieldValue(inDialog('Limit template'), 'shared');
   button('Create group').click();
   await eventually(() =>
-    expect(reportedError(inDialog('requests per minute'))).toContain(
+    expect(reportedError(inDialog('Requests per minute'))).toContain(
       'positive whole numbers'
     )
   );
@@ -225,7 +225,7 @@ it('reports each refused limit at the input that holds it', async () => {
   );
   expect(written).toHaveBeenCalledOnce();
 
-  setFieldValue(inDialog('requests per minute'), '2');
+  setFieldValue(inDialog('Requests per minute'), '2');
   setFieldValue(inDialog('Limit template'), '');
   button('Create group').click();
   await eventually(() =>

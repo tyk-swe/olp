@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import type { UsagePoint } from '#lib/features/usage/usage.js';
   import { formatCost } from '#lib/format.js';
@@ -12,8 +13,7 @@
   } = $props();
 </script>
 
-<details>
-  <summary>View chart data</summary>
+<Advanced label="View chart data">
   <ScrollTable label="Chart data table">
     <table class="data-table">
       <caption class="sr-only">
@@ -55,25 +55,4 @@
       </tbody>
     </table>
   </ScrollTable>
-</details>
-
-<style>
-  details {
-    margin-top: 0.5rem;
-  }
-  summary {
-    display: inline-flex;
-    min-height: 2.75rem;
-    align-items: center;
-    color: var(--foreground);
-    font-weight: 400;
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 4px;
-    transition: text-decoration-color var(--motion);
-    cursor: pointer;
-  }
-  summary:hover {
-    text-decoration-color: currentColor;
-  }
-</style>
+</Advanced>

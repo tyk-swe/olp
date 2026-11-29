@@ -3,6 +3,7 @@
   import { providerOptions } from '#lib/domain/providers/providerOptions.js';
   import PriceFields from './PriceFields.svelte';
   import { operationKinds } from './history/api';
+  import { stateTitle } from '#lib/format.js';
   import type {
     ProviderKind,
     ProviderVendor
@@ -32,7 +33,7 @@
   } = $props();
 </script>
 
-<form class="card price-form" onsubmit={onSubmit}>
+<form class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
     <div class="form-field">
       <label for="provider-kind">Provider kind</label><select
@@ -91,7 +92,7 @@
         disabled={!canEdit}
       >
         {#each operationKinds as option (option)}<option value={option}>
-            {option}
+            {stateTitle(option)}
           </option>{/each}
       </select>
     </div>
@@ -141,35 +142,23 @@
       />
     </div>
   </div>
-
-  <button
-    class="button button-primary"
-    type="submit"
-    disabled={!canEdit ||
-      !limitsEnforced ||
-      busy ||
-      !form.providerKind ||
-      kindsError}
-  >
-    {busy ? 'Creating…' : 'Create pricing revision'}
-  </button>
+  <div class="form-actions is-sticky">
+    <button
+      class="button button-primary"
+      type="submit"
+      disabled={!canEdit ||
+        !limitsEnforced ||
+        busy ||
+        !form.providerKind ||
+        kindsError}
+    >
+      {busy ? 'Creating…' : 'Create pricing revision'}
+    </button>
+  </div>
 </form>
 
 <style>
-  .price-form {
-    padding: 1.5rem;
-  }
-  .price-form .button {
-    margin-top: 1rem;
-  }
   .form-field small {
-    display: block;
-    margin-top: 0.25rem;
     font-size: var(--text-caption);
-  }
-  @media (max-width: 36rem) {
-    .price-form {
-      padding: 1rem;
-    }
   }
 </style>

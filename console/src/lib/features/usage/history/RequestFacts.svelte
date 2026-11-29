@@ -4,6 +4,7 @@
     formatCost,
     formatDate,
     formatInteger,
+    stateTitle,
     statusLabel,
     statusTone
   } from '#lib/format.js';
@@ -42,7 +43,7 @@
         Charge {formatCost(data.charge, data.currency)}
       </small>{/if}
     {#if data.unpriced}<small class="unpriced">
-        Unpriced — no published price covered part of this request.
+        Unpriced. No published price covered part of this request.
       </small>{/if}
     {#if data.estimated_cost != null}<details>
         <summary>Exact amount</summary>
@@ -70,14 +71,15 @@
 </section>
 
 <section class="card request-facts" aria-labelledby="decision-title">
-  <div>
-    <p class="eyebrow">Route decision</p>
-    <h2 id="decision-title">{data.route}</h2>
-  </div>
+  <h2 id="decision-title">Route decision</h2>
   <dl>
     <div>
+      <dt>Route</dt>
+      <dd>{data.route}</dd>
+    </div>
+    <div>
       <dt>Operation</dt>
-      <dd>{data.operation}</dd>
+      <dd>{stateTitle(data.operation)}</dd>
     </div>
     <div>
       <dt>Client surface</dt>
@@ -121,11 +123,11 @@
       <dd>
         {#if data.payload_captured}<span
             class="badge"
-            title="Queued in the volatile capture queue — does not guarantee delivery"
+            title="Queued for capture, so delivery is not guaranteed"
           >
             Capture queued
           </span><small>
-            Queued ≠ delivered — see audit records.
+            Queued does not mean delivered. Check the audit records.
           </small>{:else}Not captured{/if}
       </dd>
     </div>
@@ -173,12 +175,13 @@
   </dl>
   {#if data.guardrail_decisions?.length}
     <div class="policy-decisions">
-      <p class="eyebrow">Guardrail decisions</p>
+      <h3>Guardrail decisions</h3>
       <ul>
         {#each data.guardrail_decisions as decision (`${decision.guardrail_id}-${decision.revision}-${decision.phase}-${decision.outcome}`)}
           <li>
-            <code>{decision.guardrail_id}</code> · {decision.phase} · {decision.action}
-            · {decision.outcome} · {decision.latency_ms} ms
+            <code>{decision.guardrail_id}</code> · {stateTitle(decision.phase)} ·
+            {stateTitle(decision.action)} · {stateTitle(decision.outcome)} ·
+            {decision.latency_ms} ms
             {#if decision.categories?.length}<small>
                 {decision.categories.join(', ')}
               </small>{/if}
@@ -198,57 +201,49 @@
     margin-top: 0.3rem;
     font-size: var(--text-caption);
   }
+  .metric-card a {
+    overflow-wrap: anywhere;
+  }
   .request-facts {
-    margin-top: 1rem;
-    padding: 1.5rem;
+    margin-top: var(--space);
+    padding: var(--pad-card);
   }
   .policy-decisions {
-    margin-top: 1.25rem;
-    padding-top: 1rem;
+    margin-top: var(--pad-card);
+    padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);
   }
-  .policy-decisions ul {
-    margin: 0.4rem 0;
-    padding-left: 1rem;
-  }
   .policy-decisions li {
+    margin-top: var(--space-tight);
     overflow-wrap: anywhere;
   }
   .policy-decisions small {
+    display: block;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
   }
   dl {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1rem;
-    margin: 1.25rem 0 0;
+    gap: var(--space);
+    margin-top: var(--space);
   }
   dl div {
     min-width: 0;
   }
   dt {
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
+    color: var(--foreground-muted);
     font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
   }
   dd {
     overflow-wrap: anywhere;
-    margin: 0.25rem 0 0;
+    margin-top: 0.25rem;
   }
-  .provider-request-id {
-    grid-column: 1 / -1;
+  dd small {
+    display: block;
+    color: var(--foreground-muted);
   }
-  @media (max-width: 72rem) {
+  @media (max-width: 64rem) {
     dl {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }

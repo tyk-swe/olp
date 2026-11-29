@@ -1,8 +1,10 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import { dateTimeLocalValue } from '#lib/format.js';
-  import type { UsageDraft } from '#lib/features/usage/usageState.js';
-  import type { UsageDimension } from '#lib/features/usage/usage.js';
+  import {
+    dimensionLabels,
+    type UsageDraft
+  } from '#lib/features/usage/usageState.js';
 
   let {
     draft = $bindable(),
@@ -15,20 +17,6 @@
     onApply: (event: SubmitEvent) => void;
     onReset: () => void;
   } = $props();
-
-  const dimensionLabels: Record<UsageDimension, string> = {
-    route: 'Route',
-    provider: 'Provider',
-    end_user: 'End user (digest)',
-    model: 'Model',
-    model_family: 'Model family',
-    estimate_provenance: 'Estimate provenance',
-    api_key: 'API key',
-    operation: 'Operation',
-    attribution: 'Attribution',
-    project: 'Project',
-    session: 'Session'
-  };
 
   const presets = [
     { label: 'Last 24h', hours: 24, granularity: 'hour' as const },
@@ -49,7 +37,7 @@
   <div class="presets" role="group" aria-label="Time range presets">
     {#each presets as preset (preset.label)}
       <button
-        class="button button-quiet preset-button"
+        class="button button-secondary button-sm"
         type="submit"
         onclick={() => applyPreset(preset.hours, preset.granularity)}
       >
@@ -57,78 +45,75 @@
       </button>
     {/each}
   </div>
-  <div class="filter-grid">
-    <label>
+  <div class="form-grid">
+    <label class="form-field">
       From <input bind:value={draft.start} type="datetime-local" required />
     </label>
-    <label>
+    <label class="form-field">
       To <input bind:value={draft.end} type="datetime-local" required />
     </label>
-    <label>
-      Break down by <select class="filter-control" bind:value={draft.dimension}>
+    <label class="form-field">
+      Break down by <select bind:value={draft.dimension}>
         {#each Object.entries(dimensionLabels) as [value, label] (value)}
           <option {value}>{label}</option>
         {/each}
       </select>
     </label>
-    <label>
-      Time buckets <select
-        class="filter-control"
-        bind:value={draft.granularity}
-      >
+    <label class="form-field">
+      Time buckets <select bind:value={draft.granularity}>
         <option value="hour">Hourly</option><option value="day">Daily</option>
       </select>
     </label>
   </div>
   <Advanced label="More filters" open={hasNarrowingFilters}>
-    <div class="filter-grid">
-      <label>
+    <div class="form-grid">
+      <label class="form-field">
         Route <input bind:value={draft.route} placeholder="All routes" />
       </label>
-      <label>
+      <label class="form-field">
         Provider ID <input
           bind:value={draft.provider_id}
           class="mono"
           placeholder="All providers"
         />
       </label>
-      <label>
+      <label class="form-field">
         Model <input bind:value={draft.model} placeholder="All models" />
       </label>
-      <label>
+      <label class="form-field">
         API key ID <input
           bind:value={draft.api_key_id}
           class="mono"
           placeholder="All keys"
         />
       </label>
-      <label>
+      <label class="form-field">
         Operation <input
           bind:value={draft.operation}
           placeholder="All operations"
         />
       </label>
-      <label>
+      <label class="form-field">
         Project ID <input
           bind:value={draft.project_id}
           class="mono"
           placeholder="All projects"
         />
       </label>
-      <label>
+      <label class="form-field">
         Session ID <input
           bind:value={draft.session_id}
           class="mono"
           placeholder="All sessions"
         />
       </label>
-      <label>
+      <label class="form-field">
         Attribution key <input
           bind:value={draft.attribution_key}
           placeholder="e.g. team"
         />
       </label>
-      <label>
+      <label class="form-field">
         Attribution value <input
           bind:value={draft.attribution_value}
           placeholder="Any value"
@@ -136,7 +121,7 @@
       </label>
     </div>
   </Advanced>
-  <div class="filter-actions">
+  <div class="form-actions">
     <button class="button button-primary" type="submit">Apply</button><button
       class="button button-secondary"
       type="button"
@@ -149,80 +134,17 @@
 
 <style>
   .filters {
+    display: grid;
+    gap: var(--space);
     margin-top: 1.5rem;
-    padding: 1.5rem;
+    padding: var(--pad-card);
   }
   .presets {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem;
-    margin-bottom: 1rem;
+    gap: var(--space-tight);
   }
-  .preset-button {
-    min-height: 2rem;
-    padding: 0.25rem 0.65rem;
-    border-color: var(--border-hairline);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-  }
-  .filter-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.8rem;
-  }
-  label {
-    display: grid;
-    gap: 0.35rem;
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  /* Controls sit inside their caption label and outside .form-field, so the
-     caption typography is reset and the shared control recipe restated. */
-  input,
-  select {
-    width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
-    font-family: var(--font-sans);
-    font-size: var(--text-body-sm);
-    letter-spacing: normal;
-    text-transform: none;
-  }
-  input.mono {
-    font-family: var(--font-mono);
-  }
-  input:hover,
-  select:hover {
-    border-color: var(--border-strong);
-  }
-  input::placeholder {
-    color: var(--foreground-muted);
-  }
-  .filter-actions {
-    display: flex;
-    gap: 0.65rem;
-    margin-top: 1rem;
-  }
-  @media (max-width: 68rem) {
-    .filter-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 40rem) {
-    .filter-grid {
-      grid-template-columns: 1fr;
-    }
-    .filters {
-      padding: 1rem;
-    }
+  .filters .form-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
   }
 </style>

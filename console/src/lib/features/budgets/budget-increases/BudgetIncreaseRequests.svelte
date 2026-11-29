@@ -1,9 +1,12 @@
 <script lang="ts">
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { projectOptions } from '#lib/domain/projects/projectOptions.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
-  import { formatDate } from '#lib/format.js';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import FormField from '#lib/components/FormField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -26,6 +29,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -35,11 +39,13 @@
   let before = $state<string | undefined>();
   const query = createQuery(() => ({
     queryKey: budgetIncreaseKeys.requestPage(before),
-    queryFn: ({ signal }) => listIncreaseRequests(before, signal)
+    queryFn: ({ signal }) => listIncreaseRequests(before, signal),
+    placeholderData: keepPreviousData
   }));
   const canRequest = $derived(
     access.allows('POST /api/v1/budget-increase-requests')
   );
+  const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
   const canReview = $derived(
     access.allows('POST /api/v1/budget-increase-requests/{request_id}/approve')
   );
@@ -120,19 +126,19 @@
         : 'neutral';
 </script>
 
-<section>
-  <div class="toolbar">
+<section class="section">
+  <div class="section-heading">
     <div>
       <h2>Increase requests</h2>
-      <p class="lede">
-        Members ask for one exact amount against a project budget in its current
-        window. A reviewer other than the requester approves or declines, and
-        asking never changes the serving cap.
+      <p class="section-help">
+        Members ask to raise a project budget by an exact amount for its current
+        window. Someone other than the requester approves or declines it, and
+        asking never changes the cap.
       </p>
     </div>
     {#if canRequest}<div class="page-actions">
         <button
-          class="button button-primary"
+          class={['button', canCreate ? 'button-secondary' : 'button-primary']}
           type="button"
           onclick={() => (creating = true)}
         >
@@ -149,84 +155,99 @@
       placement="side"
       onClose={() => (creating = false)}
     >
-      {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
-      <form novalidate onsubmit={submit}>
-        <fieldset disabled={create.busy}>
-          <div class="fields">
-            <FormField label="Project" error={create.fieldErrors.project_id}>
-              {#snippet control(attributes)}
-                <EntityPicker
-                  {...attributes}
-                  source={projectOptions}
-                  bind:value={draft.project_id}
-                  emptyLabel="Choose one"
-                  required
-                />
-              {/snippet}
-            </FormField>
-            <FormField label="Budget window" error={create.fieldErrors.window}>
-              {#snippet control(attributes)}
-                <select {...attributes} bind:value={draft.window}>
-                  {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
-                    <option {value}>{label}</option>
-                  {/each}
-                </select>
-              {/snippet}
-            </FormField>
-            <FormField label="Additional USD" error={create.fieldErrors.amount}>
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  bind:value={draft.amount}
-                  inputmode="decimal"
-                  required
-                />
-              {/snippet}
-            </FormField>
-            <FormField label="Reason" error={create.fieldErrors.reason}>
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  bind:value={draft.reason}
-                  required
-                  maxlength="256"
-                /><small>
-                  The request binds to the current window and cap, so a changed
-                  cap or a new window needs a new request.
-                </small>
-              {/snippet}
-            </FormField>
+      {#snippet children(close)}
+        <form novalidate onsubmit={submit}>
+          {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
+          <fieldset disabled={create.busy}>
+            <div class="form-grid">
+              <FormField label="Project" error={create.fieldErrors.project_id}>
+                {#snippet control(attributes)}
+                  <EntityPicker
+                    {...attributes}
+                    source={projectOptions}
+                    bind:value={draft.project_id}
+                    emptyLabel="Choose one"
+                    required
+                  />
+                {/snippet}
+              </FormField>
+              <FormField
+                label="Budget window"
+                error={create.fieldErrors.window}
+              >
+                {#snippet control(attributes)}
+                  <select {...attributes} bind:value={draft.window}>
+                    {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
+                      <option {value}>{label}</option>
+                    {/each}
+                  </select>
+                {/snippet}
+              </FormField>
+              <FormField
+                label="Additional USD"
+                error={create.fieldErrors.amount}
+              >
+                {#snippet control(attributes)}
+                  <input
+                    {...attributes}
+                    bind:value={draft.amount}
+                    inputmode="decimal"
+                    required
+                  />
+                {/snippet}
+              </FormField>
+              <FormField label="Reason" error={create.fieldErrors.reason}>
+                {#snippet control(attributes)}
+                  <input
+                    {...attributes}
+                    bind:value={draft.reason}
+                    required
+                    maxlength="256"
+                  /><small>
+                    The request binds to the current window and cap, so a
+                    changed cap or a new window needs a new request.
+                  </small>
+                {/snippet}
+              </FormField>
+            </div>
+          </fieldset>
+          <div class="form-actions">
+            <button
+              class="button button-secondary"
+              type="button"
+              disabled={create.busy}
+              onclick={close}
+            >
+              Cancel
+            </button>
+            <button
+              class="button button-primary"
+              disabled={create.busy}
+              type="submit"
+            >
+              Request increase
+            </button>
           </div>
-        </fieldset>
-        <button
-          class="button button-primary"
-          disabled={create.busy}
-          type="submit"
-        >
-          Request increase
-        </button>
-      </form>
+        </form>
+      {/snippet}
     </Dialog>
   {/if}
-  {#if query.isPending}<p class="loading-state" role="status">
-      Loading requests…
-    </p>{:else if query.isError}<Callout
-      tone="danger"
-      title="Requests could not be loaded"
+  <QueryView
+    {query}
+    loading="Loading requests…"
+    errorTitle="Requests could not be loaded"
+    updating={query.isPlaceholderData}
+    emptyWhen={!query.data?.items.length && !before && !query.isPlaceholderData}
+  >
+    {#snippet empty()}
+      <EmptyState title="No budget increase requests">
+        Requests from project members show up here for review.
+      </EmptyState>
+    {/snippet}
+    <ScrollTable
+      label="Budget increase requests"
+      busy={query.isPlaceholderData}
     >
-      {errorMessage(query.error)}{#snippet actions()}<button
-          type="button"
-          class="button button-secondary"
-          onclick={() => query.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>{:else if !query.data?.items.length && !before}<EmptyState
-      title="No budget increase requests"
-    >
-      Requests from project members show up here for review.
-    </EmptyState>{:else}
-    <ScrollTable label="Budget increase requests">
       <table class="data-table">
         <thead>
           <tr>
@@ -245,15 +266,16 @@
           {#each query.data?.items ?? [] as item (item.id)}
             <tr>
               <td><code class="mono">{item.project_id}</code></td>
-              <td class="mono">
+              <td>
                 +${item.amount}<span class="muted">
-                  {item.window_kind} window on a ${item.base_cap} cap
+                  {budgetWindowLabels[item.window_kind]} window on a ${item.base_cap}
+                  cap
                 </span>
               </td>
               <td>{item.reason}</td>
               <td>
                 <StatusBadge
-                  label={item.status}
+                  label={stateTitle(item.status)}
                   tone={statusTone(item.status)}
                 />
               </td>
@@ -293,6 +315,7 @@
       {#if before}<button
           type="button"
           class="button button-secondary"
+          disabled={query.isPlaceholderData}
           onclick={() => {
             before = undefined;
           }}
@@ -301,6 +324,7 @@
         </button>{/if}{#if query.data?.next_cursor}<button
           type="button"
           class="button button-secondary"
+          disabled={query.isPlaceholderData}
           onclick={() => {
             before = query.data?.next_cursor ?? undefined;
           }}
@@ -308,19 +332,22 @@
           Older
         </button>{/if}
     </div>
-  {/if}
+  </QueryView>
 </section>
 
 <style>
-  .fields {
+  form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-    gap: 1rem;
+    gap: var(--space);
   }
   fieldset {
+    min-width: 0;
     border: 0;
     padding: 0;
-    margin: 1rem 0;
+    margin: 0;
+  }
+  .form-actions {
+    justify-content: flex-end;
   }
   td code,
   .muted {

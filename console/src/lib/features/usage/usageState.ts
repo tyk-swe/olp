@@ -29,6 +29,34 @@ export type UsageState = {
 export type UsageDraft = Required<UsageFilters> &
   Pick<UsageState, 'dimension' | 'granularity'>;
 
+export const dimensionLabels: Record<UsageDimension, string> = {
+  route: 'Route',
+  provider: 'Provider',
+  end_user: 'End user (digest)',
+  model: 'Model',
+  model_family: 'Model family',
+  estimate_provenance: 'Estimate provenance',
+  api_key: 'API key',
+  operation: 'Operation',
+  attribution: 'Attribution',
+  project: 'Project',
+  session: 'Session'
+};
+
+export const filterLabels: Record<string, string> = {
+  start: 'From',
+  end: 'To',
+  route: 'Route',
+  model: 'Model',
+  provider_id: 'Provider ID',
+  api_key_id: 'API key ID',
+  project_id: 'Project ID',
+  session_id: 'Session ID',
+  operation: 'Operation',
+  attribution_key: 'Attribution key',
+  attribution_value: 'Attribution value'
+} satisfies Record<keyof UsageFilters, string>;
+
 export function defaultUsageState(now = new Date()): UsageState {
   return {
     filters: {

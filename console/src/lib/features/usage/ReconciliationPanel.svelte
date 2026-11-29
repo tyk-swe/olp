@@ -1,9 +1,10 @@
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { SvelteMap } from 'svelte/reactivity';
-  import { formatCost } from '#lib/format.js';
+  import { formatCost, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { getReconciliation } from '#lib/features/usage/reconciliation.js';
   import { usageKeys } from '#lib/features/usage/usageKeys.js';
@@ -112,17 +113,14 @@
 </script>
 
 {#if canRead}
-  <section
-    class="card reconciliation-panel"
-    aria-labelledby="reconciliation-heading"
-  >
+  <section class="section" aria-labelledby="reconciliation-heading">
     <h2 class="sr-only" id="reconciliation-heading">Billing reconciliation</h2>
     <p class="section-help">
-      Attributed cost against provider invoices per UTC day — {range.first} to {range.last},
-      end exclusive.
+      Compares attributed cost with provider invoices for each UTC day from
+      {range.first} to {range.last}, not including the end date.
       {#if range.clamped}
-        The report covers at most {MAX_DAYS} days; the range was clamped to the most
-        recent {MAX_DAYS}.
+        The report covers at most {MAX_DAYS} days, so only the most recent
+        {MAX_DAYS} are shown.
       {/if}
     </p>
 
@@ -134,10 +132,10 @@
       compact
     >
       {#snippet empty()}
-        <p class="section-help">
+        <EmptyState title="No billing data">
           Configure a billing import on an OpenAI, Anthropic, Bedrock, Vertex AI
           or Azure OpenAI connection.
-        </p>
+        </EmptyState>
       {/snippet}
       <ScrollTable label="Billing reconciliation">
         <table class="data-table">
@@ -159,17 +157,17 @@
               </tr>
               {#each group.items as item (item.day)}
                 <tr>
-                  <td class="mono">{item.day}</td><td>
+                  <td>{item.day}</td><td>
                     {formatCost(item.attributed_cost, report.data?.currency)}
                   </td><td>{invoice(item, report.data?.currency)}</td><td>
                     {item.capture_rate != null
                       ? percent(item.capture_rate)
                       : reasonText(item.capture_rate_unavailable_reason)}
                   </td><td>{percent(item.unpriced_share)}</td><td>
-                    {#if item.provisional}<span class="badge provisional">
+                    {#if item.provisional}<span class="badge warning">
                         Provisional
                       </span>{/if}{#if item.import?.last_error_code}<small>
-                        import: {item.import.last_error_code}
+                        Import error: {stateTitle(item.import.last_error_code)}
                       </small>{/if}
                   </td>
                 </tr>
@@ -203,3 +201,16 @@
     </QueryView>
   </section>
 {/if}
+
+<style>
+  .recon-provider th {
+    background: var(--surface-subtle);
+  }
+  .recon-totals td {
+    font-weight: 500;
+  }
+  small {
+    display: block;
+    color: var(--foreground-muted);
+  }
+</style>

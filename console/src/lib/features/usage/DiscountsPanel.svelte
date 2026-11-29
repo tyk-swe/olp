@@ -1,6 +1,5 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -8,7 +7,12 @@
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { providerOptions } from '#lib/domain/providers/providerOptions.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import {
@@ -40,7 +44,6 @@
   const canEdit = $derived(access.can('pricing.update'));
 
   let draft = $state(emptyDiscountDraft());
-  let notice = $state('');
   const pagination = $state(emptyCursorHistory());
 
   const providerKinds = createQuery(() => ({
@@ -58,7 +61,8 @@
     const cursor = pagination.cursor;
     return {
       queryKey: discountKeys.page(cursor),
-      queryFn: () => listDiscounts(cursor)
+      queryFn: () => listDiscounts(cursor),
+      placeholderData: keepPreviousData
     };
   });
 
@@ -80,7 +84,6 @@
     event.preventDefault();
     const form = event.currentTarget;
     if (!canEdit || create.busy) return;
-    notice = '';
     const checked = validateDiscount(
       $state.snapshot(draft),
       holdsIncompleteDateTime(form)
@@ -90,7 +93,7 @@
       checked.value,
       (input, requestId) => createDiscount(input, requestId),
       async () => {
-        notice = 'Discount published. New usage will price under it.';
+        notify('Discount published. New usage will price under it.');
         draft = { ...draft, multiplier: '', providerId: '' };
         await queryClient.invalidateQueries({
           queryKey: discountKeys.all
@@ -102,21 +105,16 @@
   }
 </script>
 
-<section class="stack" aria-labelledby="discounts-title">
-  <div class="section-heading">
-    <div>
-      <h2 class="sr-only" id="discounts-title">Provider cost discounts</h2>
-      <p class="section-description">
-        Immutable multipliers on provider cost, newest scope winning. A scope
-        ends when a new discount at multiplier 1 supersedes it.
-      </p>
-    </div>
-  </div>
+<section aria-labelledby="discounts-title">
+  <h2 class="sr-only" id="discounts-title">Provider cost discounts</h2>
+  <p class="section-help">
+    Discounts multiply provider cost, cannot be edited once published, and the
+    newest one for a scope wins. Publish a multiplier of 1 to end a scope.
+  </p>
   {#if !canEdit}<ReadOnlyNote>
       Your role can view discounts but not publish them.
     </ReadOnlyNote>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
-  <form class="card discount-form" novalidate onsubmit={addDiscount}>
+  <form class="card stack-card" novalidate onsubmit={addDiscount}>
     <div class="form-grid">
       <FormField label="Provider kind" error={create.fieldErrors.providerKind}>
         {#snippet control(attributes)}
@@ -217,14 +215,17 @@
     loading="Loading discounts…"
     failure={errorMessage(discounts.error)}
     retryLabel="Try again"
-    emptyWhen={!discounts.data?.items.length && pagination.history.length === 0}
+    updating={discounts.isPlaceholderData}
+    emptyWhen={!discounts.isPlaceholderData &&
+      !discounts.data?.items.length &&
+      pagination.history.length === 0}
   >
     {#snippet empty()}
       <EmptyState title="No discounts yet">
         Add a discount to reflect negotiated provider pricing in cost reports.
       </EmptyState>
     {/snippet}
-    <ScrollTable label="Discounts">
+    <ScrollTable label="Discounts" busy={discounts.isPlaceholderData}>
       <table class="data-table">
         <caption class="sr-only">Discounts, newest first</caption>
         <thead>
@@ -238,7 +239,7 @@
         </thead>
         <tbody>
           {#each discounts.data?.items ?? [] as discount (discount.id)}<tr>
-              <td>{scope(discount)}</td><td class="mono">
+              <td>{scope(discount)}</td><td>
                 {discount.multiplier}
               </td><td>{formatDate(discount.effective_at)}</td><td>
                 {formatDate(discount.created_at)}
@@ -248,7 +249,10 @@
       </table>
     </ScrollTable>
     <CursorPagination
-      {...cursorPaginationProps(pagination, discounts.data?.nextCursor)}
+      {...cursorPaginationProps(
+        pagination,
+        discounts.isPlaceholderData ? null : discounts.data?.nextCursor
+      )}
       label="Discount pages"
     />
   </QueryView>
