@@ -39,6 +39,10 @@ semantic versioning and take their source from root `package.json`. The
 
 ### Changed
 
+- The discount and rate card forms under Pricing show each refusal inside the
+  form that caused it, at the field when it names one, and console messages
+  replace the browser validation popups. Two kinds move to the end of the Kind
+  filter for provider resources.
 - Project policy sections in the console show the same loading card and failure
   notice as other screens.
 - The budget, notification, sign-in, retrieval binding, price publication and

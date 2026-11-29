@@ -23,17 +23,6 @@
 
   type ResourceKind = NonNullable<ProviderResourceFilters['kind']>;
 
-  const listedAfter: Partial<Record<ResourceKind, ResourceKind>> = {
-    cloud_batch: 'agent_resource',
-    fine_tuning_job: 'vertex_tuning_job'
-  };
-  const moved = Object.values(listedAfter);
-  const kinds = PROVIDER_RESOURCE_KINDS.flatMap((kind): ResourceKind[] => {
-    if (moved.includes(kind)) return [];
-    const follower = listedAfter[kind];
-    return follower ? [kind, follower] : [kind];
-  });
-
   let selectedId = $state<string | null>(null);
   let kind = $state<ResourceKind | ''>('');
   let route = $state('');
@@ -110,9 +99,9 @@
 >
   <label>
     Kind <select bind:value={kind}>
-      <option value="">All kinds</option>{#each kinds as value (value)}<option
-          {value}
-        >
+      <option value="">
+        All kinds
+      </option>{#each PROVIDER_RESOURCE_KINDS as value (value)}<option {value}>
           {value}
         </option>{/each}
     </select>
