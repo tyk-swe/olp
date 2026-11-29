@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type API struct{ server *access.Server }
@@ -76,7 +77,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		Name       string          `json:"name"`
 		Credential json.RawMessage `json:"credential"`
 	}
-	if err := httpkit.DecodeUnique(r, &in, 256<<10); err != nil {
+	if err := httpwire.DecodeUnique(r, &in, 256<<10); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if guardrails.ValidateCredential(in.Credential) != nil || in.Name == "" || len(in.Name) > 100 {

@@ -29,6 +29,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/samlidentity"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -242,7 +243,7 @@ func (s *samlService) putSAMLConfiguration(r *http.Request, _ authz.Principal) (
 		SAMLDefinition
 		Rotate bool `json:"rotate_signing_key"`
 	}
-	if err := httpkit.DecodeUnique(r, &input, 2<<20); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 2<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := ValidateSAMLDefinition(input.SAMLDefinition); err != nil {

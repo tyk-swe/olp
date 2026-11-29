@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/grants"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
@@ -97,7 +98,7 @@ func (s *enrollmentService) startGrantEnrollment(r *http.Request, p authz.Princi
 	}
 	var input grantStart
 	if r.ContentLength != 0 {
-		if err := httpkit.DecodeUnique(r, &input, 1<<10); err != nil {
+		if err := httpwire.DecodeUnique(r, &input, 1<<10); err != nil {
 			return httpkit.Reply{}, err
 		}
 	}
@@ -171,7 +172,7 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 		return httpkit.Reply{}, err
 	}
 	var input grantContinuation
-	if err := httpkit.DecodeUnique(r, &input, 2*maxGrantInput); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 2*maxGrantInput); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if input.Input == "" || len(input.Input) > maxGrantInput || strings.ContainsRune(input.Input, 0) {

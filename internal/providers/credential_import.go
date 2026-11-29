@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/grants"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -47,7 +48,7 @@ func (s *enrollmentService) importCredentialsAs(r *http.Request, p authz.Princip
 		return httpkit.Reply{}, err
 	}
 	var input credentialImportInput
-	if err := httpkit.DecodeUnique(r, &input, 128<<10); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 128<<10); err != nil {
 		return httpkit.Reply{}, err
 	}
 	current, err := readProvider(r.Context(), s.access.Pool, id)

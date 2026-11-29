@@ -6,22 +6,21 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
-func (p *API) Stream(w http.ResponseWriter, r *http.Request, principal authz.Principal) error {
+func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) error {
 	var in request
-	if err := httpkit.Decode(r, &in); err != nil {
+	if err := httpwire.DecodeJSON(r, &in); err != nil {
 		return err
 	}
 	if err := in.validate(true); err != nil {
 		return err
 	}
-	run := p.member(r, principal, in)
+	run := p.member(r, caller, in)
 	parsed, err := in.parse("generation", "streaming", run)
 	if err != nil {
 		return err

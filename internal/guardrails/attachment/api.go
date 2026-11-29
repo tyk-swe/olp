@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/activation"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type API struct {
@@ -42,7 +43,7 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 
 func (a *API) attach(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var in guardrails.Attachment
-	if err := httpkit.DecodeUnique(r, &in, 65536); err != nil {
+	if err := httpwire.DecodeUnique(r, &in, 65536); err != nil {
 		return httpkit.Reply{}, err
 	}
 	placement, err := parsePlacement(in)
@@ -79,7 +80,7 @@ func (a *API) replace(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	var in struct {
 		PolicyRevisionID string `json:"policy_revision_id"`
 	}
-	if err := httpkit.DecodeUnique(r, &in, 65536); err != nil {
+	if err := httpwire.DecodeUnique(r, &in, 65536); err != nil {
 		return httpkit.Reply{}, err
 	}
 	revisionID, err := ids.Parse(in.PolicyRevisionID)

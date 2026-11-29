@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"strconv"
 
@@ -15,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 func ProblemFor(err error) (*problem.Problem, bool) {
@@ -86,28 +85,8 @@ type ParentMutation struct {
 func OK(body any) Reply                  { return Reply{Status: 200, Body: body} }
 func Detail(body any, etag string) Reply { return Reply{Status: 200, Body: body, ETag: etag} }
 
-func requireJSONContentType(r *http.Request) error {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		return problem.Fail(415, "unsupported_media_type", "Send an application/json request.")
-	}
-	return nil
-}
-
 func Decode(r *http.Request, v any) error {
-	if err := requireJSONContentType(r); err != nil {
-		return err
-	}
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
-		return problem.Fail(400, "invalid_json", "The request body is not valid for this operation.")
-	}
-	var extra any
-	if d.Decode(&extra) != io.EOF {
-		return problem.Fail(400, "invalid_json", "Send one JSON document.")
-	}
-	return nil
+	return httpwire.DecodeJSON(r, v)
 }
 
 func Match(r *http.Request, etag string) error {

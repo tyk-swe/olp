@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	client "github.com/tyk-swe/olp/management"
 )
 
@@ -63,7 +64,7 @@ type toolAnnotations struct {
 
 func (server *MCP) serveMCP(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	var request messages.Request
-	if err := httpkit.DecodeUnique(r, &request, 4<<20); err != nil {
+	if err := httpwire.DecodeUnique(r, &request, 4<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if request.JSONRPC != "2.0" || request.Method == "" {

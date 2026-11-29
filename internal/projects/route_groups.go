@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 func ValidateRouteReferences(ctx context.Context, q database.Queryer, routes []string, projectID *string) error {
@@ -51,7 +52,7 @@ func (s *Server) putProjectRouteGroups(r *http.Request, _ authz.Principal) (http
 	var input struct {
 		Groups keyauthority.RouteGroups `json:"groups"`
 	}
-	if err = httpkit.DecodeUnique(r, &input, 64<<10); err != nil {
+	if err = httpwire.DecodeUnique(r, &input, 64<<10); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if input.Groups == nil {

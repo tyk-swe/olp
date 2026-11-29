@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/textfield"
 	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secretstore"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
@@ -58,7 +59,7 @@ type restoredRevisionReply struct {
 func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.access
 	var input createRequest
-	if err := httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	credential, err := decodeCredential(input.Credential, input.CredentialReference)
@@ -110,7 +111,7 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 		return httpkit.Reply{}, err
 	}
 	var input updateRequest
-	if err = httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err = textfield.Validate("name", input.Name, 100); err != nil {

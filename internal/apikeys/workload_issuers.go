@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/workload"
 )
@@ -43,7 +44,7 @@ func (a *API) workloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Reply,
 }
 func decodeWorkloadIssuer(r *http.Request) (workload.Config, error) {
 	var input workload.Config
-	if err := httpkit.DecodeUnique(r, &input, 65536); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 65536); err != nil {
 		return workload.Config{}, err
 	}
 	return input, ValidateWorkloadConfig(input)

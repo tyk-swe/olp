@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/activation"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type Evaluator func(*http.Request, authz.Principal, guardrails.Pinned, guardrails.Application) (guardrails.Result, error)
@@ -163,7 +164,7 @@ func (a *API) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 
 func (a *API) apply(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var in guardrails.Application
-	if err := httpkit.DecodeUnique(r, &in, guardrails.MaxContentBytes); err != nil {
+	if err := httpwire.DecodeUnique(r, &in, guardrails.MaxContentBytes); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if !in.Phase.Valid() {
@@ -188,7 +189,7 @@ func (a *API) apply(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 
 func decode(r *http.Request) (input, error) {
 	var in input
-	if err := httpkit.DecodeUnique(r, &in, 128<<10); err != nil {
+	if err := httpwire.DecodeUnique(r, &in, 128<<10); err != nil {
 		return input{}, err
 	}
 	name, err := shape(in.Name, in.Entries)

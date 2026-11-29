@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 var (
@@ -79,7 +80,7 @@ func (a *API) put(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 		return httpkit.Reply{}, err
 	}
 	var input putInput
-	if err := httpkit.DecodeUnique(r, &input, 65536); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 65536); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if bytes.Equal(bytes.TrimSpace(input.Credential), []byte("null")) {

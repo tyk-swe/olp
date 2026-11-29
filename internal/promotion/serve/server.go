@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/agentpublication"
@@ -192,7 +193,7 @@ func (s server) ready(r *http.Request, d desired, requestPrint fingerprint, admi
 
 func (s server) decode(r *http.Request) (desired, error) {
 	var request contract.ConfigurationPromotionRequest
-	if err := httpkit.DecodeUnique(r, &request, maxDocument); err != nil {
+	if err := httpwire.DecodeUnique(r, &request, maxDocument); err != nil {
 		return desired{}, err
 	}
 	if request.Document.ApiVersion == "" {

@@ -1,4 +1,4 @@
-package httpkit
+package httpwire
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"reflect"
 	"strings"
@@ -16,6 +17,30 @@ import (
 
 const nullablePackage = "github.com/oapi-codegen/nullable"
 
+func requireJSONContentType(r *http.Request) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return problem.Fail(415, "unsupported_media_type", "Send an application/json request.")
+	}
+	return nil
+}
+
+func DecodeJSON(r *http.Request, v any) error {
+	if err := requireJSONContentType(r); err != nil {
+		return err
+	}
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return problem.Fail(400, "invalid_json", "The request body is not valid for this operation.")
+	}
+	var extra any
+	if d.Decode(&extra) != io.EOF {
+		return problem.Fail(400, "invalid_json", "Send one JSON document.")
+	}
+	return nil
+}
+
 // DecodeUnique is the bounded configuration boundary for model-significant
 // documents. Validate original members before typed maps could turn ambiguous
 // duplicate keys into last-writer-wins configuration. Source errors never echo
@@ -25,7 +50,7 @@ func DecodeUnique(r *http.Request, destination any, limit int64) error {
 		return err
 	}
 	original := r.Body
-	defer original.Close()
+	defer func() { _ = original.Close() }()
 	data, err := io.ReadAll(io.LimitReader(original, limit+1))
 	if err != nil || int64(len(data)) > limit {
 		return problem.Fail(400, "invalid_json", "The request body exceeds this operation's bounded JSON contract.")
@@ -38,7 +63,7 @@ func DecodeUnique(r *http.Request, destination any, limit int64) error {
 		return problem.Fail(400, "invalid_json", "Configuration members must use their declared names and types; reset a default by removing it, not by replacing its definition with null.")
 	}
 	r.Body = io.NopCloser(bytes.NewReader(data))
-	return Decode(r, destination)
+	return DecodeJSON(r, destination)
 }
 
 // Go's JSON decoder accepts case-insensitive field aliases and scalar null as a

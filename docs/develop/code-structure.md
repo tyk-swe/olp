@@ -9,9 +9,10 @@ boundaries are enforced separately by ESLint and documented in
 
 | Rule | Scope | Constraint |
 | --- | --- | --- |
-| `serving` | `internal/gateway/**` (non-test) | Denies the root `internal/access$` management kit package so the gateway never takes management transactions or server state. `gateway/delegation` and `gateway/surface/guardrails` still import `internal/access/httpkit`, and `gateway/surface/playground` imports both `internal/access/httpkit` and `internal/access/authz`. |
-| `management` | `internal/access/**` (non-test) | Denies all imports of `internal/gateway`. Only `cmd/olp` wires serving and management planes together. |
-| `kernel` | `internal/gateway/kernel/**` (non-test) | Denies `github.com/jackc/pgx`, `internal/access/httpkit` and `internal/access/authz`. Persistence stays in owning store packages, faults convert in `cmd/olp`, and member authorization passes through a callback on `kernel.Member`. |
+| `serving` | `internal/gateway/**` (non-test) | Denies `internal/access` and all of its subpackages so the gateway never depends on the management kit, principals or management HTTP helpers. Pass what a surface needs in through `cmd/olp`. |
+| `management` | `internal/access/**` (non-test) | Allows only `internal/access`, `internal/domain`, `internal/platform`, `internal/keyauthority` and `management` inside `internal/`, denying `internal/gateway` and all feature modules. Only `cmd/olp` wires serving, features and the management kit together. |
+| `httpkit` | `internal/access/httpkit/**` (non-test) | Denies `internal/keyauthority` because `httpkit` maps `*problem.Problem` directly. |
+| `kernel` | `internal/gateway/kernel/**` (non-test) | Denies `github.com/jackc/pgx`, `internal/access/httpkit`, `internal/access/authz` and `internal/domain/geminilifecycle`. Persistence stays in owning store packages, faults convert in `cmd/olp`, member authorization passes through a callback on `kernel.Member`, and Gemini lifecycle helpers stay in `internal/domain/geminilifecycle` for surfaces to call. |
 | `gateway_isolation` | `internal/**` outside `internal/gateway/**` (non-test) | Denies all imports of `internal/gateway`. Features receive narrow collaborators from `cmd/olp` instead of importing gateway packages directly. |
 | `resources_isolation` | `internal/resources/**` outside `internal/resources/manage/**` (non-test) | Denies `internal/access` and `internal/management/contract` so resource persistence and background workers stay free of management HTTP handlers. |
 | `media_isolation` | `internal/media/**` outside `internal/media/jobs/manage/**` (non-test) | Denies `internal/access` and `internal/management/contract` so media codecs, transport, persistence and workers stay free of management HTTP handlers. |

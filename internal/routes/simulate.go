@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 
@@ -195,7 +196,7 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	var input simulationInput
-	if err = httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err = validTuple(input.Operation, input.Surface, input.Mode); err != nil {
@@ -330,7 +331,7 @@ type simulationRequest struct {
 // as currently published.
 func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var input simulationRequest
-	if err := httpkit.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
 	operation := "generation"

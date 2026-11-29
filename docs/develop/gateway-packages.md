@@ -28,7 +28,7 @@ uses and never import it back.
 | `gateway/anthropicbeta` | validating and forwarding `Anthropic-Beta` headers across compatible route targets | `fault` |
 | `gateway/duplexrelay` | shared bidirectional WebSocket relay loop, upgrade request detection, bounded single frame writes, bounded upstream writer, delegation reauth and abnormal teardown | `fault`, `ingress` |
 | `gateway/managedbatch` | managed batch JSONL line translation and line identity digests, manifest metadata and Gemini batch record and result codecs | `fault` |
-| `gateway/kernel` | the `Call`, admission, the attempt loop, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection | every top-level gateway package above except `codeforward`, `duplexrelay` and `realtimeresponses` |
+| `gateway/kernel` | the `Call`, admission, the attempt loop, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection | every top-level gateway package above except `codeforward` and `realtimeresponses` |
 | `gateway/healthprobes` | the health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and the fleet circuit | `health`, `kernel`, `quota` |
 | `gateway/surface/anthropicstate` | Anthropic files and message batches | `fault`, `kernel` |
 | `gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` | `fault`, `kernel` |
@@ -44,7 +44,7 @@ uses and never import it back.
 | `gateway/surface/guardrails` | Standalone guardrail evaluation under `/v1/guardrails/apply` | `fault`, `kernel` |
 | `gateway/surface/passthrough` | Pass-through routes under `/native/{dialect}/routes/{route}/` | `fault`, `ingress`, `kernel` |
 | `gateway/surface/retained` | Retained provider resources from the `retainedapi` catalog, such as fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, and Vertex tuning jobs, plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` | `fault`, `ingress`, `kernel`, `quota` |
-| `gateway/surface/playground` | The console playground, which runs a route for a signed-in member through `kernel.MemberGeneration` and exposes `Handle` and `Stream` to the management API | `fault`, `kernel`, `publishedprompt` |
+| `gateway/surface/playground` | The console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API | `fault`, `kernel`, `publishedprompt` |
 
 Each gateway package below `gateway` lists the gateway packages it may import in
 an `imports.txt` beside its code, one per line, and an empty file allows none.
@@ -66,8 +66,8 @@ retrieval query handler for vector store search. `gateway.Register` passes its
 `*media.Deps` argument to `media.Register`, which mounts media routes when the
 bundle is present. `gateway.RegisterCode` mounts `codeforward` when code-mode
 services are present. The playground wires into management, where
-`playground.NewAPI(k *kernel.Server) *API` builds the API whose `Handle` and
-`Stream` handlers `cmd/olp` mounts on the management API mux.
+`playground.New(k *kernel.Server) *Runner` builds the runner whose `Handle` and
+`Stream` methods `cmd/olp` adapts onto the management API mux.
 
 The kernel never names a surface or a vendor flag for one. A surface that needs
 something from a shared step sets a general field on the `Call`, as

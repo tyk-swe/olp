@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -25,7 +26,7 @@ func (s *Server) prepareWrite(r *http.Request, id string, retire bool) (Input, e
 		return Input{}, nil
 	}
 	var decoded Input
-	if err := httpkit.DecodeUnique(r, &decoded, 64<<10); err != nil {
+	if err := httpwire.DecodeUnique(r, &decoded, 64<<10); err != nil {
 		return Input{}, err
 	}
 	merged := func() Input {
