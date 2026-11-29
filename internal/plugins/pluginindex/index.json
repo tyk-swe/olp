@@ -22,7 +22,7 @@
           "profiles": [
             "codex-subscription"
           ],
-          "commit": "0f0f256cf103499d145567a4db1da998c6002490",
+          "commit": "0ee70fcd8c6ca882474e7f4b1350b725f411629f",
           "reviewed_at": "2026-11-29T18:45:09Z"
         },
         {
@@ -80,7 +80,7 @@
             "kimi-code",
             "kimi-code-cn"
           ],
-          "commit": "0f0f256cf103499d145567a4db1da998c6002490",
+          "commit": "0ee70fcd8c6ca882474e7f4b1350b725f411629f",
           "reviewed_at": "2026-11-29T18:45:10Z"
         },
         {
@@ -144,7 +144,7 @@
             "minimax-plan",
             "minimax-plan-cn"
           ],
-          "commit": "0f0f256cf103499d145567a4db1da998c6002490",
+          "commit": "0ee70fcd8c6ca882474e7f4b1350b725f411629f",
           "reviewed_at": "2026-11-29T18:45:12Z"
         },
         {
@@ -204,7 +204,7 @@
           "profiles": [
             "opencode-go"
           ],
-          "commit": "0f0f256cf103499d145567a4db1da998c6002490",
+          "commit": "0ee70fcd8c6ca882474e7f4b1350b725f411629f",
           "reviewed_at": "2026-11-29T18:45:13Z"
         },
         {
@@ -260,7 +260,7 @@
             "qwen-token-plan",
             "qwen-token-plan-cn"
           ],
-          "commit": "0f0f256cf103499d145567a4db1da998c6002490",
+          "commit": "0ee70fcd8c6ca882474e7f4b1350b725f411629f",
           "reviewed_at": "2026-11-29T18:45:15Z"
         },
         {
@@ -323,7 +323,7 @@
             "bigmodel-coding-plan",
             "zai-coding-plan"
           ],
-          "commit": "0f0f256cf103499d145567a4db1da998c6002490",
+          "commit": "0ee70fcd8c6ca882474e7f4b1350b725f411629f",
           "reviewed_at": "2026-11-29T18:45:16Z"
         },
         {
