@@ -20,7 +20,7 @@ func (s *Server) selectionOptions(ctx context.Context, x *Call) routing.Options 
 		KeyID:  x.keyID, Preferences: x.legPreferences(),
 		Inputs: inputs, Now: s.Now(),
 		CheckSlots: true, CredentialEligibility: s.deps.Runtime.Eligibility,
-		UnconfinedPlugins: s.Config.UnconfinedPlugins, Context: ctx,
+		Context:          ctx,
 		CallerCostExempt: x.callerCostExempt(),
 	}
 	x.commitmentsAt = options.Now

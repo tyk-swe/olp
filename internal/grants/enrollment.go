@@ -70,7 +70,7 @@ type Enrollment struct {
 // client, the provider's network path.
 func Start(ctx context.Context, host *plugins.Host, e Enrollment, options map[string]string, client *http.Client) (Enrollment, error) {
 	var authorization abi.GrantAuthorization
-	manifest, err := step(ctx, host, e, options, client, plugins.Call{Method: abi.MethodGrantStart, Params: abi.GrantStart{Profile: e.ProfileID}}, &authorization)
+	manifest, err := step(ctx, host, e, client, plugins.Call{Method: abi.MethodGrantStart, Params: abi.GrantStart{Profile: e.ProfileID, Options: options}}, &authorization)
 	if err != nil {
 		return e, failure(err)
 	}
@@ -246,10 +246,10 @@ func Exchange(ctx context.Context, host *plugins.Host, e Enrollment, input strin
 	var grant abi.Grant
 	call := plugins.Call{
 		Method:  abi.MethodGrantExchange,
-		Params:  abi.GrantExchange{Profile: e.ProfileID, Session: e.session, Input: input},
+		Params:  abi.GrantExchange{Profile: e.ProfileID, Options: options, Session: e.session, Input: input},
 		Secrets: []string{e.session, input},
 	}
-	manifest, err := step(ctx, host, e, options, client, call, &grant)
+	manifest, err := step(ctx, host, e, client, call, &grant)
 	if err != nil {
 		return grant, failure(err)
 	}
@@ -276,30 +276,21 @@ func fits(manifest abi.Manifest, profile string, grant *abi.Grant) error {
 	return nil
 }
 
-// step runs one grant step of an enrollment on its usable plugin, confined or
-// unconfined, on behalf of the enrollment's provider with its option values,
-// granting it HTTP to the plugin's approved origins through client, and
-// returns the plugin's manifest.
-func step(ctx context.Context, host *plugins.Host, e Enrollment, options map[string]string, client *http.Client, call plugins.Call, result any) (abi.Manifest, error) {
+func step(ctx context.Context, host *plugins.Host, e Enrollment, client *http.Client, call plugins.Call, result any) (abi.Manifest, error) {
 	manifest, err := host.Manifest(ctx, e.PluginDigest)
 	if err != nil {
 		return manifest, err
 	}
-	call.Provider = &abi.Provider{Profile: e.ProfileID, Options: options}
 	call.HTTP = &plugins.HTTP{Origins: manifest.Origins, Client: client}
 	return manifest, host.Call(ctx, e.PluginDigest, call, result)
 }
 
-// failure is the problem the operator sees for a grant step that failed.
 func failure(err error) error {
 	if reported, ok := errors.AsType[*abi.Error](err); ok {
 		if reported.Code == abi.CodeStateMismatch {
 			return problem.Fail(422, "grant_state_mismatch", "What was pasted back answers another sign-in than this grant enrollment's: "+reported.Message)
 		}
 		return problem.Fail(422, "grant_enrollment_failed", "The plugin could not enroll a grant ("+reported.Code+"): "+reported.Message)
-	}
-	if refusal, ok := errors.AsType[*plugins.Error](err); ok {
-		return problem.Fail(422, refusal.Code, refusal.Message)
 	}
 	return err
 }

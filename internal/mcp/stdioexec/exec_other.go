@@ -1,6 +1,6 @@
 //go:build !linux
 
-package plugins
+package stdioexec
 
 import (
 	"errors"
@@ -8,10 +8,7 @@ import (
 	"os/exec"
 )
 
-// Unconfined plugins run only on Linux, OLP's release platform: OLP runs a
-// sealed memory copy of the executable it hashed.
-
-var errUnsupported = errors.New("unconfined plugins run only on Linux")
+var errUnsupported = errors.New("native MCP executables run only on Linux")
 
 func sealed(string) (*os.File, string, error) { return nil, "", errUnsupported }
 

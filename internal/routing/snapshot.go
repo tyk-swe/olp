@@ -106,7 +106,7 @@ type Provider struct {
 	// Plugin is the plugin profile a plugin provider pins as its profile
 	// revision, which publication resolves from the installed plugin. A
 	// gateway serves the provider from its release and loads the plugin only
-	// to run its signing hook and carry its traffic.
+	// to run its signing hook.
 	Plugin                   *connectors.PluginProfile        `json:"plugin,omitempty"`
 	ProfileID                string                           `json:"profile_id,omitempty"`
 	ProfileRevision          string                           `json:"profile_revision,omitempty"`

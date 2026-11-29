@@ -82,7 +82,7 @@ func (s *Server) buildLegOptions(m *simulation, named, route routing.Route, key 
 	options := routing.Options{
 		Region:  s.Region,
 		Context: m.ctx, KeyID: key.id, Preferences: preferences, Inputs: m.inputs, TokenDemand: counted.fixed, Demand: counted.sourceDemand(),
-		CheckSlots: true, CredentialEligibility: eligibility, UnconfinedPlugins: s.UnconfinedPlugins,
+		CheckSlots: true, CredentialEligibility: eligibility,
 		Prepare: prepare, Supply: m.supply, Unhealthy: m.unhealthy, Now: now,
 		// A simulation reports what each target could cost and applies the
 		// caller's cost ceiling to the same worst case.

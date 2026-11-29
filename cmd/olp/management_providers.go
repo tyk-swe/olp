@@ -15,7 +15,7 @@ import (
 func (m Management) registerProviders(mux *http.ServeMux, activated func(context.Context, pgx.Tx, string, string) error) *providers.Server {
 	providerServer := providers.New(providers.Deps{
 		Access: m.Access, Egress: m.core.policy, Getenv: os.Getenv, ExternalSecrets: secretstore.New(*m.core.policy, os.Getenv),
-		Unconfined: m.core.unconfined, Log: m.log, Plugins: m.core.pluginHost, Catalog: m.documents.catalog,
+		Log: m.log, Plugins: m.core.pluginHost, Catalog: m.documents.catalog,
 		Activated: activated,
 		Quotas: func() providers.QuotaSource {
 			if m.stores.shared == nil {
@@ -25,6 +25,6 @@ func (m Management) registerProviders(mux *http.ServeMux, activated func(context
 		}(),
 	})
 	providerServer.Register(mux)
-	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.core.unconfined, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
+	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
 	return providerServer
 }

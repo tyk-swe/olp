@@ -53,7 +53,7 @@
                 }
               }
             },
-            "description": "OLP can't read the unconfined plugin directory the deployment names (unconfined_plugin_dir_unreadable)"
+            "description": "OLP cannot read the configured MCP executable directory (mcp_executable_dir_unreadable)"
           }
         },
         "security": [
@@ -76,7 +76,7 @@
         "operationId": "reviewMCPExecutable",
         "parameters": [
           {
-            "description": "File name of the executable in the unconfined plugin directory",
+            "description": "File name of the executable in the MCP executable directory",
             "in": "path",
             "name": "executable",
             "required": true,
@@ -159,7 +159,7 @@
         "operationId": "permitMCPExecutable",
         "parameters": [
           {
-            "description": "File name of the executable in the unconfined plugin directory",
+            "description": "File name of the executable in the MCP executable directory",
             "in": "path",
             "name": "executable",
             "required": true,
@@ -173,7 +173,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "./shared.json#/components/schemas/UnconfinedPluginPermitRequest"
+                "$ref": "./shared.json#/components/schemas/MCPExecutablePermitRequest"
               }
             }
           },
@@ -252,7 +252,7 @@
                 }
               }
             },
-            "description": "The executable changed since the owner reviewed it (plugin_executable_changed), or this build is already permitted (plugin_permitted)"
+            "description": "The executable changed since the owner reviewed it (executable_changed)"
           },
           "422": {
             "content": {
@@ -272,7 +272,7 @@
                 }
               }
             },
-            "description": "The owner has not reauthenticated for plugin_permit (reauthentication_required)"
+            "description": "The owner has not reauthenticated for mcp_executable_permit (reauthentication_required)"
           }
         },
         "security": [
@@ -296,7 +296,7 @@
         "operationId": "revokeMCPExecutable",
         "parameters": [
           {
-            "description": "File name of the executable in the unconfined plugin directory",
+            "description": "File name of the executable in the MCP executable directory",
             "in": "path",
             "name": "executable",
             "required": true,
@@ -366,7 +366,7 @@
                 }
               }
             },
-            "description": "The executable changed since the owner reviewed it (plugin_executable_changed), or this build is already permitted (plugin_permitted)"
+            "description": "The executable changed since the owner reviewed it (executable_changed)"
           },
           "422": {
             "content": {
@@ -386,7 +386,7 @@
                 }
               }
             },
-            "description": "The owner has not reauthenticated for plugin_permit (reauthentication_required)"
+            "description": "The owner has not reauthenticated for mcp_executable_permit (reauthentication_required)"
           }
         },
         "security": [
@@ -457,9 +457,13 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "enabled",
           "items"
         ],
         "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
           "items": {
             "type": "array",
             "items": {

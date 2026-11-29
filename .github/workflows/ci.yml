@@ -101,7 +101,6 @@ jobs:
               - 'deploy/Dockerfile'
               - 'deploy/compose.yaml'
               - 'docs/operate/deployment.md'
-              - 'docs/use/plugins.md'
               - 'package.json'
               - '.github/workflows/ci.yml'
               - '.github/actions/setup/**'

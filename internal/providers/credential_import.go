@@ -85,7 +85,9 @@ func (s *enrollmentService) importCredentialsAs(r *http.Request, p authz.Princip
 	if err != nil {
 		return httpkit.Reply{}, problem.Invalid("credentials", "Could not verify the supported credential format and original account. Sign in again and retry.")
 	}
-	grant, err := s.plugins.RefreshGrant(r.Context(), cfg.ProfileRevision, abi.Provider{Profile: cfg.ProfileID, Options: cfg.Options.PluginOptions}, credentials.refresh, client, credentials.secrets)
+	refresh := credentials.refresh
+	refresh.Options = cfg.Options.PluginOptions
+	grant, err := s.plugins.RefreshGrant(r.Context(), cfg.ProfileRevision, refresh, client, credentials.secrets)
 	if err != nil || grants.ValidateTokenMaterial(grant.AccessToken, grant.RefreshToken, grant.ExpiresIn) != nil || !credentials.matches(grant) || slot.CredentialID != nil && slot.Principal != grant.Principal {
 		if auditErr := s.auditFailedEnrollment(r, id); auditErr != nil {
 			return httpkit.Reply{}, auditErr

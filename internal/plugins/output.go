@@ -11,49 +11,34 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-// Bounds on what one plugin call or an unconfined process may log.
 const (
-	maxLogText  = 2 << 10  // bytes of one message or attribute value
-	maxLogAttrs = 16       // attributes of one record
-	maxCallLog  = 16 << 10 // bytes of records per call
-	// recordCost is what a record costs the call's budget beyond its text:
-	// the time, level and attribution OLP's log adds to every record.
-	recordCost = 64
+	maxLogText  = 2 << 10
+	maxLogAttrs = 16
+	maxCallLog  = 16 << 10
+	recordCost  = 64
 )
 
 type outputKey struct{}
 
-// output carries one call's or process's plugin logging into OLP's log:
-// redacted, with long text cut, and silenced once it has logged its budget.
-// It is safe for concurrent use: an unconfined plugin's capability requests
-// are served concurrently, and its process's redaction values change as calls
-// start and end.
 type output struct {
 	suppressed bool
 	log        *slog.Logger
-	replacer   atomic.Pointer[strings.Replacer]
+	replacer   *strings.Replacer
 	mu         sync.Mutex
 	budget     int
 	streams    []*stream
 }
 
 func newOutput(log *slog.Logger, secrets []string) *output {
-	o := &output{log: log, budget: maxCallLog}
-	o.redactSecrets(secrets)
-	return o
+	return &output{log: log, replacer: buildReplacer(secrets), budget: maxCallLog}
 }
 
-// redactSecrets updates the values to redact without renewing the budget.
-func (o *output) redactSecrets(secrets []string) {
-	// Longer values first, so a secret containing another is redacted whole.
-	// Match URL components from HTTP errors and JSON strings from nested
-	// diagnostics, with either setting of the encoder's HTML escaping.
+func buildReplacer(secrets []string) *strings.Replacer {
 	var values []string
 	for _, secret := range secrets {
 		if secret == "" {
@@ -65,7 +50,6 @@ func (o *output) redactSecrets(secrets []string) {
 			encoder := json.NewEncoder(&plain)
 			encoder.SetEscapeHTML(false)
 			_ = encoder.Encode(value)
-			// Encoder adds a newline after the closing quote.
 			values = append(values, value, string(quoted[1:len(quoted)-1]), plain.String()[1:plain.Len()-2])
 		}
 	}
@@ -73,29 +57,26 @@ func (o *output) redactSecrets(secrets []string) {
 		return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b))
 	})
 	values = slices.Compact(values)
+	if len(values) == 0 {
+		return nil
+	}
 	pairs := make([]string, 0, 2*len(values))
 	for _, value := range values {
 		pairs = append(pairs, value, "[REDACTED]")
 	}
-	var replacer *strings.Replacer
-	if len(pairs) > 0 {
-		replacer = strings.NewReplacer(pairs...)
-	}
-	o.replacer.Store(replacer)
+	return strings.NewReplacer(pairs...)
 }
 
 func (o *output) redact(text string) string {
 	if o.suppressed {
 		return "[suppressed]"
 	}
-	replacer := o.replacer.Load()
-	if replacer == nil {
+	if o.replacer == nil {
 		return text
 	}
-	return replacer.Replace(text)
+	return o.replacer.Replace(text)
 }
 
-// record logs one record the plugin wrote.
 func (o *output) record(r abi.LogRecord) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -119,7 +100,6 @@ func (o *output) record(r abi.LogRecord) {
 	o.log.Log(context.Background(), level(r.Level), message, slog.Group("plugin_attrs", attrs...))
 }
 
-// clip redacts text and cuts it to maxLogText bytes on a character boundary.
 func (o *output) clip(text string) string {
 	text = o.redact(text)
 	if len(text) <= maxLogText {
@@ -144,8 +124,6 @@ func level(name string) slog.Level {
 	return slog.LevelInfo
 }
 
-// stream returns the writer of one of the module's output streams. Each line
-// it receives becomes a record.
 func (o *output) stream(name string) *stream {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -159,7 +137,6 @@ func (o *output) stream(name string) *stream {
 	return s
 }
 
-// close logs any unfinished line.
 func (o *output) close() {
 	o.mu.Lock()
 	streams := o.streams
@@ -184,9 +161,6 @@ func (s *stream) Write(p []byte) (int, error) {
 			s.pending = append(s.pending, line...)
 		}
 		if !complete {
-			// A line too long to redact whole is dropped entirely: the
-			// redactor only knows complete credentials, and a fragment can
-			// hold the part of one a split left inside it.
 			if len(s.pending) > maxCallLog {
 				s.pending = s.pending[:0]
 				s.dropping = true

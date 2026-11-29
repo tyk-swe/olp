@@ -15,7 +15,7 @@ import (
 )
 
 type Signer interface {
-	Sign(ctx context.Context, digest string, provider abi.Provider, request abi.SignRequest, secrets []string) (abi.SignResult, error)
+	Sign(ctx context.Context, digest string, request abi.SignRequest, secrets []string) (abi.SignResult, error)
 }
 
 const maxSignedHeaders = 16
@@ -33,9 +33,8 @@ func (p *PluginProfile) sign(ctx context.Context, signer Signer, options map[str
 	if err != nil {
 		return nil, err
 	}
-	provider := abi.Provider{Profile: p.profile.ID, Options: options}
-	result, err := signer.Sign(ctx, p.profile.Revision, provider, abi.SignRequest{
-		Profile: p.profile.ID, Method: req.Method, URL: req.URL.String(), Header: req.Header.Clone(), Body: body, Credential: token,
+	result, err := signer.Sign(ctx, p.profile.Revision, abi.SignRequest{
+		Profile: p.profile.ID, Options: options, Method: req.Method, URL: req.URL.String(), Header: req.Header.Clone(), Body: body, Credential: token,
 	}, secrets)
 	if err != nil {
 		if reported, ok := errors.AsType[*abi.Error](err); ok && reported.Code != abi.CodeInternal {
@@ -49,11 +48,8 @@ func (p *PluginProfile) sign(ctx context.Context, signer Signer, options map[str
 	signed := make([]string, 0, len(result.Headers))
 	for _, name := range slices.Sorted(maps.Keys(result.Headers)) {
 		value := result.Headers[name]
-		// Like a declared header, a signed one is OLP's to refuse; unlike
-		// one, it never replaces anything the request already carries.
 		if !ConfigurableHeader(name) || slices.ContainsFunc(p.profile.SemanticHeaders, func(semantic string) bool { return strings.EqualFold(semantic, name) }) ||
 			len(req.Header.Values(name)) > 0 || !httpguts.ValidHeaderFieldValue(value) {
-			// The hook may put credentials in the name as well as the value.
 			return nil, fmt.Errorf("%w: the plugin's signing hook returned a header which a signature can't add", ErrSigningUnavailable)
 		}
 		req.Header.Set(name, value)

@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -17,26 +18,22 @@ var pluginDialects = []string{"openai-chat", "openai-responses", "anthropic-mess
 func PluginDialects() []string { return slices.Clone(pluginDialects) }
 
 type Plugin struct {
-	Digest     string `json:"digest"`
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	Unconfined bool   `json:"unconfined,omitempty"`
+	Digest  string `json:"digest"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
 }
 
 type PluginProfile struct {
-	profile  Profile
-	hosting  hosting
-	declared abi.Profile
-	origins  []string
-	patterns map[string]*regexp.Regexp
+	profile   Profile
+	hosting   hosting
+	declared  abi.Profile
+	origins   []string
+	patterns  map[string]*regexp.Regexp
+	legacyRaw json.RawMessage
 }
 
 func NewPluginProfile(digest string, manifest abi.Manifest, id string) (*PluginProfile, error) {
 	return declaredProfile(Plugin{Digest: digest}, manifest, id)
-}
-
-func NewUnconfinedPluginProfile(digest string, manifest abi.Manifest, id string) (*PluginProfile, error) {
-	return declaredProfile(Plugin{Digest: digest, Unconfined: true}, manifest, id)
 }
 
 func declaredProfile(plugin Plugin, manifest abi.Manifest, id string) (*PluginProfile, error) {
@@ -49,23 +46,16 @@ func declaredProfile(plugin Plugin, manifest abi.Manifest, id string) (*PluginPr
 	return nil, fmt.Errorf("plugin %s declares no profile %q", manifest.Name, id)
 }
 
-type InstalledPlugin struct {
-	Manifest   abi.Manifest `json:"manifest"`
-	Unconfined bool         `json:"unconfined"`
-}
-
-func DecodePluginProfile(digest string, installed []byte, id string) (*PluginProfile, error) {
-	if installed == nil {
+func DecodePluginProfile(digest string, raw []byte, id string) (*PluginProfile, error) {
+	if raw == nil {
 		return nil, fmt.Errorf("plugin %s is not installed", digest)
 	}
-	var plugin InstalledPlugin
-	if err := json.Unmarshal(installed, &plugin); err != nil {
+	var manifest abi.Manifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return nil, err
 	}
-	return declaredProfile(Plugin{Digest: digest, Unconfined: plugin.Unconfined}, plugin.Manifest, id)
+	return declaredProfile(Plugin{Digest: digest}, manifest, id)
 }
-
-func (p *PluginProfile) Unconfined() bool { return p.profile.Plugin.Unconfined }
 
 func ValidatePluginProfile(declared abi.Profile) error {
 	_, err := newPluginProfile(Plugin{}, nil, declared)
@@ -80,8 +70,6 @@ type ProfileError struct {
 func (e *ProfileError) Error() string { return e.Field + ": " + e.Message }
 
 func newPluginProfile(plugin Plugin, origins []string, declared abi.Profile) (*PluginProfile, error) {
-	// OLP keys some behaviour on built-in profile IDs, such as Gemini
-	// Interactions' own contract, which must never reach a plugin's profile.
 	if slices.ContainsFunc(builtIns, func(p Profile) bool { return p.ID == declared.ID }) {
 		return nil, &ProfileError{Field: "id", Message: fmt.Sprintf("Identify the profile with an ID of its own: %s is a built-in profile's.", declared.ID)}
 	}
@@ -104,17 +92,13 @@ func newPluginProfile(plugin Plugin, origins []string, declared abi.Profile) (*P
 	if declared.Grant != nil {
 		authentication = AuthGrant
 	}
-	transport := "http"
-	if declared.CarriesTraffic {
-		transport = pluginTransport
-	}
 	p := Profile{
 		ID: declared.ID, Revision: plugin.Digest, Label: declared.Label, Kind: KindPlugin,
 		Dialect: declared.Dialect, DialectRevision: base.DialectRevision, Hosting: pluginHosting,
-		Authentication: []AuthMode{authentication}, Transport: transport, Operations: []string{"generation"},
+		Authentication: []AuthMode{authentication}, Transport: "http", Operations: []string{"generation"},
 		SemanticHeaders: slices.Clone(base.SemanticHeaders), QuerySettings: slices.Clone(base.QuerySettings),
 		Plugin: &plugin, ModelDiscovery: declared.Hosting.Discovery != nil, OptionsSchema: optionsSchema(declared.Options),
-		Strict: placed.envelope == nil && len(placed.rewrites) == 0 && !placed.forceStreaming && !declared.CarriesTraffic,
+		Strict: placed.envelope == nil && len(placed.rewrites) == 0 && !placed.forceStreaming,
 	}
 	return &PluginProfile{profile: withOperationMetadata(p), hosting: placed, declared: declared, origins: slices.Clone(origins), patterns: patterns}, nil
 }
@@ -139,7 +123,19 @@ type pluginProfileJSON struct {
 	Profile abi.Profile `json:"profile"`
 }
 
+type legacyPluginFlags struct {
+	Plugin struct {
+		Unconfined bool `json:"unconfined"`
+	} `json:"plugin"`
+	Profile struct {
+		CarriesTraffic bool `json:"carries_traffic"`
+	} `json:"profile"`
+}
+
 func (p *PluginProfile) MarshalJSON() ([]byte, error) {
+	if len(p.legacyRaw) > 0 {
+		return p.legacyRaw, nil
+	}
 	return json.Marshal(pluginProfileJSON{Plugin: *p.profile.Plugin, Origins: p.origins, Profile: p.declared})
 }
 
@@ -148,9 +144,14 @@ func (p *PluginProfile) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return err
 	}
+	var legacy legacyPluginFlags
+	_ = json.Unmarshal(data, &legacy)
 	decoded, err := newPluginProfile(stored.Plugin, stored.Origins, stored.Profile)
 	if err != nil {
 		return err
+	}
+	if legacy.Plugin.Unconfined || legacy.Profile.CarriesTraffic {
+		decoded.legacyRaw = bytes.Clone(data)
 	}
 	*p = *decoded
 	return nil

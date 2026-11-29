@@ -17,10 +17,10 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/mcp/stdioexec"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
-	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/agentpublication"
 	"github.com/tyk-swe/olp/internal/promotion/guardrail"
@@ -35,14 +35,14 @@ import (
 const maxDocument = 4 << 20
 
 type Deps struct {
-	Access     *access.Server
-	SignIn     *signin.Server
-	Egress     *egress.Policy
-	Unconfined *plugins.Unconfined
-	Identity   *http.Client
-	Costs      project.Costs
-	Normalizer pricebook.Normalizer
-	Drafts     provider.Drafts
+	Access         *access.Server
+	SignIn         *signin.Server
+	Egress         *egress.Policy
+	MCPExecutables *stdioexec.Directory
+	Identity       *http.Client
+	Costs          project.Costs
+	Normalizer     pricebook.Normalizer
+	Drafts         provider.Drafts
 }
 
 type server struct {
@@ -86,10 +86,10 @@ func Register(mux *http.ServeMux, deps Deps) {
 		costs:        deps.Costs,
 		normalizer:   deps.Normalizer,
 		identity:     identity.Deps{Access: deps.Access, SignIn: deps.SignIn, Identity: deps.Identity},
-		providers:    provider.Deps{Egress: deps.Egress, Unconfined: deps.Unconfined, Keys: keys, Installation: installation, Drafts: deps.Drafts},
+		providers:    provider.Deps{Egress: deps.Egress, Keys: keys, Installation: installation, Drafts: deps.Drafts},
 		sinks:        sinks.Credentials{Keys: keys, Installation: installation},
 		vault:        guardrail.Vault{Keys: keys, Installation: installation},
-		servers:      mcpserver.Deps{Keys: mcpserver.Keys{Ring: keys, Installation: installation}, Egress: deps.Egress, Unconfined: deps.Unconfined},
+		servers:      mcpserver.Deps{Keys: mcpserver.Keys{Ring: keys, Installation: installation}, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
 		publications: agentpublication.Deps{Keys: keys, Installation: installation, Egress: deps.Egress, RuntimePublisher: deps.Access.RuntimePublisher},
 	}
 	deps.Access.Route(mux, "GET /api/v1/configuration/export", s.export)

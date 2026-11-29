@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -37,33 +38,36 @@ func mustMarshalManifest(t *testing.T, m abi.Manifest) []byte {
 	return raw
 }
 
-func TestDecodeManifestAcceptsValidConfinedAndUnconfinedManifests(t *testing.T) {
+func TestDecodeManifestAcceptsValidManifests(t *testing.T) {
 	t.Parallel()
-	confined := sampleManifest()
-	if _, err := decodeManifest(mustMarshalManifest(t, confined), false); err != nil {
-		t.Fatalf("confined manifest rejected: %v", err)
+	if _, err := decodeManifest(mustMarshalManifest(t, sampleManifest())); err != nil {
+		t.Fatalf("provider manifest rejected: %v", err)
 	}
 
 	guardrailOnly := abi.Manifest{
-		Guardrail: true,
-		Name:      "guard-plugin",
-		Version:   "2.0.0",
-		Origins:   []string{},
+		Name:         "guard-plugin",
+		Version:      "2.0.0",
+		Origins:      []string{},
+		Capabilities: abi.Capabilities{Guardrail: true},
 	}
-	if _, err := decodeManifest(mustMarshalManifest(t, guardrailOnly), false); err != nil {
-		t.Fatalf("guardrail-only confined manifest rejected: %v", err)
+	if _, err := decodeManifest(mustMarshalManifest(t, guardrailOnly)); err != nil {
+		t.Fatalf("guardrail-only manifest rejected: %v", err)
 	}
 
-	unconfined := sampleManifest()
-	unconfined.Profiles[0].CarriesTraffic = true
-	if _, err := decodeManifest(mustMarshalManifest(t, unconfined), true); err != nil {
-		t.Fatalf("unconfined carrying manifest rejected: %v", err)
+	routePredicateOnly := abi.Manifest{
+		Name:         "route-plugin",
+		Version:      "2.0.0",
+		Origins:      []string{},
+		Capabilities: abi.Capabilities{RoutePredicate: true},
+	}
+	if _, err := decodeManifest(mustMarshalManifest(t, routePredicateOnly)); err != nil {
+		t.Fatalf("route-predicate-only manifest rejected: %v", err)
 	}
 
 	grantFactAddress := sampleManifest()
 	grantFactAddress.Profiles[0].Grant = &abi.GrantAuthentication{Facts: []string{"base_url"}}
 	grantFactAddress.Profiles[0].Hosting.Address = "{grant.base_url}/v1"
-	if _, err := decodeManifest(mustMarshalManifest(t, grantFactAddress), false); err != nil {
+	if _, err := decodeManifest(mustMarshalManifest(t, grantFactAddress)); err != nil {
 		t.Fatalf("grant-fact address manifest rejected: %v", err)
 	}
 }
@@ -74,18 +78,18 @@ func TestDecodeManifestRejectsSizeLimitAndUnknownFields(t *testing.T) {
 	for i := range oversized {
 		oversized[i] = ' '
 	}
-	if _, err := decodeManifest(oversized, false); err == nil {
+	if _, err := decodeManifest(oversized); err == nil {
 		t.Fatal("oversized manifest accepted")
 	}
 
 	raw := `{"name":"sample-plugin","version":"1.0.0","origins":["https://api.example.test"],"profiles":[],"unexpected":true}`
-	var pluginErr *Error
-	if _, err := decodeManifest([]byte(raw), false); !errors.As(err, &pluginErr) || pluginErr.Code != CodeManifestInvalid {
+	var got *problem.Problem
+	if _, err := decodeManifest([]byte(raw)); !errors.As(err, &got) || got.Code != CodeManifestInvalid {
 		t.Fatalf("unknown field error = %v, want %s", err, CodeManifestInvalid)
 	}
 }
 
-func TestValidateManifestEnforcesConfinementOriginsAndProfiles(t *testing.T) {
+func TestValidateManifestEnforcesOriginsCapabilitiesAndProfiles(t *testing.T) {
 	t.Parallel()
 	seventeenOrigins := make([]string, 17)
 	for i := range seventeenOrigins {
@@ -93,10 +97,9 @@ func TestValidateManifestEnforcesConfinementOriginsAndProfiles(t *testing.T) {
 	}
 
 	cases := map[string]struct {
-		unconfined bool
-		mutate     func(*abi.Manifest)
-		wantCode   string
-		wantField  string
+		mutate    func(*abi.Manifest)
+		wantCode  string
+		wantField string
 	}{
 		"invalid plugin name": {
 			mutate:    func(m *abi.Manifest) { m.Name = "-bad" },
@@ -123,21 +126,10 @@ func TestValidateManifestEnforcesConfinementOriginsAndProfiles(t *testing.T) {
 			wantCode:  CodeManifestInvalid,
 			wantField: "manifest.origins[1]",
 		},
-		"unconfined guardrail refused": {
-			unconfined: true,
-			mutate:     func(m *abi.Manifest) { m.Guardrail = true },
-			wantCode:   CodeManifestInvalid,
-			wantField:  "manifest.guardrail",
-		},
-		"non-guardrail requires at least one profile": {
+		"no profiles and no capabilities": {
 			mutate:    func(m *abi.Manifest) { m.Profiles = nil },
 			wantCode:  CodeManifestInvalid,
 			wantField: "manifest.profiles",
-		},
-		"confined carries_traffic refused": {
-			mutate:    func(m *abi.Manifest) { m.Profiles[0].CarriesTraffic = true },
-			wantCode:  CodeManifestInvalid,
-			wantField: "manifest.profiles[0].carries_traffic",
 		},
 		"duplicate profile id": {
 			mutate:    func(m *abi.Manifest) { m.Profiles = append(m.Profiles, m.Profiles[0]) },
@@ -166,8 +158,8 @@ func TestValidateManifestEnforcesConfinementOriginsAndProfiles(t *testing.T) {
 			t.Parallel()
 			m := sampleManifest()
 			tc.mutate(&m)
-			var got *Error
-			err := validateManifest(m, tc.unconfined)
+			var got *problem.Problem
+			err := validateManifest(m)
 			if !errors.As(err, &got) || got.Code != tc.wantCode || got.Field != tc.wantField {
 				t.Fatalf("validateManifest = %v, want code=%s field=%s", err, tc.wantCode, tc.wantField)
 			}

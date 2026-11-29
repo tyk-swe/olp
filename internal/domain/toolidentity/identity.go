@@ -11,6 +11,7 @@ var (
 	aliasPattern   = regexp.MustCompile(`^t_[a-f0-9]{32}_[a-f0-9]{32}$`)
 	meteredPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	catalogDigest  = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	executableName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
 func Alias(server, name string) string {
@@ -24,6 +25,14 @@ func ValidAlias(value string) bool {
 
 func ValidCatalogDigest(value string) bool {
 	return catalogDigest.MatchString(value)
+}
+
+func ValidExecutableDigest(value string) bool {
+	return catalogDigest.MatchString(value)
+}
+
+func ValidExecutable(value string) bool {
+	return executableName.MatchString(value)
 }
 
 func ValidMeteredName(value string) bool {

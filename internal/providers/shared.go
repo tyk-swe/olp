@@ -167,14 +167,13 @@ func unchangedSince(ctx context.Context, read *record, during string) func(pgx.T
 }
 
 type installedPlugins struct {
-	q          database.Queryer
-	unconfined *plugins.Unconfined
+	q database.Queryer
 }
 
 func (p installedPlugins) Profile(ctx context.Context, digest, profileID string) (*connectors.PluginProfile, error) {
-	plugin, err := plugins.Profile(ctx, p.q, p.unconfined, digest, profileID)
-	if refusal, ok := errors.AsType[*plugins.Error](err); ok {
-		return nil, &problem.Problem{Status: 422, Code: refusal.Code, Detail: refusal.Message, Field: profileField(refusal.Code)}
+	plugin, err := plugins.Profile(ctx, p.q, digest, profileID)
+	if refusal, ok := errors.AsType[*problem.Problem](err); ok {
+		return nil, &problem.Problem{Status: refusal.Status, Code: refusal.Code, Detail: refusal.Detail, Field: profileField(refusal.Code)}
 	}
 	return plugin, err
 }
@@ -186,8 +185,8 @@ func profileField(code string) string {
 	return "configuration.profile_revision"
 }
 
-func connectionPolicyFor(policy *egress.Policy, unconfined *plugins.Unconfined, q database.Queryer) connection.Policy {
-	return connection.Policy{Egress: policy, Plugins: installedPlugins{q: q, unconfined: unconfined}}
+func connectionPolicyFor(policy *egress.Policy, q database.Queryer) connection.Policy {
+	return connection.Policy{Egress: policy, Plugins: installedPlugins{q: q}}
 }
 
 func validateNetworkReference(ctx context.Context, q database.Queryer, providerID string, network *egress.ConnectionOptions) error {

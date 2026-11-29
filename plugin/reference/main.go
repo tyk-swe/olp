@@ -22,14 +22,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/plugin"
-	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 // upstream is the fictional upstream's API base URL, and authority its OAuth
@@ -52,11 +50,11 @@ func (reference) Manifest() plugin.Manifest {
 	// and asks clients to identify themselves.
 	headers := map[string]string{"Authorization": "Token {credential}", "X-Reference-Client": "olp"}
 	return plugin.Manifest{
-		Name:        "reference",
-		Guardrail:   runtime.GOOS == "wasip1",
-		Version:     version,
-		Description: "Reference plugin for the OpenLLMProxy plugin SDK.",
-		Origins:     slices.Compact([]string{api, origin(authority)}),
+		Name:         "reference",
+		Capabilities: plugin.Capabilities{Guardrail: true, RoutePredicate: true},
+		Version:      version,
+		Description:  "Reference plugin for the OpenLLMProxy plugin SDK.",
+		Origins:      slices.Compact([]string{api, origin(authority)}),
 		Profiles: []plugin.Profile{{
 			ID: "reference-chat", Label: "Reference Chat Completions", Dialect: "openai-chat",
 			Hosting: plugin.Hosting{
@@ -67,7 +65,7 @@ func (reference) Manifest() plugin.Manifest {
 					Pagination: &plugin.Pagination{Parameter: "page_token", Cursor: "next_page_token"}},
 				// It answers an exhausted quota with its own code on a 400,
 				// which is a rate limit rather than a rejected request.
-				Classification: []plugin.FailureRule{{Status: 400, Code: "quota_exhausted", Class: abi.ClassRateLimited}},
+				Classification: []plugin.FailureRule{{Status: 400, Code: "quota_exhausted", Class: plugin.ClassRateLimited}},
 			},
 		}, {
 			ID: "reference-gemini", Label: "Reference Gemini, enveloped", Dialect: "gemini-generate-content",
@@ -162,14 +160,13 @@ func origin(address string) string {
 
 func init() { plugin.Register(reference{}) }
 
-func main() { plugin.Serve() }
+func main() {}
 
-// EvaluateGuardrail illustrates the optional confined segment/verdict method.
-func (reference) EvaluateGuardrail(ctx context.Context, request abi.GuardrailRequest) (abi.GuardrailVerdict, error) {
+func (reference) EvaluateGuardrail(_ context.Context, request plugin.GuardrailRequest) (plugin.GuardrailVerdict, error) {
 	for _, segment := range request.Segments {
 		if strings.Contains(segment.Text, "forbidden") {
-			return abi.GuardrailVerdict{Action: "block", Categories: []string{"reference.policy"}}, nil
+			return plugin.GuardrailVerdict{Action: "block", Categories: []string{"reference.policy"}}, nil
 		}
 	}
-	return abi.GuardrailVerdict{Action: "pass"}, nil
+	return plugin.GuardrailVerdict{Action: "pass"}, nil
 }

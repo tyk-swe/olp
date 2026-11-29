@@ -24,13 +24,13 @@ func (m Management) registerOperations(mux *http.ServeMux) {
 
 func (m Management) registerPromotion(mux *http.ServeMux, providerServer *providers.Server) {
 	promotionserve.Register(mux, promotionserve.Deps{
-		Access:     m.Access,
-		SignIn:     m.Identity,
-		Egress:     m.core.policy,
-		Unconfined: m.core.unconfined,
-		Identity:   m.IdentityClient,
-		Costs:      project.CostsOf(m.stores.limiter),
-		Normalizer: pricebook.NewNormalizer(vendors.Kind),
-		Drafts:     providerServer,
+		Access:         m.Access,
+		SignIn:         m.Identity,
+		Egress:         m.core.policy,
+		MCPExecutables: m.core.mcpExecutables,
+		Identity:       m.IdentityClient,
+		Costs:          project.CostsOf(m.stores.limiter),
+		Normalizer:     pricebook.NewNormalizer(vendors.Kind),
+		Drafts:         providerServer,
 	})
 }

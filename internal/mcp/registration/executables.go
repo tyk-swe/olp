@@ -9,25 +9,27 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	pluginidentity "github.com/tyk-swe/olp/internal/domain/pluginidentity"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/toolidentity"
+	"github.com/tyk-swe/olp/internal/mcp/stdioexec"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
+const mcpPermitPurpose = "mcp_executable_permit"
+
 type Executables struct {
-	tier  *plugins.Unconfined
+	dir   *stdioexec.Directory
 	query database.Queryer
 }
 
-func NewExecutables(tier *plugins.Unconfined, query database.Queryer) *Executables {
-	return &Executables{tier: tier, query: query}
+func NewExecutables(dir *stdioexec.Directory, query database.Queryer) *Executables {
+	return &Executables{dir: dir, query: query}
 }
 
 type executablePermission struct {
-	plugins.ExecutableFile
+	stdioexec.File
 	Permitted bool `json:"permitted"`
 }
 
@@ -37,8 +39,8 @@ type executablePermitInput struct {
 }
 
 func (e *Executables) available() error {
-	if e == nil || e.tier == nil {
-		return problem.Fail(http.StatusNotFound, "unconfined_plugins_disabled", "This deployment does not enable unconfined executables.")
+	if e == nil || e.dir == nil {
+		return problem.Fail(http.StatusNotFound, "mcp_executables_disabled", "This deployment does not enable native MCP executables.")
 	}
 	return nil
 }
@@ -53,12 +55,12 @@ func (e *Executables) describe(ctx context.Context, name string) (executablePerm
 	if err := e.available(); err != nil {
 		return executablePermission{}, err
 	}
-	file, err := e.tier.Describe(name)
+	file, err := e.dir.Describe(name)
 	if err != nil {
 		return executablePermission{}, problem.Fail(http.StatusNotFound, "mcp_executable_unavailable", "The installed executable is unavailable.")
 	}
 	permitted, err := e.permitted(ctx, file.Name, file.Digest)
-	return executablePermission{ExecutableFile: file, Permitted: permitted}, err
+	return executablePermission{File: file, Permitted: permitted}, err
 }
 
 func (s *Server) registerExecutables(mux *http.ServeMux) {
@@ -68,17 +70,21 @@ func (s *Server) registerExecutables(mux *http.ServeMux) {
 	s.access.Route(mux, "DELETE /api/v1/mcp-executables/{executable}/permissions/{digest}", s.revokeExecutable)
 }
 
-func (s *Server) listExecutables(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	if err := s.executables.available(); err != nil {
-		return httpkit.Reply{}, err
+func (s *Server) listExecutables(_ *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	if s.executables == nil || s.executables.dir == nil {
+		return httpkit.OK(struct {
+			Enabled bool             `json:"enabled"`
+			Items   []stdioexec.File `json:"items"`
+		}{Enabled: false, Items: []stdioexec.File{}}), nil
 	}
-	files, err := s.executables.tier.Executables()
+	files, err := s.executables.dir.List()
 	if err != nil {
-		return httpkit.Reply{}, err
+		return httpkit.Reply{}, problem.Fail(http.StatusServiceUnavailable, "mcp_executable_dir_unreadable", "OLP cannot read the configured MCP executable directory.")
 	}
 	return httpkit.OK(struct {
-		Items []plugins.ExecutableFile `json:"items"`
-	}{files}), nil
+		Enabled bool             `json:"enabled"`
+		Items   []stdioexec.File `json:"items"`
+	}{Enabled: true, Items: files}), nil
 }
 
 func (s *Server) reviewExecutable(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -94,7 +100,7 @@ func (s *Server) permitExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if !pluginidentity.ValidDigest(input.Digest) {
+	if !toolidentity.ValidExecutableDigest(input.Digest) {
 		return httpkit.Reply{}, problem.Invalid("digest", "Use the reviewed executable digest.")
 	}
 	if !input.AcknowledgeRisk {
@@ -108,18 +114,18 @@ func (s *Server) permitExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 		return httpkit.Reply{}, problem.Fail(http.StatusConflict, "executable_changed", "The executable changed. Review the installed build again.")
 	}
 	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err := s.access.ConsumeRecent(r, tx, principal, "plugin_permit", ""); err != nil {
+		if err := s.access.ConsumeRecent(r, tx, principal, mcpPermitPurpose, ""); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err := tx.Exec(r.Context(), "INSERT INTO olp.mcp_executable_permissions(executable,digest,approved_by) VALUES($1,$2,$3) ON CONFLICT(executable,digest) DO NOTHING", file.Name, file.Digest, principal.ID); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Reply{Status: http.StatusCreated, Body: executablePermission{ExecutableFile: file.ExecutableFile, Permitted: true}}, access.Event{Action: "mcp_executable.permit", Resource: "mcp_executable", ID: file.Digest}, nil
+		return httpkit.Reply{Status: http.StatusCreated, Body: executablePermission{File: file.File, Permitted: true}}, access.Event{Action: "mcp_executable.permit", Resource: "mcp_executable", ID: file.Digest}, nil
 	})
 }
 
 func (s *Server) revokeExecutable(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.mcp_executable_permissions WHERE executable=$1 AND digest=$2", r.PathValue("executable"), r.PathValue("digest")); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -127,7 +133,7 @@ func (s *Server) revokeExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 	})
 }
 
-func (e *Executables) Start(ctx context.Context, binding *routing.MCPStdioBinding, timeout time.Duration) (*plugins.NativeProcess, error) {
+func (e *Executables) Start(ctx context.Context, binding *routing.MCPStdioBinding, timeout time.Duration) (*stdioexec.Process, error) {
 	if e.available() != nil || !binding.Valid() {
 		return nil, upstream.ErrTransport
 	}
@@ -135,5 +141,5 @@ func (e *Executables) Start(ctx context.Context, binding *routing.MCPStdioBindin
 	if err != nil || !permitted {
 		return nil, upstream.ErrTransport
 	}
-	return e.tier.StartNative(ctx, binding.Executable, binding.Digest, timeout)
+	return e.dir.Start(ctx, binding.Executable, binding.Digest, timeout)
 }

@@ -19366,7 +19366,7 @@
     "method": "GET",
     "read_only": true,
     "path": "/api/v1/plugin-index",
-    "description": "Lists the reviewed plugins in the signed index this release ships, with whether each reviewed digest is installed and approved. Browsing installs nothing: installing a module, approving its origins and permitting it stay explicit owner actions.",
+    "description": "Lists the reviewed plugins in the signed index this release ships, with whether each reviewed digest is installed and approved. Browsing installs nothing: installing a module and approving its origins stay explicit owner actions.",
     "scopes": [
       [
         "read"
@@ -24004,7 +24004,7 @@
     "method": "GET",
     "read_only": true,
     "path": "/api/v1/plugins",
-    "description": "Lists installed provider plugins with the profiles and origins each declares: confined plugins and, where the deployment enables the unconfined tier, the unconfined plugins an owner permitted. Any role with read access may list them.",
+    "description": "Lists installed confined WebAssembly plugins with the profiles, capabilities and origins each declares. Any role with read access may list them.",
     "scopes": [
       [
         "read"

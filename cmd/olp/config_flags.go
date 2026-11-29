@@ -40,7 +40,7 @@ func registerConfigFlags(f *flag.FlagSet, c *Config) *configFlagValues {
 	f.StringVar(&c.AuthHMACKeyFile, "auth-hmac-key-file", "", "mounted hex/base64 authentication key")
 	f.StringVar(&c.BootstrapTokenFile, "bootstrap-token-file", "", "mounted first-owner bootstrap token")
 	f.StringVar(&c.ConnectorConfigFile, "connector-config-file", "", "mounted provider transport configuration")
-	f.StringVar(&c.UnconfinedPluginDir, "unconfined-plugin-dir", "", "absolute directory of unconfined plugin executables; setting it enables the experimental unconfined plugin tier")
+	f.StringVar(&c.MCPExecutableDir, "mcp-executable-dir", "", "absolute directory of native MCP stdio executables")
 	f.StringVar(&c.MasterKeyFile, "master-key-file", "", "mounted JSON master key ring")
 	f.StringVar(&c.RuntimeDatabaseRole, "runtime-role", "", "existing runtime role granted access by migrate")
 	f.StringVar(&v.level, "log-level", "info", "debug, info, warn, or error (OLP_LOG_LEVEL)")

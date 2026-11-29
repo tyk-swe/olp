@@ -5978,7 +5978,7 @@
             "type": "boolean"
           },
           "transport": {
-            "description": "How the profile reaches the upstream: http, websocket, or plugin where an unconfined plugin carries its traffic.",
+            "description": "How the profile reaches the upstream: http or websocket.",
             "type": "string"
           }
         },
@@ -6021,16 +6021,12 @@
         "description": "The installed provider plugin that supplies a profile.",
         "properties": {
           "digest": {
-            "description": "Lowercase hexadecimal SHA-256 digest of the plugin module, or of an unconfined plugin's executable, which is the profile revision.",
+            "description": "Lowercase hexadecimal SHA-256 digest of the plugin module, which is the profile revision.",
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
           "name": {
             "type": "string"
-          },
-          "unconfined": {
-            "description": "Set for an unconfined plugin, which runs with native privileges.",
-            "type": "boolean"
           },
           "version": {
             "type": "string"

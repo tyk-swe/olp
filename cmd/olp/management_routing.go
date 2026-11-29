@@ -21,8 +21,8 @@ func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
 		Access: m.Access, InlineMedia: m.serving.gateway.InlineMediaLimits(),
 		Workflows: m.serving.gateway.WorkflowResolver(), WorkflowRelease: m.core.rt.Release,
 		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
-		UnconfinedPlugins: m.core.unconfined != nil, Catalog: m.documents.catalog,
-		Supply: m.routeSupply(), Fleet: m.fleetHealth(),
+		Catalog: m.documents.catalog,
+		Supply:  m.routeSupply(), Fleet: m.fleetHealth(),
 	}
 	routeServer.Register(mux)
 	return routeServer

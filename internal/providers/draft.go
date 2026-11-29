@@ -512,5 +512,5 @@ func (s *draftService) stageDraftInventory(ctx context.Context, tx pgx.Tx, provi
 }
 
 func (s *draftService) connectionPolicy(q database.Queryer) connection.Policy {
-	return connectionPolicyFor(s.egress, s.unconfined, q)
+	return connectionPolicyFor(s.egress, q)
 }

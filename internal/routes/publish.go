@@ -108,11 +108,11 @@ func checkReferences(ctx context.Context, q database.Queryer, d *draft) error {
 	for _, selector := range behavior.Selectors {
 		if p := selector.When.Plugin; p != nil {
 			var usable bool
-			if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.plugins WHERE digest=$1 AND approved_at IS NOT NULL AND module IS NOT NULL)", p.Digest).Scan(&usable); err != nil {
+			if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.plugins WHERE digest=$1 AND approved_at IS NOT NULL AND manifest->'capabilities'->>'route_predicate'='true')", p.Digest).Scan(&usable); err != nil {
 				return err
 			}
 			if !usable {
-				return problem.Fail(422, "route_plugin_unavailable", "Selector "+selector.ID+" names a plugin that is not an approved confined plugin.")
+				return problem.Fail(422, "route_plugin_unavailable", "Selector "+selector.ID+" names a plugin that is not an approved route predicate plugin.")
 			}
 		}
 	}

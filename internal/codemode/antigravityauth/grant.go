@@ -18,8 +18,7 @@ import (
 )
 
 type Adapter struct {
-	Fetch    func(context.Context, abi.HTTPRequest) (abi.HTTPResponse, error)
-	ClientID func(context.Context) string
+	Fetch func(context.Context, abi.HTTPRequest) (abi.HTTPResponse, error)
 }
 
 type session struct {
@@ -42,11 +41,12 @@ func configuration(clientID, secret string) oauth2.Config {
 	}
 }
 
-func (a Adapter) StartGrant(ctx context.Context, start abi.GrantStart) (abi.GrantAuthorization, error) {
-	if start.Profile != ProfileID || a.ClientID == nil || !clientID(a.ClientID(ctx)) {
+func (a Adapter) StartGrant(_ context.Context, start abi.GrantStart) (abi.GrantAuthorization, error) {
+	cid := start.Options["client_id"]
+	if start.Profile != ProfileID || !clientID(cid) {
 		return abi.GrantAuthorization{}, invalid()
 	}
-	state := session{ClientID: a.ClientID(ctx), Verifier: oauth2.GenerateVerifier(), State: oauth2.GenerateVerifier()}
+	state := session{ClientID: cid, Verifier: oauth2.GenerateVerifier(), State: oauth2.GenerateVerifier()}
 	encoded, err := json.Marshal(state)
 	if err != nil {
 		return abi.GrantAuthorization{}, invalid()
@@ -61,7 +61,8 @@ func (a Adapter) ExchangeGrant(ctx context.Context, exchange abi.GrantExchange) 
 		Callback string `json:"callback_url"`
 		Secret   string `json:"client_secret"`
 	}
-	if exchange.Profile != ProfileID || a.ClientID == nil || len(exchange.Session) > 16<<10 || len(exchange.Input) > 16<<10 || json.Unmarshal([]byte(exchange.Session), &state) != nil || json.Unmarshal([]byte(exchange.Input), &input) != nil || state.ClientID != a.ClientID(ctx) || !clientID(state.ClientID) || len(state.Verifier) < 43 || len(state.State) < 43 || !credential(input.Secret) {
+	cid := exchange.Options["client_id"]
+	if exchange.Profile != ProfileID || len(exchange.Session) > 16<<10 || len(exchange.Input) > 16<<10 || json.Unmarshal([]byte(exchange.Session), &state) != nil || json.Unmarshal([]byte(exchange.Input), &input) != nil || state.ClientID != cid || !clientID(state.ClientID) || len(state.Verifier) < 43 || len(state.State) < 43 || !credential(input.Secret) {
 		return abi.Grant{}, invalid()
 	}
 	callback, err := url.Parse(input.Callback)
@@ -85,7 +86,8 @@ func (a Adapter) ExchangeGrant(ctx context.Context, exchange abi.GrantExchange) 
 
 func (a Adapter) RefreshGrant(ctx context.Context, refresh abi.GrantRefresh) (abi.Grant, error) {
 	var authorization refreshAuthorization
-	if refresh.Profile != ProfileID || a.ClientID == nil || len(refresh.RefreshToken) > 16<<10 || json.Unmarshal([]byte(refresh.RefreshToken), &authorization) != nil || authorization.ClientID != a.ClientID(ctx) || !clientID(authorization.ClientID) || !credential(authorization.ClientSecret) || !credential(authorization.Token) || Principal(refresh.Facts["subject"], refresh.Facts["project_id"]) == "" {
+	cid := refresh.Options["client_id"]
+	if refresh.Profile != ProfileID || len(refresh.RefreshToken) > 16<<10 || json.Unmarshal([]byte(refresh.RefreshToken), &authorization) != nil || authorization.ClientID != cid || !clientID(authorization.ClientID) || !credential(authorization.ClientSecret) || !credential(authorization.Token) || Principal(refresh.Facts["subject"], refresh.Facts["project_id"]) == "" {
 		return abi.Grant{}, invalid()
 	}
 	config := configuration(authorization.ClientID, authorization.ClientSecret)

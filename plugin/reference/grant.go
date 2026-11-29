@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/plugin"
-	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 // The authority grants access with the OAuth 2.0 authorization code flow and
@@ -114,7 +113,7 @@ func authorizationCode(input, state string) (string, error) {
 		code, returned, _ = strings.Cut(input, "#")
 	}
 	if returned != state {
-		return "", &plugin.Error{Code: abi.CodeStateMismatch, Message: "The pasted value answers another sign-in. Paste the one this sign-in returned."}
+		return "", &plugin.Error{Code: plugin.CodeStateMismatch, Message: "The pasted value answers another sign-in. Paste the one this sign-in returned."}
 	}
 	if code == "" {
 		return "", &plugin.Error{Code: "invalid_input", Message: "Paste the callback URL, or the code the authority displayed."}

@@ -56,11 +56,7 @@ type Options struct {
 	// CredentialEligibility excludes credential versions that may not serve;
 	// a provider's ineligible network credential names its reason.
 	CredentialEligibility func(credentialID string) Eligibility
-	// UnconfinedPlugins is set where the deployment enables unconfined
-	// plugins. Elsewhere, targets of providers whose plugin is unconfined
-	// are ineligible.
-	UnconfinedPlugins bool
-	Prepare           PrepareCandidate
+	Prepare               PrepareCandidate
 	// Supply reads the live capacity and spend state the plan needs in one
 	// round trip, bounded by Context. The planner reads it at most once, and
 	// only when the capacity strategy or a spend cap applies.

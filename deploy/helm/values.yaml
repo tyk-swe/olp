@@ -221,12 +221,11 @@ config:
   publicOrigin: https://olp.example.com
   # Hide password sign-in when every operator authenticates through OIDC.
   localLoginEnabled: true
-  # Experimental. The absolute directory of the image that holds unconfined
-  # plugin executables, such as /opt/olp/plugins in an image built FROM this
-  # chart's. Setting it enables the unconfined plugin tier, whose plugins run
-  # with the privileges of OLP's processes once an owner permits each one;
-  # the management API can't enable it. Empty runs plugins confined only.
-  unconfinedPluginDir: ""
+  # Experimental. The absolute directory of the image that holds native MCP
+  # stdio executables, such as /opt/olp/mcp in an image built FROM this chart's.
+  # Setting it enables native MCP stdio execution once an owner permits each
+  # digest. Empty disables native MCP stdio execution.
+  mcpExecutableDir: ""
   databaseMaxConnections: 20
 
   # HTTP/2 connections receive GOAWAY at this age so clients rebalance.

@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/plugin"
-	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 // Replace these with your upstream's.
@@ -56,7 +55,7 @@ func (tokenExchange) Manifest() plugin.Manifest {
 		Origins:     []string{"https://api.example.com", "https://iam.example.com"},
 		Profiles: []plugin.Profile{{
 			ID: "token-exchange-chat", Label: "Chat Completions, exchanged token", Dialect: "openai-chat",
-			Grant:   &plugin.GrantAuthentication{Input: abi.GrantInputSecret},
+			Grant:   &plugin.GrantAuthentication{Input: plugin.GrantInputSecret},
 			Hosting: plugin.Hosting{Address: api, Headers: map[string]string{"Authorization": "Bearer {credential}"}},
 		}},
 	}
@@ -81,7 +80,7 @@ func (tokenExchange) RefreshGrant(ctx context.Context, refresh plugin.GrantRefre
 
 func exchangeKey(ctx context.Context, key string) (plugin.Grant, error) {
 	if key == "" {
-		return plugin.Grant{}, &abi.Error{Code: abi.CodeInvalidRequest, Message: "Paste the API key."}
+		return plugin.Grant{}, &plugin.Error{Code: plugin.CodeInvalidRequest, Message: "Paste the API key."}
 	}
 	form := url.Values{
 		"grant_type":           {"urn:ietf:params:oauth:grant-type:token-exchange"},
@@ -107,9 +106,9 @@ func exchangeKey(ctx context.Context, key string) (plugin.Grant, error) {
 	_ = json.Unmarshal(response.Body, &token)
 	switch {
 	case token.Error == "invalid_grant" || token.Error == "invalid_request" && response.Status == http.StatusBadRequest || response.Status == http.StatusUnauthorized:
-		return plugin.Grant{}, &abi.Error{Code: abi.CodeInvalidGrant, Message: "The authorization server refused the API key."}
+		return plugin.Grant{}, &plugin.Error{Code: plugin.CodeInvalidGrant, Message: "The authorization server refused the API key."}
 	case response.Status != http.StatusOK || token.AccessToken == "":
-		return plugin.Grant{}, &abi.Error{Code: abi.CodeInternal, Message: "The authorization server issued no access token."}
+		return plugin.Grant{}, &plugin.Error{Code: plugin.CodeInternal, Message: "The authorization server issued no access token."}
 	}
 	principal := token.Account
 	if principal == "" {

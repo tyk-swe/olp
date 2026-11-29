@@ -114,9 +114,9 @@ for mode in gateway control worker; do
 done
 helm template olp deploy/helm --set-string image.digest="sha256:$(printf '%064d' 0)" >/dev/null
 
-unconfined=$(helm template olp deploy/helm --set config.unconfinedPluginDir=/opt/olp/plugins | grep -c 'OLP_UNCONFINED_PLUGIN_DIR' || true)
-if [[ $unconfined != 3 ]] || grep -q 'OLP_UNCONFINED_PLUGIN_DIR' <<<"$default_manifest"; then
-  echo "Expected OLP_UNCONFINED_PLUGIN_DIR on every component only when config.unconfinedPluginDir is set" >&2
+mcp_exec=$(helm template olp deploy/helm --set config.mcpExecutableDir=/opt/olp/mcp | grep -c 'OLP_MCP_EXECUTABLE_DIR' || true)
+if [[ $mcp_exec != 3 ]] || grep -q 'OLP_MCP_EXECUTABLE_DIR' <<<"$default_manifest"; then
+  echo "Expected OLP_MCP_EXECUTABLE_DIR on every component only when config.mcpExecutableDir is set" >&2
   exit 1
 fi
 
@@ -218,7 +218,7 @@ fi
 for invalid in 'config.region=Invalid' 'config.databaseMaxConnections=0' 'config.httpMaxJsonBodyBytes=0' \
   'config.databaseReadSecretName=olp-replica,config.databaseReadSecretKey=' \
   'gateway.replicas=-1' 'ingress.enabled=true,config.trustedProxyCidrs=' \
-  'networkPolicy.enabled=true' 'config.unconfinedPluginDir=plugins' \
+  'networkPolicy.enabled=true' 'config.mcpExecutableDir=mcp' \
   'migration.databaseSecretName=olp-postgresql-migration' \
   'migration.databaseSecretKey=migration' \
   'migration.databaseSecretName=olp-postgresql,migration.databaseSecretKey=migration'; do

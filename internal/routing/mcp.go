@@ -10,7 +10,6 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	grantconfig "github.com/tyk-swe/olp/internal/domain/grantconfig"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	pluginidentity "github.com/tyk-swe/olp/internal/domain/pluginidentity"
 	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/toolidentity"
@@ -65,7 +64,7 @@ func (b *MCPStdioBinding) Clone() *MCPStdioBinding {
 	return &copied
 }
 func (b *MCPStdioBinding) Valid() bool {
-	return b != nil && pluginidentity.ValidExecutable(b.Executable) && pluginidentity.ValidDigest(b.Digest)
+	return b != nil && toolidentity.ValidExecutable(b.Executable) && toolidentity.ValidExecutableDigest(b.Digest)
 }
 
 type MCPServer struct {

@@ -121,7 +121,7 @@ A native `typesafe` configuration takes `{"route": "<decision-route-slug>"}` nam
 
 Presidio may also specify `anonymizer_endpoint`, in which case its `/anonymize` request uses the analyzer results under the same egress policy, credentials and deadline. Without `anonymizer_endpoint`, analyzer offsets drive local replacement.
 
-A `plugin` configuration pins the manifest name in `plugin_id` and the module digest in `plugin_version`. Its manifest declares `guardrail: true`, and the optional SDK `Guardrail` interface receives the same segments and returns the same verdict. Only approved confined WASM modules run this method. Modules are preloaded at release installation with the existing time and memory limits applied, and content-bearing plugin diagnostics are suppressed.
+A `plugin` configuration pins the manifest name in `plugin_id` and the module digest in `plugin_version`. Its manifest declares `capabilities.guardrail: true`, and the optional SDK `Guardrail` interface receives the same segments and returns the same verdict. Only approved confined WASM modules run this method. Modules are preloaded at release installation with the existing time and memory limits applied, and content-bearing plugin diagnostics are suppressed.
 
 ## Apply API and evidence
 

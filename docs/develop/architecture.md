@@ -23,7 +23,7 @@ PostgreSQL migrations live under `internal/platform/database/migrations/`.
 | Preparation and failure evidence | `internal/providerinvoke/` and `internal/upstream/` |
 | Accounting, pricing, billing and exports | `internal/usage/` (event contract, with `completeness/`, `delivery/`, `ingest/`, `param/`, `pricebook/`, `rates/`, `reports/`, `retention/` and `routinginputs/`), `internal/billing/`, `internal/export/`, `internal/sinks/`, and console `usage/` and `exports/` |
 | Plugins and guardrails | `internal/plugins/`, `plugin/`, `internal/guardrails/`, and console `plugins/` and `guardrails/` |
-| Agents, MCP registration, tool execution and personal grants | `internal/agents/` (`a2a/`, `investigations/`, `publications/`, `runs/`, `tasks/`), `internal/mcp/`, `internal/grants/personal/`, and console `agents/` and `plugins/` |
+| Agents, MCP registration, tool execution and personal grants | `internal/agents/` (`a2a/`, `investigations/`, `publications/`, `runs/`, `tasks/`), `internal/mcp/`, `internal/grants/personal/`, and console `agents/` |
 | Promotion and process lifetime | `internal/promotion/` kernel, one `internal/promotion/<section>/` package per document section, `internal/promotion/serve/`, `cmd/olp/`, and `internal/platform/database/` |
 | Egress, secrets and telemetry | `internal/platform/audit/`, `internal/platform/egress/`, `internal/platform/httpwire/`, `internal/platform/secrets/`, `internal/platform/staging/`, `internal/platform/telemetry/`, `internal/platform/workerhealth/`, `internal/observability/`, and console `health/` |
 

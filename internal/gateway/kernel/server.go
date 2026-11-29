@@ -66,14 +66,6 @@ type Config struct {
 	// route selectors name. Without it plugin predicates never match.
 	Predicates RoutePredicates
 	Signer     connectors.Signer
-	// Carrier runs the unconfined plugins that carry their profiles' traffic.
-	// Without one, a provider whose profile's plugin carries its traffic
-	// sends no request.
-	Carrier connectors.Carrier
-	// UnconfinedPlugins is set where the deployment enables unconfined
-	// plugins. Elsewhere, the gateway refuses targets of providers whose
-	// plugin is unconfined.
-	UnconfinedPlugins bool
 	// MaxShadowInFlight bounds the mirrored requests in flight on this
 	// gateway; mirrors beyond it are dropped. Zero means the default.
 	MaxShadowInFlight int

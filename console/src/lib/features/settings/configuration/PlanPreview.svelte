@@ -33,20 +33,13 @@
 </script>
 
 {#snippet unavailablePlugin(item: ConfigurationPlanItem)}
+  {@const approval = item.detail === 'plugin_not_approved'}
   Plugin build <span class="mono">{item.key}</span> (pinned by {pinnedBy(
     item.key
-  )})
-  {#if item.detail === 'plugin_unconfined_disabled'}
-    is unconfined, and this deployment does not enable unconfined plugins: an
-    operator enables that tier, then plan again.
-  {:else}
-    {@const approval = item.detail === 'plugin_not_approved'}
-    {approval ? 'awaits approval' : 'is not installed here'}: {approval
-      ? 'an owner approves it'
-      : 'install and approve it'} on the
-    <a href={resolve('plugins')}>Plugins page</a>
-    , then plan again.
-  {/if}
+  )}) {approval ? 'awaits approval' : 'is not installed here'}: {approval
+    ? 'an owner approves it'
+    : 'install and approve it'} on the
+  <a href={resolve('plugins')}>Plugins page</a>, then plan again.
 {/snippet}
 
 <div class="card stack-card plan" data-testid="promotion-plan">

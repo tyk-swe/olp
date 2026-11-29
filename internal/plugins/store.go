@@ -8,54 +8,53 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/oapi-codegen/nullable"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-const selectPlugin = `SELECT p.digest, p.abi_version, p.size_bytes, p.executable, p.manifest, p.etag::text,
+type Record struct {
+	Digest           string
+	ABIVersion       int32
+	SizeBytes        int64
+	RawManifest      json.RawMessage
+	Manifest         abi.Manifest
+	ETag             string
+	InstalledBy      string
+	InstalledByEmail string
+	InstalledAt      time.Time
+	ApprovedBy       *string
+	ApprovedByEmail  *string
+	ApprovedAt       *time.Time
+}
+
+const selectPlugin = `SELECT p.digest, p.abi_version, p.size_bytes, p.manifest, p.etag::text,
 	p.installed_by::text, i.email, p.installed_at, p.approved_by::text, a.email, p.approved_at
 	FROM olp.plugins p JOIN olp.users i ON i.id = p.installed_by LEFT JOIN olp.users a ON a.id = p.approved_by`
 
-func loadPlugin(ctx context.Context, q database.Queryer, digest string) (contract.Plugin, error) {
+func loadPlugin(ctx context.Context, q database.Queryer, digest string) (Record, error) {
 	return scanPlugin(q.QueryRow(ctx, selectPlugin+" WHERE p.digest=$1", digest))
 }
 
-func scanPlugin(row pgx.Row) (contract.Plugin, error) {
-	var p contract.Plugin
+func scanPlugin(row pgx.Row) (Record, error) {
+	var r Record
 	var manifest []byte
-	var etag, installedBy string
-	var executable, approvedBy, approvedByEmail *string
-	var approvedAt *time.Time
-	err := row.Scan(&p.Digest, &p.AbiVersion, &p.SizeBytes, &executable, &manifest, &etag, &installedBy, &p.InstalledByEmail, &p.InstalledAt, &approvedBy, &approvedByEmail, &approvedAt)
+	err := row.Scan(&r.Digest, &r.ABIVersion, &r.SizeBytes, &manifest, &r.ETag, &r.InstalledBy, &r.InstalledByEmail, &r.InstalledAt, &r.ApprovedBy, &r.ApprovedByEmail, &r.ApprovedAt)
 	if err != nil {
-		return p, err
+		return r, err
 	}
-	p.Executable = nullable.NewNullNullable[string]()
-	if executable != nil {
-		p.Executable.Set(*executable)
-	}
-	p.Etag, p.InstalledBy = uuid.MustParse(etag), uuid.MustParse(installedBy)
-	p.ApprovedBy, p.ApprovedByEmail, p.ApprovedAt = nullable.NewNullNullable[uuid.UUID](), nullable.NewNullNullable[string](), nullable.NewNullNullable[time.Time]()
-	if approvedAt != nil {
-		p.ApprovedBy.Set(uuid.MustParse(*approvedBy))
-		p.ApprovedByEmail.Set(*approvedByEmail)
-		p.ApprovedAt.Set(*approvedAt)
-	}
-	return p, json.Unmarshal(manifest, &p.Manifest)
+	r.RawManifest = manifest
+	return r, json.Unmarshal(manifest, &r.Manifest)
 }
 
-func listPlugins(ctx context.Context, q database.Queryer, includeUnconfined bool) ([]contract.Plugin, error) {
-	rows, err := q.Query(ctx, selectPlugin+" WHERE $1 OR p.executable IS NULL ORDER BY p.manifest->>'name', p.installed_at DESC, p.digest", includeUnconfined)
+func listPlugins(ctx context.Context, q database.Queryer) ([]Record, error) {
+	rows, err := q.Query(ctx, selectPlugin+" ORDER BY p.manifest->>'name', p.installed_at DESC, p.digest")
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (contract.Plugin, error) { return scanPlugin(row) })
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Record, error) { return scanPlugin(row) })
 }
 
 func approvalsByDigest(ctx context.Context, q database.Queryer, digests []string) (map[string]bool, error) {
@@ -76,21 +75,10 @@ func approvalsByDigest(ctx context.Context, q database.Queryer, digests []string
 	return approved, rows.Err()
 }
 
-func isPermitted(ctx context.Context, q database.Queryer, digest string) (bool, error) {
-	var exists bool
-	err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.plugins WHERE digest=$1 AND executable IS NOT NULL)", digest).Scan(&exists)
-	return exists, err
-}
-
 func countPlugins(ctx context.Context, q database.Queryer) (int, error) {
 	var count int
 	err := q.QueryRow(ctx, "SELECT count(*) FROM olp.plugins").Scan(&count)
 	return count, err
-}
-
-func countPluginsWithDigest(ctx context.Context, q database.Queryer, digest string) (matching, total int, err error) {
-	err = q.QueryRow(ctx, "SELECT count(*) FILTER (WHERE digest=$1), count(*) FROM olp.plugins", digest).Scan(&matching, &total)
-	return matching, total, err
 }
 
 type newModule struct {
@@ -106,12 +94,6 @@ func insertModule(ctx context.Context, tx pgx.Tx, m newModule) (bool, error) {
 	return tag.RowsAffected() > 0, err
 }
 
-func insertExecutable(ctx context.Context, tx pgx.Tx, file ExecutableFile, manifest []byte, owner string) error {
-	_, err := tx.Exec(ctx, "INSERT INTO olp.plugins(digest,abi_version,manifest,executable,size_bytes,etag,installed_by,approved_by,approved_at) VALUES($1,$2,$3,$4,$5,$6,$7,$7,now())",
-		file.Digest, abi.Version, manifest, file.Name, file.Size, ids.New(), owner)
-	return err
-}
-
 func markApproved(ctx context.Context, tx pgx.Tx, digest, owner string) error {
 	_, err := tx.Exec(ctx, "UPDATE olp.plugins SET approved_by=$1, approved_at=now(), etag=$2 WHERE digest=$3", owner, ids.New(), digest)
 	return err
@@ -120,6 +102,30 @@ func markApproved(ctx context.Context, tx pgx.Tx, digest, owner string) error {
 func deletePlugin(ctx context.Context, tx pgx.Tx, digest string) error {
 	_, err := tx.Exec(ctx, "DELETE FROM olp.plugins WHERE digest=$1", digest)
 	return err
+}
+
+func pinnedDigests(ctx context.Context, q database.Queryer, limit int) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT pl.digest FROM olp.plugins pl
+		WHERE pl.approved_at IS NOT NULL AND (
+			EXISTS (
+				SELECT 1 FROM olp.providers p LEFT JOIN olp.provider_revisions r ON r.id=p.active_revision_id
+				WHERE p.kind='plugin' AND p.configuration->>'profile_revision'=pl.digest
+				   OR r.configuration->>'kind'='plugin' AND r.configuration->>'profile_revision'=pl.digest
+			)
+			OR EXISTS (
+				SELECT 1 FROM olp.guardrails g JOIN olp.guardrail_revisions r ON r.id=g.active_revision_id
+				WHERE g.type='plugin' AND r.configuration->>'plugin_version'=pl.digest
+			)
+			OR EXISTS (
+				SELECT 1 FROM olp.route_revisions r, jsonb_array_elements(r.behavior->'selectors') s
+				WHERE s #>> '{when,plugin,digest}'=pl.digest
+			)
+		)
+		ORDER BY pl.approved_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func pinningResources(ctx context.Context, q database.Queryer, digest string) (string, error) {

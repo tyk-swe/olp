@@ -169,19 +169,15 @@ func stands(ctx context.Context, q database.Queryer, providerID, id, principal s
 }
 
 // Poll runs one poll step of a device authorization Watch claimed on its
-// usable plugin, confined or unconfined: the plugin asks the upstream whether
-// the operator approved the device, on behalf of the provider with its option
-// values, reaching the plugin's approved origins through client. It returns the
-// grant once the operator approved, checked like an exchanged one; until then
-// it fails with the error Settle records.
+// usable plugin.
 func Poll(ctx context.Context, host *plugins.Host, e Enrollment, options map[string]string, client *http.Client) (abi.Grant, error) {
 	var grant abi.Grant
 	call := plugins.Call{
 		Method:  abi.MethodGrantPoll,
-		Params:  abi.GrantPoll{Profile: e.ProfileID, Session: e.session},
+		Params:  abi.GrantPoll{Profile: e.ProfileID, Options: options, Session: e.session},
 		Secrets: []string{e.session},
 	}
-	manifest, err := step(ctx, host, e, options, client, call, &grant)
+	manifest, err := step(ctx, host, e, client, call, &grant)
 	if err != nil {
 		return grant, err
 	}

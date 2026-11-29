@@ -74,9 +74,6 @@ func (s *Server) evaluator(ctx context.Context, x *Call, features *routing.Featu
 	}
 }
 
-// pluginPredicate asks a confined plugin whether the selector applies. A
-// failure, including a missing or unconfined plugin, falls through to the
-// next selector.
 func (s *Server) pluginPredicate(ctx context.Context, route, selector string, p *routing.PluginPredicate, features *routing.Features) routing.PredicateResult {
 	if s.Config.Predicates == nil || features == nil {
 		return routing.PredicateResult{Failure: pluginFailed}

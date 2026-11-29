@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/grants"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/mcp/stdioexec"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -34,19 +35,19 @@ type namedCloser struct {
 }
 
 type runtimeCore struct {
-	auth          *secrets.AuthKey
-	keys          *secrets.KeyRing
-	policy        *egress.Policy
-	business      *telemetry.BusinessMetrics
-	responseCache *cache.Store
-	exporter      *stream.Worker
-	focusWorker   *focus.Worker
-	capturer      *capture.Manager
-	importer      *imports.Worker
-	unconfined    *plugins.Unconfined
-	pluginHost    *plugins.Host
-	rt            *release.Manager
-	closers       []namedCloser
+	auth           *secrets.AuthKey
+	keys           *secrets.KeyRing
+	policy         *egress.Policy
+	business       *telemetry.BusinessMetrics
+	responseCache  *cache.Store
+	exporter       *stream.Worker
+	focusWorker    *focus.Worker
+	capturer       *capture.Manager
+	importer       *imports.Worker
+	mcpExecutables *stdioexec.Directory
+	pluginHost     *plugins.Host
+	rt             *release.Manager
+	closers        []namedCloser
 }
 
 func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.Pool, installation string, vk *coordination.Client, limiter *limitadmission.Limiter, deadline *time.Time, log *slog.Logger) (runtimeCore, error) {
@@ -92,14 +93,9 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 			return fail(err)
 		}
 	}
-	if c.UnconfinedPluginDir != "" {
-		core.unconfined = plugins.NewUnconfined(c.UnconfinedPluginDir, log)
+	if c.MCPExecutableDir != "" {
+		core.mcpExecutables = stdioexec.New(c.MCPExecutableDir)
 	}
-	// Gateways and control's probes run signing hooks per upstream
-	// request, and unconfined plugins may carry the requests themselves,
-	// so their host compiles the modules it keeps. A worker runs a grant's
-	// refresh once per access token, which the interpreter is ready for
-	// sooner than the compiler.
 	engine := plugins.Compiled
 	if c.Mode == Worker {
 		engine = plugins.Interpreted
@@ -109,7 +105,7 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 		return fail(err)
 	}
 	core.closers = append(core.closers, namedCloser{name: "plugin runtime", close: hostRuntime.Close})
-	core.pluginHost = plugins.NewHost(hostRuntime, core.unconfined, pool)
+	core.pluginHost = plugins.NewHost(hostRuntime, pool)
 	core.rt = release.NewManager(release.ManagerConfig{
 		Pool: pool, ReadPool: readPool, Installation: installation,
 		Auth: auth, Keys: keys, Log: log, Hostname: c.Hostname, Region: c.Region,

@@ -40,7 +40,12 @@
       </p>
     </div>
     <div class="badges">
-      {#if plugin.executable}<span class="badge danger">Unconfined</span>{/if}
+      {#if plugin.manifest.capabilities?.guardrail}<span class="badge">
+          Guardrail
+        </span>{/if}
+      {#if plugin.manifest.capabilities?.route_predicate}<span class="badge">
+          Route predicate
+        </span>{/if}
       <span class="badge" class:success={approved} class:warning={!approved}>
         {status}
       </span>
@@ -60,12 +65,6 @@
         </details>
       </dd>
     </div>
-    {#if plugin.executable}
-      <div>
-        <dt>Executable</dt>
-        <dd><code>{plugin.executable}</code></dd>
-      </div>
-    {/if}
     <div>
       <dt>ABI</dt>
       <dd>{plugin.abi_version}</dd>
@@ -75,14 +74,14 @@
       <dd>{formatBytes(plugin.size_bytes)}</dd>
     </div>
     <div>
-      <dt>{plugin.executable ? 'Permitted' : 'Installed'}</dt>
+      <dt>Installed</dt>
       <dd>
         {formatDate(plugin.installed_at)}<br /><small>
           by {plugin.installed_by_email}
         </small>
       </dd>
     </div>
-    {#if approved && !plugin.executable}
+    {#if approved}
       <div>
         <dt>Approved</dt>
         <dd>
@@ -96,32 +95,36 @@
   <div class="declarations">
     <section aria-labelledby={`${headingId}-profiles`}>
       <h3 id={`${headingId}-profiles`}>Profiles</h3>
-      <ScrollTable label="Plugin profiles">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Profile</th><th>Label</th><th>Dialect</th><th>
-                Authentication
-              </th><th>Address</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each plugin.manifest.profiles as profile (profile.id)}
+      {#if plugin.manifest.profiles?.length}
+        <ScrollTable label="Plugin profiles">
+          <table class="data-table">
+            <thead>
               <tr>
-                <td><code>{profile.id}</code></td><td>{profile.label}</td><td>
-                  <code>{profile.dialect}</code>
-                </td><td>
-                  {profile.grant
-                    ? 'Grant, enrolled by the plugin'
-                    : 'Static credential'}
-                </td><td>
-                  <code class="address">{profile.hosting.address}</code>
-                </td>
+                <th>Profile</th><th>Label</th><th>Dialect</th><th>
+                  Authentication
+                </th><th>Address</th>
               </tr>
-            {/each}
-          </tbody>
-        </table>
-      </ScrollTable>
+            </thead>
+            <tbody>
+              {#each plugin.manifest.profiles as profile (profile.id)}
+                <tr>
+                  <td><code>{profile.id}</code></td><td>{profile.label}</td><td>
+                    <code>{profile.dialect}</code>
+                  </td><td>
+                    {profile.grant
+                      ? 'Grant, enrolled by the plugin'
+                      : 'Static credential'}
+                  </td><td>
+                    <code class="address">{profile.hosting.address}</code>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </ScrollTable>
+      {:else}
+        <p class="muted">None. This plugin declares no provider profiles.</p>
+      {/if}
     </section>
     <section aria-labelledby={`${headingId}-origins`}>
       <h3 id={`${headingId}-origins`}>Declared origins</h3>

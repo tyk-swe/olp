@@ -7,19 +7,19 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
+	"github.com/tyk-swe/olp/internal/mcp/stdioexec"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type Deps struct {
-	Keys       Keys
-	Egress     *egress.Policy
-	Unconfined *plugins.Unconfined
+	Keys           Keys
+	Egress         *egress.Policy
+	MCPExecutables *stdioexec.Directory
 }
 
 type Prepared struct{ certifications map[key]certification }
@@ -105,7 +105,7 @@ func certify(ctx context.Context, pool database.Queryer, bindings promotion.Bind
 	}
 	defer clear(material)
 	catalog, err := upstream.CertifyOptions(ctx, deps.Egress, flat.endpoint, material, upstream.TransportOptions{
-		Transport: flat.transport, Stdio: flat.stdio, Executables: registration.NewExecutables(deps.Unconfined, pool),
+		Transport: flat.transport, Stdio: flat.stdio, Executables: registration.NewExecutables(deps.MCPExecutables, pool),
 	})
 	if err != nil || catalog.Digest != server.CatalogDigest {
 		return nil, problem.Fail(422, "mcp_catalog_changed", "Certification must match the artifact's reviewed tool catalog digest.")

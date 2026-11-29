@@ -178,7 +178,7 @@ func (f foundation) inference(plane agentPlane, gw *kernel.Server) (inferencePla
 		return inferencePlane{}, err
 	}
 	toolExecutor := mcp.NewExecutor(mcp.ExecutorOptions{
-		Authority: core.rt, Grants: plane.grants, Connect: upstream.NewDialer(core.policy, registration.NewExecutables(core.unconfined, stores.pool)),
+		Authority: core.rt, Grants: plane.grants, Connect: upstream.NewDialer(core.policy, registration.NewExecutables(core.mcpExecutables, stores.pool)),
 		Ledger: f.toolLedger(), Auth: core.auth, Limiter: f.toolLimiter(), Log: f.log,
 		Credentials: func(ctx context.Context, credentialID string) ([]byte, error) {
 			return core.keys.Read(ctx, stores.pool, stores.installation, credentialID, secrets.MCPCredential)

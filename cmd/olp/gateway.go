@@ -59,8 +59,6 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			AdmissionPool:      in.inferencePool,
 			Signer:             core.pluginHost,
 			Predicates:         core.pluginHost,
-			Carrier:            core.pluginHost,
-			UnconfinedPlugins:  core.unconfined != nil,
 		}
 		assembly.deps.Traces = &traceingest.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth}
 		assembly.deps.Batches = batches.NewStore(in.pool)
@@ -79,13 +77,11 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 		// The worker plane's health probes run through a gateway of their
 		// own: planned, gated, priced and emitted like any request.
 		assembly.probeConfig = kernel.Config{
-			Region:            c.Region,
-			MaxInFlight:       1,
-			MaxResponseBytes:  c.ProviderMaxResponseBytes,
-			MaxEventBytes:     c.ProviderMaxEventBytes,
-			Signer:            core.pluginHost,
-			Carrier:           core.pluginHost,
-			UnconfinedPlugins: core.unconfined != nil,
+			Region:           c.Region,
+			MaxInFlight:      1,
+			MaxResponseBytes: c.ProviderMaxResponseBytes,
+			MaxEventBytes:    c.ProviderMaxEventBytes,
+			Signer:           core.pluginHost,
 		}
 		assembly.probeDeps.Business = core.business
 		assembly.probeDeps.Admission = newAdmission(in, nil)

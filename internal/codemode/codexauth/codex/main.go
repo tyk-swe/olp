@@ -7,4 +7,4 @@ import (
 
 func init() { plugin.Register(codexauth.Adapter{Fetch: plugin.Fetch}) }
 
-func main() { plugin.Serve() }
+func main() {}

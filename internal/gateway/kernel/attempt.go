@@ -109,13 +109,10 @@ func (s *Server) newAttemptRun(ctx context.Context, x *Call, a routing.Attempt, 
 	}
 	connector := provider.Connector()
 	fact := started
-	fact.Carried = connector.CarriedByPlugin()
 	resolved := x.resolvedGenerationResources()
 	conversationBound := resolved["/conversation"] != "" || resolved["/conversation/id"] != ""
 	retained := x.family == wire.Responses && x.providerState && (responseStoreRequested(x.generation.parsed) || conversationBound)
-	// A plugin that carries the request reports only whether it was sent, so
-	// the attempt must not risk repeating work it may have done.
-	atMostOnce := fact.Interaction != nil || fact.Carried || retained
+	atMostOnce := fact.Interaction != nil || retained
 	state := &attemptState{parent: ctx, classifier: upstream.Classifier{ContextWindow: true, AtMostOnce: atMostOnce, Declared: connector.Classification()}}
 	traced, trace := x.request.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
 	return attemptRun{server: s, ctx: ctx, x: x, target: a, provider: provider, slot: slot, connector: connector, state: state, traced: traced, trace: trace, retained: retained}, fact
@@ -196,7 +193,7 @@ func (run attemptRun) failure(fact events.AttemptFact, parallel *parallelGuardra
 		_ = run.server.deps.Resources.MarkUnknown(cleanup, x.generation.continuation.resource)
 		cancel()
 	}
-	if fact.Interaction != nil || fact.Carried || (run.retained && f.Acceptance.Unresolved()) {
+	if fact.Interaction != nil || (run.retained && f.Acceptance.Unresolved()) {
 		f.noRetry = f.noRetry || f.dispatched
 	}
 	return &f

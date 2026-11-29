@@ -39,9 +39,6 @@ type Server struct {
 	// Catalog is the reference catalog this release ships, whose documented
 	// retirements targets carry.
 	Catalog *catalog.Signed
-	// UnconfinedPlugins is set where the deployment enables unconfined
-	// plugins; previews plan as its gateways do.
-	UnconfinedPlugins bool
 	// Supply and Fleet give simulation the capacity, spend-cap and shared
 	// circuit state the gateways plan with; nil without shared state.
 	Supply routing.SupplyReader

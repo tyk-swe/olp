@@ -18,7 +18,7 @@ export type RecentAuthenticationPurpose =
   | 'password_enrollment'
   | 'oidc_link'
   | 'oidc_unlink'
-  | 'plugin_permit'
+  | 'mcp_executable_permit'
   | 'mfa_manage'
   | 'agent_delegation'
   | 'saml_link'

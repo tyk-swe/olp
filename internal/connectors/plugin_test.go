@@ -11,11 +11,11 @@ import (
 
 const (
 	pluginDigest    = "sha256:fixture"
-	installedPlugin = `{"unconfined":false,"manifest":{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
+	installedPlugin = `{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
 		"id":"acme-chat","label":"Acme chat","dialect":"openai-chat",
 		"options":[{"name":"account","label":"Account","pattern":"^[a-z0-9 ]+$"},{"name":"tier","label":"Tier","optional":true,"enum":["basic","pro"]}],
 		"hosting":{"address":"https://api.example.com/accounts/{options.account}/v1","headers":{"Authorization":"Bearer {credential}"}}
-	}]}}`
+	}]}`
 )
 
 func acme(t *testing.T) *PluginProfile {
@@ -121,9 +121,9 @@ func TestAPluginProfileReadsBackFromASnapshotAsItWasPublished(t *testing.T) {
 func TestAPluginProfileMustDeclareAnIdentityAndDialectOfItsOwn(t *testing.T) {
 	t.Parallel()
 	declare := func(id, dialect string) string {
-		return `{"manifest":{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
+		return `{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
 			"id":"` + id + `","label":"Acme","dialect":"` + dialect + `",
-			"hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}]}}`
+			"hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}]}`
 	}
 	cases := map[string]struct{ id, dialect, field string }{
 		"a built-in profile's id":         {"openai-chat", "openai-chat", "id"},
@@ -144,5 +144,21 @@ func TestAPluginProfileMustDeclareAnIdentityAndDialectOfItsOwn(t *testing.T) {
 		if _, err := DecodePluginProfile(pluginDigest, []byte(declare("acme-"+dialect, dialect)), "acme-"+dialect); err != nil {
 			t.Errorf("a plugin profile serving %s was refused: %v", dialect, err)
 		}
+	}
+}
+
+func TestLegacyUnconfinedPluginProfilePreservesSnapshotBytes(t *testing.T) {
+	t.Parallel()
+	legacy := `{"plugin":{"digest":"` + pluginDigest + `","name":"legacy","version":"1.0.0","unconfined":true},"origins":["https://api.example.com"],"profile":{"id":"legacy-chat","label":"Legacy","dialect":"openai-chat","carries_traffic":true,"hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}}`
+	var decoded PluginProfile
+	if err := json.Unmarshal([]byte(legacy), &decoded); err != nil {
+		t.Fatalf("Unmarshal legacy profile: %v", err)
+	}
+	encoded, err := json.Marshal(&decoded)
+	if err != nil {
+		t.Fatalf("Marshal legacy profile: %v", err)
+	}
+	if string(encoded) != legacy {
+		t.Fatalf("round-tripped legacy bytes changed:\ngot:  %s\nwant: %s", encoded, legacy)
 	}
 }

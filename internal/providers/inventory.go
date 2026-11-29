@@ -132,7 +132,7 @@ type providerProfilesReply struct {
 }
 
 func (s *inventoryService) profiles(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	pluginProfiles, err := plugins.Profiles(r.Context(), s.access.Pool, s.unconfined)
+	pluginProfiles, err := plugins.Profiles(r.Context(), s.access.Pool)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

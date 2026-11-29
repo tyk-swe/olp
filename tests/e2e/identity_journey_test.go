@@ -121,9 +121,9 @@ func TestMemberTokenInvitationAndProfileWritesReplayGuardStaleAndAudit(t *testin
 	reauthenticate := func(password, purpose string) map[string]any {
 		return map[string]any{"current_password": password, "purpose": purpose}
 	}
-	refused("reauthentication with a wrong password", owner, "POST", "/api/v1/profile/reauthenticate", reauthenticate("not the password", "plugin_permit"), nil, http.StatusForbidden, "current_password_invalid")
+	refused("reauthentication with a wrong password", owner, "POST", "/api/v1/profile/reauthenticate", reauthenticate("not the password", "mcp_executable_permit"), nil, http.StatusForbidden, "current_password_invalid")
 	refused("reauthentication for an unknown purpose", owner, "POST", "/api/v1/profile/reauthenticate", reauthenticate(harness.Password, "anything"), nil, http.StatusUnprocessableEntity, "purpose")
-	if status, raw := s.Do(owner, "POST", "/api/v1/profile/reauthenticate", reauthenticate(harness.Password, "plugin_permit"), nil); status/100 != 2 {
+	if status, raw := s.Do(owner, "POST", "/api/v1/profile/reauthenticate", reauthenticate(harness.Password, "mcp_executable_permit"), nil); status/100 != 2 {
 		t.Fatalf("reauthentication: %s", describe(status, raw))
 	}
 	recorded("reauthentication", ownerSession, "session.reauthenticate", 1)

@@ -23,7 +23,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/plugin"
-	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 // Replace these with your upstream's.
@@ -57,7 +56,7 @@ func (clientCredentials) Manifest() plugin.Manifest {
 		Origins:     []string{"https://api.example.com", "https://login.example.com"},
 		Profiles: []plugin.Profile{{
 			ID: "client-credentials-chat", Label: "Chat Completions, OAuth client", Dialect: "openai-chat",
-			Grant:   &plugin.GrantAuthentication{Input: abi.GrantInputSecret},
+			Grant:   &plugin.GrantAuthentication{Input: plugin.GrantInputSecret},
 			Hosting: plugin.Hosting{Address: api, Headers: map[string]string{"Authorization": "Bearer {credential}"}},
 		}},
 	}
@@ -87,7 +86,7 @@ func (clientCredentials) RefreshGrant(ctx context.Context, refresh plugin.GrantR
 func issue(ctx context.Context, credentials string) (plugin.Grant, error) {
 	id, secret, ok := strings.Cut(credentials, ":")
 	if !ok || id == "" || secret == "" {
-		return plugin.Grant{}, &abi.Error{Code: abi.CodeInvalidRequest, Message: "Paste the client credentials as CLIENT_ID:CLIENT_SECRET."}
+		return plugin.Grant{}, &plugin.Error{Code: plugin.CodeInvalidRequest, Message: "Paste the client credentials as CLIENT_ID:CLIENT_SECRET."}
 	}
 	form := url.Values{"grant_type": {"client_credentials"}}
 	if scope != "" {
@@ -109,9 +108,9 @@ func issue(ctx context.Context, credentials string) (plugin.Grant, error) {
 	_ = json.Unmarshal(response.Body, &token)
 	switch {
 	case token.Error == "invalid_client" || token.Error == "unauthorized_client" || response.Status == http.StatusUnauthorized:
-		return plugin.Grant{}, &abi.Error{Code: abi.CodeInvalidGrant, Message: "The authorization server refused the client credentials."}
+		return plugin.Grant{}, &plugin.Error{Code: plugin.CodeInvalidGrant, Message: "The authorization server refused the client credentials."}
 	case response.Status != http.StatusOK || token.AccessToken == "":
-		return plugin.Grant{}, &abi.Error{Code: abi.CodeInternal, Message: "The authorization server issued no access token."}
+		return plugin.Grant{}, &plugin.Error{Code: plugin.CodeInternal, Message: "The authorization server issued no access token."}
 	}
 	return plugin.Grant{AccessToken: token.AccessToken, RefreshToken: credentials, ExpiresIn: token.ExpiresIn, Principal: id}, nil
 }

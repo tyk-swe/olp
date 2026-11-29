@@ -118,8 +118,8 @@ func parseFederatedBeginInput(r *http.Request, kind string, allowQuery bool) (fe
 }
 
 func reauthenticatedAt(purpose string) string {
-	if purpose == "plugin_permit" {
-		return "/plugins"
+	if purpose == "mcp_executable_permit" {
+		return "/mcp-servers"
 	}
 	if purpose == "agent_delegation" {
 		return "/agents/grants"

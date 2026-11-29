@@ -188,7 +188,7 @@ credentials, consent, session isolation, and shared budget accounting.
 
 Per-user OAuth was qualified separately. Experimental stdio was covered by a
 locally built, owner-permitted executable fixture through the shared consumer
-path. It preserves the unconfined native execution contract and does not provide
+path. It runs natively with the gateway's OS privileges and does not provide
 a sandbox. See [MCP servers](mcp-servers.md#experimental-stdio-executables) for
 deployment, permission, and lifecycle requirements. Standalone modern consumer
 event streams, sampling, elicitation, roots, and arbitrary resource or prompt
