@@ -121,7 +121,6 @@ export class RouteDraftEditorState {
   policyBusy = $state(false);
   hasUnsavedChanges = $derived(this.sync.dirty || this.policyDirty);
   private editVersion = 0;
-  private activeResource = '';
   busy = $state('');
   publicationBlocked = $derived(
     Boolean(this.busy) || this.policyBusy || this.hasUnsavedChanges
@@ -177,36 +176,6 @@ export class RouteDraftEditorState {
   routeLifecycleWarnings = $derived(
     findRouteLifecycleWarnings(this.targets, this.modelOptions)
   );
-
-  private resetResource() {
-    this.createdDraftId = '';
-    this.intents.resetAll();
-    this.session.advance();
-    this.slug = 'default';
-    this.projectId = '';
-    this.operations = ['generation'];
-    this.overallTimeoutMs = 120000;
-    this.maxAttempts = 2;
-    this.fidelity = { mode: 'strict' };
-    this.targets = [];
-    this.behavior = emptyBehavior();
-    this.selectorsText = '[]';
-    this.sync = initialConcurrentEdit();
-    this.policyDirty = false;
-    this.policyBusy = false;
-    this.busy = '';
-    this.errorMessage = '';
-    this.routingPreferences = '{}';
-    this.seed = 'setup-preview';
-    this.simulationOperation = 'generation';
-    this.simulationSurface = 'openai';
-    this.simulationMode = 'streaming';
-    this.simulationDialect = '';
-    this.simulationRequestJson = '';
-    this.simulation = null;
-    this.simulationVersion += 1;
-    this.activation = null;
-  }
 
   run = async (
     label: string,
@@ -409,13 +378,8 @@ export class RouteDraftEditorState {
       enabled: this.behavior.tool_execution === 'gateway'
     }));
     $effect(() => {
-      const resource = this.resourceId;
       const current = this.draft.data;
-      if (resource !== this.activeResource) {
-        this.activeResource = resource;
-        untrack(() => this.resetResource());
-      }
-      if (!current || current.id !== resource) return;
+      if (!current || current.id !== this.resourceId) return;
       const next = reconcile(this.sync, current.etag);
       if (next.state !== this.sync) this.sync = next.state;
       if (!next.hydrate) return;

@@ -36,8 +36,6 @@ export type CapturedOwnership = {
   samePrincipal: () => boolean;
 };
 
-/** Tracks principal changes, resource switches, and unmount disposal for an
- * editor's asynchronous operations without repeating epoch boilerplate. */
 export class EditorSession {
   private epoch = 0;
   private disposed = false;
@@ -56,10 +54,6 @@ export class EditorSession {
 
   get isDisposed(): boolean {
     return this.disposed;
-  }
-
-  advance(): void {
-    this.epoch += 1;
   }
 
   capture(extraCurrent?: () => boolean): CapturedOwnership {

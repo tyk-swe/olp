@@ -1,4 +1,3 @@
-import { untrack } from 'svelte';
 import {
   createQuery,
   keepPreviousData,
@@ -97,7 +96,6 @@ export class ProviderEditor {
   private editValues = $state<ProviderEditValues>(emptyEditValues());
   private sync = $state(initialConcurrentEdit());
   private readonly intents = useMutationIntentGroup(providerEditorIntentNames);
-  private identity: string;
 
   private readonly reset = () => {
     this.busy =
@@ -389,13 +387,6 @@ export class ProviderEditor {
     revisionActions.compareRevisions(this.write, this.current, from, to);
 
   constructor(private readonly providerId: () => string) {
-    this.identity = providerId();
-    $effect(() => {
-      const id = providerId();
-      if (id === this.identity) return;
-      this.identity = id;
-      untrack(this.reset);
-    });
     this.snapshot = createQuery(() => {
       const id = providerId();
       const cursor = this.modelPageState.cursor;
