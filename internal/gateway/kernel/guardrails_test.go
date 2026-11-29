@@ -519,13 +519,23 @@ func TestApplyAPIHoldsAKeyToItsEndUserAndAttributionPolicy(t *testing.T) {
 		ProjectAttributionPolicy:  attribution.Policy{Required: []string{"team"}, Defaults: map[string]string{"env": "prod"}},
 		ProjectAttributionBudgets: keyauthority.AttributionBudgets{"team": {"capped": {DailyCostLimit: &daily}}},
 	}
-	apply := func(endUser, labels string) (int, []byte) {
+	native := "native"
+	nativeKey := func(keyPolicy, projectPolicy *keyauthority.EndUserPolicy) keyauthority.Authority {
+		return keyauthority.Authority{
+			ID: uuid.NewString(), ProjectID: &project, ProjectEndUserPolicy: projectPolicy,
+			Policy: keyauthority.KeyPolicy{Scopes: []string{"inference", "guardrails"}, EndUserSource: &native, EndUserPolicy: keyPolicy},
+		}
+	}
+	h.rt.keys["olp_native_key"] = nativeKey(nil, nil)
+	h.rt.keys["olp_native_key_policy"] = nativeKey(&keyauthority.EndUserPolicy{}, nil)
+	h.rt.keys["olp_native_project_policy"] = nativeKey(nil, &keyauthority.EndUserPolicy{})
+	apply := func(key, endUser, labels string) (int, []byte) {
 		t.Helper()
 		headers := map[string]string{"X-OLP-Attribution": labels}
 		if endUser != "" {
 			headers["X-OLP-End-User"] = endUser
 		}
-		resp := h.do(t.Context(), http.MethodPost, "/v1/guardrails/apply", fullKey, []byte(`{"policy_revision_id":"eval-pol","phase":"input","segments":[{"id":"s0","text":"safe"}]}`), headers)
+		resp := h.do(t.Context(), http.MethodPost, "/v1/guardrails/apply", key, []byte(`{"policy_revision_id":"eval-pol","phase":"input","segments":[{"id":"s0","text":"safe"}]}`), headers)
 		defer func() { _ = resp.Body.Close() }()
 		body, err := io.ReadAll(resp.Body)
 		if err != nil {
@@ -542,7 +552,7 @@ func TestApplyAPIHoldsAKeyToItsEndUserAndAttributionPolicy(t *testing.T) {
 		{"alice", `{}`, "missing_attribution", http.StatusBadRequest},
 		{"alice", `{"team":"capped"}`, "distributed_limits_unavailable", http.StatusServiceUnavailable},
 	} {
-		if status, body := apply(refused.endUser, refused.labels); status != refused.status || !strings.Contains(string(body), refused.code) {
+		if status, body := apply(fullKey, refused.endUser, refused.labels); status != refused.status || !strings.Contains(string(body), refused.code) {
 			t.Fatalf("apply(%q, %s) = %d %s, want %d %s", refused.endUser, refused.labels, status, body, refused.status, refused.code)
 		}
 	}
@@ -550,7 +560,7 @@ func TestApplyAPIHoldsAKeyToItsEndUserAndAttributionPolicy(t *testing.T) {
 		t.Fatalf("a refused apply reached the evaluator %d times", h.mock.count("b"))
 	}
 
-	if status, body := apply("alice", `{"team":"free"}`); status != http.StatusOK || h.mock.count("b") != 1 {
+	if status, body := apply(fullKey, "alice", `{"team":"free"}`); status != http.StatusOK || h.mock.count("b") != 1 {
 		t.Fatalf("admitted apply = %d %s, evaluator calls = %d", status, body, h.mock.count("b"))
 	}
 	envs := h.sink.await(t, 3)
@@ -558,6 +568,18 @@ func TestApplyAPIHoldsAKeyToItsEndUserAndAttributionPolicy(t *testing.T) {
 		if env.EndUserDigest != "digest-alice" || !maps.Equal(env.Attribution, map[string]string{"team": "free", "env": "prod"}) {
 			t.Fatalf("%s usage lost the caller: end user %q, attribution %v", env.Route, env.EndUserDigest, env.Attribution)
 		}
+	}
+
+	if status, body := apply("olp_native_key", "", `{}`); status != http.StatusOK || h.mock.count("b") != 2 {
+		t.Fatalf("native key without a policy = %d %s, evaluator calls = %d", status, body, h.mock.count("b"))
+	}
+	for _, key := range []string{"olp_native_key_policy", "olp_native_project_policy"} {
+		if status, body := apply(key, "", `{}`); status != http.StatusBadRequest || !strings.Contains(string(body), "invalid_end_user") {
+			t.Fatalf("%s = %d %s, want a refused end user", key, status, body)
+		}
+	}
+	if h.mock.count("b") != 2 {
+		t.Fatalf("a refused native key reached the evaluator, calls = %d", h.mock.count("b"))
 	}
 }
 
