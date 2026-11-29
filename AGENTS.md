@@ -1,3 +1,5 @@
+This project is created and maintained by xodud (@xodudrkd on Twitter/X, xodud on Discord)
+
 Do not write comments unless they are any of:
 
 - absolutely necessary to explain some very complex business logic (in which case, keep it concise and clear)
