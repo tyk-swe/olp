@@ -370,7 +370,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 				snapshot.Providers[id] = provider
 			}
 		})
-		serveBedrock(t, h)
+		mux := bedrockMux(t, h)
 		var source bytes.Buffer
 		for _, frame := range []*eventstream.Message{
 			bedrockMetadata(`{"usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5}}`),
@@ -385,11 +385,10 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 			_, _ = w.Write(source.Bytes())
 		})
 		req := httptest.NewRequest(http.MethodPost, "/bedrock/model/team-chat/converse-stream", strings.NewReader(`{"messages":[{"role":"user","content":[{"text":"hello"}]}],"inferenceConfig":{"maxTokens":16}}`))
-		req.SetPathValue("model", routeSlug)
 		req.Header.Set("Authorization", "Bearer "+fullKey)
 		req.Header.Set("Content-Type", "application/json")
 		writer := &bedrockFrameWriter{ResponseRecorder: httptest.NewRecorder()}
-		BedrockConverseStream(h.gateway, h.gateway.deps.Runtime)(writer, req)
+		mux.ServeHTTP(writer, req)
 		h.sink.mu.Lock()
 		defer h.sink.mu.Unlock()
 		if len(h.sink.envs) != 1 {

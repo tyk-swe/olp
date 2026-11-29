@@ -361,7 +361,7 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 			Egress: h.gateway.Egress, Spool: h.deps.Staging, MaxResponseBytes: 1 << 20,
 			Log: slog.New(slog.DiscardHandler),
 		})}
-		gateway.Register(h.gateway, mux, h.deps, gateway.WithMedia(mediaDeps))
+		gateway.Register(h.gateway, mux, h.deps, &mediaDeps)
 		done := make(chan struct{}, 1)
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() { done <- struct{}{} }()

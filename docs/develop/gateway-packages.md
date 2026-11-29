@@ -61,11 +61,11 @@ only `k` and `mux`. `gateway.Register` receives the `kernel.Dependencies` that
 built the kernel and passes each surface its typed fields in
 `internal/gateway/gateway.go`. The kernel keeps its own copy private, so a new
 surface cannot read dependencies from it. `retained.Register` also takes the
-retrieval query handler for vector store search, and `media.Register` takes the
-`*media.Deps` bundle that arrives through `gateway.WithMedia`. The playground
-wires into management instead, where `playground.NewAPI(k *kernel.Server) *API`
-builds the API whose `Handle` and `Stream` handlers `cmd/olp` mounts on the
-management API mux.
+retrieval query handler for vector store search. `gateway.Register` passes its
+`*media.Deps` argument to `media.Register`, which mounts media routes when the
+bundle is present. The playground wires into management, where
+`playground.NewAPI(k *kernel.Server) *API` builds the API whose `Handle` and
+`Stream` handlers `cmd/olp` mounts on the management API mux.
 
 The kernel never names a surface or a vendor flag for one. A surface that needs
 something from a shared step sets a general field on the `Call`, as

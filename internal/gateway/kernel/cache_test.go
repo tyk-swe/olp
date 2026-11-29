@@ -28,6 +28,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -463,12 +464,15 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 	}
 }
 
-var (
-	BedrockConverse       func(*Server, Runtime) http.HandlerFunc
-	BedrockConverseStream func(*Server, Runtime) http.HandlerFunc
-)
+var RegisterBedrock func(*Server, *http.ServeMux, Runtime, *resources.Store)
 
 func serveBedrock(t *testing.T, h *harness) {
+	t.Helper()
+	h.server = httptest.NewServer(bedrockMux(t, h))
+	t.Cleanup(h.server.Close)
+}
+
+func bedrockMux(t *testing.T, h *harness) *http.ServeMux {
 	t.Helper()
 	credentials := map[string][]byte{}
 	for _, provider := range h.rt.release.Snapshot().Providers() {
@@ -480,11 +484,8 @@ func serveBedrock(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterGateway(h.gateway, h.gateway.deps, mux)
-	mux.HandleFunc("POST /bedrock/model/{model}/converse", BedrockConverse(h.gateway, h.gateway.deps.Runtime))
-	mux.HandleFunc("POST /bedrock/model/{model}/converse-stream", BedrockConverseStream(h.gateway, h.gateway.deps.Runtime))
-	h.server = httptest.NewServer(mux)
-	t.Cleanup(h.server.Close)
+	RegisterBedrock(h.gateway, mux, h.gateway.deps.Runtime, resources.New(nil))
+	return mux
 }
 
 func bedrockEvent(t *testing.T, kind string, payload any) *eventstream.Message {
