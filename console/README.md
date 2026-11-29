@@ -145,7 +145,7 @@ inline `import('...')` types, in both `.ts` and `.svelte` files.
 - A `.svelte` file has no `try` block. See "Writes" below.
 - Test files outside `tests/unit/support/eventually.ts` must use `eventually`
   from `#test/eventually.js` instead of `vi.waitFor` or `vi.waitUntil`, because
-  Vitest's 50 ms polling interval dominates the console unit budget.
+  Vitest's 50 ms polling interval slows down the console unit suite.
 - A feature imports only the features listed before it. See "Feature order"
   below.
 - A `.ts` file holds at most 500 lines of code. Test files and generated files

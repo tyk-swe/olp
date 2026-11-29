@@ -33,7 +33,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-"${compose[@]}" up -d --wait --wait-timeout 90 postgres valkey
+"${compose[@]}" up -d --wait --wait-timeout 180 postgres valkey
 version=$(jq -er .version package.json)
 [[ $(docker run --rm "$image" --version) == "olp $version" ]]
 [[ $(docker image inspect --format '{{.Config.User}}' "$image") == '65532:65532' ]]

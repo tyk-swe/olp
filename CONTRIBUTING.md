@@ -105,7 +105,7 @@ make dev
 
 Keep feature types, validation, SQL, handlers and workflows together. The
 [architecture map](docs/develop/architecture.md) identifies backend and console
-owners, and [testing](tests/README.md) covers the test tiers, their budgets and
+owners, and [testing](tests/README.md) covers the test tiers, timing and
 the placement rules.
 
 Use `gofmt`, `go vet`, and `make lint` for Go. Console source uses Prettier, two

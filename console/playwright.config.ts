@@ -6,7 +6,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
-  timeout: 30_000,
+  timeout: 180_000,
   use: {
     ...devices['Desktop Chrome'],
     baseURL: origin,

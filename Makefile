@@ -93,23 +93,23 @@ test: ## Run every tier, cheapest first
 test-unit: ## Run both unit suites at once
 	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
 
-test-unit-go: ## Run every untagged Go test inside a 30 second run budget
+test-unit-go: ## Run every untagged Go test
 	./scripts/test-unit.sh go
 
-test-unit-console: ## Run the console and script unit tests inside a 30 second run budget
+test-unit-console: ## Run the console and script unit tests
 	./scripts/test-unit.sh console
 
-test-integration: ## Run Go code against real PostgreSQL and Valkey inside a 30 second run budget
+test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh
 
 test-e2e: ## Run both end to end suites
 	$(MAKE) test-e2e-api
 	$(MAKE) test-e2e-browser
 
-test-e2e-api: ## Drive the olp binary over HTTP inside a 45 second run budget
+test-e2e-api: ## Drive the olp binary over HTTP
 	./scripts/test-e2e.sh api
 
-test-e2e-browser: ## Drive the built console in Chromium inside a 60 second run budget
+test-e2e-browser: ## Drive the built console in Chromium
 	./scripts/test-e2e.sh browser
 
 qualify-code: ## Run the code mode fixture qualification lanes in disposable containers

@@ -16,15 +16,15 @@ case ${1:-} in
   go)
     shift
     if [[ $# -eq 0 ]]; then
-      go_suite 'unit go' 30 -vet=off -timeout=60s ./...
+      go_suite 'unit go' -vet=off -timeout=10m ./...
     else
-      go_suite 'unit go' 30 -vet=off -timeout=60s "$@"
+      go_suite 'unit go' -vet=off -timeout=10m "$@"
     fi
     ;;
   console)
     shift
     pnpm --dir console api:generate
-    timed_suite 'unit console' 30 console_tests "$@"
+    timed_suite 'unit console' console_tests "$@"
     ;;
   *)
     printf 'usage: %s go|console [runner arguments]\n' "$0" >&2

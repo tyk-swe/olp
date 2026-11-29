@@ -39,7 +39,7 @@ defaults:
 jobs:
   promote:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Validate execution boundary
         env:

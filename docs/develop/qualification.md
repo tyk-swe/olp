@@ -68,8 +68,8 @@ Fixture qualification lanes for code mode run again as a release gate. Run them
 with `make qualify-code`, which builds the real `olp` binary, starts disposable
 PostgreSQL and Valkey containers, and runs `tests/qualification` behind the
 `qualification` build tag through `scripts/qualification.sh`. The lanes live
-outside the three tiers in [testing](../../tests/README.md), so the pre-merge
-budgets carry no timed result for this suite.
+outside the three tiers in [testing](../../tests/README.md), so pre-merge test
+runs do not execute this suite.
 
 Each lane seeds one subscription code account, publishes a code route onto it
 and drives one client journey end to end over HTTP against the real binary.
@@ -236,5 +236,5 @@ transport with the result.
 Historical repair and qualification evidence stays in git history at commit
 `99234cb0`, before commit `dbce24318`. Read it as a dated record for its stated
 revision and scope. It does not qualify later revisions, and timing diaries from
-that record are not current suite budgets. The current budgets are the tier
-budgets in [testing](../../tests/README.md#budgets).
+that record are historical snapshots. Current suite timing is described in
+[testing](../../tests/README.md#timing).
