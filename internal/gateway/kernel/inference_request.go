@@ -382,7 +382,7 @@ func (q inferenceRequest) pause(streams bool) {
 		}
 		return
 	}
-	frames, err := workflowPauseFrames(q.family, x.named().Slug, x.request.accountingID(), end.out.approval, int(s.Config.MaxEventBytes), int(s.Config.MaxResponseBytes))
+	frames, err := workflowPauseFrames(q.family, x.named().Slug, x.request.accountingID(), end.out.approval, int(s.Config.MaxEventBytes), int(s.Config.MaxResponseBytes), s.Now())
 	if err != nil {
 		q.fail(fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The approval response could not be prepared."))
 		return

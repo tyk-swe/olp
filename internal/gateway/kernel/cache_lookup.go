@@ -286,7 +286,7 @@ func cacheHitCost(x *Call, attempt routing.Attempt, used usage.AttemptUsage, at 
 	if !ok {
 		return rates.Cost{}, false
 	}
-	if x.committed(attempt.ProviderID) {
+	if x.committed(attempt.ProviderID, at) {
 		return rates.Cost{}, true
 	}
 	return cost, true

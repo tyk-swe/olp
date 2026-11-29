@@ -184,7 +184,7 @@ func (x *Call) attemptCostBound(attempt routing.Attempt) rates.Cost {
 	if x.callerCostExempt() || attempt.Price == nil {
 		return rates.Cost{}
 	}
-	if x.committed(attempt.ProviderID) {
+	if x.committed(attempt.ProviderID, x.request.startedAt) {
 		// Provisioned capacity owes nothing per attempt, so nothing is
 		// reserved for it.
 		return rates.Cost{}
@@ -269,7 +269,7 @@ func (x *Call) targetCostBound(provider routing.Provider, target routing.Target,
 	if x.callerCostExempt() || price == nil {
 		return routing.CostBound{}, false
 	}
-	if x.committed(provider.ID) {
+	if x.committed(provider.ID, x.request.startedAt) {
 		return routing.CostBound{}, true
 	}
 	if x.fixedUsage != nil {
@@ -306,7 +306,7 @@ type FixedUsageBound struct {
 
 // committed reports whether the attempt's provider settled under provisioned
 // capacity, whose usage has a price but no marginal cost.
-func (x *Call) committed(providerID string) bool {
+func (x *Call) committed(providerID string, at time.Time) bool {
 	snapshot := x.Snapshot()
 	if snapshot == nil {
 		return false
@@ -314,7 +314,7 @@ func (x *Call) committed(providerID string) bool {
 	if x.currentCommitments != nil {
 		snapshot = x.currentCommitments
 	}
-	return snapshot.CommitmentAt(providerID, time.Now()) != nil
+	return snapshot.CommitmentAt(providerID, at) != nil
 }
 
 // settledCost is what the request cost, from the attempts that reported usage,

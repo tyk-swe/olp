@@ -348,6 +348,7 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 	l.active, err = l.f.prepareCode(codeRequest{
 		r: l.r.WithContext(genCtx), release: l.release, route: l.route, observation: observation,
 		inbound: l.inbound, transport: codeadapter.WebSocket, body: message.body,
+		labels: l.handshake.labels, labelsParsed: true,
 	}, nil)
 	if err != nil {
 		l.refuse(ctx, err)

@@ -59,7 +59,8 @@ func (f *Forwarder) serveCode(w http.ResponseWriter, r *http.Request) {
 		refuse(codemode.Refuse(404, "code_route_unavailable"))
 		return
 	}
-	if _, failure = ingress.ParseAttribution(r, authority); failure != nil {
+	labels, failure := ingress.ParseAttribution(r, authority)
+	if failure != nil {
 		refuse(codemode.Refuse(failure.Status, "code_"+failure.Code))
 		return
 	}
@@ -101,6 +102,7 @@ func (f *Forwarder) serveCode(w http.ResponseWriter, r *http.Request) {
 	f.forwardCode(w, codeRequest{
 		r: r.WithContext(ctx), release: rel, route: route, observation: observation,
 		inbound: inbound, transport: codeadapter.HTTP, raw: raw, body: body,
+		labels: labels, labelsParsed: true,
 	}, nil, refuse)
 }
 
@@ -123,14 +125,16 @@ func (f *Forwarder) readCodeBody(w http.ResponseWriter, r *http.Request, route c
 }
 
 type codeRequest struct {
-	r           *http.Request
-	release     *release.Release
-	route       codemode.Route
-	observation codemode.Request
-	inbound     codeIngress
-	transport   codeadapter.Transport
-	raw         []byte
-	body        []byte
+	r            *http.Request
+	release      *release.Release
+	route        codemode.Route
+	observation  codemode.Request
+	inbound      codeIngress
+	transport    codeadapter.Transport
+	raw          []byte
+	body         []byte
+	labels       map[string]string
+	labelsParsed bool
 }
 
 func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery *codesessions.Recovery, refuse func(error)) {

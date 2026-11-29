@@ -71,9 +71,9 @@ func (f *Forwarder) prepareCode(req codeRequest, recovery *codesessions.Recovery
 	if len(providers) == 0 && len(req.route.PaidFallbackTargets) == 0 && (!req.route.ModelRewriting || len(req.release.Snapshot().CodeProviders(req.route, req.inbound.path, req.transport)) == 0) {
 		return nil, codemode.Refuse(400, "code_operation_unsupported")
 	}
-	labels, failure := ingress.ParseAttribution(req.r, authority)
-	if failure != nil {
-		return nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
+	labels, err := codeRequestLabels(req, authority)
+	if err != nil {
+		return nil, err
 	}
 	lease, failure := f.admission.ReserveCodeRate(req.r.Context(), authority, req.observation.Estimate, codeGenerationTimeout+time.Minute, req.route.Slug)
 	if failure != nil {
@@ -86,6 +86,20 @@ func (f *Forwarder) prepareCode(req codeRequest, recovery *codesessions.Recovery
 		return fallbackAttempt, err
 	}
 	return f.finalizePreparedCode(req, permit, authority, labels, operation, lease, recovery)
+}
+
+func codeRequestLabels(req codeRequest, authority keyauthority.Authority) (map[string]string, error) {
+	if !req.labelsParsed {
+		labels, failure := ingress.ParseAttribution(req.r, authority)
+		if failure != nil {
+			return nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
+		}
+		return labels, nil
+	}
+	if !authority.AllowsAttribution(req.labels) {
+		return nil, codemode.Refuse(http.StatusBadRequest, "code_invalid_attribution")
+	}
+	return req.labels, nil
 }
 
 func (f *Forwarder) finalizePreparedCode(req codeRequest, permit codesessions.Permit, authority keyauthority.Authority, labels map[string]string, operation codemode.Operation, initialLease *admission.Lease, recovery *codesessions.Recovery) (*codeAttempt, error) {
