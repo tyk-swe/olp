@@ -132,6 +132,10 @@ semantic versioning and take their source from root `package.json`. The
 - The signed export and alert silence forms show validation and API errors under
   the field that caused them. Choosing a project no longer leaves a checked audit
   stream locked on a signed export.
+- Anthropic streams and the code mode Messages observer keep usage when input or
+  cache counts are null.
+- A request whose cached tokens exceed its prompt tokens is recorded as
+  incomplete instead of being dropped.
 - Reviewing a bulk provider action reads the published routes again and holds
   Apply until the read returns.
 - Creating or renaming an organization updates the organization pickers right
