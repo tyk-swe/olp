@@ -124,10 +124,9 @@
   }
 </script>
 
-<section class="card cache-editor" aria-labelledby="cache-heading">
-  <p class="eyebrow">Response caching</p>
-  <h2 id="cache-heading">Reuse guarded responses</h2>
-  <p class="muted">
+<section class="card stack-card" aria-labelledby="cache-heading">
+  <h2 id="cache-heading">Response caching</h2>
+  <p class="section-help">
     Cache entries are encrypted and expire automatically. Requests still pass
     authorization, admission and input guardrails.
   </p>
@@ -191,12 +190,12 @@
           </select>
         </div>
       </div>
-      {#if editor.behavior.cache.scope !== 'key'}<p class="muted">
+      {#if editor.behavior.cache.scope !== 'key'}<p class="section-help">
           This scope explicitly permits responses to be reused by other
           authorized API keys in the same project.
         </p>{/if}
       <p>Hits count against request limits.</p>
-      <label>
+      <label class="check-field">
         <input
           type="checkbox"
           checked={editor.behavior.cache.count_hits_against?.includes('tokens')}
@@ -204,7 +203,7 @@
             toggleCount('tokens', event.currentTarget.checked)}
         /> Also count cached tokens against token limits
       </label>
-      <label>
+      <label class="check-field">
         <input
           type="checkbox"
           checked={editor.behavior.cache.count_hits_against?.includes(
@@ -215,7 +214,7 @@
         /> Also debit budgets at the current equivalent cost
       </label>
       {#if editor.behavior.cache.mode === 'semantic'}
-        <p class="muted">
+        <p class="section-help">
           Semantic matching may reuse a response to a similar question. A
           transformed route is required. Embedding calls are billed normally.
         </p>
@@ -249,7 +248,7 @@
             />
           </div>
         </div>
-        <label>
+        <label class="check-field">
           <input
             type="checkbox"
             bind:checked={editor.behavior.cache.allow_unsealed_vectors}
@@ -257,7 +256,7 @@
           /> I acknowledge that content-derived vectors are stored unencrypted in
           the search index.
         </label>
-        <label>
+        <label class="check-field">
           <input
             type="checkbox"
             bind:checked={editor.behavior.cache.allow_multiturn}
@@ -269,7 +268,7 @@
   </fieldset>
   <fieldset disabled={locked}>
     <legend>Provider prompt caching</legend>
-    <label>
+    <label class="check-field">
       <input
         type="checkbox"
         checked={Boolean(editor.behavior.prompt_cache)}
@@ -286,7 +285,7 @@
       /> Insert omitted provider cache controls
     </label>
     {#if editor.behavior.prompt_cache}
-      <p class="muted">
+      <p class="section-help">
         Available on transformed routes. Existing caller controls are preserved.
       </p>
       <div class="form-grid">
@@ -326,11 +325,12 @@
       </div>
     {/if}
   </fieldset>
-  <div class="cache-actions">
+  <div class="form-actions">
     <button
       type="button"
       class="button button-secondary"
       disabled={refreshing || purgeAction.busy}
+      aria-busy={refreshing || undefined}
       onclick={refresh}
     >
       Refresh cache statistics
@@ -338,6 +338,7 @@
       type="button"
       class="button button-secondary"
       disabled={locked || purgeAction.busy || editor.isNew}
+      aria-busy={purgeAction.busy || undefined}
       onclick={purge}
     >
       Purge cached responses
@@ -358,17 +359,15 @@
 </section>
 
 <style>
-  .cache-editor {
-    display: grid;
-    gap: 1rem;
-  }
   fieldset {
     display: grid;
+    min-width: 0;
     gap: 0.75rem;
+    margin: 0;
+    padding: 0;
   }
-  .cache-actions {
-    display: flex;
-    gap: 0.75rem;
-    flex-wrap: wrap;
+  legend {
+    margin-bottom: 0.375rem;
+    font-weight: 600;
   }
 </style>

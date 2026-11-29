@@ -151,8 +151,8 @@
   {onClose}
 >
   {#if error}<Callout tone="danger">{error}</Callout>{/if}
-  <form onsubmit={saveDefinition}>
-    <label class="form-field">
+  <form class="form-grid" onsubmit={saveDefinition}>
+    <label class="form-field full">
       Name<input required maxlength="100" bind:value={name} />
     </label>
     <label class="form-field">
@@ -171,15 +171,16 @@
           </option>{/each}
       </select>
     </label>
-    <label class="form-field">
+    <label class="form-field full">
       Configuration (JSON)<textarea
+        class="mono"
         required
         rows="8"
         spellcheck="false"
         bind:value={configuration}></textarea>
     </label>
     {#if external}
-      <label class="form-field">
+      <label class="form-field full">
         Credential<select bind:value={credentialID}>
           <option value="">
             Use configuration reference
@@ -191,16 +192,17 @@
         </select>
       </label>
       <button
-        class="button button-secondary"
+        class="button button-secondary replacement"
         type="button"
         disabled={!project}
+        aria-expanded={creatingCredential}
         onclick={() => {
           creatingCredential = !creatingCredential;
         }}
       >
         Create replacement credential
       </button>
-      <label class="check-field">
+      <label class="check-field full">
         <input type="checkbox" required bind:checked={egress} />I acknowledge
         that this guardrail sends inspected content to its configured endpoint.
       </label>{/if}
@@ -220,17 +222,25 @@
         {/each}
       </select>
     </label>
-    <button class="button button-primary" disabled={busy} type="submit">
-      Save draft
-    </button>
-    {#if selected}<button
-        class="button button-secondary"
+    <div class="form-actions is-sticky">
+      <button
+        class="button button-primary"
         disabled={busy}
-        type="button"
-        onclick={activateDefinitionRevision}
+        aria-busy={action.key === 'definition' || undefined}
+        type="submit"
       >
-        Activate revision {selected.revision}
-      </button>{/if}
+        Save draft
+      </button>
+      {#if selected}<button
+          class="button button-secondary"
+          disabled={busy}
+          aria-busy={action.key === 'activate' || undefined}
+          type="button"
+          onclick={activateDefinitionRevision}
+        >
+          Activate revision {selected.revision}
+        </button>{/if}
+    </div>
   </form>
   {#if creatingCredential}<CredentialsPanel
       {projects}
@@ -243,12 +253,14 @@
 </Dialog>
 
 <style>
-  form {
-    display: grid;
-    gap: 1rem;
-    max-width: 52rem;
-  }
-  form > .button {
+  .replacement {
+    grid-column: 1 / -1;
     justify-self: start;
+  }
+  .full {
+    grid-column: 1 / -1;
+  }
+  .form-actions.is-sticky {
+    grid-column: 1 / -1;
   }
 </style>

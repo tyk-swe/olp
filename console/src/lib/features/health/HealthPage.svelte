@@ -4,9 +4,10 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { healthKeys } from '#lib/features/health/healthKeys.js';
 
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import {
     cursorPaginationProps,
@@ -45,7 +46,7 @@
   const providers = createQuery(() => ({
     queryKey: healthKeys.providers(windowMinutes),
     queryFn: () => listProviderHealth(windowMinutes),
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
     refetchInterval
   }));
   const persistence = createQuery(() => ({
@@ -63,7 +64,7 @@
   const generations = createQuery(() => ({
     queryKey: healthKeys.generations(generationPagination.cursor),
     queryFn: () => listRuntimeGenerations(generationPagination.cursor),
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
     enabled: access.globalScope,
     refetchInterval
   }));
@@ -71,7 +72,7 @@
     queryKey: healthKeys.epochs(epochPagination.cursor),
     queryFn: () =>
       listRequestMetadataGatewayEpochs('unresolved', epochPagination.cursor),
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
     enabled: epochsAllowed,
     refetchInterval
   }));
@@ -83,7 +84,9 @@
     ...(access.globalScope ? [generations] : []),
     ...(epochsAllowed ? [epochs] : [])
   ]);
-  const fetching = $derived(panels.some((panel) => panel.isFetching));
+  const fetching = $derived(
+    panels.map((panel) => panel.isFetching).includes(true)
+  );
   const checkedAt = $derived.by(() => {
     const stamps = panels
       .map((panel) => panel.dataUpdatedAt)
@@ -100,7 +103,7 @@
 
 <PageHeader
   title="Health"
-  description="Gateway dependencies, worker checkpoints, provider outcomes, runtime convergence, and persistence completeness."
+  description="Gateway dependencies, background workers, providers, and usage accounting."
 >
   {#snippet actions()}
     <button
@@ -113,28 +116,28 @@
     </button>
   {/snippet}
 </PageHeader>
-<p class="refresh-note" aria-live="polite">
-  Automatically refreshes every 15 seconds{checkedAt
-    ? ` · Last checked ${formatTime(checkedAt)}`
-    : ''}.{fetching ? ' Checking now…' : ''}
+<p class="inline-status" aria-live="polite">
+  Refreshes every 15 seconds.{checkedAt
+    ? ` Last checked ${formatTime(checkedAt)}.`
+    : ''}{fetching ? ' Checking now…' : ''}
 </p>
 
 {#if readiness.isError}
   <div class="health-problem">
-    <Callout tone="danger" title="Control health is unavailable.">
+    <Callout tone="danger" title="Control health is unavailable">
       {errorMessage(readiness.error, 'The control API did not respond.')} The gateway
       may still be serving its last-known-good runtime.
       {#snippet actions()}<button
-          class="button button-secondary"
+          class="button button-secondary button-sm"
           type="button"
           onclick={() => readiness.refetch()}
         >
-          Try again
+          Retry
         </button>{/snippet}
     </Callout>
   </div>
 {:else if !readiness.data}
-  <div class="loading-state" role="status">Checking the installation…</div>
+  <Skeleton label="Checking the installation…" rows={8} />
 {:else}
   <ReadinessPanels
     readiness={readiness.data}
@@ -151,12 +154,7 @@
 
 {#if readiness.data && access.globalScope}
   <section class="section" aria-labelledby="runtime-title">
-    <div class="section-heading">
-      <div>
-        <p class="eyebrow">Configuration</p>
-        <h2 id="runtime-title">Runtime generations</h2>
-      </div>
-    </div>
+    <h2 id="runtime-title">Runtime generations</h2>
     <QueryView
       query={generations}
       compact
@@ -165,7 +163,6 @@
         generations.error,
         'Runtime generations are unavailable.'
       )}
-      retryLabel="Try again"
       updating={generations.isPlaceholderData}
     >
       <ScrollTable
@@ -218,10 +215,5 @@
 <style>
   .health-problem {
     margin-top: 1rem;
-  }
-  .refresh-note {
-    margin: 1rem 0 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
   }
 </style>

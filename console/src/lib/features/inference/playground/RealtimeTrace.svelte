@@ -15,20 +15,20 @@
   }
 </script>
 
-<section class="card trace" aria-labelledby="realtime-trace-heading">
-  <p class="eyebrow">Local trace inspection · no inference</p>
+<section class="card stack-card" aria-labelledby="realtime-trace-heading">
   <h2 id="realtime-trace-heading">Realtime event timeline</h2>
-  <p>
-    Paste a native event array to inspect turn order, VAD, interruption and
-    timing. This local view does not open a realtime session or send event
-    content to the gateway. The browser API cannot supply the bearer WebSocket
-    header required by the public realtime endpoint; use a supported SDK to
-    capture the trace.
+  <p class="section-help">
+    Paste a native event array to inspect turn order, voice activity detection,
+    interruption and timing. This local view runs no inference, opens no
+    realtime session and sends no event content to the gateway. Browsers cannot
+    send the bearer header the public realtime endpoint requires, so capture the
+    trace with a supported SDK.
   </p>
   <div class="form-field">
     <label for="realtime-events">Native event JSON</label>
     <textarea
       id="realtime-events"
+      class="mono"
       bind:value={source}
       rows="9"
       spellcheck="false"></textarea>
@@ -48,7 +48,7 @@
         </li>
       {/each}
     </ol>
-    <p class="scope-note">
+    <p class="section-help">
       Text, audio bytes, event IDs, tool arguments and opaque state are hidden
       from this timeline. Unknown event types remain unknown.
     </p>
@@ -56,33 +56,13 @@
 </section>
 
 <style>
-  .trace {
-    display: grid;
-    gap: 0.8rem;
-    padding: 1.5rem;
-    margin-top: 1rem;
-  }
-  h2,
-  p {
-    margin: 0;
-  }
-  h2 {
-    font-size: 1.15rem;
-  }
-  ol {
-    margin: 0;
-    padding-left: 1.2rem;
-  }
   li {
-    padding: 0.4rem 0;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--border-hairline);
   }
   li span {
     display: block;
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .scope-note {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
 </style>

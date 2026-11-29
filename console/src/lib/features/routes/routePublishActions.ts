@@ -1,6 +1,7 @@
 import { overviewKeys } from '#lib/features/overview/index.js';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { nativeObject, parseNativeJSON } from '#lib/nativeJson.js';
+import { notify } from '#lib/components/toasts.svelte.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
 import { acceptRemote } from '#lib/editing/concurrentEdit.js';
 import {
@@ -13,9 +14,6 @@ import {
   type RouteSimulationInput
 } from '#lib/features/routes/api.js';
 import type { RouteDraftPort } from './routeDraftActions';
-
-export const simulationNotice =
-  'Deterministic attempt order calculated from the saved draft.';
 
 export type SimulationForm = {
   readonly operation: string;
@@ -67,7 +65,7 @@ export function simulateDraft(
     );
     if (!simulation || !isCurrent() || !isLatest()) return;
     onSimulated(simulation);
-    port.setNotice(simulationNotice);
+    notify('Deterministic attempt order calculated from the saved draft.');
   });
 }
 
@@ -82,7 +80,7 @@ export function validateDraft(port: RouteDraftPort, current: RouteDraft) {
     });
     if (!isCurrent()) return;
     port.setSync(acceptRemote(port.sync(), validation.etag));
-    port.setNotice('Validation passed. The saved draft is ready to activate.');
+    notify('Validation passed. The saved draft is ready to activate.');
   });
 }
 
@@ -115,7 +113,7 @@ export function activateDraft(
     ]);
     if (!isCurrent()) return;
     onActivated(activation);
-    port.setNotice(
+    notify(
       `Route activated as revision ${activation.revision} in runtime generation ${activation.runtime_generation.sequence}.`
     );
   });

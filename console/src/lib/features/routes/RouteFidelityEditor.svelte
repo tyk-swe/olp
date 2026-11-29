@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte';
   import { fidelityOptions, type FidelityMode } from './routeFidelity';
   let { editor }: { editor: RouteDraftEditorState } = $props();
@@ -13,8 +14,7 @@
   }
 </script>
 
-<section class="card fidelity-editor" aria-labelledby="route-fidelity-heading">
-  <p class="eyebrow">Interaction contract</p>
+<section class="card stack-card" aria-labelledby="route-fidelity-heading">
   <h2 id="route-fidelity-heading">Route fidelity</h2>
   <div class="form-field">
     <label for="route-fidelity">Fidelity mode</label>
@@ -36,35 +36,17 @@
       qualified translation describe individual plans.
     </small>
   </div>
-  {#if changed}<p class="change-note" role="status">
-      Draft fidelity: {saved} → {mode}. Activation publishes the change as a new
-      revision of this route.
-    </p>{/if}
-  {#if mode === 'strict'}<p class="muted">
+  {#if changed}<div role="status">
+      <Callout tone="warning">
+        Draft fidelity changes from {saved} to {mode}. Activation publishes the
+        change as a new revision of this route.
+      </Callout>
+    </div>{/if}
+  {#if mode === 'strict'}<p class="section-help">
       Strict targets require versioned provider profiles and qualified
       operations and clients. Redaction is incompatible with this contract.
-    </p>{:else}<p class="muted">
+    </p>{:else}<p class="section-help">
       Transformed routes may translate between dialects, redact content and use
       providers without a profile.
     </p>{/if}
 </section>
-
-<style>
-  .fidelity-editor {
-    padding: 1.5rem;
-  }
-  h2 {
-    margin: 0 0 1rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-  }
-  .muted,
-  .change-note {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
-  .change-note {
-    padding-left: 0.75rem;
-    border-left: 3px solid var(--warning);
-  }
-</style>

@@ -2,6 +2,8 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import { combinedQuery } from './combinedQuery';
   import CredentialsPanel from './CredentialsPanel.svelte';
   import GuardrailAttachments from './GuardrailAttachments.svelte';
   import GuardrailDefinitionDialog from './GuardrailDefinitionDialog.svelte';
@@ -74,10 +76,26 @@
     text = '';
     result = null;
   });
-  let {
-    tab
-  }: { tab: 'checks' | 'policies' | 'attachments' | 'credentials' | 'try' } =
-    $props();
+  type Tab = 'checks' | 'policies' | 'attachments' | 'credentials' | 'try';
+  let { tab }: { tab: Tab } = $props();
+  const loadingLabels: Record<Tab, string> = {
+    checks: 'Loading checks…',
+    policies: 'Loading policies…',
+    attachments: 'Loading attachments…',
+    credentials: 'Loading projects…',
+    try: 'Loading policies…'
+  };
+  const inventory = $derived(
+    combinedQuery(
+      {
+        checks: [definitions, projects],
+        policies: [policies, definitions, projects],
+        attachments: [attachments, policies],
+        credentials: [projects],
+        try: [policies]
+      }[tab]
+    )
+  );
   const action = useAction();
   let evaluating = $state(false);
   const busy = $derived(action.busy || evaluating);
@@ -165,16 +183,6 @@
 {#if error && !definitionOpen && !policyOpen}<Callout tone="danger">
     {error}
   </Callout>{/if}
-{#if definitions.isPending || policies.isPending || projects.isPending}
-  <div class="loading-state compact" role="status">
-    Loading guardrail inventory…
-  </div>
-{/if}
-{#if definitions.isError || policies.isError || attachments.isError || projects.isError}<Callout
-    tone="danger"
-  >
-    Guardrails didn’t load. Reload the page to try again.
-  </Callout>{/if}
 
 {#if tab === 'checks'}
   <div class="toolbar">
@@ -191,42 +199,6 @@
         </button>
       </div>{/if}
   </div>
-  <GuardrailDefinitionTable
-    pending={definitions.isPending}
-    items={definitions.data ?? []}
-    canRetire={access.allows('DELETE /api/v1/guardrails/{guardrail_id}')}
-    onEdit={openDefinition}
-    onRetire={retireDefinition}
-    onRetired={async (value) => {
-      if (selected?.id === value.id) closeDefinition();
-      await definitions.refetch();
-    }}
-  />
-  {#if definitionOpen}
-    <GuardrailDefinitionDialog
-      {busy}
-      {external}
-      projects={projects.data ?? []}
-      credentials={credentials.data ?? []}
-      bind:name
-      bind:project
-      bind:type
-      bind:configuration
-      bind:credentialID
-      bind:timeout
-      bind:egress
-      bind:onError
-      bind:creatingCredential
-      {action}
-      {refresh}
-      {definitionIntent}
-      {definitionActivationIntent}
-      {definitionEditor}
-      bind:error
-      bind:selected
-      onClose={closeDefinition}
-    />
-  {/if}
 {:else if tab === 'policies'}
   <div class="toolbar">
     <p class="lede">
@@ -239,68 +211,113 @@
         </button>
       </div>{/if}
   </div>
-  <GuardrailPolicyTable
-    pending={policies.isPending}
-    items={policies.data?.items ?? []}
-    canRetire={access.allows('DELETE /api/v1/guardrail-policies/{policy_id}')}
-    onEdit={openPolicy}
-    onRetire={retirePolicy}
-    onRetired={async (value) => {
-      if (selectedPolicy?.policy_id === value.policy_id) closePolicy();
-      await policies.refetch();
-    }}
-  />
-  {#if policyOpen}
-    <GuardrailPolicyDialog
+{/if}
+
+<QueryView
+  query={inventory}
+  loading={loadingLabels[tab]}
+  errorTitle="Guardrails didn’t load"
+  keepOnRefreshError
+>
+  {#if tab === 'checks'}
+    <GuardrailDefinitionTable
+      items={definitions.data ?? []}
+      canRetire={access.allows('DELETE /api/v1/guardrails/{guardrail_id}')}
+      onEdit={openDefinition}
+      onRetire={retireDefinition}
+      onRetired={async (value) => {
+        if (selected?.id === value.id) closeDefinition();
+        await definitions.refetch();
+      }}
+    />
+  {:else if tab === 'policies'}
+    <GuardrailPolicyTable
+      items={policies.data?.items ?? []}
+      canRetire={access.allows('DELETE /api/v1/guardrail-policies/{policy_id}')}
+      onEdit={openPolicy}
+      onRetire={retirePolicy}
+      onRetired={async (value) => {
+        if (selectedPolicy?.policy_id === value.policy_id) closePolicy();
+        await policies.refetch();
+      }}
+    />
+  {:else if tab === 'attachments'}
+    <GuardrailAttachments
+      items={attachments.data?.items ?? []}
+      policies={policies.data?.items ?? []}
+      {canEdit}
       {busy}
-      phases={GUARDRAIL_PHASES}
-      definitions={definitions.data ?? []}
-      projects={projects.data ?? []}
-      bind:policyName
-      bind:project
-      bind:entries
+      bind:attachPolicy
+      bind:scope
+      bind:scopeID
+      bind:order
       {action}
       {refresh}
-      {policyIntent}
-      {policyActivationIntent}
-      {policyEditor}
+      {attachIntent}
       bind:error
-      bind:selectedPolicy
-      onClose={closePolicy}
+      onChanged={async () => {
+        await client.invalidateQueries({ queryKey: guardrailKeys.root });
+      }}
+    />
+  {:else if tab === 'credentials'}
+    <CredentialsPanel projects={projects.data ?? []} />
+  {:else}
+    <GuardrailEvaluation
+      policies={policies.data?.items ?? []}
+      phases={GUARDRAIL_PHASES}
+      {busy}
+      canEvaluate={access.allows('POST /api/v1/guardrails/evaluate')}
+      bind:evaluatePolicy
+      bind:phase
+      bind:text
+      bind:result
+      {capture}
+      bind:evaluating
+      bind:error
     />
   {/if}
-{:else if tab === 'attachments'}
-  <GuardrailAttachments
-    items={attachments.data?.items ?? []}
-    policies={policies.data?.items ?? []}
-    {canEdit}
+</QueryView>
+
+{#if tab === 'checks' && definitionOpen}
+  <GuardrailDefinitionDialog
     {busy}
-    bind:attachPolicy
-    bind:scope
-    bind:scopeID
-    bind:order
+    {external}
+    projects={projects.data ?? []}
+    credentials={credentials.data ?? []}
+    bind:name
+    bind:project
+    bind:type
+    bind:configuration
+    bind:credentialID
+    bind:timeout
+    bind:egress
+    bind:onError
+    bind:creatingCredential
     {action}
     {refresh}
-    {attachIntent}
+    {definitionIntent}
+    {definitionActivationIntent}
+    {definitionEditor}
     bind:error
-    onChanged={async () => {
-      await client.invalidateQueries({ queryKey: guardrailKeys.root });
-    }}
+    bind:selected
+    onClose={closeDefinition}
   />
-{:else if tab === 'credentials'}
-  <CredentialsPanel projects={projects.data ?? []} />
-{:else}
-  <GuardrailEvaluation
-    policies={policies.data?.items ?? []}
-    phases={GUARDRAIL_PHASES}
+{:else if tab === 'policies' && policyOpen}
+  <GuardrailPolicyDialog
     {busy}
-    canEvaluate={access.allows('POST /api/v1/guardrails/evaluate')}
-    bind:evaluatePolicy
-    bind:phase
-    bind:text
-    bind:result
-    {capture}
-    bind:evaluating
+    phases={GUARDRAIL_PHASES}
+    definitions={definitions.data ?? []}
+    projects={projects.data ?? []}
+    bind:policyName
+    bind:project
+    bind:entries
+    {action}
+    {refresh}
+    {policyIntent}
+    {policyActivationIntent}
+    {policyEditor}
     bind:error
+    bind:selectedPolicy
+    onClose={closePolicy}
   />
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte';
   import {
     emptyPassthrough,
@@ -36,13 +37,9 @@
   }
 </script>
 
-<section
-  class="card passthrough-editor"
-  aria-labelledby="route-passthrough-heading"
->
-  <p class="eyebrow">Escape hatch</p>
+<section class="card stack-card" aria-labelledby="route-passthrough-heading">
   <h2 id="route-passthrough-heading">Governed pass-through</h2>
-  <label class="toggle">
+  <label class="check-field">
     <input
       type="checkbox"
       checked={config !== null}
@@ -52,11 +49,11 @@
     Serve unmodeled provider endpoints through this route
   </label>
   {#if config}
-    <p class="inline-problem" role="note">
-      Uncertified. This route advertises uncertified, binds exactly one
-      connection, and cannot use fallback, mirroring, translation, response
-      caching or guardrails.
-    </p>
+    <Callout tone="warning" title="Uncertified">
+      This route advertises uncertified, binds exactly one connection, and
+      cannot use fallback, mirroring, translation, response caching or
+      guardrails.
+    </Callout>
     <div class="form-field">
       <label for="passthrough-dialect">Native dialect segment</label>
       <input
@@ -70,10 +67,10 @@
         keys must name this route.
       </small>
     </div>
-    <fieldset class="form-field">
+    <fieldset class="methods">
       <legend>Methods</legend>
       {#each PASSTHROUGH_METHODS as method (method)}
-        <label>
+        <label class="check-field">
           <input
             type="checkbox"
             checked={config.methods.includes(method)}
@@ -123,7 +120,7 @@
         bound credential is injected.
       </small>
     </div>
-    <label class="toggle">
+    <label class="check-field">
       <input
         type="checkbox"
         checked={config.acknowledge_opaque_unmetered}
@@ -138,17 +135,15 @@
 </section>
 
 <style>
-  .passthrough-editor {
-    padding: 1.5rem;
-  }
-  h2 {
-    margin: 0 0 1rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-  }
-  .toggle {
+  .methods {
     display: flex;
-    gap: 0.5rem;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin: 0;
+    padding: 0;
+  }
+  legend {
+    margin-bottom: 0.375rem;
+    font-weight: 500;
   }
 </style>

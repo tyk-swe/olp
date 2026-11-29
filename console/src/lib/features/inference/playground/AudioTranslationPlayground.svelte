@@ -38,53 +38,55 @@
   }
 </script>
 
-<form class="card audio-translation" onsubmit={run}>
-  <p class="eyebrow">Public audio translation · billed on execution</p>
+<form class="card stack-card" onsubmit={run}>
   <h2>Translate audio into English</h2>
-  <p>
-    The original file is uploaded to the selected route. Empty optional controls
-    use the provider's defaults.
+  <p class="section-help">
+    The original file is uploaded to the selected route, and the request is
+    billed when it runs. Empty optional controls use the provider's defaults.
   </p>
-  <PublicKeyField
-    id="translation-key"
-    help="Held only in this tab and sent to the same-origin public API."
-    bind:value={key}
-  />
-  <div class="form-field">
-    <label for="translation-file">Audio file</label>
-    <input
-      id="translation-file"
-      type="file"
-      accept="audio/*,.mp4,.webm"
-      bind:files
+  <div class="form-grid">
+    <PublicKeyField
+      id="translation-key"
+      help="Held only in this tab and sent to the same-origin public API."
+      bind:value={key}
     />
+    <div class="form-field">
+      <label for="translation-file">Audio file</label>
+      <input
+        id="translation-file"
+        type="file"
+        accept="audio/*,.mp4,.webm"
+        bind:files
+      />
+    </div>
+    <div class="form-field full">
+      <label for="translation-prompt">English prompt (optional)</label>
+      <textarea id="translation-prompt" bind:value={prompt} rows="3"></textarea>
+    </div>
+    <div class="form-field">
+      <label for="translation-temperature">Temperature (optional)</label>
+      <input
+        id="translation-temperature"
+        type="text"
+        inputmode="decimal"
+        bind:value={temperature}
+      />
+    </div>
+    <div class="form-field">
+      <label for="translation-format">Response format</label>
+      <select id="translation-format" bind:value={format}>
+        {#each translationFormats as item (item)}<option value={item}>
+            {item}
+          </option>{/each}
+      </select>
+    </div>
   </div>
-  <div class="form-field">
-    <label for="translation-prompt">English prompt (optional)</label>
-    <textarea id="translation-prompt" bind:value={prompt} rows="3"></textarea>
-  </div>
-  <div class="form-field">
-    <label for="translation-temperature">Temperature (optional)</label>
-    <input
-      id="translation-temperature"
-      type="text"
-      inputmode="decimal"
-      bind:value={temperature}
-    />
-  </div>
-  <div class="form-field">
-    <label for="translation-format">Response format</label>
-    <select id="translation-format" bind:value={format}>
-      {#each translationFormats as item (item)}<option value={item}>
-          {item}
-        </option>{/each}
-    </select>
-  </div>
-  <div class="actions">
+  <div class="form-actions">
     <button
       class="button button-primary"
       type="submit"
       disabled={client.busy || !key || !route || !files?.[0]}
+      aria-busy={client.busy || undefined}
     >
       {client.busy ? 'Translating…' : 'Run billable translation'}
     </button>
@@ -96,7 +98,7 @@
         Cancel delivery
       </button>{/if}
     {#if result !== null}<button
-        class="button button-secondary"
+        class="button button-quiet"
         type="button"
         onclick={clear}
       >
@@ -107,29 +109,6 @@
       {client.error}
     </p>{/if}
   {#if result !== null}<pre
+      class="code-block"
       aria-label="Native audio translation result">{result}</pre>{/if}
 </form>
-
-<style>
-  .audio-translation {
-    display: grid;
-    gap: 1rem;
-    padding: 1.5rem;
-    margin-top: 1rem;
-    min-width: 0;
-  }
-  h2,
-  p {
-    margin: 0;
-  }
-  pre {
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-</style>

@@ -6,7 +6,8 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { errorMessage } from '#lib/management/http.js';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { listCredentials, createCredential, deleteCredential } from './api';
@@ -21,6 +22,7 @@
     projectID?: string;
     oncreated?: (id: string) => void;
   } = $props();
+  const id = $props.id();
   const draft = $state({
     project: untrack(() => projectID),
     name: '',
@@ -65,23 +67,22 @@
   }
 </script>
 
-<section class="card stack-card">
-  <h2>Guardrail credentials</h2>
-  <p class="inline-status">
-    Replacement creates a new named credential. Save and activate new definition
+<section class="section" aria-labelledby="{id}-heading">
+  <h2 id="{id}-heading">Guardrail credentials</h2>
+  <p class="section-help">
+    A replacement is a new named credential. Save and activate new definition
     and policy revisions, then replace their attachments. Existing revisions
-    retain their credentials.
+    keep their credentials.
   </p>
-  {#if credentials.error}
-    <p class="inline-problem" role="alert">
-      {errorMessage(credentials.error)}
-    </p>
-  {:else if credentials.isPending}
-    <p class="inline-status" role="status">Loading credentials…</p>
-  {:else if !visibleCredentials.length}
-    <p class="inline-status">No guardrail credentials yet.</p>
-  {:else}
-    <ScrollTable label="Guardrail credentials">
+  <QueryView
+    query={credentials}
+    loading="Loading credentials…"
+    compact
+    emptyWhen={!visibleCredentials.length}
+  >
+    {#snippet empty()}<EmptyState title="No guardrail credentials yet" />
+    {/snippet}
+    <ScrollTable label="Guardrail credentials" busy={credentials.isFetching}>
       <table class="data-table">
         <caption class="sr-only">Guardrail credentials</caption>
         <thead>
@@ -122,9 +123,9 @@
         </tbody>
       </table>
     </ScrollTable>
-  {/if}
+  </QueryView>
   {#if access.allows('POST /api/v1/guardrail-credentials')}
-    <form class="form-card credential-form" onsubmit={submit}>
+    <form class="card form-card" onsubmit={submit}>
       <FormField label="Project" error={undefined}>
         {#snippet control(attributes)}
           <select
@@ -150,6 +151,7 @@
         {#snippet control(attributes)}
           <textarea
             {...attributes}
+            class="mono"
             required
             autocomplete="off"
             spellcheck="false"
@@ -157,7 +159,11 @@
         {/snippet}
       </FormField>
       <div class="page-actions">
-        <button class="button button-primary" disabled={action.busy}>
+        <button
+          class={['button', projectID ? 'button-secondary' : 'button-primary']}
+          disabled={action.busy}
+          aria-busy={action.busy || undefined}
+        >
           Create credential
         </button>
       </div>
@@ -172,10 +178,3 @@
     </form>
   {/if}
 </section>
-
-<style>
-  .credential-form {
-    margin-top: 0;
-    padding: 0;
-  }
-</style>

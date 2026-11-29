@@ -68,7 +68,7 @@ it('requires confirmation before publishing template placements and displays ski
     expect(target.textContent).toContain('No active price')
   );
   expect(apply.mock.calls[0][0].headers.get('Idempotency-Key')).toBeTruthy();
-  expect(target.textContent).toContain('skipped');
+  expect(target.textContent).toContain('Skipped');
 });
 
 it.each(['draft', 'conflict', 'project'] as const)(

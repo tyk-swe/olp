@@ -3,6 +3,7 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { stateTitle } from '#lib/format.js';
   import { GUARDRAIL_ACTIONS } from '#lib/management/enums.js';
   import type { useAction } from '#lib/editing/action.svelte.js';
   import type { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
@@ -118,68 +119,83 @@
 >
   {#if error}<Callout tone="danger">{error}</Callout>{/if}
   <form onsubmit={savePolicy}>
-    <label class="form-field">
-      Name<input required maxlength="100" bind:value={policyName} />
-    </label>
-    <label class="form-field">
-      Project<select required bind:value={project} disabled={!!selectedPolicy}>
-        <option value="">
-          Choose a project
-        </option>{#each projects as value (value.id)}<option value={value.id}>
-            {value.name}
-          </option>{/each}
-      </select>
-    </label>
-    <ol>
-      {#each entries as entry, i (i)}<li class="entry">
-          <label class="form-field">
-            Guardrail<select
-              required
-              value={entry.guardrail_id}
-              onchange={(event) =>
-                chooseDefinition(i, event.currentTarget.value)}
-            >
-              <option value="">
-                Choose a definition
-              </option>{#each definitions.filter((value) => value.project_id === project) as value (value.id)}<option
-                  value={value.id}
+    <div class="form-grid">
+      <label class="form-field">
+        Name<input required maxlength="100" bind:value={policyName} />
+      </label>
+      <label class="form-field">
+        Project<select
+          required
+          bind:value={project}
+          disabled={!!selectedPolicy}
+        >
+          <option value="">
+            Choose a project
+          </option>{#each projects as value (value.id)}<option value={value.id}>
+              {value.name}
+            </option>{/each}
+        </select>
+      </label>
+    </div>
+    {#if entries.length}<ol>
+        {#each entries as entry, i (i)}<li class="card entry">
+            <div class="form-grid">
+              <label class="form-field full">
+                Guardrail<select
+                  required
+                  value={entry.guardrail_id}
+                  onchange={(event) =>
+                    chooseDefinition(i, event.currentTarget.value)}
                 >
-                  {value.name} · Revision {value.revision}
-                </option>{/each}
-            </select>
-          </label>
-          <label class="form-field">
-            Phase<select bind:value={entry.phase}>
-              {#each phases as value (value)}<option {value}>
-                  {value}
-                </option>{/each}
-            </select>
-          </label>
-          <label class="form-field">
-            Action<select bind:value={entry.action}>
-              {#each GUARDRAIL_ACTIONS as value (value)}<option {value}>
-                  {value}
-                </option>{/each}
-            </select>
-          </label>
-          <label class="check-field">
-            <input type="checkbox" bind:checked={entry.monitor} />Monitor only
-          </label><label class="check-field">
-            <input type="checkbox" bind:checked={entry.mandatory} />Mandatory
-          </label>
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={() => {
-              entries = entries.filter((_, index) => index !== i);
-            }}
-          >
-            Remove entry {i + 1}
-          </button>
-        </li>{/each}
-    </ol>
+                  <option value="">
+                    Choose a definition
+                  </option>{#each definitions.filter((value) => value.project_id === project) as value (value.id)}<option
+                      value={value.id}
+                    >
+                      {value.name} · Revision {value.revision}
+                    </option>{/each}
+                </select>
+              </label>
+              <label class="form-field">
+                Phase<select bind:value={entry.phase}>
+                  {#each phases as value (value)}<option {value}>
+                      {stateTitle(value)}
+                    </option>{/each}
+                </select>
+              </label>
+              <label class="form-field">
+                Action<select bind:value={entry.action}>
+                  {#each GUARDRAIL_ACTIONS as value (value)}<option {value}>
+                      {stateTitle(value)}
+                    </option>{/each}
+                </select>
+              </label>
+            </div>
+            <div class="entry-options">
+              <label class="check-field">
+                <input type="checkbox" bind:checked={entry.monitor} />Monitor
+                only
+              </label>
+              <label class="check-field">
+                <input
+                  type="checkbox"
+                  bind:checked={entry.mandatory}
+                />Mandatory
+              </label>
+              <button
+                class="button button-quiet button-sm"
+                type="button"
+                onclick={() => {
+                  entries = entries.filter((_, index) => index !== i);
+                }}
+              >
+                Remove entry {i + 1}
+              </button>
+            </div>
+          </li>{/each}
+      </ol>{/if}
     <button
-      class="button button-secondary"
+      class="button button-secondary add"
       type="button"
       onclick={() => {
         entries = [
@@ -197,33 +213,49 @@
     >
       Add guardrail
     </button>
-    <button class="button button-primary" type="submit" disabled={busy}>
-      Save policy draft
-    </button>
-    {#if selectedPolicy}<button
-        class="button button-secondary"
-        type="button"
+    <div class="form-actions is-sticky">
+      <button
+        class="button button-primary"
+        type="submit"
         disabled={busy}
-        onclick={activatePolicyRevision}
+        aria-busy={action.key === 'policy' || undefined}
       >
-        Activate revision
-      </button>{/if}
+        Save policy draft
+      </button>
+      {#if selectedPolicy}<button
+          class="button button-secondary"
+          type="button"
+          disabled={busy}
+          aria-busy={action.key === 'activate' || undefined}
+          onclick={activatePolicyRevision}
+        >
+          Activate revision
+        </button>{/if}
+    </div>
   </form>
 </Dialog>
 
 <style>
-  form {
+  form,
+  ol {
     display: grid;
     gap: 1rem;
-    max-width: 52rem;
-  }
-  form > .button {
-    justify-self: start;
   }
   .entry {
-    margin-block: 1rem;
-    padding: 1rem;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-control);
+    display: grid;
+    gap: var(--space);
+    padding: var(--pad-card);
+  }
+  .entry-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space);
+  }
+  .entry-options button {
+    margin-left: auto;
+  }
+  .add {
+    justify-self: start;
   }
 </style>

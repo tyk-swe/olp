@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
+  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -106,14 +107,15 @@
       <input {...attributes} required bind:value={draft.filter} />
     {/snippet}
   </FormField>
-  <FormField label="Route slug pattern" error={errors.slug}>
+  <FormField
+    label="Route slug pattern"
+    error={errors.slug}
+    hint={'Use {model} and optionally {vendor} in the slug pattern'}
+  >
     {#snippet control(attributes)}
       <input {...attributes} required bind:value={draft.slug} />
     {/snippet}
   </FormField>
-  <p class="inline-status">
-    Use {'{model}'} and optionally {'{vendor}'} in the slug pattern
-  </p>
   <FormField label="Timeout in milliseconds" error={errors.timeout}>
     {#snippet control(attributes)}
       <input
@@ -161,15 +163,10 @@
     <input type="checkbox" bind:checked={draft.publish} />Automatically publish
     generated routes
   </label>
-  {#if draft.publish}<p class="inline-status">
+  {#if draft.publish}<Callout tone="warning">
       Applying this template or activating a matching provider can publish
       routes immediately
-    </p>{/if}
-  <div class="page-actions">
-    <button class="button button-primary" disabled={action.busy}>
-      Save template
-    </button>
-  </div>
+    </Callout>{/if}
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
@@ -181,4 +178,19 @@
     >
       {action.error}
     </p>{/if}
+  <div class="form-actions is-sticky">
+    <button
+      class="button button-primary"
+      disabled={action.busy}
+      aria-busy={action.busy || undefined}
+    >
+      Save template
+    </button>
+  </div>
 </form>
+
+<style>
+  .form-actions {
+    grid-column: 1 / -1;
+  }
+</style>

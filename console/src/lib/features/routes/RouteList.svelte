@@ -4,6 +4,7 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -12,16 +13,19 @@
   import { retiringTargets } from '#lib/features/routes/routeTargetModel.js';
 
   import { resolve } from '$app/paths';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import NavIcon from '#lib/components/NavIcon.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { listRouteDraftPage, retireRoute } from '#lib/features/routes/api.js';
   import { listRoutePage, type ActiveRoute } from '#lib/domain/routes/api.js';
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { formatDate, formatInteger } from '#lib/format.js';
+  import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import type { RouteListState } from '#lib/features/routes/routeListState.js';
 
   const retireRouteIntent = useMutationIntent();
@@ -39,7 +43,7 @@
     return {
       queryKey: routeKeys.draftPage(cursor),
       queryFn: ({ signal }) => listRouteDraftPage(cursor, signal),
-      placeholderData: (previous) => previous
+      placeholderData: keepPreviousData
     };
   });
   const activeRoutes = createQuery(() => {
@@ -47,9 +51,17 @@
     return {
       queryKey: routeKeys.page(cursor),
       queryFn: ({ signal }) => listRoutePage(cursor, signal),
-      placeholderData: (previous) => previous
+      placeholderData: keepPreviousData
     };
   });
+
+  const nothingYet = $derived(
+    [drafts, activeRoutes].every(
+      (query) => query.isSuccess && !query.data.items.length
+    ) &&
+      !listState.draft.history.length &&
+      !listState.route.history.length
+  );
 
   async function retire(item: ActiveRoute) {
     if (retiring !== null) return;
@@ -84,21 +96,21 @@
 
 <PageTitle title="Routes" />
 
-<div class="toolbar">
-  <div class="page-actions">
-    {#if canManage}
+{#if canManage && !nothingYet}
+  <div class="toolbar">
+    <div class="page-actions">
       <a class="button button-primary" href={resolve('routes/new')}>
-        New route draft <NavIcon name="arrow" />
+        New route draft
       </a>
-    {/if}
+    </div>
   </div>
-</div>
+{/if}
 {#if !canManage}<ReadOnlyNote>
     Your role can view routes but not create, edit, or activate them.
   </ReadOnlyNote>{/if}
 {#if drafts.isPending && activeRoutes.isPending}
-  <div class="loading-state" role="status">Loading routes and drafts…</div>
-{:else if !drafts.data?.items.length && !activeRoutes.data?.items.length && !drafts.isError && !activeRoutes.isError && !drafts.isPending && !activeRoutes.isPending && listState.draft.history.length === 0 && listState.route.history.length === 0}
+  <Skeleton label="Loading routes and drafts…" />
+{:else if nothingYet}
   <EmptyState title="No routes yet">
     Enable a provider model, then build and simulate a public route slug.
     {#snippet action()}
@@ -112,16 +124,11 @@
     {/snippet}
   </EmptyState>
 {:else}
-  <section class="route-section" aria-labelledby="published-routes-heading">
-    <div class="list-heading">
-      <div>
-        <p class="eyebrow">Published runtime</p>
-        <h2 id="published-routes-heading">Published routes</h2>
-      </div>
-      <span class="badge success">
-        {activeRoutes.data?.items.length ?? 0} on this page
-      </span>
-    </div>
+  <section
+    class="section route-section"
+    aria-labelledby="published-routes-heading"
+  >
+    <h2 id="published-routes-heading">Published routes</h2>
     <!-- Active routes and drafts come from separate endpoints; one failing must not hide the other. -->
     {#if retireError}
       <div class="retire-error">
@@ -132,7 +139,6 @@
       query={activeRoutes}
       compact
       loading="Loading published routes…"
-      failure={errorMessage(activeRoutes.error)}
       updating={activeRoutes.isPlaceholderData}
       emptyWhen={!activeRoutes.data?.items.length}
     >
@@ -161,38 +167,40 @@
                   </small>
                 </td><td>
                   <span class="badge" class:success={item.state === 'active'}>
-                    {item.state}
+                    {stateTitle(item.state)}
                   </span>
                 </td><td>
                   Revision {item.latest_revision.revision}<br /><small>
                     {item.revision_count} total
                   </small>
-                </td><td>{item.latest_revision.operations.join(', ')}</td><td>
+                </td><td>
+                  {item.latest_revision.operations.map(stateTitle).join(', ')}
+                </td><td>
                   {item.latest_revision.targets.length}{#if retiringCount}<br
                     /><span class="badge warning">
                       {retiringCount} retiring
                     </span>{/if}
                 </td><td>
                   {formatDate(item.latest_revision.activated_at)}
-                </td><td>{item.created_by_email ?? 'A removed account'}</td><td
-                  class="row-actions"
-                >
-                  <a
-                    class="button button-secondary"
-                    href={resolve(`routes/${item.id}/revisions`)}
-                  >
-                    History & restore
-                  </a>
-
-                  {#if canManage && item.state === 'active'}
-                    <button
-                      class="button button-secondary button-danger"
-                      type="button"
-                      disabled={retiring !== null}
-                      onclick={() => retire(item)}
+                </td><td>{item.created_by_email ?? 'A removed account'}</td><td>
+                  <div class="row-actions">
+                    <a
+                      class="button button-secondary button-sm"
+                      href={resolve(`routes/${item.id}/revisions`)}
                     >
-                      {retiring === item.id ? 'Retiring…' : 'Retire'}
-                    </button>{/if}
+                      History & restore
+                    </a>
+                    {#if canManage && item.state === 'active'}
+                      <button
+                        class="button button-danger button-sm"
+                        type="button"
+                        disabled={retiring !== null}
+                        aria-busy={retiring === item.id || undefined}
+                        onclick={() => retire(item)}
+                      >
+                        {retiring === item.id ? 'Retiring…' : 'Retire'}
+                      </button>{/if}
+                  </div>
                 </td>
               </tr>{/each}
           </tbody>
@@ -207,18 +215,12 @@
         label="Published route pages"
       />{/if}
   </section>
-  <section class="route-section" aria-labelledby="draft-routes-heading">
-    <div class="list-heading">
-      <div>
-        <p class="eyebrow">Working copies</p>
-        <h2 id="draft-routes-heading">Route drafts</h2>
-      </div>
-    </div>
+  <section class="section route-section" aria-labelledby="draft-routes-heading">
+    <h2 id="draft-routes-heading">Route drafts</h2>
     <QueryView
       query={drafts}
       compact
       loading="Loading route drafts…"
-      failure={errorMessage(drafts.error)}
       updating={drafts.isPlaceholderData}
       emptyWhen={!drafts.data?.items.length}
     >
@@ -256,13 +258,12 @@
 
                 <td>
                   <span
-                    class:success={item.state === 'validated'}
-                    class:warning={item.state !== 'validated'}
                     class="badge"
+                    class:success={item.state === 'validated'}
                   >
-                    {item.state}
+                    {stateTitle(item.state)}
                   </span>
-                </td><td>{item.operations.join(', ')}</td><td>
+                </td><td>{item.operations.map(stateTitle).join(', ')}</td><td>
                   {item.targets.length}{#if retiringCount}<br /><span
                       class="badge warning"
                     >
@@ -274,10 +275,10 @@
                   {item.created_by_email ?? 'A removed account'}
                 </td><td>
                   <a
-                    class="button button-secondary"
+                    class="button button-secondary button-sm"
                     href={resolve(`routes/${item.id}`)}
                   >
-                    {canManage ? 'Open Studio' : 'View draft'}
+                    {canManage ? 'Edit draft' : 'View draft'}
                   </a>
                 </td>
               </tr>
@@ -297,39 +298,17 @@
 {/if}
 
 <style>
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+  .route-section :global(.scroll-table) {
+    margin-top: 0;
   }
   .retire-error {
     margin-bottom: 0.75rem;
   }
-  .route-section {
-    margin-top: 1.5rem;
-  }
-  .list-heading {
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 0.6rem;
-  }
-  .list-heading h2 {
-    margin: 0;
-  }
   .row-actions {
     display: flex;
-    flex-wrap: wrap;
     gap: 0.5rem;
   }
   td small {
     color: var(--foreground-muted);
-  }
-  code {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
   }
 </style>

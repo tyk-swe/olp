@@ -2,6 +2,7 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { stringifyNativeJSON } from '#lib/nativeJson.js';
   import { downloadBlob } from '#lib/download.js';
+  import { stateLabel } from '#lib/format.js';
   import {
     nativeCountFields,
     rerankRows,
@@ -40,9 +41,9 @@
 </script>
 
 <div class="operation-result">
-  <h3>Operation result · {operation.replaceAll('_', ' ')}</h3>
+  <h3>Operation result · {stateLabel(operation)}</h3>
   {#if operation === 'embeddings'}
-    <p class="scope-note">
+    <p class="section-help">
       Native vector storage is retained. A declared dtype and logical dimension
       are shown separately from observed storage; unknown dimensions stay
       unknown. No vector is converted to float for display.
@@ -70,7 +71,7 @@
       </table>
     </ScrollTable>
   {:else if operation === 'rerank'}
-    <p class="scope-note">
+    <p class="section-help">
       Native rank order, input identity, scores, and ties are shown unchanged.
       Scores are not normalized or compared across models.
     </p>
@@ -96,26 +97,30 @@
       </table>
     </ScrollTable>
   {:else if operation === 'token_count'}
-    <p class="scope-note">
+    <p class="section-help">
       These are native counting-operation fields, separate from estimates and
       billed usage.
     </p>
-    <dl>
-      {#each counts as count (count.name)}<div>
-          <dt>{count.name}</dt>
-          <dd><code>{count.value}</code></dd>
-        </div>{/each}
+    <dl class="detail-list">
+      {#each counts as count (count.name)}
+        <dt>{count.name}</dt>
+        <dd><code>{count.value}</code></dd>
+      {/each}
     </dl>
   {/if}
   <details>
     <summary>Native result JSON</summary>
-    <p class="scope-note">
+    <p class="section-help">
       {responseRaw !== undefined
         ? 'Original provider JSON bytes, including numeric spelling and member order.'
         : 'Decoded JSON value; numeric spelling is retained when supplied by the current server.'}
     </p>
-    <pre data-testid="native-operation-result">{raw}</pre>
-    <button type="button" class="button button-secondary" onclick={download}>
+    <pre class="code-block" data-testid="native-operation-result">{raw}</pre>
+    <button
+      type="button"
+      class="button button-secondary button-sm"
+      onclick={download}
+    >
       Download native result JSON
     </button>
   </details>
@@ -124,53 +129,29 @@
 <style>
   .operation-result {
     display: grid;
-    gap: 0.7rem;
     min-width: 0;
-  }
-  h3,
-  .scope-note {
-    margin: 0;
+    gap: 0.75rem;
   }
   h3 {
-    text-transform: capitalize;
+    font-size: var(--text-body-sm);
+    font-weight: 600;
   }
-  .scope-note {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  dl {
-    margin: 0;
-  }
-  dl div {
-    display: flex;
-    gap: 1rem;
-    padding: 0.3rem 0;
-  }
-  dt {
-    color: var(--foreground-muted);
-  }
-  dd {
-    margin: 0;
+  .detail-list {
+    margin-top: 0;
   }
   details {
-    margin-top: 0.5rem;
     min-width: 0;
+  }
+  details > * + * {
+    margin-top: 0.75rem;
   }
   .data-table {
     table-layout: fixed;
-  }
-  .data-table :is(th, td) {
-    padding: 0.65rem 0.55rem;
-    font-size: var(--text-caption);
   }
   summary {
     cursor: pointer;
   }
   pre {
-    overflow: auto;
-    max-height: 32rem;
     white-space: pre;
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
   }
 </style>

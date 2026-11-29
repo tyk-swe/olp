@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import { stateTitle } from '#lib/format.js';
   import PublicKeyField from './PublicKeyField.svelte';
   import {
     nativeChatRequest,
@@ -105,14 +107,13 @@
   }
 </script>
 
-<section class="card strict-client" aria-labelledby="strict-client-heading">
-  <p class="eyebrow">Public inference client · negotiated</p>
+<section class="card stack-card" aria-labelledby="strict-client-heading">
   <h2 id="strict-client-heading">Complete a strict tool interaction</h2>
-  <p>
-    This client uses the versioned OpenAI Chat to Anthropic tool continuation
-    contract. It retains the request and ordered observations in this tab, waits
-    for encrypted state to become ready, and sends one result for each tool
-    call. It does not execute tools for you.
+  <p class="section-help">
+    Uses the versioned OpenAI Chat to Anthropic tool continuation contract
+    through the public inference API. It keeps the request and ordered
+    observations in this tab, waits for encrypted state to be ready, and sends
+    one result for each tool call. It never runs tools for you.
   </p>
   <PublicKeyField
     id="strict-api-key"
@@ -120,17 +121,18 @@
     help="Use a key allowed for this route with inference and provider-state permission. It stays in this tab and is sent only to the same-origin public API."
     bind:value={key}
   />
-  <p class="scope-note">
+  <p class="section-help">
     The Advanced request JSON above is the complete native Chat request. Its
-    model must be empty or name <code>{route}</code>. The first turn streams;
-    later tool results use the exact retained history and prior handle.
+    model must be empty or name <code>{route}</code>. The first turn streams,
+    and later tool results use the exact retained history and prior handle.
   </p>
-  <div class="actions">
+  <div class="form-actions">
     <button
       type="button"
       class="button button-primary"
       onclick={begin}
       disabled={client.busy || !key || !route}
+      aria-busy={client.key === 'first' || undefined}
     >
       {client.key === 'first'
         ? 'Waiting for ready continuation…'
@@ -145,7 +147,7 @@
       </button>{/if}
     {#if turns.length || pending}<button
         type="button"
-        class="button button-secondary"
+        class="button button-quiet"
         onclick={reset}
       >
         Clear interaction
@@ -155,20 +157,22 @@
       {client.error}
     </p>{/if}
   {#if pending && !client.busy}
-    <div class="recovery" role="status">
-      <p>
+    <div role="status">
+      <Callout tone="warning">
         The request may have reached the provider. Recover the same submission
-        to check for a committed delivery; starting a new one would be new
+        to check for a committed delivery. Starting a new one would be new
         inference.
-      </p>
-      <button
-        type="button"
-        class="button button-secondary"
-        onclick={recover}
-        disabled={!key}
-      >
-        Recover committed delivery
-      </button>
+        {#snippet actions()}
+          <button
+            type="button"
+            class="button button-secondary button-sm"
+            onclick={recover}
+            disabled={!key}
+          >
+            Recover committed delivery
+          </button>
+        {/snippet}
+      </Callout>
     </div>
   {/if}
   {#if turns.length > 1}
@@ -176,7 +180,7 @@
       {#each turns as turn, index (turn.submission)}
         <button
           type="button"
-          class="button button-secondary"
+          class="button button-secondary button-sm"
           aria-pressed={activeIndex === index}
           onclick={() => select(index)}
         >
@@ -188,24 +192,21 @@
     </div>
   {/if}
   {#if active}
-    <div class="ready" role="status">
-      <strong>Recoverable continuation ready</strong>
-      <span>
-        Tool actions became available after the encrypted state commit.
-      </span>
-    </div>
+    <Callout tone="success" title="Recoverable continuation ready">
+      Tool actions became available after the encrypted state commit.
+    </Callout>
     {#if active.observations.length}
-      <div>
+      <div class="group">
         <h3>Ordered client observations</h3>
-        <ol class="observations">
+        <ol>
           {#each active.observations as observation, index (index)}
             <li>
               <strong>
-                {observation.type.replaceAll('_', ' ')} · {observation.phase}
+                {stateTitle(observation.type)} · {observation.phase}
               </strong>
               {#if observation.type === 'thinking' || observation.type === 'redacted_thinking'}
                 <span>
-                  Opaque reasoning dependency retained; content hidden.
+                  Opaque reasoning dependency retained, content hidden.
                 </span>
               {:else if observation.type === 'text' && observation.text}
                 <span>{observation.text}</span>
@@ -217,21 +218,22 @@
         </ol>
       </div>
     {/if}
-    <div class="assistant-result">
+    <div class="group">
       <h3>Assistant text</h3>
-      <pre>{active.assistant.content || 'No ordinary text'}</pre>
-      <p>Finish reason: {active.finish}</p>
+      <pre class="code-block">{active.assistant.content ||
+          'No ordinary text'}</pre>
+      <p class="section-help">Finish reason: {active.finish}</p>
       {#if active.nativeUsageRaw}
         <details>
           <summary>Native provider usage categories</summary>
-          <pre>{active.nativeUsageRaw}</pre>
+          <pre class="code-block">{active.nativeUsageRaw}</pre>
         </details>
       {/if}
     </div>
     {#if calls.length}
-      <div>
+      <div class="group">
         <h3>Ready tool calls</h3>
-        <p>
+        <p class="section-help">
           Results are paired with these calls in order. Changing a result
           creates a new continuation branch from this ready turn.
         </p>
@@ -240,16 +242,18 @@
             <strong>Call {index + 1} · {call.function.name}</strong>
             <details>
               <summary>Arguments</summary>
-              <pre>{call.function.arguments}</pre>
+              <pre class="code-block">{call.function.arguments}</pre>
             </details>
-            <label for={`strict-tool-result-${index}`}>
-              Result for call {index + 1}
-            </label>
-            <textarea
-              id={`strict-tool-result-${index}`}
-              bind:value={results[index]}
-              rows="3"
-              spellcheck="false"></textarea>
+            <div class="form-field">
+              <label for={`strict-tool-result-${index}`}>
+                Result for call {index + 1}
+              </label>
+              <textarea
+                id={`strict-tool-result-${index}`}
+                bind:value={results[index]}
+                rows="3"
+                spellcheck="false"></textarea>
+            </div>
           </div>
         {/each}
         <button
@@ -259,6 +263,7 @@
           disabled={client.busy ||
             !key ||
             results.some((value) => !value?.trim())}
+          aria-busy={client.key === 'next' || undefined}
         >
           {client.key === 'next'
             ? 'Submitting tool results…'
@@ -270,70 +275,53 @@
 </section>
 
 <style>
-  .strict-client {
-    display: grid;
-    gap: 0.8rem;
-    padding: 1.5rem;
-    margin-top: 1rem;
-  }
-  h2,
-  h3,
-  p {
-    margin: 0;
-  }
-  h2 {
-    font-size: 1.15rem;
-  }
-  h3 {
-    font-size: 0.94rem;
-    margin-bottom: 0.4rem;
-  }
-  .scope-note,
-  .recovery p,
-  .ready span {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .actions,
   .branches {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
   }
-  .ready,
-  .recovery,
-  .tool-call {
-    padding: 0.85rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+  .branches button[aria-pressed='true'] {
+    border-color: var(--foreground);
+    background: var(--surface-selected);
   }
-  .ready {
-    border-color: var(--success);
+  .group {
     display: grid;
+    min-width: 0;
+    gap: 0.5rem;
+    justify-items: start;
   }
-  .observations {
-    padding-left: 1.25rem;
-    margin: 0;
+  .group > * {
+    max-width: 100%;
   }
-  .observations li {
-    padding: 0.3rem 0;
+  .group > pre,
+  .group > details,
+  .group > ol,
+  .tool-call {
+    justify-self: stretch;
   }
-  .observations span {
+  h3 {
+    font-size: var(--text-body-sm);
+    font-weight: 600;
+  }
+  li {
+    padding: 0.35rem 0;
+    border-top: 1px solid var(--border-hairline);
+  }
+  li span {
     display: block;
+    color: var(--foreground-muted);
     white-space: pre-wrap;
   }
   .tool-call {
     display: grid;
-    gap: 0.45rem;
-    margin: 0.5rem 0;
+    gap: 0.5rem;
+    padding: var(--space) 0;
+    border-top: 1px solid var(--border-hairline);
+  }
+  summary {
+    cursor: pointer;
   }
   pre {
-    overflow: auto;
     max-height: 20rem;
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-  }
-  textarea {
-    width: 100%;
   }
 </style>

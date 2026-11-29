@@ -1,10 +1,11 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
+  import QueryView from '#lib/components/QueryView.svelte';
   import type { Readiness } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { UsageCompleteness } from '#lib/features/usage/index.js';
-  import { formatDate, formatInteger, stateLabel } from '#lib/format.js';
+  import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { healthTone } from '#lib/features/health/presentation.js';
   import { spoolUsage } from '#lib/features/health/spool.js';
   import {
@@ -71,31 +72,36 @@
   </div>
 {/snippet}
 
+{#snippet statusBadge(state: string | undefined)}
+  <span class="badge {healthTone(state)}">{stateTitle(state)}</span>
+{/snippet}
+
+{#snippet dependency(name: string, state: string | undefined)}
+  <article class="card metric-card">
+    <p>{name}</p>
+    <strong>{@render statusBadge(state)}</strong>
+  </article>
+{/snippet}
+
+{#snippet heading(
+  id: string,
+  title: string,
+  help: string,
+  state: string | undefined
+)}
+  <div class="section-heading">
+    <div>
+      <h2 {id}>{title}</h2>
+      <p class="section-help">{help}</p>
+    </div>
+    {@render statusBadge(state)}
+  </div>
+{/snippet}
+
 <section class="metric-grid" aria-label="Dependency readiness">
-  <article class="card metric-card">
-    <p>Gateway</p>
-    <strong>
-      <span class="badge {healthTone(readiness.status)}">
-        {stateLabel(readiness.status)}
-      </span>
-    </strong>
-  </article>
-  <article class="card metric-card">
-    <p>PostgreSQL</p>
-    <strong>
-      <span class="badge {healthTone(readiness.database)}">
-        {stateLabel(readiness.database)}
-      </span>
-    </strong>
-  </article>
-  <article class="card metric-card">
-    <p>Distributed limits</p>
-    <strong>
-      <span class="badge {healthTone(readiness.limits)}">
-        {stateLabel(readiness.limits)}
-      </span>
-    </strong>
-  </article>
+  {@render dependency('Gateway', readiness.status)}
+  {@render dependency('PostgreSQL', readiness.database)}
+  {@render dependency('Distributed limits', readiness.limits)}
   <article class="card metric-card">
     <p>Active generation</p>
     <strong>
@@ -105,22 +111,12 @@
 </section>
 
 <section class="section" aria-labelledby="plane-title">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Replicated workers</p>
-      <h2 id="plane-title">Asynchronous plane</h2>
-      <p class="section-description">
-        Healthy means every fixed worker task holds a current checkpoint and the
-        request-metadata group is drained. It does not require one specific
-        replica. Metadata and gateway-epoch checkpoints go stale after {CHECKPOINT_STALE_SECONDS}
-        seconds; the maintenance task runs on a longer budget, and the stale count
-        below is the backend's own verdict for every fixed task.
-      </p>
-    </div>
-    <span class="badge {healthTone(readiness.asynchronous_plane)}">
-      {stateLabel(readiness.asynchronous_plane)}
-    </span>
-  </div>
+  {@render heading(
+    'plane-title',
+    'Background workers',
+    `Healthy means every fixed worker task, on any replica, has a current checkpoint and the request metadata queue is drained. Metadata and gateway epoch checkpoints go stale after ${CHECKPOINT_STALE_SECONDS} seconds, maintenance has a longer budget, and the stale task count covers every fixed task.`,
+    readiness.asynchronous_plane
+  )}
   <dl class="card facts">
     {@render fact(
       'Checkpoints',
@@ -151,65 +147,69 @@
   </dl>
 </section>
 
-{#if persistence.isError}
-  <div class="inline-problem" role="alert">
-    {errorMessage(
+<section class="section" aria-labelledby="persistence-title">
+  <div class="section-heading">
+    <div>
+      <h2 id="persistence-title">Usage accounting</h2>
+      <p class="section-help">
+        Last 24 hours. Missing or uncertain metadata is reported, never silently
+        counted as zero cost.
+      </p>
+    </div>
+    {#if persistence.data && !persistence.isError}
+      <span
+        class="badge"
+        class:success={persistence.data.complete}
+        class:warning={!persistence.data.complete}
+      >
+        {persistence.data.complete ? 'Complete' : 'Needs attention'}
+      </span>
+    {/if}
+  </div>
+  <QueryView
+    query={persistence}
+    compact
+    loading="Checking usage accounting…"
+    failure={errorMessage(
       persistence.error,
       'Usage accounting completeness is unavailable.'
     )}
-    <button class="text-button" onclick={() => persistence.refetch()}>
-      Try again
-    </button>
-  </div>
-{:else if persistence.data}
-  <section class="card persistence" aria-labelledby="persistence-title">
-    <div
-      class="health-icon"
-      class:ok={persistence.data.complete}
-      aria-hidden="true"
-    >
-      {persistence.data.complete ? '✓' : '!'}
-    </div>
-    <div>
-      <p class="eyebrow">Last 24 hours</p>
-      <h2 id="persistence-title">
-        {persistence.data.complete
-          ? 'Usage accounting is complete'
-          : 'Usage accounting needs attention'}
-      </h2>
-      <p>
-        {persistence.data.request_metadata_gap_events} request metadata gap-event
-        lower bound · {persistence.data.uncertain_request_metadata_gap_count} uncertain
-        request metadata epochs · {persistence.data.incomplete_count} incomplete requests
-        · {persistence.data.unpriced_count} unpriced requests. Missing or uncertain
-        metadata is reported, never silently converted to zero cost.
-      </p>
-
-      <p>
-        <a href={resolve('usage')}>
-          Open usage for priced totals and range coverage
-        </a>
-      </p>
-    </div>
-  </section>
-{:else}
-  <div class="loading-state" role="status">Checking usage accounting…</div>
-{/if}
+  >
+    {#if persistence.data}
+      <dl class="card facts">
+        {@render fact(
+          'Metadata gap events (lower bound)',
+          formatInteger(persistence.data.request_metadata_gap_events)
+        )}
+        {@render fact(
+          'Uncertain metadata epochs',
+          formatInteger(persistence.data.uncertain_request_metadata_gap_count)
+        )}
+        {@render fact(
+          'Incomplete requests',
+          formatInteger(persistence.data.incomplete_count)
+        )}
+        {@render fact(
+          'Unpriced requests',
+          formatInteger(persistence.data.unpriced_count)
+        )}
+      </dl>
+    {/if}
+  </QueryView>
+  <p class="section-link">
+    <a class="table-link" href={resolve('usage')}>
+      Open usage for priced totals and range coverage
+    </a>
+  </p>
+</section>
 
 <section class="section" aria-labelledby="metadata-title">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Request metadata durability</p>
-      <h2 id="metadata-title">Persistence pipeline</h2>
-      <p class="section-description">
-        Content-free counters straight from readiness. Reclaims and duplicates
-        show recovery in progress, not necessarily an incident.
-      </p>
-    </div>
-    <span class="badge {healthTone(readiness.request_metadata_consumer)}">
-      {stateLabel(readiness.request_metadata_consumer)}
-    </span>
-  </div>
+  {@render heading(
+    'metadata-title',
+    'Request metadata',
+    'Counters that carry no request content. Reclaimed and duplicate events show recovery in progress, not necessarily an incident.',
+    readiness.request_metadata_consumer
+  )}
   <dl class="card facts">
     {@render fact(
       'Metadata completeness',
@@ -271,19 +271,12 @@
 </section>
 
 <section class="section" aria-labelledby="media-title">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Asynchronous media</p>
-      <h2 id="media-title">Media reconciliation</h2>
-      <p class="section-description">
-        Lifecycle bookkeeping for asynchronous media jobs. A gap is a job whose
-        upstream outcome could not be established.
-      </p>
-    </div>
-    <span class="badge {healthTone(readiness.media_reconciliation)}">
-      {stateLabel(readiness.media_reconciliation)}
-    </span>
-  </div>
+  {@render heading(
+    'media-title',
+    'Media reconciliation',
+    'Tracks asynchronous media jobs. A gap is a job whose upstream outcome could not be established.',
+    readiness.media_reconciliation
+  )}
   <dl class="card facts">
     {@render fact(
       'Pending',
@@ -312,92 +305,41 @@
       )
     )}
   </dl>
-
   <p class="section-link">
-    <a href={resolve('media-jobs')}>Open media jobs</a>
+    <a class="table-link" href={resolve('media-jobs')}>Open media jobs</a>
   </p>
 </section>
 
 <style>
-  .persistence {
-    display: flex;
-    align-items: flex-start;
-    gap: 1rem;
-    margin-top: 1rem;
-    padding: 1.5rem;
-  }
-  .health-icon {
-    display: grid;
-    width: 2.5rem;
-    height: 2.5rem;
-    flex: none;
-    place-items: center;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--danger);
-    font-weight: 500;
-  }
-  .health-icon.ok {
-    color: var(--success);
-  }
-  .persistence h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .persistence p:last-child {
-    margin: 0.35rem 0 0;
-    color: var(--foreground-muted);
-  }
-  .section-description {
-    max-width: 58rem;
-    margin: 0.35rem 0 0;
-    color: var(--foreground-muted);
-    font-size: 0.8rem;
+  .section-help {
+    max-width: 48rem;
   }
   .section-link {
-    margin: 0.6rem 0 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
+    margin-top: 0.5rem;
+    font-size: var(--text-body-sm);
   }
   .facts {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
     gap: 1rem;
-    margin: 0;
-    padding: 1.25rem 1.5rem;
+    padding: var(--pad-card);
   }
   .facts div {
     min-width: 0;
   }
-  dt {
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
+  dt,
+  dd small {
+    color: var(--foreground-muted);
     font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
   }
   dd {
-    margin: 0.25rem 0 0;
-    font-weight: 400;
     overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
   }
   dd small {
     display: block;
-    margin-top: 0.15rem;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-    font-weight: 400;
   }
   .warning-text {
     color: var(--warning);
-  }
-  @media (max-width: 36rem) {
-    .persistence {
-      display: grid;
-    }
   }
 </style>

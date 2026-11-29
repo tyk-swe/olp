@@ -1,5 +1,7 @@
 <script lang="ts">
   import AttachmentControls from './AttachmentControls.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import { scopeLabels } from './scopeLabels';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_ATTACHMENT_SCOPES } from '#lib/management/enums.js';
@@ -65,25 +67,31 @@
   }
 </script>
 
-<section class="card stack-card">
-  <h2>Inherited safeguards</h2>
-  <p>
-    Policies run in installation, organization, project, route or toolset, and
-    key order. Each attachment adds safeguards, and narrower scopes cannot
-    remove an inherited policy
+<section class="section" aria-labelledby="attachments-heading">
+  <h2 id="attachments-heading">Attached policies</h2>
+  <p class="section-help">
+    Policies run for the installation, then the organization, project, route or
+    toolset, and key. Each attachment adds safeguards, and a narrower scope
+    cannot remove an inherited policy.
   </p>
-  <ul>
-    {#each items as value (value.id)}<li>
-        {value.scope} · {value.scope_id} · Position {value.order} · Policy revision
-        {value.policy_revision_id}
-        {#if value.id && value.etag}{#key value.policy_revision_id}<AttachmentControls
-              value={{ ...value, id: value.id, etag: value.etag }}
-              {policies}
-              changed={onChanged}
-            />{/key}{/if}
-      </li>{/each}
-  </ul>
-  {#if canEdit}<form onsubmit={attach}>
+  {#if !items.length}<EmptyState title="No policies attached">
+      Attach a policy to apply its checks to traffic.
+    </EmptyState>{:else}<ul>
+      {#each items as value (value.id)}<li class="card stack-card">
+          <h3>{scopeLabels[value.scope]} · <code>{value.scope_id}</code></h3>
+          <p class="muted">
+            Position {value.order} · Policy revision
+            <code>{value.policy_revision_id}</code>
+          </p>
+          {#if value.id && value.etag}{#key value.policy_revision_id}<AttachmentControls
+                value={{ ...value, id: value.id, etag: value.etag }}
+                {policies}
+                changed={onChanged}
+              />{/key}{/if}
+        </li>{/each}
+    </ul>{/if}
+  {#if canEdit}<form class="card form-card" onsubmit={attach}>
+      <h2>Attach a policy</h2>
       <label class="form-field">
         Policy revision<select required bind:value={attachPolicy}>
           <option value="">
@@ -98,7 +106,7 @@
       <label class="form-field">
         Scope<select bind:value={scope}>
           {#each GUARDRAIL_ATTACHMENT_SCOPES as value (value)}<option {value}>
-              {value}
+              {scopeLabels[value]}
             </option>{/each}
         </select>
       </label>
@@ -107,19 +115,22 @@
         </label>{/if}
       <label class="form-field">
         Position<input type="number" min="0" required bind:value={order} />
-      </label><button class="button button-primary" disabled={busy}>
-        Attach policy
-      </button>
+      </label>
+      <div class="page-actions">
+        <button
+          class="button button-primary"
+          disabled={busy}
+          aria-busy={action.key === 'attach' || undefined}
+        >
+          Attach policy
+        </button>
+      </div>
     </form>{/if}
 </section>
 
 <style>
-  form {
-    display: grid;
-    gap: 1rem;
-    max-width: 52rem;
-  }
-  form > .button {
-    justify-self: start;
+  h3,
+  p {
+    overflow-wrap: anywhere;
   }
 </style>

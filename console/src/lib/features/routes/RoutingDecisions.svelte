@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { formatDate, formatInteger, formatTime } from '#lib/format.js';
+  import {
+    formatDate,
+    formatInteger,
+    formatTime,
+    stateTitle
+  } from '#lib/format.js';
   import {
     inputBreakdownRows,
     orderedRows,
@@ -27,14 +32,14 @@
       </div>
       <p>
         {row.reason
-          ? row.reason.replaceAll('_', ' ')
+          ? stateTitle(row.reason)
           : row.priority !== null && row.strategy
             ? `Priority ${row.priority} · ${row.strategy} routing`
             : row.priority !== null
               ? `Priority ${row.priority}`
               : 'No reason recorded.'}
       </p>
-      <dl>
+      <dl class="detail-list">
         <dt>Connection</dt>
         <dd>{row.providerLabel}</dd>
         <dt>Credential slot</dt>
@@ -91,7 +96,7 @@
         <section class="context-window" aria-label="Context window">
           <h4>Context window</h4>
           <p>Planning estimates only. No billed usage.</p>
-          <dl>
+          <dl class="detail-list">
             <dt>Model limit</dt>
             <dd>
               {row.contextLimit == null ? 'Unknown' : tokens(row.contextLimit)}
@@ -127,7 +132,7 @@
           </dl>
           {#if input_breakdown}
             <h5>Estimated input by category</h5>
-            <dl class="context-breakdown">
+            <dl class="detail-list context-breakdown">
               {#each inputBreakdownRows(input_breakdown) as part (part.label)}
                 <dt>{part.label}</dt>
                 <dd>{formatInteger(part.tokens)}</dd>
@@ -146,58 +151,51 @@
 
 <style>
   article {
+    padding: var(--space) 0;
     border-top: 1px solid var(--border-hairline);
-    padding: 1rem 0;
   }
   .decision-heading {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
     align-items: center;
     justify-content: space-between;
   }
   p {
-    color: var(--foreground-muted);
-    margin: 0.4rem 0;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: 9rem minmax(0, 1fr);
-    gap: 0.35rem 0.75rem;
-    font-size: 0.8rem;
-  }
-  dt {
+    margin-top: 0.25rem;
     color: var(--foreground-muted);
   }
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
+  .detail-list {
+    gap: 0.35rem 1.5rem;
+    margin-top: 0.75rem;
+    font-size: var(--text-body-sm);
   }
-  .excluded {
-    opacity: 0.8;
+  .excluded strong {
+    color: var(--foreground-muted);
   }
   .context-window {
-    border: 1px solid var(--border-hairline);
-    border-radius: 0.5rem;
     margin: 0.75rem 0;
-    padding: 0.75rem 1rem;
+    padding: var(--space);
+    border-radius: var(--radius-item);
+    background: var(--surface-subtle);
   }
-  .context-window h4,
-  .context-window h5 {
-    font-size: var(--text-caption);
+  h4,
+  h5 {
     margin: 0;
+    font-size: var(--text-body-sm);
+    font-weight: 600;
+  }
+  h5 {
+    margin-top: 0.75rem;
   }
   .context-window p {
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
   .context-breakdown {
     font-variant-numeric: tabular-nums;
   }
   .over-limit {
-    font-weight: 700;
-  }
-  @media (max-width: 36rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
+    color: var(--danger);
+    font-weight: 600;
   }
 </style>

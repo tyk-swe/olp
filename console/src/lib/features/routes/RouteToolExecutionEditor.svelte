@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import { RunLimits } from '#lib/features/budgets/index.js';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte';
@@ -50,8 +52,7 @@
   }
 </script>
 
-<section class="card workflow-editor" aria-labelledby="route-workflow-heading">
-  <p class="eyebrow">Agent workflows</p>
+<section class="card stack-card" aria-labelledby="route-workflow-heading">
   <h2 id="route-workflow-heading">Tool execution</h2>
   <div class="form-field">
     <label for="route-tool-execution">Who executes tools?</label>
@@ -80,7 +81,7 @@
         editor.touch();
       }}
     />
-    <label>
+    <label class="check-field">
       <input
         type="checkbox"
         checked={editor.behavior.responses_mcp_items ?? false}
@@ -101,22 +102,30 @@
       </p>
     {/if}
     {#if editor.toolsets.isError}
-      <p class="inline-problem" role="alert">
+      <Callout tone="danger">
         Could not load toolsets. {errorMessage(editor.toolsets.error)}
-        <button type="button" onclick={() => editor.toolsets.refetch()}>
-          Retry
-        </button>
-      </p>
+        {#snippet actions()}
+          <button
+            class="button button-secondary button-sm"
+            type="button"
+            onclick={() => editor.toolsets.refetch()}
+          >
+            Retry
+          </button>
+        {/snippet}
+      </Callout>
     {/if}
     <fieldset disabled={!editor.canManage || Boolean(editor.busy)}>
       <legend>Allowed published toolsets</legend>
       {#if editor.toolsets.isPending}
-        <p role="status">Loading published toolsets…</p>
+        <Skeleton label="Loading published toolsets…" rows={2} />
       {:else if available.length === 0 && unavailable.length === 0}
-        <p>No published toolsets are available for this project.</p>
+        <p class="section-help">
+          No published toolsets are available for this project.
+        </p>
       {/if}
       {#each available as toolset (toolset.id)}
-        <label class="toolset">
+        <label class="check-field">
           <input
             type="checkbox"
             checked={selected.includes(toolset.id)}
@@ -127,7 +136,7 @@
         </label>
       {/each}
       {#each unavailable as id (id)}
-        <label class="toolset">
+        <label class="check-field">
           <input
             type="checkbox"
             checked
@@ -141,25 +150,14 @@
 </section>
 
 <style>
-  .workflow-editor {
-    padding: 1.5rem;
-  }
-  h2 {
-    margin: 0 0 1rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-  }
   fieldset {
-    margin-top: 1rem;
-  }
-  .toolset {
-    display: flex;
-    align-items: center;
+    display: grid;
     gap: 0.5rem;
-    min-height: 2.75rem;
+    margin: 0;
+    padding: 0;
   }
-  code {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
+  legend {
+    margin-bottom: 0.375rem;
+    font-weight: 500;
   }
 </style>

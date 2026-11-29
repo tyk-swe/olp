@@ -12,7 +12,7 @@
 
 <details class="dry-run">
   <summary>Inspect effective plan without running</summary>
-  <p class="dry-run-help">
+  <p class="section-help">
     Shows current target eligibility and, in Advanced mode, the native request
     the interaction planner would prepare. Basic mode checks target eligibility
     only. No provider inference, job, or tool is started, and nothing is billed.
@@ -40,7 +40,7 @@
       </small>
     </div>
   {/if}
-  <div class="route-grid">
+  <div class="form-grid">
     <div class="form-field">
       <label for="playground-simulate-key">Evaluate as API key</label>
       <select
@@ -80,6 +80,7 @@
     class="button button-secondary"
     type="button"
     disabled={playground.simulation.isPending}
+    aria-busy={playground.simulation.isPending || undefined}
     onclick={playground.explain}
   >
     {playground.simulation.isPending ? 'Inspecting…' : 'Inspect plan'}
@@ -88,16 +89,14 @@
 
 <style>
   .dry-run {
-    margin-top: 1rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--border-hairline);
   }
-  .dry-run summary {
-    cursor: pointer;
+  .dry-run > * + * {
+    margin-top: var(--space);
   }
-  .dry-run-help {
-    margin: 0.5rem 0 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
+  summary {
+    cursor: pointer;
+    font-weight: 500;
   }
 </style>

@@ -179,12 +179,12 @@
 {#if canManage}
   <details class="card bulk-routes">
     <summary>Compare models and create routes</summary>
-    <p>
+    <p class="section-help">
       Select activated models, then review route names. Assign the same route
       name to multiple models to create a route with multiple provider targets.
     </p>
     <div class="choices">
-      {#each models as entry (entry.model.id)}<label>
+      {#each models as entry (entry.model.id)}<label class="check-field">
           <input
             type="checkbox"
             checked={chosen.some(
@@ -195,18 +195,20 @@
               !entry.model.enabled ||
               !entry.available}
             onchange={(event) => choose(entry, event.currentTarget.checked)}
-          />{entry.provider_name} · {entry.model.display_name}<small>
-            {entry.available ? 'Published' : 'Activate connection first'} · Context:
-            {entry.metadata?.context_length ?? 'Unknown'} · Region: {entry
-              .metadata?.region ?? 'Unknown'} · Output limit: {entry.metadata
-              ?.max_output_tokens ?? 'Unknown'} · Quantization: {entry.metadata
-              ?.quantization ?? 'Unknown'} · Zero retention: {entry.metadata
-              ?.zero_data_retention == null
-              ? 'Unknown'
-              : entry.metadata.zero_data_retention
-                ? 'Yes'
-                : 'No'}
-          </small>
+          /><span>
+            {entry.provider_name} · {entry.model.display_name}<small>
+              {entry.available ? 'Published' : 'Activate connection first'} · Context:
+              {entry.metadata?.context_length ?? 'Unknown'} · Region: {entry
+                .metadata?.region ?? 'Unknown'} · Output limit: {entry.metadata
+                ?.max_output_tokens ?? 'Unknown'} · Quantization: {entry
+                .metadata?.quantization ?? 'Unknown'} · Zero retention: {entry
+                .metadata?.zero_data_retention == null
+                ? 'Unknown'
+                : entry.metadata.zero_data_retention
+                  ? 'Yes'
+                  : 'No'}
+            </small>
+          </span>
         </label>{/each}
     </div>
     {#if chosen.length}<form onsubmit={create}>
@@ -240,9 +242,18 @@
             Automatic providers or translate between dialects.
           </small>
         </div>
-        <button class="button button-primary" disabled={busy}>
-          {busy ? 'Creating…' : 'Create reviewed route drafts'}
-        </button>
+        <div class="form-actions">
+          <button
+            class={[
+              'button',
+              created.length ? 'button-secondary' : 'button-primary'
+            ]}
+            disabled={busy}
+            aria-busy={busy || undefined}
+          >
+            {busy ? 'Creating…' : 'Create reviewed route drafts'}
+          </button>
+        </div>
       </form>{/if}
     {#if busy}<button
         class="button button-secondary"
@@ -272,6 +283,7 @@
         class="button button-primary"
         type="button"
         disabled={busy || published.length === created.length}
+        aria-busy={busy || undefined}
         onclick={publish}
       >
         Validate and publish reviewed routes
@@ -281,38 +293,43 @@
 
 <style>
   .bulk-routes {
-    margin: 1rem 0;
-    padding: 1.5rem;
+    margin-top: var(--space);
+    padding: var(--pad-card);
+  }
+  .bulk-routes[open] {
+    display: grid;
+    gap: var(--space);
+    justify-items: start;
   }
   summary {
     font-weight: 500;
     cursor: pointer;
   }
-  p,
-  small {
-    color: var(--foreground-muted);
+  .choices,
+  form {
+    display: grid;
+    justify-self: stretch;
+    gap: 0.75rem;
   }
   .choices {
-    display: grid;
-    gap: 0.5rem;
     max-height: 18rem;
     overflow: auto;
   }
   .choices small {
     display: block;
-    margin-left: 1.5rem;
-  }
-  form .form-field {
-    margin: 1rem 0;
+    color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
   }
   .route-name {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 1rem;
+    gap: var(--space);
     align-items: center;
-    margin: 0.75rem 0;
   }
-  @media (max-width: 42rem) {
+  .inline-problem {
+    justify-self: stretch;
+  }
+  @media (max-width: 40rem) {
     .route-name {
       grid-template-columns: 1fr;
     }

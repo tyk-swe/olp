@@ -467,6 +467,68 @@ it.each(
   }
 );
 
+it('recovers the check list when a failed load is retried', async () => {
+  const reads = vi.fn();
+  serve(
+    (request) => {
+      if (new URL(request.url).pathname !== '/api/v1/guardrails')
+        return json({ items: [] });
+      reads();
+      return reads.mock.calls.length === 1
+        ? json({ title: 'Inventory unavailable', status: 500 }, 500)
+        : json({ items: [original] });
+    },
+    ['read']
+  );
+  const { target } = mountWithState(
+    GuardrailsPage,
+    { tab: 'checks' },
+    {
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  await eventually(() =>
+    expect(target.querySelector('[role=alert]')?.textContent).toContain(
+      'Inventory unavailable'
+    )
+  );
+  clickButton(target, 'Retry');
+  await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
+});
+
+it('keeps a credential draft on screen when a background refresh fails', async () => {
+  const reads = vi.fn();
+  serve(
+    (request) => {
+      if (new URL(request.url).pathname !== '/api/v1/projects')
+        return json({ items: [] });
+      reads();
+      return reads.mock.calls.length === 1
+        ? json({ items: [{ id: 'project', name: 'Project' }] })
+        : json({ title: 'Projects unavailable', status: 500 }, 500);
+    },
+    ['configure']
+  );
+  const { target, client } = mountWithState(
+    GuardrailsPage,
+    { tab: 'credentials' },
+    {
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  await eventually(() => expect(target.querySelector('input')).not.toBeNull());
+  setFieldValue(target.querySelector('input')!, 'Rotated key');
+  await client.refetchQueries();
+  await eventually(() =>
+    expect(target.querySelector('[role=alert]')?.textContent).toContain(
+      'Projects unavailable'
+    )
+  );
+  expect(target.querySelector('input')?.value).toBe('Rotated key');
+});
+
 it('retries a failed policy save and activation with the same idempotency key', async () => {
   const keys = vi.fn<(key: string | null) => void>();
   const failed = new Set<string>();

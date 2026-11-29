@@ -5,14 +5,12 @@
   import type { Policy } from './api';
 
   let {
-    pending,
     items,
     canRetire,
     onEdit,
     onRetire,
     onRetired
   }: {
-    pending: boolean;
     items: Policy[];
     canRetire: boolean;
     onEdit: (value: Policy | null) => void;
@@ -21,7 +19,7 @@
   } = $props();
 </script>
 
-{#if !pending && !items.length}<EmptyState title="No policies yet">
+{#if !items.length}<EmptyState title="No policies yet">
     Create a policy from one or more checks.
   </EmptyState>{:else}
   <ScrollTable label="Policies">
@@ -36,7 +34,7 @@
       <tbody>
         {#each items as value (value.policy_id)}<tr>
             <td>
-              <button class="text-button" onclick={() => onEdit(value)}>
+              <button class="table-link" onclick={() => onEdit(value)}>
                 {value.name}
               </button>
             </td>

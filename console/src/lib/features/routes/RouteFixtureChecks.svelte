@@ -66,11 +66,11 @@
 
 <section
   id="route-fixtures"
-  class="card fixture-checks"
+  class="card stack-card fixture-checks"
   aria-labelledby="fixture-heading"
 >
   <h2 id="fixture-heading">Check saved request fixtures</h2>
-  <p id="fixture-file-help">
+  <p class="section-help" id="fixture-file-help">
     Compare the saved draft with the active published revision. Use a local JSON
     file with up to 16 synthetic fixtures (256 KiB total). Do not include real
     prompts, secrets or personal data. The check sends no upstream requests and
@@ -107,10 +107,12 @@
     >
       {action.fieldErrors.file}
     </p>{/if}
-  {#if disabled && !action.busy}<p role="status">
+  {#if disabled && !action.busy}<p class="section-help" role="status">
       Save draft and routing policy changes before comparing.
     </p>{/if}
-  {#if action.error}<p role="alert">{action.error}</p>{/if}
+  {#if action.error}<p class="inline-problem" role="alert">
+      {action.error}
+    </p>{/if}
   {#if report && !disabled}
     <div role="status">
       <strong>
@@ -131,7 +133,13 @@
       >
         <summary>
           <strong>{result.name}</strong>
-          <span class="badge">
+          <span
+            class={[
+              'badge',
+              result.expect_eligible !== null &&
+                (result.passed ? 'success' : 'danger')
+            ]}
+          >
             {result.expect_eligible === null
               ? 'No assertion'
               : result.passed
@@ -239,8 +247,6 @@
 
 <style>
   .fixture-checks {
-    margin-top: 1rem;
-    padding: clamp(1.1rem, 2.5vw, 1.5rem);
     scroll-margin-top: 5rem;
   }
 
@@ -249,7 +255,6 @@
     align-items: end;
     flex-wrap: wrap;
     gap: 0.75rem;
-    margin: 1rem 0;
   }
 
   .fixture {
@@ -258,31 +263,32 @@
   }
 
   summary {
-    cursor: pointer;
     overflow-wrap: anywhere;
   }
 
   .plans {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.75rem;
+    gap: var(--space);
     margin-top: 0.75rem;
   }
 
   .plan {
-    padding: 0.75rem;
-    background: var(--surface-raised);
-    border-radius: var(--radius-control);
+    display: grid;
+    align-content: start;
+    gap: 0.5rem;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
 
   h4 {
-    margin-bottom: 0.25rem;
+    font-size: var(--text-body-sm);
+    font-weight: 600;
   }
 
-  @media (max-width: 48rem) {
+  @media (max-width: 40rem) {
     .plans {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

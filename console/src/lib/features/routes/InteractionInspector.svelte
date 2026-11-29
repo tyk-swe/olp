@@ -64,7 +64,7 @@
     {#if hasDetails}
       <details>
         <summary>Inspect request, return path, and obligations</summary>
-        <dl class="contract">
+        <dl class="detail-list">
           <dt>Operation</dt>
           <dd>{label(inspection?.operation)}</dd>
           <dt>Ingress</dt>
@@ -119,9 +119,9 @@
                 </strong>
                 <span>
                   {#each turn.parts as part, index (index)}
-                    {#if index > 0}
-                      →
-                    {/if}{label(part.kind)}{#if part.call_ordinal}
+                    {index > 0 ? ', then ' : ''}{label(
+                      part.kind
+                    )}{#if part.call_ordinal}
                       {part.call_ordinal}{/if}
                   {/each}
                   {#if turn.omitted_parts}
@@ -195,7 +195,7 @@
         {/if}
         {#if obligations}
           <h4>Execution and client obligations</h4>
-          <dl class="contract">
+          <dl class="detail-list">
             <dt>Delivery</dt>
             <dd>{label(obligations.delivery)}</dd>
             <dt>Lifetime / submission</dt>
@@ -238,10 +238,10 @@
 
 <style>
   .inspection {
-    border-top: 1px solid var(--border-hairline);
     margin-top: 0.75rem;
     padding-top: 0.75rem;
-    font-size: 0.82rem;
+    border-top: 1px solid var(--border-hairline);
+    font-size: var(--text-body-sm);
   }
   .plan-status,
   .scope-note {
@@ -258,27 +258,15 @@
   }
   summary {
     cursor: pointer;
-    font-weight: 550;
+    font-weight: 500;
   }
   h4 {
-    margin: 1rem 0 0.45rem;
-    font-size: 0.85rem;
+    margin: 1rem 0 0.5rem;
+    font-weight: 600;
   }
-  .contract {
-    display: grid;
-    grid-template-columns: minmax(8rem, 0.35fr) minmax(0, 1fr);
-    gap: 0.4rem 0.8rem;
-    margin: 0.7rem 0;
-  }
-  .contract dt {
-    color: var(--foreground-muted);
-  }
-  .contract dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .structure {
-    padding-left: 1.2rem;
+  .detail-list {
+    gap: 0.4rem 1rem;
+    margin: 0.75rem 0;
   }
   .structure li {
     padding: 0.25rem 0;
@@ -288,12 +276,6 @@
     color: var(--foreground-muted);
   }
   code {
-    font-family: var(--font-mono);
     overflow-wrap: anywhere;
-  }
-  @media (max-width: 38rem) {
-    .contract {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

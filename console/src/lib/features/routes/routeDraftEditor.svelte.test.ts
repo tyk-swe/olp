@@ -1,16 +1,19 @@
 import { templateFor } from '#lib/requestTemplates.js';
 import type { OperationDialect } from './inspectionDialects';
 import RoutePublishPanel from './RoutePublishPanel.svelte';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { mountState } from '#test/mount.js';
 import type { RouteActivation, RouteDraft, RouteSimulation } from './api';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import { RouteDraftEditorState } from './routeDraftEditor.svelte';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
+afterEach(() => toasts.clear());
+const lastToast = () => toasts.items.at(-1)?.message;
 
 const draft: RouteDraft = {
   id: 'draft-id',
@@ -154,7 +157,7 @@ describe('route draft editor', () => {
     const { replace } = serveEditor();
     const state = await editor();
     await state.save(draft);
-    expect(state.notice).toBe('No unsaved changes.');
+    expect(lastToast()).toBe('No unsaved changes.');
     expect(replace).not.toHaveBeenCalled();
 
     state.slug = 'updated';
@@ -165,7 +168,7 @@ describe('route draft editor', () => {
     expect(replace).toHaveBeenCalledOnce();
     expect(state.hasUnsavedChanges).toBe(false);
     expect(state.sync.snapshotEtag).toBe('version-2');
-    expect(state.notice).toContain('Draft saved');
+    expect(lastToast()).toContain('Draft saved');
   });
 
   it('preserves edits made while a save is in flight', async () => {
@@ -186,7 +189,7 @@ describe('route draft editor', () => {
 
     expect(state.slug).toBe('later-edit');
     expect(state.hasUnsavedChanges).toBe(true);
-    expect(state.notice).toBe(
+    expect(lastToast()).toBe(
       'Draft saved. You have additional unsaved changes.'
     );
     expect(state.sync.snapshotEtag).toBe('version-2');
@@ -225,7 +228,7 @@ describe('route draft editor', () => {
     flushSync();
     expect(activate).toHaveBeenCalledOnce();
     expect(state.activation).toEqual(activation);
-    expect(state.notice).toBe(
+    expect(lastToast()).toBe(
       'Route activated as revision 3 in runtime generation 4.'
     );
 

@@ -9,7 +9,7 @@ bodies.
 
 ## Configure a route
 
-Use the response-caching section of Route Studio, or include a policy in a route
+Use the Response caching section of the route editor, or include a policy in a route
 draft, published-route write, or configuration promotion document:
 
 ```json
@@ -202,7 +202,7 @@ automatically. In Helm, configure `config.cacheValkeySecretName`,
 `config.cacheValkeySecretKey`, optional `config.cacheValkeyTlsCaFile`, and the
 dedicated `networkPolicy.egress.cacheValkey` peer.
 
-Route Studio can purge a published route. API operators can call
+The route editor can purge a published route. API operators can call
 `POST /api/v1/cache/purge` with exactly one of `route_id` or `project_id`,
 which requires `configure` permission and authorization for that project. Purge
 advances a random namespace generation in constant time. Old entries expire
