@@ -69,7 +69,7 @@
     enabled: supported
   }));
 
-  const form = $state(newBillingImportForm());
+  let form = $state(newBillingImportForm());
   let section = $state<HTMLElement>();
   let reloading = $state(false);
   let reloadError = $state('');
@@ -289,7 +289,7 @@
 
       {#if canManage}
         <BillingImportFields
-          {form}
+          bind:form
           errors={saveMutation.fieldErrors}
           {kind}
           {azure}

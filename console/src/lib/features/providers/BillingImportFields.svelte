@@ -7,7 +7,7 @@
   } from './billingImportForm.js';
 
   let {
-    form,
+    form = $bindable(),
     errors,
     kind,
     azure,
