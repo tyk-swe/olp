@@ -1,3 +1,16 @@
+UPDATE olp.providers p
+SET state = 'draft',
+    active_revision = NULL,
+    active_revision_id = NULL,
+    draft_dirty = true,
+    updated_at = now()
+FROM olp.provider_revisions r
+JOIN olp.plugins pl
+  ON r.configuration->>'kind' = 'plugin'
+ AND pl.digest = r.configuration->>'profile_revision'
+WHERE p.active_revision_id = r.id
+  AND pl.executable IS NOT NULL;
+
 DELETE FROM olp.plugins WHERE executable IS NOT NULL;
 
 ALTER TABLE olp.plugins
