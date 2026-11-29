@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -41,7 +42,7 @@ func fileMetadata(body []byte, model string) (json.RawMessage, string, *time.Tim
 	if json.Unmarshal(nameRaw, &name) != nil {
 		return nil, "", nil, errors.New("Gemini file has no name")
 	}
-	if _, err := kernel.GeminiFileID(name); err != nil {
+	if _, err := geminilifecycle.FileID(name); err != nil {
 		return nil, "", nil, err
 	}
 	metadata := map[string]json.RawMessage{"upstream_model": kernel.MustJSON(model)}
@@ -157,7 +158,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(body, &object) != nil || json.Unmarshal(object["name"], &upstreamName) != nil {
 			return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The provider returned an invalid Gemini file name.")
 		}
-		upstreamID, idErr := kernel.GeminiFileID(upstreamName)
+		upstreamID, idErr := geminilifecycle.FileID(upstreamName)
 		if idErr != nil || upstreamID != res.UpstreamID {
 			return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The provider returned a mismatched Gemini file name.")
 		}
@@ -265,11 +266,7 @@ func downloadURL(cfg connectors.Config, model, fileID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parsed, err := url.Parse(generation)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return "", errors.New("Gemini generation URL is malformed")
-	}
-	return parsed.Scheme + "://" + parsed.Host + "/download/v1beta/files/" + url.PathEscape(fileID) + ":download?alt=media", nil
+	return geminilifecycle.DownloadURL(generation, fileID)
 }
 
 func (s surface) downloadFile(w http.ResponseWriter, r *http.Request) {
@@ -314,7 +311,7 @@ func filePageCursor(query url.Values) (int, string, *fault.Error) {
 		pageSize = parsed
 	}
 	token := query.Get("pageToken")
-	if token != "" && !strings.HasPrefix(token, kernel.RetainedListCursorPrefix) && !kernel.ValidGeminiFileID(token) {
+	if token != "" && !strings.HasPrefix(token, kernel.RetainedListCursorPrefix) && !geminilifecycle.ValidFileID(token) {
 		param := "pageToken"
 		return 0, "", fault.InvalidRequest("invalid_value", "pageToken must be a local Gemini file identifier.", &param)
 	}

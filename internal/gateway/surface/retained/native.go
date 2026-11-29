@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -20,11 +21,11 @@ func retainedSubmissionFields() [2]string {
 }
 
 func retainedGeminiFileID(raw string) (string, error) {
-	if kernel.ValidGeminiFileID(raw) {
+	if geminilifecycle.ValidFileID(raw) {
 		return raw, nil
 	}
 	local := strings.TrimPrefix(raw, "files/")
-	if local != raw && kernel.ValidGeminiFileID(local) {
+	if local != raw && geminilifecycle.ValidFileID(local) {
 		return local, nil
 	}
 	uri, err := url.Parse(raw)
@@ -32,7 +33,7 @@ func retainedGeminiFileID(raw string) (string, error) {
 		return "", resources.ErrNotFound
 	}
 	local = strings.TrimPrefix(uri.Path, "/gemini/v1beta/files/")
-	if local == uri.Path || !kernel.ValidGeminiFileID(local) {
+	if local == uri.Path || !geminilifecycle.ValidFileID(local) {
 		return "", resources.ErrNotFound
 	}
 	return local, nil

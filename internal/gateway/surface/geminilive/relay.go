@@ -90,7 +90,7 @@ func (st *liveRelay) providerPayload(payload []byte) ([]byte, bool, error) {
 	doc := frame.Source
 	var usageValue *wire.Usage
 	if u := frame.Usage; u != nil {
-		usageValue = kernel.GeminiExtendedUsage(*u.Input, *u.Output, u.Cached, u.Thoughts, u.ToolUse, u.Total)
+		usageValue = geminilifecycle.ExtendedUsage(*u.Input, *u.Output, u.Cached, u.Thoughts, u.ToolUse, u.Total)
 		geminiLiveModality(usageValue, u)
 	}
 	out := payload

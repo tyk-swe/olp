@@ -3,7 +3,6 @@ package geminilive
 import (
 	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 )
 
@@ -24,7 +23,7 @@ func geminiLiveModality(u *wire.Usage, native *geminilifecycle.LiveUsage) {
 	if u == nil {
 		return
 	}
-	if audio, image := kernel.GeminiUsageDetails(native.PromptDetails); audio > 0 || image > 0 {
+	if audio, image := geminilifecycle.UsageDetails(native.PromptDetails); audio > 0 || image > 0 {
 		if audio > 0 {
 			u.AudioInputTokens = &audio
 		}
@@ -32,7 +31,7 @@ func geminiLiveModality(u *wire.Usage, native *geminilifecycle.LiveUsage) {
 			u.ImageInputTokens = &image
 		}
 	}
-	if audio, image := kernel.GeminiUsageDetails(native.CacheDetails); audio > 0 || image > 0 {
+	if audio, image := geminilifecycle.UsageDetails(native.CacheDetails); audio > 0 || image > 0 {
 		if audio > 0 {
 			u.CachedAudioInputTokens = &audio
 		}
@@ -40,7 +39,7 @@ func geminiLiveModality(u *wire.Usage, native *geminilifecycle.LiveUsage) {
 			u.CachedImageInputTokens = &image
 		}
 	}
-	if audio, image := kernel.GeminiUsageDetails(native.ResponseDetails); audio > 0 || image > 0 {
+	if audio, image := geminilifecycle.UsageDetails(native.ResponseDetails); audio > 0 || image > 0 {
 		if audio > 0 {
 			u.AudioOutputTokens = &audio
 		}

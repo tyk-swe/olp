@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -328,14 +329,14 @@ func (s surface) unstage(staged chunk) {
 func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse, *fault.Error) {
 	uploadURL, err := u.store.ReadGeminiUploadURL(ctx, u.session.UUID)
 	generationURL, generationErr := u.pin.Provider.Connector().URL(wire.Gemini, u.pin.Model, false)
-	if err != nil || generationErr != nil || kernel.ValidateGeminiUploadURL(uploadURL, generationURL, u.kernel.Egress) != nil {
+	if err != nil || generationErr != nil || geminilifecycle.ValidateUploadURL(uploadURL, generationURL, u.kernel.Egress) != nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload session URL is unavailable.")
 	}
 	headers := http.Header{
 		"X-Goog-Upload-Command": {u.command.header()},
 		"X-Goog-Upload-Offset":  {strconv.FormatInt(u.state.offset, 10)},
 	}
-	resp, failure := u.kernel.GeminiPinnedRequest(ctx, u.x, u.pin, http.MethodPost, uploadURL, staged.body, staged.length, u.state.contentType, "application/json", headers)
+	resp, failure := u.kernel.PinnedRequest(ctx, u.x, u.pin, http.MethodPost, uploadURL, staged.body, staged.length, u.state.contentType, "application/json", headers)
 	if failure == nil {
 		return resp, nil
 	}
@@ -428,7 +429,7 @@ func readFinalFile(body []byte, model string) (finalFile, *fault.Error) {
 	if json.Unmarshal(object["name"], &name) != nil {
 		return finalFile{}, unnamed
 	}
-	upstreamID, err := kernel.GeminiFileID(name)
+	upstreamID, err := geminilifecycle.FileID(name)
 	if err != nil {
 		return finalFile{}, unnamed
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/batches/upstream"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -19,7 +20,7 @@ import (
 )
 
 func (s surface) mapGeminiManagedResultFiles(ctx context.Context, owner *resources.Resource, fileName string) (*resources.Resource, *resources.Resource, error) {
-	fileID, err := kernel.GeminiFileID(fileName)
+	fileID, err := geminilifecycle.FileID(fileName)
 	if err != nil {
 		return nil, nil, managedbatch.ErrGeminiBatchFidelity
 	}
@@ -59,7 +60,7 @@ func managedGeminiFilePath(res *resources.Resource) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, err := kernel.GeminiFileID(name)
+	id, err := geminilifecycle.FileID(name)
 	if err != nil {
 		return "", err
 	}
@@ -111,7 +112,7 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini file mapping is malformed.")
 	}
-	fileID, err := kernel.GeminiFileID(cmp.Or(record.ResponsesFile, resource.UpstreamID))
+	fileID, err := geminilifecycle.FileID(cmp.Or(record.ResponsesFile, resource.UpstreamID))
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini file mapping is malformed.")
 	}
@@ -119,11 +120,10 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 	}
-	parsed, err := url.Parse(generation)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+	endpoint, err := geminilifecycle.DownloadURL(generation, fileID)
+	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 	}
-	endpoint := parsed.Scheme + "://" + parsed.Host + "/download/v1beta/files/" + url.PathEscape(fileID) + ":download?alt=media"
 	x.PinnedBinary = true
 	response, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 	if failure != nil {

@@ -80,7 +80,7 @@ func interactionUsage(object oif.Value) *wire.Usage {
 	if slices.ContainsFunc(slices.Concat(native.InputModalities, native.CachedModalities, native.OutputModalities), func(count modalityTokens) bool { return count.Tokens < 0 }) {
 		return nil
 	}
-	extended := kernel.GeminiExtendedUsage(*native.Input, *native.Output, native.Cached, native.Thoughts, native.ToolUse, native.Total)
+	extended := geminilifecycle.ExtendedUsage(*native.Input, *native.Output, native.Cached, native.Thoughts, native.ToolUse, native.Total)
 	if extended == nil {
 		return nil
 	}
@@ -95,7 +95,7 @@ func modalityShares(counts []modalityTokens) (audio, image *int64) {
 	for i, count := range counts {
 		details[i] = geminilifecycle.LiveUsageDetail{Modality: strings.ToUpper(count.Modality), TokenCount: count.Tokens}
 	}
-	audioTokens, imageTokens := kernel.GeminiUsageDetails(details)
+	audioTokens, imageTokens := geminilifecycle.UsageDetails(details)
 	return positive(audioTokens), positive(imageTokens)
 }
 

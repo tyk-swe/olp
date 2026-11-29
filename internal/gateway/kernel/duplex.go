@@ -10,12 +10,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/upstream"
 )
@@ -325,40 +323,4 @@ func (s *Server) classifySessionSendError(x *Call, fact events.AttemptFact, stat
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 	x.facts = append(x.facts, fact)
 	return SessionCreateResult{Rejected: rejected, Exposure: dispatched}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
-}
-
-// GeminiUsageDetails maps a Live frame's modality detail arrays onto the usage shares they price through.
-func GeminiUsageDetails(detail []geminilifecycle.LiveUsageDetail) (audio, image int64) {
-	for _, entry := range detail {
-		switch entry.Modality {
-		case "AUDIO":
-			audio = quota.AddBounded(audio, entry.TokenCount)
-		case "IMAGE", "VIDEO":
-			image = quota.AddBounded(image, entry.TokenCount)
-		}
-	}
-	return audio, image
-}
-
-func GeminiExtendedUsage(input, output int64, cached, thoughts, toolUse, total *int64) *wire.Usage {
-	for _, v := range []*int64{thoughts, toolUse, total} {
-		if v != nil && *v < 0 {
-			return nil
-		}
-	}
-	usageValue := &wire.Usage{CachedInputTokens: cached}
-	if toolUse != nil {
-		input = quota.AddBounded(input, *toolUse)
-	}
-	if thoughts != nil {
-		output = quota.AddBounded(output, *thoughts)
-		reasoning := *thoughts
-		usageValue.ReasoningTokens = &reasoning
-	}
-	usageValue.InputTokens, usageValue.OutputTokens = input, output
-	usageValue.TotalTokens = quota.AddBounded(input, output)
-	if total != nil {
-		usageValue.TotalTokens = max(usageValue.TotalTokens, *total)
-	}
-	return usageValue
 }
