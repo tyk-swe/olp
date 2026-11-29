@@ -132,8 +132,8 @@ summary,
   align-items: center;
   padding: 0.5rem 1rem;
   border-radius: var(--radius-pill);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--foreground);
+  color: var(--canvas);
   font-weight: 500;
   transform: translateY(-200%);
 }

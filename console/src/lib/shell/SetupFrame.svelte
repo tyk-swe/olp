@@ -13,6 +13,9 @@
   <main id="setup-content" tabindex="-1">
     <BrandLink />
     <div>{@render children()}</div>
+    <p class="storage-note">
+      Prompts and responses are not stored unless you turn on capture.
+    </p>
   </main>
   <ThemeToggle />
 </div>
@@ -34,5 +37,11 @@
     gap: 2rem;
     margin-block: auto;
     outline: none;
+  }
+
+  .storage-note {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    text-align: center;
   }
 </style>

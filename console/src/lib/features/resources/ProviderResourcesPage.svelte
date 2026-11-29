@@ -137,6 +137,7 @@
 {#if selected}{#key selected.id}<div tabindex="-1" use:reveal>
       <RetainedResourceControls
         resource={selected}
+        stale={resources.isPlaceholderData}
         changed={() => {
           void resources.refetch();
         }}
@@ -191,6 +192,7 @@
                 </small><button
                   class="button button-secondary button-sm"
                   type="button"
+                  disabled={resources.isPlaceholderData}
                   onclick={() => {
                     selectedId = item.id;
                   }}

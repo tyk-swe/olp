@@ -23,8 +23,13 @@
 
   let {
     resource,
+    stale = false,
     changed
-  }: { resource: ProviderResource; changed: () => void } = $props();
+  }: {
+    resource: ProviderResource;
+    stale?: boolean;
+    changed: () => void;
+  } = $props();
   const access = useRole();
   const canReconcile = $derived(access.can('providers.manage'));
   const canEvidence = $derived(access.can('settings.update'));
@@ -32,7 +37,7 @@
   let evidence = $state('');
   const controlAction = useAction<RetainedField>();
   let section = $state<HTMLElement>();
-  const busy = $derived(controlAction.busy);
+  const busy = $derived(controlAction.busy || stale);
 
   usePrincipalLifetime(() => {
     evidence = '';

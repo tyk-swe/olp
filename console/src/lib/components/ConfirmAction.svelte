@@ -32,7 +32,6 @@
 
   function settle(confirmed: boolean) {
     if (!confirming) return;
-    confirming = false;
     if (!confirmed) {
       intent.reset();
       return;
@@ -65,6 +64,9 @@
     {danger}
     disabled={disabled || action.busy}
     onSettle={settle}
+    onClose={() => {
+      confirming = false;
+    }}
   />
 {/if}
 {#if action.error}<p class="inline-problem" role="alert">{action.error}</p>{/if}

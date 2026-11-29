@@ -271,7 +271,7 @@
               {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<button
                   type="button"
                   class="text-button danger"
-                  disabled={busy}
+                  disabled={busy || query.isPlaceholderData}
                   onclick={() => revoke(item)}
                 >
                   Revoke

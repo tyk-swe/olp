@@ -248,8 +248,8 @@
 
   .current .marker {
     border-color: transparent;
-    background: var(--primary);
-    color: var(--primary-foreground);
+    background: var(--foreground);
+    color: var(--canvas);
   }
 
   .steps li.complete {

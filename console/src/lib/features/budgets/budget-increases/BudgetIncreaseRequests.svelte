@@ -289,7 +289,7 @@
                   {#if item.requested_by !== access.user?.id}<button
                       type="button"
                       class="text-button"
-                      disabled={decide.busy}
+                      disabled={decide.busy || query.isPlaceholderData}
                       onclick={() => approve(item)}
                     >
                       Approve
@@ -299,7 +299,7 @@
                   <button
                     type="button"
                     class="text-button danger"
-                    disabled={decide.busy}
+                    disabled={decide.busy || query.isPlaceholderData}
                     onclick={() => decline(item)}
                   >
                     Decline

@@ -23,7 +23,13 @@
 
 <section class="section recent-table" aria-labelledby="activity-title">
   <div class="section-heading">
-    <h2 id="activity-title">Recent requests</h2>
+    <div>
+      <h2 id="activity-title">Recent requests</h2>
+      <p class="section-help">
+        Request history keeps operational metadata, never prompts, outputs, tool
+        data or uploaded files.
+      </p>
+    </div>
     <a class="button button-quiet button-sm" href={resolve('requests')}>
       Explore requests
     </a>

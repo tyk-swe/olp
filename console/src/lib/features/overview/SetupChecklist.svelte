@@ -106,7 +106,7 @@
   .progress span {
     display: block;
     height: 100%;
-    background: var(--chart);
+    background: var(--foreground);
     transform-origin: left;
     transition: transform var(--duration-dialog) var(--ease-out);
   }

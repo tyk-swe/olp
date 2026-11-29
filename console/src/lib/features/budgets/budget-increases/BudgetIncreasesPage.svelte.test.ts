@@ -86,3 +86,62 @@ it('reports every missing value of an increase request at its input', async () =
   );
   expect(written).not.toHaveBeenCalled();
 });
+
+it('keeps previous rows read only while the next page loads', async () => {
+  const shared = {
+    amount: '10',
+    window_kind: 'day',
+    reason: 'Launch week',
+    created_at: '2026-01-01T00:00:00Z',
+    expires_at: '2999-01-01T00:00:00Z'
+  };
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.searchParams.has('cursor'))
+        return new Promise<Response>(() => {});
+      if (url.pathname === '/api/v1/budget-increases')
+        return json({
+          items: [
+            {
+              ...shared,
+              id: 'increase',
+              created_by: 'owner',
+              target: { kind: 'api_key', id: 'key' }
+            }
+          ],
+          next_cursor: 'older'
+        });
+      return json({
+        items: [
+          {
+            ...shared,
+            id: 'request',
+            project_id: 'project',
+            base_cap: '100',
+            requested_by: 'member',
+            status: 'pending'
+          }
+        ],
+        next_cursor: 'older'
+      });
+    },
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(BudgetIncreasesPage, undefined, {
+    attach: true
+  });
+  const actions = ['Revoke', 'Approve', 'Decline'];
+  await eventually(() => {
+    for (const name of actions)
+      expect(findButton(target, name)?.disabled).toBe(false);
+  });
+
+  for (const button of target.querySelectorAll('button'))
+    if (button.textContent?.trim() === 'Older') button.click();
+
+  await eventually(() => {
+    for (const name of actions)
+      expect(findButton(target, name)?.disabled).toBe(true);
+  });
+});

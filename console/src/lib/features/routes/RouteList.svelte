@@ -194,7 +194,8 @@
                       <button
                         class="button button-danger button-sm"
                         type="button"
-                        disabled={retiring !== null}
+                        disabled={retiring !== null ||
+                          activeRoutes.isPlaceholderData}
                         aria-busy={retiring === item.id || undefined}
                         onclick={() => retire(item)}
                       >

@@ -149,7 +149,7 @@
                       epoch.process_epoch,
                       epoch.gateway_instance
                     )}
-                  disabled={Boolean(busyEpoch)}
+                  disabled={Boolean(busyEpoch) || epochs.isPlaceholderData}
                   aria-busy={busyEpoch === epoch.process_epoch || undefined}
                 >
                   {busyEpoch === epoch.process_epoch

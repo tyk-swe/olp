@@ -18,6 +18,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
+  import { errorMessage } from '#lib/management/http.js';
   import {
     listCredentials,
     retireDefinition,
@@ -82,16 +83,16 @@
     checks: 'Loading checks…',
     policies: 'Loading policies…',
     attachments: 'Loading attachments…',
-    credentials: 'Loading projects…',
+    credentials: 'Loading credentials…',
     try: 'Loading policies…'
   };
   const inventory = $derived(
     combinedQuery(
       {
-        checks: [definitions, projects],
-        policies: [policies, definitions, projects],
+        checks: [definitions],
+        policies: [policies, definitions],
         attachments: [attachments, policies],
-        credentials: [projects],
+        credentials: [],
         try: [policies]
       }[tab]
     )
@@ -182,6 +183,19 @@
 <PageTitle title="Guardrails" />
 {#if error && !definitionOpen && !policyOpen}<Callout tone="danger">
     {error}
+  </Callout>{/if}
+{#if projects.isError && access.allows('GET /api/v1/projects')}<Callout
+    tone="danger"
+    title="Projects didn’t load"
+  >
+    {errorMessage(projects.error)}
+    {#snippet actions()}<button
+        class="button button-secondary button-sm"
+        type="button"
+        onclick={() => projects.refetch()}
+      >
+        Retry
+      </button>{/snippet}
   </Callout>{/if}
 
 {#if tab === 'checks'}

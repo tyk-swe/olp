@@ -288,7 +288,7 @@
                 <button
                   class="button button-secondary button-sm"
                   type="button"
-                  disabled={!canEdit || publish.busy}
+                  disabled={!canEdit || publish.busy || cards.isPlaceholderData}
                   onclick={() => startPublish(card)}
                 >
                   {publishCardId === card.id ? 'Close' : 'Publish revision'}
@@ -300,7 +300,7 @@
                 <td colspan="4">
                   <RateCardRevisionForm
                     bind:draft={revisionDraft}
-                    {canEdit}
+                    canEdit={canEdit && !cards.isPlaceholderData}
                     busy={publish.busy}
                     error={publish.error}
                     fieldErrors={publish.fieldErrors}

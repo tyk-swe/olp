@@ -7,7 +7,8 @@
     confirmLabel,
     danger = false,
     disabled = false,
-    onSettle
+    onSettle,
+    onClose = () => {}
   }: {
     title: string;
     body: string;
@@ -15,12 +16,20 @@
     danger?: boolean;
     disabled?: boolean;
     onSettle: (confirmed: boolean) => void;
+    onClose?: () => void;
   } = $props();
 
   let confirmed = false;
 </script>
 
-<Dialog {title} description={body} onClose={() => onSettle(confirmed)}>
+<Dialog
+  {title}
+  description={body}
+  onClose={() => {
+    if (!confirmed) onSettle(false);
+    onClose();
+  }}
+>
   {#snippet children(close)}
     <div class="choices">
       <button
@@ -39,6 +48,7 @@
         {disabled}
         onclick={() => {
           confirmed = true;
+          onSettle(true);
           close();
         }}
       >

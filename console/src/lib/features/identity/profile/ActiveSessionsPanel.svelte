@@ -120,7 +120,7 @@
             class="button button-secondary button-sm"
             type="button"
             onclick={() => endSession(session.id, session.current)}
-            disabled={revoke.busy || exit.busy}
+            disabled={revoke.busy || exit.busy || sessions.isPlaceholderData}
           >
             {revoke.key === session.id || exit.key === session.id
               ? 'Revoking…'
