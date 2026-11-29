@@ -76,6 +76,15 @@ const mutationHeaderLiteral = {
   message:
     'Build mutation headers with ifMatch, mutationHeaders or createHeaders from #lib/management/http.js.'
 };
+const tryInComponent = {
+  selector: 'TryStatement',
+  message:
+    'Components do not catch errors. Run a write through useAction or useMutation from #lib/editing/action.svelte.js, and move other fallible logic into a .ts module.'
+};
+const rawDialogElement = {
+  selector: 'SvelteElement[name.name="dialog"]',
+  message: 'Compose #lib/components/Dialog.svelte instead of a raw <dialog>.'
+};
 const typeScriptRecommendedRules = tseslint.configs.recommended.reduce(
   (rules, config) => ({ ...rules, ...config.rules }),
   {}
@@ -208,14 +217,18 @@ export default [
     files: ['src/**/*.svelte'],
     ignores: testFiles,
     rules: {
+      'no-restricted-syntax': ['error', mutationHeaderLiteral, tryInComponent]
+    }
+  },
+  {
+    files: ['src/lib/features/**/*.svelte', 'src/lib/components/**/*.svelte'],
+    ignores: ['src/lib/components/Dialog.svelte', ...testFiles],
+    rules: {
       'no-restricted-syntax': [
         'error',
         mutationHeaderLiteral,
-        {
-          selector: 'TryStatement',
-          message:
-            'Components do not catch errors. Run a write through useAction or useMutation from #lib/editing/action.svelte.js, and move other fallible logic into a .ts module.'
-        }
+        tryInComponent,
+        rawDialogElement
       ]
     }
   },
