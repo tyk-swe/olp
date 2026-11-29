@@ -231,11 +231,11 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 	}
 }
 
-func (f *Forwarder) inspectUpstreamStatus(_ context.Context, attempt *codeAttempt, resp *http.Response, inPlace int) (bool, time.Duration) {
+func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAttempt, resp *http.Response, inPlace int) (bool, time.Duration) {
 	if attempt.paid != nil || (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusBadRequest) {
 		return false, 0
 	}
-	peeked, readErr := io.ReadAll(io.LimitReader(resp.Body, (64<<10)+1))
+	peeked, readErr := readTranslatedRejection(ctx, resp.Body, (64<<10)+1)
 	resp.Body = codeRejectionBody{Reader: io.MultiReader(bytes.NewReader(peeked), resp.Body), Closer: resp.Body}
 	if readErr != nil || len(peeked) > 64<<10 {
 		return false, 0

@@ -1,6 +1,7 @@
 package codecloak
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -9,9 +10,10 @@ import (
 )
 
 const (
-	ClaudeCodeIdentityPrompt = "You are Claude Code, Anthropic's official CLI for Claude."
-	datePinMaxEntries        = 4096
-	datePinTTL               = 24 * time.Hour
+	ClaudeCodeIdentityPrompt  = "You are Claude Code, Anthropic's official CLI for Claude."
+	datePinMaxEntries         = 4096
+	datePinTTL                = 24 * time.Hour
+	maxClaudeCacheBreakpoints = 4
 )
 
 type datePinEntry struct {
@@ -66,11 +68,14 @@ func RelocateClaudeSystemPrompt(body []byte, billingHeader, pinnedDate string, r
 	if billingHeader != "" {
 		topSystem = append(topSystem, map[string]any{"type": "text", "text": billingHeader})
 	}
-	topSystem = append(topSystem, map[string]any{
-		"type":          "text",
-		"text":          ClaudeCodeIdentityPrompt,
-		"cache_control": map[string]any{"type": "ephemeral"},
-	})
+	identityBlock := map[string]any{
+		"type": "text",
+		"text": ClaudeCodeIdentityPrompt,
+	}
+	if canAttachIdentityCacheControl(root, callerBlocks, relocateCallerSystem) {
+		identityBlock["cache_control"] = map[string]any{"type": "ephemeral"}
+	}
+	topSystem = append(topSystem, identityBlock)
 	if !relocateCallerSystem {
 		topSystem = append(topSystem, callerBlocks...)
 	} else {
@@ -176,4 +181,105 @@ func normalizeContentSlice(content any) []any {
 	default:
 		return nil
 	}
+}
+
+type cacheableBlock struct {
+	Type         string          `json:"type"`
+	CacheControl json.RawMessage `json:"cache_control"`
+	Content      json.RawMessage `json:"content"`
+}
+
+func canAttachIdentityCacheControl(root map[string]json.RawMessage, callerBlocks []map[string]any, relocateCallerSystem bool) bool {
+	if rawTop := bytes.TrimSpace(root["cache_control"]); len(rawTop) > 0 && !bytes.Equal(rawTop, []byte("null")) {
+		return false
+	}
+	total, ok := countRawBlockCacheControls(root["tools"], false)
+	if !ok {
+		return false
+	}
+	if !relocateCallerSystem {
+		n, ok := countMapBlockCacheControls(callerBlocks)
+		if !ok {
+			return false
+		}
+		total += n
+	}
+	var messages []struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if len(root["messages"]) > 0 && json.Unmarshal(root["messages"], &messages) == nil {
+		for _, msg := range messages {
+			n, ok := countRawBlockCacheControls(msg.Content, true)
+			if !ok {
+				return false
+			}
+			total += n
+		}
+	}
+	return total < maxClaudeCacheBreakpoints
+}
+
+func countRawBlockCacheControls(raw json.RawMessage, rejectNonDefaultTTL bool) (int, bool) {
+	if len(raw) == 0 {
+		return 0, true
+	}
+	var blocks []cacheableBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return 0, true
+	}
+	count := 0
+	for _, blk := range blocks {
+		present, ok := inspectCacheControl(blk.CacheControl, rejectNonDefaultTTL)
+		if !ok {
+			return 0, false
+		}
+		if present {
+			count++
+		}
+		switch blk.Type {
+		case "tool_result", "search_result", "mcp_tool_result":
+			nested, ok := countRawBlockCacheControls(blk.Content, rejectNonDefaultTTL)
+			if !ok {
+				return 0, false
+			}
+			count += nested
+		}
+	}
+	return count, true
+}
+
+func countMapBlockCacheControls(blocks []map[string]any) (int, bool) {
+	count := 0
+	for _, blk := range blocks {
+		ctrl, exists := blk["cache_control"]
+		if !exists || ctrl == nil {
+			continue
+		}
+		m, ok := ctrl.(map[string]any)
+		if !ok {
+			return 0, false
+		}
+		if ttl, _ := m["ttl"].(string); ttl != "" && ttl != "5m" {
+			return 0, false
+		}
+		count++
+	}
+	return count, true
+}
+
+func inspectCacheControl(raw json.RawMessage, rejectNonDefaultTTL bool) (bool, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return false, true
+	}
+	var spec struct {
+		TTL string `json:"ttl"`
+	}
+	if json.Unmarshal(trimmed, &spec) != nil {
+		return true, false
+	}
+	if rejectNonDefaultTTL && spec.TTL != "" && spec.TTL != "5m" {
+		return true, false
+	}
+	return true, true
 }

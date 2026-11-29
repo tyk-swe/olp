@@ -11,6 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/codemode"
 	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
+	"github.com/tyk-swe/olp/internal/codemode/codewire"
 
 	"github.com/tyk-swe/olp/internal/upstream"
 )
@@ -62,8 +63,14 @@ func (a *codeAttempt) recover(ctx context.Context, response *http.Response, rout
 	if err != nil || len(body) > 64<<10 {
 		return nil, nil
 	}
+	inspected := body
+	if encoding := response.Header.Get("Content-Encoding"); encoding != "" {
+		if decoded, decodeErr := codewire.Decode(body, encoding, 64<<10); decodeErr == nil {
+			inspected = decoded
+		}
+	}
 	adapter, ok := codeadapter.ForConnection(a.config.Kind, a.config.AuthMode, a.config.ProfileID)
-	rejection, proven := adapter.InitialRejection(a.endpoint, response.StatusCode, body, response.Header, a.forwarder.clock())
+	rejection, proven := adapter.InitialRejection(a.endpoint, response.StatusCode, inspected, response.Header, a.forwarder.clock())
 	if !ok || !proven {
 		return nil, nil
 	}
@@ -77,7 +84,7 @@ func (a *codeAttempt) recover(ctx context.Context, response *http.Response, rout
 		if rejection.Class != upstream.RateLimit {
 			return true
 		}
-		_, ok := a.observeCooldownClass(ctx, codemode.Observation{Status: response.StatusCode, RejectionBody: body, RetryAfter: response.Header.Values("Retry-After")})
+		_, ok := a.observeCooldownClass(ctx, codemode.Observation{Status: response.StatusCode, RejectionBody: inspected, RetryAfter: response.Header.Values("Retry-After")})
 		if ok {
 			a.end.pendingHealth = nil
 		}

@@ -326,6 +326,88 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 	}
 }
 
+func TestClaudeIdentityCacheControlRespectsBreakpointBudget(t *testing.T) {
+	t.Parallel()
+
+	fourBreakpoints := []byte(`{
+		"model":"claude-sonnet-4-6",
+		"tools":[{"name":"search","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],
+		"system":[{"type":"text","text":"Caller system","cache_control":{"type":"ephemeral"}}],
+		"messages":[
+			{"role":"user","content":[{"type":"text","text":"turn 1","cache_control":{"type":"ephemeral"}}]},
+			{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"result","cache_control":{"type":"ephemeral"}}]}]}
+		]
+	}`)
+
+	keptOut, err := RelocateClaudeSystemPrompt(fourBreakpoints, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", false)
+	if err != nil {
+		t.Fatalf("RelocateClaudeSystemPrompt(keep=true, 4 breakpoints) error: %v", err)
+	}
+	if hasIdentityCacheControl(t, keptOut) {
+		t.Fatalf("identity block must omit cache_control when 4 breakpoints already exist: %s", keptOut)
+	}
+
+	relocatedOut, err := RelocateClaudeSystemPrompt(fourBreakpoints, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "2026-11-29", true)
+	if err != nil {
+		t.Fatalf("RelocateClaudeSystemPrompt(relocate=true, 3 surviving) error: %v", err)
+	}
+	if !hasIdentityCacheControl(t, relocatedOut) {
+		t.Fatalf("identity block should attach cache_control when relocated caller system leaves 3 surviving breakpoints: %s", relocatedOut)
+	}
+
+	underBudget := []byte(`{
+		"model":"claude-sonnet-4-6",
+		"tools":[{"name":"schema_prop","input_schema":{"type":"object","properties":{"cache_control":{"type":"string"}}}},{"name":"cached_tool","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],
+		"system":"Caller system",
+		"messages":[{"role":"user","content":[{"type":"text","text":"turn 1","cache_control":{"type":"ephemeral"}}]}]
+	}`)
+	underOut, err := RelocateClaudeSystemPrompt(underBudget, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", false)
+	if err != nil {
+		t.Fatalf("RelocateClaudeSystemPrompt(under budget) error: %v", err)
+	}
+	if !hasIdentityCacheControl(t, underOut) {
+		t.Fatalf("identity block should attach cache_control when <4 breakpoints exist: %s", underOut)
+	}
+
+	autoPolicy := []byte(`{"model":"claude-sonnet-4-6","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hi"}]}`)
+	autoOut, err := RelocateClaudeSystemPrompt(autoPolicy, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", true)
+	if err != nil {
+		t.Fatalf("RelocateClaudeSystemPrompt(top-level cache_control) error: %v", err)
+	}
+	if hasIdentityCacheControl(t, autoOut) {
+		t.Fatalf("identity block must omit cache_control when top-level automatic cache_control is set: %s", autoOut)
+	}
+
+	longTTL := []byte(`{"model":"claude-sonnet-4-6","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`)
+	longTTLOut, err := RelocateClaudeSystemPrompt(longTTL, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", true)
+	if err != nil {
+		t.Fatalf("RelocateClaudeSystemPrompt(1h ttl) error: %v", err)
+	}
+	if hasIdentityCacheControl(t, longTTLOut) {
+		t.Fatalf("identity block must omit 5m cache_control ahead of caller 1h ttl breakpoint: %s", longTTLOut)
+	}
+}
+
+func hasIdentityCacheControl(t *testing.T, body []byte) bool {
+	t.Helper()
+	var parsed struct {
+		System []struct {
+			Text         string          `json:"text"`
+			CacheControl json.RawMessage `json:"cache_control"`
+		} `json:"system"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		t.Fatalf("unmarshal system blocks: %v", err)
+	}
+	for _, blk := range parsed.System {
+		if blk.Text == ClaudeCodeIdentityPrompt {
+			return len(bytes.TrimSpace(blk.CacheControl)) > 0
+		}
+	}
+	t.Fatalf("identity prompt block missing from system: %s", body)
+	return false
+}
+
 func extractCCH(t *testing.T, body []byte) string {
 	t.Helper()
 	idx := bytes.Index(body, []byte("cch="))

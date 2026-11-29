@@ -924,3 +924,95 @@ func TestNativeAcceptEncodingNegotiationAndCodexPromptCacheKeyTurnState(t *testi
 		t.Fatalf("prompt_cache_key TurnState capture/replay mismatch: %v", sawTurnStates)
 	}
 }
+
+func TestInspectUpstreamStatusStalledBodyAndCompressedInitialRecovery(t *testing.T) {
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+
+	releaseServer := make(chan struct{})
+	stalledServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, `{"error":`)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-releaseServer:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		close(releaseServer)
+		stalledServer.Close()
+	}()
+
+	fStall := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, now)
+	codexVendor, _ := codeadapter.Lookup(codemode.AdapterCodex)
+	codexEP, _ := codexVendor.Endpoint("responses")
+	stallAttempt := &codeAttempt{
+		attemptSpec: attemptSpec{
+			adapter:      codemode.AdapterCodex,
+			cloakProfile: codecloak.ProfileCodexCLI,
+			forwarder:    fStall,
+			permit:       codesessions.Permit{Account: codemode.Account{ID: "acct-stall"}, Attempt: codemode.Attempt{ID: "att-stall"}},
+			config:       routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID, Endpoint: stalledServer.URL}},
+			auth:         codemode.Authorization{Headers: http.Header{"Authorization": {"Bearer tok"}}},
+			endpoint:     codexEP,
+			model:        "gpt-5.4",
+			publicModel:  "gpt-5.4",
+			upstreamHost: endpointHost(stalledServer.URL),
+		},
+		observer: codeObserver(codexEP, 1),
+	}
+	body := []byte(`{"model":"gpt-5.4","input":"hello"}`)
+	req := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/responses", bytes.NewReader(body))
+	payload := codePayload{body: body}
+	cloaked, err := stallAttempt.cloakRequest(req, payload, false, false)
+	if err != nil {
+		t.Fatalf("stall cloakRequest: %v", err)
+	}
+	client, pooled, err := fStall.codePooledClient(t.Context(), nil, stallAttempt, fingerprintConfig(stallAttempt.cloakProfile, nil, true))
+	if err != nil {
+		t.Fatalf("stall codePooledClient: %v", err)
+	}
+	start := time.Now()
+	resp, err := fStall.dispatchCodeHTTP(t.Context(), req, client, stallAttempt, payload, cloaked, false, pooled)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("dispatchCodeHTTP stalled 429: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("stalled status = %d, want 429", resp.StatusCode)
+	}
+	if elapsed >= 2*time.Second {
+		t.Fatalf("dispatchCodeHTTP blocked on stalled 429 body for %v", elapsed)
+	}
+
+	recLedger := &fakeCodeLedger{}
+	recAttempt := codexAttempt(t, recLedger, now)
+	recAttempt.permit.InitialRecovery = true
+	recAttempt.end.dispatched = true
+	rawGzip := gzipBytes(t, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":600}}`))
+	recResp := &http.Response{
+		StatusCode: http.StatusTooManyRequests,
+		Header:     http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}},
+		Body:       io.NopCloser(bytes.NewReader(rawGzip)),
+	}
+	recAttempt.response(t.Context(), recResp.StatusCode, recResp.Header)
+	next, err := recAttempt.recover(t.Context(), recResp, codemode.Route{InitialRecoveryAttempts: 1}, nil, false)
+	if err != nil {
+		t.Fatalf("recover compressed 429: %v", err)
+	}
+	if next == nil || next.Envelope != "codex_usage_limit_reached" {
+		t.Fatalf("compressed 429 recovery = %+v, want codex_usage_limit_reached", next)
+	}
+	if len(recLedger.cooldowns) != 1 || recLedger.cooldowns[0].classification.Envelope != "codex_usage_limit_reached" {
+		t.Fatalf("compressed 429 cooldowns = %+v, want 1 codex_usage_limit_reached", recLedger.cooldowns)
+	}
+	preserved, err := io.ReadAll(recResp.Body)
+	_ = recResp.Body.Close()
+	if err != nil || !bytes.Equal(preserved, rawGzip) {
+		t.Fatalf("recover mutated compressed response body: err=%v len=%d want=%d", err, len(preserved), len(rawGzip))
+	}
+}
