@@ -37,10 +37,6 @@ type RetainedReadCost struct {
 	bound, charge rates.Cost
 }
 
-func NewRetainedPageLedger(s *Server, x *Call, authority keyauthority.Authority, callerCosts bool) *RetainedPageLedger {
-	return &RetainedPageLedger{server: s, x: x, authority: authority, callerCosts: callerCosts, routes: map[string]*retainedRouteAccount{}}
-}
-
 func (g *RetainedPageLedger) route(slug string) *retainedRouteAccount {
 	if account := g.routes[slug]; account != nil {
 		return account
@@ -64,7 +60,20 @@ func (g *RetainedPageLedger) Settle(ctx context.Context) {
 	}
 }
 
-func (g *RetainedPageLedger) Reserve(ctx context.Context, entry RetainedListEntry, overall time.Duration) (RetainedReadCost, *fault.Error) {
+func (g *RetainedPageLedger) Admit(ctx context.Context, entry RetainedListEntry, overall time.Duration) (RetainedReadCost, *fault.Error) {
+	g.x.bindRetainedAdmission(entry.Pin, entry.Admission)
+	g.x.Route = entry.Route
+	cost, refusal := g.reserve(ctx, entry, overall)
+	if refusal != nil {
+		return RetainedReadCost{}, refusal
+	}
+	if refusal := g.server.GateRetainedSlot(ctx, g.x, entry.Pin, entry.Route); refusal != nil {
+		return RetainedReadCost{}, refusal
+	}
+	return cost, nil
+}
+
+func (g *RetainedPageLedger) reserve(ctx context.Context, entry RetainedListEntry, overall time.Duration) (RetainedReadCost, *fault.Error) {
 	s, x, p, route := g.server, g.x, entry.Pin, entry.Route
 	if entry.Admission.billing != retainedFree && !g.callerCosts {
 		if failure := s.admitRetainedPageCost(ctx, x, g.authority, overall); failure != nil {
@@ -75,7 +84,6 @@ func (g *RetainedPageLedger) Reserve(ctx context.Context, entry RetainedListEntr
 	if refusal := g.admitRoute(ctx, entry, overall); refusal != nil {
 		return RetainedReadCost{}, refusal
 	}
-	x.Route = route
 	bound := x.attemptCostBound(p.attempt)
 	cost := RetainedReadCost{bound: bound, charge: x.attemptChargeBound(p.attempt, bound)}
 	if costErr := s.reserveRetainedCost(ctx, x, p, route); costErr != nil {

@@ -72,15 +72,13 @@ func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *
 		fail(refusal)
 		return refusal.Status
 	}
-	ledger := kernel.NewRetainedPageLedger(s.kernel, x, a, !kernel.RetainedPageFreeControl(scan.ready, query.limit))
 	ctx, cancel := retainedPageDeadline(r.Context(), scan)
+	ledger, gateErr := s.kernel.ReserveRetainedPage(ctx, x, a, scan.ready, query.limit, scan.overall)
 	defer ledger.Settle(ctx)
 	defer cancel()
-	if len(scan.ready) > 0 {
-		if gateErr := s.kernel.ReserveRetainedPage(ctx, x, a, scan.ready, query.limit, scan.overall); gateErr != nil {
-			fail(gateErr)
-			return gateErr.Status
-		}
+	if gateErr != nil {
+		fail(gateErr)
+		return gateErr.Status
 	}
 	page, refusal := l.collect(ctx, ledger, scan)
 	if refusal != nil {
@@ -271,15 +269,10 @@ func (l retainedListing) collect(ctx context.Context, ledger *kernel.RetainedPag
 // read admits one entry, reads it from its provider and returns what the page
 // shows for it. gone reports a resource its provider no longer has.
 func (l retainedListing) read(ctx context.Context, ledger *kernel.RetainedPageLedger, entry kernel.RetainedListEntry, overall time.Duration) (retainedListItem, bool, *fault.Error) {
-	s, x, resource, p, route := l.server, l.x, entry.Resource, entry.Pin, entry.Route
-	x.BindRetainedAdmission(p, entry.Admission)
-	x.Route = route
-	cost, refusal := ledger.Reserve(ctx, entry, overall)
+	s, resource, p, route := l.server, entry.Resource, entry.Pin, entry.Route
+	cost, refusal := ledger.Admit(ctx, entry, overall)
 	if refusal != nil {
 		return retainedListItem{}, false, refusal
-	}
-	if gateErr := s.kernel.GateRetainedSlot(ctx, x, p, route); gateErr != nil {
-		return retainedListItem{}, false, gateErr
 	}
 	native, gone, refusal := l.ask(ctx, entry)
 	if refusal != nil {

@@ -376,6 +376,7 @@ func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 	s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Admission: &quota.Admission{
 		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
 	}}}
+	route := &routing.Route{Slug: "tuning"}
 	prepare := func(model string) RetainedListEntry {
 		t.Helper()
 		pin := &Pin{Provider: provider, Model: model, attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: model}}
@@ -383,7 +384,7 @@ func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return RetainedListEntry{Pin: pin, Admission: admission}
+		return RetainedListEntry{Pin: pin, Route: route, Admission: admission}
 	}
 	free, paid := prepare("free"), prepare("paid")
 	for _, tc := range []struct {
@@ -397,17 +398,20 @@ func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 		{"paid page with free continuation", []RetainedListEntry{paid, free}, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			failure := s.ReserveRetainedPage(context.Background(), x, budgeted(), tc.entries, tc.limit, time.Second)
+			ledger, failure := s.ReserveRetainedPage(context.Background(), x, budgeted(), tc.entries, tc.limit, time.Second)
 			if tc.blocked && (failure == nil || failure.Code != "cost_accounting_incomplete") {
 				t.Fatalf("paid page admission = %v", failure)
 			}
-			if !tc.blocked && failure != nil {
+			if tc.blocked {
+				return
+			}
+			if failure != nil {
 				t.Fatalf("free page admission = %v", failure)
 			}
+			if _, failure := ledger.Admit(context.Background(), paid, time.Second); failure == nil || failure.Code != "cost_accounting_incomplete" {
+				t.Fatalf("paid refill admission = %v", failure)
+			}
 		})
-	}
-	if failure := s.admitRetainedPageCost(context.Background(), x, budgeted(), time.Second); failure == nil || failure.Code != "cost_accounting_incomplete" {
-		t.Fatalf("paid refill admission = %v", failure)
 	}
 }
 
