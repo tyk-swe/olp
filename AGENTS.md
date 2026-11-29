@@ -42,7 +42,7 @@ Never use test commands or the like as "Screenshots / Proof of Fix". We prefer r
 
 If you ever write any human-facing text (pull requests, issues, commit messages, discussion posts, github comments, release notes, docs, etc.), always follow these guidelines to sound less AI-y:
 
-- don't use emojis
+- don't use emojis, except for the robot emoji banner required by the `leaving-pr-comments` skill
 - don't use "—". Don't use ";" or ":" unless it would be nonsensical not to. Instead, reach for ",", ".", conjunction words, etc. in descending order of preference: vary among them, weighted toward the front of the list, and skip "," where it would cause a comma splice or the sentence is getting long. Overusing any one of them also feels AI-y. A word cap does not penalize you for adding more sentences
 - don't use the pattern "It's not X, it's Y", "You're not X, you're Y", etc.
 - unless explicitly asked, don't use bulleted or numbered lists unless it would be nonsensical not to. Instead, prefer prose
@@ -68,11 +68,9 @@ A baseline file such as `scripts/check-tables.baseline` lists violations that pr
 
 When referencing or running models (coding, QA'ing, writing docs, writing tests, etc.), use the latest model in that model family unless otherwise specified. Treat your training knowledge, memories, configs, and tests as stale, and determine the family's latest on the web
 
-Do not add AI attribution to commit messages. Never put a `/` in a branch name. Do not add AI attribution to PR descriptions or comments. Do not create a new PR/branch off the existing PR to fix/add something that is related and could've just been committed directly to the existing PR's branch
+Do not add AI attribution to commit messages. Never put a `/` in a branch name. Follow the `file-pr`, `sol-loop`, and `leaving-pr-comments` skills for PR descriptions and GitHub comments. Do not create a new PR/branch off the existing PR to fix/add something that is related and could've just been committed directly to the existing PR's branch
 
 When working on a PR, keep the PR description in sync with new commits being made
-
-All GitHub comments must be human-readable and 15-25 words max
 
 Do not put names of customers or customer company names in code, PR descriptions, issue bodies, etc. This means never mention literally any company name. Especially if you're about to say a sentence mentioning that the reason the PR exists was a feature/bug fix/etc. requested by a company. That's the indication that you should replace that company name with "the customer". e.g. not "Feature request from Acme (#1234)" but "Feature request from a customer (#1234)". The only exception is for publicly known providers or vendors only IF we're adding support for that provider/vendor in general and NOT if that PR or whatnot was a request by one of them, and they're actually one of our customers.
 
@@ -140,4 +138,4 @@ Rules for one area are in the `AGENTS.md` of that area. Not every agent tool loa
 
 ## Agent skills
 
-Skills live in `.agents/skills/` as the canonical copy, with `.claude/skills/` and `.devin/skills/` symlinking to it, and Codex, OpenCode and Muse Code reading `.agents/skills/` directly. Update lockfile skills with `npx skills@latest update`. Do not also install the Claude Code or Codex plugin for these skills, or every skill will appear twice in that harness
+Skills live in `.agents/skills/` as the canonical copy, with `.claude/skills/` and `.devin/skills/` symlinking to it, and Codex, OpenCode and Muse Code reading `.agents/skills/` directly. Update lockfile skills with `npx skills@latest update`. `sol-loop` and `babysit-pr` are local forks of `t3dotgg/tstack` without lockfile entries (adding `@codex review` PR fallback and `chatgpt-codex-connector` support), so refresh them by hand from upstream and keep the local changes. Do not also install the Claude Code or Codex plugin for these skills, or every skill will appear twice in that harness
