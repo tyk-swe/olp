@@ -35,7 +35,10 @@ func (a *API) Register(mux *http.ServeMux) {
 }
 
 func (a *API) datasets(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	sinkID := r.PathValue("export_sink_id")
+	sinkID, err := httpkit.IDParam(r, "export_sink_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
 	projectID, err := destination.SinkProject(r.Context(), a.server.Pool, sinkID)
 	if err != nil {
 		return httpkit.Reply{}, err
