@@ -176,16 +176,14 @@ func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWrit
 		w.Header().Set("Content-Length", strconv.Itoa(len(refusal.SurfaceBody(surface))))
 		fault.WriteSurfaceError(w, refusal, surface)
 		_ = http.NewResponseController(w).Flush()
-		if response.StatusCode == http.StatusTooManyRequests {
-			a.observeTranslatedRateLimit(ctx, response)
-		}
-		a.terminal = true
+		a.observeTranslatedRejection(ctx, response)
+		a.end.terminal = true
 		return
 	}
 	writer := &fault.StreamWriter{W: w, Family: family}
 	completion, err := a.translatedCompletion(ctx, response, model, stream, family, includeUsage, writer.Emit)
 	if err != nil {
-		if !a.terminal {
+		if !a.end.terminal {
 			a.outcome(ctx, codemode.Outcome{Origin: "upstream", Kind: "incomplete"})
 		}
 		writer.Finish(&fault.Error{Status: 502, Code: "code_upstream_invalid", Type: "api_error", Message: "code_upstream_invalid"}, ctx.Err() != nil)
@@ -198,9 +196,12 @@ func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWrit
 	_, _ = w.Write(completion.Body)
 }
 
-func (a *codeAttempt) observeTranslatedRateLimit(ctx context.Context, response *http.Response) {
+func (a *codeAttempt) observeTranslatedRejection(ctx context.Context, response *http.Response) {
+	if response == nil || response.Body == nil {
+		return
+	}
 	body, err := readTranslatedRejection(ctx, response.Body, codewire.MaxBody+1)
-	if err == nil {
+	if err == nil && len(body) <= codewire.MaxBody {
 		a.observeEncodedUnary(ctx, body, response.Header.Get("Content-Encoding"))
 	}
 }

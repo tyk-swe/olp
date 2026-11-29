@@ -86,7 +86,7 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 			return handshake, codemode.Refuse(400, "code_paid_operation_unsupported")
 		}
 	}
-	permit, err := f.ledger.BindConnection(r.Context(), route, authority.ID, identity, r.Header.Get("X-OLP-Code-Model"), release.Snapshot().CodeProviders(route, inbound.path, codeadapter.WebSocket))
+	permit, err := f.ledgerAdmitter().BindConnection(r.Context(), route, authority.ID, identity, r.Header.Get("X-OLP-Code-Model"), release.Snapshot().CodeProviders(route, inbound.path, codeadapter.WebSocket))
 	if err != nil {
 		return handshake, err
 	}
@@ -125,8 +125,24 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 		}
 		return handshake, err
 	}
-	handshake.connection = &codeAttempt{model: operation.Model, identityOriginator: target.adapter.CompatibilityOriginator(route), adapter: target.adapter.Adapter, forwarder: f, permit: permit, config: target.config, auth: auth, endpoint: target.endpoint, observer: codeObserver(target.endpoint, 1)}
-	handshake.client, err = f.codeClient(r.Context(), release, target.config, permit.Account.ProviderID)
+	handshake.connection = &codeAttempt{
+		attemptSpec: attemptSpec{
+			model:              operation.Model,
+			cloakProfile:       resolveCloakProfile(target.adapter.Adapter, route, false),
+			identityOriginator: target.adapter.CompatibilityOriginator(route),
+			adapter:            target.adapter.Adapter,
+			forwarder:          f,
+			permit:             permit,
+			config:             target.config,
+			auth:               auth,
+			endpoint:           target.endpoint,
+			conversationID:     identity.Conversation,
+			subagent:           identity.Parent != "",
+			upstreamHost:       endpointHost(target.config.Endpoint),
+		},
+		observer: codeObserver(target.endpoint, 1),
+	}
+	handshake.client, err = f.codeWebSocketClient(r.Context(), release, handshake.connection)
 	if err != nil {
 		return handshake, err
 	}
@@ -169,9 +185,17 @@ func (f *Forwarder) codeWebSocket(w http.ResponseWriter, r *http.Request, releas
 
 func (f *Forwarder) connectCodeWebSocket(w http.ResponseWriter, r *http.Request, route codemode.Route, handshake codeWebSocketHandshake, reject func(error)) (*websocket.Conn, *websocket.Conn, bool) {
 	connection, httpClient := handshake.connection, handshake.client
-	headers := connection.headers(r.Header)
+	cloaked, cloakErr := connection.cloakRequest(r, codePayload{query: r.URL.RawQuery}, true, false)
+	if cloakErr != nil {
+		reject(codemode.Refuse(422, "code_translation_unsupported_semantics"))
+		return nil, nil, false
+	}
+	headers := cloaked.Headers
 	for _, name := range []string{"Sec-Websocket-Key", "Sec-Websocket-Version", "Sec-Websocket-Extensions", "Sec-Websocket-Protocol", "Content-Length"} {
 		headers.Del(name)
+	}
+	if ua := headers.Get("User-Agent"); ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
+		headers["User-Agent"] = []string{""}
 	}
 	forwarded := false
 	httpClient.Transport = &codeHandshakeTransport{base: httpClient.Transport, reject: func(response *http.Response) {
@@ -182,6 +206,13 @@ func (f *Forwarder) connectCodeWebSocket(w http.ResponseWriter, r *http.Request,
 	upstream, response, err := websocket.Dial(dialCtx, handshake.target, &websocket.DialOptions{HTTPClient: httpClient, HTTPHeader: headers, CompressionMode: websocket.CompressionDisabled})
 	dialCancel()
 	if response != nil && !forwarded {
+		if connection.adapter == codemode.AdapterCodex && f.cloak != nil {
+			sessionID := cloaked.SessionID
+			if sessionID == "" {
+				sessionID = connection.sessionID(r.Header)
+			}
+			f.cloak.TurnStates.Capture(connection.permit.Account.ID, sessionID, response.Header)
+		}
 		connection.response(r.Context(), response.StatusCode, response.Header)
 	}
 	if err != nil {

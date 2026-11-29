@@ -21,7 +21,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/export/capture"
-	"github.com/tyk-swe/olp/internal/gateway/codeforward"
 	"github.com/tyk-swe/olp/internal/gateway/delegation"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -118,7 +117,6 @@ type Dependencies struct {
 	Log                         *slog.Logger
 	Cache                       *cache.Store
 	Guardrails                  func(guardrails.Caller) guardrails.Evaluator
-	Code                        *codeforward.Services
 	Runtime                     Runtime
 	Digester                    Digester
 	BudgetAuthority             BudgetAuthority
@@ -152,7 +150,6 @@ type Server struct {
 	connections *egress.ConnectionClientCache
 	auth        *connectors.Auth
 	Gate        *ingress.Gate
-	code        *codeforward.Forwarder
 	health      *health.Tracker
 	fleet       *health.Fleet
 	// unhealthy is fleet.unhealthy bound once, so selection never allocates
@@ -199,7 +196,6 @@ func New(deps Dependencies, cfg Config) *Server {
 		connections: egress.NewConnectionClientCache(128),
 		auth:        auth,
 		Gate:        gate,
-		code:        codeForwarder(normalized, config, gate, auth),
 		health:      health.NewTracker(time.Now),
 		fleet:       fleet,
 		unhealthy:   fleet.Unhealthy,
@@ -225,14 +221,14 @@ func (s *Server) RunFleetHealth(ctx context.Context) {
 // OpenCircuits counts provider circuits currently open or half-open.
 func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }
 
+// Auth returns the configured provider authenticator for standalone surfaces.
+func (s *Server) Auth() *connectors.Auth { return s.auth }
+
 // GeminiActions are the Gemini model actions a surface serves, keyed by the
 // name after the colon in /models/{model}:{action}.
 type GeminiActions map[string]http.HandlerFunc
 
 func (s *Server) RegisterKernel(mux *http.ServeMux, actions GeminiActions) {
-	if s.code != nil {
-		s.code.Register(mux)
-	}
 	mux.Handle("POST /v1/delegations", delegation.New(delegation.Dependencies{Gate: s.Gate, Keys: s.deps.Runtime, Begin: func(w http.ResponseWriter, r *http.Request) { s.begin(w, r) }}))
 	mux.Handle("POST /v1/traces", traceingest.New(s.deps.Runtime, s.Config.TrustedProxies, s.deps.Traces))
 	catalog := models.New(models.Dependencies{

@@ -98,6 +98,12 @@ func newServing(f foundation) (serving, error) {
 			Jobs:      f.media.service,
 			Store:     jobs.NewStore(stores.pool),
 		})
+		if stores.pool != nil {
+			gateway.RegisterCode(gw, f.public, deps, &codeforward.Services{
+				Ledger:     codesessions.New(stores.pool),
+				Authorizer: &codeaccounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
+			})
+		}
 	}
 	return built, nil
 }
@@ -203,10 +209,6 @@ func (f foundation) inferenceDependencies(templates kernel.Dependencies) kernel.
 	deps.Uploads = staging.NewAdmission(media.spool.CapacityBytes())
 	if pool == nil {
 		return deps
-	}
-	deps.Code = &codeforward.Services{
-		Ledger:     codesessions.New(pool),
-		Authorizer: &codeaccounts.Authorizer{Pool: pool, Credentials: core.rt, Plugins: core.pluginHost},
 	}
 	deps.Resources = resources.NewEncrypted(pool, f.stores.installation, core.keys)
 	deps.Resolver = resources.NewResolver(pool)

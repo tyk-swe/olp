@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/codemode"
@@ -30,28 +31,25 @@ const (
 )
 
 type Classification struct {
-	Class            codemode.CooldownClass
-	Scope            CooldownScope
-	RetryAt          time.Time
-	Envelope         string
-	NotExecuted      bool
-	SuppressFallback bool
+	Class                codemode.CooldownClass
+	Scope                CooldownScope
+	RetryAt              time.Time
+	Envelope             string
+	NotExecuted          bool
+	SuppressFallback     bool
+	EvictEdgePool        bool
+	DeactivateCredential bool
+	RetryInPlace         bool
 }
 
 func (v Vendor) Classify(endpoint Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
-	switch v.Adapter {
-	case codemode.AdapterCodex:
-		return classifyCodex(endpoint, status, body, headers, now)
-	case codemode.AdapterZAICoding:
-		return classifyGLM(status, body, headers, now)
-	case codemode.AdapterKimiCode:
-		return classifyKimi(status, body, headers, now)
-	case codemode.AdapterQwenTokenPlan:
-		return classifyQwen(status, body, headers, now)
-	case codemode.AdapterMiniMaxPlan:
-		return classifyMiniMax(status, body, headers, now)
+	if edge, ok := ClassifyEdge(status, body, headers, now); ok {
+		return edge, true
 	}
-	return Classification{}, false
+	if v.classify == nil {
+		return Classification{}, false
+	}
+	return v.classify(endpoint, status, body, headers, now)
 }
 
 func classifyCodex(endpoint Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
@@ -81,6 +79,10 @@ func classifyCodex(endpoint Endpoint, status int, body []byte, headers http.Head
 }
 
 func retryAtFrom(reset time.Time, hasReset bool, headers http.Header, now time.Time) time.Time {
+	return retryAtWithDefault(reset, hasReset, headers, now, time.Minute)
+}
+
+func retryAtWithDefault(reset time.Time, hasReset bool, headers http.Header, now time.Time, fallback time.Duration) time.Time {
 	if hasReset && reset.After(now) {
 		return reset
 	}
@@ -89,21 +91,43 @@ func retryAtFrom(reset time.Time, hasReset bool, headers http.Header, now time.T
 			return now.Add(delay)
 		}
 	}
-	return now.Add(time.Minute)
+	return now.Add(fallback)
+}
+
+func parseErrorDocument(body []byte) (oif.Document, bool) {
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10})
+	if err != nil || document.Root().Kind() != oif.Object {
+		return oif.Document{}, false
+	}
+	return document, true
+}
+
+func lookupText(document oif.Document, pointer string) (string, bool) {
+	value, found := document.Lookup(pointer)
+	if !found {
+		return "", false
+	}
+	return value.Text()
+}
+
+func headerValue(headers http.Header, name string) string {
+	for key, values := range headers {
+		if strings.EqualFold(key, name) && len(values) == 1 {
+			return strings.TrimSpace(values[0])
+		}
+	}
+	return ""
 }
 
 func rejectionDocument(body []byte) (oif.Document, string, string, bool, bool) {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10})
-	if err != nil || document.Root().Kind() != oif.Object {
+	document, ok := parseErrorDocument(body)
+	if !ok {
 		return oif.Document{}, "", "", false, false
 	}
-	errorType, _ := document.Lookup("/error/type")
-	errorCode, _ := document.Lookup("/error/code")
-	typeName, _ := errorType.Text()
-	code, _ := errorCode.Text()
+	typeName, _ := lookupText(document, "/error/type")
+	code, _ := lookupText(document, "/error/code")
 	if code == "" {
-		topCode, _ := document.Lookup("/code")
-		code, _ = topCode.Text()
+		code, _ = lookupText(document, "/code")
 	}
 	return document, typeName, code, len(document.Root().Members()) == 1, true
 }

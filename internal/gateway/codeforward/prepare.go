@@ -14,12 +14,17 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
+type boundCodeTarget struct {
+	target codeTarget
+	auth   codemode.Authorization
+}
+
 func (f *Forwarder) resolveCodeIngress(req codeRequest, recovery *codesessions.Recovery) (keyauthority.Authority, codemode.Operation, *codeAttempt, error) {
 	authority, failure := f.gate.Authenticate(req.r, "inference")
 	if failure != nil {
 		return keyauthority.Authority{}, codemode.Operation{}, nil, codemode.Refuse(failure.Status, "code_authentication_refused")
 	}
-	if !authority.Allows("inference", req.route.Slug, &req.route.ProjectID, f.now()) {
+	if !authority.Allows("inference", req.route.Slug, &req.route.ProjectID, f.clock()) {
 		return keyauthority.Authority{}, codemode.Operation{}, nil, codemode.Refuse(403, "code_permission_denied")
 	}
 	resolved, err := req.route.ResolveModel(req.observation.Operation)
@@ -28,7 +33,7 @@ func (f *Forwarder) resolveCodeIngress(req codeRequest, recovery *codesessions.R
 	}
 	operation := resolved
 	if recovery == nil && len(req.route.PaidTargets) > 0 && resolved.PublicModel() != resolved.Model {
-		operation, err = f.ledger.ResolvePaidModel(req.r.Context(), codesessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: resolved, EndUserDigest: authority.EndUserDigest, PreviousResponse: req.observation.PreviousResponse}, authority)
+		operation, err = f.ledgerPaid().ResolvePaidModel(req.r.Context(), codesessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: resolved, EndUserDigest: authority.EndUserDigest, PreviousResponse: req.observation.PreviousResponse}, authority)
 		if err != nil {
 			return keyauthority.Authority{}, codemode.Operation{}, nil, err
 		}
@@ -38,7 +43,7 @@ func (f *Forwarder) resolveCodeIngress(req codeRequest, recovery *codesessions.R
 		return authority, operation, attempt, err
 	}
 	if recovery == nil && len(req.route.PaidFallbackTargets) > 0 {
-		selected, err := f.ledger.ResolvePaidFallback(req.r.Context(), codesessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: operation, PreviousResponse: req.observation.PreviousResponse}, authority)
+		selected, err := f.ledgerPaid().ResolvePaidFallback(req.r.Context(), codesessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: operation, PreviousResponse: req.observation.PreviousResponse}, authority)
 		if err != nil {
 			return keyauthority.Authority{}, codemode.Operation{}, nil, err
 		}
@@ -60,7 +65,7 @@ type codePermitInput struct {
 }
 
 func (f *Forwarder) admitCodePermit(req codeRequest, in codePermitInput) (codesessions.Permit, *codeAttempt, error) {
-	permit, err := f.ledger.Admit(req.r.Context(), codesessions.Admission{
+	permit, err := f.ledgerAdmitter().Admit(req.r.Context(), codesessions.Admission{
 		Attribution: in.labels, Route: req.route, APIKeyID: in.authority.ID, EndUserDigest: in.authority.EndUserDigest,
 		InitialRecovery: req.observation.Recoverable, Recovery: in.recovery, Operation: in.operation, Providers: in.providers, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport, PreviousResponse: req.observation.PreviousResponse,
 	})
@@ -69,7 +74,7 @@ func (f *Forwarder) admitCodePermit(req codeRequest, in codePermitInput) (codese
 	}
 	quota.SettleKey(req.r.Context(), in.lease, false, nil, f.log)
 	if refusal, ok := errors.AsType[*codemode.Refusal](err); ok && refusal.Code == "code_account_unavailable" && (in.recovery == nil || in.recovery.AccountID == "") && req.transport == codeadapter.HTTP && req.observation.Recoverable && len(req.route.PaidFallbackTargets) > 0 {
-		selected, selectionErr := f.ledger.ResolvePaidFallback(req.r.Context(), codesessions.Admission{Route: req.route, APIKeyID: in.authority.ID, Operation: in.operation, InitialRecovery: req.observation.Recoverable, Recovery: in.recovery, PreviousResponse: req.observation.PreviousResponse}, in.authority)
+		selected, selectionErr := f.ledgerPaid().ResolvePaidFallback(req.r.Context(), codesessions.Admission{Route: req.route, APIKeyID: in.authority.ID, Operation: in.operation, InitialRecovery: req.observation.Recoverable, Recovery: in.recovery, PreviousResponse: req.observation.PreviousResponse}, in.authority)
 		if selectionErr != nil {
 			return codesessions.Permit{}, nil, selectionErr
 		}
@@ -81,64 +86,59 @@ func (f *Forwarder) admitCodePermit(req codeRequest, in codePermitInput) (codese
 	return codesessions.Permit{}, nil, err
 }
 
-func (f *Forwarder) reconcileCodePermit(r *http.Request, a *codeAttempt, authority keyauthority.Authority, labels map[string]string, observation codemode.Request, slug string) error {
-	if err := bindCodeWorkload(&a.permit.Authority, authority); err != nil {
-		return err
+func (f *Forwarder) reconcileCodePermit(r *http.Request, permit *codesessions.Permit, lease *admission.Lease, authority keyauthority.Authority, labels map[string]string, observation codemode.Request, slug string) (*admission.Lease, error) {
+	if err := bindCodeWorkload(&permit.Authority, authority); err != nil {
+		return lease, err
 	}
-	if !a.permit.Authority.AllowsAttribution(labels) {
-		return codemode.Refuse(409, "code_attribution_changed")
+	if !permit.Authority.AllowsAttribution(labels) {
+		return lease, codemode.Refuse(409, "code_attribution_changed")
 	}
-	if !reflect.DeepEqual(authority.Policy, a.permit.Authority.Policy) || !reflect.DeepEqual(authority.ProjectEndUserPolicy, a.permit.Authority.ProjectEndUserPolicy) || !reflect.DeepEqual(authority.BudgetGroupID, a.permit.Authority.BudgetGroupID) || !reflect.DeepEqual(authority.GroupLimits(), a.permit.Authority.GroupLimits()) {
-		quota.SettleKey(r.Context(), a.lease, false, nil, f.log)
-		a.lease = nil
-		fresh := a.permit.Authority
+	activeLease := lease
+	if !reflect.DeepEqual(authority.Policy, permit.Authority.Policy) || !reflect.DeepEqual(authority.ProjectEndUserPolicy, permit.Authority.ProjectEndUserPolicy) || !reflect.DeepEqual(authority.BudgetGroupID, permit.Authority.BudgetGroupID) || !reflect.DeepEqual(authority.GroupLimits(), permit.Authority.GroupLimits()) {
+		quota.SettleKey(r.Context(), activeLease, false, nil, f.log)
+		fresh := permit.Authority
 		if failure := f.gate.CheckKeyAddress(r, fresh); failure != nil {
-			return codemode.Refuse(failure.Status, "code_ip_not_allowed")
+			return nil, codemode.Refuse(failure.Status, "code_ip_not_allowed")
 		}
 		fresh, failure := f.gate.IdentifyEndUser(r, fresh)
 		if failure != nil {
-			return codemode.Refuse(failure.Status, "code_end_user_invalid")
+			return nil, codemode.Refuse(failure.Status, "code_end_user_invalid")
 		}
 		if fresh.EndUserDigest != authority.EndUserDigest {
-			return codemode.Refuse(409, "code_end_user_changed")
+			return nil, codemode.Refuse(409, "code_end_user_changed")
 		}
-		a.lease, failure = f.admission.ReserveCodeRate(r.Context(), fresh, observation.Estimate, codeGenerationTimeout+time.Minute, slug)
+		activeLease, failure = f.admission.ReserveCodeRate(r.Context(), fresh, observation.Estimate, codeGenerationTimeout+time.Minute, slug)
 		if failure != nil {
-			return codemode.Refuse(failure.Status, "code_rate_limited")
+			return nil, codemode.Refuse(failure.Status, "code_rate_limited")
 		}
 	}
-	if a.permit.Pin.AccountID != a.permit.Account.ID || a.permit.Pin.Principal != a.permit.Account.Principal || a.permit.Authority.ID != authority.ID {
-		return codemode.Refuse(503, "code_binding_invalid")
+	if permit.Pin.AccountID != permit.Account.ID || permit.Pin.Principal != permit.Account.Principal || permit.Authority.ID != authority.ID {
+		return activeLease, codemode.Refuse(503, "code_binding_invalid")
 	}
-	return nil
+	return activeLease, nil
 }
 
-func (f *Forwarder) bindCodeTarget(req codeRequest, a *codeAttempt, recovery *codesessions.Recovery, model string) error {
-	target, err := resolveCodeTarget(req.release.Snapshot(), req.route, a.permit.Account.ProviderID, req.inbound, req.transport)
+func (f *Forwarder) bindCodeTarget(req codeRequest, permit codesessions.Permit, recovery *codesessions.Recovery, model string) (boundCodeTarget, *admission.Lease, error) {
+	target, err := resolveCodeTarget(req.release.Snapshot(), req.route, permit.Account.ProviderID, req.inbound, req.transport)
 	if err != nil {
-		return err
+		return boundCodeTarget{}, nil, err
 	}
 	if !target.adapter.ServesModel(target.endpoint.Protocol, model) {
-		return codemode.Refuse(503, "code_configuration_unsupported")
+		return boundCodeTarget{}, nil, codemode.Refuse(503, "code_configuration_unsupported")
 	}
-	a.config, a.endpoint, a.observer = target.config, target.endpoint, codeObserver(target.endpoint, req.observation.ChatChoices)
-	a.adapter = target.adapter.Adapter
-	a.identityOriginator = target.adapter.CompatibilityOriginator(req.route)
-	var failure error
-	providerLease, gateFailure := f.admission.ReserveCodeProvider(req.r.Context(), a.permit.Account.ProviderID, target.config, codeProviderDemand(req.observation), codeGenerationTimeout+time.Minute)
+	providerLease, gateFailure := f.admission.ReserveCodeProvider(req.r.Context(), permit.Account.ProviderID, target.config, codeProviderDemand(req.observation), codeGenerationTimeout+time.Minute)
 	if gateFailure != nil {
-		return codemode.Refuse(gateFailure.Status, "code_provider_rate_limited")
+		return boundCodeTarget{}, nil, codemode.Refuse(gateFailure.Status, "code_provider_rate_limited")
 	}
-	a.providerLease = providerLease
-	a.auth, failure = f.authorizer.AuthorizeCode(req.r.Context(), target.config, a.permit.Account, target.dispatchDescriptor())
+	auth, failure := f.authorizer.AuthorizeCode(req.r.Context(), target.config, permit.Account, target.dispatchDescriptor())
 	if failure != nil {
-		return codemode.Refuse(503, "code_account_unavailable")
+		return boundCodeTarget{}, providerLease, codemode.Refuse(503, "code_account_unavailable")
 	}
-	if err := target.adapter.ValidateAuthorization(target.endpoint, a.auth, a.permit.Pin.Principal); err != nil {
-		return err
+	if err := target.adapter.ValidateAuthorization(target.endpoint, auth, permit.Pin.Principal); err != nil {
+		return boundCodeTarget{}, providerLease, err
 	}
-	if recovery != nil && recovery.AccountID != "" && (a.auth.CredentialID != recovery.CredentialID || a.auth.GrantGeneration <= recovery.GrantGeneration) {
-		return codemode.Refuse(409, "code_recovery_unsafe")
+	if recovery != nil && recovery.AccountID != "" && (auth.CredentialID != recovery.CredentialID || auth.GrantGeneration <= recovery.GrantGeneration) {
+		return boundCodeTarget{}, providerLease, codemode.Refuse(409, "code_recovery_unsafe")
 	}
-	return nil
+	return boundCodeTarget{target: target, auth: auth}, providerLease, nil
 }

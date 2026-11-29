@@ -123,14 +123,37 @@ type verifiedIdentity struct {
 	facts     map[string]string
 }
 
+const (
+	antigravityAuthUserAgent = "antigravity/hub/2.35.2 (aidev_client; os_type=darwin; arch=arm64; cl=1029311855)"
+	antigravityAPIClient     = "gl-node/22.21.1"
+	loadCodeAssistBody       = `{"metadata":{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}}`
+)
+
 func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIdentity, error) {
-	profile, err := a.fetchJSON(ctx, abi.HTTPRequest{Method: http.MethodGet, URL: UserInfoEndpoint, Header: map[string][]string{"Authorization": {"Bearer " + accessToken}}})
+	profile, err := a.fetchJSON(ctx, abi.HTTPRequest{
+		Method: http.MethodGet,
+		URL:    UserInfoEndpoint,
+		Header: map[string][]string{
+			"Authorization": {"Bearer " + accessToken},
+			"User-Agent":    {antigravityAuthUserAgent},
+		},
+	})
 	if err != nil {
 		return verifiedIdentity{}, err
 	}
 	subjectValue, _ := profile.Root().Lookup("sub")
 	subject, _ := subjectValue.Text()
-	project, err := a.fetchJSON(ctx, abi.HTTPRequest{Method: http.MethodPost, URL: ProjectEndpoint, Header: map[string][]string{"Authorization": {"Bearer " + accessToken}, "Content-Type": {"application/json"}}, Body: []byte(`{"metadata":{}}`)})
+	project, err := a.fetchJSON(ctx, abi.HTTPRequest{
+		Method: http.MethodPost,
+		URL:    ProjectEndpoint,
+		Header: map[string][]string{
+			"Authorization":     {"Bearer " + accessToken},
+			"Content-Type":      {"application/json"},
+			"User-Agent":        {antigravityAuthUserAgent},
+			"X-Goog-Api-Client": {antigravityAPIClient},
+		},
+		Body: []byte(loadCodeAssistBody),
+	})
 	if err != nil {
 		return verifiedIdentity{}, err
 	}
@@ -180,7 +203,9 @@ func (t tokenTransport) RoundTrip(request *http.Request) (*http.Response, error)
 	if err != nil {
 		return nil, invalid()
 	}
-	response, err := t.fetch(request.Context(), abi.HTTPRequest{Method: request.Method, URL: request.URL.String(), Header: request.Header.Clone(), Body: body})
+	headers := request.Header.Clone()
+	headers.Set("User-Agent", antigravityAuthUserAgent)
+	response, err := t.fetch(request.Context(), abi.HTTPRequest{Method: request.Method, URL: request.URL.String(), Header: headers, Body: body})
 	if err != nil {
 		return nil, &abi.Error{Code: abi.CodeHTTPFailed, Message: "The authorization request did not complete."}
 	}

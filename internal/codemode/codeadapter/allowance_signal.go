@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/codemode/codeplans"
-	"github.com/tyk-swe/olp/internal/codemode/codexauth"
 	"github.com/tyk-swe/olp/internal/connectors"
 )
 
@@ -23,17 +21,11 @@ type AllowanceSignalInfo struct {
 	ActiveQualified bool
 }
 
-var allowanceSignals = map[string]AllowanceSignalInfo{
-	codexauth.ProfileID:        {Signal: AllowanceSignalProven},
-	codeplans.MiniMaxProfile:   {Signal: AllowanceSignalRemainsUnqualified, Reason: "live-qualification-pending"},
-	codeplans.MiniMaxCNProfile: {Signal: AllowanceSignalRemainsUnqualified, Reason: "live-qualification-pending"},
-}
-
 func (v Vendor) AllowanceSignal(profileID string) AllowanceSignalInfo {
 	if !slices.Contains(v.profiles, profileID) {
 		return AllowanceSignalInfo{Signal: AllowanceSignalNone}
 	}
-	if info, ok := allowanceSignals[profileID]; ok {
+	if info, ok := v.allowanceSignals[profileID]; ok {
 		return info
 	}
 	return AllowanceSignalInfo{Signal: AllowanceSignalNone}
@@ -56,7 +48,7 @@ func SQLAllowanceSignal(config string) string {
 	b.WriteString("CASE WHEN " + config + "->>'kind'='" + string(connectors.KindPlugin) + "' AND " + config + "->>'auth_mode'='" + string(connectors.AuthGrant) + "' THEN CASE " + config + "->>'profile_id'")
 	for _, vendor := range vendors {
 		for _, profile := range vendor.profiles {
-			if info, ok := allowanceSignals[profile]; ok {
+			if info, ok := vendor.allowanceSignals[profile]; ok {
 				b.WriteString(" WHEN '" + profile + "' THEN '" + string(info.Signal) + "'")
 			}
 		}
@@ -69,7 +61,7 @@ func SQLAllowanceSignalReason(config string) string {
 	clauses := []string{}
 	for _, vendor := range vendors {
 		for _, profile := range vendor.profiles {
-			if info, ok := allowanceSignals[profile]; ok && info.Reason != "" {
+			if info, ok := vendor.allowanceSignals[profile]; ok && info.Reason != "" {
 				clauses = append(clauses, "WHEN '"+profile+"' THEN '"+info.Reason+"'")
 			}
 		}

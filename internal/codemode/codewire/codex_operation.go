@@ -1,25 +1,23 @@
-// Package codexwire observes Codex wire messages without rewriting them.
-package codexwire
+package codewire
 
 import (
 	"net/http"
 	"strconv"
 
 	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codewire"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-func Classify(body []byte, headers http.Header, path string, websocket bool) (codemode.Request, error) {
-	return ClassifyWith(body, path, websocket, func(root oif.Value) (codemode.Identity, error) { return identityFrom(headers, root) }, headers)
+func ClassifyResponses(body []byte, headers http.Header, path string, websocket bool) (codemode.Request, error) {
+	return ClassifyResponsesWith(body, path, websocket, func(root oif.Value) (codemode.Identity, error) {
+		return codexIdentityFrom(headers, root)
+	}, headers)
 }
 
-// ClassifyWith classifies a Responses body whose conversation identity comes
-// from identity, which reads the parsed body and its own request headers.
-func ClassifyWith(body []byte, path string, websocket bool, identity func(oif.Value) (codemode.Identity, error), headers http.Header) (codemode.Request, error) {
+func ClassifyResponsesWith(body []byte, path string, websocket bool, identity func(oif.Value) (codemode.Identity, error), headers http.Header) (codemode.Request, error) {
 	var request codemode.Request
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: codewire.MaxBody})
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: MaxBody})
 	if err != nil || document.Root().Kind() != oif.Object {
 		return request, codemode.Refuse(400, "code_body_invalid")
 	}
@@ -41,25 +39,11 @@ func ClassifyWith(body []byte, path string, websocket bool, identity func(oif.Va
 	if !ok || codemode.ValidateModels([]string{model}) != nil {
 		return request, codemode.Refuse(400, "code_model_invalid")
 	}
-	request.Operation.Name = "responses"
-	if path == "responses/compact" && !websocket || path == "responses" && compact {
-		request.Operation.Name = "compact"
-	} else if path != "responses" {
-		return request, codemode.Refuse(400, "code_operation_unsupported")
+	opName, err := responsesOperationName(root, path, compact, websocket)
+	if err != nil {
+		return request, err
 	}
-	if websocket {
-		typ, _ := field(root, "type").Text()
-		if typ != "response.create" {
-			return request, codemode.Refuse(400, "code_operation_unsupported")
-		}
-		generate := field(root, "generate")
-		if generate.Kind() != oif.Absent && generate.Kind() != oif.Boolean {
-			return request, codemode.Refuse(400, "code_body_invalid")
-		}
-		if generate.Raw() == "false" {
-			request.Operation.Name = "prewarm"
-		}
-	}
+	request.Operation.Name = opName
 	for _, name := range []string{"background", "store"} {
 		value := field(root, name)
 		if value.Kind() != oif.Absent && value.Kind() != oif.Boolean {
@@ -82,20 +66,47 @@ func ClassifyWith(body []byte, path string, websocket bool, identity func(oif.Va
 			return request, codemode.Refuse(400, "code_reference_invalid")
 		}
 	}
-	if err := codewire.ValidateGenericRequest(root, headers, request); err != nil {
+	if err := ValidateGenericRequest(root, headers, request); err != nil {
 		return request, err
 	}
-	// This is a rate estimate only; opaque and server-side context has no proven bound.
 	request.Estimate = max(1, int64(len(body))/4)
-	if cap, err := strconv.ParseInt(field(root, "max_output_tokens").Raw(), 10, 64); err == nil && cap > 0 && cap <= 1<<32 {
-		request.OutputCap = cap
-		request.Estimate += cap
+	if capValue, err := strconv.ParseInt(field(root, "max_output_tokens").Raw(), 10, 64); err == nil && capValue > 0 && capValue <= 1<<32 {
+		request.OutputCap = capValue
+		request.Estimate += capValue
 	}
 	return request, nil
 }
 
-func identityFrom(headers http.Header, root oif.Value) (codemode.Identity, error) {
-	if identity, generic, err := codewire.GenericIdentity(headers, root, codewire.CodexIdentity); generic || err != nil {
+func responsesOperationName(root oif.Value, path string, compact, websocket bool) (string, error) {
+	name := "responses"
+	if path == "responses/compact" && !websocket || path == "responses" && compact {
+		name = "compact"
+	} else if path != "responses" {
+		return "", codemode.Refuse(400, "code_operation_unsupported")
+	}
+	if !websocket {
+		return name, nil
+	}
+	typ, _ := field(root, "type").Text()
+	if typ != "response.create" {
+		return "", codemode.Refuse(400, "code_operation_unsupported")
+	}
+	generate := field(root, "generate")
+	if generate.Kind() != oif.Absent && generate.Kind() != oif.Boolean {
+		return "", codemode.Refuse(400, "code_body_invalid")
+	}
+	if generate.Raw() == "false" {
+		return "prewarm", nil
+	}
+	return name, nil
+}
+
+func CodexConnectionIdentity(headers http.Header) (codemode.Identity, error) {
+	return codexIdentityFrom(headers, oif.Value{})
+}
+
+func codexIdentityFrom(headers http.Header, root oif.Value) (codemode.Identity, error) {
+	if identity, generic, err := GenericIdentity(headers, root, CodexIdentity); generic || err != nil {
 		return identity, err
 	}
 	var result codemode.Identity
@@ -143,9 +154,3 @@ func identityFrom(headers http.Header, root oif.Value) (codemode.Identity, error
 	}
 	return result, result.Validate()
 }
-
-func ConnectionIdentity(headers http.Header) (codemode.Identity, error) {
-	return identityFrom(headers, oif.Value{})
-}
-
-func field(value oif.Value, name string) oif.Value { child, _ := value.Lookup(name); return child }

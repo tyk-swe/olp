@@ -1,6 +1,7 @@
 package passthrough
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -11,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/codemode/codewire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -72,8 +73,11 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 
 func forwardPassthroughHeaders(src http.Header, allowed []string, hasBody bool) http.Header {
 	dst := http.Header{}
-	headers := codewire.ForwardHeaders(src, true)
+	headers := httpwire.ForwardHeaders(http.Header{}, src, "Authorization", "Chatgpt-Account-Id", "Cookie", "X-Api-Key", "X-Goog-Api-Key")
 	for _, name := range allowed {
+		if strings.HasPrefix(strings.ToLower(name), "x-olp-") {
+			continue
+		}
 		for _, value := range headers.Values(name) {
 			dst.Add(name, value)
 		}
@@ -122,7 +126,10 @@ func passthroughResponseBody(response *http.Response, sensitive egress.Sensitive
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider error response could not be read.")
 	}
-	decoded, err := codewire.Decode(raw, response.Header.Get("Content-Encoding"), limit)
+	if int64(len(raw)) > limit {
+		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider error response exceeded the gateway limit.")
+	}
+	decoded, err := httpwire.Decode(bytes.NewReader(raw), response.Header.Get("Content-Encoding"), limit)
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider error response could not be decoded within the gateway limit.")
 	}
@@ -189,9 +196,9 @@ func (s surface) upstreamURL(provider routing.Provider, path string, query url.V
 }
 
 func writeHeader(w http.ResponseWriter, method string, resp *http.Response, sensitive egress.Sensitive) {
-	for name, values := range codewire.ForwardHeaders(resp.Header, false) {
+	for name, values := range httpwire.ForwardHeaders(http.Header{}, resp.Header) {
 		canonical := textproto.CanonicalMIMEHeaderKey(name)
-		if routing.HopByHopOrCredentialHeader(canonical) || sensitive.Contains(canonical) {
+		if strings.HasPrefix(strings.ToLower(canonical), "x-olp-") || routing.HopByHopOrCredentialHeader(canonical) || sensitive.Contains(canonical) {
 			continue
 		}
 		if method != http.MethodHead && resp.StatusCode >= 400 && (canonical == "Content-Encoding" || canonical == "Content-Md5" || canonical == "Digest") {

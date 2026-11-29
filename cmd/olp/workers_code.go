@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/codesessions"
 	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
@@ -14,7 +13,11 @@ func (r *running) codeWorkers() []func(context.Context) {
 	allowanceReader := &codeallowance.Reader{
 		Pool: pool, Store: codesessions.New(pool),
 		Authorizer: &codeaccounts.Authorizer{Pool: pool, Credentials: core.rt, Plugins: core.pluginHost},
-		Client:     core.policy.Client(30 * time.Second), Log: r.log,
+		Egress:     core.policy,
+		NetworkSecret: func(ctx context.Context, providerID, credentialID string) ([]byte, error) {
+			return core.rt.NetworkSecret(ctx, nil, providerID, credentialID)
+		},
+		Log: r.log,
 	}
 	return []func(context.Context){allowanceReader.Run}
 }

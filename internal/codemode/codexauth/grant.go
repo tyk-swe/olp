@@ -130,8 +130,22 @@ func (a Adapter) jsonCall(ctx context.Context, path string, input, output any, p
 	return a.call(ctx, path, "application/json", body, output, pending)
 }
 
+const (
+	codexAuthUserAgent  = "codex-tui/0.154.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.154.0)"
+	codexAuthOriginator = "codex-tui"
+)
+
 func (a Adapter) call(ctx context.Context, path, contentType string, body []byte, output any, pending bool) error {
-	response, err := a.Fetch(ctx, abi.HTTPRequest{Method: "POST", URL: Issuer + path, Header: map[string][]string{"Content-Type": {contentType}}, Body: body})
+	response, err := a.Fetch(ctx, abi.HTTPRequest{
+		Method: "POST",
+		URL:    Issuer + path,
+		Header: map[string][]string{
+			"Content-Type": {contentType},
+			"User-Agent":   {codexAuthUserAgent},
+			"Originator":   {codexAuthOriginator},
+		},
+		Body: body,
+	})
 	if err != nil {
 		return &abi.Error{Code: abi.CodeHTTPFailed, Message: "Codex authorization request did not complete."}
 	}

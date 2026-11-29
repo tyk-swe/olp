@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-func classifyMiniMax(status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+func classifyMiniMax(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
 	if status != 429 {
 		return Classification{}, false
 	}
@@ -30,11 +30,8 @@ func classifyMiniMax(status int, body []byte, headers http.Header, now time.Time
 }
 
 func minimaxBusinessCode(body []byte) (string, bool) {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10})
-	if err != nil {
-		return "", false
-	}
-	if document.Root().Kind() != oif.Object {
+	document, ok := parseErrorDocument(body)
+	if !ok {
 		return "", false
 	}
 	if code, ok := minimaxDeclaredCode(document.Root()); ok {

@@ -147,12 +147,25 @@ func validToken(token string) bool {
 	return true
 }
 
+const (
+	claudeAuthUserAgent = "claude-cli/2.1.321 (external, cli)"
+	claudeAPIVersion    = "2023-06-01"
+)
+
 func (a Adapter) issue(ctx context.Context, request tokenRequest) (abi.Grant, error) {
 	body, err := json.Marshal(request)
 	if err != nil {
 		return abi.Grant{}, invalid()
 	}
-	tokens, err := authorizationCall[tokenResponse](ctx, a, abi.HTTPRequest{Method: "POST", URL: TokenURL, Header: map[string][]string{"Content-Type": {"application/json"}}, Body: body})
+	tokens, err := authorizationCall[tokenResponse](ctx, a, abi.HTTPRequest{
+		Method: "POST",
+		URL:    TokenURL,
+		Header: map[string][]string{
+			"Content-Type": {"application/json"},
+			"User-Agent":   {claudeAuthUserAgent},
+		},
+		Body: body,
+	})
 	if err != nil {
 		return abi.Grant{}, err
 	}
@@ -160,7 +173,16 @@ func (a Adapter) issue(ctx context.Context, request tokenRequest) (abi.Grant, er
 	if !validToken(tokens.AccessToken) || !strings.EqualFold(tokens.TokenType, "bearer") || tokens.ExpiresIn < 1 || tokens.ExpiresIn > 366*24*60*60 || tokens.RefreshToken != "" && !validToken(tokens.RefreshToken) || request.GrantType == "authorization_code" && tokens.RefreshToken == "" {
 		return abi.Grant{}, invalid()
 	}
-	identity, err := authorizationCall[profile](ctx, a, abi.HTTPRequest{Method: "GET", URL: ProfileURL, Header: map[string][]string{"Authorization": {"Bearer " + tokens.AccessToken}}})
+	identity, err := authorizationCall[profile](ctx, a, abi.HTTPRequest{
+		Method: "GET",
+		URL:    ProfileURL,
+		Header: map[string][]string{
+			"Authorization":     {"Bearer " + tokens.AccessToken},
+			"User-Agent":        {claudeAuthUserAgent},
+			"Anthropic-Version": {claudeAPIVersion},
+			"Anthropic-Beta":    {OAuthBeta},
+		},
+	})
 	if err != nil {
 		return abi.Grant{}, err
 	}

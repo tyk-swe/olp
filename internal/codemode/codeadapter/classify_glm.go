@@ -8,7 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-func classifyGLM(status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+func classifyGLM(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
 	if status != 429 {
 		return Classification{}, false
 	}
@@ -33,8 +33,8 @@ func classifyGLM(status int, body []byte, headers http.Header, now time.Time) (C
 }
 
 func glmEnvelope(body []byte) (string, string, bool) {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10})
-	if err != nil || document.Root().Kind() != oif.Object {
+	document, ok := parseErrorDocument(body)
+	if !ok {
 		return "", "", false
 	}
 	root := document.Root().Members()

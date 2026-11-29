@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,16 +13,21 @@ import (
 	"github.com/tyk-swe/olp/internal/codemode"
 	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
 	"github.com/tyk-swe/olp/internal/codemode/codeplans"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/workerhealth"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const ReadFreshFor = 5 * time.Minute
 
 const (
-	readEvery       = 15 * time.Second
-	readTimeout     = 30 * time.Second
-	readsPerPass    = 50
-	allowanceLockID = int64(0x4f4c505f414c5752)
+	readEvery        = 15 * time.Second
+	readTimeout      = 30 * time.Second
+	readsPerPass     = 50
+	allowanceLockID  = int64(0x4f4c505f414c5752)
+	codexUserAgent   = "codex_cli_rs/0.172.0 (Mac OS 26.5.2; arm64) Apple_Terminal/455"
+	codexOriginator  = "codex_cli_rs"
+	minimaxUserAgent = "claude-cli/2.1.332 (external, cli)"
 )
 
 type DueAccount struct {
@@ -47,13 +51,15 @@ type Locker interface {
 }
 
 type Reader struct {
-	Pool       *pgxpool.Pool
-	Store      Store
-	Authorizer Authorizer
-	Locker     Locker
-	Client     *http.Client
-	Log        *slog.Logger
-	Now        func() time.Time
+	Pool          *pgxpool.Pool
+	Store         Store
+	Authorizer    Authorizer
+	Locker        Locker
+	Egress        *egress.Policy
+	NetworkSecret func(ctx context.Context, providerID, credentialID string) ([]byte, error)
+	Client        *http.Client
+	Log           *slog.Logger
+	Now           func() time.Time
 }
 
 func (r *Reader) now() time.Time {
@@ -186,6 +192,58 @@ func (r *Reader) fetchForAdapter(ctx context.Context, adapter codemode.Adapter, 
 	}
 }
 
+func (r *Reader) httpClient(ctx context.Context, entry DueAccount) (*http.Client, func(), error) {
+	if r.Egress == nil {
+		if r.Client == nil {
+			return nil, nil, errors.New("allowance HTTP client is not configured")
+		}
+		return r.Client, func() {}, nil
+	}
+	var secret []byte
+	if network := entry.Configuration.Options.Network; network != nil && network.CredentialID != "" {
+		if r.NetworkSecret == nil {
+			return nil, nil, errors.New("network credential reader is not configured")
+		}
+		resolved, err := r.NetworkSecret(ctx, entry.Account.ProviderID, network.CredentialID)
+		if err != nil {
+			return nil, nil, err
+		}
+		secret = resolved
+	}
+	client, err := r.Egress.EphemeralClient(entry.Configuration.Options.Network, secret, readTimeout)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, client.CloseIdleConnections, nil
+}
+
+func (r *Reader) fetchJSON(ctx context.Context, entry DueAccount, targetURL string, headers http.Header) ([]byte, bool) {
+	client, cleanup, err := r.httpClient(ctx, entry)
+	if err != nil {
+		r.Log.Warn("code allowance read client unavailable", "account_id", entry.Account.ID, "error", err)
+		return nil, false
+	}
+	defer cleanup()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		r.Log.Warn("code allowance read request could not be built", "account_id", entry.Account.ID, "error", err)
+		return nil, false
+	}
+	request.Header = headers
+	response, err := client.Do(request)
+	if err != nil {
+		r.Log.Warn("code allowance read failed", "account_id", entry.Account.ID, "error", err)
+		return nil, false
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxUsageBytes+1))
+	if err != nil || response.StatusCode != http.StatusOK || len(body) > maxUsageBytes {
+		r.Log.Warn("code allowance read returned no usable body", "account_id", entry.Account.ID, "status", response.StatusCode)
+		return nil, false
+	}
+	return body, true
+}
+
 func (r *Reader) fetchCodex(ctx context.Context, entry DueAccount, now time.Time) (codemode.Allowance, bool) {
 	auth, err := r.Authorizer.AuthorizeCode(ctx, entry.Configuration, entry.Account, codemode.Dispatch{
 		Adapter: codemode.AdapterCodex, Protocol: codemode.ProtocolResponses, ClientPath: "responses",
@@ -194,22 +252,12 @@ func (r *Reader) fetchCodex(ctx context.Context, entry DueAccount, now time.Time
 		r.Log.Warn("code allowance read authorization unavailable", "account_id", entry.Account.ID, "error", err)
 		return codemode.Allowance{}, false
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, UsageURL, nil)
-	if err != nil {
-		r.Log.Warn("code allowance read request could not be built", "account_id", entry.Account.ID, "error", err)
-		return codemode.Allowance{}, false
-	}
-	request.Header = auth.Headers.Clone()
-	request.Header.Set("Accept", "application/json")
-	response, err := r.Client.Do(request)
-	if err != nil {
-		r.Log.Warn("code allowance read failed", "account_id", entry.Account.ID, "error", err)
-		return codemode.Allowance{}, false
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxUsageBytes+1))
-	if err != nil || response.StatusCode != http.StatusOK || len(body) > maxUsageBytes {
-		r.Log.Warn("code allowance read returned no usable usage", "account_id", entry.Account.ID, "status", response.StatusCode)
+	headers := auth.Headers.Clone()
+	headers.Set("Accept", "application/json")
+	headers.Set("User-Agent", codexUserAgent)
+	headers.Set("Originator", codexOriginator)
+	body, ok := r.fetchJSON(ctx, entry, UsageURL, headers)
+	if !ok {
 		return codemode.Allowance{}, false
 	}
 	allowance, ok := ParseUsage(body, now)
@@ -232,7 +280,7 @@ func remainsURL(profileID string) (string, bool) {
 }
 
 func (r *Reader) fetchMiniMax(ctx context.Context, entry DueAccount, now time.Time) (codemode.Allowance, bool) {
-	url, ok := remainsURL(entry.Configuration.ProfileID)
+	targetURL, ok := remainsURL(entry.Configuration.ProfileID)
 	if !ok {
 		return codemode.Allowance{}, false
 	}
@@ -247,22 +295,11 @@ func (r *Reader) fetchMiniMax(ctx context.Context, entry DueAccount, now time.Ti
 		r.Log.Warn("code allowance read authorization has no bearer credential for the remains endpoint", "account_id", entry.Account.ID)
 		return codemode.Allowance{}, false
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		r.Log.Warn("code allowance read request could not be built", "account_id", entry.Account.ID, "error", err)
-		return codemode.Allowance{}, false
-	}
-	request.Header = auth.Headers.Clone()
-	request.Header.Set("Accept", "application/json")
-	response, err := r.Client.Do(request)
-	if err != nil {
-		r.Log.Warn("code allowance read failed", "account_id", entry.Account.ID, "error", err)
-		return codemode.Allowance{}, false
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxUsageBytes+1))
-	if err != nil || response.StatusCode != http.StatusOK || len(body) > maxUsageBytes {
-		r.Log.Warn("code allowance read returned no usable remains", "account_id", entry.Account.ID, "status", response.StatusCode)
+	headers := auth.Headers.Clone()
+	headers.Set("Accept", "application/json")
+	headers.Set("User-Agent", minimaxUserAgent)
+	body, ok := r.fetchJSON(ctx, entry, targetURL, headers)
+	if !ok {
 		return codemode.Allowance{}, false
 	}
 	allowance, parsed := ParseRemains(body, entry.Account.Models, now)
