@@ -189,7 +189,7 @@ func StartProcessAttempt(t *testing.T, pool *pgxpool.Pool, env Environment, addr
 		// A different process may have acquired the released private address.
 		// Its health response cannot establish that our child is ready.
 		if !strings.Contains(dumpLog(), `"msg":"listener started"`) {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(10 * time.Millisecond)
 			continue
 		}
 		response, err := client.Get("http://" + private + "/health/live")
@@ -200,7 +200,7 @@ func StartProcessAttempt(t *testing.T, pool *pgxpool.Pool, env Environment, addr
 				return &Service{T: t, Pool: pool, Origin: origin, Env: env}
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	stopChild()
 	t.Fatalf("olp was not live after %s\n%s", StartupLimit, dumpLog())

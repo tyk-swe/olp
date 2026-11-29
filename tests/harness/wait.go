@@ -15,7 +15,7 @@ func Eventually(t testing.TB, what string, limit time.Duration, check func() (bo
 			return
 		}
 		last = detail
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("%s did not happen within %s: %s", what, limit, last)
 }

@@ -103,8 +103,23 @@ func (s *service) seedCanary(owner *harness.Caller, vendorURL string) canaryFixt
 	policy := s.Want(owner, "POST", "/api/v1/guardrail-policies", map[string]any{"name": "canary-policy", "project_id": project, "entries": []any{}}, harness.Idempotent(), http.StatusCreated)
 	s.Want(owner, "POST", "/api/v1/guardrail-policies/"+policy["policy_id"].(string)+"/activate", map[string]any{"revision_id": policy["revision_id"]}, harness.Idempotent(harness.ETag(policy)), http.StatusNoContent)
 	attachment := s.Want(owner, "POST", "/api/v1/guardrail-attachments", map[string]any{"scope": "installation", "scope_id": "installation", "policy_revision_id": policy["revision_id"], "order": 0}, harness.Idempotent(), http.StatusCreated)
+	routeID, ok := activated["route_id"].(string)
+	if !ok {
+		s.T.Fatalf("activated route missing string route_id: %v", activated)
+	}
+	keyID, ok := key["id"].(string)
+	if !ok {
+		s.T.Fatalf("canary key missing string id: %v", key)
+	}
+	preview := "/api/v1/guardrails/preview?" + url.Values{
+		"route_id":   {routeID},
+		"api_key_id": {keyID},
+		"operation":  {"generation"},
+		"surface":    {"openai-chat"},
+		"mode":       {"unary"},
+	}.Encode()
 	s.Eventually("the canary runtime snapshot being ready", harness.StartupLimit, func() (bool, string) {
-		status, raw := s.Do(owner, "GET", "/api/v1/health/ready", nil, nil)
+		status, raw := s.Do(owner, "GET", preview, nil, nil)
 		return status == http.StatusOK, describe(status, raw)
 	})
 	return canaryFixture{

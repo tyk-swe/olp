@@ -6,15 +6,21 @@ source scripts/lib/test.sh
 case ${1:-} in
   api)
     shift
-    start_services
-    build_binary
+    prepare_services
+    start_binary_build
+    start_service_containers
+    finish_builds
     go_suite 'e2e api' -tags e2e -parallel 8 -timeout=20m ./tests/e2e "$@"
     ;;
   browser)
     shift
-    start_services
-    build_binary
-    start_console_stack
+    prepare_services
+    start_binary_build
+    start_vendor_build
+    start_console_build
+    start_service_containers
+    finish_builds
+    launch_console_stack
     timed_suite 'e2e browser' pnpm --dir console exec playwright test "$@"
     ;;
   *)

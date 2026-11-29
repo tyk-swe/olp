@@ -64,14 +64,19 @@ trap cleanup_temp_files EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-start_services() {
+prepare_services() {
   test_scratch=$(mktemp -d)
   test_processes=()
+  test_build_pids=()
+  test_build_logs=()
   test_compose=(docker compose -p "olp-test-$$" -f deploy/compose.dev.yaml -f deploy/compose.test.yaml)
   export OLP_POSTGRES_PORT=0 OLP_VALKEY_PORT=0
   trap stop_services EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+}
+
+start_service_containers() {
   "${test_compose[@]}" up -d --wait --wait-timeout 180 postgres valkey
   local postgres valkey
   postgres=$("${test_compose[@]}" port postgres 5432 | head -n 1)
@@ -80,23 +85,58 @@ start_services() {
   export OLP_TEST_VALKEY_URL="redis://:olp-local@$valkey/0"
 }
 
-build_binary() {
+start_services() {
+  prepare_services
+  start_service_containers
+}
+
+start_build() {
+  local log="$test_scratch/$1-build.log"
+  shift
+  "$@" >"$log" 2>&1 &
+  test_build_logs+=("$log")
+  test_build_pids+=("$!")
+}
+
+finish_builds() {
+  local status=0 index
+  for index in "${!test_build_pids[@]}"; do
+    if wait "${test_build_pids[$index]}"; then
+      continue
+    fi
+    cat "${test_build_logs[$index]}" >&2
+    status=1
+  done
+  test_build_pids=()
+  test_build_logs=()
+  return "$status"
+}
+
+start_binary_build() {
   local version
   version=$(jq -er .version package.json)
-  CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags="-X main.Version=$version" -o "$test_scratch/olp" ./cmd/olp
   export OLP_TEST_BINARY="$test_scratch/olp"
+  start_build olp env CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags="-X main.Version=$version" -o "$OLP_TEST_BINARY" ./cmd/olp
+}
+
+build_binary() {
+  start_binary_build
+  finish_builds
+}
+
+start_vendor_build() {
+  start_build vendor go build -mod=readonly -trimpath -o "$test_scratch/vendor" ./tests/harness/cmd/vendor
+}
+
+start_console_build() {
+  start_build console pnpm --dir console build
 }
 
 free_port() {
   python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
 
-start_console_stack() {
-  go build -mod=readonly -trimpath -o "$test_scratch/vendor" ./tests/harness/cmd/vendor
-  pnpm --dir console build >"$test_scratch/console-build.log" 2>&1 || {
-    cat "$test_scratch/console-build.log" >&2
-    return 1
-  }
+launch_console_stack() {
   # shellcheck source=scripts/secrets.sh
   source scripts/secrets.sh "$test_scratch/secrets"
   local public private vendor olp_pid vendor_pid
@@ -129,7 +169,7 @@ start_console_stack() {
       ready=true
       break
     fi
-    sleep 0.5
+    sleep 0.05
   done
   [[ $ready == true ]] || { echo 'olp did not become live in time' >&2; return 1; }
   export OLP_E2E_ORIGIN=http://$public OLP_E2E_VENDOR=http://$vendor
@@ -143,6 +183,10 @@ stop_services() {
   if [[ $status -ne 0 ]]; then
     [[ ! -s ${test_scratch:-}/olp.log ]] || tail -n 40 "$test_scratch/olp.log" >&2
     [[ ! -s ${test_scratch:-}/vendor.log ]] || tail -n 40 "$test_scratch/vendor.log" >&2
+  fi
+  if [[ ${#test_build_pids[@]} -gt 0 ]]; then
+    kill "${test_build_pids[@]}" 2>/dev/null || true
+    wait "${test_build_pids[@]}" 2>/dev/null || true
   fi
   if [[ ${#test_processes[@]} -gt 0 ]]; then
     kill "${test_processes[@]}" 2>/dev/null || true

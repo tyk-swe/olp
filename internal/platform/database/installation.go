@@ -26,15 +26,32 @@ func SetInstallationBudgetPolicy(ctx context.Context, tx pgx.Tx, id string, enco
 	return err
 }
 
+const RuntimeChangeChannel = "olp_runtime_change"
+
 func AdvanceInstallationAuthority(ctx context.Context, tx pgx.Tx, authorityID string) (string, int64, error) {
 	var id string
 	var sequence int64
-	err := tx.QueryRow(ctx, "UPDATE olp.installation SET authority_id=$1,authority_sequence=authority_sequence+1 WHERE singleton RETURNING authority_id::text,authority_sequence", authorityID).Scan(&id, &sequence)
-	return id, sequence, err
+	if err := tx.QueryRow(ctx, "UPDATE olp.installation SET authority_id=$1,authority_sequence=authority_sequence+1 WHERE singleton RETURNING authority_id::text,authority_sequence", authorityID).Scan(&id, &sequence); err != nil {
+		return "", 0, err
+	}
+	if err := notifyRuntimeChange(ctx, tx); err != nil {
+		return "", 0, err
+	}
+	return id, sequence, nil
 }
 
 func NextReleaseSequence(ctx context.Context, tx pgx.Tx) (int64, error) {
 	var sequence int64
-	err := tx.QueryRow(ctx, "UPDATE olp.installation SET release_sequence=release_sequence+1 WHERE singleton RETURNING release_sequence").Scan(&sequence)
-	return sequence, err
+	if err := tx.QueryRow(ctx, "UPDATE olp.installation SET release_sequence=release_sequence+1 WHERE singleton RETURNING release_sequence").Scan(&sequence); err != nil {
+		return 0, err
+	}
+	if err := notifyRuntimeChange(ctx, tx); err != nil {
+		return 0, err
+	}
+	return sequence, nil
+}
+
+func notifyRuntimeChange(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SELECT pg_notify($1,'')", RuntimeChangeChannel)
+	return err
 }
