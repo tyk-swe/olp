@@ -19,11 +19,11 @@
 </script>
 
 <p class="section-help">
-  Each tree pins one account per model at first use, at most one per
-  subscription, and its parents, children, resumes, reconnects and compaction
-  stay there. Recovery changes the account only after proven nonexecution and
-  safe continuation checks, revoked permissions still refuse access, and
-  retiring a tree is permanent.
+  Each tree pins one account per model at first use, with at most one account of
+  each subscription family, and its parents, children, resumes, reconnects and
+  compaction stay there. Recovery changes the account only after proven
+  nonexecution and safe continuation checks, revoked permissions still refuse
+  access, and retiring a tree is permanent.
 </p>
 {#each items as item (item.id)}
   {#snippet actions()}

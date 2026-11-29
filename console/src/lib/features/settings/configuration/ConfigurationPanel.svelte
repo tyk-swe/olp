@@ -221,9 +221,9 @@
   <h2 id="promotion-title">Configuration promotion</h2>
   <p class="section-help">
     Export a copy of the configuration without secrets, then plan and apply it
-    on another installation or project. Providers and routes arrive as drafts,
-    and coding routes keep their draft and latest publication after you enroll
-    and bind them at the destination.
+    on another installation or project. Providers and ordinary routes arrive as
+    drafts. Coding routes keep their draft and latest publication, which goes
+    live when you apply, so enroll destination credentials and bind them first.
   </p>
 
   <div class="card stack-card">

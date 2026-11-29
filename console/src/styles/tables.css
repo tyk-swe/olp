@@ -77,6 +77,10 @@
 }
 
 @media (max-width: 40rem) {
+  .data-table code {
+    overflow-wrap: break-word;
+  }
+
   .table-shell .data-table :is(th, td):first-child:not(:only-child) {
     position: sticky;
     z-index: 1;

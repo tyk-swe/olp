@@ -129,7 +129,7 @@
 
 <PageHeader
   title="Plugins"
-  description="Add provider authentication and hosting. Plugins run confined, and an owner approves their declared origins before use."
+  description="Add provider authentication and hosting. Uploaded modules run confined, and an owner approves their declared origins before use. A deployment can also enable unconfined plugins, which an owner permits one by one."
 />
 {#if error}<div class="notice">
     <Callout tone="danger">{error}</Callout>

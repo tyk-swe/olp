@@ -108,9 +108,9 @@
           {#if result.unverified.length}
             <h4>Unverified omissions</h4>
             <p class="muted">
-              These published models are absent, but no earlier complete listing
-              for this endpoint and credential version exists to compare, so
-              they are not marked missing.
+              These published models are absent, but they have no record of
+              appearing in a complete listing for this endpoint, API version and
+              credential version, so they are not marked missing.
             </p>
             <ul>
               {#each result.unverified as model (model.upstream_model)}

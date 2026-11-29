@@ -69,10 +69,11 @@
   referenceError={keys.error}
 >
   <p class="section-help">
-    Every matching budget reserves a proven safe bound before each generation,
-    without injecting an output limit, and refuses operations with no proven
-    bound. Earlier and unknown consumption count, disabling keeps reservations,
-    scope cannot change and all matching budgets apply together.
+    Budgets are optional. Every enabled matching budget reserves a proven safe
+    bound before each generation, without injecting an output limit. Operations
+    with no proven bound are refused only when an enabled budget matches.
+    Earlier and unknown consumption count, disabling a budget keeps its
+    reservations, scope cannot change and all matching budgets apply together.
   </p>
   <div class="form-field">
     <label for="code-budget-route">Route scope</label>
