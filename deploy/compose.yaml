@@ -117,7 +117,7 @@ services:
       - ALL
 
   cache:
-    image: valkey/valkey-bundle:9.1.4@sha256:c64007296a2a38398d4be63847e1c9890954e45574c16cbe607883ba71c6b985
+    image: valkey/valkey-bundle:9.2.0@sha256:cc210fe648eea982a9b3d76c429859ca150e2b653aa9b3cd81e58c9b49940404
     profiles: [cache]
     environment:
       VALKEY_EXTRA_FLAGS: '--maxmemory 256mb --maxmemory-policy allkeys-lru --save "" --appendonly no'
