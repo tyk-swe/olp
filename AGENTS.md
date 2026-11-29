@@ -1,4 +1,4 @@
-This project is created and maintained by xodud (@xodudrkd on Twitter/X, xodud on Discord)
+This project is created and maintained by xodud (@tyk-swe on GitHub, @xodudrkd on Twitter/X, xodud on Discord)
 
 Do not write comments unless they are any of:
 
