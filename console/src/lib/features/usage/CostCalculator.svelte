@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { readResult } from '#lib/editing/result.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
   import { errorMessage } from '#lib/management/http.js';
@@ -239,8 +240,8 @@
       </div>
       {#if routeError}<p class="field-error" role="alert">{routeError}</p>{/if}
       {#if routeResult}
-        <div class="table-wrap">
-          <table>
+        <ScrollTable label="Simulated target costs">
+          <table class="data-table">
             <thead>
               <tr>
                 <th scope="col">Target</th><th scope="col">Eligible</th><th
@@ -272,7 +273,7 @@
                 </tr>{/each}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       {/if}
     {:else}
       <CalculatorUsageFields
@@ -345,9 +346,6 @@
   }
   .quote-result dt {
     color: var(--foreground-muted);
-  }
-  .table-wrap {
-    overflow-x: auto;
   }
   td small {
     display: block;

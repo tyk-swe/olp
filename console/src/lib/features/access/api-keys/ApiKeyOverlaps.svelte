@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatDate } from '#lib/format.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
 
@@ -14,7 +15,7 @@
       hits. They can lag or be incomplete. A missing timestamp does not mean all
       clients have switched.
     </p>
-    <div class="table-shell">
+    <ScrollTable label="Overlapping secrets">
       <table class="data-table">
         <thead>
           <tr>
@@ -53,6 +54,6 @@
           {/each}
         </tbody>
       </table>
-    </div>
+    </ScrollTable>
   </section>
 {/if}
