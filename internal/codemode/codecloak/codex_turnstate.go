@@ -52,7 +52,7 @@ func (s *TurnStateStore) Capture(accountID, sessionID string, headers http.Heade
 	if s.byState == nil {
 		s.byState = make(map[string]turnStateRecord)
 	}
-	if len(s.byState) >= turnStateMaxEntries {
+	if len(s.byState) >= turnStateMaxEntries || len(s.byTurn) >= turnStateMaxEntries {
 		s.evictLocked(now)
 	}
 	rec := turnStateRecord{accountID: accountID, state: state, updatedAt: now}
@@ -120,6 +120,8 @@ func (s *TurnStateStore) evictLocked(now time.Time) {
 	}
 	if len(s.byState) >= turnStateMaxEntries {
 		s.byState = make(map[string]turnStateRecord)
+	}
+	if len(s.byTurn) >= turnStateMaxEntries {
 		s.byTurn = make(map[string]turnStateRecord)
 	}
 }

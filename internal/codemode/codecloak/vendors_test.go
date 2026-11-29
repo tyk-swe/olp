@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -293,5 +294,40 @@ func TestPlanProfilesSuppressGoDefaultUserAgent(t *testing.T) {
 				t.Fatalf("User-Agent = %#v (present=%v), want [%q]", vals, present, tc.wantUA)
 			}
 		})
+	}
+}
+
+func TestTurnStateStoreBoundsSessionIndexWithReusedState(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	store := NewTurnStateStore()
+	store.now = func() time.Time { return now }
+	hdr := http.Header{"X-Codex-Turn-State": {"shared-turn-state"}}
+
+	for i := range turnStateMaxEntries {
+		store.Capture("acct-1", "sess-"+strconv.Itoa(i), hdr)
+	}
+	if len(store.byTurn) != turnStateMaxEntries {
+		t.Fatalf("byTurn len = %d, want %d", len(store.byTurn), turnStateMaxEntries)
+	}
+
+	now = now.Add(turnStateTTL + time.Second)
+	store.Capture("acct-1", "sess-fresh", hdr)
+	if len(store.byTurn) != 1 {
+		t.Fatalf("byTurn len after expired sweep = %d, want 1", len(store.byTurn))
+	}
+	if got := store.Get("acct-1", "sess-fresh"); got != "shared-turn-state" {
+		t.Fatalf("fresh session state = %q, want shared-turn-state", got)
+	}
+
+	for i := range turnStateMaxEntries + 50 {
+		store.Capture("acct-1", "live-"+strconv.Itoa(i), hdr)
+	}
+	if len(store.byTurn) > turnStateMaxEntries {
+		t.Fatalf("byTurn exceeded cap: %d > %d", len(store.byTurn), turnStateMaxEntries)
+	}
+	if !store.BelongsToAccount("acct-1", "shared-turn-state") {
+		t.Fatalf("expected active state ownership to remain intact after byTurn cap reset")
 	}
 }
