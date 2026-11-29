@@ -6,6 +6,8 @@ The console is the browser interface at an installation's public origin. It mana
 
 A sidebar on the left groups every page into five sections. **Build** holds Providers, Models, Routes, Guardrails, Code mode and Plugins. **Agents** holds Agents and tools, MCP servers, Activity, Investigations and My connections. **Access** holds API keys, Projects, Organizations, Members and Identity. **Spend** holds Usage, Budgets and Pricing. **Observe** holds Requests, Media jobs, Provider resources, Notifications, Exports, Health and the Audit log. **Overview** and **Playground** sit above the sections, while **Settings** and the account menu (**Your profile**) sit at the bottom. On narrow screens the sidebar opens from the menu button in the top bar.
 
+The console follows the light or dark appearance of the operating system. The theme toggle at the bottom of the sidebar switches between System, Light and Dark, and the browser remembers the choice. The sign-in, setup, error and public catalog pages offer the same toggle.
+
 Pages with several views show them as tabs, and every tab has its own address so a link or browser refresh returns to the same view. Breadcrumbs above the page title show where the page sits. The sidebar and tabs hide pages the signed-in member's role cannot open, and when no serving gateway is connected to the installation, navigation also hides gateway-dependent views while keeping control-plane views available.
 
 Press Ctrl+K, or Cmd+K on macOS, to open the command palette. It searches every page and tab the member can open and offers create actions such as adding a provider, creating a route, creating an API key, inviting a member or starting an investigation.

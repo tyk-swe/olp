@@ -82,26 +82,6 @@
   --duration-popover-exit: 125ms;
   --duration-dialog: 240ms;
   --duration-dialog-exit: 200ms;
-
-  --radius-control: var(--radius-field);
-  --signal: var(--foreground);
-  --signal-soft: var(--surface-hover);
-  --accent: var(--foreground);
-  --accent-soft: var(--surface-hover);
-  --accent-strong: var(--foreground);
-  --color-accent-500: var(--foreground);
-  --metric: var(--success);
-  --caution: var(--warning);
-  --foreground-hover: var(--foreground);
-  --text-heading-lg: var(--text-display);
-  --motion: 0s linear;
-  --dur-fast: var(--duration-press);
-  --dur-enter: var(--duration-dialog);
-  --dur-slow: var(--duration-dialog);
-  --button-fill: var(--primary);
-  --button-fill-hover: var(--primary-hover);
-  --button-fill-text: var(--primary-foreground);
-  --ring: color-mix(in srgb, var(--focus) 20%, transparent);
 }
 
 :root[data-theme='light'] {
