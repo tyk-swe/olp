@@ -43,6 +43,7 @@ jobs:
               - '!**/*.md'
               - '!docs/**'
               - '!LICENSE'
+              - '!NOTICE'
               - '!skills-lock.json'
               - '!.agents/**'
               - '!.claude/**'
@@ -105,6 +106,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/actions/setup/**'
             helm:
+              - 'LICENSE'
               - 'deploy/helm/**'
               - 'deploy/monitoring/**'
               - 'scripts/check-helm.sh'

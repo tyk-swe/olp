@@ -2,6 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if ! cmp -s LICENSE deploy/helm/LICENSE; then
+  echo 'deploy/helm/LICENSE must match the root LICENSE' >&2
+  exit 1
+fi
+
 awk '
   /^helm (install|upgrade)[[:space:]]/ {
     command = $0

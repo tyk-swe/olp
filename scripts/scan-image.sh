@@ -34,6 +34,8 @@ mkdir -p "$reports/native-inventory"
 docker cp "$container:/usr/share/doc/openllmproxy/." "$reports/native-inventory"
 docker rm "$container" >/dev/null
 container=
+test -s "$reports/native-inventory/LICENSE"
+test -s "$reports/native-inventory/NOTICE"
 test -s "$reports/native-inventory/TIKTOKEN-LICENSE"
 test -s "$reports/native-inventory/native-link.txt"
 count=0

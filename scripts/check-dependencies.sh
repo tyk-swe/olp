@@ -33,8 +33,14 @@ printf '%s  %s\n' bd939b3a0ca7ffedd7444240915f4f297f09739fa9d07bac8c85ec4ea8c94c
 # unknown. Pin the reviewed notice.
 asm_dir=$(go list -m -f '{{.Dir}}' github.com/segmentio/asm)
 printf '%s  %s\n' cca993712df289a5958bdef69031a5dac0f951ac15afeb313f9eeea55ed59443 "$asm_dir/LICENSE" | sha256sum --check --status
-go run github.com/google/go-licenses/v2@v2.0.1 check ./cmd/olp --ignore=github.com/oapi-codegen/nullable --ignore=github.com/apache/arrow/go/v15 --ignore=github.com/segmentio/asm \
-  --allowed_licenses=AGPL-3.0,AGPL-3.0-only,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,MIT,MPL-2.0,Unicode-DFS-2016,Unicode-3.0
+# Ignore the root module so third-party AGPL dependencies cannot slip past the
+# allowlist and block future relicensing or commercial licensing.
+go run github.com/google/go-licenses/v2@v2.0.1 check ./cmd/olp \
+  --ignore=github.com/tyk-swe/olp \
+  --ignore=github.com/oapi-codegen/nullable \
+  --ignore=github.com/apache/arrow/go/v15 \
+  --ignore=github.com/segmentio/asm \
+  --allowed_licenses=Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,MIT,MPL-2.0,Unicode-DFS-2016,Unicode-3.0
 # The OpenAI rank files embedded for token estimation are data under tiktoken's
 # MIT license, which ships beside them and in the image. Pin the reviewed notice.
 tiktoken_notice=internal/domain/operations/tokenization/estimate/ranks/LICENSE

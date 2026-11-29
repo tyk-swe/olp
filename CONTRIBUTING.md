@@ -149,6 +149,23 @@ During 0.x, target the current storage, configuration and management API formats
 Compatibility with provider protocols and official OpenAI, Anthropic and Gemini
 SDKs remains part of the product contract.
 
+## Licensing and contributor agreement
+
+All contributions to OpenLLMProxy are accepted under the
+[Contributor License Agreement](CLA.md). You retain copyright ownership of your
+contributions and grant OpenLLMProxy Maintainers (`tyk-swe`) a perpetual,
+irrevocable copyright and patent license that includes the right to sublicense
+and relicense contributions under alternative open-source, source-available or
+commercial licenses.
+
+Before opening a pull request, read [CLA.md](CLA.md) and confirm acceptance in
+the [PR template](.github/PULL_REQUEST_TEMPLATE.md). If you contribute as part
+of your employment or on behalf of an organization, make sure you have
+authority to grant those rights. Do not include third-party code or data unless
+its license is explicitly documented and compatible with the dependency policy
+below. See [LICENSING.md](LICENSING.md) for the full scope of `AGPL-3.0-only`
+across code, SDKs, plugin templates and documentation.
+
 ## Dependency policy
 
 Use current stable dependencies and update Go and pnpm through their package
@@ -156,10 +173,15 @@ managers. Commit the corresponding lockfiles with each update.
 `scripts/check-dependencies.sh` verifies that `deploy/Dockerfile` matches the
 Go toolchain in `go.mod`, the Node.js release in `.nvmrc`, and `packageManager`
 in root `package.json`, then checks reachable Go vulnerabilities, licenses and
-production JavaScript packages. A reachable advisory that was reviewed and does
-not apply is accepted there by pinning its ID and `modified` time, so a revised
-record fails the check again. Image qualification also scans runtime and build
-SBOMs and retains native linking and license evidence.
+production JavaScript packages. The Go license check ignores the root module
+itself and rejects third-party strong-copyleft dependencies (such as AGPL, GPL
+or LGPL) so the repository stays eligible for future relicensing and commercial
+licensing. `scripts/check-helm.sh` also verifies that `deploy/helm/LICENSE`
+matches the root `LICENSE`. A reachable advisory that was reviewed and does
+not apply is accepted in `scripts/check-dependencies.sh` by pinning its ID and
+`modified` time, so a revised record fails the check again. Image qualification
+also scans runtime and build SBOMs and retains native linking and license
+evidence.
 
 The embedded OpenAI token ranks carry their MIT notice and SHA-256 checks,
 while oracle fixtures use test-only tiktoken under `tests/fixtures/tokens`.

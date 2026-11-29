@@ -47,7 +47,7 @@ LABEL org.opencontainers.image.source="https://github.com/tyk-swe/olp" \
 COPY --from=go-build /out/olp /usr/local/bin/olp
 COPY --from=go-build /out/*LICENSE* /out/*txt /usr/share/doc/openllmproxy/
 COPY --from=console-build /src/console/build /opt/olp/console
-COPY LICENSE /usr/share/doc/openllmproxy/
+COPY LICENSE NOTICE /usr/share/doc/openllmproxy/
 COPY --from=go-build --chown=65532:65532 /rootfs/run/olp /run/olp
 ENV OLP_CONSOLE_DIR=/opt/olp/console OLP_LISTEN_ADDR=0.0.0.0:8080 OLP_OBSERVABILITY_LISTEN_ADDR=0.0.0.0:9090
 EXPOSE 8080 9090

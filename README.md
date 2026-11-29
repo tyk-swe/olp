@@ -33,6 +33,15 @@ compatibility, upgrade, mixed-version or rollback promises.
 
 ## License and participation
 
-OpenLLMProxy is licensed under AGPL-3.0-only. Report vulnerabilities privately
-under the [security policy](SECURITY.md). Participation follows the
+OpenLLMProxy is licensed under [AGPL-3.0-only](LICENSE), including Section 13
+source disclosure obligations for modified network deployments. The project
+owner reserves the right to change the license for future releases and to offer
+commercial or alternative licenses. See the [licensing policy](LICENSING.md)
+and [NOTICE](NOTICE) for full scope, trademark terms and commercial licensing
+inquiries (`support@mail.tyk.sh`).
+
+All contributions are governed by the [Contributor License Agreement](CLA.md),
+which grants the project owner sublicensing and relicensing rights while you
+retain copyright in your work. Report vulnerabilities privately under the
+[security policy](SECURITY.md). Participation follows the
 [Code of Conduct](CODE_OF_CONDUCT.md).
