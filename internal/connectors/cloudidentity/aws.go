@@ -1,10 +1,7 @@
 package cloudidentity
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"io"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -12,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
 const storedLimit = 16384
@@ -35,9 +34,7 @@ func staticAWSCredentials(ctx context.Context, secret []byte) (aws.Credentials, 
 		SecretAccessKey string `json:"secret_access_key"`
 		SessionToken    string `json:"session_token"`
 	}
-	d := json.NewDecoder(bytes.NewReader(secret))
-	d.DisallowUnknownFields()
-	if len(secret) > storedLimit || d.Decode(&key) != nil || d.Decode(new(any)) != io.EOF ||
+	if len(secret) > storedLimit || oif.DecodeStrict(secret, &key) != nil ||
 		!printable(key.AccessKeyID, 16, 256) || !printable(key.SecretAccessKey, 16, 1024) ||
 		key.SessionToken != "" && !printable(key.SessionToken, 1, 8192) {
 		return aws.Credentials{}, ErrRejected

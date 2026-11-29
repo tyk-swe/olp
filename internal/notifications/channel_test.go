@@ -209,6 +209,13 @@ func TestOpenRejectsUnsupportedType(t *testing.T) {
 	}
 }
 
+func TestDecodeKnownFieldsRejectsTrailingTokens(t *testing.T) {
+	t.Parallel()
+	if _, err := decodeKnownFields[struct{}](json.RawMessage(`{} {}`)); err == nil {
+		t.Fatal("decodeKnownFields accepted trailing JSON object")
+	}
+}
+
 type capturedRequest struct {
 	uri, contentType, signature string
 	body                        []byte

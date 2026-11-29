@@ -1,16 +1,15 @@
 package cloudidentity
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
 func (s *Source) AzureToken(ctx context.Context, key Key, credential Credential, scope string) (string, error) {
@@ -54,9 +53,7 @@ func entraCredentials(transport http.RoundTripper) func(Credential) (azcore.Toke
 			ClientID     string `json:"client_id"`
 			ClientSecret string `json:"client_secret"`
 		}
-		d := json.NewDecoder(bytes.NewReader(credential.secret))
-		d.DisallowUnknownFields()
-		if len(credential.secret) > storedLimit || d.Decode(&application) != nil || d.Decode(new(any)) != io.EOF ||
+		if len(credential.secret) > storedLimit || oif.DecodeStrict(credential.secret, &application) != nil ||
 			!printable(application.TenantID, 1, 128) || !printable(application.ClientID, 1, 128) ||
 			!printable(application.ClientSecret, 1, 1024) {
 			return nil, ErrRejected

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -156,13 +157,11 @@ func decodeCredential(raw []byte, strict bool, into any, shape string) error {
 	if !strict {
 		return json.Unmarshal(raw, into)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(into); err != nil {
+	if err := oif.DecodeStrict(raw, into); err != nil {
+		if errors.Is(err, oif.ErrTrailingData) {
+			return errors.New("credential must be one JSON document")
+		}
 		return errors.New(shape)
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return errors.New("credential must be one JSON document")
 	}
 	return nil
 }

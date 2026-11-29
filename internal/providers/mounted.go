@@ -1,8 +1,6 @@
 package providers
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -36,9 +34,7 @@ func LoadMounted(path string, policy *egress.Policy) (map[string]release.Mounted
 	if _, err := oif.ParseJSON(data, oif.Limits{MaxBytes: 4 << 20}); err != nil {
 		return nil, errors.New("ambiguous mounted connector configuration")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&document) != nil || decoder.Decode(new(any)) != io.EOF || len(document.Providers) > 2000 {
+	if oif.DecodeStrict(data, &document) != nil || len(document.Providers) > 2000 {
 		return nil, errors.New("invalid mounted connector configuration")
 	}
 	out := map[string]release.MountedProvider{}

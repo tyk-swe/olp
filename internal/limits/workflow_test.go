@@ -1,6 +1,9 @@
 package limits
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func workflowInt(value int64) *int64 { return &value }
 
@@ -83,5 +86,11 @@ func TestWorkflowLimitsSelectTheMostRestrictiveConfiguredValue(t *testing.T) {
 	}
 	if got := MinWorkflowCost(workflowCost("0"), workflowCost("0.01")); got == nil || *got != "0" {
 		t.Fatalf("zero cost cap = %v, want 0", got)
+	}
+}
+
+func TestParseWorkflowBoundsRejectsTrailingTokens(t *testing.T) {
+	if _, ok := ParseWorkflowBounds(json.RawMessage(`{"max_iterations":4} {"max_iterations":8}`)); ok {
+		t.Fatal("ParseWorkflowBounds accepted trailing JSON object")
 	}
 }

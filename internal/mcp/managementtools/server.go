@@ -245,10 +245,7 @@ func (server *MCP) callManagementTool(r *http.Request, principal authz.Principal
 		Arguments client.Arguments `json:"arguments"`
 		Meta      json.RawMessage  `json:"_meta,omitempty"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(request.Params))
-	decoder.DisallowUnknownFields()
-	decoder.UseNumber()
-	if err := decoder.Decode(&params); err != nil {
+	if err := oif.DecodeStrictUseNumber(request.Params, &params); err != nil {
 		return rpcFailure(request.ID, -32602, "Invalid tool arguments"), nil
 	}
 	operation, ok := client.Lookup(params.Name)

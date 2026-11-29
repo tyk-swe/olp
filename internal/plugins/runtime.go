@@ -29,6 +29,7 @@ import (
 	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -348,9 +349,7 @@ func decodeResult(out *output, method string, response abi.Response, result any)
 	if result == nil {
 		return nil
 	}
-	decoder := json.NewDecoder(bytes.NewReader(response.Result))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(result); err != nil {
+	if err := oif.DecodeStrict(response.Result, result); err != nil {
 		return refuse(CodeFailed, "The plugin's result does not match the "+method+" result.")
 	}
 	return nil

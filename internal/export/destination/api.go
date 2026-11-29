@@ -1,12 +1,10 @@
 package destination
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -21,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -347,9 +346,7 @@ func (a *API) filter(ctx context.Context, q database.Queryer, raw json.RawMessag
 		return Filter{}, nil
 	}
 	var input Filter
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+	if err := oif.DecodeStrict(raw, &input); err != nil {
 		return Filter{}, problem.Invalid("filter", "filter must be an object with project, route and outcome fields")
 	}
 	project, err := filterProject(ctx, q, input.Project, sinkProject)

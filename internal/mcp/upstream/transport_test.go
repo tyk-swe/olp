@@ -281,3 +281,9 @@ func TestStreamableRepliesPreserveSSEFraming(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeToolResultRejectsTrailingTokens(t *testing.T) {
+	if _, err := decodeToolResult(json.RawMessage(`{"content":[]} {"content":[]}`)); err == nil {
+		t.Fatal("decodeToolResult accepted trailing JSON object")
+	}
+}

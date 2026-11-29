@@ -83,19 +83,6 @@ func ValidateFields(backend string, fields Fields) error {
 	return nil
 }
 
-func strictDecode(raw []byte, target any) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	d.DisallowUnknownFields()
-	if err := d.Decode(target); err != nil {
-		return err
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return errors.New("one JSON value required")
-	}
-	return nil
-}
-
 // Encode refuses every control that the chosen backend cannot represent.
 func Encode(backend, resource string, fields Fields, raw []byte) ([]byte, error) {
 	if doc, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: 1 << 20}); err != nil || doc.Root().Kind() != oif.Object {
@@ -108,7 +95,7 @@ func Encode(backend, resource string, fields Fields, raw []byte) ([]byte, error)
 		return nil, err
 	}
 	var q Query
-	if err := strictDecode(raw, &q); err != nil {
+	if err := oif.DecodeStrictUseNumber(raw, &q); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(q.Query) == "" || len(q.Query) > 20000 {

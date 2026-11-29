@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -313,13 +314,11 @@ func decode(raw json.RawMessage, into any) error {
 	if len(raw) == 0 || len(raw) > 128<<10 || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 		return errors.New("invalid guardrail configuration")
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(into); err != nil {
+	if err := oif.DecodeStrict(raw, into); err != nil {
+		if errors.Is(err, oif.ErrTrailingData) {
+			return errors.New("invalid guardrail configuration")
+		}
 		return fmt.Errorf("invalid guardrail configuration: %s", strings.TrimPrefix(err.Error(), "json: "))
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return errors.New("invalid guardrail configuration")
 	}
 	return nil
 }

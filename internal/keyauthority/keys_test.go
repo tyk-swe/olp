@@ -324,3 +324,10 @@ func TestValidationReturnsInvalidProblem(t *testing.T) {
 		t.Fatalf("ValidateAndNormalize err = %#v, want 422 validation_failed for daily_cost_limit", err)
 	}
 }
+
+func TestRegionalRateLimitsRejectsTrailingTokens(t *testing.T) {
+	var limits RegionalRateLimits
+	if err := limits.UnmarshalJSON([]byte(`{"requests_per_minute":10} {"requests_per_minute":20}`)); err == nil {
+		t.Fatal("UnmarshalJSON accepted trailing JSON object")
+	}
+}

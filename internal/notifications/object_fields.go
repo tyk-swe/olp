@@ -1,12 +1,13 @@
 package notifications
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
 func decodeObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
@@ -22,9 +23,7 @@ func decodeObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
 
 func decodeKnownFields[T any](raw json.RawMessage) (T, error) {
 	var value T
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&value)
+	err := oif.DecodeStrict(raw, &value)
 	return value, err
 }
 

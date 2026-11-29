@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/secretstore"
 	"golang.org/x/sys/unix"
 )
@@ -106,9 +107,7 @@ func ParseRingWithUnwrapper(ctx context.Context, data []byte, unwrapper KeyUnwra
 			Wrapped *secretstore.WrappedKey `json:"wrapped,omitempty"`
 		} `json:"keys"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&doc) != nil || decoder.Decode(new(any)) != io.EOF || doc.Active < 1 || len(doc.Keys) < 1 || len(doc.Keys) > 32 {
+	if oif.DecodeStrict(data, &doc) != nil || doc.Active < 1 || len(doc.Keys) < 1 || len(doc.Keys) > 32 {
 		return nil, errors.New("invalid master key ring")
 	}
 	ring := &KeyRing{Active: doc.Active, keys: map[int][]byte{}}

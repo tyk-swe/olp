@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math/big"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
@@ -22,9 +23,7 @@ func ParseWorkflowBounds(raw json.RawMessage) (WorkflowBounds, bool) {
 		return WorkflowBounds{}, true
 	}
 	var bounds WorkflowBounds
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || decoder.Decode(&bounds) != nil || !bounds.Valid() {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || oif.DecodeStrict(raw, &bounds) != nil || !bounds.Valid() {
 		return WorkflowBounds{}, false
 	}
 	return bounds, true

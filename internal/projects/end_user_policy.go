@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 )
@@ -44,9 +44,7 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
 	}
 	var input struct{ Policy *keyauthority.EndUserPolicy }
-	decoder := json.NewDecoder(bytes.NewReader(body.Policy))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&input.Policy); err != nil {
+	if err = oif.DecodeStrict(body.Policy, &input.Policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The end-user policy is invalid.")
 	}
 	if err = input.Policy.ValidateAndNormalize(); err != nil {
