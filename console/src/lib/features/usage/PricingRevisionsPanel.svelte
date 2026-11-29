@@ -45,7 +45,7 @@
   const services = useServiceCapabilities();
   const access = useRole();
   const canEditPricing = $derived(access.can('pricing.update'));
-  const form = $state<PricingRevisionFormValues>({
+  let form = $state<PricingRevisionFormValues>({
     providerKind: null,
     vendorId: '',
     providerId: '',
@@ -129,7 +129,7 @@
       </ReadOnlyNote>{/if}
     {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
     <PricingRevisionForm
-      {form}
+      bind:form
       canEdit={canEditPricing}
       busy={create.busy}
       limitsEnforced={services.limitsEnforced}

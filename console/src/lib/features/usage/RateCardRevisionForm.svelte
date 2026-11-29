@@ -124,29 +124,7 @@
         <PriceFields
           idPrefix={`card-${index}`}
           {canEdit}
-          bind:inputPrice={row.inputPrice}
-          bind:cachedInputPrice={row.cachedInputPrice}
-          bind:cacheWritePrice={row.cacheWritePrice}
-          bind:cacheWrite5mPrice={row.cacheWrite5mPrice}
-          bind:cacheWrite1hPrice={row.cacheWrite1hPrice}
-          bind:outputPrice={row.outputPrice}
-          bind:unitPrice={row.unitPrice}
-          bind:audioInputPrice={row.audioInputPrice}
-          bind:cachedAudioInputPrice={row.cachedAudioInputPrice}
-          bind:audioOutputPrice={row.audioOutputPrice}
-          bind:imageInputPrice={row.imageInputPrice}
-          bind:cachedImageInputPrice={row.cachedImageInputPrice}
-          bind:imageOutputPrice={row.imageOutputPrice}
-          bind:perRequestPrice={row.perRequestPrice}
-          bind:trainingPrice={row.trainingPrice}
-          bind:storagePrice={row.storagePrice}
-          bind:cacheStoragePrice={row.cacheStoragePrice}
-          bind:containerFees={row.containerFees}
-          bind:batchMultiplier={row.batchMultiplier}
-          bind:toolFees={row.toolFees}
-          bind:tiers={row.tiers}
-          bind:windowZone={row.windowZone}
-          bind:windowPeriods={row.windowPeriods}
+          bind:values={draft.rows[index]}
         />
       </div>
       <button

@@ -11,7 +11,7 @@
   import type { PricingRevisionFormValues } from './priceEntry.js';
 
   let {
-    form,
+    form = $bindable(),
     canEdit,
     busy,
     limitsEnforced,
@@ -96,33 +96,7 @@
           </option>{/each}
       </select>
     </div>
-    <PriceFields
-      idPrefix="price"
-      {canEdit}
-      bind:inputPrice={form.inputPrice}
-      bind:cachedInputPrice={form.cachedInputPrice}
-      bind:cacheWritePrice={form.cacheWritePrice}
-      bind:cacheWrite5mPrice={form.cacheWrite5mPrice}
-      bind:cacheWrite1hPrice={form.cacheWrite1hPrice}
-      bind:outputPrice={form.outputPrice}
-      bind:unitPrice={form.unitPrice}
-      bind:audioInputPrice={form.audioInputPrice}
-      bind:cachedAudioInputPrice={form.cachedAudioInputPrice}
-      bind:audioOutputPrice={form.audioOutputPrice}
-      bind:imageInputPrice={form.imageInputPrice}
-      bind:cachedImageInputPrice={form.cachedImageInputPrice}
-      bind:imageOutputPrice={form.imageOutputPrice}
-      bind:perRequestPrice={form.perRequestPrice}
-      bind:trainingPrice={form.trainingPrice}
-      bind:storagePrice={form.storagePrice}
-      bind:cacheStoragePrice={form.cacheStoragePrice}
-      bind:containerFees={form.containerFees}
-      bind:batchMultiplier={form.batchMultiplier}
-      bind:toolFees={form.toolFees}
-      bind:tiers={form.tiers}
-      bind:windowZone={form.windowZone}
-      bind:windowPeriods={form.windowPeriods}
-    />
+    <PriceFields idPrefix="price" {canEdit} bind:values={form} />
     <div class="form-field full">
       <label for="currency">Currency</label><input
         id="currency"
