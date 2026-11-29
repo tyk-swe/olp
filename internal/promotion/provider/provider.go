@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secretstore"
-	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -43,7 +42,6 @@ type Drafts interface {
 
 type Deps struct {
 	Egress       *egress.Policy
-	Unconfined   *plugins.Unconfined
 	Keys         *secrets.KeyRing
 	Installation string
 	Drafts       Drafts

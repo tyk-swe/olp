@@ -100,7 +100,7 @@ func testSelectorPluginPins(t *testing.T, s *service, owner *harness.Caller, pro
 	t.Helper()
 	const digest = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	if _, err := s.Pool.Exec(t.Context(), `INSERT INTO olp.plugins(digest, abi_version, manifest, module, size_bytes, etag, installed_by, approved_by, approved_at)
- SELECT $1, 1, '{"name":"selector-fixture","version":"0.1.0","origins":[],"profiles":[]}', '\x0061736d01000000'::bytea, 8, gen_random_uuid(), id, id, now() FROM olp.users WHERE email='owner@example.com'`, digest); err != nil {
+ SELECT $1, 2, '{"name":"selector-fixture","version":"0.1.0","origins":[],"capabilities":{"route_predicate":true}}', '\x0061736d01000000'::bytea, 8, gen_random_uuid(), id, id, now() FROM olp.users WHERE email='owner@example.com'`, digest); err != nil {
 		t.Fatal(err)
 	}
 	pluginPath := "/api/v1/plugins/" + digest

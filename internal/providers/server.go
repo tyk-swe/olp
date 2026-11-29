@@ -36,7 +36,6 @@ type Deps struct {
 	Egress          *egress.Policy
 	Getenv          func(string) string
 	ExternalSecrets release.ExternalSecrets
-	Unconfined      *plugins.Unconfined
 	Quotas          QuotaSource
 	Plugins         *plugins.Host
 	Catalog         *catalog.Signed
@@ -58,7 +57,6 @@ type Server struct {
 type draftService struct {
 	access      *access.Server
 	egress      *egress.Policy
-	unconfined  *plugins.Unconfined
 	activated   func(context.Context, pgx.Tx, string, string) error
 	credentials *credentialService
 }
@@ -88,9 +86,8 @@ type modelService struct {
 }
 
 type inventoryService struct {
-	access     *access.Server
-	catalog    *catalog.Signed
-	unconfined *plugins.Unconfined
+	access  *access.Server
+	catalog *catalog.Signed
 }
 
 type enrollmentService struct {
@@ -106,14 +103,14 @@ type revisionService struct {
 func New(deps Deps) *Server {
 	prober := probe.New(deps.Egress, deps.Getenv, deps.Plugins, networkSecrets{server: deps.Access})
 	credentials := &credentialService{access: deps.Access, external: deps.ExternalSecrets, prober: prober}
-	drafts := &draftService{access: deps.Access, egress: deps.Egress, unconfined: deps.Unconfined, activated: deps.Activated, credentials: credentials}
+	drafts := &draftService{access: deps.Access, egress: deps.Egress, activated: deps.Activated, credentials: credentials}
 	return &Server{
 		access:      deps.Access,
 		drafts:      drafts,
 		credentials: credentials,
 		slots:       &slotService{access: deps.Access, quota: deps.Quotas, prober: prober, log: deps.Log, credentials: credentials},
 		models:      &modelService{access: deps.Access, catalog: deps.Catalog, prober: prober, quota: deps.Quotas, log: deps.Log, credentials: credentials, drafts: drafts},
-		inventory:   &inventoryService{access: deps.Access, catalog: deps.Catalog, unconfined: deps.Unconfined},
+		inventory:   &inventoryService{access: deps.Access, catalog: deps.Catalog},
 		enrollments: &enrollmentService{access: deps.Access, plugins: deps.Plugins, prober: prober},
 		revisions:   &revisionService{access: deps.Access},
 	}

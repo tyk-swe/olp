@@ -188,7 +188,7 @@ func testGuardrailPluginPins(t *testing.T, s *service, owner *harness.Caller, pr
 	t.Helper()
 	const digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	if _, err := s.Pool.Exec(t.Context(), `INSERT INTO olp.plugins(digest, abi_version, manifest, module, size_bytes, etag, installed_by)
-		SELECT $1, 1, '{"name":"guardrail-fixture","version":"0.1.0","origins":[],"profiles":[],"guardrail":true}', '\x0061736d01000000'::bytea, 8, gen_random_uuid(), id FROM olp.users WHERE email='owner@example.com'`, digest); err != nil {
+		SELECT $1, 2, '{"name":"guardrail-fixture","version":"0.1.0","origins":[],"capabilities":{"guardrail":true}}', '\x0061736d01000000'::bytea, 8, gen_random_uuid(), id FROM olp.users WHERE email='owner@example.com'`, digest); err != nil {
 		t.Fatal(err)
 	}
 	pluginPath := "/api/v1/plugins/" + digest

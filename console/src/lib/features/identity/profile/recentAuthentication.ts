@@ -9,11 +9,9 @@ export type PendingIdentityAction =
   | { purpose: 'oidc_unlink'; resourceId: string };
 
 export type RecentAuthenticationCallback = {
-  // The profile page continues every security operation but permitting an
-  // unconfined plugin, which the Plugins page continues.
   purpose: Exclude<
     RecentAuthenticationPurpose,
-    | 'plugin_permit'
+    | 'mcp_executable_permit'
     | 'mfa_manage'
     | 'saml_link'
     | 'saml_unlink'

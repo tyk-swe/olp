@@ -20,7 +20,6 @@ func TestAdapterGrantFlowSetsAuthenticHeadersAndLoadCodeAssistMetadata(t *testin
 	var captured []abi.HTTPRequest
 
 	adapter := Adapter{
-		ClientID: func(context.Context) string { return testClientID },
 		Fetch: func(_ context.Context, req abi.HTTPRequest) (abi.HTTPResponse, error) {
 			captured = append(captured, req)
 			switch req.URL {
@@ -46,7 +45,8 @@ func TestAdapterGrantFlowSetsAuthenticHeadersAndLoadCodeAssistMetadata(t *testin
 		},
 	}
 
-	start, err := adapter.StartGrant(context.Background(), abi.GrantStart{Profile: ProfileID})
+	opts := map[string]string{"client_id": testClientID}
+	start, err := adapter.StartGrant(context.Background(), abi.GrantStart{Profile: ProfileID, Options: opts})
 	if err != nil {
 		t.Fatalf("StartGrant error: %v", err)
 	}
@@ -62,6 +62,7 @@ func TestAdapterGrantFlowSetsAuthenticHeadersAndLoadCodeAssistMetadata(t *testin
 	})
 	grant, err := adapter.ExchangeGrant(context.Background(), abi.GrantExchange{
 		Profile: ProfileID,
+		Options: opts,
 		Session: start.Session,
 		Input:   string(exchangeInput),
 	})
@@ -74,6 +75,7 @@ func TestAdapterGrantFlowSetsAuthenticHeadersAndLoadCodeAssistMetadata(t *testin
 
 	if _, err := adapter.RefreshGrant(context.Background(), abi.GrantRefresh{
 		Profile:      ProfileID,
+		Options:      opts,
 		RefreshToken: grant.RefreshToken,
 		Facts:        grant.Facts,
 	}); err != nil {

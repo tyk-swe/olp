@@ -60,15 +60,12 @@ type Config struct {
 	BootstrapTokenFile        string
 	MasterKeyFile             string
 	ConnectorConfigFile       string
-	// UnconfinedPluginDir names the directory of the image that holds
-	// unconfined plugin executables. Setting it enables the experimental
-	// unconfined plugin tier, which nothing else can.
-	UnconfinedPluginDir string
-	RuntimeDatabaseRole string
-	LogLevel            slog.Level
-	RequestTimeout      time.Duration
-	StartupTimeout      time.Duration
-	ShutdownTimeout     time.Duration
+	MCPExecutableDir          string
+	RuntimeDatabaseRole       string
+	LogLevel                  slog.Level
+	RequestTimeout            time.Duration
+	StartupTimeout            time.Duration
+	ShutdownTimeout           time.Duration
 	// Inference and provider egress bounds; names mirror the reference settings.
 	TrustedProxyCIDRs             []netip.Prefix
 	ManagementAllowedCIDRs        []netip.Prefix
@@ -359,8 +356,8 @@ func (c Config) validateServing() error {
 	if c.MetricsSeriesCap < 64 || c.MetricsSeriesCap > 1000000 {
 		return errors.New("OLP_METRICS_SERIES_CAP must be between 64 and 1000000")
 	}
-	if c.UnconfinedPluginDir != "" && !filepath.IsAbs(c.UnconfinedPluginDir) {
-		return errors.New("OLP_UNCONFINED_PLUGIN_DIR must be an absolute path")
+	if c.MCPExecutableDir != "" && !filepath.IsAbs(c.MCPExecutableDir) {
+		return errors.New("OLP_MCP_EXECUTABLE_DIR must be an absolute path")
 	}
 	for _, setting := range []struct {
 		name       string

@@ -141,8 +141,8 @@ func planPlugin(ctx context.Context, q database.Queryer, g Guardrail) ([]promoti
 		return []promotion.Item{promotion.Blocker(contract.ConfigurationPlanItemKindPlugin, c.Version, "plugin_not_installed")}, nil
 	case !installed.Approved:
 		return []promotion.Item{promotion.Blocker(contract.ConfigurationPlanItemKindPlugin, c.Version, "plugin_not_approved")}, nil
-	case !installed.Confined || !installed.Guardrail || installed.Name != c.ID:
-		return []promotion.Item{promotion.Conflict(contract.ConfigurationPlanItemKindPlugin, c.Version, "A matching confined guardrail plugin is required.")}, nil
+	case !installed.Guardrail || installed.Name != c.ID:
+		return []promotion.Item{promotion.Conflict(contract.ConfigurationPlanItemKindPlugin, c.Version, "A matching guardrail plugin is required.")}, nil
 	}
 	return nil, nil
 }

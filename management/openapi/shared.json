@@ -2060,11 +2060,11 @@
         ],
         "type": "string"
       },
-      "UnconfinedPluginPermitRequest": {
+      "MCPExecutablePermitRequest": {
         "additionalProperties": false,
         "properties": {
           "acknowledge_risk": {
-            "description": "Must be true: the owner acknowledges that an unconfined plugin runs with the operating system privileges of OLP's processes, outside every confinement, and can reach anything they can.",
+            "description": "Must be true: the owner acknowledges that a native MCP executable runs with the operating system privileges of OLP's processes, outside confinement, and can reach anything they can.",
             "type": "boolean"
           },
           "digest": {

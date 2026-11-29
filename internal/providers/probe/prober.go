@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
 
@@ -33,22 +32,20 @@ type NetworkSecrets interface {
 type Prober struct {
 	egress      *egress.Policy
 	auth        *connectors.Auth
-	plugins     *plugins.Host
 	secrets     NetworkSecrets
 	client      *http.Client
 	connections *egress.ConnectionClientCache
 	slots       chan struct{}
 }
 
-func New(policy *egress.Policy, getenv func(string) string, carriers *plugins.Host, secrets NetworkSecrets) *Prober {
+func New(policy *egress.Policy, getenv func(string) string, signer connectors.Signer, secrets NetworkSecrets) *Prober {
 	auth := connectors.NewAuth(policy, getenv)
-	if carriers != nil {
-		auth.Signer = carriers
+	if signer != nil {
+		auth.Signer = signer
 	}
 	return &Prober{
 		egress:      policy,
 		auth:        auth,
-		plugins:     carriers,
 		secrets:     secrets,
 		client:      policy.Client(Timeout),
 		connections: egress.NewConnectionClientCache(128),
@@ -149,16 +146,16 @@ func (p *Prober) do(ctx context.Context, t Target, r request) (response, error) 
 	}
 	transport := t.Connection.Transport()
 	transport.SigningService = r.signingService
-	sensitive, err := p.auth.Apply(ctx, req, transport, t.Credential, r.body)
+	_, err = p.auth.Apply(ctx, req, transport, t.Credential, r.body)
 	switch {
 	case errors.Is(err, connectors.ErrSigningUnavailable):
 		return response{}, &Failure{Reason: UpstreamUnavailable, Detail: err.Error()}
 	case err != nil:
 		return response{}, &Failure{Reason: CredentialInvalid, Detail: err.Error()}
 	}
-	client, err := p.carrier(ctx, t, transport, sensitive.Values())
+	client, err := p.Client(ctx, t)
 	if err != nil {
-		return response{}, err
+		return response{}, &Failure{Reason: NetworkCredentialInvalid, Detail: "The configured provider network connection is unavailable."}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -188,20 +185,6 @@ func (p *Prober) resolve(base *url.URL, path string) (string, error) {
 		return "", err
 	}
 	return path, nil
-}
-
-func (p *Prober) carrier(ctx context.Context, t Target, transport connectors.Config, secrets []string) (*http.Client, error) {
-	if !transport.CarriedByPlugin() {
-		client, err := p.Client(ctx, t)
-		if err != nil {
-			return nil, &Failure{Reason: NetworkCredentialInvalid, Detail: "The configured provider network connection is unavailable."}
-		}
-		return client, nil
-	}
-	if p.plugins == nil {
-		return nil, &Failure{Reason: UpstreamUnavailable, Detail: "This process runs no plugins that carry traffic."}
-	}
-	return transport.CarrierClient(p.plugins, secrets), nil
 }
 
 func anthropicFilesBeta() http.Header {

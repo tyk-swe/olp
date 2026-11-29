@@ -12740,7 +12740,8 @@ type MCPExecutableFile struct {
 
 // MCPExecutableList defines model for MCPExecutableList.
 type MCPExecutableList struct {
-	Items []MCPExecutableFile `json:"items"`
+	Enabled bool                `json:"enabled"`
+	Items   []MCPExecutableFile `json:"items"`
 }
 
 // MCPExecutablePermission defines model for MCPExecutablePermission.
@@ -12749,6 +12750,15 @@ type MCPExecutablePermission struct {
 	Name      string `json:"name"`
 	Permitted bool   `json:"permitted"`
 	SizeBytes int64  `json:"size_bytes"`
+}
+
+// MCPExecutablePermitRequest defines model for MCPExecutablePermitRequest.
+type MCPExecutablePermitRequest struct {
+	// AcknowledgeRisk Must be true: the owner acknowledges that a native MCP executable runs with the operating system privileges of OLP's processes, outside confinement, and can reach anything they can.
+	AcknowledgeRisk bool `json:"acknowledge_risk"`
+
+	// Digest Digest of the executable the owner reviewed. OLP refuses the permission if the executable has changed since.
+	Digest string `json:"digest"`
 }
 
 // MCPGrantAuthorization defines model for MCPGrantAuthorization.
@@ -13938,30 +13948,27 @@ type PlaygroundUsage struct {
 	TrainingTokens     nullable.Nullable[int64]  `json:"training_tokens,omitempty"`
 }
 
-// Plugin An installed provider plugin: its digest and the manifest it declared. A confined plugin's WebAssembly module is stored with it; an unconfined plugin's executable lives in the deployment's image.
+// Plugin An installed confined WebAssembly plugin: its digest and the manifest it declared.
 type Plugin struct {
 	// AbiVersion Plugin ABI version the plugin was built for.
 	AbiVersion int32 `json:"abi_version"`
 
-	// ApprovedAt When an owner approved the declared origins, or permitted an unconfined plugin; null while the plugin awaits approval and can't be used.
+	// ApprovedAt When an owner approved the declared origins; null while the plugin awaits approval and can't be used.
 	ApprovedAt      nullable.Nullable[time.Time]          `json:"approved_at"`
 	ApprovedBy      nullable.Nullable[openapi_types.UUID] `json:"approved_by"`
 	ApprovedByEmail nullable.Nullable[string]             `json:"approved_by_email"`
 
-	// Digest Lowercase hexadecimal SHA-256 digest of the module, or of an unconfined plugin's executable, which identifies the plugin.
-	Digest string             `json:"digest"`
-	Etag   openapi_types.UUID `json:"etag"`
-
-	// Executable For an unconfined plugin, the name of its executable in the deployment's unconfined plugin directory; null for a confined plugin. Unconfined plugins are listed only where the deployment enables them.
-	Executable       nullable.Nullable[string] `json:"executable"`
-	InstalledAt      time.Time                 `json:"installed_at"`
-	InstalledBy      openapi_types.UUID        `json:"installed_by"`
-	InstalledByEmail string                    `json:"installed_by_email"`
+	// Digest Lowercase hexadecimal SHA-256 digest of the WebAssembly module, which identifies the plugin.
+	Digest           string             `json:"digest"`
+	Etag             openapi_types.UUID `json:"etag"`
+	InstalledAt      time.Time          `json:"installed_at"`
+	InstalledBy      openapi_types.UUID `json:"installed_by"`
+	InstalledByEmail string             `json:"installed_by_email"`
 
 	// Manifest What a plugin declared at install. It never changes for a digest.
 	Manifest PluginManifest `json:"manifest"`
 
-	// SizeBytes Size of the module or executable.
+	// SizeBytes Size of the WebAssembly module.
 	SizeBytes int64 `json:"size_bytes"`
 }
 
@@ -13969,6 +13976,12 @@ type Plugin struct {
 type PluginApprovalRequest struct {
 	// Origins Exactly the origins the plugin declares, in any order.
 	Origins []string `json:"origins"`
+}
+
+// PluginCapabilities Optional non-provider capabilities a plugin implements.
+type PluginCapabilities struct {
+	Guardrail      *bool `json:"guardrail,omitempty"`
+	RoutePredicate *bool `json:"route_predicate,omitempty"`
 }
 
 // PluginDiscovery The upstream's model listing, which discovery reads with the provider's credential placed as for every request. Without it, operators declare a plugin provider's models.
@@ -14107,22 +14120,20 @@ type PluginIndexResponse struct {
 // PluginListResponse defines model for PluginListResponse.
 type PluginListResponse struct {
 	Items []Plugin `json:"items"`
-
-	// UnconfinedPluginsEnabled Whether this deployment enables the experimental unconfined plugin tier. Only a deployment setting enables it, never the management API.
-	UnconfinedPluginsEnabled bool `json:"unconfined_plugins_enabled"`
 }
 
 // PluginManifest What a plugin declared at install. It never changes for a digest.
 type PluginManifest struct {
-	Description *string `json:"description,omitempty"`
-	Guardrail   *bool   `json:"guardrail,omitempty"`
+	// Capabilities Optional non-provider capabilities a plugin implements.
+	Capabilities *PluginCapabilities `json:"capabilities,omitempty"`
+	Description  *string             `json:"description,omitempty"`
 
 	// Name Identifies the plugin across its versions; several digests of one plugin may be installed side by side.
 	Name string `json:"name"`
 
 	// Origins The only origins the plugin may reach once an owner approves them, as scheme://host[:port].
-	Origins  []string        `json:"origins"`
-	Profiles []PluginProfile `json:"profiles"`
+	Origins  []string         `json:"origins"`
+	Profiles *[]PluginProfile `json:"profiles,omitempty"`
 
 	// Version The author's label for this build.
 	Version string `json:"version"`
@@ -14166,9 +14177,6 @@ type PluginPredicate struct {
 
 // PluginProfile A provider profile the plugin supplies around a built-in dialect.
 type PluginProfile struct {
-	// CarriesTraffic Whether the plugin carries the profile's upstream traffic itself instead of OLP's transport: OLP hands it each finished request and reads the response and its stream back, so it sees all caller content, and the profile serves only transformed routes. Only an unconfined plugin carries traffic, and only HTTP and SSE.
-	CarriesTraffic *bool `json:"carries_traffic,omitempty"`
-
 	// Dialect The built-in dialect the profile serves.
 	Dialect string `json:"dialect"`
 
@@ -15257,7 +15265,7 @@ type ProviderProfile struct {
 	// Strict Whether the profile may serve strict routes: its hosting changes only authorization, address and headers, or is a qualified built-in binding.
 	Strict bool `json:"strict"`
 
-	// Transport How the profile reaches the upstream: http, websocket, or plugin where an unconfined plugin carries its traffic.
+	// Transport How the profile reaches the upstream: http or websocket.
 	Transport string `json:"transport"`
 }
 
@@ -15268,13 +15276,10 @@ type ProviderProfileListResponse struct {
 
 // ProviderProfilePlugin The installed provider plugin that supplies a profile.
 type ProviderProfilePlugin struct {
-	// Digest Lowercase hexadecimal SHA-256 digest of the plugin module, or of an unconfined plugin's executable, which is the profile revision.
-	Digest string `json:"digest"`
-	Name   string `json:"name"`
-
-	// Unconfined Set for an unconfined plugin, which runs with native privileges.
-	Unconfined *bool  `json:"unconfined,omitempty"`
-	Version    string `json:"version"`
+	// Digest Lowercase hexadecimal SHA-256 digest of the plugin module, which is the profile revision.
+	Digest  string `json:"digest"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
 }
 
 // ProviderQuotaUsage Storage-independent distributed limiter used by the inference engine.
@@ -17845,56 +17850,6 @@ type ToolsetDefinition struct {
 
 // TransportMode defines model for TransportMode.
 type TransportMode string
-
-// UnconfinedExecutable An executable in the deployment's unconfined plugin directory, which an owner may review and permit as an unconfined plugin.
-type UnconfinedExecutable struct {
-	// Digest Lowercase hexadecimal SHA-256 digest of the executable, which identifies the plugin once permitted.
-	Digest string `json:"digest"`
-
-	// Name The executable's file name in the unconfined plugin directory.
-	Name string `json:"name"`
-
-	// Permitted Whether an owner permitted this build of the executable, which is then an installed plugin.
-	Permitted bool `json:"permitted"`
-
-	// SizeBytes Size of the executable.
-	SizeBytes int64 `json:"size_bytes"`
-}
-
-// UnconfinedExecutableListResponse defines model for UnconfinedExecutableListResponse.
-type UnconfinedExecutableListResponse struct {
-	Items []UnconfinedExecutable `json:"items"`
-}
-
-// UnconfinedExecutableReview An executable in the unconfined plugin directory with the manifest it declared when OLP ran it for review.
-type UnconfinedExecutableReview struct {
-	// AbiVersion Plugin ABI version the executable was built for.
-	AbiVersion int32 `json:"abi_version"`
-
-	// Digest Lowercase hexadecimal SHA-256 digest of the executable, which identifies the plugin once permitted.
-	Digest string `json:"digest"`
-
-	// Manifest What a plugin declared at install. It never changes for a digest.
-	Manifest PluginManifest `json:"manifest"`
-
-	// Name The executable's file name in the unconfined plugin directory.
-	Name string `json:"name"`
-
-	// Permitted Whether an owner permitted this build of the executable, which is then an installed plugin.
-	Permitted bool `json:"permitted"`
-
-	// SizeBytes Size of the executable.
-	SizeBytes int64 `json:"size_bytes"`
-}
-
-// UnconfinedPluginPermitRequest defines model for UnconfinedPluginPermitRequest.
-type UnconfinedPluginPermitRequest struct {
-	// AcknowledgeRisk Must be true: the owner acknowledges that an unconfined plugin runs with the operating system privileges of OLP's processes, outside every confinement, and can reach anything they can.
-	AcknowledgeRisk bool `json:"acknowledge_risk"`
-
-	// Digest Digest of the executable the owner reviewed. OLP refuses the permission if the executable has changed since.
-	Digest string `json:"digest"`
-}
 
 // UnpricedBreakdownItem defines model for UnpricedBreakdownItem.
 type UnpricedBreakdownItem struct {
@@ -21075,7 +21030,7 @@ type CreateManagementTokenJSONRequestBody = CreateManagementTokenRequest
 type ManagementMcpJSONRequestBody ManagementMcpJSONBody
 
 // PermitMCPExecutableJSONRequestBody defines body for PermitMCPExecutable for application/json ContentType.
-type PermitMCPExecutableJSONRequestBody = UnconfinedPluginPermitRequest
+type PermitMCPExecutableJSONRequestBody = MCPExecutablePermitRequest
 
 // ClaimMcpGrantEnrollmentJSONRequestBody defines body for ClaimMcpGrantEnrollment for application/json ContentType.
 type ClaimMcpGrantEnrollmentJSONRequestBody = ClaimMCPGrantEnrollmentRequest
@@ -21373,9 +21328,6 @@ type CreateToolsetJSONRequestBody = AgentPublicationWrite
 
 // UpdateToolsetJSONRequestBody defines body for UpdateToolset for application/json ContentType.
 type UpdateToolsetJSONRequestBody = AgentPublicationWrite
-
-// PermitUnconfinedPluginJSONRequestBody defines body for PermitUnconfinedPlugin for application/json ContentType.
-type PermitUnconfinedPluginJSONRequestBody = UnconfinedPluginPermitRequest
 
 // UpdateUserRoleJSONRequestBody defines body for UpdateUserRole for application/json ContentType.
 type UpdateUserRoleJSONRequestBody = UpdateUserRoleRequest

@@ -1,7 +1,8 @@
-package plugins
+package stdioexec
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -9,7 +10,9 @@ import (
 	"time"
 )
 
-type NativeProcess struct {
+const drainTime = time.Second
+
+type Process struct {
 	Stdin  io.WriteCloser
 	Stdout io.ReadCloser
 	cmd    *exec.Cmd
@@ -19,10 +22,10 @@ type NativeProcess struct {
 	cancel context.CancelFunc
 }
 
-func (u *Unconfined) sealedCommand(name, digest string) (*exec.Cmd, *os.File, error) {
-	path, _, err := u.lookup(name)
-	if isCode(err, CodeExecutableUnknown) {
-		return nil, nil, refuse(CodeExecutableChanged, "The installed executable is unavailable.")
+func (d *Directory) sealedCommand(name, digest string) (*exec.Cmd, *os.File, error) {
+	path, _, err := d.lookup(name)
+	if errors.Is(err, ErrUnknown) {
+		return nil, nil, ErrChanged
 	}
 	if err != nil {
 		return nil, nil, err
@@ -32,23 +35,23 @@ func (u *Unconfined) sealedCommand(name, digest string) (*exec.Cmd, *os.File, er
 		return nil, nil, err
 	}
 	if copiedDigest != digest {
-		copied.Close()
-		return nil, nil, refuse(CodeExecutableChanged, "The installed executable no longer has its approved digest.")
+		_ = copied.Close()
+		return nil, nil, ErrChanged
 	}
 	cmd := command(copied, name)
-	cmd.Dir, cmd.Env = u.dir, []string{}
+	cmd.Dir, cmd.Env = d.dir, []string{}
 	return cmd, copied, nil
 }
 
-func (u *Unconfined) StartNative(ctx context.Context, name, digest string, timeout time.Duration) (*NativeProcess, error) {
+func (d *Directory) Start(ctx context.Context, name, digest string, timeout time.Duration) (*Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cmd, copied, err := u.sealedCommand(name, digest)
+	cmd, copied, err := d.sealedCommand(name, digest)
 	if err != nil {
 		return nil, err
 	}
-	defer copied.Close()
+	defer func() { _ = copied.Close() }()
 	cmd.Stderr, cmd.WaitDelay = io.Discard, time.Second
 	stdinReader, stdin, stdinErr := os.Pipe()
 	if stdinErr != nil {
@@ -56,28 +59,27 @@ func (u *Unconfined) StartNative(ctx context.Context, name, digest string, timeo
 	}
 	stdout, stdoutWriter, stdoutErr := os.Pipe()
 	if stdoutErr != nil {
-		stdinReader.Close()
-		stdin.Close()
+		_ = stdinReader.Close()
+		_ = stdin.Close()
 		return nil, stdoutErr
 	}
 	cmd.Stdin, cmd.Stdout = stdinReader, stdoutWriter
 	startErr := cmd.Start()
-	stdinReader.Close()
-	stdoutWriter.Close()
+	_ = stdinReader.Close()
+	_ = stdoutWriter.Close()
 	if startErr != nil {
-		stdin.Close()
-		stdout.Close()
+		_ = stdin.Close()
+		_ = stdout.Close()
 		return nil, startErr
 	}
 	operation, cancel := context.WithTimeout(ctx, timeout)
-	process := &NativeProcess{Stdin: stdin, Stdout: stdout, cmd: cmd, done: make(chan struct{}), cancel: cancel}
+	process := &Process{Stdin: stdin, Stdout: stdout, cmd: cmd, done: make(chan struct{}), cancel: cancel}
 	go process.reap(stdout)
-	go func() { <-operation.Done(); process.Close() }()
-
+	go func() { <-operation.Done(); _ = process.Close() }()
 	return process, nil
 }
 
-func (p *NativeProcess) reap(stdout *os.File) {
+func (p *Process) reap(stdout *os.File) {
 	_ = exited(p.cmd.Process.Pid)
 	p.mu.Lock()
 	kill(p.cmd.Process.Pid)
@@ -87,11 +89,11 @@ func (p *NativeProcess) reap(stdout *os.File) {
 	p.mu.Unlock()
 }
 
-func (p *NativeProcess) Close() error {
+func (p *Process) Close() error {
 	p.cancel()
 	p.stop.Do(func() {
-		p.Stdin.Close()
-		p.Stdout.Close()
+		_ = p.Stdin.Close()
+		_ = p.Stdout.Close()
 		p.mu.Lock()
 		select {
 		case <-p.done:

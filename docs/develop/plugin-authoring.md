@@ -1,10 +1,11 @@
-# Writing a provider plugin
+# Writing a plugin
 
-A [provider plugin](../use/plugins.md) supplies authentication and hosting
-around one of OLP's built-in provider dialects. This guide explains how to write
-one with the Go SDK at `github.com/tyk-swe/olp/plugin` and documents the ABI
-that the SDK implements. Start from the complete reference plugin in
-[`plugin/reference`](../../plugin/reference/main.go).
+A [plugin](../use/plugins.md) is a confined WebAssembly reactor that supplies
+provider authentication and hosting around one of OLP's built-in provider
+dialects, a custom guardrail evaluator, or a route selector predicate. This
+guide explains how to write one with the Go SDK at `github.com/tyk-swe/olp/plugin`
+and documents ABI version 2 that the SDK implements. Start from the complete
+reference plugin in [`plugin/reference`](../../plugin/reference/main.go).
 
 Plugins build with the Go version in OLP's `go.mod`. During 0.x the plugin ABI
 carries no compatibility promise, so build each plugin with the SDK from the OLP
@@ -13,9 +14,10 @@ install.
 
 ## Import paths
 
-Public packages live under capability-named top-level folders. Code written
-against the old layer buckets updates its imports with the table below, and no
-compatibility aliases remain at the old paths.
+Public packages live under capability-named top-level folders. Plugin authors
+import only `github.com/tyk-swe/olp/plugin`, which re-exports every author-facing
+type, error code and constant so plugins do not need to import the wire ABI
+package directly.
 
 | Old import path | New import path |
 | --- | --- |
@@ -80,10 +82,10 @@ refuses. Install the result from the console's Plugins page.
 
 Three templates in [`plugin/templates`](../../plugin/templates) cover the
 authentication schemes a profile's hosting cannot express by itself. Each
-template ships `main.go` and a `README.md`, imports only the SDK and builds to a
-module OLP can install. The templates do not ship test files, and CI checks
-their Go source through `go vet` and `golangci-lint` rather than compiling
-WebAssembly modules or running template tests.
+template ships `main.go` and a `README.md`, imports only `github.com/tyk-swe/olp/plugin`
+and builds to a module OLP can install. The templates do not ship test files,
+and CI checks their Go source through `go vet` and `golangci-lint` rather than
+compiling WebAssembly modules or running template tests.
 
 | Template | Authenticates with | Uses |
 | --- | --- | --- |
@@ -106,9 +108,9 @@ build to change it.
 | `Name` | 1 to 64 lowercase letters, digits and hyphens, starting and ending with a letter or digit. Builds sharing a name are digests of the same plugin. |
 | `Version` | 1 to 64 letters, digits, `.`, `-`, `_` and `+`. |
 | `Description` | Optional, at most 500 characters with no control characters. |
-| `Guardrail` | Optional boolean (`guardrail` in JSON), allowed only on confined WASM plugins. Declares that the plugin implements `plugin.Guardrail` for guardrail evaluation. |
+| `Capabilities` | Optional struct declaring non-profile hooks: `Guardrail` (implements `plugin.Guardrail`) and `RoutePredicate` (implements `plugin.RoutePredicate`). |
 | `Origins` | At most 16 distinct `http` or `https` origins in canonical lowercase form without a path, credentials, query or default port, such as `https://api.acme.example` or `http://127.0.0.1:8080`. These are the only origins the plugin may ever reach once an owner approves them. |
-| `Profiles` | 1 to 16 profiles normally, or 0 to 16 profiles when `Guardrail` is true. Each profile carries an `ID` unique in the plugin (same syntax as `Name`, and never a built-in profile ID such as `openai-chat`), a `Label` of 1 to 100 characters, the `Dialect` it serves, the `Options` its providers set, its `Hosting` adaptation, optional `Signing`, optional `Grant` authentication and optional `CarriesTraffic` (unconfined plugins only). |
+| `Profiles` | 0 to 16 provider profiles (at least 1 profile is required unless `Capabilities.Guardrail` or `Capabilities.RoutePredicate` is true). Each profile carries an `ID` unique in the plugin (same syntax as `Name`, and never a built-in profile ID such as `openai-chat`), a `Label` of 1 to 100 characters, the `Dialect` it serves, the `Options` its providers set, its `Hosting` adaptation, optional `Signing` and optional `Grant` authentication. |
 
 A profile serves one of OLP's built-in dialects whose requests and events are
 plain HTTP JSON and server-sent events, namely `openai-chat`,
@@ -117,14 +119,20 @@ never defines a dialect. OLP refuses a manifest that is invalid, names another
 dialect or carries fields it does not know, reporting the offending field in the
 returned problem.
 
+The Go SDK validates interface implementations when answering `manifest`. If a
+plugin declares `Signing: true` without implementing `Signer`, `Grant` without
+`GrantEnroller`, `Capabilities.Guardrail: true` without `Guardrail`, or
+`Capabilities.RoutePredicate: true` without `RoutePredicate`, the manifest call
+returns an error and OLP refuses to install the build.
+
 ### Options
 
 A profile's `Options` declare up to 16 non-secret settings that each provider
 using the profile sets, such as an account ID, a region or a project. The
 console's provider wizard shows them in declared order, and OLP validates every
-provider's values against them. Hosting templates place them, and every call OLP
-makes to the plugin on behalf of a provider carries them (see
-[Calls for a provider](#calls-for-a-provider)).
+provider's values against them. Hosting templates place them, and `SignRequest`,
+`GrantStart`, `GrantExchange`, `GrantPoll` and `GrantRefresh` carry them
+directly in their `Options` map.
 
 ```go
 Options: []plugin.Option{
@@ -151,11 +159,9 @@ configuration exports, and OLP does not redact them.
 A profile's `Hosting` declares where and how the dialect's requests reach the
 upstream, how the upstream lists its models and how its failures are classified.
 OLP runs it for every request of a provider using the profile, so the only
-plugin code that runs per request is a [signing hook](#signing-hook) or, for an
-unconfined plugin that [carries the traffic](#carrying-traffic), its `Carry`
-method. Providers using the profile authenticate with a static credential or
-with a [grant](#grants), which the adaptation places or the signing hook signs
-with.
+provider plugin code that runs per request is a [signing hook](#signing-hook).
+Providers using the profile authenticate with a static credential or with a
+[grant](#grants), which the adaptation places or the signing hook signs with.
 
 | Field | Rule |
 | --- | --- |
@@ -181,12 +187,11 @@ upstream text.
 
 A profile whose adaptation changes only authorization, address and declared
 headers serves strict routes whether or not it signs requests. An envelope or
-any rewrite changes the dialect's bodies, forced streaming changes how
-non-streaming requests reach the upstream, and a plugin that
-[carries the traffic](#carrying-traffic) sees and may change all of it, so such
-a profile serves only [transformed routes](../use/provider-routing.md#route-fidelity).
-Strict activation of a target using such a profile tells the route author to
-declare the route transformed.
+any rewrite changes the dialect's bodies, and forced streaming changes how
+non-streaming requests reach the upstream, so such a profile serves only
+[transformed routes](../use/provider-routing.md#route-fidelity). Strict
+activation of a target using such a profile tells the route author to declare
+the route transformed.
 
 ### Signing hook
 
@@ -211,11 +216,9 @@ func (acme) Sign(ctx context.Context, r plugin.SignRequest) (plugin.SignResult, 
 OLP calls `Sign` once per upstream request of a signing profile, never per
 stream event, once the hosting adaptation has placed the request and its body is
 final. That holds for gateway traffic as well as probes and certification sent
-by control. `SignRequest` carries the profile's ID, the method, the absolute URL
-with its query, the headers, the body and the static credential or grant's
-current access token. Because the call is made on behalf of the provider sending
-the request, [`plugin.ProviderOf(ctx)`](#calls-for-a-provider) returns its
-option values, such as the account or region a signature covers.
+by control. `SignRequest` carries the profile's ID, the provider's `Options`,
+the method, the absolute URL with its query, the headers, the body and the
+static credential or grant's current access token.
 
 `Sign` returns up to 16 headers to add, each one a profile could declare and the
 request does not already carry. OLP redacts their values wherever it records
@@ -335,7 +338,7 @@ statuses as terminal. For example, an upstream that reports an exhausted quota
 as a `400` with its own code declares the rule below.
 
 ```go
-Classification: []plugin.FailureRule{{Status: 400, Code: "quota_exhausted", Class: abi.ClassRateLimited}},
+Classification: []plugin.FailureRule{{Status: 400, Code: "quota_exhausted", Class: plugin.ClassRateLimited}},
 ```
 
 ### Upstreams that serve only streams
@@ -379,7 +382,7 @@ Hosting: plugin.Hosting{Address: "{grant.api_base}/v1", Headers: headers},
 ```
 
 Every dispatch rechecks origin, network and egress, and wrong destinations fail
-credentials. For masked pasted-key enrollment, set `Input: abi.GrantInputSecret`,
+credentials. For masked pasted-key enrollment, set `Input: plugin.GrantInputSecret`,
 return the key-page URL from `StartGrant` (never a device flow), and return the
 key as `AccessToken` with no expiry or refresh. Without an observed account ID,
 use a profile-scoped stable key fingerprint as `Principal`, as the coding-plan
@@ -393,21 +396,21 @@ func (acme) RefreshGrant(ctx context.Context, refresh plugin.GrantRefresh) (plug
 
 `StartGrant` returns an approved URL, state and PKCE challenge plus an encrypted
 `Session` of at most 16 KiB. `ExchangeGrant` checks the pasted callback or code
-state (`abi.CodeStateMismatch`) and uses `plugin.Fetch` to return a header-safe
+state (`plugin.CodeStateMismatch`) and uses `plugin.Fetch` to return a header-safe
 `AccessToken` of at most 16 KiB, optional `RefreshToken` and `ExpiresIn`, a
-stable account `Principal` of 1 to 256 bytes and every declared fact. Calls
-receive the enrolling provider and options via `plugin.ProviderOf(ctx)`, and the
-session and input are one-use.
+stable account `Principal` of 1 to 256 bytes and every declared fact. Each
+grant request carries the provider's option values in its `Options` field, and
+the session and input are one-use.
 
 Principal stability determines rotation versus a changed serving identity.
 Grants belong to an exact installed digest and profile, so changing either
-requires re-enrollment. `RefreshGrant` receives the current refresh token and
-facts, returns a new access token, expiry and optional replacement refresh token
-(leaving it empty preserves the current one), and may report matching principal
-and facts. A permanently unusable token returns `abi.CodeInvalidGrant`. Only
-provably undispatched failures can retry, while ambiguous dispatch lapses
-without token replay. Exact retained pins can keep an old revision's grant
-refreshable.
+requires re-enrollment. `RefreshGrant` receives the current refresh token,
+facts and options, returns a new access token, expiry and optional replacement
+refresh token (leaving it empty preserves the current one), and may report
+matching principal and facts. A permanently unusable token returns
+`plugin.CodeInvalidGrant`. Only provably undispatched failures can retry, while
+ambiguous dispatch lapses without token replay. Exact retained pins can keep an
+old revision's grant refreshable.
 
 Return operator-visible errors as `*plugin.Error`, because other errors become
 `internal`. Never log tokens or derived secrets despite host redaction. The
@@ -415,16 +418,32 @@ fictional reference plugin demonstrates PKCE, rotating refresh and base-URL
 facts, while production upstream use requires independent permission and
 evidence. See [grant lifecycle](../use/plugins.md#grant-refresh).
 
+## Guardrails
+
+A plugin can evaluate guardrail segments by setting `Capabilities: plugin.Capabilities{Guardrail: true}`
+in its manifest and implementing `plugin.Guardrail`.
+
+```go
+func (myPlugin) EvaluateGuardrail(ctx context.Context, req plugin.GuardrailRequest) (plugin.GuardrailVerdict, error) {
+	return plugin.GuardrailVerdict{Action: "allow"}, nil
+}
+```
+
+Guardrail calls receive no HTTP capability, suppress diagnostic logs so
+inspected content does not leak, and run within the standard plugin memory and
+time limits.
+
 ## Route predicates
 
 A plugin can decide a route
-[selector](../use/provider-routing.md#request-selectors) by implementing
-`RoutePredicate`. OLP calls it while planning a request on a route whose
-selector names the plugin by digest, passing the features computed during
-admission and never the request's content. Those features cover the operation,
-estimated input and requested output tokens, streaming, tool presence, input
-modalities, structured output and reasoning effort. Attribution labels never
-take part.
+[selector](../use/provider-routing.md#request-selectors) by setting
+`Capabilities: plugin.Capabilities{RoutePredicate: true}` in its manifest and
+implementing `plugin.RoutePredicate`. OLP calls it while planning a request on a
+route whose selector names the plugin by digest, passing the features computed
+during admission and never the request's content. Those features cover the
+operation, estimated input and requested output tokens, streaming, tool
+presence, input modalities, structured output and reasoning effort. Attribution
+labels never take part.
 
 ```go
 func (myPlugin) MatchRoute(ctx context.Context, f plugin.RouteFeatures) (plugin.RouteVerdict, error) {
@@ -433,9 +452,9 @@ func (myPlugin) MatchRoute(ctx context.Context, f plugin.RouteFeatures) (plugin.
 ```
 
 A match can only narrow the route's targets or delegate to a route the key may
-use. OLP runs predicates only in approved confined plugins, grants them no
-capability other than logging and bounds each call to 250 milliseconds. An error
-or timeout falls through to the route's next selector.
+use. OLP grants route predicates no capability other than logging and bounds
+each call to 250 milliseconds. An error or timeout falls through to the route's
+next selector.
 
 ## What a plugin can reach
 
@@ -463,85 +482,12 @@ directly. Outside OLP, `plugin.Log` discards its records and `plugin.Fetch`
 fails as unavailable. Build the module for `wasip1` in your tests to verify that
 it compiles as a reactor.
 
-## Unconfined plugins
-
-[Unconfined executables](../use/plugins.md#unconfined-plugins-experimental)
-require explicit deployment enablement and owner permission, and carry trust
-equal to OLP itself. The same source builds natively when `main` serves stdio.
-
-```go
-func main() { plugin.Serve() }
-```
-
-```sh
-CGO_ENABLED=0 GOOS=linux go build -o acme .
-```
-
-One process handles concurrent calls, so synchronize shared state, honor context
-cancellation and answer within ten seconds after cancellation or all in-flight
-calls fail. Use context-aware `plugin.Log`. Standard output carries the ABI
-because `Serve` redirects application standard output to standard error. Child
-process groups terminate with the plugin. Empty initial environment and
-capability APIs are not a sandbox, because direct file and network access
-bypasses host policy. See the [operational limits](../use/plugins.md#running).
-
-### Carrying traffic
-
-An unconfined plugin may carry its profiles' upstream traffic itself, such as
-through an upstream's own client or a transport OLP does not speak. A profile
-declares it with `CarriesTraffic`, and the plugin implements `plugin.Carrier`.
-
-```go
-Profiles: []plugin.Profile{{
-	ID: "acme-chat", Label: "Acme Chat", Dialect: "openai-chat", CarriesTraffic: true,
-	Hosting: plugin.Hosting{Address: "https://api.acme.example/v1", Headers: map[string]string{"Authorization": "Bearer {credential}"}},
-}},
-
-func (acme) Carry(ctx context.Context, r plugin.HTTPRequest) (plugin.CarriedResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bytes.NewReader(r.Body))
-	if err != nil {
-		return plugin.CarriedResponse{}, &plugin.Error{Code: abi.CodeNotSent, Message: err.Error()}
-	}
-	req.Header = r.Header
-	resp, err := http.DefaultClient.Do(req)
-	if dial, ok := errors.AsType[*net.OpError](err); ok && dial.Op == "dial" {
-		return plugin.CarriedResponse{}, &plugin.Error{Code: abi.CodeNotSent, Message: err.Error()}
-	}
-	if err != nil {
-		return plugin.CarriedResponse{}, err
-	}
-	return plugin.CarriedResponse{Status: resp.StatusCode, Header: resp.Header, Body: resp.Body}, nil
-}
-```
-
-OLP places, authenticates and signs each request of the profile as usual, then
-hands the finished request to `Carry` instead of sending it. This applies to
-gateway requests as well as control probes, model listings and certification.
-Because the plugin sees all caller content, the profile serves only transformed
-routes. It carries HTTP requests and their SSE streams only, never WebSocket or
-realtime traffic.
-
-The SDK streams the response body to OLP as it reads it so each stream event
-reaches the caller as the upstream sends it, and closes the body at the end.
-`ctx` ends when OLP stops waiting, such as when the caller disconnects or an
-attempt times out, and the SDK then closes the body, so always send the request
-with `ctx` and return promptly. Report a request that never reached the
-upstream, such as a failed dial, as a `*plugin.Error` with code
-`abi.CodeNotSent` so OLP may try another target. OLP treats every other failure,
-including errors reading the body or server errors returned by the upstream, as
-an unknown outcome that never retries elsewhere.
-
-A confined plugin cannot carry traffic. OLP refuses its manifest with field
-`manifest.profiles[i].carries_traffic`, and a plugin declaring a profile that
-carries traffic without implementing `Carrier` reports no manifest.
-
 ## ABI reference
 
 The ABI is defined in package [`plugin/abi`](../../plugin/abi/abi.go), which OLP
 and the SDK share. The SDK implements all of it, and this section is for authors
-of other SDKs. A confined plugin exchanges its [messages](#messages) through a
-WebAssembly [module](#module)'s exports, and an unconfined plugin through the
-[stdio transport](#stdio-transport).
+of other SDKs. Every plugin exchanges its [messages](#messages) through a
+WebAssembly [module](#module)'s exports.
 
 ### Module
 
@@ -554,7 +500,7 @@ The module exports the functions below.
 | Export | Signature | Purpose |
 | --- | --- | --- |
 | `memory` | memory | Linear memory where every message is exchanged. |
-| `olp_abi_version` | `() -> i32` | Returns the ABI version the module targets. This document describes version 1. |
+| `olp_abi_version` | `() -> i32` | Returns the ABI version the module targets. This document describes version 2. |
 | `olp_alloc` | `(size i32) -> i32` | Returns a buffer of `size` bytes for OLP to write a message into. The buffer belongs to the plugin again once OLP passes it to `olp_call` or returns it from `host_call`. |
 | `olp_call` | `(ptr i32, len i32) -> i64` | Serves one request and returns its packed response, which must stay valid until the next export call. |
 
@@ -580,14 +526,6 @@ parameters.
 {"method": "manifest", "params": null}
 ```
 
-A request OLP makes on behalf of a provider also carries that provider, giving
-the profile ID and its option values without unset optional ones. Requests about
-the plugin itself, such as `manifest`, carry none.
-
-```json
-{"method": "...", "params": {}, "provider": {"profile": "acme-chat", "options": {"account": "acme-prod", "region": "eu"}}}
-```
-
 A response carries either a result or an error.
 
 ```json
@@ -596,21 +534,9 @@ A response carries either a result or an error.
 ```
 
 Error codes `invalid_request`, `unknown_method`, `internal`, `state_mismatch`,
-`origin_not_approved`, `http_failed`, `invalid_grant` and `not_sent` are shared,
-along with RFC 8628's `authorization_pending`, `slow_down`, `access_denied` and
+`origin_not_approved`, `http_failed` and `invalid_grant` are shared, along with
+RFC 8628's `authorization_pending`, `slow_down`, `access_denied` and
 `expired_token` for `grant_poll`. A plugin may also report codes of its own.
-
-### Calls for a provider
-
-The SDK hands every method the context of its call. For a call OLP makes on
-behalf of a provider, `plugin.ProviderOf(ctx)` returns the profile the provider
-uses and its option values.
-
-```go
-if provider, ok := plugin.ProviderOf(ctx); ok {
-	plugin.Log.InfoContext(ctx, "serving an account", "profile", provider.Profile, "account", provider.Options["account"])
-}
-```
 
 ### Methods
 
@@ -619,28 +545,22 @@ OLP calls the methods below through `olp_call`.
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `manifest` | none | The manifest described above |
-| `sign` | `{"profile": "...", "method": "POST", "url": "...", "header": {"Name": ["value"]}, "body": "<base64>", "credential": "..."}` | `{"headers": {"Name": "value"}}` |
-| `grant_start` | `{"profile": "..."}` | `{"url": "...", "session": "..."}`, or `{"device": {"verification_url": "...", "user_code": "...", "expires_in": 900, "interval": 5}, "session": "..."}` |
-| `grant_exchange` | `{"profile": "...", "session": "...", "input": "..."}` | `{"access_token": "...", "refresh_token": "...", "expires_in": 3600, "principal": "...", "facts": {"name": "value"}}` |
-| `grant_poll` | `{"profile": "...", "session": "..."}` | Same as `grant_exchange` |
-| `grant_refresh` | `{"profile": "...", "refresh_token": "...", "facts": {"name": "value"}}` | `{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`, optionally with `principal` and `facts` |
-| `carry` | `{"method": "POST", "url": "...", "header": {"Name": ["value"]}, "body": "<base64>"}` | none, after [streamed parts](#stdio-transport) |
+| `sign` | `{"profile": "...", "options": {"account": "..."}, "method": "POST", "url": "...", "header": {"Name": ["value"]}, "body": "<base64>", "credential": "..."}` | `{"headers": {"Name": "value"}}` |
+| `grant_start` | `{"profile": "...", "options": {"account": "..."}}` | `{"url": "...", "session": "..."}`, or `{"device": {"verification_url": "...", "user_code": "...", "expires_in": 900, "interval": 5}, "session": "..."}` |
+| `grant_exchange` | `{"profile": "...", "options": {"account": "..."}, "session": "...", "input": "..."}` | `{"access_token": "...", "refresh_token": "...", "expires_in": 3600, "principal": "...", "facts": {"name": "value"}}` |
+| `grant_poll` | `{"profile": "...", "options": {"account": "..."}, "session": "..."}` | Same as `grant_exchange` |
+| `grant_refresh` | `{"profile": "...", "options": {"account": "..."}, "refresh_token": "...", "facts": {"name": "value"}}` | `{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`, optionally with `principal` and `facts` |
 | `route_predicate` | `{"route": "...", "selector": "...", "operation": "generation", "input_tokens": 1200, "output_tokens": 256, "streaming": true, "tools": true, "modalities": ["text", "image"], "structured_output": false, "reasoning_effort": "high"}` | `{"match": true}` |
 | `guardrail` | `{"guardrail": "...", "phase": "input", "request_id": "...", "route": "...", "segments": [{"id": "s1", "role": "user", "text": "..."}]}` | `{"action": "allow", "categories": ["..."], "redactions": [{"segment": "s1", "start": 0, "end": 4, "replacement": "..."}]}` |
 
-OLP calls `sign` only for profiles that declare `"signing": true`, on behalf of
-the provider whose request it signs. It calls the grant steps only for profiles
-that declare `"grant"`, on behalf of the provider enrolling or refreshing a
-grant, calling `grant_exchange` after a `grant_start` that returned a `url` and
-`grant_poll` once per interval after one that returned a `device` until it
-returns a grant or fails with a code other than `authorization_pending` or
-`slow_down`. It calls `carry` only on an unconfined plugin for profiles that
-declare `"carries_traffic": true`, on behalf of the provider whose request it
-carries, where a `carry` failure with code `not_sent` reports a request that
-never reached the upstream. OLP calls `route_predicate` only on a confined
-plugin while planning a request on a route whose [selector](#route-predicates)
-names the plugin, and calls `guardrail` only on an approved confined WASM plugin
-whose manifest declares `"guardrail": true`.
+OLP calls `sign` only for profiles that declare `"signing": true`. It calls the
+grant steps only for profiles that declare `"grant"`, calling `grant_exchange`
+after a `grant_start` that returned a `url` and `grant_poll` once per interval
+after one that returned a `device` until it returns a grant or fails with a code
+other than `authorization_pending` or `slow_down`. OLP calls `route_predicate`
+only on an approved plugin whose manifest declares `"capabilities": {"route_predicate": true}`,
+and calls `guardrail` only on an approved plugin whose manifest declares
+`"capabilities": {"guardrail": true}`.
 
 ### Capabilities
 
@@ -654,72 +574,3 @@ A plugin calls the capabilities below through `host_call`.
 A call may use only the capabilities OLP grants it, and any other capability
 returns `unknown_method`. OLP grants `http` to `grant_start`, `grant_exchange`,
 `grant_poll` and `grant_refresh`.
-
-### Stdio transport
-
-An unconfined plugin exchanges the same messages over its standard input and
-output, each wrapped in a frame of one JSON document per line, at most 1 MiB for
-a frame the plugin writes. Blank lines are ignored.
-
-The plugin first writes its ABI version, and OLP runs nothing else until it has
-done so within the call's time limit.
-
-```json
-{"abi_version": 1}
-```
-
-OLP then writes each call it makes as a request with an ID numbered from 1, and
-the plugin answers it with a response carrying the same ID, in any order.
-
-```json
-{"id": 7, "request": {"method": "sign", "params": {}, "provider": {"profile": "acme-chat", "options": {}}}}
-{"id": 7, "response": {"result": {"headers": {"X-Acme-Signature": "..."}}}}
-```
-
-The plugin numbers its capability requests from 1 in the same way and names, in
-`call`, the ID of the call each serves, whose capabilities it may use. OLP
-answers with the request's ID. A request that names no call may only log.
-
-```json
-{"id": 3, "call": 7, "request": {"method": "log", "params": {"level": "info", "message": "signing"}}}
-{"id": 3, "response": {}}
-```
-
-When OLP stops waiting for a call, it writes a cancellation, and the plugin
-still answers the call promptly.
-
-```json
-{"id": 7, "cancel": true}
-```
-
-A `carry` call streams its result by writing the upstream's response as parts of
-the call, each an HTTP response with the call's ID, as the response arrives. The
-first part holds its status and headers, and each later part holds only the next
-bytes of its body, at most 1 MiB per frame. The call's response then ends it
-with no result or with the error that stopped it. OLP waits for a `carry` call
-for as long as the request it carries lasts, and gives the plugin 10 seconds to
-answer once OLP cancels it.
-
-```json
-{"id": 8, "request": {"method": "carry", "params": {"method": "POST", "url": "https://api.acme.example/v1/chat/completions", "header": {}, "body": "..."}, "provider": {"profile": "acme-chat", "options": {}}}}
-{"id": 8, "part": {"status": 200, "header": {"Content-Type": ["text/event-stream"]}}}
-{"id": 8, "part": {"body": "ZGF0YTogey4uLn0KCg=="}}
-{"id": 8, "response": {}}
-```
-
-A plugin that writes a line that is not a valid frame, or a frame over 1 MiB, is
-stopped. When OLP closes standard input, the plugin exits.
-
-## Guardrail capability
-
-A confined WASM manifest may declare `guardrail: true` (allowing zero to 16
-provider profiles) and implement the SDK's optional `plugin.Guardrail`
-interface, whose `EvaluateGuardrail` method takes `context.Context` and
-`abi.GuardrailRequest` and returns `abi.GuardrailVerdict` and `error`. Requests
-carry bounded text segments and phase, and verdicts contain `action`, category
-identifiers and optional UTF-8 byte spans. The shared engine validates every
-verdict. An approved module digest is pinned in a guardrail revision and
-preloaded with its runtime release. This method uses the existing memory and
-time limits, receives no HTTP capability and suppresses plugin diagnostics that
-could contain inspected content. Existing plugins need not implement the
-`guardrail` method.

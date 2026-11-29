@@ -14,7 +14,7 @@ func TestValidatePurpose(t *testing.T) {
 	t.Parallel()
 	const validUUID = "01900000-0000-7000-8000-000000000001"
 
-	noResource := []string{"password_enrollment", "oidc_link", "saml_link", "plugin_permit", "mfa_manage"}
+	noResource := []string{"password_enrollment", "oidc_link", "saml_link", "mcp_executable_permit", "mfa_manage"}
 	for _, purpose := range noResource {
 		if err := validatePurpose(purpose, ""); err != nil {
 			t.Errorf("validatePurpose(%q, \"\") = %v, want nil", purpose, err)

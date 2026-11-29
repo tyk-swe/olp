@@ -272,8 +272,6 @@ func buildRevisionSlots(configuration connection.Configuration, models []storedM
 }
 
 func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record, resolvedRef *secretstore.Reference) (activatedProvider, error) {
-	// The plugin a draft pinned may since have become unusable, such as
-	// an unconfined plugin in a deployment that no longer enables them.
 	prepared, err := connection.Prepare(ctx, s.connectionPolicy(tx), current.Connection.Document())
 	if err != nil {
 		return activatedProvider{}, err

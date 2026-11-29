@@ -63,6 +63,7 @@ it('isolates execution history by project, key and cursor without invalidating g
       value: 'next-page'
     },
     { key: agentKeys.grants(), value: 'grants' },
+    { key: agentKeys.mcpExecutables(), value: 'mcp-executables' },
     { key: agentKeys.servers(), value: 'servers' }
   ];
   for (const entry of entries) client.setQueryData(entry.key, entry.value);

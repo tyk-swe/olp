@@ -7,4 +7,4 @@ import (
 
 func init() { plugin.Register(codeplans.QwenTokenPlan()) }
 
-func main() { plugin.Serve() }
+func main() {}

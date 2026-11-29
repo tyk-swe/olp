@@ -14,8 +14,6 @@
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { pluginKeys } from '#lib/features/plugins/pluginKeys.js';
-  import UnconfinedPlugins from '#lib/features/plugins/UnconfinedPlugins.svelte';
-  import MCPExecutables from '#lib/features/plugins/MCPExecutables.svelte';
   import PluginIndexSection from '#lib/features/plugins/PluginIndex.svelte';
   import { indexEntryForDigest } from '#lib/features/plugins/pluginIndex.js';
   import {
@@ -57,9 +55,6 @@
     ]);
   }
 
-  /** Runs an owner's action, then refreshes the profile catalogue, plugins
-   * and unconfined executables, even once OLP refused it: another owner may
-   * have changed the plugin meanwhile, and trying again needs its ETag. */
   async function run(label: string, action: () => Promise<void>) {
     error = notice = '';
     await pluginAction.run(action, undefined, {
@@ -109,9 +104,7 @@
     if (
       !(await confirmAction({
         title: `Uninstall ${pluginTitle(plugin)}?`,
-        body: plugin.executable
-          ? 'Its permission is withdrawn. The executable stays in the image.'
-          : 'Its module is deleted.',
+        body: 'Its module is deleted.',
         confirmLabel: 'Uninstall',
         danger: true
       }))
@@ -129,7 +122,7 @@
 
 <PageHeader
   title="Plugins"
-  description="Add provider authentication and hosting. Uploaded modules run confined, and an owner approves their declared origins before use. A deployment can also enable unconfined plugins, which an owner permits one by one."
+  description="Add provider profiles, guardrails and route predicates. Uploaded WebAssembly modules run confined, and an owner approves their declared origins before use."
 />
 {#if error}<div class="notice">
     <Callout tone="danger">{error}</Callout>
@@ -198,18 +191,6 @@
 </QueryView>
 
 {#if pluginIndex.data}<PluginIndexSection index={pluginIndex.data} />{/if}
-
-{#if plugins.data}
-  <UnconfinedPlugins
-    enabled={plugins.data.unconfined_plugins_enabled}
-    {canManage}
-    onPermitted={refreshPlugins}
-  />
-  <MCPExecutables
-    enabled={plugins.data.unconfined_plugins_enabled}
-    {canManage}
-  />
-{/if}
 
 <style>
   .notice {

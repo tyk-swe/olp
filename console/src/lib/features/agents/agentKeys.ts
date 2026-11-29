@@ -6,6 +6,7 @@ export const agentKeys = {
   server: (id: string) => [...servers, id] as const,
   call: (id: string) => ['mcp-tool-call', id] as const,
   grants: () => ['mcp-grants'] as const,
+  mcpExecutables: () => ['mcp-executables'] as const,
   servers: () => servers,
   delegationOptions: (keyID: string) =>
     ['agent-delegation-options', keyID] as const,

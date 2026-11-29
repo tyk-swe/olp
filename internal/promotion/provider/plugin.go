@@ -18,7 +18,7 @@ func Refusal(err error) (string, bool) {
 		return "", false
 	}
 	switch problem.Code {
-	case plugins.CodeNotInstalled, plugins.CodeNotApproved, plugins.CodeUnconfinedDisabled:
+	case plugins.CodeNotInstalled, plugins.CodeNotApproved:
 		return problem.Code, true
 	}
 	return "", false

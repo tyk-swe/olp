@@ -11,14 +11,13 @@ import (
 type GuardrailBuild struct {
 	Name      string
 	Approved  bool
-	Confined  bool
 	Guardrail bool
 }
 
 func FindGuardrailBuild(ctx context.Context, q database.Queryer, digest string) (*GuardrailBuild, error) {
 	var b GuardrailBuild
-	err := q.QueryRow(ctx, "SELECT manifest->>'name',approved_at IS NOT NULL,module IS NOT NULL,COALESCE((manifest->>'guardrail')::boolean,false) FROM olp.plugins WHERE digest=$1", digest).
-		Scan(&b.Name, &b.Approved, &b.Confined, &b.Guardrail)
+	err := q.QueryRow(ctx, "SELECT manifest->>'name', approved_at IS NOT NULL, COALESCE((manifest->'capabilities'->>'guardrail')::boolean, false) FROM olp.plugins WHERE digest=$1", digest).
+		Scan(&b.Name, &b.Approved, &b.Guardrail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

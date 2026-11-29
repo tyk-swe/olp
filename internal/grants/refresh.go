@@ -293,9 +293,7 @@ func (r *Refresher) run(ctx context.Context, conn *pgx.Conn, g *dueGrant) (abi.G
 	if tag.RowsAffected() == 0 {
 		return abi.Grant{}, errRefreshNotClaimed
 	}
-	profile := g.profileID
-	provider := abi.Provider{Profile: profile, Options: g.configuration.Options.PluginOptions}
-	grant, err := r.Plugins.RefreshGrant(ctx, g.digest, provider, abi.GrantRefresh{Profile: profile, RefreshToken: string(token), Facts: g.facts}, client, []string{string(token)})
+	grant, err := r.Plugins.RefreshGrant(ctx, g.digest, abi.GrantRefresh{Profile: g.profileID, Options: g.configuration.Options.PluginOptions, RefreshToken: string(token), Facts: g.facts}, client, []string{string(token)})
 	if err != nil {
 		return grant, err
 	}
@@ -406,7 +404,7 @@ func (r *Refresher) write(ctx context.Context, g *dueGrant, served []byte, refre
 func (r *Refresher) fail(ctx context.Context, conn *pgx.Conn, g *dueGrant, failure error) error {
 	reason := clip(failure.Error(), maxRefreshFailure)
 	if !permanent(failure) {
-		if g.refreshAttemptID != nil && !errors.Is(failure, connectors.ErrNotSent) {
+		if g.refreshAttemptID != nil && !errors.Is(failure, plugins.ErrNotSent) {
 			r.Log.Warn("grant refresh outcome unknown; its token stays fenced until the attempt deadline", "provider_id", g.providerID, "credential_id", g.credentialID, "reason", reason)
 			_, err := conn.Exec(ctx, `UPDATE olp.provider_grants SET refresh_failures=refresh_failures+1,refresh_failure=$3,updated_at=now()
 				WHERE credential_id=$1 AND refresh_token_id=$2 AND refresh_attempt_id=$4`,

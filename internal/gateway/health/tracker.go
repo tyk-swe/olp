@@ -138,7 +138,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 		// evidence counts for a strict interaction, and for traffic a plugin
 		// carries, whose every failure after sending is ambiguous; other
 		// side-effecting operations leave their ambiguous failures out.
-		if fact.Interaction == nil && !fact.Carried {
+		if fact.Interaction == nil {
 			return
 		}
 	default:

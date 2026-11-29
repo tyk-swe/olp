@@ -734,7 +734,7 @@ func TestRevokingAndRetiringAGrantDiscardItsRefreshToken(t *testing.T) {
 		t.Fatal("revoking a grant must discard its refresh token and no other")
 	}
 	refresher := &grants.Refresher{Pool: env.pool, Keys: env.client.access.Keys, Installation: env.client.access.Installation,
-		Plugins: plugins.NewHost(nil, nil, env.pool), Egress: &egress.Policy{}, Log: slog.New(slog.DiscardHandler)}
+		Plugins: plugins.NewHost(nil, env.pool), Egress: &egress.Policy{}, Log: slog.New(slog.DiscardHandler)}
 	if outcome, progress := refresher.Pass(ctx); outcome != workerhealth.OutcomeSuccess || !progress {
 		t.Fatalf("retirement pass = %v, progress = %t", outcome, progress)
 	}
@@ -763,13 +763,13 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	exec(`INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'uninstall-fixture','openai_compatible','draft',$2,$3,$3,$4)`,
 		providerID, providerEndpoint, uuid.NewString(), ownerID)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server) {
-		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, nil, pool), nil, nil, grants.RetireByPlugin).Register(mux)
+		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, pool), nil, grants.RetireByPlugin).Register(mux)
 	})
 	removed, kept, unused := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	etag := uuid.NewString()
 	for _, digest := range []string{removed, kept, unused} {
 		exec(`INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by)
-			VALUES($1,1,'{"name":"grant-fixture","version":"0.1.0","origins":[],"profiles":[]}','\x00',1,$2,$3)`, digest, etag, ownerID)
+			VALUES($1,2,'{"name":"grant-fixture","version":"0.1.0","origins":[],"profiles":[]}','\x00',1,$2,$3)`, digest, etag, ownerID)
 	}
 	grants := []struct {
 		name, digest                   string

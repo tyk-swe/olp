@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/plugin"
-	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 // api is the upstream's API base URL; replace it with yours.
@@ -57,7 +56,7 @@ func (signedRequest) Manifest() plugin.Manifest {
 func (signedRequest) Sign(_ context.Context, r plugin.SignRequest) (plugin.SignResult, error) {
 	keyID, secret, ok := strings.Cut(r.Credential, ":")
 	if !ok || keyID == "" || secret == "" {
-		return plugin.SignResult{}, &abi.Error{Code: abi.CodeInvalidRequest, Message: "Store the credential as KEY_ID:SECRET."}
+		return plugin.SignResult{}, &plugin.Error{Code: plugin.CodeInvalidRequest, Message: "Store the credential as KEY_ID:SECRET."}
 	}
 	date := now().UTC().Format("20060102T150405Z")
 	canonical, err := canonicalRequest(r.Method, r.URL, date, r.Body)

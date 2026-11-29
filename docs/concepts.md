@@ -235,13 +235,12 @@ Anthropic prompt-cache breakpoints and OpenAI prompt cache keys. See
 
 ## Plugins
 
-Plugins are operator-installed extensions that add provider authentication and
-hosting around built-in dialects, custom guardrail evaluators or route selector
-predicates. Confined WebAssembly modules run on `wazero` with SHA-256 digest
-identity and explicit owner approval of every declared network origin. An
-experimental unconfined tier can also run permitted native provider executables
-when a deployment enables it explicitly. See [Plugins](use/plugins.md) for
-installation, review and confinement limits.
+Plugins are operator-installed WebAssembly extensions that add provider
+authentication and hosting around built-in dialects, custom guardrail evaluators
+or route selector predicates. Every module runs confined on `wazero` with
+SHA-256 digest identity and explicit owner approval of every declared network
+origin. See [Plugins](use/plugins.md) for installation, review and confinement
+limits.
 
 ## What is stored and what never is
 

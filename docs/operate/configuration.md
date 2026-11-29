@@ -58,7 +58,7 @@ Credential secrets use mounted files. Database and Valkey URLs can be supplied i
 | `OLP_MEDIA_SPOOL_DIR` | unset | On-disk media spool directory. Defaults to `olp-media-spool` inside the system temporary directory. |
 | `OLP_MEDIA_SPOOL_CAPACITY_BYTES` | `1073741824` | On-disk spool capacity (default 1 GiB, minimum 256 MiB). The spool also caps uploads and pending cleanups at 4,096 files in total. |
 | `OLP_CONNECTOR_CONFIG_FILE` | unset | Optional file-backed connector configuration path. |
-| `OLP_UNCONFINED_PLUGIN_DIR` | unset | Experimental. Absolute directory inside the container image holding unconfined plugin executables. Setting this variable is the only way to enable the [unconfined plugin tier](../use/plugins.md#unconfined-plugins-experimental). |
+| `OLP_MCP_EXECUTABLE_DIR` | unset | Experimental. Absolute directory inside the container image holding native stdio MCP executables. Setting this variable enables [experimental stdio MCP executables](../use/mcp-servers.md#experimental-stdio-executables). |
 | `OLP_LOG_LEVEL` | `info` | JSON log severity (`debug`, `info`, `warn`, or `error`). |
 | `OLP_SHUTDOWN_TIMEOUT` | `30s` | Shared HTTP, metadata, delivery, and worker shutdown budget from `1ms` to `10m`. |
 | `OLP_DEPENDENCY_REQUEST_TIMEOUT` | `2s` | Per-request dependency deadline from `1ms` to `1m`. |
@@ -287,7 +287,7 @@ All three endpoints require `configure` and all-project authority. Global `read`
 
 Validation rejects unknown fields, oversized collections, duplicate identities, cross-project targets, undeclared bindings, and secret values larger than 64 KiB. Omitted, `null`, or empty fidelity defaults to `strict` and is never inherited, and redacting under strict mode reports `fidelity_policy_conflict`. Artifacts never bypass individual feature validation checks.
 
-Plugin builds referenced by an artifact must be installed and approved (or unconfined plugins enabled and permitted), otherwise planning blocks. Static secrets bind through write-only `secret_bindings`, and grant slots require same-build destination enrollment reported as an `enroll` action. Binding values are neither echoed nor replayed in plaintext, and the idempotency fingerprint stores only digest, names, and value hashes.
+Plugin builds referenced by an artifact must be installed and approved, otherwise planning blocks. Static secrets bind through write-only `secret_bindings`, and grant slots require same-build destination enrollment reported as an `enroll` action. Binding values are neither echoed nor replayed in plaintext, and the idempotency fingerprint stores only digest, names, and value hashes.
 
 Apply delegates provider validation, credential boundaries, and certification rules to each feature owner, preserves unchanged grant lifetimes, and advances collection and parent ETags. Missing projects assign the applying actor as manager. Imported providers stage as dirty drafts, kind changes conflict, and imported capabilities stay declared until certified. Imported routes stage as non-activated drafts, cross-project slug conflicts and lifecycle differences require explicit activation or retirement, and the active runtime generation stays pinned.
 

@@ -52,7 +52,7 @@ func safeReturn(value string) bool {
 
 func validatePurpose(purpose, resource string) error {
 	switch purpose {
-	case "password_enrollment", "oidc_link", "saml_link", "plugin_permit", "mfa_manage":
+	case "password_enrollment", "oidc_link", "saml_link", "mcp_executable_permit", "mfa_manage":
 		if resource == "" {
 			return nil
 		}

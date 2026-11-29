@@ -188,26 +188,26 @@ process.
 
 ## Plugin confinement
 
-Confined provider and guardrail plugins (`internal/plugins/runtime.go`) run as
-WASI preview 1 WebAssembly reactors on wazero with WebAssembly reference types
-and DWARF debug decoding disabled. Each module is bounded to 64 MiB of linear
-memory, an 8 MiB call stack, four concurrent instances, 1 MiB ABI replies and a
-10-second per-call timeout. Modules receive no preopened directories, arguments
-or environment variables. Only clock, cryptographic randomness and redacted
-logging are exposed by default, and HTTP fetch is granted only to grant
-enrollment and refresh calls targeting owner-approved origins over provider
-egress.
+All provider, guardrail and route predicate plugins (`internal/plugins/runtime.go`)
+run as WASI preview 1 WebAssembly reactors on wazero with WebAssembly reference
+types and DWARF debug decoding disabled. Each module is bounded to 64 MiB of
+linear memory, an 8 MiB call stack, four concurrent instances, 1 MiB ABI replies
+and a 10-second per-call timeout (250 milliseconds for route predicates). Modules
+receive no preopened directories, arguments or environment variables. Only clock,
+cryptographic randomness and redacted logging are exposed by default, and HTTP
+fetch is granted only to grant enrollment and refresh calls targeting
+owner-approved origins over provider egress.
 
-Unconfined plugins (`internal/plugins/unconfined.go`, `executable.go` and
-`executable_linux.go`) are an experimental, Linux-only tier that stays disabled
-unless the deployment sets `OLP_UNCONFINED_PLUGIN_DIR` to an absolute path.
-Before launching a permitted executable, OLP copies it into an executable
-memory file (`memfd_create`), applies write, shrink, grow and seal locks
-(`F_ADD_SEALS`), verifies the SHA-256 digest of the copied bytes against the
-approved digest, and executes `/proc/self/fd/3` in its own process group
-(`Setpgid: true`) speaking the plugin ABI over standard input and output.
-Because the subprocess still runs with the operating system privileges of the
-`olp` process rather than a sandbox, only an owner can permit each digest.
+Native stdio MCP executables (`internal/mcp/stdioexec/`) are a separate,
+experimental Linux-only feature that stays disabled unless the deployment sets
+`OLP_MCP_EXECUTABLE_DIR` to an absolute path. Before launching a permitted MCP
+executable, OLP copies it into an executable memory file (`memfd_create`),
+applies write, shrink, grow and seal locks (`F_ADD_SEALS`), verifies the SHA-256
+digest of the copied bytes against the approved digest, and executes
+`/proc/self/fd/3` in its own process group (`Setpgid: true`). Because the
+subprocess still runs with the operating system privileges of the `olp` process
+rather than a sandbox, only an owner with recent `mcp_executable_permit`
+authentication can permit each digest.
 
 ## Database role separation
 

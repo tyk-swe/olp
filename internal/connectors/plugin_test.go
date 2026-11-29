@@ -11,11 +11,11 @@ import (
 
 const (
 	pluginDigest    = "sha256:fixture"
-	installedPlugin = `{"unconfined":false,"manifest":{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
+	installedPlugin = `{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
 		"id":"acme-chat","label":"Acme chat","dialect":"openai-chat",
 		"options":[{"name":"account","label":"Account","pattern":"^[a-z0-9 ]+$"},{"name":"tier","label":"Tier","optional":true,"enum":["basic","pro"]}],
 		"hosting":{"address":"https://api.example.com/accounts/{options.account}/v1","headers":{"Authorization":"Bearer {credential}"}}
-	}]}}`
+	}]}`
 )
 
 func acme(t *testing.T) *PluginProfile {
@@ -121,9 +121,9 @@ func TestAPluginProfileReadsBackFromASnapshotAsItWasPublished(t *testing.T) {
 func TestAPluginProfileMustDeclareAnIdentityAndDialectOfItsOwn(t *testing.T) {
 	t.Parallel()
 	declare := func(id, dialect string) string {
-		return `{"manifest":{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
+		return `{"name":"acme","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{
 			"id":"` + id + `","label":"Acme","dialect":"` + dialect + `",
-			"hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}]}}`
+			"hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}]}`
 	}
 	cases := map[string]struct{ id, dialect, field string }{
 		"a built-in profile's id":         {"openai-chat", "openai-chat", "id"},

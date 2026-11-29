@@ -139,7 +139,7 @@ func requirePublishable(ctx context.Context, q database.Queryer, definitions []R
 	var stray, unapproved bool
 	if err := q.QueryRow(ctx, `SELECT
  EXISTS(SELECT 1 FROM unnest($1::text[],$2::text[]) r(id,owner) WHERE NOT EXISTS(SELECT 1 FROM olp.guardrail_credentials c WHERE c.id::text=r.id AND COALESCE(c.project_id::text,'installation')=r.owner)),
- EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) r(digest,name) WHERE NOT EXISTS(SELECT 1 FROM olp.plugins p WHERE p.digest=r.digest AND p.approved_at IS NOT NULL AND p.module IS NOT NULL AND p.manifest->>'name'=r.name AND p.manifest->>'guardrail'='true'))`,
+ EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) r(digest,name) WHERE NOT EXISTS(SELECT 1 FROM olp.plugins p WHERE p.digest=r.digest AND p.approved_at IS NOT NULL AND p.manifest->>'name'=r.name AND p.manifest->'capabilities'->>'guardrail'='true'))`,
 		credentials, owners, digests, plugins).Scan(&stray, &unapproved); err != nil {
 		return err
 	}

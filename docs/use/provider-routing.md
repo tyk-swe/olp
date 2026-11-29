@@ -257,7 +257,7 @@ Performance aggregates use five minutes of persisted successful attempts, partit
 
 Targets marked unhealthy by a shared circuit or an active health probe move to the end of the attempt order rather than disappearing, so a fleet-wide false positive degrades latency rather than availability.
 
-Eligibility filtering precedes ordering and `max_attempts`. Each actual credential attempt consumes the route's attempt budget, which can exceed the target count. Fallback never restarts a committed stream, an ambiguously created media job, or a request carried by an unconfined plugin whose outcome is unknown (see [carrying traffic](plugins.md#carrying-traffic)).
+Eligibility filtering precedes ordering and `max_attempts`. Each actual credential attempt consumes the route's attempt budget, which can exceed the target count. Fallback never restarts a committed stream or an ambiguously created media job.
 
 ## Explain and observe
 

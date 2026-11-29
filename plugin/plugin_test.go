@@ -5,78 +5,80 @@ package plugin
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
-	"strings"
-	"sync/atomic"
 	"testing"
-	"testing/synctest"
+
+	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-func TestCarryClosesResponseBodyOnce(t *testing.T) {
-	t.Run("after EOF", func(t *testing.T) {
-		body := &countingBody{ReadCloser: io.NopCloser(strings.NewReader("response"))}
-		if err := carryWithBody(t.Context(), body); err != nil {
-			t.Fatal(err)
-		}
-		if got := body.closes.Load(); got != 1 {
-			t.Errorf("response body closed %d times, want 1", got)
-		}
-	})
-
-	t.Run("on cancellation", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			reader, writer := io.Pipe()
-			defer writer.Close()
-			body := &countingBody{ReadCloser: reader}
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			result := make(chan error, 1)
-			go func() {
-				result <- carryWithBody(ctx, body)
-			}()
-			synctest.Wait()
-			cancel()
-			synctest.Wait()
-			select {
-			case err := <-result:
-				if !errors.Is(err, io.ErrClosedPipe) {
-					t.Errorf("carry returned %v, want a read interrupted by Close", err)
-				}
-			default:
-				t.Fatal("cancellation did not unblock the response body read")
-			}
-			if got := body.closes.Load(); got != 1 {
-				t.Errorf("response body closed %d times, want 1", got)
+func TestManifestRequiresDeclaredCapabilities(t *testing.T) {
+	tests := []struct {
+		name   string
+		plugin Plugin
+	}{
+		{
+			name:   "guardrail without Guardrail interface",
+			plugin: manifestOnly{manifest: Manifest{Name: "g", Version: "1.0.0", Capabilities: Capabilities{Guardrail: true}}},
+		},
+		{
+			name:   "route_predicate without RoutePredicate interface",
+			plugin: manifestOnly{manifest: Manifest{Name: "r", Version: "1.0.0", Capabilities: Capabilities{RoutePredicate: true}}},
+		},
+		{
+			name:   "signing profile without Signer interface",
+			plugin: manifestOnly{manifest: Manifest{Name: "s", Version: "1.0.0", Profiles: []Profile{{ID: "p", Signing: true}}}},
+		},
+		{
+			name:   "grant profile without GrantEnroller interface",
+			plugin: manifestOnly{manifest: Manifest{Name: "gr", Version: "1.0.0", Profiles: []Profile{{ID: "p", Grant: &GrantAuthentication{}}}}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := callPlugin(t, tc.plugin, abi.Request{Method: abi.MethodManifest})
+			if resp.Error == nil || resp.Error.Code != CodeInternal {
+				t.Fatalf("got %+v, want internal error", resp)
 			}
 		})
-	})
+	}
 }
 
-func carryWithBody(ctx context.Context, body io.ReadCloser) error {
+func TestOptionsPassedDirectlyToProviderMethods(t *testing.T) {
+	p := &optionsEcho{}
+	params, err := json.Marshal(SignRequest{Profile: "acme", Options: map[string]string{"region": "eu"}, Method: "POST", URL: "https://api.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := callPlugin(t, p, abi.Request{Method: abi.MethodSign, Params: params})
+	if resp.Error != nil {
+		t.Fatalf("unexpected error: %+v", resp.Error)
+	}
+	var signed SignResult
+	if err := json.Unmarshal(resp.Result, &signed); err != nil {
+		t.Fatal(err)
+	}
+	if got := signed.Headers["X-Region"]; got != "eu" {
+		t.Fatalf("got region %q, want eu", got)
+	}
+}
+
+func callPlugin(t *testing.T, p Plugin, req abi.Request) abi.Response {
+	t.Helper()
 	previous := registered
-	registered = testCarrier{body: body}
+	registered = p
 	defer func() { registered = previous }()
-	previousSession := serving.Swap(&session{out: io.Discard})
-	defer serving.Store(previousSession)
-	_, err := carry(ctx, json.RawMessage(`{}`))
-	return err
+	return handle(t.Context(), req)
 }
 
-type testCarrier struct{ body io.ReadCloser }
+type manifestOnly struct{ manifest Manifest }
 
-func (testCarrier) Manifest() Manifest { return Manifest{} }
+func (m manifestOnly) Manifest() Manifest { return m.manifest }
 
-func (c testCarrier) Carry(context.Context, HTTPRequest) (CarriedResponse, error) {
-	return CarriedResponse{Status: 200, Body: c.body}, nil
+type optionsEcho struct{}
+
+func (*optionsEcho) Manifest() Manifest {
+	return Manifest{Name: "echo", Version: "1.0.0", Profiles: []Profile{{ID: "acme", Signing: true}}}
 }
 
-type countingBody struct {
-	io.ReadCloser
-	closes atomic.Int32
-}
-
-func (b *countingBody) Close() error {
-	b.closes.Add(1)
-	return b.ReadCloser.Close()
+func (*optionsEcho) Sign(_ context.Context, req SignRequest) (SignResult, error) {
+	return SignResult{Headers: map[string]string{"X-Region": req.Options["region"]}}, nil
 }

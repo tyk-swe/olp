@@ -15,6 +15,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import MCPServerEditor from './MCPServerEditor.svelte';
   import MCPCatalogReview from './MCPCatalogReview.svelte';
+  import MCPExecutables from './MCPExecutables.svelte';
   import { listServers, getServer, retireServer, type MCPServer } from './api';
   import { agentKeys } from './agentKeys';
   import { transportLabels } from './serverDraft';
@@ -189,3 +190,5 @@
     {/if}
   </Dialog>
 {/if}
+
+<MCPExecutables />
