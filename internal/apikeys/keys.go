@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
@@ -44,7 +43,7 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) error {
 		groupNames[name] = true
 	}
 	policy := input.KeyPolicy.AttributionPolicy()
-	if err := access.ValidateAttributionPolicy(&policy); err != nil {
+	if err := attribution.ValidatePolicy(&policy); err != nil {
 		return err
 	}
 	if err := keyauthority.ValidateTemplateName(input.LimitTemplate); err != nil {

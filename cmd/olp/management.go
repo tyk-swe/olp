@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/observability"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/release"
@@ -54,7 +55,7 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	if err := access.PrepareInstallation(startup, stores.pool, stores.installation, core.auth, core.keys); err != nil {
 		return Management{}, err
 	}
-	identityClient := access.IdentityHTTPClient()
+	identityClient := egress.IdentityHTTPClient()
 	control := access.New(access.Config{
 		Pool: stores.pool, Installation: stores.installation, Origin: c.PublicOrigin, Auth: core.auth, Keys: core.keys, Egress: core.policy, Log: log,
 		OIDCClient: identityClient,

@@ -1,12 +1,26 @@
 package attribution
 
-import "maps"
+import (
+	"maps"
+
+	"github.com/tyk-swe/olp/internal/domain/problem"
+)
 
 // Policy pins operator-owned labels and requires labels at one authority boundary.
 // Requirements accumulate; neither boundary can replace another boundary's pins.
 type Policy struct {
 	Required []string          `json:"required_attribution_keys,omitempty"`
 	Defaults map[string]string `json:"attribution_defaults,omitempty"`
+}
+
+func ValidatePolicy(p *Policy) error {
+	if p == nil {
+		return nil
+	}
+	if err := p.Validate(); err != nil {
+		return problem.Invalid("attribution_policy", "Use at most four distinct machine-token keys, unique requirements, and valid pinned values.")
+	}
+	return nil
 }
 
 func (p Policy) Validate() error {

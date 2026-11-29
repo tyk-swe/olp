@@ -49,7 +49,7 @@ func (s *Server) putProjectAttributionPolicy(r *http.Request, _ authz.Principal)
 	if err = decoder.Decode(&input.Policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The attribution policy is invalid.")
 	}
-	if err = access.ValidateAttributionPolicy(input.Policy); err != nil {
+	if err = attribution.ValidatePolicy(input.Policy); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {

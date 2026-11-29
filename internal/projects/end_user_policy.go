@@ -67,7 +67,7 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 		if input.Policy != nil {
 			template = input.Policy.LimitTemplate
 		}
-		if err = access.CheckLimitTemplates(r.Context(), tx, &id, template); err != nil {
+		if err = CheckLimitTemplates(r.Context(), tx, &id, template); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: input.Policy, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})

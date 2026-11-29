@@ -36,6 +36,31 @@ func ValidateTemplateReferences(ctx context.Context, q database.Queryer, project
 	return nil
 }
 
+func CheckLimitTemplates(ctx context.Context, q database.Queryer, project *string, names ...*string) error {
+	used := false
+	for _, name := range names {
+		if name != nil {
+			used = true
+		}
+	}
+	if !used {
+		return nil
+	}
+	if project == nil {
+		return problem.Invalid("limit_template", "Templates require a project.")
+	}
+	var templates keyauthority.LimitTemplates
+	if err := q.QueryRow(ctx, "SELECT limit_templates FROM olp.projects WHERE id=$1", *project).Scan(&templates); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if _, err := templates.Resolve(name, keyauthority.AdmissionLimits{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Server) projectLimitTemplates(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "project_id")
 	if err != nil {
