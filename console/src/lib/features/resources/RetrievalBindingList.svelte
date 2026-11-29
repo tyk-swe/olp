@@ -1,8 +1,10 @@
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RetrievalBinding } from './api';
+  import { retrievalBackendLabels } from './retrievalBindingDraft';
 
   const {
     bindings,
@@ -21,7 +23,9 @@
   emptyWhen={!bindings.data?.length}
 >
   {#snippet empty()}
-    <p>No cloud retrieval bindings are configured.</p>
+    <EmptyState title="No retrieval bindings">
+      No cloud retrieval bindings are configured.
+    </EmptyState>
   {/snippet}
   <ScrollTable label="Cloud retrieval bindings">
     <table class="data-table">
@@ -36,10 +40,18 @@
       <tbody>
         {#each bindings.data ?? [] as item (item.id)}<tr>
             <td>{item.name}<small class="mono">{item.id}</small></td><td>
-              {item.backend}<small>{item.backend_resource}</small>
+              {retrievalBackendLabels[item.backend]}<small>
+                {item.backend_resource}
+              </small>
             </td>
             <td>{item.route}</td><td>
-              {item.enabled ? 'Enabled' : 'Disabled'} · {item.key_grants.length} grants
+              <span class="badge" class:success={item.enabled}>
+                {item.enabled ? 'Enabled' : 'Disabled'}
+              </span>
+              <small>
+                {item.key_grants.length}
+                {item.key_grants.length === 1 ? 'grant' : 'grants'}
+              </small>
             </td>
             <td>
               <button

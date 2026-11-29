@@ -66,7 +66,7 @@
 
 <style>
   .status {
-    margin-top: 1rem;
     color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
 </style>

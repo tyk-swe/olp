@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { formatDate } from '#lib/format.js';
   import type { ProviderListingComparison } from '#lib/features/providers/models.js';
@@ -25,16 +26,17 @@
     <div class="listing-heading">
       <div>
         <h3>Published listing comparison</h3>
-        <p class="muted">
-          Read the full upstream model listing with the published credential of
-          revision {current.active_revision} and compare it with the published inventory.
-          The comparison changes nothing.
+        <p class="section-help">
+          Compares the full upstream model listing, read with the credential
+          published in revision {current.active_revision}, with the published
+          models. It changes nothing.
         </p>
       </div>
       <button
-        class="button button-secondary"
+        class="button button-secondary button-sm"
         type="button"
         onclick={compare}
+        aria-busy={comparing}
         disabled={!editor.canManage || Boolean(busy)}
       >
         {comparing ? 'Comparing…' : 'Compare upstream listing'}
@@ -43,10 +45,9 @@
     {#if result}
       <div aria-live="polite">
         {#if result.status === 'incomplete'}
-          <p class="warning" role="status">
-            <strong>Comparison incomplete.</strong>
+          <Callout tone="warning" title="Comparison incomplete">
             {result.detail} No models are marked missing from an incomplete listing.
-          </p>
+          </Callout>
         {:else}
           <p class="muted">
             {result.detail} Checked {formatDate(result.checked_at)} against revision
@@ -107,9 +108,9 @@
           {#if result.unverified.length}
             <h4>Unverified omissions</h4>
             <p class="muted">
-              These published models are absent, with no comparable complete
-              listing evidence for this endpoint and credential version, so no
-              missing verdict is made.
+              These published models are absent, but no earlier complete listing
+              for this endpoint and credential version exists to compare, so
+              they are not marked missing.
             </p>
             <ul>
               {#each result.unverified as model (model.upstream_model)}
@@ -141,32 +142,35 @@
 
 <style>
   .listing-comparison {
-    margin-top: 1rem;
-    padding-top: 1rem;
+    display: grid;
+    gap: var(--space);
+    padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);
   }
   .listing-heading {
     display: flex;
-    align-items: end;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: var(--space);
   }
-  .muted,
-  .routes {
-    color: var(--foreground-muted);
-  }
-  .warning {
-    color: var(--foreground-muted);
-  }
-  .routes {
-    font-size: var(--text-body-sm);
+  .listing-heading > div {
+    flex: 1 1 18rem;
   }
   h4 {
-    margin-bottom: 0.4rem;
+    margin-block: var(--space) var(--space-tight);
+    font-size: var(--text-body-sm);
+    font-weight: 600;
   }
-  @media (max-width: 42rem) {
-    .listing-heading {
-      display: grid;
-    }
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    padding-block: 0.25rem;
+  }
+  .routes {
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
 </style>

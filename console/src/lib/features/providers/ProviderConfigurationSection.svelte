@@ -30,11 +30,8 @@
 </script>
 
 <section class="card editor" aria-labelledby="configuration-heading">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Configuration</p>
-      <h2 id="configuration-heading">Connector context</h2>
-    </div>
+  <div class="heading">
+    <h2 id="configuration-heading">Configuration</h2>
     <span class="badge {providerStatusTone(current)}">
       {providerStatus(current)}
     </span>
@@ -84,23 +81,19 @@
 
 <style>
   .editor {
-    max-width: 66rem;
-    margin-top: 1.25rem;
-    padding: 1.5rem;
+    padding: var(--pad-card);
   }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .section-heading {
+
+  .heading {
     display: flex;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: var(--space-tight) var(--space);
+    margin-bottom: 0.375rem;
   }
+
   .muted {
-    margin: 0 0 1rem;
+    margin-bottom: var(--space);
   }
 </style>

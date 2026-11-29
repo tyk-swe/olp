@@ -132,29 +132,26 @@
 
 <style>
   .native-map {
-    border: 0;
-    padding: 0;
-    margin: 1.25rem 0;
+    display: grid;
+    gap: var(--space);
     min-width: 0;
+    padding: 0;
+    border: 0;
   }
+
   legend {
-    font-weight: 500;
     margin-bottom: 0.75rem;
+    font-weight: 500;
   }
-  :global(.native-map .native-field) {
-    margin-bottom: 1rem;
-  }
+
   .add-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.65rem;
+    gap: 0.75rem;
     align-items: flex-end;
   }
+
   .add-row .form-field {
     flex: 1 1 12rem;
-  }
-  .muted {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
   }
 </style>

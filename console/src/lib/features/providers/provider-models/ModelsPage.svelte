@@ -1,6 +1,7 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ModelInventoryTable from './ModelInventoryTable.svelte';
   import { overviewKeys } from '#lib/features/overview/index.js';
@@ -8,7 +9,11 @@
 
   import { resolve } from '$app/paths';
   import type { Component } from 'svelte';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import {
@@ -103,7 +108,7 @@
           text,
           surfaceFilter
         ),
-      placeholderData: (previous) => previous
+      placeholderData: keepPreviousData
     };
   });
   const toggleAction = useAction();
@@ -177,17 +182,6 @@
 
 <PageTitle title="Models" />
 
-<div class="toolbar">
-  <div class="page-actions">
-    {#if canManage}<a
-        class="button button-primary"
-        href={resolve('providers/new')}
-      >
-        Discover models
-      </a>
-    {/if}
-  </div>
-</div>
 {#if !canManage}<ReadOnlyNote>
     Your role can view the model inventory but not change route eligibility.
   </ReadOnlyNote>{/if}
@@ -202,7 +196,7 @@
     <strong>{enabledCount}</strong>
   </article>
   <article class="card metric-card">
-    <p>Capability tuples on page</p>
+    <p>Capabilities on page</p>
     <strong>{capabilityCount}</strong>
   </article>
   <article class="card metric-card">
@@ -212,15 +206,14 @@
 </div>
 
 {#if toggleAction.error}
-  <div class="inline-problem" role="alert">{toggleAction.error}</div>
+  <Callout tone="danger">{toggleAction.error}</Callout>
 {/if}
 
 {#if notice}<Callout tone="success">{notice}</Callout>{/if}
 
-<div class="toolbar" role="search">
-  <label class="search">
+<div class="filter-bar" role="search">
+  <label class="form-field search">
     <span class="sr-only">Search models</span><input
-      class="filter-control"
       type="search"
       bind:value={search}
       oninput={() => {
@@ -230,9 +223,8 @@
       placeholder="Search models or providers"
     />
   </label>
-  <label class="filter-choice">
+  <label class="form-field">
     <span>Client surface</span><select
-      class="filter-control"
       bind:value={surface}
       onchange={debounce.applyNow}
     >
@@ -241,9 +233,8 @@
       {/each}
     </select>
   </label>
-  <label class="filter-choice">
+  <label class="form-field">
     <span>Route eligibility</span><select
-      class="filter-control"
       bind:value={eligibility}
       onchange={debounce.applyNow}
     >
@@ -252,6 +243,13 @@
       </option><option value="disabled">Disabled</option>
     </select>
   </label>
+  {#if canManage}<a
+      class="button button-primary"
+      href={resolve('providers/new')}
+    >
+      Discover models
+    </a>
+  {/if}
 </div>
 
 <BulkRoutes
@@ -264,42 +262,33 @@
   query={models}
   loading="Loading certified models…"
   failure={message(models.error)}
+  updating={models.isPlaceholderData}
   emptyWhen={!inventory.length}
 >
   {#snippet empty()}
     {#if !filtering}
-      <section class="card empty-state">
-        <div>
-          <h2>No models discovered</h2>
-          <p>Run a provider probe and capability review first.</p>
-
-          <a class="button button-primary" href={resolve('providers')}>
+      <EmptyState title="No models discovered">
+        Run a provider probe and capability review first.
+        {#snippet action()}<a
+            class="button button-secondary"
+            href={resolve('providers')}
+          >
             Open providers
-          </a>
-        </div>
-      </section>
+          </a>{/snippet}
+      </EmptyState>
     {:else}
-      <section class="card empty-state">
-        <div>
-          <h2>No matching models</h2>
-          <p>
-            Clear the filters, or use the pagination below to search another
-            page.
-          </p>
-          <button
+      <EmptyState title="No matching models">
+        Clear the filters, or use the pagination below to search another page.
+        {#snippet action()}<button
             class="button button-secondary"
             type="button"
             onclick={clearFilters}
           >
             Clear filters
-          </button>
-        </div>
-      </section>
+          </button>{/snippet}
+      </EmptyState>
     {/if}
   {/snippet}
-  {#if models.isPlaceholderData}
-    <p class="updating" role="status">Updating…</p>
-  {/if}
   <ModelInventoryTable
     {inventory}
     {canManage}
@@ -318,57 +307,22 @@
     label="Model pages"
   />{/if}
 
-<aside class="policy-note" aria-label="Capability policy">
-  <strong>No silent semantic loss.</strong> Cross-protocol routes reject operations
-  a target cannot faithfully represent; unknown source fields are not treated as certified
-  support.
-</aside>
+<div class="policy">
+  <Callout title="Unsupported operations are rejected">
+    Cross-protocol routes reject what a target cannot represent faithfully, and
+    unknown source fields do not count as certified support.
+  </Callout>
+</div>
 
 <style>
-  .toolbar {
-    gap: 1rem;
-  }
   .search {
-    flex: 1;
+    flex: 1 1 16rem;
+    max-width: 30rem;
   }
-  .search input {
-    width: min(100%, 30rem);
+  .filter-bar > .button {
+    margin-left: auto;
   }
-  .filter-choice {
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    gap: 0.6rem;
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-    font-weight: 500;
-  }
-  .policy-note {
-    margin-top: 1rem;
-    padding: 1rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
-    color: var(--foreground-muted);
-  }
-  .policy-note strong {
-    color: var(--foreground);
-  }
-  .empty-state h2 {
-    margin: 0 0 0.35rem;
-  }
-  .empty-state p {
-    margin: 0 0 1rem;
-  }
-  @media (max-width: 42rem) {
-    .toolbar {
-      align-items: stretch;
-    }
-    .search input {
-      width: 100%;
-    }
-    .filter-choice {
-      display: grid;
-    }
+  .policy {
+    margin-top: var(--space);
   }
 </style>

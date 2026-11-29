@@ -1,5 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ProviderBulkModels from './ProviderBulkModels.svelte';
   import {
@@ -52,7 +54,17 @@
       class:complete={wizard.step > index + 1}
       aria-current={wizard.step === index + 1 ? 'step' : undefined}
     >
-      <span>{wizard.step > index + 1 ? '✓' : index + 1}</span>{label}
+      <span class="marker" aria-hidden="true">
+        {#if wizard.step > index + 1}<NavIcon
+            name="check"
+            size={14}
+          />{:else}{index + 1}{/if}
+      </span>
+      <span>
+        {label}{#if wizard.step > index + 1}<span class="sr-only">
+            , completed
+          </span>{/if}
+      </span>
     </li>
   {/each}
 </ol>
@@ -87,50 +99,41 @@
 
   {#if wizard.canManage}
     {#if wizard.step === 1}
-      {#if form.kinds.isPending}
-        <div class="card stage" role="status">
-          Loading provider capabilities…
-        </div>
-      {:else if form.kinds.isError}
-        <div class="inline-problem" role="alert">
-          Provider capabilities could not be loaded. Retry before configuring a
-          provider. <button
-            class="button button-secondary"
-            type="button"
-            onclick={() => form.kinds.refetch()}
-          >
-            Retry
-          </button>
-        </div>
-      {:else if form.draft && form.spec}
-        <ProviderConnectorForm
-          bind:draft={form.draft}
-          providerKinds={form.kinds.data ?? []}
-          selectedSpec={form.spec}
-          busy={wizard.busy}
-          lockKind={Boolean(saved.provider)}
-          errors={operation.fieldErrors}
-          issues={operation.issues}
-          grantEnrolled={connection.grantEnrolled}
-          onSubmit={async (event) => {
-            event.preventDefault();
-            const root = (event.currentTarget as HTMLFormElement).closest(
-              'main'
-            );
-            await connection.submit();
-            if (root) await focusFormError(root);
-          }}
-        />
-        {#if connection.grant.enrollment}<GrantEnrollmentPanel
-            profileId={saved.provider?.configuration.profile_id}
-            enrollment={connection.grant.enrollment}
-            bind:input={connection.grant.input}
+      <QueryView
+        query={form.kinds}
+        loading="Loading provider capabilities…"
+        failure="Provider capabilities could not be loaded. Retry before configuring a provider."
+      >
+        {#if form.draft && form.spec}
+          <ProviderConnectorForm
+            bind:draft={form.draft}
+            providerKinds={form.kinds.data ?? []}
+            selectedSpec={form.spec}
             busy={wizard.busy}
-            onContinue={() => connection.grant.continue()}
-            onPoll={() => connection.grant.poll()}
-            onCancel={() => connection.grant.cancel()}
-          />{/if}
-      {/if}
+            lockKind={Boolean(saved.provider)}
+            errors={operation.fieldErrors}
+            issues={operation.issues}
+            grantEnrolled={connection.grantEnrolled}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const root = (event.currentTarget as HTMLFormElement).closest(
+                'main'
+              );
+              await connection.submit();
+              if (root) await focusFormError(root);
+            }}
+          />
+          {#if connection.grant.enrollment}<GrantEnrollmentPanel
+              profileId={saved.provider?.configuration.profile_id}
+              enrollment={connection.grant.enrollment}
+              bind:input={connection.grant.input}
+              busy={wizard.busy}
+              onContinue={() => connection.grant.continue()}
+              onPoll={() => connection.grant.poll()}
+              onCancel={() => connection.grant.cancel()}
+            />{/if}
+        {/if}
+      </QueryView>
     {:else if wizard.step === 2 && saved.provider}
       <ProviderDiscoveryStage
         provider={saved.provider}
@@ -148,7 +151,7 @@
           await saved.refetch();
         }}
       />
-      <section class="card stage" aria-labelledby="capability-heading">
+      <section class="section" aria-labelledby="capability-heading">
         <ProviderCapabilityReviewStage
           provider={saved.provider}
           models={saved.models.data?.items ?? []}
@@ -167,9 +170,9 @@
           onRetryModels={() => saved.refetch()}
         />
       </section>
-      <div class="wizard-actions">
+      <div class="form-actions is-sticky">
         <button
-          class="button button-secondary"
+          class="button button-quiet"
           type="button"
           onclick={wizard.goBack}
           disabled={Boolean(wizard.busy)}
@@ -202,113 +205,87 @@
 <style>
   .step-progress {
     display: none;
-    margin: 2rem 0 0;
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  .wizard-body {
-    display: grid;
-    gap: 1rem;
-    max-width: 66rem;
-  }
-  .wizard-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-  }
-  /* The step list shares the wizard body's 66rem column so the stages line
-     up beneath it. */
-  .steps {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    max-width: 66rem;
-    margin: 2rem 0 1.25rem;
-    padding: 0;
-    list-style: none;
-  }
-  .steps li {
-    position: relative;
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    gap: 0.5rem;
-    border-bottom: 1px solid var(--border-hairline);
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-  }
-  .steps li span {
-    min-width: 1.25rem;
-    font-variant-numeric: tabular-nums;
-  }
-  .steps li.current {
-    color: var(--foreground-hover);
-  }
-  .steps li.current::before {
-    content: '';
-    width: 6px;
-    height: 6px;
-    flex: none;
-    border-radius: 50%;
-    background: var(--signal);
-    box-shadow: 0 0 0 3px var(--signal-soft);
-  }
-  .steps li.current::after,
-  .steps li.complete::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: -1px;
-    left: 0;
-    height: 1px;
-    background: var(--signal);
-    transform-origin: left;
-    animation: step-rule 520ms var(--ease-out) backwards;
-  }
-  .steps li.complete::after {
-    background: color-mix(in srgb, var(--metric) 55%, transparent);
-    animation: none;
-  }
-  .steps li.complete {
-    color: var(--metric);
-  }
-  @keyframes step-rule {
-    from {
-      transform: scaleX(0);
-    }
-  }
-  .stage {
-    padding: 1.5rem;
+    margin-top: 1.5rem;
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
 
-  @media (max-width: 42rem) {
+  .steps {
+    display: grid;
+    max-width: 66rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 1.5rem 0 1.25rem;
+  }
+
+  .steps li {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 2px solid var(--border-hairline);
+    color: var(--foreground-subtle);
+    font-size: var(--text-body-sm);
+  }
+
+  .marker {
+    display: grid;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .steps li.current {
+    border-bottom-color: var(--foreground);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .current .marker {
+    border-color: transparent;
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .steps li.complete {
+    border-bottom-color: var(--border-strong);
+    color: var(--foreground-muted);
+  }
+
+  .complete .marker {
+    border-color: var(--border-strong);
+    color: var(--foreground);
+  }
+
+  .wizard-body {
+    display: grid;
+    max-width: 66rem;
+    gap: var(--space);
+  }
+
+  @media (max-width: 40rem) {
     .step-progress {
       display: block;
     }
+
     .steps {
       grid-template-columns: 1fr;
-      margin-top: 0.4rem;
+      margin-top: 0.5rem;
     }
+
     .steps li:not(.current) {
       display: none;
     }
   }
 
   @media (forced-colors: active) {
-    .steps li.current::before {
-      border: 1px solid CanvasText;
-      background: CanvasText;
-    }
-    .steps li.current::after,
-    .steps li.complete::after {
-      background: CanvasText;
+    .current .marker {
+      border-color: CanvasText;
     }
   }
 </style>

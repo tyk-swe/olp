@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Callout from '#lib/components/Callout.svelte';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { errorMessage } from '#lib/management/http.js';
   import ExposurePanel from './ExposurePanel.svelte';
@@ -13,18 +14,18 @@
 
 <details bind:open>
   <summary>Catalog disclosure settings</summary>
-  {#if routes.isError}<p class="inline-problem" role="alert">
+  {#if routes.isError}<Callout tone="danger">
       {errorMessage(routes.error)}
-    </p>
-    <button class="button button-secondary" onclick={() => routes.refetch()}>
-      Reload published routes
-    </button>{/if}
-  <label>
-    Published route<select
-      aria-label="Published route"
-      class="filter-control"
-      bind:value={selected}
-    >
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => routes.refetch()}
+        >
+          Reload published routes
+        </button>{/snippet}
+    </Callout>{/if}
+  <label class="form-field">
+    Published route<select aria-label="Published route" bind:value={selected}>
       <option value="">
         Choose a published route
       </option>{#each routes.data ?? [] as route (route.id)}<option
@@ -39,16 +40,16 @@
 
 <style>
   details {
-    margin: 1.5rem 0;
+    margin-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
   summary {
-    cursor: pointer;
-    font-weight: 600;
+    width: fit-content;
+    min-height: var(--control-height-touch);
+    align-content: center;
+    font-weight: 500;
   }
   label {
-    display: grid;
-    gap: 0.5rem;
     max-width: 28rem;
-    margin: 1rem 0;
   }
 </style>

@@ -18,6 +18,7 @@ import type {
   Provider
 } from '#lib/domain/providers/api.js';
 import { ProviderEditor } from './providerEditor.svelte';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 
 const provider: Provider = {
@@ -86,7 +87,9 @@ it('retains a confirmed activation receipt and retries only reads after a refres
   const state = await providerEditorState();
   await state.activate();
   expect(state.view.refreshPending).toBe(true);
-  expect(state.view.notice).toContain('runtime generation 3');
+  expect(toasts.items.map((toast) => toast.message)).toEqual([
+    'Activated in runtime generation 3.'
+  ]);
   expect(state.view.refreshError).not.toBe('');
   await state.activate();
   expect(activate).toHaveBeenCalledTimes(1);
@@ -95,6 +98,7 @@ it('retains a confirmed activation receipt and retries only reads after a refres
   expect(state.view.refreshPending).toBe(false);
   expect(state.view.refreshError).toBe('');
   expect(activate).toHaveBeenCalledTimes(1);
+  expect(toasts.items).toHaveLength(1);
 });
 
 it('keeps an uncertain activation request identity when retrying', async () => {

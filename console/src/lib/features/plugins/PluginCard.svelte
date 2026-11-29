@@ -26,11 +26,11 @@
   const status = $derived(plugin.approved_at ? 'Approved' : 'Pending approval');
 </script>
 
-<article class="card plugin" aria-labelledby={headingId}>
+<article class="card stack-card plugin" aria-labelledby={headingId}>
   <header>
     <div>
       <h2 id={headingId}>{pluginTitle(plugin)}</h2>
-      {#if plugin.manifest.description}<p>
+      {#if plugin.manifest.description}<p class="section-help">
           {plugin.manifest.description}
         </p>{/if}
       <p class="listing">
@@ -154,10 +154,11 @@
             {/each}
           </ul>
         {/if}
-        <div class="actions">
+        <div class="form-actions">
           <button
             class="button button-primary"
             type="button"
+            aria-busy={actionKey === `approve-${plugin.digest}`}
             disabled={Boolean(actionKey)}
             onclick={() => approve(plugin)}
           >
@@ -165,7 +166,7 @@
               ? 'Approving…'
               : 'Approve origins'}
           </button><button
-            class="button button-secondary"
+            class="button button-quiet"
             type="button"
             onclick={() => (reviewing = '')}
           >
@@ -174,7 +175,7 @@
         </div>
       </section>
     {/if}
-    <div class="actions">
+    <div class="form-actions">
       {#if !approved && reviewing !== plugin.digest}<button
           class="button button-primary"
           type="button"
@@ -184,8 +185,9 @@
           Review and approve
         </button>{/if}
       <button
-        class="button button-secondary button-danger"
+        class="button button-danger"
         type="button"
+        aria-busy={actionKey === `uninstall-${plugin.digest}`}
         disabled={Boolean(actionKey)}
         onclick={() => uninstall(plugin)}
       >
@@ -199,64 +201,53 @@
 
 <style>
   .plugin {
-    display: grid;
-    gap: 1.25rem;
-    padding: 1.5rem;
     min-width: 0;
+    margin-top: 0;
   }
-  .plugin header {
+  header {
     display: flex;
+    flex-wrap: wrap;
     align-items: start;
     justify-content: space-between;
-    gap: 1rem;
-  }
-  .plugin header p {
-    margin: 0.4rem 0 0;
-    color: var(--foreground-muted);
+    gap: var(--space);
   }
   .badges {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.4rem;
+    gap: 0.5rem;
+  }
+  .listing,
+  small,
+  dt {
+    color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
   }
   .facts {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-    gap: 1rem;
-    margin: 0;
+    gap: var(--space);
   }
-  .facts dt {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .facts dd {
-    margin: 0.25rem 0 0;
+  dd {
     min-width: 0;
-  }
-  .facts small {
-    color: var(--foreground-muted);
-  }
-  summary {
-    cursor: pointer;
+    margin-top: 0.25rem;
   }
   .digest {
     display: block;
-    margin-top: 0.4rem;
-    overflow-wrap: anywhere;
+    margin-top: 0.5rem;
     font-size: var(--text-caption);
+    overflow-wrap: anywhere;
   }
   .declarations {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 1.5rem;
   }
+  .declarations h3 {
+    margin-bottom: 0.5rem;
+  }
   .origins {
     display: grid;
     gap: 0.35rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   .origins code,
   .address {
@@ -265,34 +256,13 @@
   .approval {
     display: grid;
     gap: 0.75rem;
-    padding: 1rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-control);
-  }
-  .approval p {
-    margin: 0;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.65rem;
+    padding: var(--space);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
   }
   @media (max-width: 64rem) {
     .declarations {
-      display: grid;
       grid-template-columns: minmax(0, 1fr);
     }
-  }
-  @media (max-width: 64rem) {
-    .declarations {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  .listing {
-    margin: 0.3rem 0 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
   }
 </style>

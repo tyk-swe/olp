@@ -9,9 +9,11 @@
     capabilityLimitReached,
     MAX_REVIEWED_CAPABILITIES
   } from '#lib/features/providers/providerReadiness.js';
+  import Callout from '#lib/components/Callout.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import { stateLabel } from '#lib/format.js';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import CapabilityEvidence from './CapabilityEvidence.svelte';
+  import CapabilityRow from './CapabilityRow.svelte';
   import {
     beginReload,
     conflictNotice,
@@ -47,10 +49,6 @@
     ) => Promise<boolean>;
   } = $props();
 
-  const operations = $derived([
-    ...new Set(options.map((option) => option.operation))
-  ]);
-
   let enabled = $state(false);
   let capabilities = $state<CapabilityDeclaration[]>([]);
   let sync = $state(initialConcurrentEdit());
@@ -85,26 +83,6 @@
   }
 
   guardUnsavedChanges(() => sync.dirty);
-
-  function surfacesFor(operation: string) {
-    return [
-      ...new Set(
-        options
-          .filter((option) => option.operation === operation)
-          .map((option) => option.surface)
-      )
-    ];
-  }
-
-  function modesFor(capability: CapabilityDeclaration) {
-    return options
-      .filter(
-        (option) =>
-          option.operation === capability.operation &&
-          option.surface === capability.surface
-      )
-      .map((option) => option.mode);
-  }
 
   const limitReached = $derived(capabilityLimitReached(capabilities.length));
   const failedCertifications = $derived(
@@ -199,7 +177,7 @@
 
 <div class="review">
   <div class="review-heading">
-    <label class="enable">
+    <label class="check-field enable">
       <input
         type="checkbox"
         bind:checked={enabled}
@@ -208,7 +186,7 @@
       /> Eligible for routes
     </label>
     <button
-      class="button button-secondary"
+      class="button button-secondary button-sm"
       type="button"
       onclick={addCapability}
       disabled={disabled || limitReached || !unusedOptions.length}
@@ -216,75 +194,29 @@
       Add capability
     </button>
   </div>
-  {#if limitReached}<p class="empty">
+  {#if limitReached}<p class="note">
       This model carries the maximum of {MAX_REVIEWED_CAPABILITIES} reviewed tuples.
       Remove one before adding another.
     </p>{/if}
-  {#if optionsPending}<p class="empty">
-      Loading supported capability options…
-    </p>{:else if optionsError}<p class="error" role="alert">
+  {#if optionsPending}<Skeleton
+      label="Loading supported capability options…"
+      rows={1}
+    />{:else if optionsError}<Callout tone="danger">
       Supported capability options could not be loaded.
-    </p>{/if}
-  {#if capabilities.length === 0}<p class="empty">
+    </Callout>{/if}
+  {#if capabilities.length === 0}<p class="note">
       No capabilities reviewed. This model cannot be enabled.
     </p>{/if}
   <div class="capability-list">
     {#each capabilities as capability, index (index)}
-      <div class="capability-row">
-        <label>
-          <span class="sr-only">Operation {index + 1}</span><select
-            value={capability.operation}
-            onchange={(event) =>
-              update(index, 'operation', event.currentTarget.value)}
-            disabled={disabled || !options.length}
-          >
-            {#each operations as operation (operation)}<option
-                value={operation}
-              >
-                {stateLabel(operation)}
-              </option>{/each}
-          </select>
-        </label>
-        <label>
-          <span class="sr-only">Client surface {index + 1}</span><select
-            value={capability.surface}
-            onchange={(event) =>
-              update(index, 'surface', event.currentTarget.value)}
-            disabled={disabled || !options.length}
-          >
-            {#each surfacesFor(capability.operation) as surface (surface)}<option
-                value={surface}
-              >
-                {surface === 'openai'
-                  ? 'OpenAI'
-                  : surface === 'anthropic'
-                    ? 'Anthropic'
-                    : 'Gemini'}
-              </option>{/each}
-          </select>
-        </label>
-        <label>
-          <span class="sr-only">Mode {index + 1}</span><select
-            value={capability.mode}
-            onchange={(event) =>
-              update(index, 'mode', event.currentTarget.value)}
-            disabled={disabled || !options.length}
-          >
-            {#each modesFor(capability) as mode (mode)}<option value={mode}>
-                {mode}
-              </option>{/each}
-          </select>
-        </label>
-        <button
-          class="remove"
-          type="button"
-          aria-label={`Remove capability ${index + 1}`}
-          onclick={() => remove(index)}
-          {disabled}
-        >
-          ×
-        </button>
-      </div>
+      <CapabilityRow
+        {capability}
+        position={index + 1}
+        {options}
+        {disabled}
+        onUpdate={(field, value) => update(index, field, value)}
+        onRemove={() => remove(index)}
+      />
     {/each}
   </div>
   <CapabilityEvidence {model} />
@@ -296,12 +228,12 @@
         </li>{/each}
     </ul>
   {/if}
-  {#if localError}<p class="error" role="alert">{localError}</p>{/if}
+  {#if localError}<p class="field-error" role="alert">{localError}</p>{/if}
   <ConflictNotice notice={concurrentNotice} onReload={reload} {disabled} />
   <div class="review-footer">
     <span>
-      Options are owned by the server. New tuples are stored with declared
-      provenance; unchanged tuples keep their certification.
+      The server owns these options. New tuples are stored as declared, and
+      unchanged tuples keep their certification.
     </span>
     <button
       class="button button-secondary"
@@ -317,9 +249,10 @@
 <style>
   .review {
     display: grid;
-    gap: 0.65rem;
     min-width: 28rem;
+    gap: 0.75rem;
   }
+
   .review-heading,
   .review-footer {
     display: flex;
@@ -327,96 +260,40 @@
     justify-content: space-between;
     gap: 0.75rem;
   }
+
   .enable {
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    gap: 0.45rem;
     font-weight: 500;
   }
-  .empty,
-  .error {
-    margin: 0;
-    padding: 0.65rem;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
+
+  .note,
+  .review-footer {
     color: var(--foreground-muted);
-    font-size: var(--text-caption);
+    font-size: var(--text-control-sm);
   }
-  .error {
-    border: 1px solid var(--danger);
-    background: var(--danger-soft);
-    color: var(--danger);
-  }
+
   .certification-results {
-    margin: 0;
     padding-left: 1.25rem;
     list-style: disc;
     color: var(--danger);
     font-size: var(--text-body-sm);
   }
+
   .capability-list {
     display: grid;
-    gap: 0.4rem;
+    gap: 0.5rem;
   }
-  .capability-row {
-    display: grid;
-    grid-template-columns:
-      minmax(8rem, 1.4fr) minmax(7rem, 1fr) minmax(6rem, 0.8fr)
-      2.75rem;
-    gap: 0.4rem;
-  }
-  select {
-    width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
-  }
-  select:hover:not(:disabled) {
-    border-color: var(--border-strong);
-  }
-  .remove {
-    width: 2.5rem;
-    height: 2.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--danger);
-    font-size: 1.2rem;
-    transition: border-color var(--motion);
-  }
-  .remove:hover:not(:disabled) {
-    border-color: var(--danger);
-  }
-  .review-footer {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  @media (max-width: 58rem) {
+
+  @media (max-width: 64rem) {
     .review {
       min-width: 0;
     }
-    .capability-row {
-      grid-template-columns: 1fr 1fr;
-    }
-    .remove {
-      justify-self: end;
-    }
   }
-  @media (max-width: 38rem) {
+
+  @media (max-width: 40rem) {
     .review-heading,
     .review-footer {
       display: grid;
-    }
-    .capability-row {
-      grid-template-columns: 1fr 2.75rem;
-    }
-    .capability-row label {
-      grid-column: 1 / -1;
+      justify-items: start;
     }
   }
 </style>

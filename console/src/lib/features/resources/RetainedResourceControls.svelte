@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
@@ -100,17 +102,25 @@
 
 <section
   bind:this={section}
-  class="card retained-controls"
+  class="card stack-card"
   aria-label="Retained resource settlement controls"
 >
   <h2>Settlement · <code>{resource.id}</code></h2>
-  <p>
-    State: {resource.retained_settlement?.state ?? 'unavailable'}. Expiry: {resource.expires_at ??
-      'provider managed'}.
-  </p>
-  {#if resource.retained_settlement?.last_error}<p>
+  <dl class="detail-list">
+    <dt>State</dt>
+    <dd>
+      {stateTitle(resource.retained_settlement?.state ?? 'unavailable')}
+    </dd>
+    <dt>Expiry</dt>
+    <dd>
+      {resource.expires_at
+        ? formatDate(resource.expires_at)
+        : 'Provider managed'}
+    </dd>
+  </dl>
+  {#if resource.retained_settlement?.last_error}<Callout tone="warning">
       Missing evidence: {resource.retained_settlement.last_error}
-    </p>{/if}
+    </Callout>{/if}
   {#if canReconcile}
     <FormField
       label="Upstream resource hint (optional)"
@@ -119,13 +129,14 @@
       {#snippet control(attributes)}
         <input
           {...attributes}
+          class="mono"
           bind:value={hint}
           maxlength="512"
           disabled={busy}
         />
       {/snippet}
     </FormField>
-    <p>
+    <p class="section-help">
       A hint is verified against the original submission before a resource can
       be adopted.
     </p>
@@ -155,6 +166,7 @@
         {#snippet control(attributes)}
           <textarea
             {...attributes}
+            class="mono"
             bind:value={evidence}
             rows="15"
             spellcheck="false"
@@ -162,7 +174,7 @@
             required></textarea>
         {/snippet}
       </FormField>
-      <p>
+      <p class="section-help">
         Use UTC interval boundaries and an evidence SHA-256 digest. Enter
         verified quantities only; omitted quantities remain unknown. Terminal
         evidence closes liability only after verified remote termination and
@@ -188,21 +200,14 @@
 </section>
 
 <style>
-  .retained-controls {
-    margin: 1rem 0;
-    padding: 1.25rem;
-  }
-  section :global(.form-field) {
-    margin: 0.75rem 0;
-  }
-  textarea {
-    width: 100%;
-    font-family: var(--font-mono);
-  }
-  form {
-    margin-top: 1rem;
-  }
-  p {
+  h2 code {
     overflow-wrap: anywhere;
+  }
+
+  form {
+    display: grid;
+    gap: var(--space);
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
 </style>

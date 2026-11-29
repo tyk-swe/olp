@@ -1,6 +1,8 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Advanced from '#lib/components/Advanced.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { ProviderProbe } from '#lib/features/providers/providers.js';
   import type { Provider } from '#lib/domain/providers/api.js';
@@ -49,6 +51,7 @@
     {#snippet control(attributes)}
       <textarea
         {...attributes}
+        class="mono"
         bind:value={manualModelNames}
         placeholder="model-a&#10;model-b"></textarea>
     {/snippet}
@@ -57,10 +60,21 @@
     class="button button-secondary"
     type="button"
     onclick={declare}
+    aria-busy={busy === 'declare-models'}
     {disabled}
   >
     {busy === 'declare-models' ? 'Adding…' : 'Add identifiers for review'}
   </button>
+{/snippet}
+
+{#snippet probed()}
+  {#if probe}<p class="success-line">
+      <NavIcon name="check" size={16} />
+      <span>
+        <span class="sr-only">Probe passed.</span>
+        {probeSummary(probe)}
+      </span>
+    </p>{/if}
 {/snippet}
 
 <section
@@ -68,78 +82,76 @@
   aria-labelledby="discovery-heading"
   bind:this={stage}
 >
-  <p class="eyebrow">Probe passed</p>
   {#if declared}
     <h2 id="discovery-heading">Declare upstream models</h2>
-    {#if probe}<p class="success-line">✓ {probeSummary(probe)}</p>{/if}
+    {@render probed()}
     <p>
       This plugin profile declares no upstream model list. The probe model is
-      already declared; add any other model identifiers here. Each model is
+      already declared, so add any other model identifiers here. Each model is
       certified individually before it can serve.
     </p>
-    <div class="manual-fallback">{@render declaration()}</div>
+    <div class="declaration">{@render declaration()}</div>
   {:else}
     <h2 id="discovery-heading">Discover upstream models</h2>
-    {#if probe}<p class="success-line">✓ {probeSummary(probe)}</p>{/if}
+    {@render probed()}
     <p>
-      The connector will call the upstream model-list API with the stored
-      identity. Discovered models begin disabled until their capabilities are
-      certified and reviewed.
+      The connector calls the upstream model-list API with the stored identity.
+      Discovered models stay disabled until their capabilities are certified and
+      reviewed.
     </p>
     <button
       class="button button-primary"
       type="button"
       onclick={onDiscover}
+      aria-busy={busy === 'discover'}
       {disabled}
     >
       {busy === 'discover' ? 'Discovering…' : 'Discover upstream models'}
     </button>
     {#if provider?.configuration.kind === 'openai_compatible'}
-      <details class="manual-fallback">
-        <summary>Endpoint has no model-list API?</summary>
+      <Advanced label="Endpoint has no model-list API?">
         <p>
-          Declare identifiers manually. They remain disabled and
-          capability-empty until you complete the same review.
+          Declare identifiers manually. They stay disabled, with no
+          capabilities, until you complete the same review.
         </p>
-        {@render declaration()}
-      </details>
+        <div class="declaration">{@render declaration()}</div>
+      </Advanced>
     {/if}
   {/if}
 </section>
 
 <style>
   .stage {
-    padding: 1.5rem;
+    display: grid;
+    justify-items: start;
+    gap: var(--space);
+    padding: var(--pad-card);
   }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+
+  .stage > :global(.advanced) {
+    justify-self: stretch;
   }
-  .stage > p:not(.eyebrow) {
+
+  p {
     color: var(--foreground-muted);
   }
-  .stage > .success-line {
+
+  .success-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     color: var(--success);
     font-weight: 500;
   }
-  .manual-fallback {
-    margin-top: 1rem;
-    padding: 0.75rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
+
+  .declaration {
+    display: grid;
+    justify-self: stretch;
+    justify-items: start;
+    gap: 0.75rem;
   }
-  .manual-fallback summary {
-    min-height: 2.75rem;
-    font-weight: 500;
-  }
-  .manual-fallback p {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
-  .manual-fallback textarea {
-    min-height: 5rem;
+
+  .declaration > :global(.form-field) {
+    justify-self: stretch;
   }
 </style>

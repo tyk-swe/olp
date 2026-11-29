@@ -1,6 +1,6 @@
 import type { ProviderKind } from '#lib/domain/providers/api.js';
 import type { ProviderProbe } from './providers';
-import { stateLabel } from '#lib/format.js';
+import { stateLabel, stateTitle } from '#lib/format.js';
 
 export type ProviderReadiness = {
   state: string;
@@ -105,12 +105,12 @@ export function disableNotice(generation: number | null): string {
 }
 
 export function providerStatus(current: ProviderStatusValue): string {
-  if (providerDisabled(current)) return 'disabled · not serving';
+  if (providerDisabled(current)) return 'Disabled · not serving';
   if (current.pending_activation && current.active_revision != null)
-    return `revision ${current.active_revision} live · changes pending`;
+    return `Revision ${current.active_revision} live · changes pending`;
   if (current.active_revision != null)
-    return `revision ${current.active_revision} active`;
-  return current.state;
+    return `Revision ${current.active_revision} active`;
+  return stateTitle(current.state);
 }
 
 export const MAX_REVIEWED_CAPABILITIES = 64;

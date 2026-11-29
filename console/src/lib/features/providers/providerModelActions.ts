@@ -12,7 +12,11 @@ import { acceptCatalogSuggestions } from './catalog';
 import { probeProvider } from './providers';
 import { parseManualModelNames } from './providerEditor';
 import { certificationPrerequisiteReady } from './providerReadiness';
-import { activationReceipt, type ProviderWrite } from './providerWrite';
+import {
+  activationReceipt,
+  followUpReceipt,
+  type ProviderWrite
+} from './providerWrite';
 
 export async function compareListing(write: ProviderWrite) {
   const current = write.writable();
@@ -30,7 +34,7 @@ export async function discoverModels(write: ProviderWrite) {
     if (!isCurrent()) return;
     write.resetModelPage();
     await write.observe(
-      activationReceipt(
+      followUpReceipt(
         current.id,
         `${updated.model_count} model${updated.model_count === 1 ? '' : 's'} discovered. Review capabilities before activation.`
       ),
@@ -57,7 +61,7 @@ export async function declareModels(
     if (!isCurrent()) return;
     write.resetModelPage();
     await write.observe(
-      activationReceipt(
+      followUpReceipt(
         current.id,
         `${updated.model_count} manually declared model${updated.model_count === 1 ? '' : 's'} ready for capability review.`
       ),
@@ -119,7 +123,7 @@ export async function certifyModel(
     const { result } = await certifyProviderModel(tested, modelId);
     if (!isCurrent()) return;
     await write.observe(
-      activationReceipt(
+      followUpReceipt(
         provider.id,
         `${result.certified_count} of ${result.attempted_count} reviewed tuples passed server certification. Test the completed draft before activation.`
       ),
@@ -147,7 +151,7 @@ export async function acceptCatalog(
     intent.reset();
     const count = submission.input[2].length;
     await write.observe(
-      activationReceipt(
+      followUpReceipt(
         current.id,
         `Catalog facts stored for ${count} model${count === 1 ? '' : 's'}. Certify the provider's capabilities again before activation.`
       ),

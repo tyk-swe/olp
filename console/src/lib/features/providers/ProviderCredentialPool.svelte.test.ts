@@ -89,3 +89,36 @@ it('reports a refused credential slot at the input that holds the problem', asyn
   expect(reportedError(reference)).toBe('This version is not approved.');
   expect(target.querySelector('[role="alert"]')).toBeNull();
 });
+
+it('keeps the listed slots in place while a new pool version loads', async () => {
+  const slot = {
+    id: 'slot',
+    name: 'primary',
+    enabled: true,
+    priority: 0,
+    weight: 1,
+    credential_version_id: 'version'
+  };
+  const reads = vi
+    .fn((): Response | Promise<Response> => new Promise(() => {}))
+    .mockReturnValueOnce(json({ items: [slot], etag: 'pool', health: {} }));
+  serve(reads, ['read', 'configure']);
+  const props = $state({ provider, canManage: true, onChanged: () => {} });
+  const { target } = mountWithState(ProviderCredentialPool, props);
+  await eventually(() =>
+    expect(findButton(target, 'Validate access')).toHaveProperty(
+      'disabled',
+      false
+    )
+  );
+
+  props.provider = { ...provider, etag: 'activated' };
+
+  await eventually(() => expect(reads).toHaveBeenCalledTimes(2));
+  flushSync();
+  expect(target.textContent).toContain('primary');
+  expect(findButton(target, 'Validate access')).toHaveProperty(
+    'disabled',
+    true
+  );
+});

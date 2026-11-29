@@ -48,8 +48,8 @@
   > = { service_account: 'Service account key', adc: 'Workload identity' };
 </script>
 
-<form class="create-form" onsubmit={onSubmit}>
-  <fieldset class="submission-fields" disabled={busy}>
+<form onsubmit={onSubmit}>
+  <fieldset disabled={busy}>
     <div class="form-grid">
       {#if kind === 'bedrock'}
         <FormField label="Payer account ID" error={errors.payerAccount}>
@@ -89,7 +89,7 @@
           {/snippet}
         </FormField>
         {#if editing}<div class="form-field">
-            <label class="inline-check">
+            <label class="check-field">
               <input
                 type="checkbox"
                 bind:checked={form.replaceCredential}
@@ -297,13 +297,18 @@
         </FormField>
       {/if}
       <div class="form-field">
-        <label class="inline-check">
+        <label class="check-field">
           <input type="checkbox" bind:checked={form.enabled} />Enabled
         </label>
       </div>
     </div>
     <div class="form-actions">
-      <button class="button button-primary" type="submit" disabled={busy}>
+      <button
+        class="button button-secondary"
+        type="submit"
+        aria-busy={busy}
+        disabled={busy}
+      >
         {busy ? 'Saving…' : editing ? 'Save import' : 'Create import'}
       </button>
       {#if editing}
@@ -316,7 +321,7 @@
           Run now
         </button>
         <button
-          class="button button-secondary"
+          class="button button-quiet"
           type="button"
           disabled={busy}
           onclick={onRemove}
@@ -332,3 +337,12 @@
     {/if}
   </fieldset>
 </form>
+
+<style>
+  fieldset {
+    display: grid;
+    min-width: 0;
+    gap: var(--space);
+    padding: 0;
+  }
+</style>

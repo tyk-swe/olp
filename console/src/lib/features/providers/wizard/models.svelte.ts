@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/svelte-query';
+import { notify } from '#lib/components/toasts.svelte.js';
 import { overviewKeys } from '#lib/features/overview/index.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import type { Provider } from '#lib/domain/providers/api.js';
@@ -118,7 +119,7 @@ export function useWizardModels(dependencies: Dependencies) {
         if (!isCurrent()) return;
         await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
         if (!isCurrent()) return;
-        operation.announce('Capability review saved with declared provenance.');
+        notify('Capability review saved with declared provenance.');
       });
     },
     async certify(modelId: string) {

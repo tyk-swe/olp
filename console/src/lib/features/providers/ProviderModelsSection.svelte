@@ -1,5 +1,9 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
+  import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
@@ -114,39 +118,36 @@
   }
 </script>
 
-<section class="card editor models" aria-labelledby="models-heading">
-  {#if refreshPending}<p class="inline-problem" role="status">
-      The model change succeeded. Refresh the view before another change.
-      <button
-        type="button"
-        class="button button-secondary"
-        disabled={Boolean(busy)}
-        onclick={editor.retryRefresh}
-      >
-        Retry refresh
-      </button>
-    </p>{/if}
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Discovery</p>
-      <h2 id="models-heading">Models and capabilities</h2>
-    </div>
-
-    <a class="button button-secondary" href={resolve('models')}>
+<section class="card stack-card" aria-labelledby="models-heading">
+  <div class="heading">
+    <h2 id="models-heading">Models and capabilities</h2>
+    <a class="button button-secondary button-sm" href={resolve('models')}>
       Inventory view
     </a>
   </div>
+  {#if refreshPending}<Callout tone="warning">
+      The model change succeeded. Refresh the view before another change.
+      {#snippet actions()}<button
+          type="button"
+          class="button button-secondary button-sm"
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
+          Retry refresh
+        </button>{/snippet}
+    </Callout>{/if}
   <div class="discovery-row">
-    <p class="muted">
-      {#if declared}This plugin profile declares no upstream model list.
-        Rechecking probes every declared model; declare further models below.{:else}Refresh
-        the inventory from the upstream model-list API. Existing capability
-        certification is reconciled server-side.{/if}
+    <p class="section-help">
+      {#if declared}This plugin profile has no upstream model list. Rechecking
+        probes every declared model, and you can declare more below.{:else}Refresh
+        the model list from the upstream API. The server reconciles existing
+        certifications.{/if}
     </p>
     <button
       class="button button-secondary"
       type="button"
       onclick={discover}
+      aria-busy={busy === 'detail-discover'}
       disabled={!canManage || Boolean(busy) || refreshPending || editingLocked}
     >
       {busy === 'detail-discover'
@@ -156,66 +157,72 @@
           : 'Run upstream discovery'}
     </button>
   </div>
-  {#if editingLocked}<p class="locked-note">{DISABLED_EDIT_NOTE}</p>{/if}
+  {#if editingLocked}<p class="read-only-note">{DISABLED_EDIT_NOTE}</p>{/if}
   <ProviderListingComparison {current} {editor} />
   <CatalogSuggestions {current} {editor} locked={editingLocked} />
-  {#if canManage && !editingLocked && (declared || current.configuration.kind === 'openai_compatible')}<details
-      class="manual-fallback"
+  {#if canManage && !editingLocked && (declared || current.configuration.kind === 'openai_compatible')}<Advanced
+      label="Manual model identifiers"
       open={declared}
     >
-      <summary>Manual model identifiers</summary>
-      <p>
+      <p class="section-help">
         {declared
           ? 'Declare the upstream models this plugin provider serves.'
           : 'Use only if this compatible endpoint has no list API.'} Models remain
         disabled until capability review.
       </p>
       <div class="form-field">
-        <label for="manual-models-detail">
-          Upstream model identifiers
-        </label><textarea
+        <label for="manual-models-detail">Upstream model identifiers</label>
+        <textarea
           id="manual-models-detail"
+          class="mono"
           bind:value={manualModelNames}
           placeholder="model-a
 model-b"></textarea>
       </div>
       <button
-        class="button button-secondary"
+        class="button button-secondary declare"
         type="button"
         onclick={declareModels}
+        aria-busy={busy === 'detail-declare'}
         disabled={!canManage || Boolean(busy)}
       >
         {busy === 'detail-declare' ? 'Adding…' : 'Add identifiers for review'}
       </button>
-    </details>{/if}
-  {#if Boolean(error)}<div class="inline-problem" role="alert">
-      {errorMessage(error)} The last loaded model page remains available below.
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => editor.snapshot.refetch()}
-      >
-        Retry
-      </button>
-    </div>
+    </Advanced>{/if}
+  {#if error}<Callout tone="danger">
+      {errorMessage(error)}
+      {#if visibleModelPage}The last loaded model page remains available below.{/if}
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => editor.snapshot.refetch()}
+        >
+          Retry
+        </button>{/snippet}
+    </Callout>
   {/if}
 
   {#if current.model_count === 0}
-    <div class="empty-state"><p>No models have been discovered.</p></div>
+    <EmptyState title="No models yet">
+      Run discovery or declare model identifiers to add them.
+    </EmptyState>
   {:else if loading && !visibleModelPage}
-    <div class="loading-state" role="status">Loading models…</div>
+    <Skeleton label="Loading models…" />
   {:else if visibleModelPage}
     {@const modelPage = visibleModelPage}
-    <ScrollTable label="Discovered models">
+    <ScrollTable
+      label="Discovered models"
+      busy={editor.snapshot.isPlaceholderData}
+    >
       <table class="data-table">
         <thead>
-          <tr><th>Model</th><th>Explicit capability review</th></tr>
+          <tr><th>Model</th><th>Capability review</th></tr>
         </thead><tbody>
           {#each modelPage.items as model (model.id)}<tr>
               <td>
                 <strong>{model.display_name}</strong><br /><code>
                   {model.upstream_model}
-                </code>{#if model.discovered_at}<br /><small class="discovered">
+                </code>{#if model.discovered_at}<br /><small class="muted">
                     Discovered {formatDate(model.discovered_at)}
                   </small>{/if}
               </td><td>
@@ -241,9 +248,10 @@ model-b"></textarea>
                 />
                 <div class="certification-action">
                   <button
-                    class="button button-secondary"
+                    class="button button-secondary button-sm"
                     type="button"
                     onclick={() => certifyModel(modelPage.provider, model.id)}
+                    aria-busy={busy === `certify-${model.id}`}
                     disabled={!canManage ||
                       Boolean(busy) ||
                       refreshPending ||
@@ -256,8 +264,10 @@ model-b"></textarea>
                   </button>
                   {#if certificationResults[model.id]}{@const result =
                       certificationResults[model.id]}<span
-                      class:success={result.status === 'succeeded'}
-                      class:warning={result.status !== 'succeeded'}
+                      class={[
+                        'badge',
+                        result.status === 'succeeded' ? 'success' : 'warning'
+                      ]}
                     >
                       {result.certified_count}/{result.attempted_count} certified
                     </span>{/if}
@@ -268,90 +278,48 @@ model-b"></textarea>
       </table>
     </ScrollTable>
     <CursorPagination
-      {...cursorPaginationProps(pageState, modelPage.nextCursor)}
+      {...cursorPaginationProps(
+        pageState,
+        editor.snapshot.isPlaceholderData ? null : modelPage.nextCursor
+      )}
       label="Provider model pages"
     />
   {/if}
-  {#if !editingLocked && !activationReady(current)}<p class="audit-note">
-      Every native and compatible tuple requires fresh server-owned
-      certification. After the last change or certification, run the
-      completed-draft connection test before activation.
+  {#if !editingLocked && !activationReady(current)}<p class="section-help">
+      Each capability needs a fresh certification run by the server. After your
+      last change or certification, test the completed draft before activating
+      it.
     </p>{/if}
 </section>
 
 <style>
-  .editor {
-    margin-top: 1.25rem;
-    padding: 1.5rem;
-  }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .muted,
-  .audit-note,
-  .locked-note {
-    color: var(--foreground-muted);
-  }
-  .locked-note {
-    margin: 1rem 0 0;
-    font-size: var(--text-body-sm);
-  }
-  .section-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-  }
+  .heading,
   .discovery-row {
     display: flex;
-    align-items: end;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space);
+  }
+  .discovery-row p {
+    flex: 1 1 18rem;
+  }
+  .declare {
+    justify-self: start;
+  }
+  td {
+    vertical-align: top;
   }
   .certification-action {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.6rem;
+    gap: var(--space-tight);
     margin-top: 0.75rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--border-hairline);
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
-  .discovered {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-  .models {
-    max-width: none;
-  }
-  .manual-fallback {
-    margin-top: 1rem;
-    padding: 0.75rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
-  }
-  .manual-fallback summary {
-    min-height: 2.75rem;
-    font-weight: 500;
-  }
-  .manual-fallback p {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
-  .manual-fallback textarea {
-    min-height: 5rem;
   }
   code {
     font-size: var(--text-caption);
-  }
-  @media (max-width: 42rem) {
-    .discovery-row {
-      display: grid;
-    }
   }
 </style>

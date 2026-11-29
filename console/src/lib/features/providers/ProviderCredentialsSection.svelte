@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -91,45 +93,45 @@
 </script>
 
 <section class="card editor" aria-labelledby="credential-heading">
-  {#if refreshPending}<p class="inline-problem" role="status">
+  {#if refreshPending}
+    <Callout tone="warning">
       The credential change succeeded. Refresh the view before another change.
-      <button
-        type="button"
-        class="button button-secondary"
-        disabled={Boolean(busy)}
-        onclick={editor.retryRefresh}
-      >
-        Retry refresh
-      </button>
-    </p>{/if}
-  <p class="eyebrow">Secrets</p>
-  <h2 id="credential-heading">Credential versions</h2>
-  <p class="muted">
-    The API never returns secret material. Rotation selects a draft version; the
-    runtime credential remains live until activation. Rotation keeps certified
-    capabilities; test with the new credential before activation.
-  </p>
-  {#if providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode)}<div
-      class="identity-note"
+      {#snippet actions()}<button
+          type="button"
+          class="button button-secondary button-sm"
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
+          Retry refresh
+        </button>{/snippet}
+    </Callout>
+  {/if}
+  <div class="intro">
+    <h2 id="credential-heading">Credential versions</h2>
+    <p class="section-help">
+      Secrets are never returned. A rotation selects a draft version and keeps
+      certified capabilities, and the live credential stays in use until you
+      test and activate.
+    </p>
+  </div>
+  {#if providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode)}
+    <Callout title="Grant">
+      There is no credential to paste. An operator signs in to the upstream
+      account through the provider plugin and re-enrolls a slot from the
+      credential pool.
+    </Callout>
+  {:else if providerSpec && !requiresCredential(providerSpec, current.configuration.auth_mode)}
+    <Callout
+      title={providerSpec.auth_modes.find(
+        (auth) => auth.mode === current.configuration.auth_mode
+      )?.label}
     >
-      <strong>Grant</strong><span>
-        Credential versions come from grant enrollment: an operator signs in to
-        the upstream account through the provider plugin, and re-enrolls a
-        slot's grant from the credential pool. There is no credential to paste.
-      </span>
-    </div>{:else if providerSpec && !requiresCredential(providerSpec, current.configuration.auth_mode)}<div
-      class="identity-note"
-    >
-      <strong>
-        {providerSpec.auth_modes.find(
-          (auth) => auth.mode === current.configuration.auth_mode
-        )?.label}
-      </strong><span>
-        Identity is supplied by this deployment; there is no encrypted
-        credential version.
-      </span>
-    </div>{:else}<form class="credential-form" onsubmit={rotate}>
-      <label>
+      Identity is supplied by this deployment, so there is no encrypted
+      credential version.
+    </Callout>
+  {:else}
+    <form class="credential-form" onsubmit={rotate}>
+      <label class="check-field">
         <input
           type="checkbox"
           bind:checked={useExternal}
@@ -139,28 +141,34 @@
             Boolean(busy)}
         />Use an external credential version
       </label>
-      {#if useExternal}<ExternalReferenceEditor
+      {#if useExternal}
+        <ExternalReferenceEditor
           bind:value={externalValue}
           disabled={!canManage ||
             editingLocked ||
             refreshPending ||
             Boolean(busy)}
-        />{:else}
-        <label class="sr-only" for="rotation-secret">
-          New credential
-        </label><input
-          id="rotation-secret"
-          type="password"
-          autocomplete="new-password"
-          bind:value={credentialValue}
-          placeholder="New credential"
-          disabled={!canManage ||
-            editingLocked ||
-            refreshPending ||
-            Boolean(busy)}
-        />{/if}<button
+        />
+      {:else}
+        <div class="form-field">
+          <label class="sr-only" for="rotation-secret">New credential</label>
+          <input
+            id="rotation-secret"
+            type="password"
+            autocomplete="new-password"
+            bind:value={credentialValue}
+            placeholder="New credential"
+            disabled={!canManage ||
+              editingLocked ||
+              refreshPending ||
+              Boolean(busy)}
+          />
+        </div>
+      {/if}
+      <button
         class="button button-secondary"
         type="submit"
+        aria-busy={busy === 'rotate-credential'}
         disabled={!canManage ||
           !(useExternal ? externalValue : credentialValue) ||
           Boolean(busy) ||
@@ -171,22 +179,10 @@
         {busy === 'rotate-credential' ? 'Staging…' : 'Stage rotation'}
       </button>
     </form>
-    {#if editingLocked}<p class="locked-note">{DISABLED_EDIT_NOTE}</p>{/if}{/if}
-  {#if credentials.isError}<div class="inline-problem" role="alert">
-      {errorMessage(credentials.error)}
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => credentials.refetch()}
-      >
-        Retry
-      </button>
-    </div>{:else if credentials.isPending}<p
-      class="inline-status"
-      role="status"
-    >
-      Loading versions…
-    </p>{:else}<ul class="credential-list">
+    {#if editingLocked}<p class="section-help">{DISABLED_EDIT_NOTE}</p>{/if}
+  {/if}
+  <QueryView query={credentials} loading="Loading versions…" compact>
+    <ul>
       {#each credentials.data ?? [] as credential (credential.id)}{@const lapsed =
           credential.grant?.lapsed_at}
         <li>
@@ -201,7 +197,7 @@
             </small>{#if credential.grant}<small>
                 Observed principal {credential.grant.principal}
               </small>{/if}{#if lapsed}<small>
-                Grant lapsed {formatDate(lapsed)}: it can no longer be
+                Grant lapsed {formatDate(lapsed)}. It can no longer be
                 refreshed, so it serves no more.
               </small>{/if}
           </span><span
@@ -213,23 +209,23 @@
             class="badge"
           >
             {credential.revoked_at
-              ? 'revoked'
+              ? 'Revoked'
               : lapsed
-                ? 'grant lapsed'
+                ? 'Grant lapsed'
                 : credential.active && credential.draft_selected
-                  ? 'runtime active · draft selected'
+                  ? 'Runtime active · draft selected'
                   : credential.active
-                    ? 'runtime active'
+                    ? 'Runtime active'
                     : credential.draft_selected
-                      ? 'pending activation'
-                      : 'retired'}
+                      ? 'Pending activation'
+                      : 'Retired'}
           </span>{#if canManage && lapsed && credential.draft_selected && !credential.revoked_at}<a
-              class="button button-primary"
+              class="button button-primary button-sm"
               href="#credential-pool-heading"
             >
               Re-enroll grant
             </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<button
-              class="button button-secondary"
+              class="button button-secondary button-sm"
               type="button"
               onclick={() => revoke(credential)}
               disabled={Boolean(busy) || refreshPending}
@@ -237,79 +233,47 @@
               Revoke
             </button>{/if}
         </li>{/each}
-    </ul>{/if}
+    </ul>
+  </QueryView>
 </section>
 
 <style>
-  .editor {
-    max-width: 66rem;
-    margin-top: 1.25rem;
-    padding: 1.5rem;
-  }
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .muted,
-  .locked-note,
-  .credential-list small {
-    color: var(--foreground-muted);
-  }
-  .locked-note {
-    margin: 0.75rem 0 0;
-    font-size: var(--text-body-sm);
-  }
+  .editor,
+  .intro,
   .credential-form {
     display: grid;
-    align-items: start;
-    gap: 0.6rem;
+    align-content: start;
+    gap: var(--space);
   }
-  .credential-form input[type='password'] {
-    min-width: 0;
-    min-height: 2.5rem;
-    flex: 1;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
+
+  .editor {
+    padding: var(--pad-card);
   }
-  .credential-form input[type='password']:hover {
-    border-color: var(--border-strong);
+
+  .intro {
+    gap: var(--space-tight);
   }
-  .credential-form input[type='password']::placeholder {
+
+  .credential-form > button {
+    justify-self: start;
+  }
+
+  small {
     color: var(--foreground-muted);
   }
-  .credential-list {
-    margin: 1rem 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .credential-list li {
+
+  li {
     display: flex;
+    flex-wrap: wrap;
     min-height: 3.5rem;
     align-items: center;
-    gap: 0.6rem;
+    gap: var(--space-tight);
+    padding-block: var(--space-tight);
     border-top: 1px solid var(--border-hairline);
   }
-  .credential-list li > span:first-child {
+
+  li > span:first-child {
     display: grid;
     margin-right: auto;
-  }
-  .identity-note {
-    display: grid;
-    gap: 0.15rem;
-    padding: 0.8rem;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
-  .identity-note strong {
-    color: var(--foreground);
   }
 </style>

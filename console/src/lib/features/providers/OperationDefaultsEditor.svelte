@@ -143,27 +143,37 @@
 </div>
 
 <style>
-  .muted,
+  .defaults-editor {
+    display: grid;
+    gap: var(--space);
+  }
+
   .dialect {
     color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
   }
+
   .operation {
-    margin: 1rem 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    padding: 1rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-hairline);
   }
+
   summary {
-    cursor: pointer;
     font-weight: 500;
   }
+
+  .operation > p,
+  .operation > :global(.button),
+  .operation > :global(.native-map) {
+    margin-top: 0.75rem;
+  }
+
   .add-operation {
     display: flex;
     gap: 0.75rem;
     align-items: flex-end;
     flex-wrap: wrap;
   }
+
   .add-operation .form-field {
     flex: 1 1 12rem;
   }

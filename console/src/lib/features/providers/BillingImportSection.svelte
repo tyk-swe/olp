@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -240,11 +242,13 @@
     class="card billing-import"
     aria-labelledby="billing-import-heading"
   >
-    <h3 id="billing-import-heading">Billing import</h3>
-    <p class="section-help">
-      Pull invoiced costs to reconcile attributed usage against billed amounts.
-      Billing credentials are separate from inference credentials.
-    </p>
+    <div class="intro">
+      <h2 id="billing-import-heading">Billing import</h2>
+      <p class="section-help">
+        Pull invoiced costs to reconcile attributed usage against billed
+        amounts. Billing credentials are separate from inference credentials.
+      </p>
+    </div>
     {#if error}<div
         class="inline-problem"
         role="alert"
@@ -259,10 +263,21 @@
     {/if}
 
     {#if billing.isPending}
-      <span class="inline-status" role="status">Loading billing import…</span>
+      <Skeleton label="Loading billing import…" rows={2} />
+    {:else if billing.isError && billing.data === undefined}
+      <Callout tone="danger">
+        {errorMessage(billing.error, 'The billing import could not be loaded.')}
+        {#snippet actions()}<button
+            class="button button-secondary button-sm"
+            type="button"
+            onclick={() => billing.refetch()}
+          >
+            Retry
+          </button>{/snippet}
+      </Callout>
     {:else}
       {#if detail}
-        <dl>
+        <dl class="detail-list">
           <dt>Enabled</dt>
           <dd>{detail.enabled ? 'Yes' : 'No'}</dd>
           <dt>Source</dt>
@@ -275,7 +290,7 @@
           {/if}
           <dt>Imported range</dt>
           <dd>
-            {detail.status.imported_from ?? '—'} → {detail.status
+            {detail.status.imported_from ?? '—'} to {detail.status
               .imported_through ?? '—'}
           </dd>
           {#if detail.status.source_revision}
@@ -321,21 +336,22 @@
 {/if}
 
 <style>
-  dl {
+  .billing-import,
+  .intro {
     display: grid;
-    grid-template-columns: minmax(8rem, 1fr) 3fr;
-    gap: 0.6rem 1rem;
+    align-content: start;
+    gap: var(--space);
   }
-  dt {
-    font-weight: 500;
+
+  .billing-import {
+    padding: var(--pad-card);
   }
-  dd {
-    margin: 0;
-    color: var(--foreground-subtle);
+
+  .intro {
+    gap: var(--space-tight);
   }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
+
+  .detail-list {
+    margin-top: 0;
   }
 </style>

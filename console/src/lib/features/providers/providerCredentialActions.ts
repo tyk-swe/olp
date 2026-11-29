@@ -10,7 +10,11 @@ import {
   createNetworkCredential,
   revokeNetworkCredential
 } from './providerProfiles';
-import { activationReceipt, type ProviderWrite } from './providerWrite';
+import {
+  activationReceipt,
+  followUpReceipt,
+  type ProviderWrite
+} from './providerWrite';
 
 export async function stageCredential(
   write: ProviderWrite,
@@ -29,7 +33,7 @@ export async function stageCredential(
     intent.reset();
     write.resetModelPage();
     await write.observe(
-      activationReceipt(
+      followUpReceipt(
         current.id,
         'Credential version staged. Test and activate the provider to publish it; the current runtime credential remains live until then.'
       ),

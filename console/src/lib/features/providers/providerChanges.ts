@@ -12,6 +12,7 @@ export type ProviderRefresh =
 export type ProviderChangeReceipt = {
   readonly change: ProviderChange;
   readonly notice: string;
+  readonly followUp?: boolean;
   readonly snapshot?: { readonly previousEtag: string; readonly etag: string };
 };
 

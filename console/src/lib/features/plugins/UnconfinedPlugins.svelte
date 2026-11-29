@@ -4,6 +4,9 @@
   import { readResult } from '#lib/editing/result.js';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -165,7 +168,9 @@
         acknowledged = false;
         await Promise.all([executables.refetch(), onPermitted()]);
         if (!current()) return;
-        notice = `Permitted ${pluginTitle(plugin)}. Providers may now use its profiles.`;
+        notify(
+          `Permitted ${pluginTitle(plugin)}. Providers may now use its profiles.`
+        );
       },
       {
         key: 'permit',
@@ -184,92 +189,94 @@
   }
 </script>
 
-<section class="card unconfined" aria-labelledby="unconfined-heading">
+<section class="card stack-card" aria-labelledby="unconfined-heading">
   <header>
-    <div>
-      <p class="eyebrow">Experimental</p>
-      <h2 id="unconfined-heading">Unconfined plugins</h2>
+    <h2 id="unconfined-heading">Unconfined plugins</h2>
+    <div class="badges">
+      <span class="badge warning">Experimental</span>
+      <span class="badge" class:warning={enabled}>
+        {enabled ? 'Enabled' : 'Disabled'}
+      </span>
     </div>
-    <span class="badge" class:warning={enabled}>
-      {enabled ? 'Enabled' : 'Disabled'}
-    </span>
   </header>
   {#if !enabled}
-    <p class="muted">
+    <p class="section-help">
       This deployment runs plugins confined only. Only a deployment setting,
       <code>OLP_UNCONFINED_PLUGIN_DIR</code>, enables unconfined plugins; the
       console and the management API can't.
     </p>
   {:else}
-    <p class="muted">
+    <p class="section-help">
       This deployment enables unconfined plugins: native executables in its
       unconfined plugin directory, which run as subprocesses of OpenLLMProxy
       with its privileges. An owner reviews and permits each build.
     </p>
-    {#if error}<div class="inline-problem" role="alert">{error}</div>{/if}
+    {#if error}<Callout tone="danger">{error}</Callout>{/if}
     {#if notice}<Callout tone="success">{notice}</Callout>{/if}
     {#if !canManage}
       <ReadOnlyNote>
         Only owners can review and permit unconfined plugins.
       </ReadOnlyNote>
-    {:else if executables.isPending}
-      <div class="loading-state" role="status">Loading executables…</div>
-    {:else if executables.isError}
-      <div class="inline-problem" role="alert">
-        {errorMessage(executables.error)}
-        <button
-          class="text-button"
-          type="button"
-          onclick={() => executables.refetch()}
-        >
-          Retry
-        </button>
-      </div>
-    {:else if !executables.data?.length}
-      <p class="muted">The unconfined plugin directory holds no executables.</p>
     {:else}
-      <ScrollTable label="Unconfined plugin executables">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Executable</th><th>Digest</th><th>Size</th><th>Status</th><th>
-                <span class="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each executables.data as file (file.name)}
+      <QueryView
+        query={executables}
+        loading="Loading executables…"
+        failure={errorMessage(executables.error)}
+        emptyWhen={!executables.data?.length}
+      >
+        {#snippet empty()}
+          <EmptyState title="No executables">
+            The unconfined plugin directory holds no executables.
+          </EmptyState>
+        {/snippet}
+        <ScrollTable label="Unconfined plugin executables">
+          <table class="data-table">
+            <thead>
               <tr>
-                <td><code>{file.name}</code></td>
-                <td>
-                  <code title={file.digest}>{shortDigest(file.digest)}</code>
-                </td>
-                <td>{formatBytes(file.size_bytes)}</td>
-                <td>
-                  <span
-                    class="badge"
-                    class:success={file.permitted}
-                    class:warning={!file.permitted}
-                  >
-                    {file.permitted ? 'Permitted' : 'Not permitted'}
-                  </span>
-                </td>
-                <td class="row-action">
-                  {#if !file.permitted}<button
-                      class="button button-secondary"
-                      type="button"
-                      aria-label={`Review ${file.name}`}
-                      disabled={Boolean(busy)}
-                      onclick={() => reviewExecutable(file.name)}
-                    >
-                      {busy === `review-${file.name}` ? 'Reviewing…' : 'Review'}
-                    </button>{/if}
-                </td>
+                <th>Executable</th><th>Digest</th><th>Size</th><th>
+                  Status
+                </th><th>
+                  <span class="sr-only">Actions</span>
+                </th>
               </tr>
-            {/each}
-          </tbody>
-        </table>
-      </ScrollTable>
+            </thead>
+            <tbody>
+              {#each executables.data ?? [] as file (file.name)}
+                <tr>
+                  <td><code>{file.name}</code></td>
+                  <td>
+                    <code title={file.digest}>{shortDigest(file.digest)}</code>
+                  </td>
+                  <td>{formatBytes(file.size_bytes)}</td>
+                  <td>
+                    <span
+                      class="badge"
+                      class:success={file.permitted}
+                      class:warning={!file.permitted}
+                    >
+                      {file.permitted ? 'Permitted' : 'Not permitted'}
+                    </span>
+                  </td>
+                  <td class="row-action">
+                    {#if !file.permitted}<button
+                        class="button button-secondary button-sm"
+                        type="button"
+                        aria-label={`Review ${file.name}`}
+                        aria-busy={busy === `review-${file.name}`}
+                        disabled={Boolean(busy)}
+                        onclick={() => reviewExecutable(file.name)}
+                      >
+                        {busy === `review-${file.name}`
+                          ? 'Reviewing…'
+                          : 'Review'}
+                      </button>{/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </ScrollTable>
+      </QueryView>
     {/if}
     {#if review}<UnconfinedReview
         {review}
@@ -294,26 +301,18 @@
 {/if}
 
 <style>
-  .unconfined {
-    display: grid;
-    gap: 1rem;
-    margin-top: 1rem;
-    padding: 1.5rem;
-    min-width: 0;
-  }
-  .unconfined header {
+  header {
     display: flex;
-    align-items: start;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: var(--space);
   }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
-  .muted,
   .row-action {
     text-align: right;
   }
