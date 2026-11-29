@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"reflect"
 	"time"
@@ -89,17 +90,14 @@ func (f *Forwarder) prepareCode(req codeRequest, recovery *codesessions.Recovery
 }
 
 func codeRequestLabels(req codeRequest, authority keyauthority.Authority) (map[string]string, error) {
-	if !req.labelsParsed {
-		labels, failure := ingress.ParseAttribution(req.r, authority)
-		if failure != nil {
-			return nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
-		}
-		return labels, nil
+	labels, failure := ingress.ParseAttribution(req.r, authority)
+	if failure != nil {
+		return nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
 	}
-	if !authority.AllowsAttribution(req.labels) {
+	if req.labelsParsed && !maps.Equal(req.labels, labels) {
 		return nil, codemode.Refuse(http.StatusBadRequest, "code_invalid_attribution")
 	}
-	return req.labels, nil
+	return labels, nil
 }
 
 func (f *Forwarder) finalizePreparedCode(req codeRequest, permit codesessions.Permit, authority keyauthority.Authority, labels map[string]string, operation codemode.Operation, initialLease *admission.Lease, recovery *codesessions.Recovery) (*codeAttempt, error) {

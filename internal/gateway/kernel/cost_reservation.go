@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -119,6 +120,7 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil
 	}
+	x.commitmentsAt = s.Now()
 	bound := x.spentCost.Add(s.routeCostBound(x))
 	charge := x.spentCharge.Add(s.routeChargeBound(x))
 	if bound.IsZero() && charge.IsZero() {
@@ -184,7 +186,7 @@ func (x *Call) attemptCostBound(attempt routing.Attempt) rates.Cost {
 	if x.callerCostExempt() || attempt.Price == nil {
 		return rates.Cost{}
 	}
-	if x.committed(attempt.ProviderID, x.request.startedAt) {
+	if x.committed(attempt.ProviderID, cmp.Or(x.commitmentsAt, x.request.startedAt)) {
 		// Provisioned capacity owes nothing per attempt, so nothing is
 		// reserved for it.
 		return rates.Cost{}
@@ -269,7 +271,7 @@ func (x *Call) targetCostBound(provider routing.Provider, target routing.Target,
 	if x.callerCostExempt() || price == nil {
 		return routing.CostBound{}, false
 	}
-	if x.committed(provider.ID, x.request.startedAt) {
+	if x.committed(provider.ID, cmp.Or(x.commitmentsAt, x.request.startedAt)) {
 		return routing.CostBound{}, true
 	}
 	if x.fixedUsage != nil {

@@ -114,6 +114,7 @@ func readSemantics(r *http.Request) callSemantics {
 // callPricing holds rate-card and routing-input snapshots pinned to the call.
 type callPricing struct {
 	currentCommitments *routing.View
+	commitmentsAt      time.Time
 	cardPinned         bool
 	cardRevisionID     *string
 	cardRev            *rates.RoutingCardRevision
