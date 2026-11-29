@@ -152,6 +152,7 @@
       <button
         type="button"
         class="button button-quiet button-sm"
+        disabled={!canEdit}
         onclick={() => {
           draft.rows = draft.rows.filter((_, i) => i !== index);
           onRemovePrice();
@@ -164,6 +165,7 @@
   <button
     type="button"
     class="button button-secondary button-sm add"
+    disabled={!canEdit}
     onclick={() => {
       draft.rows = [...draft.rows, emptyPriceRow(kinds[0]?.kind ?? '')];
     }}

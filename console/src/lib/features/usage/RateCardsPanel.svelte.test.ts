@@ -133,6 +133,7 @@ it('keeps previous rate cards read only while the next page loads', async () => 
   serve(
     (request) => {
       const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-vendors') return json([]);
       if (url.pathname !== '/api/v1/rate-cards')
         return json({ items: [], next_cursor: null });
       return url.searchParams.has('cursor')
@@ -145,10 +146,18 @@ it('keeps previous rate cards read only while the next page loads', async () => 
   await eventually(() =>
     expect(findButton(target, 'Publish revision')?.disabled).toBe(false)
   );
+  clickButton(target, 'Publish revision');
+  await eventually(() =>
+    expect(target.querySelector('.revision-form')).not.toBeNull()
+  );
+  const form = target.querySelector<HTMLFormElement>('.revision-form')!;
+  clickButton(form, 'Add explicit price');
 
   clickButton(target, 'Next');
 
   await eventually(() =>
-    expect(findButton(target, 'Publish revision')?.disabled).toBe(true)
+    expect(findButton(form, 'Add explicit price')?.disabled).toBe(true)
   );
+  expect(findButton(form, 'Remove price')?.disabled).toBe(true);
+  expect(findButton(form, 'Publish revision')?.disabled).toBe(true);
 });
