@@ -83,11 +83,12 @@ from an `Actions` function, as `surface/geministate` does for
 
 A handler in a surface reads as a list of steps. `surface/geminiinteractions` is
 the example for a request that admits, pins, sends and answers. Its handler
-calls one named kernel step per stage, such as `ReserveGeneration`,
-`GatePinnedGeneration` and `SettleGeneration` in `kernel/pinned_generation.go`,
-and a surface calls kernel steps without reading or writing the `Call`'s
-admission or settlement fields. When a surface needs a stage the kernel does not
-name yet, add the step to the kernel and call it.
+calls one named kernel step per stage, such as `ReserveGeneration` and
+`GatePinnedGeneration` in `kernel/pinned_generation.go` and
+`SettlePinnedAdmission` in `kernel/pinned_exchange.go`, and a surface calls
+kernel steps without reading or writing the `Call`'s admission or settlement
+fields. When a surface needs a stage the kernel does not name yet, add the step
+to the kernel and call it.
 
 Every `Call` is built by `newCall` in `kernel/call.go`. It takes the request
 identity, the wire family, the caller, the lineage that ties a child call to its

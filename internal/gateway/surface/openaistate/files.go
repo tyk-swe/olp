@@ -241,7 +241,7 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.Ret
 		x.Route = route
 		ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
 		defer cancel()
-		defer s.kernel.SettleRetained(ctx, x, p)
+		defer s.kernel.SettlePinnedAdmission(ctx, x, p)
 		if e := s.kernel.AdmitRetainedRequest(ctx, x, authority, p, route, false); e != nil {
 			s.kernel.Refuse(x, w, e)
 			return

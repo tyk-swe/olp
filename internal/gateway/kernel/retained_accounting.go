@@ -81,7 +81,7 @@ type RetainedListEntry struct {
 
 // A continuation candidate has no effect on the caller's page admission until
 // it is actually read. Refills can acquire cost admission before a paid read.
-func RetainedPageFreeControl(entries []RetainedListEntry, limit int) bool {
+func retainedPageFree(entries []RetainedListEntry, limit int) bool {
 	for _, entry := range entries[:min(len(entries), limit)] {
 		if entry.Admission.billing != retainedFree {
 			return false
@@ -167,7 +167,7 @@ func (x *Call) JoinLease(lease *admission.Lease) {
 	x.lease.Join(lease)
 }
 
-func (x *Call) BindRetainedAdmission(p *Pin, plan RetainedAdmissionPlan) {
+func (x *Call) bindRetainedAdmission(p *Pin, plan RetainedAdmissionPlan) {
 	x.retainedAdmission = &plan
 	p.attempt = plan.attempt
 }
@@ -177,7 +177,7 @@ func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthori
 	if err != nil {
 		return err
 	}
-	x.BindRetainedAdmission(p, admission)
+	x.bindRetainedAdmission(p, admission)
 	if err := s.ReserveState(ctx, x, a, time.Duration(route.OverallTimeout)*time.Millisecond); err != nil {
 		return err
 	}
@@ -187,14 +187,19 @@ func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthori
 	return s.GateRetainedSlot(ctx, x, p, route)
 }
 
-func (s *Server) ReserveRetainedPage(ctx context.Context, x *Call, authority keyauthority.Authority, entries []RetainedListEntry, limit int, ttl time.Duration) *fault.Error {
+func (s *Server) ReserveRetainedPage(ctx context.Context, x *Call, authority keyauthority.Authority, entries []RetainedListEntry, limit int, ttl time.Duration) (*RetainedPageLedger, *fault.Error) {
+	free := retainedPageFree(entries, limit)
+	ledger := &RetainedPageLedger{server: s, x: x, authority: authority, callerCosts: !free, routes: map[string]*retainedRouteAccount{}}
+	if len(entries) == 0 {
+		return ledger, nil
+	}
 	authority.Attribution = x.attribution
-	if RetainedPageFreeControl(entries, limit) {
+	if free {
 		authority = quota.RequestRateAuthority(authority, false)
 	}
 	lease, failure := s.deps.Admission.ReserveKey(ctx, authority, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
 	x.lease = lease
-	return failure
+	return ledger, failure
 }
 
 func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (RetainedAdmissionPlan, *fault.Error) {
@@ -223,13 +228,6 @@ func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (Retai
 		}
 	}
 	return RetainedAdmissionPlan{attempt: attempt, billing: retainedPriced}, nil
-}
-
-func (s *Server) SettleRetained(ctx context.Context, x *Call, p *Pin) {
-	if p != nil {
-		s.SettlePinnedHold(ctx, p.Hold)
-	}
-	s.SettleAdmission(ctx, x)
 }
 
 func ObserveRetainedUsage(exchange *PinnedExchange, source oif.Document, generation bool) error {

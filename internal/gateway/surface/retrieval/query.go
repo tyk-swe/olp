@@ -24,7 +24,7 @@ func (s surface) query(w http.ResponseWriter, r *http.Request) {
 	defer s.kernel.Gate.Release(r.Context())
 	defer func() {
 		s.kernel.Finish(t.x, nil, t.end.status)
-		s.kernel.SettleRetained(r.Context(), t.x, t.end.pin)
+		s.kernel.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
 	}()
 	binding, e := t.binding()
 	if e != nil {

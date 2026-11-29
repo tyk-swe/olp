@@ -68,7 +68,7 @@ func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retai
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Finish(x, nil, end.status)
-		s.kernel.SettleRetained(r.Context(), x, end.pin)
+		s.kernel.SettlePinnedAdmission(r.Context(), x, end.pin)
 	}()
 	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
 	if !authority.Policy.AllowProviderState {
