@@ -763,7 +763,7 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	exec(`INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'uninstall-fixture','openai_compatible','draft',$2,$3,$3,$4)`,
 		providerID, providerEndpoint, uuid.NewString(), ownerID)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server) {
-		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, nil, pool), nil, nil).Register(mux)
+		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, nil, pool), nil, nil, grants.RetireByPlugin).Register(mux)
 	})
 	removed, kept, unused := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	etag := uuid.NewString()

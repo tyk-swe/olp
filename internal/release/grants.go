@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -218,7 +217,7 @@ func ReadGrantGenerations(ctx context.Context, q database.Queryer, credentials [
 // generations against the database too. Stale generations and versions that
 // may no longer serve, such as one whose grant lapsed, are not refreshed.
 func (m *Manager) CredentialRefused(credentialID string, generation int64) {
-	if m.Eligibility(credentialID) != routing.Eligible {
+	if m.requestGrantRefresh == nil || m.Eligibility(credentialID) != routing.Eligible {
 		return
 	}
 	m.mu.Lock()
@@ -238,7 +237,7 @@ func (m *Manager) CredentialRefused(credentialID string, generation int64) {
 	m.launch(func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, PollInterval)
 		defer cancel()
-		if err := RequestRefresh(ctx, m.pool, credentialID, generation); err != nil {
+		if err := m.requestGrantRefresh(ctx, credentialID, generation); err != nil {
 			m.log.Warn("grant refresh not requested", "credential_id", credentialID, "error", err)
 			// A later refusal asks again.
 			m.mu.Lock()
@@ -248,17 +247,4 @@ func (m *Manager) CredentialRefused(credentialID string, generation int64) {
 			m.mu.Unlock()
 		}
 	})
-}
-
-// RequestRefresh asks workers to refresh the grant beneath a credential
-// version at once, because the upstream refused the access token of its
-// generation. It changes nothing once a refresh replaced that token, while a
-// refresh is in flight or backs off, or when the grant can't be refreshed,
-// such as a lapsed grant.
-func RequestRefresh(ctx context.Context, db *pgxpool.Pool, credentialID string, generation int64) error {
-	_, err := db.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=now()
-		WHERE credential_id=$1 AND generation=$2 AND refresh_token_id IS NOT NULL AND refresh_attempt_id IS NULL
-			AND refresh_failures=0 AND (refresh_at IS NULL OR refresh_at>now())`,
-		credentialID, generation)
-	return err
 }

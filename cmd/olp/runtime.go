@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/export/stream"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/grants"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -117,6 +118,9 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 		CountTaskCallback:      tasks.CountCallback,
 		SyncSharedQuotas: func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error {
 			return quota.SyncSharedQuotas(ctx, limiter, previous, next, skippedGroupIDs...)
+		},
+		RequestGrantRefresh: func(ctx context.Context, credentialID string, generation int64) error {
+			return grants.RequestRefresh(ctx, pool, credentialID, generation)
 		},
 	})
 	pluginHost := core.pluginHost

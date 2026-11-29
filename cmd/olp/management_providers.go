@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/platform/secretstore"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers"
@@ -24,6 +25,6 @@ func (m Management) registerProviders(mux *http.ServeMux, activated func(context
 		}(),
 	})
 	providerServer.Register(mux)
-	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.core.unconfined, m.documents.pluginIndex).Register(mux)
+	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.core.unconfined, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
 	return providerServer
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -121,28 +120,6 @@ func markApproved(ctx context.Context, tx pgx.Tx, digest, owner string) error {
 func deletePlugin(ctx context.Context, tx pgx.Tx, digest string) error {
 	_, err := tx.Exec(ctx, "DELETE FROM olp.plugins WHERE digest=$1", digest)
 	return err
-}
-
-// retireGrants retires, as a plugin build is uninstalled, the unrevoked
-// grants its grant enrollment created that have not lapsed, and returns their
-// credential versions. No draft or revision pins the build any more, and a
-// grant serves only a provider pinning the build that enrolled it, so nothing
-// can use them: like a worker retiring a grant no configuration uses (see
-// package grants), this deletes their refresh tokens and lapses them, without
-// notifying anyone, since nothing served them. A restored revision, or a
-// reinstalled build, serves their credential versions only after a new grant
-// enrollment.
-func retireGrants(ctx context.Context, tx pgx.Tx, digest string) ([]string, error) {
-	var retired, refreshTokens []string
-	err := tx.QueryRow(ctx, `WITH retired AS (
-		UPDATE olp.provider_grants g SET lapsed_at=now(),refresh_token_id=NULL,refresh_at=NULL,refresh_attempt_id=NULL,updated_at=now()
-		FROM olp.provider_credentials c WHERE c.id=g.credential_id AND c.plugin_digest=$1 AND c.revoked_at IS NULL AND g.lapsed_at IS NULL
-		RETURNING g.credential_id::text credential_id, old.refresh_token_id::text refresh_token_id
-		) SELECT array_agg(credential_id), array_remove(array_agg(refresh_token_id), NULL) FROM retired`, digest).Scan(&retired, &refreshTokens)
-	if err != nil || len(refreshTokens) == 0 {
-		return retired, err
-	}
-	return retired, secrets.Delete(ctx, tx, secrets.ProviderGrantRefresh, refreshTokens...)
 }
 
 func pinningResources(ctx context.Context, q database.Queryer, digest string) (string, error) {

@@ -29,15 +29,16 @@ const maxModuleBytes = 32 << 20
 const maxInstalled = 64
 
 type API struct {
-	server      *access.Server
-	runtime     *Runtime
-	host        *Host
-	unconfined  *Unconfined
-	pluginIndex *pluginindex.Signed
+	server       *access.Server
+	runtime      *Runtime
+	host         *Host
+	unconfined   *Unconfined
+	pluginIndex  *pluginindex.Signed
+	retireGrants func(context.Context, pgx.Tx, string) ([]string, error)
 }
 
-func NewAPI(server *access.Server, runtime *Runtime, host *Host, unconfined *Unconfined, pluginIndex *pluginindex.Signed) *API {
-	return &API{server: server, runtime: runtime, host: host, unconfined: unconfined, pluginIndex: pluginIndex}
+func NewAPI(server *access.Server, runtime *Runtime, host *Host, unconfined *Unconfined, pluginIndex *pluginindex.Signed, retireGrants func(context.Context, pgx.Tx, string) ([]string, error)) *API {
+	return &API{server: server, runtime: runtime, host: host, unconfined: unconfined, pluginIndex: pluginIndex, retireGrants: retireGrants}
 }
 
 func (a *API) Register(mux *http.ServeMux) {
@@ -198,7 +199,10 @@ func (a *API) remove(r *http.Request, tx pgx.Tx, p authz.Principal, digest strin
 	if len(pinning) > 0 {
 		return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, CodePinned, "A draft or published revision of "+pinning+" pins this plugin. Keep this plugin installed while those revisions exist.")
 	}
-	retired, err := retireGrants(r.Context(), tx, digest)
+	if a.retireGrants == nil {
+		return httpkit.Reply{}, access.Event{}, errors.New("grant retirement callback is not configured")
+	}
+	retired, err := a.retireGrants(r.Context(), tx, digest)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}

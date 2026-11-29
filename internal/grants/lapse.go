@@ -87,6 +87,9 @@ func lapseNotice(ctx context.Context, tx pgx.Tx, credentialID string) (notificat
 	return n, err
 }
 
+const retireGrantSQL = `UPDATE olp.provider_grants g SET lapsed_at=now(),refresh_token_id=NULL,refresh_at=NULL,refresh_attempt_id=NULL,updated_at=now()
+	FROM olp.provider_credentials c WHERE c.id=g.credential_id`
+
 // retire retires, in tx, a due grant that no configuration or retained resource uses any more
 // (using): a superseded credential version that re-enrollment unbound, or
 // one a draft enrolled before moving to another plugin build. Refreshing it
@@ -101,13 +104,26 @@ func retire(ctx context.Context, tx pgx.Tx, g *dueGrant) (bool, error) {
 	if err := serialize(ctx, tx); err != nil {
 		return false, err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE olp.provider_grants g SET lapsed_at=now(),refresh_token_id=NULL,refresh_at=NULL,refresh_attempt_id=NULL,updated_at=now()
-		FROM olp.provider_credentials c WHERE c.id=g.credential_id AND g.credential_id=$1 AND g.refresh_token_id=$2 AND `+using+` IS NULL`,
+	tag, err := tx.Exec(ctx, retireGrantSQL+` AND g.credential_id=$1 AND g.refresh_token_id=$2 AND `+using+` IS NULL`,
 		g.credentialID, g.refreshTokenID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
 	return true, ended(ctx, tx, g, "provider.grant.retire")
+}
+
+// RetireByPlugin retires, as a plugin build is uninstalled, the unrevoked
+// grants its grant enrollment created that have not lapsed, deletes their
+// refresh tokens, and returns their credential version IDs.
+func RetireByPlugin(ctx context.Context, tx pgx.Tx, digest string) ([]string, error) {
+	var retired, refreshTokens []string
+	err := tx.QueryRow(ctx, `WITH retired AS (`+retireGrantSQL+` AND c.plugin_digest=$1 AND c.revoked_at IS NULL AND g.lapsed_at IS NULL
+		RETURNING g.credential_id::text credential_id, old.refresh_token_id::text refresh_token_id
+		) SELECT array_agg(credential_id), array_remove(array_agg(refresh_token_id), NULL) FROM retired`, digest).Scan(&retired, &refreshTokens)
+	if err != nil || len(refreshTokens) == 0 {
+		return retired, err
+	}
+	return retired, secrets.Delete(ctx, tx, secrets.ProviderGrantRefresh, refreshTokens...)
 }
 
 // serialize orders tx behind provider writes, which change what uses a

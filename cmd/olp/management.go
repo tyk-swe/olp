@@ -62,6 +62,7 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 			_, err := release.Publish(ctx, tx, actor)
 			return err
 		},
+		ConsumeRecent:      identity.ConsumeRecent,
 		ClientIP:           func(r *http.Request) string { return consumerauth.ClientIP(r, c.TrustedProxyCIDRs) },
 		LocalLoginDisabled: !c.LocalLoginEnabled, LimitsEnforced: stores.limiter != nil,
 	})

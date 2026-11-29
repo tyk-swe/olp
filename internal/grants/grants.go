@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -57,6 +58,19 @@ func Store(ctx context.Context, tx pgx.Tx, a *access.Server, credentialID, diges
 	}
 	expires, refreshAt := schedule(time.Now(), grant.ExpiresIn, refresh != nil)
 	_, err = tx.Exec(ctx, "INSERT INTO olp.provider_grants(credential_id,refresh_token_id,expires_at,refresh_at) VALUES($1,$2,$3,$4)", credentialID, refresh, expires, refreshAt)
+	return err
+}
+
+// RequestRefresh asks workers to refresh the grant beneath a credential
+// version at once, because the upstream refused the access token of its
+// generation. It changes nothing once a refresh replaced that token, while a
+// refresh is in flight or backs off, or when the grant can't be refreshed,
+// such as a lapsed grant.
+func RequestRefresh(ctx context.Context, db *pgxpool.Pool, credentialID string, generation int64) error {
+	_, err := db.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=now()
+		WHERE credential_id=$1 AND generation=$2 AND refresh_token_id IS NOT NULL AND refresh_attempt_id IS NULL
+			AND refresh_failures=0 AND (refresh_at IS NULL OR refresh_at>now())`,
+		credentialID, generation)
 	return err
 }
 
