@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"math/big"
 	"slices"
 	"time"
 
@@ -201,6 +202,18 @@ func (e candidateEvaluator) applyPrepared(row *rankedCandidate, provider Provide
 }
 
 func orderCandidates(rows []rankedCandidate, strategy, operation string) {
+	var prices map[*rates.RoutingPrice]*big.Rat
+	if strategy == strategyPrice {
+		prices = make(map[*rates.RoutingPrice]*big.Rat)
+	}
+	scalar := func(price *rates.RoutingPrice) *big.Rat {
+		if value, ok := prices[price]; ok {
+			return value
+		}
+		value := price.Scalar(operation)
+		prices[price] = value
+		return value
+	}
 	slices.SortStableFunc(rows, func(a, b rankedCandidate) int {
 		if a.decision.Eligible != b.decision.Eligible {
 			if a.decision.Eligible {
@@ -237,15 +250,17 @@ func orderCandidates(rows []rankedCandidate, strategy, operation string) {
 				return order
 			}
 		case strategyPrice:
-			ap, bp := a.decision.Price.Scalar(operation), b.decision.Price.Scalar(operation)
+			ap, bp := scalar(a.decision.Price), scalar(b.decision.Price)
 			if (ap == nil) != (bp == nil) {
 				if ap != nil {
 					return -1
 				}
 				return 1
 			}
-			if ap != nil && ap.Cmp(bp) != 0 {
-				return ap.Cmp(bp)
+			if ap != nil {
+				if order := ap.Cmp(bp); order != 0 {
+					return order
+				}
 			}
 		case strategyLatency, strategyThroughput:
 			ap, bp := a.decision.Performance, b.decision.Performance
