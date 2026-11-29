@@ -140,6 +140,23 @@ func TestPricePriorityFallbackAndPerformanceShareOneOrdering(t *testing.T) {
 	if e != nil || len(plan.Attempts) != 3 || plan.Attempts[0].ProviderID != ids[1] || plan.Attempts[2].ProviderID != ids[2] {
 		t.Fatalf("exact prices: %+v %v", plan, e)
 	}
+	t.Run("equivalent prices keep rendezvous order", func(t *testing.T) {
+		tied := &routinginputs.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
+			inputs.Prices[0],
+			*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &ids[1], ProviderKind: "openai", Model: "wire-model", Operation: "generation", InputPerMillion: new("0.0000000000010"), OutputPerMillion: new("0.00000000000300"), Currency: "USD"}, EffectiveAt: now.Add(-time.Hour)}),
+		}}
+		for _, seed := range []string{"a", "b", "c", "d"} {
+			weighted, err := Select(&s, slug, "generation", "openai", "unary", []byte(seed), Options{Now: now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.DeleteFunc(attemptProviders(weighted), func(id string) bool { return id == ids[2] })
+			plan, err := Select(&s, slug, "generation", "openai", "unary", []byte(seed), Options{Inputs: tied, Now: now, Preferences: options.Preferences})
+			if err != nil || !slices.Equal(attemptProviders(plan), append(want, ids[2])) {
+				t.Fatalf("seed %q: price attempts %v, weighted attempts %v, error %v", seed, attemptProviders(plan), attemptProviders(weighted), err)
+			}
+		}
+	})
 	route := s.Routes[slug]
 	route.Targets[0].Priority = -1
 	s.Routes[slug] = route
@@ -334,6 +351,15 @@ func TestBoundedCostOrdersByUpperEstimateWithinTier(t *testing.T) {
 	tiered, e := Select(&s, slug, "generation", "openai", "unary", []byte("seed"), boundedCostOptions(now, prices, TokenDemand{EstimatedInputTokens: 10000, MaxOutputTokens: new(int64(1000))}, Preferences{Strategy: new("bounded_cost")}))
 	if e != nil || attemptProviders(tiered)[0] != ids[1] {
 		t.Fatalf("bounded cost escaped priority tier: %v %v", attemptProviders(tiered), e)
+	}
+	if reason := decisionFor(tiered, ids[1]).BoundedCostFallbackReason; reason != nil {
+		t.Fatalf("singleton priority tier: unexpected fallback %q", *reason)
+	}
+	for _, id := range []string{ids[0], ids[2]} {
+		reason := decisionFor(tiered, id).BoundedCostFallbackReason
+		if reason == nil || *reason != "insufficient_cost_bounds" {
+			t.Fatalf("provider %s: expected insufficient cost bounds, got %+v", id, decisionFor(tiered, id))
+		}
 	}
 }
 
