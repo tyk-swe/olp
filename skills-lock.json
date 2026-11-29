@@ -1,11 +1,53 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
+    "file-pr": {
+      "source": "t3dotgg/tstack",
+      "commit": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
+      "sourceType": "github",
+      "skillPath": "skills/file-pr/SKILL.md",
+      "computedHash": "9f4f1174623e51b7d4582d53c387459af71032aa0cba70470bd0bb2a85820443"
+    },
+    "full-send": {
+      "source": "t3dotgg/tstack",
+      "commit": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
+      "sourceType": "github",
+      "skillPath": "skills/full-send/SKILL.md",
+      "computedHash": "dd66dd22c76558f50c722c26432e713468a68599fb0db0eb2d9e50bbebdbd3f8"
+    },
+    "full-stop": {
+      "source": "t3dotgg/tstack",
+      "commit": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
+      "sourceType": "github",
+      "skillPath": "skills/full-stop/SKILL.md",
+      "computedHash": "97cd08646e1f9bbb89bf18bf131982ee66df7834cce071bc5385e8fc4f5a60a9"
+    },
+    "leaving-pr-comments": {
+      "source": "t3dotgg/tstack",
+      "commit": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
+      "sourceType": "github",
+      "skillPath": "skills/leaving-pr-comments/SKILL.md",
+      "computedHash": "aa96b3df788cf8125aa202ad54bebbd91878a0218eae94c8035536d7bda026a2"
+    },
+    "modernize": {
+      "source": "t3dotgg/tstack",
+      "commit": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
+      "sourceType": "github",
+      "skillPath": "skills/modernize/SKILL.md",
+      "computedHash": "01aceb93a7408157fc0038bc3e84e698e163ff4330a6da9f6358487ce8af3ddd"
+    },
+    "takeover": {
+      "source": "t3dotgg/tstack",
+      "commit": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
+      "sourceType": "github",
+      "skillPath": "skills/takeover/SKILL.md",
+      "computedHash": "3cd3b50b50005459839f9c77614a3e707121f3aad20b7b23c203813b6cf7b4fc"
+    },
     "untangle-codebase": {
       "source": "caldoai/skills",
       "sourceType": "github",
       "skillPath": "skills/untangle-codebase/SKILL.md",
-      "computedHash": "d5e9e1c4a1f30f34c0120dea773d0170004d6c19ef5e8f236c35773bd6c5bdbc"
+      "computedHash": "73791c30d4da2e001bc095732771966338b764e2e7b57bb30a81439cff85aef4"
     }
   }
 }
