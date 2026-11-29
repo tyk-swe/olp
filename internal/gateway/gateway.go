@@ -21,23 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/retrieval"
 )
 
-type Option func(*options)
-
-type options struct {
-	media *media.Deps
-}
-
-func WithMedia(deps media.Deps) Option {
-	return func(o *options) { o.media = &deps }
-}
-
-func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, opts ...Option) {
-	var cfg options
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&cfg)
-		}
-	}
+func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, mediaDeps *media.Deps) {
 	k.RegisterKernel(mux, geministate.Actions(k, deps.Resources, deps.Staging))
 	anthropicstate.Register(k, mux, deps.Resources, deps.Staging)
 	cloudbatches.Register(k, mux, deps.Resources)
@@ -47,7 +31,7 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, op
 	geminilive.Register(k, mux)
 	retrieval.Register(k, mux, deps.Resources)
 	retained.Register(k, mux, deps.Resources, deps.Admission, retrieval.Handler(k, deps.Resources))
-	media.Register(k, mux, cfg.media, deps.Staging, deps.Admission)
+	media.Register(k, mux, mediaDeps, deps.Staging, deps.Admission)
 	nativeduplex.Register(k, mux)
 	openaistate.Register(k, mux, deps.Resources, deps.Staging, deps.Batches, deps.Digester)
 	passthrough.Register(k, mux)

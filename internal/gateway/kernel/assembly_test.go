@@ -9,11 +9,8 @@ import (
 )
 
 func init() {
-	kernel.RegisterGateway = func(k *kernel.Server, deps kernel.Dependencies, mux *http.ServeMux) { gateway.Register(k, mux, deps) }
-	kernel.BedrockConverse = func(k *kernel.Server, runtime kernel.Runtime) http.HandlerFunc {
-		return bedrock.ConverseHandler(k, runtime)
+	kernel.RegisterGateway = func(k *kernel.Server, deps kernel.Dependencies, mux *http.ServeMux) {
+		gateway.Register(k, mux, deps, nil)
 	}
-	kernel.BedrockConverseStream = func(k *kernel.Server, runtime kernel.Runtime) http.HandlerFunc {
-		return bedrock.ConverseStreamHandler(k, runtime)
-	}
+	kernel.RegisterBedrock = bedrock.Register
 }

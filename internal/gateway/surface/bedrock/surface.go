@@ -15,14 +15,6 @@ type surface struct {
 	runtime kernel.Runtime
 }
 
-func ConverseHandler(k *kernel.Server, runtime kernel.Runtime) http.HandlerFunc {
-	return surface{kernel: k, runtime: runtime}.converse
-}
-
-func ConverseStreamHandler(k *kernel.Server, runtime kernel.Runtime) http.HandlerFunc {
-	return surface{kernel: k, runtime: runtime}.converseStream
-}
-
 func Register(k *kernel.Server, mux *http.ServeMux, runtime kernel.Runtime, store *resources.Store) {
 	if store == nil {
 		return

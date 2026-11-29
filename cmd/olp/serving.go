@@ -93,11 +93,11 @@ func newServing(f foundation) (serving, error) {
 	gw, deps := f.baseGateway(assembly, accounting, overlaps, inference.workflowRuns, inference.workflowTools)
 	built := serving{gateway: gw, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor}
 	if c.Mode.Inference() {
-		gateway.Register(gw, f.public, deps, gateway.WithMedia(surfacemedia.Deps{
+		gateway.Register(gw, f.public, deps, &surfacemedia.Deps{
 			Transport: f.media.transport,
 			Jobs:      f.media.service,
 			Store:     jobs.NewStore(stores.pool),
-		}))
+		})
 	}
 	return built, nil
 }
