@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/agents/tasks"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type TaskMonitor struct {
@@ -77,9 +78,11 @@ func (m *TaskMonitor) pollPage(ctx context.Context, workers chan struct{}, outst
 	}
 
 	for _, task := range page {
-		if time.Now().Before(task.Deadline) && m.authorized(ctx, task) {
-			m.cursor = task.ID
-			continue
+		if now := time.Now(); now.Before(task.Deadline) && (task.CallerExpiresAt == nil || now.Before(*task.CallerExpiresAt)) {
+			if err := m.authorize(ctx, task); err == nil || errors.Is(err, release.ErrStaleAuthority) {
+				m.cursor = task.ID
+				continue
+			}
 		}
 		select {
 		case workers <- struct{}{}:
@@ -110,14 +113,12 @@ func (m *TaskMonitor) pollPage(ctx context.Context, workers chan struct{}, outst
 	return true
 }
 
-func (m *TaskMonitor) authorized(ctx context.Context, task tasks.Remote) bool {
-	if m.authority.AuthorizeAgentTask(task.KeyID, task.ProjectID, task.PublicationID, task.RevisionID, task.WorkloadRevision, task.CallerExpiresAt) != nil {
-		return false
+func (m *TaskMonitor) authorize(ctx context.Context, task tasks.Remote) error {
+	err := m.authority.AuthorizeAgentTask(task.KeyID, task.ProjectID, task.PublicationID, task.RevisionID, task.WorkloadRevision, task.CallerExpiresAt)
+	if err != nil || task.Delegation == "" {
+		return err
 	}
-	if task.Delegation == "" {
-		return true
-	}
-	return m.authority.AuthorizeDelegatedAgentTask(ctx, task.Delegation, task.KeyID, task.ProjectID, task.PublicationID) == nil
+	return m.authority.AuthorizeDelegatedAgentTask(ctx, task.Delegation, task.KeyID, task.ProjectID, task.PublicationID)
 }
 
 func (m *TaskMonitor) warn(message string) {
