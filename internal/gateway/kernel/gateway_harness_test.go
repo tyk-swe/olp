@@ -218,7 +218,7 @@ func status(code int, body string) http.HandlerFunc {
 }
 
 // RegisterGateway is set from assembly_test.go, which may import the assembly while this package may not.
-var RegisterGateway func(*Server, *http.ServeMux)
+var RegisterGateway func(*Server, Dependencies, *http.ServeMux)
 
 type harness struct {
 	t        *testing.T
@@ -303,7 +303,7 @@ func newHarnessWrapped(t *testing.T, cfg Config, wrap func(http.Handler) http.Ha
 	dependencies.Getenv = func(string) string { return "" }
 	gw := New(dependencies, cfg)
 	mux := http.NewServeMux()
-	RegisterGateway(gw, mux)
+	RegisterGateway(gw, gw.deps, mux)
 	server := httptest.NewServer(wrap(mux))
 	t.Cleanup(server.Close)
 	return &harness{t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}

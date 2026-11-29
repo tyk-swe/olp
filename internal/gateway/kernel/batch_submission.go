@@ -58,13 +58,13 @@ type AcceptedBatch struct {
 }
 
 func (s *Server) BeginBatch(ctx context.Context, x *Call, authorityID string, p *Pin, intent BatchIntent) (batchSubmission, *fault.Error) {
-	if s.Deps.Batches == nil {
+	if s.deps.Batches == nil {
 		return batchSubmission{}, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Batch settlement is not configured.")
 	}
 	if p.Provider.CredentialSource == "caller" {
 		return batchSubmission{}, PolicyUnavailable("target_capability", "Batch submissions require gateway-managed credentials so settlement can run after the request ends.")
 	}
-	digester := s.Deps.Digester
+	digester := s.deps.Digester
 	if digester == nil {
 		return batchSubmission{}, fault.ServerError(http.StatusServiceUnavailable, "authority_unavailable", "Batch submission identity is unavailable.")
 	}
@@ -82,7 +82,7 @@ func (s *Server) BeginBatch(ctx context.Context, x *Call, authorityID string, p 
 		return batchSubmission{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "Batch submission identity could not be encoded.")
 	}
 	resource := s.batchResource(x, authorityID, p, intent)
-	err = s.Deps.Batches.BeginSubmission(ctx, batches.Intent{
+	err = s.deps.Batches.BeginSubmission(ctx, batches.Intent{
 		ResourceID: resource.UUID, Adapter: intent.Adapter, Binding: batchBinding(resource), Surface: intent.Surface,
 		SubmissionDigest: digester.Digest(secrets.BatchSubmissionDigest, string(identity)), LineOperation: intent.Operation,
 		Template: template, ExpectedResults: intent.Expected, Submission: intent.Submission,
@@ -107,7 +107,7 @@ func (s *Server) BeginBatch(ctx context.Context, x *Call, authorityID string, p 
 		s.abandonBatch(ctx, resource.UUID)
 		return batchSubmission{}, DurableError(err)
 	}
-	if err = s.Deps.Resources.StageDurableContract(ctx, resource.UUID, payload, resource.ExpiresAt); err != nil {
+	if err = s.deps.Resources.StageDurableContract(ctx, resource.UUID, payload, resource.ExpiresAt); err != nil {
 		s.abandonBatch(ctx, resource.UUID)
 		return batchSubmission{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "The native batch contract could not be staged.")
 	}
@@ -153,7 +153,7 @@ func creatorDeadline(ctx context.Context, now time.Time, overallTimeoutMillis in
 func (s *Server) abandonBatch(ctx context.Context, resourceID uuid.UUID) {
 	commitCtx, stop := ResourceCommitContext(ctx)
 	defer stop()
-	if err := s.Deps.Batches.DeleteSubmission(commitCtx, resourceID); err != nil {
+	if err := s.deps.Batches.DeleteSubmission(commitCtx, resourceID); err != nil {
 		s.Log.Warn("batch submission intent could not be removed", "resource_id", resourceID, "error", err)
 	}
 }
@@ -183,7 +183,7 @@ func (s *Server) ActivateBatch(ctx context.Context, submission batchSubmission, 
 	if err == nil {
 		return stored, nil
 	}
-	if markErr := s.Deps.Batches.MarkUnknown(commitCtx, submission.Resource.UUID, batches.ErrorSubmissionCommitUnavailable, s.Now()); markErr != nil {
+	if markErr := s.deps.Batches.MarkUnknown(commitCtx, submission.Resource.UUID, batches.ErrorSubmissionCommitUnavailable, s.Now()); markErr != nil {
 		s.Log.Warn("accepted batch intent could not be marked unknown", "resource_id", submission.Resource.UUID, "error", markErr)
 	}
 	return nil, fault.ServerError(http.StatusBadGateway, "submission_unknown", "The provider accepted the batch, but its local state could not be confirmed.")
@@ -199,14 +199,14 @@ func (s *Server) commitAcceptedBatch(ctx context.Context, submission batchSubmis
 	if expected == nil {
 		expected = accepted.Expected
 	}
-	return s.Deps.Batches.ActivateResource(ctx, s.Deps.Resources, &resource, accepted.Contract, expected)
+	return s.deps.Batches.ActivateResource(ctx, s.deps.Resources, &resource, accepted.Contract, expected)
 }
 
 func (s *Server) RequireBatchEvidenceSettled(ctx context.Context, resourceID uuid.UUID) *fault.Error {
-	if s.Deps.Batches == nil {
+	if s.deps.Batches == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "accounting_unavailable", "Batch settlement state is unavailable.")
 	}
-	pending, err := s.Deps.Batches.Pending(ctx, resourceID)
+	pending, err := s.deps.Batches.Pending(ctx, resourceID)
 	if err != nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "accounting_unavailable", "Batch settlement state could not be read.")
 	}
@@ -220,10 +220,10 @@ func (s *Server) settlementTemplate(x *Call, p *Pin, surface, lineOperation stri
 	if x == nil || x.request.release == nil || x.Route == nil || p == nil {
 		return nil, errors.New("batch accounting identity is incomplete")
 	}
-	if s.Deps.Runtime == nil {
+	if s.deps.Runtime == nil {
 		return nil, errors.New("batch pricing inputs are unavailable")
 	}
-	inputs := s.Deps.Runtime.RoutingInputs()
+	inputs := s.deps.Runtime.RoutingInputs()
 	if inputs == nil || now.Sub(inputs.RefreshedAt) > routinginputs.PerformanceMaxAge {
 		return nil, errors.New("batch pricing inputs are unavailable or stale")
 	}
@@ -322,7 +322,7 @@ func (s *Server) BatchSubmissionUnknown(ctx context.Context, resourceID uuid.UUI
 func (s *Server) MarkBatchUnknown(ctx context.Context, resourceID uuid.UUID, failure *fault.Error) *fault.Error {
 	commitCtx, stop := ResourceCommitContext(ctx)
 	defer stop()
-	if err := s.Deps.Batches.MarkUnknown(commitCtx, resourceID, batches.ErrorSubmissionUnknown, s.Now()); err != nil {
+	if err := s.deps.Batches.MarkUnknown(commitCtx, resourceID, batches.ErrorSubmissionUnknown, s.Now()); err != nil {
 		s.Log.Warn("batch submission outcome could not be recorded", "resource_id", resourceID, "error", err)
 	}
 	return failure

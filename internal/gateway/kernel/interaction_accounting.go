@@ -31,7 +31,7 @@ func (s *Server) StoreInteraction(ctx context.Context, exchange *PinnedExchange,
 	}
 	commitCtx, stopCommit := ResourceCommitContext(ctx)
 	defer stopCommit()
-	stored, err := s.Deps.Resources.PutInteractionContract(commitCtx, r, upstreamID)
+	stored, err := s.deps.Resources.PutInteractionContract(commitCtx, r, upstreamID)
 	if err == nil && deferUsage {
 		if err = attachGenerationHTTP(x, stored); err != nil {
 			return nil, err

@@ -143,7 +143,7 @@ type Dependencies struct {
 }
 
 type Server struct {
-	Deps Dependencies
+	deps Dependencies
 
 	Log         *slog.Logger
 	Config      Config
@@ -206,7 +206,7 @@ func New(deps Dependencies, cfg Config) *Server {
 		shadows:     newShadowing(config.MaxShadowInFlight),
 		Now:         time.Now,
 		exposures:   newSessionExposures(),
-		Deps:        normalized,
+		deps:        normalized,
 	}
 }
 
@@ -216,10 +216,10 @@ func New(deps Dependencies, cfg Config) *Server {
 // and follows the fleet's, until ctx ends. Without shared state it returns at
 // once, and local circuits alone decide.
 func (s *Server) RunFleetHealth(ctx context.Context) {
-	if !s.Deps.Admission.Ready() {
+	if !s.deps.Admission.Ready() {
 		return
 	}
-	s.fleet.Follow(ctx, s.health, s.Deps.Admission.Fleet(), quota.ReserveTimeout, s.Log)
+	s.fleet.Follow(ctx, s.health, s.deps.Admission.Fleet(), quota.ReserveTimeout, s.Log)
 }
 
 // OpenCircuits counts provider circuits currently open or half-open.
@@ -233,8 +233,8 @@ func (s *Server) RegisterKernel(mux *http.ServeMux, actions GeminiActions) {
 	if s.code != nil {
 		s.code.Register(mux)
 	}
-	mux.Handle("POST /v1/delegations", delegation.New(delegation.Dependencies{Gate: s.Gate, Keys: s.Deps.Runtime, Begin: func(w http.ResponseWriter, r *http.Request) { s.begin(w, r) }}))
-	mux.Handle("POST /v1/traces", traceingest.New(s.Deps.Runtime, s.Config.TrustedProxies, s.Deps.Traces))
+	mux.Handle("POST /v1/delegations", delegation.New(delegation.Dependencies{Gate: s.Gate, Keys: s.deps.Runtime, Begin: func(w http.ResponseWriter, r *http.Request) { s.begin(w, r) }}))
+	mux.Handle("POST /v1/traces", traceingest.New(s.deps.Runtime, s.Config.TrustedProxies, s.deps.Traces))
 	catalog := models.New(models.Dependencies{
 		Gate:     s.Gate,
 		Begin:    func(w http.ResponseWriter, r *http.Request) *release.Release { return s.begin(w, r).release },
@@ -253,7 +253,7 @@ func (s *Server) RegisterKernel(mux *http.ServeMux, actions GeminiActions) {
 }
 
 func (s *Server) workflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
-	return mcp.DescribeReachableWorkflow(ctx, s.Deps.WorkflowTools, authority, rel, route, surface, s.Deps.WorkflowRuns != nil && s.Deps.Debits != nil, s.Now())
+	return mcp.DescribeReachableWorkflow(ctx, s.deps.WorkflowTools, authority, rel, route, surface, s.deps.WorkflowRuns != nil && s.deps.Debits != nil, s.Now())
 }
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
@@ -312,7 +312,7 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
 	}
 	h.Set("Cache-Control", "no-store")
 	s.cors(w, r)
-	release := s.Deps.Runtime.Release()
+	release := s.deps.Runtime.Release()
 	var measured *ingress.MeasuredBody
 	if release != nil && release.Snapshot().HasBodyLimits() && r.Body != nil && r.Body != http.NoBody {
 		measured = &ingress.MeasuredBody{ReadCloser: r.Body, Declared: r.ContentLength}
@@ -385,7 +385,7 @@ func (s *Server) GatewayOrigin(r *http.Request) string {
 }
 
 func (s *Server) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
-	admission := s.Deps.Admission
+	admission := s.deps.Admission
 	if admission == nil {
 		return 0, 0, 0, 0
 	}

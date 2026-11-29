@@ -104,7 +104,7 @@ func (g *RetainedPageLedger) admitRoute(ctx context.Context, entry RetainedListE
 		// Earlier free reads reserved only this route's rates.
 		authority = retainedCostAuthority(authority)
 	}
-	lease, gateErr := g.server.Deps.Admission.ReserveRouteLimits(ctx, &authority, entry.Route.Slug, ResourceEstimate, overall, quota.CostReservation{}, &g.costChecked)
+	lease, gateErr := g.server.deps.Admission.ReserveRouteLimits(ctx, &authority, entry.Route.Slug, ResourceEstimate, overall, quota.CostReservation{}, &g.costChecked)
 	if gateErr != nil {
 		return gateErr
 	}

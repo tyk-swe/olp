@@ -43,7 +43,7 @@ func (s *Server) StoredResponseUpstreamError(ctx context.Context, localID string
 	}
 	commitCtx, stopCommit := ResourceCommitContext(ctx)
 	defer stopCommit()
-	if err := s.Deps.Resources.Tombstone(commitCtx, localID); err != nil && !errors.Is(err, resources.ErrNotFound) {
+	if err := s.deps.Resources.Tombstone(commitCtx, localID); err != nil && !errors.Is(err, resources.ErrNotFound) {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The missing response state could not be recorded.")
 	}
 	return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")

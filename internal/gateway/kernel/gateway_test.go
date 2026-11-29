@@ -389,7 +389,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+fullKey)
 		req.Header.Set("Content-Type", "application/json")
 		writer := &bedrockFrameWriter{ResponseRecorder: httptest.NewRecorder()}
-		BedrockConverseStream(h.gateway)(writer, req)
+		BedrockConverseStream(h.gateway, h.gateway.deps.Runtime)(writer, req)
 		h.sink.mu.Lock()
 		defer h.sink.mu.Unlock()
 		if len(h.sink.envs) != 1 {

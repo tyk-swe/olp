@@ -90,7 +90,7 @@ func (s *Server) UploadRetainedFile(w http.ResponseWriter, r *http.Request, x *C
 		return
 	}
 	submission := resources.Submission{Operation: operation + ":file", Key: idempotency, Digest: digest, LegacyDigest: legacyDigest}
-	prior, lookupErr := s.Deps.Resources.LookupLifecycle(ctx, x.keyID, submission)
+	prior, lookupErr := s.deps.Resources.LookupLifecycle(ctx, x.keyID, submission)
 	if errors.Is(lookupErr, resources.ErrSubmissionConflict) {
 		fail(fault.ServerError(409, "idempotency_conflict", "This submission identity is already bound to another upload."))
 		return
@@ -119,7 +119,7 @@ func (s *Server) UploadRetainedFile(w http.ResponseWriter, r *http.Request, x *C
 	version := retainedapi.Revision
 	meta, _ := json.Marshal(map[string]any{"upstream_model": p.Model, "file_operation": operation, "purpose": purpose, "bytes": file.Size, "filename": file.Filename, "upload_digest": file.Digest})
 	candidate := &resources.Resource{Kind: resources.KindFile, APIKeyID: x.keyID, RouteSlug: route.Slug, RouteRevisionID: route.RevisionID, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, ContractVersion: &version, Metadata: meta}
-	lifecycle, prepareErr := s.Deps.Resources.BeginCreate(ctx, candidate, submission)
+	lifecycle, prepareErr := s.deps.Resources.BeginCreate(ctx, candidate, submission)
 	if errors.Is(prepareErr, resources.ErrSubmissionConflict) {
 		fail(fault.ServerError(409, "idempotency_conflict", "This submission identity is already bound to another upload."))
 		return
@@ -149,7 +149,7 @@ func (s *Server) UploadRetainedFile(w http.ResponseWriter, r *http.Request, x *C
 }
 
 func (s *Server) retainedUploadBody(file *staging.Part, purpose string) ([]byte, string, error) {
-	opened, err := s.Deps.Staging.Open(file.Handle)
+	opened, err := s.deps.Staging.Open(file.Handle)
 	if err != nil {
 		return nil, "", err
 	}

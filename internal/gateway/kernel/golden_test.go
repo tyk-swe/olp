@@ -195,8 +195,8 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = spool.Close() })
-	h.gateway.Deps.Staging = spool
-	h.gateway.Deps.Uploads = staging.NewAdmission(spool.CapacityBytes())
+	h.gateway.deps.Staging = spool
+	h.gateway.deps.Uploads = staging.NewAdmission(spool.CapacityBytes())
 	requests := int64(60)
 	for secret, authority := range h.rt.keys {
 		authority.Policy.AllowProviderState = true
@@ -207,7 +207,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		h.rt.keys[secret] = authority
 	}
 	mux := http.NewServeMux()
-	RegisterGateway(h.gateway, mux)
+	RegisterGateway(h.gateway, h.gateway.deps, mux)
 	returned := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() { returned <- struct{}{} }()

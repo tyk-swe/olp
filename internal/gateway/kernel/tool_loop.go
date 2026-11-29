@@ -85,7 +85,7 @@ func (s *Server) prepareWorkflow(ctx context.Context, x *Call, token string) *fa
 	case "tool_execution_choices_unsupported":
 		return fault.InvalidRequest(refusal, "Gateway tool execution requires a single choice.", nil)
 	}
-	tools, err := s.Deps.WorkflowTools.Resolve(ctx, x.authority, x.request.release, x.generation.toolsets)
+	tools, err := s.deps.WorkflowTools.Resolve(ctx, x.authority, x.request.release, x.generation.toolsets)
 	if err != nil {
 		return workflowError(err)
 	}
@@ -175,7 +175,7 @@ func (s *Server) workflowAuthority(ctx context.Context, x *Call, route *routing.
 		if tool.ToolsetID == "" && tool.Definition.Alias == recoveryToolName {
 			continue
 		}
-		if err := s.Deps.WorkflowTools.AuthorizeWorkflowTool(*authority, tool); err != nil {
+		if err := s.deps.WorkflowTools.AuthorizeWorkflowTool(*authority, tool); err != nil {
 			return nil, workflowError(err)
 		}
 	}
@@ -236,9 +236,9 @@ func (s *Server) abandonWorkflowDebit(ctx context.Context, x *Call) *fault.Error
 	defer cancel()
 	err := func() error {
 		if !x.sessionDebit.dispatched {
-			return s.Deps.Debits.ReleaseUndispatched(releaseCtx, x.sessionDebit.id, x.sessionDebit.claim)
+			return s.deps.Debits.ReleaseUndispatched(releaseCtx, x.sessionDebit.id, x.sessionDebit.claim)
 		}
-		return s.Deps.Debits.MarkNotSent(releaseCtx, x.sessionDebit.id, x.sessionDebit.claim)
+		return s.deps.Debits.MarkNotSent(releaseCtx, x.sessionDebit.id, x.sessionDebit.claim)
 	}()
 	if err != nil {
 		if s.Log != nil {

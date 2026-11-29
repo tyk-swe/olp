@@ -84,7 +84,7 @@ func (s *Server) reserveWorkflowRun(ctx context.Context, x *Call) (*admission.Le
 	if x.workflow == nil {
 		return nil, nil
 	}
-	if !s.Deps.Admission.Ready() {
+	if !s.deps.Admission.Ready() {
 		if x.generation.runLimits.MaxConcurrentRuns == nil {
 			return nil, nil
 		}
@@ -92,7 +92,7 @@ func (s *Server) reserveWorkflowRun(ctx context.Context, x *Call) (*admission.Le
 	}
 	reserveCtx, cancel := context.WithTimeout(ctx, quota.ReserveTimeout)
 	defer cancel()
-	lease, err := s.Deps.Admission.Reserve(reserveCtx, admission.Request{
+	lease, err := s.deps.Admission.Reserve(reserveCtx, admission.Request{
 		Lookup:   "run_" + strings.ReplaceAll(x.keyID, "-", ""),
 		LeaseTTL: time.Duration(*x.generation.runLimits.MaxDurationSeconds)*time.Second + time.Minute,
 		Rate:     admission.RateLimits{MaxConcurrency: x.generation.runLimits.MaxConcurrentRuns, TrackConcurrency: true},
@@ -104,5 +104,5 @@ func (s *Server) reserveWorkflowRun(ctx context.Context, x *Call) (*admission.Le
 	if errors.As(err, &exceeded) {
 		return nil, quota.RateLimited(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate)
 	}
-	return nil, s.Deps.Admission.Outage(x.keyID, false, err)
+	return nil, s.deps.Admission.Outage(x.keyID, false, err)
 }

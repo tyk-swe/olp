@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 )
@@ -79,7 +81,12 @@ func TestRealtimeReauthorizationKeepsAdmittedBudget(t *testing.T) {
 		{"revoked key", keyauthority.Authority{ID: authority.ID, Policy: authority.Policy, RevokedAt: new(time.Now())}, errRealtimeAuthorityRevoked},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := &kernel.Server{Deps: kernel.Dependencies{Runtime: realtimeTestRuntime{authority: tc.now}}, Now: time.Now}
+			server := kernel.New(kernel.Dependencies{
+				Runtime: realtimeTestRuntime{authority: tc.now},
+				Egress:  &egress.Policy{},
+				Log:     slog.New(slog.DiscardHandler),
+				Getenv:  func(string) string { return "" },
+			}, kernel.Config{})
 			x := &kernel.Call{}
 			x.Route = &routing.Route{Slug: "realtime"}
 			server.BindAuthority(x, authority)

@@ -61,7 +61,7 @@ func (s *Server) recoverWorkflowContent(ctx context.Context, x *Call, authority 
 			}
 		}
 	})
-	settled, pending, err := s.Deps.Debits.PreviousRecovery(ctx, x.workflow.runID, authority.ID, previousIDs)
+	settled, pending, err := s.deps.Debits.PreviousRecovery(ctx, x.workflow.runID, authority.ID, previousIDs)
 	if err != nil || pending {
 		return nil, &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
@@ -78,7 +78,7 @@ func (s *Server) recoverWorkflowContent(ctx context.Context, x *Call, authority 
 	if err != nil {
 		return nil, err
 	}
-	currency, err := s.Deps.Debits.Currency(ctx)
+	currency, err := s.deps.Debits.Currency(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -92,27 +92,27 @@ func (s *Server) recoverWorkflowContent(ctx context.Context, x *Call, authority 
 	if !boundaries.Resolved {
 		return nil, &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
-	state, err := s.Deps.WorkflowRuns.Prepare(ctx, authority, intent, x.workflow.ordinal, boundaries.Owners())
+	state, err := s.deps.WorkflowRuns.Prepare(ctx, authority, intent, x.workflow.ordinal, boundaries.Owners())
 	if err != nil || state != debits.Prepared {
 		return nil, &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
-	if err := s.Deps.Debits.Admit(ctx, dispatchID, claimID, boundaries.Admissions()); err != nil {
-		_ = s.Deps.Debits.ReleaseUndispatched(context.WithoutCancel(ctx), dispatchID, claimID)
+	if err := s.deps.Debits.Admit(ctx, dispatchID, claimID, boundaries.Admissions()); err != nil {
+		_ = s.deps.Debits.ReleaseUndispatched(context.WithoutCancel(ctx), dispatchID, claimID)
 		return nil, err
 	}
-	if err := s.Deps.Debits.MarkDispatched(ctx, dispatchID, claimID); err != nil {
+	if err := s.deps.Debits.MarkDispatched(ctx, dispatchID, claimID); err != nil {
 		return nil, err
 	}
 	eventID, err := newSessionDebitID()
 	if err != nil {
-		_ = s.Deps.Debits.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
+		_ = s.deps.Debits.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
 		return nil, err
 	}
 	resultDigest := sha256.Sum256([]byte("recovery-result:" + dispatchID))
 	evidenceDigest := sha256.Sum256([]byte("recovery-evidence:" + dispatchID))
 	result := debits.Result{DispatchID: dispatchID, EventID: eventID, ResultDigest: resultDigest[:], EvidenceDigest: evidenceDigest[:], Cost: "0", Charge: "0", Final: true, Complete: true}
-	if err := s.Deps.Debits.SettleTool(ctx, result); err != nil {
-		_ = s.Deps.Debits.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
+	if err := s.deps.Debits.SettleTool(ctx, result); err != nil {
+		_ = s.deps.Debits.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
 		return nil, err
 	}
 	x.workflowRecoveryCalls = append(x.workflowRecoveryCalls, callID)

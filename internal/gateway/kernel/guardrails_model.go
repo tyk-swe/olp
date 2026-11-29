@@ -96,7 +96,7 @@ func (s *Server) EvaluateGuardrailsBatch(r *http.Request, member Member, batch [
 }
 
 func (s *Server) admitGuardrailEvaluation(r *http.Request) error {
-	if s == nil || s.Deps.Runtime == nil {
+	if s == nil || s.deps.Runtime == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "guardrails_unavailable", "The evaluator is unavailable.")
 	}
 	if !s.Gate.Admit(r.Context()) {
@@ -106,7 +106,7 @@ func (s *Server) admitGuardrailEvaluation(r *http.Request) error {
 }
 
 func (s *Server) evaluatePinnedGuardrails(r *http.Request, member Member, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
-	x := newCall(s.mintedRequest("", s.Deps.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
+	x := newCall(s.mintedRequest("", s.deps.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
 		callLineage{origin: usage.OriginPlayground}, callWork{operationOverride: "guardrail", authorize: member.Admit})
 	result, err := s.evaluateGuardrails(r.Context(), x, in, func(*routing.View) (guardrails.PolicyRevision, *guardrails.Engine, error) {
 		return pinned.Compile()
@@ -145,7 +145,7 @@ func (s *Server) evaluateGuardrails(ctx context.Context, x *Call, in guardrails.
 			n += int64(len(segment.Text))
 		}
 		x.estimate = max(1, (n+3)/4)
-		lease, e := s.Deps.Admission.ReserveKey(ctx, x.authority, "openai", x.estimate, 30*time.Second, "guardrails")
+		lease, e := s.deps.Admission.ReserveKey(ctx, x.authority, "openai", x.estimate, 30*time.Second, "guardrails")
 		if e != nil {
 			return guardrails.Result{}, e
 		}

@@ -311,7 +311,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 				authority.ProjectID = &project
 			}
 			rt := &fakeRuntime{inputs: &routinginputs.Inputs{RefreshedAt: now, RateCards: []routinginputs.RoutingRateCard{card}}}
-			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, Deps: Dependencies{Runtime: rt}}
+			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, authority)
 			dispatch := func() {
 				fact := s.newFact(x, x.attempts[0], provider.Slots[0], len(x.facts)+1)
@@ -373,7 +373,7 @@ func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 			},
 		},
 	}
-	s := &Server{Now: func() time.Time { return now }, Deps: Dependencies{Admission: &quota.Admission{
+	s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Admission: &quota.Admission{
 		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
 	}}}
 	prepare := func(model string) RetainedListEntry {
@@ -499,7 +499,7 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 				refreshed = now.Add(-routinginputs.PerformanceMaxAge - time.Second)
 			}
 			rt := &fakeRuntime{inputs: &routinginputs.Inputs{RefreshedAt: refreshed}}
-			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, Deps: Dependencies{Runtime: rt}}
+			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, keyauthority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)
 			fact := s.newFact(x, x.attempts[0], provider.Slots[0], 1)

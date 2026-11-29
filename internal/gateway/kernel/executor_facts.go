@@ -101,10 +101,10 @@ func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal 
 		Baseline:           x.baseline,
 	}
 	fact.Execution = x.sessionDebit.reference()
-	if !x.cardPinned && s.Deps.Runtime != nil {
+	if !x.cardPinned && s.deps.Runtime != nil {
 		// A retry can outlive the inputs used to plan the request. Resolve
 		// its consumer's card from current inputs and retain it on the fact.
-		x.routingInputs = s.Deps.Runtime.RoutingInputs()
+		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
 	fact.CardRev, fact.CardPinned = x.resolveAttemptCardRevision(a.ProviderID, x.Route, fact.StartedAt)
 	provider, known := x.Snapshot().FindProvider(a.ProviderID)
@@ -114,8 +114,8 @@ func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal 
 	fact.CommitmentPinned = known
 	if known {
 		timeline := x.Snapshot()
-		if s.Deps.Runtime != nil {
-			if release := s.Deps.Runtime.Release(); release != nil {
+		if s.deps.Runtime != nil {
+			if release := s.deps.Runtime.Release(); release != nil {
 				timeline = release.Snapshot()
 			}
 		}

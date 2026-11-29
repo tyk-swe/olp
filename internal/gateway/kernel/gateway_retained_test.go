@@ -703,7 +703,7 @@ func TestListedResourcePageSkipsStaleRowsAndRefills(t *testing.T) {
 			denied[i] = &resources.Resource{ID: fmt.Sprintf("stale-%d", i)}
 		}
 		fetch := fetchFrom(append(denied, &resources.Resource{ID: "valid-1"}))
-		server := Server{Deps: Dependencies{Digester: secrets.NewAuthKey(make([]byte, 32), "test-installation")}}
+		server := Server{deps: Dependencies{Digester: secrets.NewAuthKey(make([]byte, 32), "test-installation")}}
 		page, cursor, err := server.ListedResourcePage("key-a", "pageToken", 2, "", fetch, authorize)
 		if err != nil || len(page) != 0 || cursor == "" || strings.Contains(cursor, "stale-") {
 			t.Fatalf("first page = %v cursor=%q err=%v, want empty page with an opaque continuation", ids(page), cursor, err)

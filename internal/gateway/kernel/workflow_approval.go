@@ -85,7 +85,7 @@ func (s *Server) prepareWorkflowResume(ctx context.Context, x *Call) *fault.Erro
 	if json.Unmarshal(raw, &request) != nil || !request.Approved || request.ContinuationToken == "" || len(request.Arguments) == 0 {
 		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 	}
-	continuation, err := s.Deps.WorkflowRuns.Continue(ctx, x.authority, request.ContinuationToken, x.workflow.transcript, request.Arguments, int(s.Config.MaxBodyBytes))
+	continuation, err := s.deps.WorkflowRuns.Continue(ctx, x.authority, request.ContinuationToken, x.workflow.transcript, request.Arguments, int(s.Config.MaxBodyBytes))
 	if err != nil || continuation.RouteRevisionID != x.named().RevisionID {
 		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 	}
@@ -147,9 +147,9 @@ func (s *Server) callWorkflowTool(ctx context.Context, x *Call, authority keyaut
 	callID := fmt.Sprintf("%s:%d:%s", x.workflow.runID, identityOrdinal, call.ID)
 	index := slices.IndexFunc(x.workflow.approvals, func(approval runs.WorkflowApproval) bool { return approval.CallID == call.ID })
 	if index < 0 {
-		return s.Deps.WorkflowTools.Call(ctx, authority, x.request.release, tool, x.workflow.runID, x.workflow.ordinal, callID, json.RawMessage(call.Arguments))
+		return s.deps.WorkflowTools.Call(ctx, authority, x.request.release, tool, x.workflow.runID, x.workflow.ordinal, callID, json.RawMessage(call.Arguments))
 	}
-	return s.Deps.WorkflowTools.CallApproved(ctx, authority, x.request.release, tool, x.workflow.runID, x.workflow.ordinal, callID, json.RawMessage(call.Arguments), x.workflow.approvals[index])
+	return s.deps.WorkflowTools.CallApproved(ctx, authority, x.request.release, tool, x.workflow.runID, x.workflow.ordinal, callID, json.RawMessage(call.Arguments), x.workflow.approvals[index])
 }
 
 func (s *Server) pauseWorkflow(ctx context.Context, x *Call, completion *wire.Completion, iteration int) (*workflowPause, *fault.Error) {
@@ -217,7 +217,7 @@ func (s *Server) pauseWorkflow(ctx context.Context, x *Call, completion *wire.Co
 		return nil, fault.ServerError(503, "tool_approval_unavailable", "The approval could not be prepared.")
 	}
 	deadline, _ := ctx.Deadline()
-	token, err := s.Deps.WorkflowRuns.Pause(ctx, x.authority, runs.WorkflowApprovalRequest{RunID: x.workflow.runID, RouteRevisionID: x.named().RevisionID, StartOrdinal: x.workflow.ordinal, Transcript: x.workflow.transcript, State: state, Calls: requests, ExpiresAt: deadline}, int(s.Config.MaxBodyBytes))
+	token, err := s.deps.WorkflowRuns.Pause(ctx, x.authority, runs.WorkflowApprovalRequest{RunID: x.workflow.runID, RouteRevisionID: x.named().RevisionID, StartOrdinal: x.workflow.ordinal, Transcript: x.workflow.transcript, State: state, Calls: requests, ExpiresAt: deadline}, int(s.Config.MaxBodyBytes))
 	if err != nil {
 		return nil, fault.ServerError(503, "tool_approval_unavailable", "The approval could not be prepared.")
 	}

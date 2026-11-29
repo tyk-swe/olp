@@ -56,7 +56,7 @@ func readProviderResponse(body []byte, upstreamModel string) (providerResponse, 
 }
 
 func (s *Server) mapStoredResponse(ctx context.Context, x *Call, authority keyauthority.Authority, body []byte) ([]byte, *fault.Error) {
-	if s.Deps.Resources == nil || len(x.facts) == 0 || !responseStoreRequested(x.generation.parsed) {
+	if s.deps.Resources == nil || len(x.facts) == 0 || !responseStoreRequested(x.generation.parsed) {
 		return body, nil
 	}
 	fact := x.facts[len(x.facts)-1]
@@ -107,9 +107,9 @@ func (s *Server) storeResponse(ctx context.Context, x *Call, authority keyauthor
 	deferred := s.pendingResponseUsage(x, fact, created.metadata)
 	encoded, _ := json.Marshal(created.metadata)
 	identity := responseNativeIdentity(x, fact, created.upstreamID)
-	res, err := s.Deps.Resources.GetByUpstream(ctx, identity)
+	res, err := s.deps.Resources.GetByUpstream(ctx, identity)
 	if errors.Is(err, resources.ErrNotFound) {
-		res, err = s.Deps.Resources.Put(ctx, &resources.Resource{
+		res, err = s.deps.Resources.Put(ctx, &resources.Resource{
 			Kind:               resources.KindResponse,
 			APIKeyID:           authority.ID,
 			RouteSlug:          x.Route.Slug,

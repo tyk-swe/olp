@@ -31,7 +31,7 @@ func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, statu
 		env.PayloadCaptured = x.captureTerminal(ctx, out, env, completedAt)
 		s.finalizeGenerationHTTP(x, env)
 		s.recordBusiness(env, x)
-		s.Deps.Sink.Terminal(env)
+		s.deps.Sink.Terminal(env)
 	})
 }
 
@@ -202,7 +202,7 @@ func (x *Call) captureProject() string {
 }
 
 func (s *Server) recordBusiness(env events.Envelope, x *Call) {
-	if s.Deps.Business == nil {
+	if s.deps.Business == nil {
 		return
 	}
 	project := ""
@@ -212,10 +212,10 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 		project = *x.Route.ProjectID
 	}
 	if x.cache != nil {
-		s.Deps.Business.Cache(env.Route, x.cache.result, x.cache.storedBytes, x.cache.backendIssue)
+		s.deps.Business.Cache(env.Route, x.cache.result, x.cache.storedBytes, x.cache.backendIssue)
 	}
 	for _, decision := range env.GuardrailDecisions {
-		s.Deps.Business.Guardrail(telemetry.BusinessLabels{Route: env.Route, Project: project, Key: env.KeyID}, string(decision.Phase), string(decision.Action), string(decision.Outcome), decision.LatencyMS)
+		s.deps.Business.Guardrail(telemetry.BusinessLabels{Route: env.Route, Project: project, Key: env.KeyID}, string(decision.Phase), string(decision.Action), string(decision.Outcome), decision.LatencyMS)
 	}
 	var snapshot *routing.View
 	if x.historicalSnapshot != nil {
@@ -236,7 +236,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 			}
 		}
 		if u := fact.Usage; u != nil && fact.UsageObserved {
-			s.Deps.Business.Tokens(labels, &u.InputTokens, &u.OutputTokens)
+			s.deps.Business.Tokens(labels, &u.InputTokens, &u.OutputTokens)
 			if fact.Price != nil {
 				if cost, ok := fact.Price.Cost(events.AttemptUsage(fact, env.Operation), fact.StartedAt, events.AttemptSuccessful(fact), fact.Discount); ok {
 					// A committed attempt prices but owes nothing: record its
@@ -245,17 +245,17 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 						if x.factCommitted(fact) {
 							amount = 0
 						}
-						s.Deps.Business.Cost(labels, fact.Price.Currency, amount)
+						s.deps.Business.Cost(labels, fact.Price.Currency, amount)
 					}
 				}
 			}
 		}
 		if fact.FirstOutput != nil {
 			elapsed := fact.StartedAt.Add(*fact.FirstOutput).Sub(env.StartedAt).Seconds()
-			s.Deps.Business.FirstToken(labels, elapsed)
+			s.deps.Business.FirstToken(labels, elapsed)
 			if u := fact.Usage; u != nil && fact.UsageObserved && u.OutputTokens > 0 {
 				if seconds := fact.Duration.Seconds() - fact.FirstOutput.Seconds(); seconds > 0 {
-					s.Deps.Business.OutputRate(labels, u.OutputTokens, seconds)
+					s.deps.Business.OutputRate(labels, u.OutputTokens, seconds)
 				}
 			}
 		}

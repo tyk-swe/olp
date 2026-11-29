@@ -13,7 +13,7 @@ func (s *Server) settleWorkflowModelAttempt(ctx context.Context, x *Call, fact e
 	if x.request.release == nil || x.request.release.Snapshot() == nil {
 		return s.workflowSettlementFailure(ctx, x, fmt.Errorf("workflow release is unavailable"))
 	}
-	if s.Deps.Debits == nil || s.Deps.Debits.SettleWorkflow == nil {
+	if s.deps.Debits == nil || s.deps.Debits.SettleWorkflow == nil {
 		return s.workflowSettlementFailure(ctx, x, fmt.Errorf("workflow settlement is unavailable"))
 	}
 	completedAt := s.Now()
@@ -36,8 +36,8 @@ func (s *Server) settleWorkflowModelAttempt(ctx context.Context, x *Call, fact e
 	}
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), events.PersistTimeout)
 	defer cancel()
-	snapshots, settleErr := s.Deps.Debits.SettleWorkflow(settleCtx, event, len(event.Attempts)-1)
-	if err := s.Deps.Admission.InstallSnapshots(settleCtx, snapshots); err != nil {
+	snapshots, settleErr := s.deps.Debits.SettleWorkflow(settleCtx, event, len(event.Attempts)-1)
+	if err := s.deps.Admission.InstallSnapshots(settleCtx, snapshots); err != nil {
 		return s.workflowSettlementFailure(ctx, x, err)
 	}
 	if settleErr != nil {

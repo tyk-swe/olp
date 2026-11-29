@@ -269,7 +269,7 @@ func (s *Server) runPruningDecision(ctx context.Context, parent *Call, route *ro
 	defer cancel()
 	x.estimate = requestEstimate(x)
 	authority := cacheAuthority(x.AdmissionAuthority(x.authority), false, true, false)
-	lease, problem := s.Deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	lease, problem := s.deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if problem != nil {
 		return nil, problem
 	}

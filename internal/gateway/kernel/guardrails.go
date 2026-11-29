@@ -32,7 +32,7 @@ func guardrailRunner(deps Dependencies) func(guardrails.Caller) guardrails.Evalu
 }
 
 func (s *Server) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails.Engine {
-	return engine.Bind(s.Deps.Guardrails(guardrails.Caller{
+	return engine.Bind(s.deps.Guardrails(guardrails.Caller{
 		Credential: func(_ context.Context, id string) ([]byte, error) {
 			if x.request.release == nil {
 				return nil, errGuardrailCredentials

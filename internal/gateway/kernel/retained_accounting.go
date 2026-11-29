@@ -96,7 +96,7 @@ func (s *Server) admitRetainedPageCost(ctx context.Context, x *Call, authority k
 	authority = retainedCostAuthority(authority)
 	authority.Attribution = x.attribution
 	authority.Policy.RouteLimits = nil // each route has its own page lease
-	lease, failure := s.Deps.Admission.ReserveKey(ctx, authority, x.clientSurface(), ResourceEstimate, ttl)
+	lease, failure := s.deps.Admission.ReserveKey(ctx, authority, x.clientSurface(), ResourceEstimate, ttl)
 	if failure != nil {
 		return failure
 	}
@@ -192,7 +192,7 @@ func (s *Server) ReserveRetainedPage(ctx context.Context, x *Call, authority key
 	if RetainedPageFreeControl(entries, limit) {
 		authority = quota.RequestRateAuthority(authority, false)
 	}
-	lease, failure := s.Deps.Admission.ReserveKey(ctx, authority, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
+	lease, failure := s.deps.Admission.ReserveKey(ctx, authority, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
 	x.lease = lease
 	return failure
 }
@@ -206,8 +206,8 @@ func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (Retai
 			return RetainedAdmissionPlan{}, err
 		}
 	}
-	if x.routingInputs == nil && s.Deps.Runtime != nil {
-		x.routingInputs = s.Deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.deps.Runtime != nil {
+		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
 	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt) > routinginputs.PerformanceMaxAge {
 		return RetainedAdmissionPlan{}, fault.ServerError(http.StatusServiceUnavailable, "pricing_unavailable", "Current resource pricing is unavailable; retry shortly.")
@@ -254,13 +254,13 @@ func ObserveRetainedUsage(exchange *PinnedExchange, source oif.Document, generat
 }
 
 func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
-	if s.Deps.Runtime != nil {
-		if release := s.Deps.Runtime.Release(); release != nil {
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
 			x.currentCommitments = release.Snapshot()
 		}
 	}
-	if x.routingInputs == nil && s.Deps.Runtime != nil {
-		x.routingInputs = s.Deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.deps.Runtime != nil {
+		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil

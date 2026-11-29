@@ -49,10 +49,10 @@ func (s *Server) unboundedPinLimits(authority keyauthority.Authority, p *Pin, ro
 	if e := UnboundedWorkLimits(authority, &p.Provider, &p.Slot, route); e != nil {
 		return e
 	}
-	if s.Deps.Runtime == nil {
+	if s.deps.Runtime == nil {
 		return nil
 	}
-	release := s.Deps.Runtime.Release()
+	release := s.deps.Runtime.Release()
 	if release == nil {
 		return nil
 	}
