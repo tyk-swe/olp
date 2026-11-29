@@ -6,6 +6,7 @@ import {
   createHeaders,
   ifMatch
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 
@@ -39,7 +40,10 @@ export async function organizationMembers(
   return collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/organizations/{organization_id}/members', {
-        params: { path: { organization_id }, query: { cursor } },
+        params: {
+          path: { organization_id },
+          query: { limit: COLLECTION_PAGE_SIZE, cursor }
+        },
         signal
       })
     )
@@ -88,7 +92,10 @@ export async function organizationProjects(
   return collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/organizations/{organization_id}/projects', {
-        params: { path: { organization_id }, query: { cursor } },
+        params: {
+          path: { organization_id },
+          query: { limit: COLLECTION_PAGE_SIZE, cursor }
+        },
         signal
       })
     )
@@ -119,7 +126,10 @@ export async function projectMembers(
       await apiClient.GET(
         '/api/v1/organizations/{organization_id}/projects/{project_id}/members',
         {
-          params: { path: { organization_id, project_id }, query: { cursor } },
+          params: {
+            path: { organization_id, project_id },
+            query: { limit: COLLECTION_PAGE_SIZE, cursor }
+          },
           signal
         }
       )

@@ -94,19 +94,19 @@ it.each([
   {
     name: 'export sinks',
     path: '/api/v1/observability/sinks',
-    limit: '50',
+    limit: '200',
     load: (signal: AbortSignal) => listExportSinks(signal)
   },
   {
     name: 'export gaps',
     path: '/api/v1/observability/sinks/sink-1/gaps',
-    limit: '50',
+    limit: '200',
     load: (signal: AbortSignal) => listExportSinkGaps('sink-1', signal)
   },
   {
     name: 'capture policies',
     path: '/api/v1/observability/capture-policies',
-    limit: '50',
+    limit: '200',
     load: (signal: AbortSignal) => listCapturePolicies(signal)
   }
 ])('loads all pages of $name', async ({ path, limit, load }) => {

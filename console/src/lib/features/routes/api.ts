@@ -9,6 +9,7 @@ import {
   mutationHeaders
 } from '#lib/management/http.js';
 import {
+  COLLECTION_PAGE_SIZE,
   ROUTE_PAGE_SIZE,
   ROUTE_REVISION_PAGE_SIZE
 } from '#lib/management/pageSizes.js';
@@ -331,7 +332,7 @@ export const listTemplates = () =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/route-templates', {
-        params: { query: { cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
       })
     )
   );

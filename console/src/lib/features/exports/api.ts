@@ -8,6 +8,7 @@ import {
   createHeaders,
   ifMatch
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
@@ -35,7 +36,7 @@ async function listExportSinkPage(
   signal?: AbortSignal
 ): Promise<import('#lib/management/http.js').CursorPage<ExportSink>> {
   const response = await apiClient.GET('/api/v1/observability/sinks', {
-    params: { query: { limit: 50, cursor } },
+    params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
     signal
   });
   return unwrapPage(response);
@@ -101,7 +102,7 @@ async function listExportSinkGapPage(
     {
       params: {
         path: { export_sink_id: sinkId },
-        query: { limit: 50, cursor }
+        query: { limit: COLLECTION_PAGE_SIZE, cursor }
       },
       signal
     }
@@ -175,7 +176,7 @@ async function listCapturePolicyPage(
   const response = await apiClient.GET(
     '/api/v1/observability/capture-policies',
     {
-      params: { query: { limit: 50, cursor } },
+      params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
       signal
     }
   );

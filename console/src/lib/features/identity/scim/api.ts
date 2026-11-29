@@ -1,5 +1,6 @@
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, ifMatch } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 export type Group = components['schemas']['SCIMManagedGroup'];
@@ -8,7 +9,7 @@ export async function listGroups(signal?: AbortSignal) {
   return collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/scim/groups', {
-        params: { query: { cursor } },
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
         signal
       })
     )

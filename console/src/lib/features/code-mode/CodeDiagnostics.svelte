@@ -24,6 +24,7 @@
     type CodeTokenWindowsQuery
   } from '#lib/features/code-mode/api.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
   import { collectCursorPages } from '#lib/management/pagination.js';
   import {
     emptyCursorHistory,
@@ -95,7 +96,10 @@
     queryKey: codeKeys.inventory(projectId, 'attempt-eligibility'),
     queryFn: ({ signal }) =>
       collectCursorPages((cursor) =>
-        listCodeAccounts({ project_id: projectId, cursor }, signal)
+        listCodeAccounts(
+          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
+          signal
+        )
       ),
     enabled:
       kind === 'attempts' &&
