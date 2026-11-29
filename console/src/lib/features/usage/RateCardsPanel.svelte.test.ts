@@ -161,3 +161,55 @@ it('keeps previous rate cards read only while the next page loads', async () => 
   expect(findButton(form, 'Remove price')?.disabled).toBe(true);
   expect(findButton(form, 'Publish revision')?.disabled).toBe(true);
 });
+
+it('publishes each explicit price with only what was typed into it', async () => {
+  const { target, written } = mountPanel(() =>
+    refusal('prices', 'The pricing window time zone is unknown.')
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Publish revision')).toBeDefined()
+  );
+  clickButton(target, 'Publish revision');
+  await eventually(() =>
+    expect(target.querySelector('.revision-form')).not.toBeNull()
+  );
+  const form = target.querySelector<HTMLFormElement>('.revision-form')!;
+  setFieldValue(findControl(form, 'Markup'), '1.25');
+  clickButton(form, 'Add explicit price');
+  clickButton(form, 'Add explicit price');
+  const price = (position: number) =>
+    [...form.querySelectorAll('legend')].find(
+      (legend) => legend.textContent?.trim() === `Explicit price ${position}`
+    )!.parentElement!;
+
+  setFieldValue(findControl(price(1), 'Model'), 'first-model');
+  setFieldValue(findControl(price(2), 'Model'), 'second-model');
+  setFieldValue(findControl(price(1), 'Input / million'), '1.00');
+  setFieldValue(findControl(price(2), 'Output / million'), '2.00');
+  clickButton(price(2), 'Add tool fee');
+  setFieldValue(findControl(price(2), 'Tool name'), 'web_search');
+  setFieldValue(findControl(price(2), 'Fee'), '0.01');
+  form.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+
+  await eventually(() =>
+    expect(written).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/rate-cards/card-1/revisions',
+      expect.objectContaining({
+        prices: [
+          expect.objectContaining({
+            model: 'first-model',
+            input_per_million: '1.00',
+            output_per_million: null,
+            tool_calls: null
+          }),
+          expect.objectContaining({
+            model: 'second-model',
+            input_per_million: null,
+            output_per_million: '2.00',
+            tool_calls: { web_search: '0.01' }
+          })
+        ]
+      })
+    )
+  );
+});
