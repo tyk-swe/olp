@@ -115,14 +115,19 @@
 </script>
 
 {#snippet actions()}
-  <div class="actions">
+  <div class="form-actions is-sticky">
+    {#if mutation.error}<p role="alert" class="field-error">
+        {mutation.error}
+      </p>{/if}
     <button
       class="button button-primary"
       type="submit"
+      aria-busy={mutation.busy}
       disabled={mutation.busy || blocked || !allowed}
     >
       {mutation.busy ? 'Saving…' : submitted ? 'Retry save' : 'Save'}
-    </button><button
+    </button>
+    <button
       class="button button-secondary"
       type="button"
       disabled={mutation.busy || enrolling}
@@ -131,34 +136,26 @@
       Cancel
     </button>
     {#if submitted}<button
-        class="button button-secondary"
+        class="button button-quiet"
         type="button"
         disabled={mutation.busy || !allowed}
         onclick={editRequest}
       >
         Edit request
       </button>
-      <p>
+      <p class="inline-status">
         Retry keeps the original submission to recover a lost response.
       </p>{/if}
   </div>
 {/snippet}
 
-<section class="card editor" aria-label="Code-mode editor">
+<section class="card stack-card" aria-label="Code-mode editor">
   <h2>{creating ? 'Create' : 'Edit'} {title}</h2>
-  {#if mutation.error}<p role="alert" class="field-error">
-      {mutation.error}
-    </p>{/if}
-  {#if referenceError}<p role="alert" class="field-error">
+  {#if referenceError}<p role="alert" class="inline-problem">
       Some choices could not be loaded. Existing selections are retained. Cancel
       and reopen to retry.
     </p>{/if}
-  <form
-    class="form-field"
-    onsubmit={save}
-    oninput={markDirty}
-    onchange={markDirty}
-  >
+  <form onsubmit={save} oninput={markDirty} onchange={markDirty}>
     <fieldset disabled={mutation.busy || submitted || !allowed}>
       {@render children()}
     </fieldset>
@@ -168,42 +165,24 @@
 </section>
 
 <style>
-  .editor,
+  section {
+    margin-top: 0;
+  }
   form,
   form :global(fieldset) {
     display: grid;
-    gap: 0.75rem;
-  }
-  .editor {
-    padding: 1.25rem;
+    gap: var(--space);
   }
   form :global(fieldset) {
     min-width: 0;
     padding: 0;
     margin: 0;
   }
-  h2 {
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  form :global(label),
   form :global(legend) {
-    font-size: var(--text-body-sm);
+    margin-bottom: 0.5rem;
     font-weight: 600;
   }
-  p,
-  form :global(p) {
-    color: var(--foreground-subtle);
-    font-size: var(--text-body-sm);
-    line-height: 1.6;
-  }
-  form :global(.choice),
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-  }
-  form :global(.choice input) {
-    width: auto;
+  .field-error {
+    flex-basis: 100%;
   }
 </style>

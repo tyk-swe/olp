@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import type { Publication } from './api';
 import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
 import PublicationsPage from './PublicationsPage.svelte';
@@ -67,7 +68,10 @@ it('retries publication refresh after a saved write without submitting the write
   await eventually(() => expect(button('Retry refresh')?.disabled).toBe(false));
   expect(writes).toHaveBeenCalledOnce();
   expect(name.value).toBe('Saved');
-  expect(target.textContent).toContain('Draft saved.');
+  expect(button('Open')).toBeDefined();
+  expect(toasts.items.map((toast) => toast.message)).toContain(
+    'Draft saved. Publication is a separate action.'
+  );
   recovered();
   button('Retry refresh')?.click();
   await eventually(() => expect(button('Retry refresh')).toBeUndefined());

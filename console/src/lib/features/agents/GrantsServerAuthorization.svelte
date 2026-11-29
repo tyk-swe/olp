@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Writable } from 'svelte/store';
+  import Callout from '#lib/components/Callout.svelte';
   import { listServers } from './api.js';
   import type { Fields, PageState } from './grantsState.js';
 
@@ -37,6 +38,7 @@
   </label>
   {#if $pageState.server}
     <form
+      class="card form-card"
       onsubmit={(event) => {
         event.preventDefault();
         void saveConfiguration();
@@ -93,10 +95,10 @@
       </label>
       <fieldset>
         <legend>Entra on-behalf-of authorization</legend>
-        <p>
-          Use a registered workload issuer and the middle-tier client ID. Target
-          scopes must start with the audience. This mode requires a verified
-          delegated user request and cannot combine with local delegated
+        <p class="section-help">
+          Use a registered workload issuer and the middle-tier client ID, with
+          target scopes that start with the audience. This mode needs a verified
+          delegated user request and cannot be combined with local delegated
           signing.
         </p>
         <label class="form-field">
@@ -116,14 +118,14 @@
               setField('entraClientSecret', event.currentTarget.value)}
           />
         </label>
-        <p>
-          Leave the secret empty to retain the installed value. Clear the issuer
+        <p class="section-help">
+          Leave the secret empty to keep the installed value. Clear the issuer
           to use browser authorization.
         </p>
       </fieldset>
       <fieldset>
         <legend>Delegated identity</legend>
-        <p>
+        <p class="section-help">
           Leave the issuer empty to disable signing. The private key stays in
           this installation.
         </p>
@@ -142,7 +144,7 @@
               setField('delegatedAudience', event.currentTarget.value)}
           />
         </label>
-        <label class="form-field">
+        <label class="form-field full">
           PKCS8 Ed25519 signing key <textarea
             autocomplete="off"
             spellcheck="false"
@@ -151,15 +153,18 @@
               setField('signingKey', event.currentTarget.value)}></textarea>
         </label>
       </fieldset>
-      <button class="button button-secondary" disabled={working}>
-        Save authorization settings
-      </button>
+      <div class="form-actions is-sticky">
+        <button class="button button-primary" disabled={working}>
+          Save authorization settings
+        </button>
+      </div>
     </form>
-    {#if $pageState.server.oauth?.entra_obo}<p>
+    {#if $pageState.server.oauth?.entra_obo}<Callout>
         Entra grants are created by verified delegated user requests. Browser
         enrollment is unavailable for this server.
-      </p>{/if}
+      </Callout>{/if}
     <form
+      class="card form-card"
       onsubmit={(event) => {
         event.preventDefault();
         void startEnrollment();
@@ -172,14 +177,16 @@
           oninput={(event) => setField('keyID', event.currentTarget.value)}
         />
       </label>
-      <button
-        class="button button-secondary"
-        disabled={working ||
-          !$pageState.server.oauth ||
-          Boolean($pageState.server.oauth.entra_obo)}
-      >
-        Start key enrollment
-      </button>
+      <div class="page-actions">
+        <button
+          class="button button-secondary"
+          disabled={working ||
+            !$pageState.server.oauth ||
+            Boolean($pageState.server.oauth.entra_obo)}
+        >
+          Start key enrollment
+        </button>
+      </div>
     </form>
   {/if}
 </section>

@@ -20,19 +20,20 @@
   } = $props();
 </script>
 
-<label>
-  <input
-    id="code-paid-participation"
-    type="checkbox"
-    bind:checked={paidParticipation}
-  />Permit paid API targets
-</label>
-<p>
-  Mapped models directly use the selected metered API target, even when a
-  subscription supports the same model. Fallback targets are separate and keep
-  subscription candidates first. Known pricing and every applicable spend limit
-  are required on the actual paid attempt.
-</p>
+<div class="form-field">
+  <label class="check-field">
+    <input
+      id="code-paid-participation"
+      type="checkbox"
+      bind:checked={paidParticipation}
+    />Permit paid API targets
+  </label>
+  <small>
+    Mapped models go straight to the metered target even if a subscription
+    supports them, while fallback targets try subscriptions first. Each paid
+    attempt needs known pricing and every applicable spend limit.
+  </small>
+</div>
 {#if paidParticipation}
   <PaidTargetSelectors
     targets={paidTargets}
@@ -43,10 +44,10 @@
     {models}
     {providers}
   />
-  <p>
-    Subscription-first paid fallback requires bounded recovery, proven
-    nonexecution and portable complete input. The exact model is preferred. A
-    different model also requires model rewriting and an explicit model pool.
+  <p class="section-help">
+    Paid fallback needs bounded recovery, proven nonexecution and complete
+    portable input, and prefers the exact model. A different model also needs
+    model rewriting and an explicit model pool.
   </p>
   <PaidTargetSelectors
     targets={paidFallbackTargets}
@@ -57,9 +58,9 @@
     {models}
     {providers}
   />
-  <small>
+  <p class="section-help">
     Paid targets use their native HTTP protocol. Publish after changing a
     provider or slot. Targets with request defaults, caller credentials or
     subscription adapters are unsupported.
-  </small>
+  </p>
 {/if}

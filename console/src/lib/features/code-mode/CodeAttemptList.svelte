@@ -1,6 +1,7 @@
 <script lang="ts">
   import { errorMessage } from '#lib/management/http.js';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
+  import ResourceCard from './ResourceCard.svelte';
   import type {
     CodeAttempt,
     CodeAccount,
@@ -28,6 +29,7 @@
     accountsPending,
     decisionByAttempt,
     decisionsPending,
+    stale,
     onShowSource,
     onShowConversation
   }: {
@@ -36,29 +38,28 @@
     accountsPending: boolean;
     decisionByAttempt: Map<string, AttemptDecision>;
     decisionsPending: boolean;
+    stale: boolean;
     onShowSource: (attemptId: string) => void;
     onShowConversation: (bindingId: string) => void;
   } = $props();
 </script>
 
-<p>
-  Measured total includes cached input and reasoning output; those breakdowns
-  are subsets. Unknown consumption is never zero. Reservations are not billed
-  tokens or provider allowance.
+<p class="section-help">
+  Measured totals include cached input and reasoning output. Unknown consumption
+  is never zero, and reservations are not billed tokens or provider allowance.
 </p>
 {#each items as attempt (attempt.id)}
   {@const currentAccount = accounts.find(
     (account) => account.id === attempt.account_id
   )}
-  <article class="card">
-    <h3>{attempt.operation} · {attempt.model}</h3>
-    <dl>
+  <ResourceCard title={`${attempt.operation} · ${attempt.model}`}>
+    <dl class="detail-list">
       <dt>Requested model</dt>
       <dd>{attempt.requested_model ?? 'Unknown for historical attempt'}</dd>
       <dt>Selected model</dt>
       <dd>{attempt.model}</dd>
       <dt>Attempt / state</dt>
-      <dd>{attempt.id} / {attempt.state}</dd>
+      <dd>{attempt.id} / {stateLabel(attempt.state)}</dd>
       <dt>Upstream status</dt>
       <dd>{attempt.upstream_status ?? 'Not observed'}</dd>
       <dt>Outcome origin / result</dt>
@@ -98,14 +99,15 @@
             ? 'Currently eligible'
             : 'Currently ineligible'}
           · {currentAccount.enabled ? 'Account enabled' : 'Account disabled'}
-          · {servingHealthLabel(currentAccount.health)} · grant {currentAccount.grant_state}
+          · {servingHealthLabel(currentAccount.health)} · grant {stateLabel(
+            currentAccount.grant_state
+          )}
         {:else}
           {accountsPending ? 'Loading current account' : 'Unknown'}
         {/if}
-        <p>
-          Current eligibility does not explain historical selection or grant
-          permission to retry. The account decision below records the
-          admission-time selection
+        <p class="section-help">
+          Current eligibility does not explain the past choice or permit a
+          retry. The account decision records the selection made at admission.
         </p>
       </dd>
       <dt>Account decision</dt>
@@ -156,7 +158,8 @@
           {recoveryReasonLabel(attempt)} ·
           <button
             type="button"
-            class="button button-secondary"
+            class="text-button"
+            disabled={stale}
             onclick={() => onShowSource(attempt.recovery_from!)}
           >
             {attempt.recovery_from}
@@ -167,7 +170,8 @@
         {#if attempt.paid_binding_id ?? attempt.binding_id}
           <button
             type="button"
-            class="button button-secondary"
+            class="button button-secondary button-sm"
+            disabled={stale}
             onclick={() =>
               onShowConversation(
                 (attempt.paid_binding_id ?? attempt.binding_id)!
@@ -202,7 +206,7 @@
       </dd>
       {#if attempt.paid_binding_id}
         <dt>Paid accounting</dt>
-        <dd>{attempt.paid_monetary_state ?? 'unknown'}</dd>
+        <dd>{stateTitle(attempt.paid_monetary_state ?? undefined)}</dd>
       {/if}
       <dt>Input / output</dt>
       <dd>
@@ -225,41 +229,13 @@
       {#if attempt.refusal}<dt>Refusal</dt>
         <dd>
           {attempt.refusal}
-          <p>{refusalAdvice(attempt.refusal)}</p>
+          <p class="section-help">{refusalAdvice(attempt.refusal)}</p>
         </dd>{/if}
     </dl>
-    {#if attempt.state === 'uncertain'}<p>
+    {#if attempt.state === 'uncertain'}<p class="section-help">
         Consumption is uncertain. The reservation remains charged durably,
         including after disconnect or restart. OLP does not retry or replay this
         request.
       </p>{/if}
-  </article>
+  </ResourceCard>
 {/each}
-
-<style>
-  article {
-    display: grid;
-    gap: 1rem;
-    padding: 1.25rem;
-  }
-  h3 {
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1fr) 3fr;
-    gap: 0.6rem 1rem;
-  }
-  dd,
-  p {
-    color: var(--foreground-subtle);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>

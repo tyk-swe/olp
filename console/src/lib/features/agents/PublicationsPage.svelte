@@ -3,7 +3,7 @@
   import PublicationList from './PublicationList.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
-  import Callout from '#lib/components/Callout.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
@@ -67,7 +67,7 @@
   const pubAction = useAction();
   const busy = $derived(readBusy || pubAction.busy);
   let error = $state('');
-  let notice = $state('');
+  let pricingNotice = $state('');
   let pendingReceipt = $state<PublicationReceipt | null>(null);
   let credential = $state('');
   let entraClientSecret = $state('');
@@ -91,7 +91,7 @@
     pricing = null;
     editor = false;
     error = '';
-    notice = '';
+    pricingNotice = '';
     pendingReceipt = null;
   });
   const items = createQuery(() => publicationQueries.list(kind));
@@ -178,7 +178,7 @@
     const observed = server;
     const draft = pricing;
     error = '';
-    notice = '';
+    pricingNotice = '';
     const pricingResult = serverPricingInput(observed, draft);
     if (!pricingResult.ok) {
       error = pricingResult.message;
@@ -197,7 +197,7 @@
         server = result;
         pricing = serverPricingForm(result);
         serverID = result.id;
-        notice =
+        pricingNotice =
           'Server pricing and limits saved. Republish toolsets to pin new prices, and limits apply to the server now.';
         const refreshed = await readResult(() =>
           client.invalidateQueries(
@@ -298,7 +298,6 @@
     const owner = captureOwner();
     const isCurrent = () => owner() && version === epoch;
     error = '';
-    notice = '';
     await pubAction.run(
       () => intent.submit(compiled.command, executePublication),
       async (receipt, live) => {
@@ -313,7 +312,7 @@
           form = publicationForm(current);
           revisionID = current.revision_id ?? '';
         } else editor = false;
-        notice = receipt.notice;
+        notify(receipt.notice);
         await refreshReceipt(receipt, isCurrent);
       },
       { key: 'publication', failure: (cause) => errorMessage(cause) }
@@ -322,28 +321,28 @@
   }
 </script>
 
-{#if error}<p class="inline-problem" role="alert">
-    {error}
-  </p>{/if}{#if notice}<Callout tone="success">{notice}</Callout>{/if}
-{#if items.error}<p class="inline-problem" role="alert">
-    {errorMessage(items.error)}
-  </p>{/if}
-{#if pendingReceipt}<button
-    class="button button-secondary"
-    type="button"
-    disabled={busy}
-    onclick={retryRefresh}
-  >
-    Retry refresh
-  </button>{/if}
+{#snippet problem()}
+  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+  {#if pendingReceipt}
+    <button
+      class="button button-secondary"
+      type="button"
+      disabled={busy}
+      onclick={retryRefresh}
+    >
+      Retry refresh
+    </button>
+  {/if}
+{/snippet}
+
+{#if !editor}{@render problem()}{/if}
 <PublicationList
   {kind}
   {busy}
   canCreate={canManage && (kind !== 'agents' || !!canTrust)}
-  pending={items.isPending}
-  items={items.data ?? []}
+  list={items}
   projects={projects.data ?? []}
-  empty={EMPTY[kind]}
+  emptyCopy={EMPTY[kind]}
   onCreate={() => edit()}
   onOpen={edit}
 />
@@ -359,6 +358,8 @@
     {unsaved}
     {revisionID}
     {inspected}
+    {pricingNotice}
+    status={problem}
     projects={projects.data ?? []}
     servers={servers.data ?? []}
     bind:form

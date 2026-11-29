@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Project } from '#lib/domain/projects/api.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import type {
     PublicationKind,
@@ -11,20 +12,25 @@
     kind,
     busy,
     canCreate,
-    pending,
-    items,
+    list,
     projects,
-    empty,
+    emptyCopy,
     onCreate,
     onOpen
   }: {
     kind: PublicationKind;
     busy: boolean;
     canCreate: boolean;
-    pending: boolean;
-    items: PublicationSummary[];
+    list: {
+      isPending: boolean;
+      isFetching: boolean;
+      isError: boolean;
+      error: unknown;
+      data: PublicationSummary[] | undefined;
+      refetch: () => Promise<unknown>;
+    };
     projects: Project[];
-    empty: { title: string; body: string };
+    emptyCopy: { title: string; body: string };
     onCreate: () => void;
     onOpen: (id: string) => void;
   } = $props();
@@ -41,11 +47,17 @@
       New {kind.slice(0, -1)}
     </button>
   </div>
-  {#if pending}<div class="loading-state" role="status">
-      Loading publications…
-    </div>{:else if !items.length}<EmptyState title={empty.title}>
-      {empty.body}
-    </EmptyState>{:else}<ScrollTable label="Publications">
+  <QueryView
+    query={list}
+    loading="Loading publications…"
+    updating={list.isFetching}
+    keepOnRefreshError
+    emptyWhen={!list.data?.length}
+  >
+    {#snippet empty()}
+      <EmptyState title={emptyCopy.title}>{emptyCopy.body}</EmptyState>
+    {/snippet}
+    <ScrollTable label="Publications" busy={list.isFetching}>
       <table class="data-table">
         <thead>
           <tr>
@@ -55,14 +67,23 @@
               Published revision
             </th><th scope="col">Inspect</th>
           </tr>
-        </thead><tbody>
-          {#each items as item (item.id)}<tr>
-              <td>{item.name}</td><td>
+        </thead>
+        <tbody>
+          {#each list.data ?? [] as item (item.id)}
+            <tr>
+              <td>{item.name}</td>
+              <td>
                 {projects.find((project) => project.id === item.project_id)
                   ?.name ?? item.project_id}
-              </td><td><code>{item.revision_id ?? 'Draft only'}</code></td><td>
+              </td>
+              <td>
+                {#if item.revision_id}<code>
+                    {item.revision_id}
+                  </code>{:else}Draft only{/if}
+              </td>
+              <td>
                 <button
-                  class="button button-secondary"
+                  class="button button-secondary button-sm"
                   type="button"
                   disabled={busy}
                   onclick={() => onOpen(item.id)}
@@ -70,8 +91,10 @@
                   Open
                 </button>
               </td>
-            </tr>{/each}
+            </tr>
+          {/each}
         </tbody>
       </table>
-    </ScrollTable>{/if}
+    </ScrollTable>
+  </QueryView>
 </section>

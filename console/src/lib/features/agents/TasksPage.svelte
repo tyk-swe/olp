@@ -3,14 +3,13 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import { formatDate, stateLabel } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
-  import { loadingWhileFetching } from './listQuery';
   import ProjectFilter from './ProjectFilter.svelte';
 
   let projectID = $state('');
@@ -30,12 +29,13 @@
   }}
 />
 <QueryView
-  query={loadingWhileFetching(tasks)}
+  query={tasks}
   loading="Loading tasks…"
-  emptyWhen={!tasks.data?.items.length}
+  updating={tasks.isFetching}
+  emptyWhen={!tasks.isPlaceholderData && !tasks.data?.items.length}
 >
   {#snippet empty()}<EmptyState title="No tasks in this view" />{/snippet}
-  <ScrollTable label="A2A tasks">
+  <ScrollTable label="A2A tasks" busy={tasks.isFetching}>
     <table class="data-table">
       <thead>
         <tr>
@@ -56,7 +56,7 @@
               {projects.data?.find((project) => project.id === task.project_id)
                 ?.name ?? task.project_id}
             </td>
-            <td>{stateLabel(task.state)}</td>
+            <td>{stateTitle(task.state)}</td>
             <td>{task.callback_attempts ?? 'Unknown'}</td>
             <td>{formatDate(task.created_at)}</td>
           </tr>

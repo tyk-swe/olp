@@ -22,6 +22,7 @@
   } from './api';
   import {
     canChangeNotification,
+    destinationLabels,
     isChat,
     secretRequired
   } from './presentation';
@@ -214,6 +215,7 @@
 <QueryView
   query={destinations}
   loading="Loading destinations…"
+  updating={destinations.isFetching}
   failure="Destinations are unavailable."
   emptyWhen={!(destinations.data ?? []).length}
 >
@@ -222,7 +224,7 @@
       Add a webhook or email destination, then point rules at it.
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Notification destinations">
+  <ScrollTable label="Notification destinations" busy={destinations.isFetching}>
     <table class="data-table" bind:this={table}>
       <thead>
         <tr>
@@ -249,7 +251,9 @@
                   disabled={edit.busy}
                   required
                 />{@render problemAt('name')}
-              </td><td>{destination.type ?? 'webhook'}</td><td>
+              </td><td>
+                {destinationLabels[destination.type ?? 'webhook']}
+              </td><td>
                 <input
                   {...reported('url')}
                   aria-label="Destination URL"
@@ -276,7 +280,7 @@
                 />{@render problemAt(
                   'secret'
                 )}{#if !secretRequired(destination.type ?? 'webhook') || !destination.enabled}<label
-                    class="inline-check"
+                    class="check-field"
                   >
                     <input
                       type="checkbox"
@@ -308,31 +312,34 @@
                     />
                   </div>{/if}
               </td><td>{destination.enabled ? 'Yes' : 'No'}</td><td>
-                <button
-                  class="text-button"
-                  type="button"
-                  disabled={edit.busy}
-                  onclick={() => saveDestination(destination)}
-                >
-                  {edit.busy ? 'Saving…' : 'Save'}
-                </button><button
-                  class="text-button"
-                  type="button"
-                  disabled={edit.busy}
-                  onclick={() => {
-                    editDestId = '';
-                    editDestination = null;
-                    editDestSecret = '';
-                  }}
-                >
-                  Cancel
-                </button>
+                <div class="row-actions">
+                  <button
+                    class="button button-primary button-sm"
+                    type="button"
+                    disabled={edit.busy}
+                    aria-busy={edit.busy}
+                    onclick={() => saveDestination(destination)}
+                  >
+                    {edit.busy ? 'Saving…' : 'Save'}
+                  </button><button
+                    class="button button-quiet button-sm"
+                    type="button"
+                    disabled={edit.busy}
+                    onclick={() => {
+                      editDestId = '';
+                      editDestination = null;
+                      editDestSecret = '';
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
               </td>
             </tr>
           {:else}
             <tr>
               <td><strong>{destination.name}</strong></td><td>
-                {destination.type ?? 'webhook'}
+                {destinationLabels[destination.type ?? 'webhook']}
               </td><td><span class="mono">{destination.url}</span></td><td>
                 {destination.project_name ?? 'Installation-wide'}
               </td><td>
@@ -340,37 +347,42 @@
               </td><td>
                 {destination.enabled ? 'Yes' : 'No'}
               </td>{#if canManage || installationWide}<td>
-                  {#if canChange(destination)}<button
-                      class="text-button"
-                      type="button"
-                      disabled={edit.busy}
-                      onclick={() => startDestEdit(destination)}
-                    >
-                      Edit
-                    </button><button
-                      class="text-button"
-                      type="button"
-                      disabled={toggle.busy}
-                      onclick={() => toggleDestination(destination)}
-                    >
-                      {destination.enabled ? 'Disable' : 'Enable'}
-                    </button>
-                    {#if destination.enabled && (destination.type == null || destination.type === 'webhook' || destination.type === 'email')}
-                      <NotificationDestinationTest {destination} />
-                    {/if}
-                    {#if canDelete}<ConfirmAction
-                        danger
-                        label="Delete destination"
-                        description={`Delete ${destination.name}. Referenced resources cannot be deleted`}
-                        identity={`${destination.id}:${destination.etag}`}
-                        run={(requestId) =>
-                          deleteNotificationDestination(destination, requestId)}
-                        done={async () => {
-                          await queryClient.invalidateQueries({
-                            queryKey: notificationKeys.root
-                          });
-                        }}
-                      />{/if}{/if}
+                  {#if canChange(destination)}<div class="row-actions">
+                      <button
+                        class="button button-quiet button-sm"
+                        type="button"
+                        disabled={edit.busy}
+                        onclick={() => startDestEdit(destination)}
+                      >
+                        Edit
+                      </button><button
+                        class="button button-quiet button-sm"
+                        type="button"
+                        disabled={toggle.busy}
+                        onclick={() => toggleDestination(destination)}
+                      >
+                        {destination.enabled ? 'Disable' : 'Enable'}
+                      </button>
+                      {#if destination.enabled && (destination.type == null || destination.type === 'webhook' || destination.type === 'email')}
+                        <NotificationDestinationTest {destination} />
+                      {/if}
+                      {#if canDelete}<ConfirmAction
+                          danger
+                          label="Delete destination"
+                          description={`Delete ${destination.name}. Referenced resources cannot be deleted.`}
+                          identity={`${destination.id}:${destination.etag}`}
+                          run={(requestId) =>
+                            deleteNotificationDestination(
+                              destination,
+                              requestId
+                            )}
+                          done={async () => {
+                            await queryClient.invalidateQueries({
+                              queryKey: notificationKeys.root
+                            });
+                          }}
+                        />{/if}
+                    </div>{/if}
                 </td>{/if}
             </tr>
           {/if}
@@ -379,3 +391,11 @@
     </table>
   </ScrollTable>
 </QueryView>
+
+<style>
+  .row-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-tight);
+  }
+</style>

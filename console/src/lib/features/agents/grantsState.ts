@@ -21,7 +21,6 @@ export type PageState = {
   server: MCPServer | null;
   fields: Fields;
 
-  message: string;
   error: string;
 };
 export const initialState = (): PageState => ({
@@ -44,6 +43,5 @@ export const initialState = (): PageState => ({
     keyID: ''
   },
 
-  message: '',
   error: ''
 });

@@ -11,7 +11,6 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { formatDate, formatInteger } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
   import SinkEditor from './SinkEditor.svelte';
   import { listSinks, retireSink, type Sink } from './api';
   import { sinkKeys } from './sinkKeys';
@@ -60,26 +59,30 @@
     can verify them.
   </p>
   <div class="page-actions">
-    <div class="page-actions">
-      <button class="button button-secondary" type="button" onclick={refresh}>
-        Refresh delivery counts
+    <button
+      class="button button-secondary"
+      type="button"
+      aria-busy={sinks.isFetching}
+      disabled={sinks.isFetching}
+      onclick={refresh}
+    >
+      Refresh delivery counts
+    </button>
+    {#if access.allows('POST /api/v1/sinks')}
+      <button
+        class="button button-primary"
+        type="button"
+        onclick={() => select('')}
+      >
+        New export
       </button>
-      {#if access.allows('POST /api/v1/sinks')}
-        <button
-          class="button button-primary"
-          type="button"
-          onclick={() => select('')}
-        >
-          New export
-        </button>
-      {/if}
-    </div>
+    {/if}
   </div>
 </div>
 <QueryView
   query={sinks}
   loading="Loading exports…"
-  failure={errorMessage(sinks.error)}
+  updating={sinks.isFetching}
   emptyWhen={!sinks.data?.length}
 >
   {#snippet empty()}
@@ -87,7 +90,7 @@
       Create one to deliver signed records to your own endpoint.
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Signed fact exports">
+  <ScrollTable label="Signed fact exports" busy={sinks.isFetching}>
     <table class="data-table">
       <caption class="sr-only">Signed fact exports and delivery counts</caption>
       <thead>
@@ -130,7 +133,7 @@
               <div class="page-actions">
                 {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
                   <button
-                    class="button button-secondary"
+                    class="button button-secondary button-sm"
                     type="button"
                     onclick={() => select(value.id)}
                   >
@@ -167,16 +170,19 @@
       selected = '';
     }}
   >
-    {#key `${current?.id ?? 'new'}:${editorVersion}`}
-      <SinkEditor
-        bind:this={editor}
-        {current}
-        reload={() => {
-          editorVersion += 1;
-        }}
-        projects={projects.data ?? []}
-        {saved}
-      />
-    {/key}
+    {#snippet children(close)}
+      {#key `${current?.id ?? 'new'}:${editorVersion}`}
+        <SinkEditor
+          bind:this={editor}
+          {current}
+          cancel={close}
+          reload={() => {
+            editorVersion += 1;
+          }}
+          projects={projects.data ?? []}
+          {saved}
+        />
+      {/key}
+    {/snippet}
   </Dialog>
 {/if}

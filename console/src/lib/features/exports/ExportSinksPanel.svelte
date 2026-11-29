@@ -300,7 +300,7 @@
     bind:sinkCredential
     bind:sinkClearCredential
     bind:sinkStripeKey
-    bind:sinkStripeAdvanced
+    {sinkStripeAdvanced}
     onClose={() => {
       creating = false;
       cancelSinkEdit();
@@ -316,10 +316,7 @@
     error = '';
     creating = true;
   }}
-  pending={sinks.isPending}
-  failed={sinks.isError}
-  items={sinks.data ?? []}
-  onRetry={() => sinks.refetch()}
+  list={sinks}
   {canMutate}
   busy={saveAction.busy || rowAction.busy}
   bind:gapSinkId

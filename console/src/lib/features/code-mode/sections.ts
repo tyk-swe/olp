@@ -31,13 +31,13 @@ export const managementSections: Record<
   },
   routes: {
     label: 'Routes',
-    title: 'Native-model routes',
+    title: 'Routes',
     noun: 'route',
     empty: 'routes'
   },
   budgets: {
     label: 'Token budgets',
-    title: 'Optional hard token budgets',
+    title: 'Token budgets',
     noun: 'budget',
     empty: 'budgets'
   }
@@ -72,7 +72,7 @@ export const diagnosticSections: Record<
 > = {
   bindings: {
     label: 'Conversation trees',
-    title: 'Durable conversation trees',
+    title: 'Conversation trees',
     empty: 'bindings',
     filters: filters({ account: true })
   },
@@ -90,7 +90,7 @@ export const diagnosticSections: Record<
   },
   'token-windows': {
     label: 'Token windows',
-    title: 'Hard-budget token windows',
+    title: 'Token windows',
     empty: 'token windows',
     filters: filters({ route: false, key: false })
   }

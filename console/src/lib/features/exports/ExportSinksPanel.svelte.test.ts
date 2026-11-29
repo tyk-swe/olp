@@ -119,3 +119,48 @@ it('refreshes a delivery lookup when the same attempt is submitted again', async
   button(target, 'Look up')?.click();
   await eventually(() => expect(result()).toContain('Accepted by sink'));
 });
+
+it('keeps datasets on screen without paging on from them while older ones load', async () => {
+  const older = Promise.withResolvers<Response>();
+  const dataset = (charge_date: string) => ({
+    charge_date,
+    revision: 1,
+    delivered_at: null,
+    row_count: 1,
+    billed_cost: '0',
+    commitment_totals: null,
+    current: true,
+    last_error_code: null
+  });
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/observability/sinks')
+        return json({
+          items: [
+            { ...sink, type: 's3', streams: ['focus'], format: 'csv_gzip' }
+          ]
+        });
+      if (!url.pathname.endsWith('/focus-datasets')) return json({ items: [] });
+      return url.searchParams.get('cursor')
+        ? older.promise
+        : json({ items: [dataset('2026-02-02')], next_cursor: 'older' });
+    },
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+  await eventually(() => expect(button(target, 'Datasets')).toBeDefined());
+  button(target, 'Datasets')?.click();
+  await eventually(() =>
+    expect(button(target, 'Older datasets')?.disabled).toBe(false)
+  );
+
+  button(target, 'Older datasets')?.click();
+  flushSync();
+  expect(target.textContent).toContain('2026-02-02');
+  expect(button(target, 'Older datasets')?.disabled).toBe(true);
+
+  older.resolve(json({ items: [dataset('2026-01-01')] }));
+  await eventually(() => expect(target.textContent).toContain('2026-01-01'));
+  expect(target.textContent).not.toContain('2026-02-02');
+});

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -293,38 +294,43 @@
 
 {#if error && !creating}<Callout tone="danger">{error}</Callout>{/if}
 
-<div class="capture-warning" role="note">
-  Capture is opt-in and delivered from memory to an installation-owned sink.
-  Policies without redactors capture <strong>unredacted</strong> content. Configured
-  local detectors inspect selected fields before enqueue; failed or incomplete inspection
-  drops the whole capture. Detector coverage is bounded and does not guarantee removal
-  of every secret or personal detail.
+<div class="warning">
+  <Callout tone="warning">
+    Capture is opt-in and sends content from memory to an installation sink.
+    Policies without redactors capture <strong>unredacted</strong> content. Local
+    detectors check selected fields first and drop the whole capture if inspection
+    fails or is incomplete, but they can't guarantee that every secret or personal
+    detail is removed.
+  </Callout>
 </div>
-{#if captureConfig.isPending}<span class="inline-status" role="status">
-    Loading capture…
-  </span>
-{:else if captureConfig.isError}<span class="inline-problem" role="alert">
-    Capture settings are unavailable.
-    <button
-      class="text-button"
-      type="button"
-      onclick={() => captureConfig.refetch()}
-    >
-      Retry
-    </button>
-  </span>
-{:else if captureConfig.data}
-  <p class="section-help">
-    Installation capture is {captureConfig.data.enabled
-      ? 'enabled'
-      : 'disabled'}.
-    {#if ownerOnly}
-      <button class="text-button" type="button" onclick={toggleMaster}>
-        {captureConfig.data.enabled ? 'Disable capture' : 'Enable capture'}
-      </button>
-    {:else}<span>Only the installation owner can change this.</span>{/if}
-  </p>
-{/if}
+<QueryView
+  query={captureConfig}
+  loading="Loading capture…"
+  errorTitle="Capture settings are unavailable."
+  compact
+>
+  {#if captureConfig.data}
+    <div class="toolbar">
+      <p class="section-help">
+        Installation capture is {captureConfig.data.enabled
+          ? 'enabled'
+          : 'disabled'}.
+        {#if !ownerOnly}Only the installation owner can change this.{/if}
+      </p>
+      {#if ownerOnly}
+        <button
+          class="button button-secondary button-sm"
+          type="button"
+          aria-busy={masterAction.busy}
+          disabled={masterAction.busy}
+          onclick={toggleMaster}
+        >
+          {captureConfig.data.enabled ? 'Disable capture' : 'Enable capture'}
+        </button>
+      {/if}
+    </div>
+  {/if}
+</QueryView>
 
 {#if creating}
   <CapturePolicyDialog
@@ -362,10 +368,7 @@
     error = '';
     creating = true;
   }}
-  pending={policies.isPending}
-  failed={policies.isError}
-  items={policies.data ?? []}
-  onRetry={() => policies.refetch()}
+  list={policies}
   {canMutate}
   busy={saveAction.busy || rowAction.busy}
   onEdit={startPolicyEdit}
@@ -373,3 +376,9 @@
   onRemove={removePolicy}
   {sinkOptionLabel}
 />
+
+<style>
+  .warning {
+    margin-top: 1.5rem;
+  }
+</style>

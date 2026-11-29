@@ -131,106 +131,115 @@
   saveBlocked={profilePending}
   {enrollment}
 >
-  <label for="code-name">Name</label><input
-    id="code-name"
-    bind:value={name}
-    required
-    maxlength="100"
-  />
-  <label for="code-provider">Provider</label>
-  <select
-    id="code-provider"
-    bind:value={providerId}
-    disabled={!!current || enrolling}
-    required
-    onchange={() => (credentialId = '')}
-  >
-    <option value="">Choose a provider</option>
-    {#each (providers.data ?? []).filter((p) => p.project_id === projectId) as provider (provider.id)}<option
-        value={provider.id}
-      >
-        {provider.name}
-      </option>{/each}
-    {#if providerId && !providers.data?.some((p) => p.id === providerId && p.project_id === projectId)}
-      <option value={providerId}>{providerId} · current selection</option>
-    {/if}
-  </select>
-  <p>
-    <a href={resolve('providers')}>Manage providers and grant authentication</a>
-    . Code-mode does not require an inference probe or ordinary provider activation.
-  </p>
-  <label for="code-credential">Enrolled credential version</label>
-  <select
-    id="code-credential"
-    bind:value={credentialId}
-    required
-    disabled={enrolling}
-  >
-    <option value="">Choose an enrolled grant</option>
-    {#each (credentials.data ?? []).filter((c) => c.grant) as credential (credential.id)}
-      <option value={credential.id}>
-        Version {credential.version} · {credential.grant?.principal}
-        {credential.revoked_at ? '· revoked' : ''}
-      </option>
-    {/each}
-    {#if credentialId && !credentials.data?.some((c) => c.id === credentialId)}<option
-        value={credentialId}
-      >
-        {credentialId} · current selection
-      </option>{/if}
-  </select>
-  <p>
-    Replacing a credential must preserve the observed principal. Existing trees
-    never switch accounts.
-  </p>
-  <label for="code-models">Native models</label><textarea
-    id="code-models"
-    bind:value={models}
-    required
-    rows="3"
-    placeholder="One native model identifier per line"></textarea>
-  <p>
-    Model names pass through unchanged. An allowed model is not proof of client
-    or inference qualification.
-  </p>
-  <label for="code-max-concurrency">Maximum simultaneous generations</label>
-  <input
-    id="code-max-concurrency"
-    type="number"
-    min="1"
-    max="2147483647"
-    step="1"
-    bind:value={maxConcurrency}
-  />
-  <p>
-    Leave blank for no account limit. The limit is shared across routes and
-    keys.
-  </p>
-  {#if qwenTokenPlan}
-    <label for="code-cycle-anchor">Subscription cycle anchor</label><input
-      id="code-cycle-anchor"
-      type="date"
-      bind:value={cycleAnchor}
+  <div class="form-field">
+    <label for="code-name">Name</label>
+    <input id="code-name" bind:value={name} required maxlength="100" />
+  </div>
+  <div class="form-field">
+    <label for="code-provider">Provider</label>
+    <select
+      id="code-provider"
+      bind:value={providerId}
+      disabled={!!current || enrolling}
+      required
+      onchange={() => (credentialId = '')}
+    >
+      <option value="">Choose a provider</option>
+      {#each (providers.data ?? []).filter((p) => p.project_id === projectId) as provider (provider.id)}<option
+          value={provider.id}
+        >
+          {provider.name}
+        </option>{/each}
+      {#if providerId && !providers.data?.some((p) => p.id === providerId && p.project_id === projectId)}
+        <option value={providerId}>{providerId} · current selection</option>
+      {/if}
+    </select>
+    <small>
+      <a href={resolve('providers')}>
+        Manage providers and grant authentication
+      </a>. Code mode needs no inference probe or provider activation.
+    </small>
+  </div>
+  <div class="form-field">
+    <label for="code-credential">Enrolled credential version</label>
+    <select
+      id="code-credential"
+      bind:value={credentialId}
+      required
+      disabled={enrolling}
+    >
+      <option value="">Choose an enrolled grant</option>
+      {#each (credentials.data ?? []).filter((c) => c.grant) as credential (credential.id)}
+        <option value={credential.id}>
+          Version {credential.version} · {credential.grant?.principal}
+          {credential.revoked_at ? '· revoked' : ''}
+        </option>
+      {/each}
+      {#if credentialId && !credentials.data?.some((c) => c.id === credentialId)}<option
+          value={credentialId}
+        >
+          {credentialId} · current selection
+        </option>{/if}
+    </select>
+    <small>
+      Replacing a credential must preserve the observed principal. Existing
+      trees never switch accounts.
+    </small>
+  </div>
+  <div class="form-field">
+    <label for="code-models">Native models</label>
+    <textarea
+      id="code-models"
+      bind:value={models}
+      required
+      rows="3"
+      placeholder="One native model identifier per line"></textarea>
+    <small>
+      Model names pass through unchanged. An allowed model is not proof of
+      client or inference qualification.
+    </small>
+  </div>
+  <div class="form-field">
+    <label for="code-max-concurrency">Maximum simultaneous generations</label>
+    <input
+      id="code-max-concurrency"
+      type="number"
+      min="1"
+      max="2147483647"
+      step="1"
+      bind:value={maxConcurrency}
     />
-    <p>
-      Optional. The monthly quota reset is reported as the next monthly
-      anniversary of this date. Without an anchor no reset is reported.
-    </p>
+    <small>
+      Leave blank for no account limit. The limit is shared across routes and
+      keys.
+    </small>
+  </div>
+  {#if qwenTokenPlan}
+    <div class="form-field">
+      <label for="code-cycle-anchor">Subscription cycle anchor</label>
+      <input id="code-cycle-anchor" type="date" bind:value={cycleAnchor} />
+      <small>
+        Optional. The monthly quota reset is reported as the next monthly
+        anniversary of this date. Without an anchor no reset is reported.
+      </small>
+    </div>
   {/if}
-  <label class="choice">
+  <label class="check-field">
     <input type="checkbox" bind:checked={enabled} />Enabled
   </label>
   {#if showsExtraUsage(extraUsageAdapter)}
-    <label for="code-extra-usage">Extra Usage</label>
-    <select id="code-extra-usage" bind:value={extraUsage}>
-      <option value="">Not recorded</option>
-      <option value="true">On</option>
-      <option value="false">Off</option>
-    </select>
-    <p>
-      Extra Usage is a paid fallback beyond the plan quota. Record the member
-      setting for this Kimi account so paid use is never read as spare included
-      allowance
-    </p>
+    <div class="form-field">
+      <label for="code-extra-usage">Extra Usage</label>
+      <select id="code-extra-usage" bind:value={extraUsage}>
+        <option value="">Not recorded</option>
+        <option value="true">On</option>
+        <option value="false">Off</option>
+      </select>
+      <small>
+        Extra Usage is a paid fallback beyond the plan quota. Record the member
+        setting for this Kimi account so paid use is never read as spare
+        included allowance.
+      </small>
+    </div>
   {/if}
 </ResourceEditorForm>

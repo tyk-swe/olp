@@ -1,6 +1,7 @@
 <script lang="ts">
   import RouteRevisions from './RouteRevisions.svelte';
   import ClientConfiguration from './ClientConfiguration.svelte';
+  import ResourceCard from './ResourceCard.svelte';
   import { formatDate } from '#lib/format.js';
   import { adapterLabel } from './presentation';
   import type { CodeRoute } from '#lib/features/code-mode/api.js';
@@ -24,41 +25,42 @@
   } = $props();
 </script>
 
-<p>
-  Route base paths select policy; the client sends native models unchanged. A
-  pool may mix Codex, OpenCode Go and GLM Coding Plan accounts: each request
-  goes to an account that lists its model and whose subscription serves the
-  client's protocol. Connection edits require route republish. Pool/account/key
-  permissions remain live.
+<p class="section-help">
+  A route's base path selects its policy, and each request goes to a pool
+  account that lists the model and serves the client's protocol. Republish after
+  connection edits, while pool, account and key permissions apply immediately.
 </p>
 {#each items as route (route.id)}
-  <article class="card">
-    <div class="actions">
-      <h3>{route.slug}</h3>
-      {#if allowed}<button
-          class="button button-secondary"
-          type="button"
-          disabled={busy}
-          onclick={() => onEdit(route)}
-        >
-          Edit draft
-        </button><button
-          class="button button-primary"
-          type="button"
-          disabled={busy}
-          onclick={() => onPublish(route)}
-        >
-          Publish route
-        </button>{/if}<button
-        class="button button-secondary"
+  {#snippet actions()}
+    {#if allowed}
+      <button
+        class="button button-primary button-sm"
         type="button"
-        aria-expanded={detail === route.id}
-        onclick={() => (detail = detail === route.id ? '' : route.id)}
+        disabled={busy}
+        onclick={() => onPublish(route)}
       >
-        Revisions and client setup
+        Publish route
       </button>
-    </div>
-    <dl>
+      <button
+        class="button button-secondary button-sm"
+        type="button"
+        disabled={busy}
+        onclick={() => onEdit(route)}
+      >
+        Edit draft
+      </button>
+    {/if}
+    <button
+      class="button button-quiet button-sm"
+      type="button"
+      aria-expanded={detail === route.id}
+      onclick={() => (detail = detail === route.id ? '' : route.id)}
+    >
+      Revisions and client setup
+    </button>
+  {/snippet}
+  <ResourceCard title={route.slug} {actions}>
+    <dl class="detail-list">
       <dt>Base path</dt>
       <dd><code>/code/{route.slug}</code></dd>
       <dt>Published subscriptions</dt>
@@ -97,51 +99,17 @@
     {#if detail === route.id}
       <RouteRevisions id={route.id} />
       {#if route.published_at}<ClientConfiguration {route} {gatewayURL} />
-      {:else}<p>
+      {:else}<p class="section-help">
           Publish this route before generating client configuration.
         </p>{/if}
     {/if}
-  </article>
+  </ResourceCard>
 {/each}
 
 <style>
-  .actions {
-    display: flex;
-    gap: 0.65rem;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  h3 {
-    flex: 1;
-    font-weight: 600;
-  }
-  article {
-    display: grid;
-    gap: 1rem;
-    padding: 1.25rem;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1fr) 3fr;
-    gap: 0.6rem 1rem;
-  }
-  dt {
-    font-weight: 500;
-  }
   .badges {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
-  }
-  dd,
-  p {
-    color: var(--foreground-subtle);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

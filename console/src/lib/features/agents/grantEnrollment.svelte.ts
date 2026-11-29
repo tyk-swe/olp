@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/svelte-query';
+import { notify } from '#lib/components/toasts.svelte.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { errorMessage } from '#lib/management/http.js';
 import { agentKeys } from './agentKeys';
@@ -40,7 +41,6 @@ export class PersonalGrantEnrollment {
   private invitationURL = $state('');
   private working = $state(false);
   private failure = $state('');
-  private message = $state('');
   private epoch = 0;
   private readonly client = useQueryClient();
   private readonly principal = usePrincipalLifetime(() => this.reset());
@@ -50,7 +50,6 @@ export class PersonalGrantEnrollment {
       phase: this.phase,
       busy: this.working,
       error: this.failure,
-      message: this.message,
       enrollmentID: 'id' in this.phase ? this.phase.id : '',
       handoffToken: this.phase.kind === 'handoff' ? this.phase.token : '',
       callbackCode: this.phase.kind === 'callback' ? this.phase.code : '',
@@ -67,12 +66,12 @@ export class PersonalGrantEnrollment {
     this.phase = { kind: 'idle' };
     this.invitationURL = '';
     this.working = false;
-    this.failure = this.message = '';
+    this.failure = '';
   };
 
   clearInvitation = () => {
     this.invitationURL = '';
-    this.failure = this.message = '';
+    this.failure = '';
   };
 
   consumeLocation = (location: URL): string | null => {
@@ -101,7 +100,7 @@ export class PersonalGrantEnrollment {
     const epoch = this.epoch;
     const isCurrent = () => principal() && epoch === this.epoch;
     this.working = true;
-    this.failure = this.message = '';
+    this.failure = '';
     try {
       await action(isCurrent);
     } catch (cause) {
@@ -142,7 +141,7 @@ export class PersonalGrantEnrollment {
       const claimed = await claimMCPGrant(phase.id, phase.token);
       if (!isCurrent()) return;
       this.phase = { kind: 'claimed', id: claimed.enrollment.id };
-      this.message = 'Enrollment claimed. Authorization is pending';
+      notify('Enrollment claimed. Authorization is pending');
       await this.refresh(isCurrent);
     });
   };
@@ -173,10 +172,10 @@ export class PersonalGrantEnrollment {
       id,
       authorization: { ...previous, ...authorization }
     };
-    this.message =
-      authorization.state === 'active'
-        ? 'Personal authorization is active'
-        : `Personal authorization is ${authorization.state}`;
+    notify(
+      `Personal authorization is ${authorization.state}`,
+      authorization.state === 'active' ? 'success' : 'warning'
+    );
     await this.refresh(isCurrent);
   }
 

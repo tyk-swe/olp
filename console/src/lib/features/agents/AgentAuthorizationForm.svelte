@@ -23,6 +23,7 @@
 </script>
 
 <form
+  class="card form-card"
   onsubmit={(event) => {
     event.preventDefault();
     void startAgentEnrollment();
@@ -52,10 +53,12 @@
       required
     />
   </label>
-  <button
-    class="button button-secondary"
-    disabled={working || !$pageState.agentID}
-  >
-    Start agent key enrollment
-  </button>
+  <div class="page-actions">
+    <button
+      class="button button-secondary"
+      disabled={working || !$pageState.agentID}
+    >
+      Start agent key enrollment
+    </button>
+  </div>
 </form>

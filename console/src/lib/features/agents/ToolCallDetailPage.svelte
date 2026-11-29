@@ -1,13 +1,13 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { stateLabel } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
+  import { stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import { getToolCall, resolveToolCall } from './api';
   import { agentKeys } from './agentKeys';
@@ -29,7 +29,6 @@
   let evidence = $state('');
   let cost = $state('0');
   let charge = $state('0');
-  let saved = $state(false);
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const body = {
@@ -43,7 +42,7 @@
       { id: callID, body },
       (input, requestId) => resolveToolCall(input.id, input.body, requestId),
       async () => {
-        saved = true;
+        notify('Resolution recorded');
         await client.invalidateQueries({ queryKey: agentKeys.call(callID) });
         await client.invalidateQueries({ queryKey: agentKeys.allToolCalls });
         await client.invalidateQueries({ queryKey: agentKeys.allExposures });
@@ -53,65 +52,68 @@
 </script>
 
 <PageTitle title="Tool call" />
-<a class="text-button" href={resolve('activity/tool-calls')}>All tool calls</a>
-<PageHeader title="Tool call" />
-{#if call.error}
-  <p class="inline-problem" role="alert">{errorMessage(call.error)}</p>
-{:else if call.isPending}
-  <div class="loading-state" role="status">Loading tool call…</div>
-{:else if call.data}
-  <p class="section">
-    Outcome <span class="badge">{stateLabel(call.data.status)}</span>
-  </p>
-  <pre class="code-block">{JSON.stringify(call.data, null, 2)}</pre>
-  {#if call.data.status === 'outcome_unknown' && access.allows('POST /api/v1/mcp-tool-calls/{call_id}/resolve')}
-    <form class="card form-card" onsubmit={submit}>
-      <h2>Resolve reserved amounts</h2>
-      <p class="inline-status">
-        Review upstream evidence before resolving this call. Resolution settles
-        the held amounts or records proof that the upstream never accepted the
-        call.
-      </p>
-      <label class="form-field">
-        Outcome<select bind:value={outcome}>
-          {#each Object.entries(outcomeLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="form-field">
-        Evidence SHA256 digest<input
-          required
-          pattern={'[a-f0-9]{64}'}
-          bind:value={evidence}
-        />
-      </label>
-      {#if outcome === 'settled'}
+<PageHeader
+  title="Tool call"
+  back={{ href: resolve('activity/tool-calls'), label: 'All tool calls' }}
+/>
+<QueryView query={call} loading="Loading tool call…" updating={call.isFetching}>
+  {#if call.data}
+    <p class="section">
+      Outcome <span class="badge">{stateTitle(call.data.status)}</span>
+    </p>
+    <pre class="code-block">{JSON.stringify(call.data, null, 2)}</pre>
+    {#if call.data.status === 'outcome_unknown' && access.allows('POST /api/v1/mcp-tool-calls/{call_id}/resolve')}
+      <form class="card form-card" onsubmit={submit}>
+        <h2>Resolve reserved amounts</h2>
+        <p class="inline-status">
+          Review upstream evidence before resolving this call. Resolution
+          settles the held amounts or records proof that the upstream never
+          accepted the call.
+        </p>
         <label class="form-field">
-          Observed cost<input
-            required
-            pattern="[0-9]+(\.[0-9]+)?"
-            bind:value={cost}
-          />
+          Outcome<select bind:value={outcome}>
+            {#each Object.entries(outcomeLabels) as [value, label] (value)}
+              <option {value}>{label}</option>
+            {/each}
+          </select>
         </label>
         <label class="form-field">
-          Observed charge<input
+          Evidence SHA256 digest<input
             required
-            pattern="[0-9]+(\.[0-9]+)?"
-            bind:value={charge}
+            pattern={'[a-f0-9]{64}'}
+            bind:value={evidence}
           />
         </label>
-      {/if}
-      <label class="check-field">
-        <input type="checkbox" required />I reviewed the evidence and amounts
-      </label>
-      <div class="page-actions">
-        <button class="button button-primary" disabled={action.busy}>
-          Resolve call
-        </button>
-      </div>
-    </form>
+        {#if outcome === 'settled'}
+          <label class="form-field">
+            Observed cost<input
+              required
+              pattern="[0-9]+(\.[0-9]+)?"
+              bind:value={cost}
+            />
+          </label>
+          <label class="form-field">
+            Observed charge<input
+              required
+              pattern="[0-9]+(\.[0-9]+)?"
+              bind:value={charge}
+            />
+          </label>
+        {/if}
+        <label class="check-field">
+          <input type="checkbox" required />I reviewed the evidence and amounts
+        </label>
+        <div class="page-actions">
+          <button
+            class="button button-primary"
+            disabled={action.busy}
+            aria-busy={action.busy}
+          >
+            Resolve call
+          </button>
+        </div>
+      </form>
+    {/if}
   {/if}
-{/if}
-{#if saved}<Callout tone="success">Resolution recorded</Callout>{/if}
+</QueryView>
 {#if action.error}<p class="inline-problem" role="alert">{action.error}</p>{/if}

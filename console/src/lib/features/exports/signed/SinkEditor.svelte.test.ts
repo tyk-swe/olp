@@ -393,3 +393,23 @@ it('asks to discard a changed stream list but not one switched back', async () =
   expect(ask).toHaveBeenCalledOnce();
   expect(target.querySelector('form')).toBeNull();
 });
+
+it('asks before Cancel discards an edited draft', async () => {
+  const ask = vi.fn(() => false);
+  vi.stubGlobal('confirm', ask);
+  const { target, button } = mountSinks(['read', 'settings']);
+  await eventually(() => expect(button('Edit')).toBeDefined());
+  button('Edit')?.click();
+  flushSync();
+  const name = () => target.querySelector('form input') as HTMLInputElement;
+  setFieldValue(name(), 'My draft');
+
+  button('Cancel')?.click();
+  flushSync();
+  expect(ask).toHaveBeenCalledOnce();
+  expect(name().value).toBe('My draft');
+
+  ask.mockReturnValue(true);
+  button('Cancel')?.click();
+  await eventually(() => expect(target.querySelector('form')).toBeNull());
+});

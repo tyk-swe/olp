@@ -9,7 +9,6 @@
     projects: {
       data?: ReadonlyArray<{ id: string; name: string }>;
       error: unknown;
-      isFetching: boolean;
     };
     onFilter: (project: string) => void;
   } = $props();
@@ -28,7 +27,7 @@
     Project
     <select bind:value={project}>
       <option value="">All authorized projects</option>
-      {#each !projects.isFetching && !projects.error ? (projects.data ?? []) : [] as value (value.id)}
+      {#each projects.data ?? [] as value (value.id)}
         <option value={value.id}>{value.name}</option>
       {/each}
     </select>

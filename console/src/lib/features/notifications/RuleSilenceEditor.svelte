@@ -82,9 +82,9 @@
 <section class="silence-editor" aria-labelledby="rule-silence-title">
   <h3 id="rule-silence-title">Notification silence</h3>
   <p class="section-help">
-    Pause new triggers and repeats for this alert only. Evaluation and delivery
-    history continue. Previously queued deliveries and their recoveries still
-    send.
+    Pauses new triggers and repeats for this alert only while evaluation and
+    delivery history continue. Previously queued deliveries and their recoveries
+    still send.
   </p>
   <p class="silence-status" aria-live="polite">
     <strong>{status}</strong>
@@ -102,9 +102,10 @@
   {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
   {#if status === 'Scheduled' || status === 'Active'}
     <button
-      class="button"
+      class="button button-secondary button-sm"
       type="button"
       disabled={disabled || action.busy}
+      aria-busy={action.busy}
       onclick={() => setSilence(null)}
     >
       Cancel silence
@@ -135,9 +136,10 @@
       </FormField>
       <div class="page-actions">
         <button
-          class="button button-primary"
+          class="button button-secondary button-sm"
           type="submit"
           disabled={disabled || action.busy}
+          aria-busy={action.busy}
         >
           Schedule silence
         </button>
@@ -154,9 +156,8 @@
     padding: 0.75rem;
   }
 
-  .silence-editor h3,
-  .silence-editor p {
-    margin: 0;
+  h3 {
+    font-weight: 500;
   }
 
   .silence-status,

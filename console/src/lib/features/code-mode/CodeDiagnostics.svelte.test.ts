@@ -27,6 +27,20 @@ function decision(id: string) {
   };
 }
 
+function binding(id: string) {
+  return {
+    id,
+    root_id: id,
+    conversation: `conversation-${id}`,
+    account_id: 'account',
+    principal: 'principal',
+    pins: [],
+    route_id: 'route',
+    api_key_id: 'key',
+    created_at: '2026-01-01T00:00:00Z'
+  };
+}
+
 function render() {
   return mountWithState(
     CodeDiagnostics,
@@ -95,4 +109,37 @@ it('shows lookup errors without hiding successful decisions', async () => {
   expect(target.textContent).not.toContain(
     'No decision recorded for this attempt'
   );
+});
+
+it('keeps trees on screen but unretirable while the next page loads', async () => {
+  const held = Promise.withResolvers<Response>();
+  serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname !== '/api/v1/code/bindings')
+      return json({ title: 'Unexpected request', status: 404 }, 404);
+    return url.searchParams.has('cursor')
+      ? held.promise
+      : json({ items: [binding('first')], next_cursor: 'next' });
+  });
+  const { target } = mountWithState(CodeDiagnostics, {
+    projectId: 'project',
+    kind: 'bindings',
+    allowed: true
+  });
+  await eventually(() =>
+    expect(target.textContent).toContain('conversation-first')
+  );
+  findButton(target, 'Next')?.click();
+  await eventually(() =>
+    expect(findButton(target, 'Next')?.disabled).toBe(true)
+  );
+  expect(target.textContent).toContain('conversation-first');
+  expect(findButton(target, 'Retire entire tree')?.disabled).toBe(true);
+
+  held.resolve(json({ items: [binding('second')] }));
+  await eventually(() =>
+    expect(target.textContent).toContain('conversation-second')
+  );
+  expect(target.textContent).not.toContain('conversation-first');
+  expect(findButton(target, 'Retire entire tree')?.disabled).toBe(false);
 });

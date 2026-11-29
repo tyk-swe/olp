@@ -25,11 +25,13 @@
     current,
     projects,
     saved,
-    reload
+    reload,
+    cancel
   }: {
     current: Sink | null;
     projects: { id: string; name: string }[];
     reload?: () => void;
+    cancel?: () => void;
     saved: (value: Sink) => Promise<void>;
   } = $props();
   const id = $props.id();
@@ -152,11 +154,6 @@
   <label class="check-field">
     <input type="checkbox" bind:checked={draft.enabled} />Enabled
   </label>
-  <div class="page-actions">
-    <button class="button button-primary" disabled={action.busy}>
-      Save export
-    </button>
-  </div>
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
@@ -168,4 +165,23 @@
     >
       {action.error}
     </p>{/if}
+  <div class="form-actions is-sticky">
+    <button
+      class="button button-primary"
+      disabled={action.busy}
+      aria-busy={action.busy}
+    >
+      Save export
+    </button>
+    {#if cancel}
+      <button
+        class="button button-secondary"
+        type="button"
+        disabled={action.busy}
+        onclick={cancel}
+      >
+        Cancel
+      </button>
+    {/if}
+  </div>
 </form>

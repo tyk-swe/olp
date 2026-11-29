@@ -5,7 +5,6 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import ExportSinksPanel from './ExportSinksPanel.svelte';
   import CapturePoliciesPanel from './CapturePoliciesPanel.svelte';
-  import './observability.css';
 
   let { view }: { view: 'telemetry' | 'capture' } = $props();
   const access = useRole();
@@ -28,20 +27,18 @@
   }
 </script>
 
-<div class="observability-panel">
-  {#if view === 'telemetry'}
-    <ExportSinksPanel
-      {canManageInstallation}
-      {canManageProjects}
-      {canMutate}
-      memberships={memberships.data ?? []}
-    />
-  {:else}
-    <CapturePoliciesPanel
-      {canManageInstallation}
-      {canManageProjects}
-      {canMutate}
-      {ownerOnly}
-    />
-  {/if}
-</div>
+{#if view === 'telemetry'}
+  <ExportSinksPanel
+    {canManageInstallation}
+    {canManageProjects}
+    {canMutate}
+    memberships={memberships.data ?? []}
+  />
+{:else}
+  <CapturePoliciesPanel
+    {canManageInstallation}
+    {canManageProjects}
+    {canMutate}
+    {ownerOnly}
+  />
+{/if}

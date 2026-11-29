@@ -12,7 +12,6 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
-  import { loadingWhileFetching } from './listQuery';
 
   const initialProject = page.url?.searchParams.get('project_id') ?? '';
   const initialDelegationID = page.url?.searchParams.get('delegation_id') ?? '';
@@ -43,18 +42,16 @@
   }}
 >
   <label class="form-field">
-    Project <select name="project" class="form-field" bind:value={project}>
-      <option value="">
-        All authorized projects
-      </option>{#each !projects.isFetching && !projects.error ? (projects.data ?? []) : [] as value (value.id)}<option
-          value={value.id}
-        >
-          {value.name}
-        </option>{/each}
+    Project
+    <select name="project" bind:value={project}>
+      <option value="">All authorized projects</option>
+      {#each projects.data ?? [] as value (value.id)}
+        <option value={value.id}>{value.name}</option>
+      {/each}
     </select>
   </label>
   <label class="form-field">
-    Delegation ID <input class="form-field" bind:value={delegationID} />
+    Delegation ID <input bind:value={delegationID} />
   </label>
   <button class="button button-secondary" type="submit">Filter</button>
 </form>
@@ -62,12 +59,13 @@
     {errorMessage(projects.error)}
   </Callout>{/if}
 <QueryView
-  query={loadingWhileFetching(delegations)}
+  query={delegations}
   loading="Loading delegations…"
-  emptyWhen={!delegations.data?.items.length}
+  updating={delegations.isFetching}
+  emptyWhen={!delegations.isPlaceholderData && !delegations.data?.items.length}
 >
   {#snippet empty()}<EmptyState title="No delegations in this view" />{/snippet}
-  <ScrollTable label="Delegations">
+  <ScrollTable label="Delegations" busy={delegations.isFetching}>
     <table class="data-table">
       <thead>
         <tr>

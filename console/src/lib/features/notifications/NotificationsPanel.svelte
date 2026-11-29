@@ -7,7 +7,6 @@
   import NotificationDestinations from './NotificationDestinations.svelte';
   import NotificationRules from './NotificationRules.svelte';
   import NotificationDeliveries from './NotificationDeliveries.svelte';
-  import './notifications.css';
 
   let { view }: { view: 'destinations' | 'rules' | 'deliveries' } = $props();
 
@@ -26,24 +25,22 @@
   </Callout>
 {/if}
 
-<div class="notifications-panel">
-  {#if view === 'destinations'}
-    <NotificationDestinations
-      {canManage}
-      {installationWide}
-      canDelete={access.allows(
-        'DELETE /api/v1/notifications/destinations/{notification_destination_id}'
-      )}
-    />
-  {:else if view === 'rules'}
-    <NotificationRules
-      {canManage}
-      {installationWide}
-      canDelete={access.allows(
-        'DELETE /api/v1/notifications/rules/{notification_rule_id}'
-      )}
-    />
-  {:else}
-    <NotificationDeliveries />
-  {/if}
-</div>
+{#if view === 'destinations'}
+  <NotificationDestinations
+    {canManage}
+    {installationWide}
+    canDelete={access.allows(
+      'DELETE /api/v1/notifications/destinations/{notification_destination_id}'
+    )}
+  />
+{:else if view === 'rules'}
+  <NotificationRules
+    {canManage}
+    {installationWide}
+    canDelete={access.allows(
+      'DELETE /api/v1/notifications/rules/{notification_rule_id}'
+    )}
+  />
+{:else}
+  <NotificationDeliveries />
+{/if}

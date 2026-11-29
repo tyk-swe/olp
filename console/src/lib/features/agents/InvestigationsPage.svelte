@@ -12,7 +12,6 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { agentQueries } from './queries';
   import ListPager from './ListPager.svelte';
-  import { loadingWhileFetching } from './listQuery';
   import ProjectFilter from './ProjectFilter.svelte';
 
   const access = useRole();
@@ -45,14 +44,16 @@
   }}
 />
 <QueryView
-  query={loadingWhileFetching(investigations)}
+  query={investigations}
   loading="Loading investigations…"
-  emptyWhen={!investigations.data?.items.length}
+  updating={investigations.isFetching}
+  emptyWhen={!investigations.isPlaceholderData &&
+    !investigations.data?.items.length}
 >
   {#snippet empty()}<EmptyState
       title="No investigations in this view"
     />{/snippet}
-  <ScrollTable label="Investigations">
+  <ScrollTable label="Investigations" busy={investigations.isFetching}>
     <table class="data-table">
       <thead>
         <tr>

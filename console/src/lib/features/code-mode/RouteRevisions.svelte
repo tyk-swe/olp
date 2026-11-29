@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { listCodeRevisions } from '#lib/features/code-mode/api.js';
   import {
     emptyCursorHistory,
@@ -13,35 +13,43 @@
   const paging = $state(emptyCursorHistory());
   const revisions = createQuery(() => ({
     queryKey: codeKeys.revisions(id, paging.cursor),
-    queryFn: ({ signal }) => listCodeRevisions(id, paging.cursor, signal)
+    queryFn: ({ signal }) => listCodeRevisions(id, paging.cursor, signal),
+    placeholderData: keepPreviousData
   }));
 </script>
 
 <section aria-label="Published route revisions">
   <h3>Published route revisions</h3>
-  <p>
+  <p class="section-help">
     Provider connections are frozen at publication. Connection edits require a
-    new publication; account and key permissions remain live.
+    new publication, while account and key permissions remain live.
   </p>
-  <QueryView query={revisions} loading="Loading revisions…">
+  <QueryView
+    query={revisions}
+    loading="Loading revisions…"
+    updating={revisions.isPlaceholderData}
+  >
     <ul>
       {#each revisions.data?.items ?? [] as revision (revision.id)}<li>
           <strong>Revision {revision.route.revision}</strong> · {formatDate(
             revision.route.published_at
-          )} · {revision.route.enabled ? 'enabled' : 'disabled'}
-          <p>
+          )} · {revision.route.enabled ? 'Enabled' : 'Disabled'}
+          <p class="section-help">
             Pool {revision.route.pool_id} · {revision.route.models.join(', ')}
           </p>
-          <p>
+          <p class="section-help">
             Codex CLI identity compatibility {revision.route.codex_cli_identity
               ? 'enabled. Codex subscription requests with no nonblank Originator receive Originator=codex_cli_rs. Explicit identity headers and prompts are preserved. This may violate provider terms and risk account suspension.'
               : 'disabled. Identity headers and prompts are preserved.'}
           </p>
           <code>{revision.id}</code>
-        </li>{:else}<li>No published revisions.</li>{/each}
+        </li>{:else}<li class="section-help">No published revisions.</li>{/each}
     </ul>
     <CursorPagination
-      {...cursorPaginationProps(paging, revisions.data?.nextCursor)}
+      {...cursorPaginationProps(
+        paging,
+        revisions.isPlaceholderData ? undefined : revisions.data?.nextCursor
+      )}
       label="Revision pages"
     />
   </QueryView>
@@ -50,9 +58,9 @@
 <style>
   section {
     display: grid;
-    gap: 0.75rem;
-    padding: 1rem;
-    border: 1px solid var(--border);
+    gap: var(--space-tight);
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
   }
   h3,
   strong {
@@ -61,10 +69,10 @@
   li {
     padding: 0.75rem 0;
   }
-  p,
+  li + li {
+    border-top: 1px solid var(--border-hairline);
+  }
   code {
-    color: var(--foreground-subtle);
     overflow-wrap: anywhere;
-    line-height: 1.6;
   }
 </style>

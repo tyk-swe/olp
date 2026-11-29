@@ -7,7 +7,12 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { notificationKeys } from './notificationKeys';
-  import { canChangeNotification } from './presentation';
+  import {
+    canChangeNotification,
+    configurationLabel,
+    subjectLabel,
+    windowLabel
+  } from './presentation';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -238,30 +243,6 @@
       }
     );
   }
-
-  function subjectLabel(rule: NotificationRule) {
-    if (rule.event === 'provider.grant.lapsed') return 'Every provider';
-    if (rule.subject_id == null) return '—';
-    return `${rule.subject_kind === 'api_key' ? 'API key' : 'Budget group'} · ${rule.subject_name ?? rule.subject_id}`;
-  }
-
-  function configurationLabel(rule: NotificationRule) {
-    const parts = Object.entries(rule.configuration ?? {}).map(
-      ([key, value]) => `${key}=${String(value)}`
-    );
-    return parts.length ? parts.join(', ') : '—';
-  }
-
-  // Budget windows follow the installation's budget time zone, which may
-  // change, so the labels name no zone.
-  function windowLabel(windowKind: NotificationRule['window_kind']) {
-    if (!windowKind) return '—';
-    return windowKind === 'day'
-      ? 'Budget day'
-      : windowKind === 'week'
-        ? 'Budget week'
-        : 'Budget month';
-  }
 </script>
 
 {#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
@@ -300,7 +281,9 @@
 <QueryView
   query={rules}
   loading="Loading rules…"
+  updating={rules.isFetching}
   failure="Rules are unavailable."
+  keepOnRefreshError
   emptyWhen={!(rules.data ?? []).length}
 >
   {#snippet empty()}
@@ -308,7 +291,7 @@
       Rules decide which events send an alert, and to which destination.
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Notification rules">
+  <ScrollTable label="Notification rules" busy={rules.isFetching}>
     <table class="data-table" bind:this={table}>
       <thead>
         <tr>
@@ -348,50 +331,50 @@
                   queryKey: notificationKeys.rules()
                 });
               }}
-              {subjectLabel}
-              {windowLabel}
             />
           {:else}
             <tr>
               <td>
-                <strong>{rule.name}</strong><br /><small>
+                <strong>{rule.name}</strong><small>
                   {rule.project_name ?? 'Installation-wide'}
                 </small>
               </td><td>{notificationEvents[rule.event].label}</td><td>
                 {subjectLabel(rule)}
               </td><td>{windowLabel(rule.window_kind)}</td><td>
-                <span class="mono">{configurationLabel(rule)}</span>
+                {configurationLabel(rule)}
               </td><td>{rule.destination_name}</td><td>
                 {rule.enabled ? 'Yes' : 'No'}
               </td>{#if canManage || installationWide}<td>
-                  {#if canChange(rule)}<button
-                      class="text-button"
-                      type="button"
-                      disabled={edit.busy}
-                      onclick={() => startRuleEdit(rule)}
-                    >
-                      Edit
-                    </button><button
-                      class="text-button"
-                      type="button"
-                      disabled={toggle.busy}
-                      onclick={() => toggleRule(rule)}
-                    >
-                      {rule.enabled ? 'Disable' : 'Enable'}
-                    </button>
-                    {#if canDelete}<ConfirmAction
-                        danger
-                        label="Delete rule"
-                        description={`Delete ${rule.name}. Referenced resources cannot be deleted`}
-                        identity={`${rule.id}:${rule.etag}`}
-                        run={(requestId) =>
-                          deleteNotificationRule(rule, requestId)}
-                        done={async () => {
-                          await queryClient.invalidateQueries({
-                            queryKey: notificationKeys.root
-                          });
-                        }}
-                      />{/if}{/if}
+                  {#if canChange(rule)}<div class="row-actions">
+                      <button
+                        class="button button-quiet button-sm"
+                        type="button"
+                        disabled={edit.busy}
+                        onclick={() => startRuleEdit(rule)}
+                      >
+                        Edit
+                      </button><button
+                        class="button button-quiet button-sm"
+                        type="button"
+                        disabled={toggle.busy}
+                        onclick={() => toggleRule(rule)}
+                      >
+                        {rule.enabled ? 'Disable' : 'Enable'}
+                      </button>
+                      {#if canDelete}<ConfirmAction
+                          danger
+                          label="Delete rule"
+                          description={`Delete ${rule.name}. Referenced resources cannot be deleted.`}
+                          identity={`${rule.id}:${rule.etag}`}
+                          run={(requestId) =>
+                            deleteNotificationRule(rule, requestId)}
+                          done={async () => {
+                            await queryClient.invalidateQueries({
+                              queryKey: notificationKeys.root
+                            });
+                          }}
+                        />{/if}
+                    </div>{/if}
                 </td>{/if}
             </tr>
           {/if}
@@ -400,3 +383,16 @@
     </table>
   </ScrollTable>
 </QueryView>
+
+<style>
+  td small {
+    display: block;
+    color: var(--foreground-muted);
+  }
+
+  .row-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-tight);
+  }
+</style>

@@ -1,7 +1,8 @@
 <script lang="ts">
   import AccountDrainControl from './AccountDrainControl.svelte';
   import AccountStatus from './AccountStatus.svelte';
-  import { formatDate } from '#lib/format.js';
+  import ResourceCard from './ResourceCard.svelte';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import {
     adapterLabel,
     allowanceEvidenceLabel,
@@ -28,28 +29,27 @@
   } = $props();
 </script>
 
-<p>
-  Eligibility depends on grant authority, serving cooldowns and observed
-  allowance. Unknown serving health means no qualified observation. Enrollment
-  is not an inference test. A rejected refresh lapses the grant and requires
-  enrollment again. Passing a retry or reset time permits a new attempt without
-  changing the reported allowance. Provider allowance is separate from local
-  budgets and reported usage
+<p class="section-help">
+  Eligibility depends on the grant, serving cooldowns and observed allowance.
+  Unknown health means nothing was observed, enrollment does not test inference,
+  a rejected refresh lapses the grant until you enroll again, and a passed retry
+  or reset time permits a new attempt without changing the reported allowance,
+  which is separate from local budgets and usage.
 </p>
 {#each items as account (account.id)}
-  <article class="card">
-    <div class="actions">
-      <h3>{account.name}</h3>
-      {#if allowed}<button
-          class="button button-secondary"
-          type="button"
-          disabled={busy}
-          onclick={() => onEdit(account)}
-        >
-          Edit account
-        </button><AccountDrainControl {account} disabled={busy} />{/if}
-    </div>
-    <dl>
+  {#snippet actions()}
+    <button
+      class="button button-secondary button-sm"
+      type="button"
+      disabled={busy}
+      onclick={() => onEdit(account)}
+    >
+      Edit account
+    </button>
+    <AccountDrainControl {account} disabled={busy} />
+  {/snippet}
+  <ResourceCard title={account.name} actions={allowed ? actions : undefined}>
+    <dl class="detail-list">
       <dt>Subscription</dt>
       <dd><span class="badge">{adapterLabel(account.adapter)}</span></dd>
       {#if showsExtraUsage(account.adapter)}
@@ -70,7 +70,7 @@
       <dd>
         {account.grant_state === 'lapsed'
           ? 'Grant lapsed, enroll again'
-          : account.grant_state}
+          : stateTitle(account.grant_state)}
       </dd>
       <dt>Serving health</dt>
       <dd>
@@ -144,7 +144,7 @@
             )} · Reset {account.allowance.resets_at
               ? formatDate(account.allowance.resets_at)
               : 'Unknown'}{/if}
-        {:else}Unknown — no provider observation{/if}
+        {:else}Unknown, no provider observation{/if}
       </dd>
       {#if account.allowance?.credits}
         <dt>Provider-reported credits</dt>
@@ -157,42 +157,5 @@
         </dd>
       {/if}
     </dl>
-  </article>
+  </ResourceCard>
 {/each}
-
-<style>
-  .actions {
-    display: flex;
-    gap: 0.65rem;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  h3 {
-    flex: 1;
-    font-weight: 600;
-  }
-  article {
-    display: grid;
-    gap: 1rem;
-    padding: 1.25rem;
-  }
-  dl {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1fr) 3fr;
-    gap: 0.6rem 1rem;
-  }
-  dt {
-    font-weight: 500;
-  }
-  dd,
-  p {
-    color: var(--foreground-subtle);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 40rem) {
-    dl {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>

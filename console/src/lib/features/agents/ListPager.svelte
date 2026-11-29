@@ -15,6 +15,7 @@
       data?: { nextCursor?: string | null };
       isError: boolean;
       isFetching: boolean;
+      isPlaceholderData: boolean;
       refetch: () => Promise<unknown>;
     };
     label: string;
@@ -23,9 +24,10 @@
 
 <div class="list-controls">
   <button
-    class="button button-secondary"
+    class="button button-secondary button-sm"
     type="button"
     disabled={query.isFetching}
+    aria-busy={query.isFetching}
     onclick={() => query.refetch()}
   >
     Refresh
@@ -33,7 +35,9 @@
   <CursorPagination
     {...cursorPaginationProps(
       pagination,
-      query.isError || query.isFetching ? null : query.data?.nextCursor
+      query.isError || query.isFetching || query.isPlaceholderData
+        ? null
+        : query.data?.nextCursor
     )}
     {label}
   />
