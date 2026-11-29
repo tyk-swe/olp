@@ -22,7 +22,7 @@ it('holds the owner form until the server can read a setup token', async () => {
   const { target } = mountWithState(SetupPage, { onDone: vi.fn() });
 
   await eventually(() =>
-    expect(target.querySelector('[role="alert"] h2')?.textContent).toBe(
+    expect(target.querySelector('[role="alert"] h1')?.textContent).toBe(
       'No setup token on the server'
     )
   );

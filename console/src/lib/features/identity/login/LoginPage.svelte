@@ -12,7 +12,10 @@
   } from '#lib/session/api.js';
   import { login as passwordLogin } from '#lib/session/authentication.js';
   import { oidcFailureMessage } from '#lib/features/identity/login/oidcFailure.js';
+  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { readResult } from '#lib/editing/result.js';
@@ -27,6 +30,7 @@
   const login = useAction<LoginField>(undefined, 'authentication');
   const busy = $derived(login.key === 'password');
   const ssoBusy = $derived(login.key === 'sso');
+  const samlBusy = $derived(login.key === 'saml');
   let capabilitiesLoading = $state(true);
   let capabilitiesError = $state('');
   const oidcError = $derived(
@@ -94,7 +98,7 @@
       (authorizationUrl) => {
         window.location.assign(authorizationUrl);
       },
-      { key: 'sso', fallback: 'SAML sign-in could not be started.' }
+      { key: 'saml', fallback: 'SAML sign-in could not be started.' }
     );
   }
   async function loadCapabilities() {
@@ -128,173 +132,135 @@
 <PageTitle title="Sign in" />
 
 <SetupFrame>
-  <div class="heading">
-    <p class="eyebrow">Operator console</p>
-    <h1>Sign in</h1>
-    <p>Sign in to manage {branding.data?.name ?? 'this installation'}.</p>
-  </div>
+  <PageHeader
+    title="Sign in"
+    description="Sign in to manage {branding.data?.name ??
+      'this installation'}."
+  />
 
-  {#if sessionExpired}<p class="session-notice" role="status">
-      Your session ended. Sign in to continue.
-    </p>{/if}
+  <div class="sign-in">
+    {#if sessionExpired}
+      <Callout tone="warning">Your session ended. Sign in to continue.</Callout>
+    {/if}
 
-  {#if oidcError}<div class="form-alert" role="alert">{oidcError}</div>{/if}
+    {#if oidcError}<Callout tone="danger">{oidcError}</Callout>{/if}
 
-  {#if login.error}<div class="form-alert" role="alert">{login.error}</div>{/if}
+    {#if login.error}<Callout tone="danger">{login.error}</Callout>{/if}
 
-  {#if capabilitiesLoading}
-    <p class="capabilities-status" role="status">Loading sign-in options…</p>
-  {:else if capabilitiesError}
-    <div class="form-alert" role="alert">
-      <p>Sign-in options could not be loaded. {capabilitiesError}</p>
+    {#if capabilitiesLoading}
+      <Skeleton label="Loading sign-in options…" rows={3} />
+    {:else if capabilitiesError}
+      <Callout tone="danger">
+        Sign-in options could not be loaded. {capabilitiesError}
+        {#snippet actions()}<button
+            class="button button-secondary button-sm"
+            type="button"
+            onclick={loadCapabilities}
+          >
+            Retry
+          </button>{/snippet}
+      </Callout>
+    {/if}
+
+    {#if capabilities.local_login_enabled}
+      <form onsubmit={submit} novalidate>
+        <FormField label="Email" error={login.fieldErrors.email}>
+          {#snippet control(attributes)}
+            <input
+              {...attributes}
+              type="email"
+              autocomplete="username"
+              bind:value={email}
+              disabled={login.busy}
+            />
+          {/snippet}
+        </FormField>
+        <FormField label="Password" error={login.fieldErrors.password}>
+          {#snippet control(attributes)}
+            <input
+              {...attributes}
+              type="password"
+              autocomplete="current-password"
+              bind:value={password}
+              disabled={login.busy}
+            />
+          {/snippet}
+        </FormField>
+        <button
+          class="button button-primary"
+          type="submit"
+          disabled={login.busy}
+          aria-busy={busy}
+        >
+          {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+    {/if}
+
+    {#if capabilities.local_login_enabled && (capabilities.oidc_login_enabled || capabilities.saml_login_enabled)}
+      <div class="divider"><span>or</span></div>
+    {/if}
+
+    {#if capabilities.oidc_login_enabled}
+      <a
+        class={[
+          'button',
+          capabilities.local_login_enabled
+            ? 'button-secondary'
+            : 'button-primary'
+        ]}
+        href={oidcHref()}
+        data-sveltekit-reload
+        aria-disabled={login.busy}
+        aria-busy={ssoBusy}
+        onclick={beginSso}
+      >
+        {ssoBusy ? 'Starting single sign-on…' : 'Continue with single sign-on'}
+      </a>
+    {:else if !capabilitiesLoading && !capabilitiesError && !capabilities.local_login_enabled && !capabilities.saml_login_enabled}
+      <Callout tone="danger">No sign-in method is currently available.</Callout>
+    {/if}
+
+    {#if !capabilitiesLoading && !capabilitiesError && capabilities.saml_login_enabled}
       <button
-        class="button button-secondary"
+        class={[
+          'button',
+          capabilities.local_login_enabled || capabilities.oidc_login_enabled
+            ? 'button-secondary'
+            : 'button-primary'
+        ]}
         type="button"
-        onclick={loadCapabilities}
+        disabled={login.busy}
+        aria-busy={samlBusy}
+        onclick={samlLogin}
       >
-        Retry
+        Continue with SAML
       </button>
-    </div>
-  {/if}
-
-  {#if capabilities.local_login_enabled}
-    <form onsubmit={submit} novalidate>
-      <FormField label="Email" error={login.fieldErrors.email}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="email"
-            autocomplete="username"
-            bind:value={email}
-            disabled={busy || ssoBusy}
-          />
-        {/snippet}
-      </FormField>
-      <FormField label="Password" error={login.fieldErrors.password}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="password"
-            autocomplete="current-password"
-            bind:value={password}
-            disabled={busy || ssoBusy}
-          />
-        {/snippet}
-      </FormField>
-      <button
-        class="button button-primary"
-        type="submit"
-        disabled={busy || ssoBusy}
-        aria-busy={busy}
-      >
-        {busy ? 'Signing in…' : 'Sign in'}
-      </button>
-    </form>
-  {/if}
-
-  {#if capabilities.oidc_login_enabled}
-    {#if capabilities.local_login_enabled}<div class="divider">
-        <span>or</span>
-      </div>{/if}
-    <a
-      class="button button-secondary oidc"
-      class:busy={ssoBusy || busy}
-      href={oidcHref()}
-      data-sveltekit-reload
-      aria-disabled={ssoBusy || busy}
-      aria-busy={ssoBusy}
-      onclick={beginSso}
-    >
-      {ssoBusy ? 'Starting single sign-on…' : 'Continue with single sign-on'}
-    </a>
-  {:else if !capabilitiesLoading && !capabilitiesError && !capabilities.local_login_enabled && !capabilities.saml_login_enabled}
-    <div class="form-alert" role="alert">
-      No sign-in method is currently available.
-    </div>
-  {/if}
-  {#if !capabilitiesLoading && !capabilitiesError && capabilities.saml_login_enabled}<button
-      class="button button-secondary oidc"
-      disabled={busy || ssoBusy}
-      onclick={samlLogin}
-    >
-      Continue with SAML
-    </button>{/if}
+    {/if}
+  </div>
 </SetupFrame>
 
 <style>
-  .heading {
-    margin-bottom: 1.5rem;
-  }
-  h1 {
-    margin: 0;
-    font-size: 1.75rem;
-    font-weight: 400;
-    letter-spacing: -0.031em;
-    line-height: 1.1;
-  }
-  .heading > p:last-child {
-    margin: 0.6rem 0 0;
-    color: var(--foreground-muted);
-  }
+  .sign-in,
   form {
     display: grid;
-    gap: 0.9rem;
-    margin-top: 0.4rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space);
   }
-  form input {
-    min-height: 2.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--foreground);
-    transition: border-color var(--motion);
-  }
-  form input:hover:not(:disabled) {
-    border-color: var(--border-strong);
-  }
-  form .button {
-    margin-top: 0.45rem;
-  }
-  .form-alert {
-    margin-bottom: 1rem;
-    padding: 0.7rem 0.8rem;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-control);
-    background: var(--danger-soft);
-    color: var(--danger);
-  }
-  .capabilities-status {
-    margin: 0;
-    color: var(--foreground-muted);
-  }
-  .session-notice {
-    margin: 0 0 1rem;
-    padding: 0.7rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--warning-soft);
-    color: var(--foreground);
-  }
+
   .divider {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    margin: 1.25rem 0;
     color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
   }
+
   .divider::before,
   .divider::after {
     height: 1px;
     flex: 1;
     background: var(--border);
     content: '';
-  }
-  .oidc {
-    width: 100%;
-  }
-  .oidc.busy {
-    opacity: 0.7;
-    pointer-events: none;
   }
 </style>

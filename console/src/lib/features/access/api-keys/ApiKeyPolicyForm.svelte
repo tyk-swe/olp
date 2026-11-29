@@ -11,7 +11,6 @@
   import { createQuery } from '@tanstack/svelte-query';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import ApiKeyOverlaps from './ApiKeyOverlaps.svelte';
-  import NavIcon from '#lib/components/NavIcon.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
 
@@ -205,7 +204,7 @@
           bind:value={form.projectId}
           disabled={!canManage}
         />{:else}<div class="form-field">
-          <span class="scope-label">Project</span><span>
+          <span class="muted">Project</span><span>
             {editing.project_name ?? 'Installation-wide'}
           </span>
         </div>{/if}
@@ -236,7 +235,7 @@
   {#if publicationBlocked}<p class="section-help" role="status">
       Save the routing policy before publishing this key.
     </p>{/if}
-  {#if canManage || !editing}<div class="form-actions">
+  {#if canManage || !editing}<div class="form-actions is-sticky">
       <button
         class="button button-secondary"
         type="button"
@@ -249,6 +248,7 @@
         class="button button-primary"
         type="submit"
         disabled={!canManage || Boolean(busy) || publicationBlocked}
+        aria-busy={busy === 'create' || busy === 'update'}
       >
         {busy === 'create'
           ? 'Creating securely…'
@@ -259,33 +259,30 @@
                 ? 'Save and publish'
                 : 'Save policy'
               : 'Create and show key'}
-        <NavIcon name="arrow" />
       </button>
     </div>{/if}
 </form>
 
 <style>
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
   .key-form {
     display: grid;
     max-width: 66rem;
-    gap: 2rem;
+    gap: 1.5rem;
     margin-top: 1.5rem;
-    padding: 1.5rem;
+    padding: var(--pad-card);
   }
-  .scope-label {
-    display: block;
-    margin-bottom: 0.3rem;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
+
+  .key-form > :global(section) {
+    display: grid;
+    gap: var(--space);
   }
+
+  .key-form > :global(section ~ section) {
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-hairline);
+  }
+
   .form-actions {
-    display: flex;
     justify-content: flex-end;
   }
 </style>

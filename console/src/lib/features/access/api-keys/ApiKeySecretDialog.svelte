@@ -9,10 +9,10 @@
   import { errorMessage } from '#lib/management/http.js';
   import { readResult } from '#lib/editing/result.js';
   import type { ApiKeySecret } from '#lib/features/access/api-keys/api.js';
-  import { copyText } from '#lib/clipboard.js';
-  import NavIcon from '#lib/components/NavIcon.svelte';
+  import Callout from '#lib/components/Callout.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
-  import { slidingIndicator } from '#lib/components/indicator.js';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import {
     SDK_OPTIONS,
     sdkLabel,
@@ -33,10 +33,18 @@
     onClose: () => void;
   } = $props();
 
+  const SDK_TABS: Record<ApiKeySdk, string> = {
+    openai: 'OpenAI Python',
+    anthropic: 'Anthropic TS',
+    gemini: 'Gemini TS'
+  };
+  const sdkItems = SDK_OPTIONS.map((option) => ({
+    value: option,
+    label: SDK_TABS[option]
+  }));
+
   let sdk = $state<ApiKeySdk>('openai');
   let endpoint = $state('');
-  let copied = $state('');
-  let copyError = $state('');
   let testState = $state<'idle' | 'running' | 'passed' | 'failed'>('idle');
   let testMessage = $state('');
   // Each connection test claims a run number; switching SDK or starting a new
@@ -55,42 +63,13 @@
     endpoint = window.location.origin;
   });
 
-  async function copy(value: string, label: string) {
-    if (!(await copyText(value))) {
-      copied = '';
-      copyError = 'Clipboard access is unavailable. Copy the value manually.';
-      return;
-    }
-    copyError = '';
-    copied = label;
-    setTimeout(() => {
-      if (copied === label) copied = '';
-    }, 1800);
-  }
-
-  function selectSdk(option: ApiKeySdk) {
+  function selectSdk(value: string) {
+    const option = SDK_OPTIONS.find((candidate) => candidate === value);
+    if (!option) return;
     sdk = option;
     testRun += 1;
     testState = 'idle';
     testMessage = '';
-  }
-
-  function moveSdkTab(event: KeyboardEvent, index: number) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? SDK_OPTIONS.length - 1
-          : (index +
-              (event.key === 'ArrowRight' ? 1 : -1) +
-              SDK_OPTIONS.length) %
-            SDK_OPTIONS.length;
-    selectSdk(SDK_OPTIONS[next]);
-    requestAnimationFrame(() =>
-      document.getElementById(`sdk-tab-${SDK_OPTIONS[next]}`)?.focus()
-    );
   }
 
   async function testGeneratedKey() {
@@ -122,238 +101,111 @@
   {onClose}
 >
   {#snippet children(close)}
-    <span class="secret-icon" aria-hidden="true">
-      <NavIcon name="key" size={26} />
-    </span>
-    <div class="secret-row">
-      <code>{secret.secret}</code><button
-        class="button button-secondary"
-        type="button"
-        onclick={() => copy(secret.secret, 'secret')}
-      >
-        {copied === 'secret' ? 'Copied' : 'Copy key'}
-      </button>
-    </div>
-    {#if 'overlap_expires_at' in secret && secret.overlap_expires_at}<p
-        class="section-help"
-      >
-        The previous secret remains valid until {formatDate(
-          secret.overlap_expires_at
-        )}.
-      </p>{/if}
-    {#if copyError}<div class="inline-problem" role="alert">
-        {copyError}
-      </div>{/if}
-    {#if services.gatewayAvailable}
-      <div class="snippet-heading">
-        <div>
-          <strong>Test with a vendor SDK</strong><small>
-            Route slugs are sent as the model.
-          </small>
-        </div>
-        <div
-          class="tabs slide-indicator"
-          role="tablist"
-          aria-label="SDK language"
-          use:slidingIndicator={sdk}
-        >
-          {#each SDK_OPTIONS as option, index (option)}<button
-              id={`sdk-tab-${option}`}
-              class:active={sdk === option}
-              role="tab"
-              aria-selected={sdk === option}
-              aria-controls={`sdk-panel-${option}`}
-              tabindex={sdk === option ? 0 : -1}
-              type="button"
-              onclick={() => selectSdk(option)}
-              onkeydown={(event) => moveSdkTab(event, index)}
-            >
-              {option === 'openai'
-                ? 'OpenAI Python'
-                : option === 'anthropic'
-                  ? 'Anthropic TS'
-                  : 'Gemini TS'}
-            </button>{/each}
-        </div>
+    <div class="body">
+      <div class="secret-row">
+        <code class="code-block">{secret.secret}</code>
+        <CopyButton value={secret.secret} label="Copy key" />
       </div>
-      <div
-        id={`sdk-panel-${sdk}`}
-        role="tabpanel"
-        aria-labelledby={`sdk-tab-${sdk}`}
-      >
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete snippet.) -->
-        <pre tabindex="0"><code>{snippet}</code></pre>
-      </div>
-      {#if testMessage}<div
-          class:success={testState === 'passed'}
-          class:danger={testState === 'failed'}
-          class="key-test-result"
-          role={testState === 'failed' ? 'alert' : 'status'}
+      {#if 'overlap_expires_at' in secret && secret.overlap_expires_at}<p
+          class="section-help"
         >
-          {testMessage}
-        </div>{/if}
-    {/if}
-    {#if !services.gatewayAvailable}<p class="muted">
-        The key is saved. Gateway requests are not available on this
-        installation yet.
-      </p>{/if}
-    <div class="secret-actions">
+          The previous secret remains valid until {formatDate(
+            secret.overlap_expires_at
+          )}.
+        </p>{/if}
       {#if services.gatewayAvailable}
+        <div class="snippet-heading">
+          <h3>Test with a vendor SDK</h3>
+          <p class="section-help">Route slugs are sent as the model.</p>
+        </div>
+        <SegmentedRadioGroup
+          label="SDK language"
+          name="api-key-sdk"
+          value={sdk}
+          items={sdkItems}
+          onChange={selectSdk}
+        />
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete snippet.) -->
+        <pre
+          class="code-block"
+          tabindex="0"
+          aria-label="{SDK_TABS[sdk]} example"><code>{snippet}</code></pre>
+        {#if testMessage}
+          <Callout tone={testState === 'failed' ? 'danger' : 'success'}>
+            {testMessage}
+          </Callout>
+        {/if}
+      {:else}
+        <p class="muted">
+          The key is saved. Gateway requests are not available on this
+          installation yet.
+        </p>
+      {/if}
+      <div class="form-actions">
+        {#if services.gatewayAvailable}
+          <CopyButton
+            value={snippet}
+            label="Copy snippet"
+            copiedLabel="Snippet copied"
+            class="button button-quiet"
+          />
+          <button
+            class="button button-secondary"
+            type="button"
+            onclick={testGeneratedKey}
+            disabled={testState === 'running'}
+            aria-busy={testState === 'running'}
+          >
+            {testState === 'running' ? 'Testing…' : 'Run connection test'}
+          </button>
+        {/if}
         <button
-          class="button button-secondary"
+          class="button button-primary"
           type="button"
-          onclick={() => copy(snippet, 'snippet')}
+          data-autofocus
+          onclick={close}
         >
-          {copied === 'snippet' ? 'Snippet copied' : 'Copy snippet'}
-        </button><button
-          class="button button-secondary"
-          type="button"
-          onclick={testGeneratedKey}
-          disabled={testState === 'running'}
-        >
-          {testState === 'running' ? 'Testing…' : 'Run connection test'}
-        </button>{/if}<button
-        class="button button-primary"
-        type="button"
-        data-autofocus
-        onclick={close}
-      >
-        I have saved the key
-      </button>
+          I have saved the key
+        </button>
+      </div>
     </div>
   {/snippet}
 </SecretDialog>
 
 <style>
-  .secret-icon {
+  .body {
     display: grid;
-    width: 2.75rem;
-    height: 2.75rem;
-    place-items: center;
-    margin-bottom: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    color: var(--foreground);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space);
   }
+
   .secret-row {
     display: flex;
-    align-items: stretch;
-    margin: 1rem 0;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--canvas);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-tight);
   }
+
   .secret-row code {
     min-width: 0;
-    flex: 1;
-    overflow-x: auto;
-    padding: 0.8rem;
-    font-size: var(--text-body-sm);
+    flex: 1 1 16rem;
   }
-  .secret-row .button {
-    border-width: 0 0 0 1px;
-    border-radius: 0;
+
+  h3,
+  p {
+    margin: 0;
   }
-  .snippet-heading {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-top: 1.5rem;
+
+  h3 {
+    font-size: var(--text-body);
+    font-weight: 600;
   }
-  .snippet-heading > div:first-child {
-    display: grid;
-  }
-  .snippet-heading small {
-    color: var(--foreground-muted);
-  }
-  .tabs {
-    display: flex;
-    gap: 0.25rem;
-    border-bottom: 1px solid var(--border-hairline);
-  }
-  .tabs button {
-    min-height: 2.5rem;
-    padding: 0.5rem 0.65rem;
-    border: 0;
-    border-bottom: 1px solid transparent;
-    background: transparent;
-    color: var(--foreground-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    transition:
-      border-color var(--motion),
-      color var(--motion);
-  }
-  .tabs button:hover {
-    color: var(--foreground);
-  }
-  .tabs button.active {
-    border-color: var(--signal);
-    color: var(--foreground-hover);
-  }
-  .tabs:global([data-indicator]) button.active {
-    border-color: transparent;
-  }
+
   pre {
-    max-height: 18rem;
-    overflow: auto;
-    padding: 1rem;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-control);
-    background: var(--canvas);
-    color: var(--code-foreground);
+    margin: 0;
   }
-  pre code {
-    font-size: var(--text-caption);
-    white-space: pre;
-  }
-  code {
-    font-size: var(--text-caption);
-  }
-  .key-test-result {
-    margin-top: 0.65rem;
-    padding: 0.7rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    color: var(--foreground);
-  }
-  .key-test-result.success {
-    border-color: var(--success);
-    background: var(--success-soft);
-  }
-  .key-test-result.danger {
-    border-color: var(--danger);
-    background: var(--danger-soft);
-  }
-  .secret-actions {
-    display: flex;
+
+  .form-actions {
     justify-content: flex-end;
-    gap: 0.65rem;
-  }
-  @media (forced-colors: active) {
-    pre {
-      border: 1px solid CanvasText;
-      background: Canvas;
-      color: CanvasText;
-    }
-  }
-  @media (max-width: 48rem) {
-    .snippet-heading,
-    .secret-row,
-    .secret-actions {
-      display: grid;
-    }
-    .tabs {
-      overflow-x: auto;
-    }
-    .secret-row .button {
-      border-width: 1px 0 0;
-    }
   }
 </style>

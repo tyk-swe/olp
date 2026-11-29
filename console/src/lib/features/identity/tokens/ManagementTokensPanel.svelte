@@ -2,6 +2,7 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import Callout from '#lib/components/Callout.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -18,7 +19,7 @@
     type TokenDraft,
     type TokenField
   } from './tokenDraft';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { managementTokenKeys } from '#lib/features/identity/tokens/tokenKeys.js';
   import {
     createManagementToken,
@@ -28,7 +29,6 @@
     type ManagementTokenSecret
   } from '#lib/features/identity/tokens/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { copyText } from '#lib/clipboard.js';
   import { errorMessage } from '#lib/management/http.js';
   import {
     cursorPaginationProps,
@@ -38,7 +38,7 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
 
   const write = useAction<TokenField>();
   const createIntent = useMutationIntent();
@@ -55,14 +55,16 @@
   const pagination = $state(emptyCursorHistory());
   let creating = $state(false);
   let tokenSecret = $state<ManagementTokenSecret | null>(null);
-  let copied = $state(false);
-  let copyError = $state('');
 
   const tokens = createQuery(() => ({
     queryKey: managementTokenKeys.page(pagination.cursor),
     queryFn: () => listManagementTokenPage(pagination.cursor),
-    enabled: isOwner
+    enabled: isOwner,
+    placeholderData: keepPreviousData
   }));
+  const nextCursor = $derived(
+    tokens.isPlaceholderData ? undefined : tokens.data?.nextCursor
+  );
   const projects = createQuery(() => ({
     ...projectQueries.all(),
     enabled: isOwner
@@ -71,10 +73,8 @@
     new Map((projects.data ?? []).map((item) => [item.id, item.name]))
   );
 
-  const captureOwner = usePrincipalLifetime(() => {
+  usePrincipalLifetime(() => {
     tokenSecret = null;
-    copied = false;
-    copyError = '';
     creating = false;
   });
 
@@ -147,20 +147,6 @@
       { key: `revoke-${token.id}` }
     );
   }
-
-  async function copySecret() {
-    if (!tokenSecret) return;
-    const isCurrent = captureOwner();
-    const didCopy = await copyText(tokenSecret.secret);
-    if (!isCurrent()) return;
-    if (!didCopy) {
-      copied = false;
-      copyError = 'Clipboard access is unavailable. Copy this token manually.';
-      return;
-    }
-    copyError = '';
-    copied = true;
-  }
 </script>
 
 {#if tokenSecret}
@@ -168,25 +154,18 @@
   <SecretDialog
     title="Copy the token secret now."
     description={`The secret is displayed once and expires at ${formatDate(created.expires_at)}. Store it somewhere safe; it cannot be recovered.`}
-    onClose={() => {
-      tokenSecret = null;
-      copied = false;
-      copyError = '';
-    }}
+    onClose={() => (tokenSecret = null)}
   >
     {#snippet children(close)}
-      <code class="token-secret">{created.secret}</code>
-      {#if copyError}<div class="inline-problem" role="alert">
-          {copyError}
-        </div>{/if}
-      <div class="dialog-actions">
-        <button
+      <code class="code-block">{created.secret}</code>
+      <div class="form-actions">
+        <CopyButton
+          value={created.secret}
+          label="Copy token"
+          copiedLabel="Token copied"
           class="button button-secondary"
-          type="button"
-          onclick={copySecret}
-        >
-          {copied ? 'Token copied' : 'Copy token'}
-        </button><button
+        />
+        <button
           class="button button-primary"
           type="button"
           data-autofocus
@@ -194,9 +173,6 @@
         >
           I have saved it
         </button>
-        <span class="sr-only" aria-live="polite">
-          {copied ? 'Token secret copied to clipboard.' : ''}
-        </span>
       </div>
     {/snippet}
   </SecretDialog>
@@ -251,13 +227,14 @@
     errorTitle="Tokens could not be loaded"
     failure={errorMessage(tokens.error)}
     emptyWhen={!tokens.data?.items.length && pagination.history.length === 0}
+    updating={tokens.isPlaceholderData}
   >
     {#snippet empty()}
       <EmptyState title="No management tokens yet">
         Create one when a script or pipeline needs to manage this installation.
       </EmptyState>
     {/snippet}
-    <ScrollTable label="Management tokens">
+    <ScrollTable label="Management tokens" busy={tokens.isPlaceholderData}>
       <table class="data-table">
         <thead>
           <tr>
@@ -284,7 +261,7 @@
                   class:danger={status(token) === 'revoked'}
                   class="badge"
                 >
-                  {status(token)}
+                  {stateTitle(status(token))}
                 </span>{#if token.revoked_at}<br /><small>
                     Revoked {formatDate(token.revoked_at)}
                   </small>{/if}
@@ -296,10 +273,10 @@
               </td>
               <td>
                 {#if status(token) === 'active'}<button
-                    class="button button-secondary button-danger"
+                    class="button button-danger button-sm"
                     type="button"
                     onclick={() => revoke(token)}
-                    disabled={write.busy}
+                    disabled={write.busy || tokens.isPlaceholderData}
                   >
                     Revoke
                   </button>{/if}
@@ -310,34 +287,19 @@
       </table>
     </ScrollTable>
     <CursorPagination
-      {...cursorPaginationProps(pagination, tokens.data?.nextCursor)}
+      {...cursorPaginationProps(pagination, nextCursor)}
       label="Management token pages"
     />
   </QueryView>
 {/if}
 
 <style>
-  .token-secret {
-    display: block;
-    overflow-x: auto;
-    padding: 0.85rem;
-    border-radius: var(--radius-control);
-    background: var(--code-bg);
-    color: var(--code-foreground);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-  }
-  .dialog-actions {
-    display: flex;
+  .form-actions {
     justify-content: flex-end;
-    gap: 0.65rem;
+    margin-top: var(--space);
   }
+
   td small {
     color: var(--foreground-muted);
-  }
-  @media (max-width: 42rem) {
-    .dialog-actions {
-      display: grid;
-    }
   }
 </style>

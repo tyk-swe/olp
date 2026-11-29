@@ -71,7 +71,7 @@
           </label>
         {/each}
       </fieldset>
-      <div class="page-actions">
+      <div class="form-actions">
         <button class="button button-secondary" type="button" onclick={close}>
           Cancel
         </button>
@@ -79,6 +79,7 @@
           class="button button-primary"
           type="submit"
           disabled={!dirty || saveAction.busy}
+          aria-busy={saveAction.busy}
         >
           {saveAction.busy ? 'Saving…' : 'Save and sign them out'}
         </button>
@@ -92,42 +93,49 @@
     display: grid;
     gap: 1.25rem;
   }
+
   fieldset {
     display: grid;
-    gap: 0.4rem;
+    gap: var(--space-tight);
     margin: 0;
     padding: 0;
     border: 0;
   }
+
   legend {
-    margin-bottom: 0.4rem;
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
+    margin-bottom: var(--space-tight);
+    font-weight: 600;
   }
+
   .option {
     display: flex;
     align-items: start;
     gap: 0.75rem;
-    padding: 0.65rem 0.8rem;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-control);
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-item);
     cursor: pointer;
   }
+
   .option:has(input:checked) {
-    border-color: var(--accent);
-    background: var(--accent-soft);
+    border-color: var(--foreground);
+    background: var(--surface-selected);
   }
+
   .option input {
     margin-top: 0.2rem;
   }
+
   .option span {
     display: grid;
-    gap: 0.1rem;
+    gap: 0.125rem;
   }
+
   .option small {
     color: var(--foreground-muted);
   }
-  .page-actions {
+
+  .form-actions {
     justify-content: flex-end;
   }
 </style>

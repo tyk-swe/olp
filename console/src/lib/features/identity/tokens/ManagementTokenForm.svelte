@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
@@ -111,7 +113,7 @@
   <fieldset>
     <legend>Scopes</legend>
     {#each scopes as scope (scope)}
-      <label class="scope-option">
+      <label class="check-field">
         <input
           type="checkbox"
           checked={draft.scopes.includes(scope)}
@@ -124,7 +126,7 @@
   </fieldset>
   <fieldset>
     <legend>Projects</legend>
-    <label class="scope-option">
+    <label class="check-field">
       <input
         type="radio"
         name="token-projects"
@@ -132,7 +134,7 @@
         onchange={() => (draft.allProjects = true)}
       />All projects
     </label>
-    <label class="scope-option">
+    <label class="check-field">
       <input
         type="radio"
         name="token-projects"
@@ -142,22 +144,21 @@
       />Selected projects
     </label>
     {#if !draft.allProjects}
-      {#if projects.isPending}<span class="inline-status" role="status">
-          Loading projects…
-        </span>{:else if projects.isError}<span
-          class="inline-problem"
-          role="alert"
-        >
+      {#if projects.isPending}
+        <Skeleton label="Loading projects…" rows={2} />
+      {:else if projects.isError}
+        <Callout tone="danger">
           Projects are unavailable.
-          <button
-            class="text-button"
-            type="button"
-            onclick={() => projects.refetch()}
-          >
-            Retry
-          </button>
-        </span>{:else}{#each projects.data ?? [] as project (project.id)}<label
-            class="scope-option"
+          {#snippet actions()}<button
+              class="button button-secondary button-sm"
+              type="button"
+              onclick={() => projects.refetch()}
+            >
+              Retry
+            </button>{/snippet}
+        </Callout>
+      {:else}{#each projects.data ?? [] as project (project.id)}<label
+            class="check-field"
           >
             <input
               type="checkbox"
@@ -189,7 +190,12 @@
     >
       {error}
     </p>{/if}
-  <button class="button button-primary" type="submit" disabled={submitting}>
+  <button
+    class="button button-primary"
+    type="submit"
+    disabled={submitting}
+    aria-busy={submitting}
+  >
     {submitting ? 'Creating…' : 'Create token'}
   </button>
 </form>
@@ -197,39 +203,29 @@
 <style>
   .token-form {
     display: grid;
-    gap: 0.65rem;
+    gap: var(--space);
   }
-  .token-form label {
-    display: grid;
-    gap: 0.4rem;
-    font-weight: 500;
+
+  .token-form > .button {
+    justify-self: start;
   }
-  .token-form fieldset {
+
+  fieldset {
     display: grid;
-    gap: 0.4rem;
+    gap: var(--space-tight);
     margin: 0;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    padding: 0;
+    border: 0;
   }
-  .token-form legend {
-    padding: 0 0.3rem;
-    font-weight: 500;
+
+  legend {
+    margin-bottom: var(--space-tight);
+    font-weight: 600;
   }
-  .scope-option {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-weight: 400;
-  }
-  .scope-option code {
+
+  code {
     margin-left: auto;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
-  }
-  @media (max-width: 64rem) {
-    .token-form {
-      display: grid;
-    }
   }
 </style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import type { OidcIdentityList } from '#lib/domain/profile/api.js';
   import { formatDate } from '#lib/format.js';
   import type { PendingIdentityAction } from '#lib/features/identity/profile/recentAuthentication.js';
@@ -31,27 +33,28 @@
 </script>
 
 <section
-  class="card panel oidc-panel"
+  class="card stack-card oidc-panel"
   aria-labelledby="linked-identities-title"
 >
-  <div>
-    <p class="eyebrow">Federated authentication</p>
-    <h2 id="linked-identities-title">Linked OIDC identities</h2>
-  </div>
+  <h2 id="linked-identities-title">Linked OIDC identities</h2>
   {#if pending}
-    <p class="inline-status" role="status">Loading linked identities…</p>
+    <Skeleton label="Loading linked identities…" rows={2} />
   {:else if failed}
-    <p class="field-error" role="alert">
+    <Callout tone="danger">
       Linked identities are unavailable.
-      <button class="text-button" type="button" onclick={onRetry}>
-        Try again
-      </button>
-    </p>
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={onRetry}
+        >
+          Try again
+        </button>{/snippet}
+    </Callout>
   {:else}
     {#if identities?.items.length}
-      <div class="identity-list">
+      <ul class="identity-list">
         {#each identities.items as identity (identity.id)}
-          <article class="identity-row">
+          <li>
             <div>
               <strong>{identity.email_at_link ?? 'OIDC identity'}</strong>
               <small>{identity.issuer}</small>
@@ -62,7 +65,7 @@
               </small>
             </div>
             <button
-              class="button button-secondary"
+              class="button button-secondary button-sm"
               type="button"
               onclick={() => onUnlink(identity.id, identity.issuer)}
               disabled={!identity.can_unlink || Boolean(busy)}
@@ -72,14 +75,14 @@
             >
               {busy === identity.id ? 'Unlinking…' : 'Unlink'}
             </button>
-          </article>
+          </li>
         {/each}
-      </div>
+      </ul>
     {:else}
-      <p class="security-note">No OIDC identity is linked to this account.</p>
+      <p class="section-help">No OIDC identity is linked to this account.</p>
     {/if}
     {#if pendingAction?.purpose === 'oidc_link'}
-      <p class="security-note">
+      <p class="section-help">
         Your fresh identity verification is ready. Confirm to continue to your
         identity provider.
       </p>
@@ -93,12 +96,12 @@
       </button>
     {/if}
     {#if pendingAction?.purpose === 'oidc_unlink'}
-      <p class="security-note">
+      <p class="section-help">
         Your fresh identity verification is ready. Confirm the selected OIDC
         identity unlink.
       </p>
       <button
-        class="button button-secondary button-danger"
+        class="button button-danger"
         type="button"
         onclick={onCompletePending}
         disabled={Boolean(busy)}
@@ -118,61 +121,48 @@
       </button>{/if}
   {/if}
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
-  <p class="security-note">
+  <p class="section-help">
     The final sign-in method cannot be removed, so OIDC-only accounts stay
     recoverable.
   </p>
 </section>
 
 <style>
-  .panel {
-    display: grid;
-    gap: 1rem;
-    padding: 1.5rem;
-  }
   .oidc-panel {
     grid-column: 1 / -1;
   }
+
   .identity-list {
-    display: grid;
-    gap: 0.65rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  .identity-row {
+
+  li {
     display: flex;
     min-width: 0;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    padding: 1rem;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
+    gap: var(--space);
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--border-hairline);
   }
-  .identity-row > div {
+
+  li > div {
     display: grid;
     min-width: 0;
-    gap: 0.15rem;
+    gap: 0.125rem;
   }
-  .identity-row small {
+
+  small {
     overflow-wrap: anywhere;
     color: var(--foreground-muted);
   }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .security-note {
-    margin: 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
+
   @media (max-width: 40rem) {
-    .panel {
-      padding: 1rem;
-    }
-    .identity-row {
-      display: grid;
+    li {
+      flex-direction: column;
+      align-items: stretch;
     }
   }
 </style>

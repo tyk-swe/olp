@@ -310,3 +310,35 @@ describe('ApiKeysPage editing lifecycle', () => {
     expect(navigation.navigated).toEqual([]);
   });
 });
+
+describe('ApiKeysPage inventory', () => {
+  it('keeps the current keys and holds Next while the next page loads', async () => {
+    const nextPage = Promise.withResolvers<Response>();
+    onTestFinished(() => nextPage.resolve(json({ items: [] })));
+    serve(
+      async (request) => {
+        const url = new URL(request.url);
+        if (url.pathname !== '/api/v1/api-keys') return json({ items: [] });
+        return url.searchParams.has('cursor')
+          ? nextPage.promise
+          : json({ items: [baseKey], next_cursor: 'page-two' });
+      },
+      ['read', 'keys']
+    );
+    const listState = $state(emptyCursorHistory());
+    const { target } = mountWithState(ApiKeysPage, {
+      listState,
+      RoutingPolicyEditor
+    });
+    await eventually(() =>
+      expect(findButton(target, 'Next')?.disabled).toBe(false)
+    );
+
+    clickButton(target, 'Next');
+
+    await eventually(() =>
+      expect(findButton(target, 'Next')?.disabled).toBe(true)
+    );
+    expect(target.textContent).toContain(baseKey.name);
+  });
+});

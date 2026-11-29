@@ -9,7 +9,7 @@
 
 <fieldset {disabled}>
   <legend>Route groups</legend>
-  <p class="muted">
+  <p class="section-help">
     Keys can reference these named sets alongside explicit routes. Empty or
     removed groups grant no routes. Route slugs must belong to this project;
     future slugs may be declared before creation.
@@ -34,7 +34,7 @@
       </div>
       <button
         type="button"
-        class="button button-secondary"
+        class="button button-quiet button-sm"
         onclick={() => (form = form.filter((item) => item.id !== row.id))}
       >
         Remove group {row.name}
@@ -43,7 +43,7 @@
   {/each}
   <button
     type="button"
-    class="button button-secondary"
+    class="button button-secondary button-sm"
     disabled={disabled || form.length >= 64}
     onclick={() =>
       (form = [...form, { id: crypto.randomUUID(), name: '', routes: '' }])}
@@ -54,17 +54,24 @@
 
 <style>
   fieldset {
-    border: 0;
-    padding: 0;
+    min-width: 0;
     margin: 0;
+    padding: 0;
+    border: 0;
   }
+
   legend {
     font-weight: 600;
   }
+
   .group-row {
     display: grid;
     gap: 0.75rem;
-    padding-block: 1rem;
-    border-top: 1px solid var(--border);
+    padding-block: var(--space);
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .group-row button {
+    justify-self: start;
   }
 </style>

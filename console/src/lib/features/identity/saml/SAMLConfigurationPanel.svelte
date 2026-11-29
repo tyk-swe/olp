@@ -3,6 +3,8 @@
   import FormField from '#lib/components/FormField.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
+  import { stateTitle } from '#lib/format.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -57,7 +59,7 @@
       (data) => {
         client.setQueryData(samlKeys.configuration(), data);
         load();
-        notice = 'SAML configuration saved. Pending sign-ins were invalidated.';
+        notify('SAML configuration saved. Pending sign-ins were invalidated.');
       },
       { fallback, serverFields: samlServerFields }
     );
@@ -85,13 +87,12 @@
   }
 </script>
 
-<section class="card" aria-label="SAML configuration">
+<section class="card stack-card" aria-label="SAML configuration">
   <h2>SAML</h2>
-  <p>
+  <p class="section-help">
     Import one trusted identity provider, then register this service provider's
-    metadata with it. OLP requires a separately signed assertion for every
-    browser-initiated sign-in. Unsolicited or encrypted assertions and logout
-    protocols are not accepted.
+    metadata with it. Every browser sign-in needs a separately signed assertion.
+    Unsolicited or encrypted assertions and logout protocols are not accepted.
   </p>
   <QueryView
     {query}
@@ -109,7 +110,7 @@
           {saml.error}
         </p>{/if}
       <fieldset disabled={saml.busy || !editable}>
-        <legend>Identity provider</legend><label class="check">
+        <legend>Identity provider</legend><label class="check-field">
           <input type="checkbox" bind:checked={draft.enabled} />Enable SAML
           sign-in
         </label>
@@ -137,13 +138,14 @@
           {#snippet control(attributes)}
             <textarea
               {...attributes}
+              class="mono"
               bind:value={draft.metadata}
               rows="8"
               required
               maxlength="1048576"></textarea>
           {/snippet}
         </FormField>
-        <div class="fields">
+        <div class="attributes">
           <FormField label="Email attribute" error={saml.fieldErrors.email}>
             {#snippet control(attributes)}
               <input
@@ -182,7 +184,7 @@
               <option value="">
                 Deny unless explicitly mapped
               </option>{#each roles as role (role)}<option value={role}>
-                  {role}
+                  {stateTitle(role)}
                 </option>{/each}
             </select>
           {/snippet}
@@ -192,8 +194,11 @@
           error={saml.fieldErrors.emailMappings}
         >
           {#snippet control(attributes)}
-            <textarea {...attributes} bind:value={draft.emailMappings} rows="4"
-            ></textarea>
+            <textarea
+              {...attributes}
+              class="mono"
+              bind:value={draft.emailMappings}
+              rows="4"></textarea>
           {/snippet}
         </FormField>
         <FormField
@@ -201,24 +206,28 @@
           error={saml.fieldErrors.groupMappings}
         >
           {#snippet control(attributes)}
-            <textarea {...attributes} bind:value={draft.groupMappings} rows="4"
-            ></textarea>
+            <textarea
+              {...attributes}
+              class="mono"
+              bind:value={draft.groupMappings}
+              rows="4"></textarea>
             <small>
               Use arrays of objects with claim_value and role. Exact email
-              mappings take precedence; the highest matching group role wins.
+              mappings take precedence and the highest matching group role wins.
               Existing emails require explicit account linking.
             </small>
           {/snippet}
         </FormField>
-        {#if query.data}<label class="check">
+        {#if query.data}<label class="check-field">
             <input type="checkbox" bind:checked={draft.rotate} />Replace
             service-provider signing key
-          </label><small>
+          </label>
+          <p class="section-help">
             Coordinate the new public certificate with your identity provider.
             Previous pending flows and saved sign-in evidence become unusable.
-          </small>{/if}
+          </p>{/if}
       </fieldset>
-      <div class="actions">
+      <div class="form-actions is-sticky">
         {#if editable}<button
             class="button button-primary"
             disabled={saml.busy}
@@ -235,7 +244,7 @@
       </div>
     </form>
     {#if query.data}<h3>Service provider</h3>
-      <dl>
+      <dl class="detail-list">
         <dt>Entity ID</dt>
         <dd>{query.data.service_provider_id}</dd>
         <dt>Assertion consumer</dt>
@@ -256,6 +265,7 @@
           Public signing certificate
         </label><textarea
           id="saml-certificate"
+          class="mono"
           readonly
           value={query.data.signing_certificate}
           rows="5"></textarea>
@@ -264,51 +274,38 @@
 </section>
 
 <style>
-  section {
-    padding: 1.25rem;
-    display: grid;
-    gap: 1rem;
-  }
   form,
   fieldset {
     display: grid;
-    gap: 1rem;
+    gap: var(--space);
   }
+
   fieldset {
-    border: 0;
+    margin: 0;
     padding: 0;
+    border: 0;
+  }
+
+  fieldset > .button {
+    justify-self: start;
+  }
+
+  legend {
+    margin-bottom: 0.75rem;
+    font-weight: 600;
+  }
+
+  .inline-problem {
     margin: 0;
   }
-  legend,
-  h2,
-  h3 {
-    font-weight: 500;
-  }
-  h2 {
-    font-size: 1.125rem;
-  }
-  p {
-    max-width: 80ch;
-  }
-  .fields {
+
+  .attributes {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-    gap: 1rem;
+    gap: var(--space);
   }
-  .actions,
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .actions {
-    flex-wrap: wrap;
-  }
-  dd {
-    overflow-wrap: anywhere;
-    margin: 0.3rem 0 1rem;
-  }
-  .check {
-    min-height: 2.75rem;
+
+  .detail-list {
+    margin: 0;
   }
 </style>

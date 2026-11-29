@@ -2,6 +2,8 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { useMutationIntents } from '#lib/editing/mutationIntent.svelte.js';
@@ -125,6 +127,7 @@
 
 {#if canCreate}
   <form
+    class="filter-bar"
     onsubmit={(e) => {
       e.preventDefault();
       void run(
@@ -168,23 +171,24 @@
     </EmptyState>
   {/snippet}
   {#if organization}
-    <label class="form-field">
-      Organization<select bind:value={selected}>
-        <option value="" disabled>
-          Choose an organization
-        </option>{#each organizations.data ?? [] as o (o.id)}<option
-            value={o.id}
-          >
-            {o.name}
-          </option>{/each}
-      </select>
-    </label>
-    <p>
-      {editable
-        ? 'You can manage this organization.'
-        : 'You have read-only access to this organization.'}
-    </p>
+    <div class="filter-bar">
+      <label class="form-field">
+        Organization<select bind:value={selected}>
+          <option value="" disabled>
+            Choose an organization
+          </option>{#each organizations.data ?? [] as o (o.id)}<option
+              value={o.id}
+            >
+              {o.name}
+            </option>{/each}
+        </select>
+      </label>
+    </div>
+    {#if !editable && !members.isPending}<ReadOnlyNote>
+        You have read-only access to this organization.
+      </ReadOnlyNote>{/if}
     {#if editable}<form
+        class="filter-bar"
         onsubmit={(e) => {
           e.preventDefault();
           void run(
@@ -234,12 +238,13 @@
           )
         )}
     />
-    <section class="section" aria-labelledby="organization-projects">
+    <section class="card stack-card" aria-labelledby="organization-projects">
       <h2 id="organization-projects">Projects</h2>
-      {#if projects.isError}<p class="inline-problem" role="alert">
+      {#if projects.isError}<Callout tone="danger">
           {errorMessage(projects.error)}
-        </p>{/if}
+        </Callout>{/if}
       {#if editable}<form
+          class="filter-bar"
           onsubmit={(e) => {
             e.preventDefault();
             const target = selected;
@@ -278,22 +283,26 @@
               bind:value={projectName}
               disabled={write.busy}
             />
-          </label><button class="button button-primary" disabled={write.busy}>
+          </label><button class="button button-secondary" disabled={write.busy}>
             Create organization project
           </button>
         </form>{/if}
-      {#if project}<label class="form-field">
-          Organization project<select bind:value={projectId}>
-            {#each projects.data ?? [] as p (p.id)}<option value={p.id}>
-                {p.name}
-              </option>{/each}
-          </select>
-        </label>
-        <p>
+      {#if projects.isPending}<Skeleton label="Loading projects…" rows={2} />
+      {:else if project}<div class="filter-bar">
+          <label class="form-field">
+            Organization project<select bind:value={projectId}>
+              {#each projects.data ?? [] as p (p.id)}<option value={p.id}>
+                  {p.name}
+                </option>{/each}
+            </select>
+          </label>
+        </div>
+        <p class="section-help">
           Use Project policies, API keys and Notifications to manage this
           project's controls.
         </p>
         {#if editable}<form
+            class="filter-bar"
             onsubmit={(e) => {
               e.preventDefault();
               void run(
@@ -349,21 +358,15 @@
               )
             )}
         />
-      {:else}<p>No projects in this organization.</p>{/if}
+      {:else if !projects.isError}<p class="section-help">
+          No projects in this organization.
+        </p>{/if}
     </section>
   {/if}
 </QueryView>
 
 <style>
-  form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-    align-items: end;
-    margin-block: 1rem;
-  }
-  section {
-    border-top: 1px solid var(--border);
-    padding-top: 1.5rem;
+  .stack-card > .filter-bar {
+    margin-top: 0;
   }
 </style>

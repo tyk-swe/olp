@@ -1,7 +1,12 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -29,12 +34,15 @@
   let { project }: { project: Project } = $props();
 
   const queryClient = useQueryClient();
+  const action = useAction();
   const pagination = $state(emptyCursorHistory());
   const members = createQuery(() => ({
     queryKey: projectKeys.members(project.id, pagination.cursor),
     queryFn: ({ signal }) =>
-      listProjectMemberPage(project.id, pagination.cursor, signal)
+      listProjectMemberPage(project.id, pagination.cursor, signal),
+    placeholderData: keepPreviousData
   }));
+  const locked = $derived(action.busy || members.isPlaceholderData);
   const allMembers = createQuery(() => projectQueries.allMembers(project.id));
   const users = createQuery(userQueries.all);
   const memberIds = $derived(
@@ -46,7 +54,6 @@
       : []
   );
 
-  const action = useAction();
   let addUserId = $state('');
   let addRole = $state<ProjectRole>('viewer');
 
@@ -128,8 +135,16 @@
   loading="Loading members…"
   errorTitle="Members didn’t load"
   retryLabel="Try again"
+  updating={members.isPlaceholderData}
+  emptyWhen={members.data?.items.length === 0 &&
+    pagination.history.length === 0}
 >
-  <ScrollTable label="Project members">
+  {#snippet empty()}
+    <EmptyState title="No members yet">
+      Add someone below to give them access to this project.
+    </EmptyState>
+  {/snippet}
+  <ScrollTable label="Project members" busy={members.isPlaceholderData}>
     <table class="data-table">
       <thead>
         <tr>
@@ -147,7 +162,7 @@
               <select
                 aria-label="Role for {member.email}"
                 value={member.project_role}
-                disabled={action.busy}
+                disabled={locked}
                 onchange={(event) => changeRole(member, event.currentTarget)}
               >
                 {#each Object.entries(ROLE_LABELS) as [value, label] (value)}
@@ -157,9 +172,9 @@
             </td>
             <td class="row-actions">
               <button
-                class="text-button danger"
+                class="button button-danger button-sm"
                 type="button"
-                disabled={action.busy}
+                disabled={locked}
                 onclick={() => remove(member)}
               >
                 {action.key === `remove:${member.user_id}`
@@ -168,19 +183,20 @@
               </button>
             </td>
           </tr>
-        {:else}
-          <tr><td colspan="4" class="empty">No members yet</td></tr>
         {/each}
       </tbody>
     </table>
   </ScrollTable>
   <CursorPagination
     label="Member pages"
-    {...cursorPaginationProps(pagination, members.data?.nextCursor)}
+    {...cursorPaginationProps(
+      pagination,
+      members.isPlaceholderData ? null : members.data?.nextCursor
+    )}
   />
 </QueryView>
 
-<form class="add" aria-label="Add a member" onsubmit={add}>
+<form class="filter-bar add" aria-label="Add a member" onsubmit={add}>
   <div class="form-field">
     <label for="member-user">Person</label><select
       id="member-user"
@@ -219,15 +235,10 @@
 
 <style>
   .add {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 0.75rem;
+    margin-top: 0;
   }
+
   .add .form-field {
-    min-width: 14rem;
-  }
-  .empty {
-    color: var(--foreground-muted);
+    min-width: min(14rem, 100%);
   }
 </style>

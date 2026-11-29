@@ -26,10 +26,3 @@
     Routing settings appear once a gateway is connected to this installation.
   </Callout>
 {/if}
-
-<style>
-  .lede {
-    margin-bottom: 1.25rem;
-    color: var(--foreground-subtle);
-  }
-</style>

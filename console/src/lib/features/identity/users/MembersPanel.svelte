@@ -5,7 +5,11 @@
   import { userKeys } from '#lib/domain/users/userKeys.js';
 
   import { resolve } from '$app/paths';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    createQuery,
+    keepPreviousData,
+    useQueryClient
+  } from '@tanstack/svelte-query';
   import { updateUser } from '#lib/features/identity/users/api.js';
   import type { CursorPage } from '#lib/management/http.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -44,7 +48,11 @@
     selected = [];
   });
 
-  const users = createQuery(() => userQueries.page(pagination.cursor));
+  const users = createQuery(() => ({
+    ...userQueries.page(pagination.cursor),
+    placeholderData: keepPreviousData
+  }));
+  const locked = $derived(write.busy || users.isPlaceholderData);
 
   /** Role changes and deactivation update the user and revoke sessions. */
   async function refreshUserViews() {
@@ -91,7 +99,7 @@
     const members = (users.data?.items ?? []).filter(
       (user) => selected.includes(user.id) && user.id !== viewer?.id
     );
-    if (!members.length || !canManage || write.busy) return;
+    if (!members.length || !canManage || locked) return;
     const role = bulkAction.startsWith('role:')
       ? (bulkAction.slice(5) as User['role'])
       : null;
@@ -139,7 +147,7 @@
   }
 
   async function changeActive(user: User) {
-    if (write.busy) return;
+    if (locked) return;
     const active = !user.active;
     const confirmed = await confirmAction(
       active
@@ -188,6 +196,7 @@
   failure={errorMessage(users.error)}
   retryLabel="Try again"
   emptyWhen={!users.data?.items.length && pagination.history.length === 0}
+  updating={users.isPlaceholderData}
 >
   {#snippet empty()}
     <EmptyState title="No one here yet">
@@ -203,7 +212,6 @@
       <label>
         <span class="sr-only">Action for selected people</span><select
           bind:value={bulkAction}
-          class="filter-control"
           disabled={write.busy}
         >
           <option value="deactivate">Deactivate</option><option
@@ -237,7 +245,7 @@
   {/if}
 
   {#if users.data}
-    <ScrollTable label="Members">
+    <ScrollTable label="Members" busy={users.isPlaceholderData}>
       <table class="data-table">
         <thead>
           <tr>
@@ -245,7 +253,7 @@
                 <input
                   type="checkbox"
                   aria-label="Select everyone on this page"
-                  disabled={write.busy}
+                  disabled={locked}
                   checked={Boolean(
                     users.data.items.filter((user) => user.id !== viewer?.id)
                       .length
@@ -278,7 +286,7 @@
                     aria-label={`Select ${user.display_name}`}
                     value={user.id}
                     bind:group={selected}
-                    disabled={user.id === viewer?.id || write.busy}
+                    disabled={user.id === viewer?.id || locked}
                   />
                 </td>{/if}
               <td>
@@ -286,12 +294,12 @@
                   {user.display_name}
                 </strong>{#if user.id === viewer?.id}<span class="you">
                     You
-                  </span>{/if}<br /><span class="muted">{user.email}</span>
+                  </span>{/if}<br /><small class="muted">{user.email}</small>
               </td>
               <td>
-                {ROLE_DETAILS[user.role].label}<br /><span class="muted">
+                {ROLE_DETAILS[user.role].label}<br /><small class="muted">
                   {SCOPE_DETAILS[user.access_scope].label}
-                </span>
+                </small>
               </td>
               <td>
                 <StatusBadge
@@ -305,14 +313,14 @@
                   {#if canManage && user.id !== viewer?.id}
                     {#if user.active}<button
                         type="button"
-                        disabled={write.busy}
+                        disabled={locked}
                         onclick={() => (editing = user)}
                       >
                         Change access
                       </button>{/if}
                     <button
                       type="button"
-                      disabled={write.busy}
+                      disabled={locked}
                       class:danger={user.active}
                       onclick={() => changeActive(user)}
                     >
@@ -332,8 +340,8 @@
     </ScrollTable>
     <CursorPagination
       {...cursorPaginationProps(pagination, users.data.nextCursor)}
-      hasPrevious={!write.busy && pagination.history.length > 0}
-      hasNext={!write.busy && Boolean(users.data.nextCursor)}
+      hasPrevious={!locked && pagination.history.length > 0}
+      hasNext={!locked && Boolean(users.data.nextCursor)}
       label="Member pages"
     />
   {/if}
@@ -356,26 +364,24 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 1rem;
-    padding: 0.6rem 0.75rem;
-    border: 1px solid var(--accent);
+    gap: var(--space-tight);
+    margin-top: 1.5rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-card);
     background: var(--surface-raised);
-    animation: rise var(--dur-enter) var(--ease-out);
   }
+
   .check {
     width: 2.5rem;
   }
-  .muted {
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
+
   .you {
     margin-left: 0.5rem;
     color: var(--foreground-subtle);
     font-size: var(--text-caption);
   }
+
   .row-actions {
     text-align: right;
   }

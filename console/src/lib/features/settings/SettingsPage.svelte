@@ -5,6 +5,8 @@
   import BrandingPanel from './BrandingPanel.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { sessionKeys } from '#lib/session/sessionKeys.js';
@@ -176,42 +178,57 @@
 {#if view === 'general'}<BrandingPanel />{/if}
 
 {#if view === 'security' && services.managementNetworkRestricted}
-  <Callout tone="info">
-    This console only accepts connections from networks set in the deployment
-    configuration. Change that list in the deployment, not here.
-  </Callout>
+  <div class="notice">
+    <Callout tone="info">
+      This console only accepts connections from networks set in the deployment
+      configuration. Change that list in the deployment, not here.
+    </Callout>
+  </div>
 {/if}
 
 {#if conflictKey}
-  <Callout tone="warning" title="Someone else changed this setting">
-    Reload to see their value, then make your change again.
-    {#snippet actions()}<button
-        class="button button-secondary"
-        type="button"
-        onclick={reloadConflict}
-      >
-        Reload
-      </button>{/snippet}
-  </Callout>
+  <div class="notice">
+    <Callout tone="warning" title="Someone else changed this setting">
+      Reload to see their value, then make your change again.
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={reloadConflict}
+        >
+          Reload
+        </button>{/snippet}
+    </Callout>
+  </div>
 {/if}
-{#if problem}<Callout tone="danger">{problem}</Callout>{/if}
+{#if problem}<div class="notice">
+    <Callout tone="danger">{problem}</Callout>
+  </div>{/if}
+{#if settings.isRefetchError}<div class="notice">
+    <Callout tone="danger" title="Settings didn’t refresh">
+      {errorMessage(settings.error)}
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={() => settings.refetch()}
+        >
+          Try again
+        </button>{/snippet}
+    </Callout>
+  </div>{/if}
 
-{#if settings.isPending}
-  <div class="loading-state" role="status">Loading settings…</div>
-{:else if settings.isError}
-  <Callout tone="danger" title="Settings didn’t load">
-    {errorMessage(settings.error)}
-    {#snippet actions()}<button
-        class="button button-secondary"
-        type="button"
-        onclick={() => settings.refetch()}
-      >
-        Try again
-      </button>{/snippet}
-  </Callout>
-{:else if shown.length === 0}
-  <EmptyState title="No settings here yet" />
-{:else}
+<QueryView
+  query={{
+    isPending: settings.isPending,
+    isError: settings.isLoadingError,
+    error: settings.error,
+    refetch: settings.refetch
+  }}
+  loading="Loading settings…"
+  errorTitle="Settings didn’t load"
+  retryLabel="Try again"
+  emptyWhen={shown.length === 0}
+>
+  {#snippet empty()}<EmptyState title="No settings here yet" />{/snippet}
   <div class="settings card">
     {#each shown as setting (setting.key)}
       {@const id = `setting-${setting.key}`}
@@ -295,8 +312,8 @@
           {#if fieldError}<small class="field-error" role="alert">
               {fieldError}
             </small>{/if}
-          {#if dirty}
-            <div class="actions">
+          <div class="actions">
+            {#if dirty}
               <button
                 class="button button-secondary"
                 type="button"
@@ -308,75 +325,95 @@
                 class="button button-primary"
                 type="submit"
                 disabled={Boolean(savingKey)}
+                aria-busy={savingKey === setting.key}
               >
                 {savingKey === setting.key ? 'Saving…' : 'Save'}
               </button>
-            </div>
-          {/if}
+            {/if}
+          </div>
         </div>
       </form>
     {/each}
   </div>
   {#if shown.some((setting) => !editable(setting))}
-    <p class="read-only-note">
+    <ReadOnlyNote>
       Your role can see these settings but not change them.
-    </p>
+    </ReadOnlyNote>
   {/if}
-{/if}
+</QueryView>
 
 <style>
+  .notice,
   .settings {
-    padding: 0;
+    margin-top: 1.5rem;
   }
+
   .row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem);
-    gap: 1rem 2rem;
-    padding: 1.25rem 1.5rem;
+    gap: var(--space) 2rem;
+    padding: var(--pad-card);
   }
+
   .row + .row {
     border-top: 1px solid var(--border-hairline);
   }
+
   label {
     color: var(--foreground);
     font-weight: 500;
   }
+
   .text p,
   .text li {
     margin-top: 0.35rem;
     color: var(--foreground-subtle);
     font-size: var(--text-body-sm);
   }
+
   .text ul {
     margin: 0;
     padding-left: 1.1rem;
   }
+
   .text small {
     display: block;
     margin-top: 0.5rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
+
   .control {
     display: grid;
     align-content: start;
-    gap: 0.6rem;
+    gap: var(--space-tight);
   }
+
   .suffix {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: var(--space-tight);
     color: var(--foreground-muted);
   }
+
   .suffix input {
     max-width: 8rem;
   }
+
   .actions {
     display: flex;
+    min-height: var(--control-height);
     justify-content: flex-end;
-    gap: 0.5rem;
+    gap: var(--space-tight);
   }
-  @media (max-width: 48rem) {
+
+  @media (max-width: 64rem), (pointer: coarse) {
+    .actions {
+      min-height: var(--control-height-touch);
+    }
+  }
+
+  @media (max-width: 40rem) {
     .row {
       grid-template-columns: minmax(0, 1fr);
     }

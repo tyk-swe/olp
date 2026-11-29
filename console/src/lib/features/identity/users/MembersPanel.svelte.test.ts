@@ -123,6 +123,44 @@ it('names each person whose bulk change failed', async () => {
   );
 });
 
+it('keeps the current rows read only while the next page loads', async () => {
+  const nextPage = Promise.withResolvers<Response>();
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname !== '/api/v1/users') return json({ items: [] });
+      return url.searchParams.has('cursor')
+        ? nextPage.promise
+        : json({ items: [member], next_cursor: 'next-page' });
+    },
+    ['access_read', 'access']
+  );
+  const { target } = mountWithState(MembersPanel);
+  await eventually(() =>
+    expect(findButton(target, 'Deactivate')?.disabled).toBe(false)
+  );
+
+  clickButton(target, 'Next');
+
+  await eventually(() =>
+    expect(findButton(target, 'Deactivate')?.disabled).toBe(true)
+  );
+  expect(findButton(target, 'Change access')?.disabled).toBe(true);
+  expect(target.textContent).toContain(member.display_name);
+
+  nextPage.resolve(
+    json({
+      items: [{ ...member, id: 'later-member', display_name: 'Lee Later' }],
+      next_cursor: null
+    })
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Deactivate')?.disabled).toBe(false)
+  );
+  expect(target.textContent).toContain('Lee Later');
+  expect(target.textContent).not.toContain(member.display_name);
+});
+
 it('can return to the previous member page when the next page is empty', async () => {
   serve(
     (request) => {

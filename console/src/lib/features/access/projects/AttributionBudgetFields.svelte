@@ -9,7 +9,7 @@
 
 <fieldset {disabled}>
   <legend>Attribution budgets</legend>
-  <p class="muted">
+  <p class="section-help">
     Cap project spend by label and value across keys. Caller-selected labels are
     allocation controls. Require or pin labels in attribution policy to prevent
     callers from omitting or changing them.
@@ -42,7 +42,7 @@
       {/each}
       <button
         type="button"
-        class="button button-secondary"
+        class="button button-quiet button-sm"
         onclick={() => {
           form = form.filter((item) => item.id !== row.id);
         }}
@@ -53,7 +53,7 @@
   {/each}
   <button
     type="button"
-    class="button button-secondary"
+    class="button button-secondary button-sm"
     disabled={disabled || form.length >= 64}
     onclick={() => {
       form = [
@@ -68,19 +68,27 @@
 
 <style>
   fieldset {
-    border: 0;
-    padding: 0;
+    min-width: 0;
     margin: 1rem 0;
+    padding: 0;
+    border: 0;
   }
+
   legend {
     font-weight: 600;
   }
+
   .budget-pair {
     display: grid;
-    gap: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    padding: 1rem;
-    margin: 1rem 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+    gap: var(--space);
+    margin: var(--space) 0;
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .budget-pair button {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 </style>

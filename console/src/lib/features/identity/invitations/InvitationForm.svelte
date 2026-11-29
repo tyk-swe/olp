@@ -1,5 +1,8 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import { stateTitle } from '#lib/format.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
@@ -61,26 +64,31 @@
   }
 </script>
 
-<section class="card invite-panel" aria-labelledby="invite-heading">
-  <div>
-    <p class="eyebrow">New invitation</p>
-    <h2 id="invite-heading">Invite by email</h2>
-    <p>The acceptance token is shown once. No email service is required.</p>
-  </div>
+<section class="card stack-card" aria-labelledby="invite-heading">
+  <h2 id="invite-heading">Invite by email</h2>
+  <p class="section-help">
+    The invitation link is shown once. No email service is required.
+  </p>
   {#if pending}
-    <p class="inline-status" role="status">Checking invitation availability…</p>
+    <Skeleton label="Checking invitation availability…" rows={1} />
   {:else if failed}
-    <div role="alert">
+    <Callout tone="danger">
       Invitation availability could not be checked.
-      <button class="text-button" type="button" onclick={onRetry}>Retry</button>
-    </div>
+      {#snippet actions()}<button
+          class="button button-secondary button-sm"
+          type="button"
+          onclick={onRetry}
+        >
+          Retry
+        </button>{/snippet}
+    </Callout>
   {:else if !loginEnabled}
-    <p class="inline-status" role="status">
+    <Callout>
       Password invitations require local sign-in. Configure an OIDC role mapping
       and ask the member to sign in with single sign-on.
-    </p>
+    </Callout>
   {/if}
-  <form onsubmit={invite} novalidate>
+  <form class="invite-form" onsubmit={invite} novalidate>
     <FormField label="Email address" error={errors.email}>
       {#snippet control(attributes)}
         <input
@@ -101,7 +109,7 @@
           disabled={!canManage || !loginEnabled}
         >
           {#each FIXED_ROLES as fixedRole (fixedRole)}<option value={fixedRole}>
-              {fixedRole}
+              {stateTitle(fixedRole)}
             </option>{/each}
         </select>
       {/snippet}
@@ -125,6 +133,7 @@
       class="button button-primary"
       type="submit"
       disabled={!canManage || !loginEnabled || creating}
+      aria-busy={creating}
     >
       {creating ? 'Creating…' : 'Create invitation'}
     </button>
@@ -132,48 +141,20 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .invite-panel {
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    gap: 2rem;
-    margin-bottom: 1rem;
-    padding: 1.5rem;
-  }
-  .invite-panel h2 + p {
-    margin: 0.4rem 0 0;
-    color: var(--foreground-muted);
-  }
-  .invite-panel form {
-    display: flex;
+  .invite-form {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
-    gap: 0.65rem;
+    gap: var(--space);
   }
-  .invite-panel form > :global(.form-field) {
-    min-width: 7.75rem;
+
+  .invite-form > .button {
+    grid-column: 1 / -1;
   }
-  .invite-panel form button {
-    margin-top: calc(1lh + 0.4rem);
-    padding-block: 0;
-    line-height: inherit;
-  }
-  @media (max-width: 64rem) {
-    .invite-panel {
-      display: grid;
-    }
-  }
-  @media (max-width: 42rem) {
-    .invite-panel form {
-      display: grid;
-    }
-    .invite-panel form button {
-      margin-top: 0;
+
+  @media (max-width: 40rem) {
+    .invite-form {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

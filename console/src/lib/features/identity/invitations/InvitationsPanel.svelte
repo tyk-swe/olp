@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -19,7 +20,7 @@
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { invitationKeys } from '#lib/features/identity/invitations/invitationKeys.js';
 
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import {
     createInvitation,
     listInvitationPage,
@@ -27,7 +28,6 @@
     type Invitation,
     type InvitationSecret
   } from '#lib/features/identity/invitations/api.js';
-  import { copyText } from '#lib/clipboard.js';
   import { errorMessage } from '#lib/management/http.js';
   import {
     cursorPaginationProps,
@@ -37,7 +37,7 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
 
   const write = useAction<InvitationField>();
   const intents = useMutationIntents();
@@ -52,18 +52,18 @@
   const canManage = $derived(access.can('users.manage'));
   const pagination = $state(emptyCursorHistory());
   let invitationSecret = $state<InvitationSecret | null>(null);
-  let copied = $state(false);
-  let copyError = $state('');
 
   const invitations = createQuery(() => ({
     queryKey: invitationKeys.page(pagination.cursor),
-    queryFn: () => listInvitationPage(pagination.cursor)
+    queryFn: () => listInvitationPage(pagination.cursor),
+    placeholderData: keepPreviousData
   }));
+  const nextCursor = $derived(
+    invitations.isPlaceholderData ? undefined : invitations.data?.nextCursor
+  );
 
-  const captureOwner = usePrincipalLifetime(() => {
+  usePrincipalLifetime(() => {
     invitationSecret = null;
-    copied = false;
-    copyError = '';
   });
 
   async function invite(draft: InvitationDraft) {
@@ -128,46 +128,24 @@
     // HTTP request, Referer header, or static-console access log.
     return `${window.location.origin}/invitations/accept#token=${encodeURIComponent(invitationSecret.token)}`;
   }
-
-  async function copyInvitation() {
-    if (!invitationSecret) return;
-    const isCurrent = captureOwner();
-    const didCopy = await copyText(invitationLink());
-    if (!isCurrent()) return;
-    if (!didCopy) {
-      copied = false;
-      copyError =
-        'Clipboard access is unavailable. Copy this invitation link manually.';
-      return;
-    }
-    copyError = '';
-    copied = true;
-  }
 </script>
 
 {#if invitationSecret}
   <SecretDialog
     title="Copy the invitation link now."
     description={`The token is displayed once and expires at ${formatDate(invitationSecret.invitation.expires_at)}.`}
-    onClose={() => {
-      invitationSecret = null;
-      copied = false;
-      copyError = '';
-    }}
+    onClose={() => (invitationSecret = null)}
   >
     {#snippet children(close)}
-      <code class="invitation-token">{invitationLink()}</code>
-      {#if copyError}<div class="inline-problem" role="alert">
-          {copyError}
-        </div>{/if}
-      <div class="dialog-actions">
-        <button
+      <code class="code-block">{invitationLink()}</code>
+      <div class="form-actions">
+        <CopyButton
+          value={invitationLink()}
+          label="Copy invitation link"
+          copiedLabel="Link copied"
           class="button button-secondary"
-          type="button"
-          onclick={copyInvitation}
-        >
-          {copied ? 'Link copied' : 'Copy invitation link'}
-        </button><button
+        />
+        <button
           class="button button-primary"
           type="button"
           data-autofocus
@@ -175,9 +153,6 @@
         >
           I have shared it
         </button>
-        <span class="sr-only" aria-live="polite">
-          {copied ? 'Invitation link copied to clipboard.' : ''}
-        </span>
       </div>
     {/snippet}
   </SecretDialog>
@@ -208,13 +183,14 @@
   loading="Loading invitation history…"
   failure={errorMessage(invitations.error)}
   emptyWhen={!invitations.data?.items.length && pagination.history.length === 0}
+  updating={invitations.isPlaceholderData}
 >
   {#snippet empty()}
     <EmptyState title="No invitations yet">
       Invite someone by email and choose their role.
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Invitations">
+  <ScrollTable label="Invitations" busy={invitations.isPlaceholderData}>
     <table class="data-table">
       <thead>
         <tr>
@@ -230,7 +206,9 @@
               <strong>{invitation.email}</strong><br /><small>
                 Invited by {invitedBy(invitation)}
               </small>
-            </td><td><span class="badge">{invitation.role}</span></td>
+            </td><td>
+              <span class="badge">{stateTitle(invitation.role)}</span>
+            </td>
             <td>
               <span
                 class:success={invitation.status === 'accepted'}
@@ -238,7 +216,7 @@
                 class:danger={invitation.status === 'revoked'}
                 class="badge"
               >
-                {invitation.status}
+                {stateTitle(invitation.status)}
               </span>{#if invitation.accepted_at}<br /><small>
                   Accepted {formatDate(
                     invitation.accepted_at
@@ -258,11 +236,11 @@
             </td>
             <td>
               {#if canManage && invitation.status === 'pending'}<button
-                  class="button button-secondary button-danger"
+                  class="button button-danger button-sm"
                   type="button"
                   onclick={() =>
                     removeInvitation(invitation.id, invitation.email)}
-                  disabled={write.busy}
+                  disabled={write.busy || invitations.isPlaceholderData}
                 >
                   Revoke
                 </button>{/if}
@@ -273,7 +251,7 @@
     </table>
   </ScrollTable>
   <CursorPagination
-    {...cursorPaginationProps(pagination, invitations.data?.nextCursor)}
+    {...cursorPaginationProps(pagination, nextCursor)}
     label="Invitation pages"
   />
 </QueryView>
@@ -282,24 +260,9 @@
   td small {
     color: var(--foreground-muted);
   }
-  .invitation-token {
-    display: block;
-    overflow-x: auto;
-    padding: 0.85rem;
-    border-radius: var(--radius-control);
-    background: var(--code-bg);
-    color: var(--code-foreground);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-  }
-  .dialog-actions {
-    display: flex;
+
+  .form-actions {
     justify-content: flex-end;
-    gap: 0.65rem;
-  }
-  @media (max-width: 42rem) {
-    .dialog-actions {
-      display: grid;
-    }
+    margin-top: var(--space);
   }
 </style>

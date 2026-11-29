@@ -1,5 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import Callout from '#lib/components/Callout.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { NamedLimitFields } from '#lib/features/budgets/index.js';
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
@@ -59,7 +61,9 @@
   <fieldset class="checks">
     <legend>
       Scopes
-    </legend>{#each Object.entries(scopeLabels) as scope (scope[0])}<label>
+    </legend>{#each Object.entries(scopeLabels) as scope (scope[0])}<label
+        class="check-field"
+      >
         <input
           type="checkbox"
           checked={form.scopes.includes(scope[0])}
@@ -81,9 +85,7 @@
         ? 'Leave every route unchecked to allow all current and future routes.'
         : 'Leave blank to allow all current and future routes.'}
     </p>
-    {#if services.pending}<span class="inline-status" role="status">
-        Loading routes…
-      </span>
+    {#if services.pending}<Skeleton label="Loading routes…" rows={2} />
     {:else if !services.gatewayAvailable}
       <label for="allowed-routes">Route slugs (comma separated)</label>
       <input
@@ -105,18 +107,21 @@
       <span>
         Save planned route restrictions. Routing is not available yet.
       </span>
-    {:else if routes.isPending}<span class="inline-status" role="status">
-        Loading routes…
-      </span>{:else if routes.isError}<span class="inline-problem" role="alert">
+    {:else if routes.isPending}<Skeleton
+        label="Loading routes…"
+        rows={2}
+      />{:else if routes.isError}<Callout tone="danger">
         Routes are unavailable, so route restrictions cannot be reviewed.
-        <button
-          class="text-button"
-          type="button"
-          onclick={() => routes.refetch()}
+        {#snippet actions()}<button
+            class="button button-secondary button-sm"
+            type="button"
+            onclick={() => routes.refetch()}
+          >
+            Retry
+          </button>{/snippet}
+      </Callout>{:else}{#each routes.data ?? [] as route (route.id)}<label
+          class="check-field"
         >
-          Retry
-        </button>
-      </span>{:else}{#each routes.data ?? [] as route (route.id)}<label>
           <input
             type="checkbox"
             checked={form.allowedRoutes.includes(route.slug)}
@@ -157,7 +162,7 @@
       </div>
       <fieldset class="checks">
         <legend>Provider state</legend>
-        <label>
+        <label class="check-field">
           <input
             type="checkbox"
             bind:checked={form.allowProviderState}
@@ -173,14 +178,14 @@
       </fieldset>
       <fieldset class="checks">
         <legend>Response metadata</legend>
-        <label>
+        <label class="check-field">
           <input
             type="checkbox"
             bind:checked={form.forbidResponseCache}
             disabled={!canManage}
           /> Forbid response caching for this key
         </label>
-        <label>
+        <label class="check-field">
           <input
             type="checkbox"
             bind:checked={form.responseMetadata}
@@ -332,47 +337,34 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 0.75rem;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  section {
-    padding-top: 1.5rem;
-    border-top: 1px solid var(--border-hairline);
-  }
   .advanced-fields {
     display: grid;
     gap: 1.25rem;
-    padding-top: 1rem;
   }
+
   .checks {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.65rem 1rem;
+    gap: 0.25rem 1.25rem;
     margin: 0;
     padding: 0;
     border: 0;
   }
+
   .checks legend {
     width: 100%;
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.5rem;
     font-weight: 500;
   }
+
   .checks label {
-    display: inline-flex;
-    min-height: 2.75rem;
-    align-items: center;
-    gap: 0.45rem;
+    min-height: var(--control-height);
   }
+
   .checks.routes {
     display: grid;
-    margin-top: 1rem;
-    padding: 1rem;
-    border-radius: var(--radius-control);
-    background: var(--surface-raised);
   }
+
   code {
     font-size: var(--text-caption);
   }

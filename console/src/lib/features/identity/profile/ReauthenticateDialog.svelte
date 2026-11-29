@@ -67,17 +67,17 @@
         {/snippet}
       </FormField>
       {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
-      {#if onOidc}
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={busy}
-          onclick={onOidc}
-        >
-          Verify with single sign-on
-        </button>
-      {/if}
-      <div class="dialog-actions">
+      <div class="form-actions">
+        {#if onOidc}
+          <button
+            class="button button-quiet single-sign-on"
+            type="button"
+            disabled={busy}
+            onclick={onOidc}
+          >
+            Verify with single sign-on
+          </button>
+        {/if}
         <button
           class="button button-secondary"
           type="button"
@@ -86,7 +86,12 @@
         >
           Cancel
         </button>
-        <button class="button button-primary" type="submit" disabled={busy}>
+        <button
+          class="button button-primary"
+          type="submit"
+          disabled={busy}
+          aria-busy={busy}
+        >
           {busy ? 'Verifying…' : 'Confirm'}
         </button>
       </div>
@@ -95,10 +100,12 @@
 </Dialog>
 
 <style>
-  .dialog-actions {
-    display: flex;
+  .form-actions {
     justify-content: flex-end;
-    gap: 0.6rem;
-    margin-top: 1.1rem;
+    margin-top: var(--space);
+  }
+
+  .single-sign-on {
+    margin-right: auto;
   }
 </style>

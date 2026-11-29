@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import { LimitFields, limitForm } from '#lib/features/budgets/index.js';
   import { type PolicyForm } from './policy';
   let {
@@ -10,7 +11,7 @@
 
 <fieldset class="policy" {disabled}>
   <legend>Per-end-user limits</legend>
-  <label class="enable">
+  <label class="check-field">
     <input type="checkbox" bind:checked={form.enabled} /> Enable end-user policy
   </label>
   {#if form.enabled}<div class="form-field">
@@ -26,14 +27,13 @@
         detaches the template.
       </small>
     </div>
-    <p class="muted">
+    <p class="section-help">
       Each identified user gets these limits. Blank limits are unlimited.
       Policies on other boundaries still apply.
     </p>
     <LimitFields bind:form={form.defaults} {prefix} />
-    <details>
-      <summary>Digest overrides and blocking</summary>
-      <p class="muted">
+    <Advanced label="Digest overrides and blocking">
+      <p class="section-help">
         An override replaces all defaults here for one digest. A blocked digest
         is refused regardless of its limits.
       </p>
@@ -58,7 +58,7 @@
           />
           <button
             type="button"
-            class="button button-secondary"
+            class="button button-quiet button-sm"
             onclick={() =>
               (form.overrides = form.overrides.filter(
                 (row) => row.id !== override.id
@@ -70,7 +70,7 @@
       {/each}
       <button
         type="button"
-        class="button button-secondary"
+        class="button button-secondary button-sm add-override"
         disabled={form.overrides.length >= 256}
         onclick={() =>
           form.overrides.push({
@@ -94,7 +94,7 @@
           end-user lookup to derive a digest.
         </small>
       </div>
-    </details>
+    </Advanced>
   {/if}
 </fieldset>
 
@@ -105,33 +105,25 @@
     padding: 0;
     border: 0;
   }
+
   legend {
-    font-weight: 600;
     margin-bottom: 0.75rem;
+    font-weight: 600;
   }
-  .enable {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.75rem;
-  }
-  details {
-    margin-top: 1rem;
-  }
-  summary {
-    cursor: pointer;
-    min-height: 2.75rem;
-    align-content: center;
-  }
+
   .override {
     min-width: 0;
-    margin: 1rem 0;
-    padding: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    margin: 0;
+    padding: var(--space) 0 0;
+    border: 0;
+    border-top: 1px solid var(--border-hairline);
   }
-  .override > button,
-  .blocked {
-    margin-top: 1rem;
+
+  .override > button {
+    margin-top: var(--space);
+  }
+
+  .add-override {
+    justify-self: start;
   }
 </style>

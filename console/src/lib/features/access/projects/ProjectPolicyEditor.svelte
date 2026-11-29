@@ -94,7 +94,7 @@
   }
 </script>
 
-<section aria-label={`Project ${name}`}>
+<section class="card stack-card" aria-label={`Project ${name}`}>
   <QueryView
     query={{
       isPending: policy.isPending,
@@ -108,24 +108,25 @@
   >
     {#if etag}
       <form onsubmit={submit}>
-        <p class="muted">{help}</p>
+        <p class="section-help">{help}</p>
         <Fields bind:form {prefix} disabled={action.busy || !editable} />
         {#if policy.data && extra}{@render extra(policy.data)}{/if}
         {#if action.error}<p class="inline-problem" role="alert">
             {action.error}
           </p>{/if}
 
-        <div class="actions">
+        <div class="form-actions is-sticky">
           {#if editable}<button
               class="button button-primary"
               type="submit"
               disabled={action.busy}
+              aria-busy={action.busy}
             >
               {action.busy ? 'Saving…' : `Save ${name}`}
             </button>{/if}
           <button
             type="button"
-            class="button button-secondary"
+            class="button button-quiet"
             disabled={action.busy}
             onclick={reload}
           >
@@ -138,15 +139,13 @@
 </section>
 
 <style>
-  section {
-    margin: 1.5rem 0;
-    padding: 1rem 0;
-    border-top: 1px solid var(--border-hairline);
-    border-bottom: 1px solid var(--border-hairline);
+  form {
+    display: grid;
+    min-width: 0;
+    gap: var(--space);
   }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
+
+  form > :global(fieldset) {
+    margin: 0;
   }
 </style>

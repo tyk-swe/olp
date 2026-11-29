@@ -29,12 +29,8 @@
     markSaved,
     reconcile
   } from '#lib/editing/concurrentEdit.js';
-  import {
-    beginIdentityReauthentication,
-    changePassword,
-    enrollPassword,
-    updateProfile
-  } from '#lib/features/identity/profile/api.js';
+  import { updateProfile } from '#lib/features/identity/profile/api.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { captureResult } from '#lib/editing/result.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
@@ -44,28 +40,14 @@
   import OidcIdentitiesPanel from '#lib/features/identity/profile/OidcIdentitiesPanel.svelte';
   import MFAPanel from '#lib/features/identity/mfa/MFAPanel.svelte';
   import ProfileDetailsPanel from '#lib/features/identity/profile/ProfileDetailsPanel.svelte';
-  import {
-    ENROLLMENT_VERIFIED_MESSAGE,
-    ENROLLMENT_VERIFICATION_TTL_MS,
-    parseRecentAuthenticationCallback
-  } from '#lib/features/identity/profile/recentAuthentication.js';
-
-  import {
-    validateDisplayName,
-    validateNewPassword,
-    validatePassword
-  } from '#lib/features/identity/profile/validation.js';
+  import { parseRecentAuthenticationCallback } from '#lib/features/identity/profile/recentAuthentication.js';
+  import { validateDisplayName } from '#lib/features/identity/profile/validation.js';
+  import { useLocalPassword } from './localPassword.svelte.js';
 
   const profileSave = useAction();
-  const passwords = useAction();
   let displayName = $state('');
   let displayNameError = $state('');
-  let currentPassword = $state('');
-  let newPassword = $state('');
-  let confirmPassword = $state('');
   let message = $state('');
-  let enrollmentVerified = $state(false);
-  let enrollmentVerificationExpiry: ReturnType<typeof setTimeout> | undefined;
   let profileEditVersion = 0;
   let profileSync = $state(initialConcurrentEdit());
   const profileConcurrentNotice = $derived(conflictNotice(profileSync));
@@ -80,12 +62,29 @@
   let passwordEnrollmentNeeded = $derived(
     identities.data ? !identities.data.has_local_password : false
   );
+  const password = useLocalPassword({
+    profile: () => profile.data,
+    snapshotEtag: () => profileSync.snapshotEtag,
+    enrollmentNeeded: () => passwordEnrollmentNeeded,
+    message: () => message,
+    clearMessage: () => {
+      message = '';
+    },
+    saved: async (updated) => {
+      profileSync = acceptRemote(profileSync, updated.etag);
+      queryClient.setQueryData(profileKeys.current(), updated);
+      await refreshSecurityData();
+    },
+    conflicted: () => {
+      profileSync = markConflict(profileSync);
+    }
+  });
   const identity = useProfileIdentity({
     identities: () => identities.data,
     refreshSecurityData,
-    markEnrollmentVerified,
+    markEnrollmentVerified: password.markVerified,
     clearMessages: () => {
-      passwords.reset();
+      password.action.reset();
       message = '';
     },
     setMessage: (value) => {
@@ -119,34 +118,8 @@
       // navigate a signed-in browser to this URL.
       identity.resumeSecurityOperation(callback.purpose, callback.resourceId);
     }
-    return cancelEnrollmentVerificationExpiry;
+    return password.cancelExpiry;
   });
-
-  function cancelEnrollmentVerificationExpiry() {
-    if (enrollmentVerificationExpiry === undefined) return;
-    clearTimeout(enrollmentVerificationExpiry);
-    enrollmentVerificationExpiry = undefined;
-  }
-
-  function clearEnrollmentVerification() {
-    cancelEnrollmentVerificationExpiry();
-    enrollmentVerified = false;
-  }
-
-  function markEnrollmentVerified() {
-    clearEnrollmentVerification();
-    enrollmentVerified = true;
-    enrollmentVerificationExpiry = setTimeout(() => {
-      enrollmentVerificationExpiry = undefined;
-      enrollmentVerified = false;
-      if (message === ENROLLMENT_VERIFIED_MESSAGE) message = '';
-      passwords.check(
-        formProblem(
-          'Identity verification expired. Verify your linked identity again.'
-        )
-      );
-    }, ENROLLMENT_VERIFICATION_TTL_MS);
-  }
 
   function changeDisplayName(value: string) {
     displayName = value;
@@ -189,9 +162,11 @@
         if (!hasInterveningEdits) displayName = updated.display_name;
         queryClient.setQueryData(profileKeys.current(), updated);
         await queryClient.invalidateQueries({ queryKey: userKeys.root });
-        message = hasInterveningEdits
-          ? 'Profile updated. You have additional unsaved changes.'
-          : 'Profile updated.';
+        notify(
+          hasInterveningEdits
+            ? 'Profile updated. You have additional unsaved changes.'
+            : 'Profile updated.'
+        );
         await authLifecycle.validateSession();
       },
       {
@@ -201,67 +176,6 @@
             return '';
           }
           return errorMessage(cause, 'The profile could not be updated.');
-        }
-      }
-    );
-  }
-
-  async function savePassword(event: SubmitEvent) {
-    event.preventDefault();
-    if (!profile.data) return;
-    message = '';
-    if (passwordEnrollmentNeeded && !enrollmentVerified) {
-      passwords.check(
-        formProblem(
-          'Verify your linked identity before adding a local password.'
-        )
-      );
-      return;
-    }
-    const snapshotEtag = profileSync.snapshotEtag;
-    if (!snapshotEtag) {
-      passwords.check(formProblem('Reload your profile before saving.'));
-      return;
-    }
-    let enrollmentSubmitted = false;
-    await passwords.run(
-      () => {
-        const snapshot = { ...profile.data, etag: snapshotEtag };
-        const next = passwordEnrollmentNeeded
-          ? validateNewPassword(newPassword, confirmPassword)
-          : validatePassword(currentPassword, newPassword, confirmPassword);
-        if (passwordEnrollmentNeeded) {
-          enrollmentSubmitted = true;
-          return enrollPassword(snapshot, { new_password: next });
-        }
-        return changePassword(snapshot, {
-          current_password: currentPassword,
-          new_password: next
-        });
-      },
-      async (updated) => {
-        profileSync = acceptRemote(profileSync, updated.etag);
-        queryClient.setQueryData(profileKeys.current(), updated);
-        currentPassword = newPassword = confirmPassword = '';
-        clearEnrollmentVerification();
-        message = passwordEnrollmentNeeded
-          ? 'Local password added. All previous sessions were revoked and this browser was rotated.'
-          : 'Password changed. All previous sessions were revoked and this browser was rotated.';
-        await refreshSecurityData();
-      },
-      {
-        failure: (cause) => {
-          if (enrollmentSubmitted) clearEnrollmentVerification();
-          if (isEtagMismatch(cause)) {
-            profileSync = markConflict(profileSync);
-            return '';
-          }
-          return errorMessage(
-            cause,
-            passwordEnrollmentNeeded
-              ? 'The local password could not be added.'
-              : 'The password could not be changed.'
-          );
         }
       }
     );
@@ -278,18 +192,6 @@
     )
       return;
     await identity.unlinkIdentity(id);
-  }
-
-  async function verifyPasswordEnrollment() {
-    message = '';
-    await passwords.run(
-      () => beginIdentityReauthentication('password_enrollment'),
-      (url) => window.location.assign(url),
-      {
-        failure: (cause) =>
-          errorMessage(cause, 'Identity verification could not start.')
-      }
-    );
   }
 
   async function refetchProfile() {
@@ -339,7 +241,9 @@
   />
 {/if}
 
-{#if message}<Callout tone="success">{message}</Callout>{/if}
+{#if message}<div class="profile-message">
+    <Callout tone="success">{message}</Callout>
+  </div>{/if}
 <ConflictNotice
   notice={profileConcurrentNotice}
   onReload={reloadProfile}
@@ -351,9 +255,7 @@
   loading="Loading your profile…"
   failure={errorMessage(profile.error, 'Your profile is unavailable.')}
   retryLabel="Try again"
-  emptyWhen={!profile.data}
 >
-  {#snippet empty()}{/snippet}
   {#if profile.data}<div class="profile-grid">
       <ProfileDetailsPanel
         profile={profile.data}
@@ -376,15 +278,15 @@
         identitiesPending={identities.isPending}
         identitiesError={identities.isError}
         enrollmentNeeded={passwordEnrollmentNeeded}
-        {enrollmentVerified}
-        bind:currentPassword
-        bind:newPassword
-        bind:confirmPassword
-        passwordError={passwords.error}
-        saving={passwords.busy}
+        enrollmentVerified={password.verified}
+        bind:currentPassword={password.fields.currentPassword}
+        bind:newPassword={password.fields.newPassword}
+        bind:confirmPassword={password.fields.confirmPassword}
+        passwordError={password.action.error}
+        saving={password.action.busy}
         onRetryIdentities={() => identities.refetch()}
-        onVerifyEnrollment={verifyPasswordEnrollment}
-        onSave={savePassword}
+        onVerifyEnrollment={password.verify}
+        onSave={password.save}
       />
       <OidcIdentitiesPanel
         identities={identities.data}
@@ -403,14 +305,23 @@
 </QueryView>
 
 <style>
+  .profile-message {
+    margin-top: 1.5rem;
+  }
+
   .profile-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-    margin-top: 1.5rem;
     align-items: start;
+    gap: var(--space);
+    margin-top: 1.5rem;
   }
-  @media (max-width: 62rem) {
+
+  .profile-grid > :global(.card) {
+    margin-top: 0;
+  }
+
+  @media (max-width: 64rem) {
     .profile-grid {
       grid-template-columns: 1fr;
     }

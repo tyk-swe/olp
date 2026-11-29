@@ -6,7 +6,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { profileKeys } from '#lib/domain/profile/profileKeys.js';
 
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { logout } from '#lib/session/api.js';
   import {
     listSessionPage,
@@ -26,8 +26,12 @@
 
   const sessions = createQuery(() => ({
     queryKey: profileKeys.sessions(pagination.cursor),
-    queryFn: () => listSessionPage(undefined, pagination.cursor)
+    queryFn: () => listSessionPage(undefined, pagination.cursor),
+    placeholderData: keepPreviousData
   }));
+  const nextCursor = $derived(
+    sessions.isPlaceholderData ? undefined : sessions.data?.nextCursor
+  );
 
   async function endSession(id: string, current: boolean) {
     if (revoke.busy || exit.busy) return;
@@ -62,15 +66,16 @@
   }
 </script>
 
-<section class="sessions" aria-labelledby="sessions-title">
+<section class="section" aria-labelledby="sessions-title">
   <div class="section-heading">
     <div>
-      <p class="eyebrow">Security</p>
       <h2 id="sessions-title">Active sessions</h2>
-      <p>Review signed-in browsers and revoke anything you do not recognize.</p>
+      <p class="section-help">
+        Review signed-in browsers and revoke anything you do not recognize.
+      </p>
     </div>
     <button
-      class="button button-secondary"
+      class="button button-secondary button-sm"
       type="button"
       onclick={() => sessions.refetch()}
       disabled={sessions.isFetching}
@@ -87,13 +92,11 @@
     loading="Loading sessions…"
     failure={errorMessage(sessions.error, 'Sessions are unavailable.')}
     retryLabel="Try again"
+    updating={sessions.isPlaceholderData}
   >
-    <div class="session-list">
+    <ul class="card session-list" aria-busy={sessions.isPlaceholderData}>
       {#each sessions.data?.items ?? [] as session (session.id)}
-        <article class="card session-row">
-          <div class="session-icon" aria-hidden="true">
-            {session.current ? '●' : '○'}
-          </div>
+        <li class="session-row">
           <div>
             <div class="session-heading">
               <strong>
@@ -104,7 +107,7 @@
                 </span>{/if}
             </div>
             <p>
-              Last session verification {formatDate(session.last_seen_at)} · Expires
+              Last verified {formatDate(session.last_seen_at)} · Expires
               {formatDate(session.expires_at)}
             </p>
             <small>
@@ -114,7 +117,7 @@
             </small>
           </div>
           <button
-            class="button button-secondary"
+            class="button button-secondary button-sm"
             type="button"
             onclick={() => endSession(session.id, session.current)}
             disabled={revoke.busy || exit.busy}
@@ -125,12 +128,12 @@
                 ? 'Sign out'
                 : 'Revoke'}
           </button>
-        </article>
+        </li>
       {/each}
-    </div>
-    {#if pagination.history.length > 0 || sessions.data?.nextCursor}
+    </ul>
+    {#if pagination.history.length > 0 || nextCursor}
       <CursorPagination
-        {...cursorPaginationProps(pagination, sessions.data?.nextCursor)}
+        {...cursorPaginationProps(pagination, nextCursor)}
         label="Session pages"
       />
     {/if}
@@ -138,61 +141,48 @@
 </section>
 
 <style>
-  .sessions {
-    margin-top: 2rem;
-  }
-  .section-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 0.8rem;
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .section-heading p:last-child {
-    margin: 0.3rem 0 0;
-    color: var(--foreground-muted);
-  }
   .session-list {
-    display: grid;
-    gap: 0.7rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
+
   .session-row {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
+    display: flex;
     align-items: center;
-    gap: 0.85rem;
-    padding: 1rem;
+    justify-content: space-between;
+    gap: var(--space);
+    padding: var(--pad-card);
   }
-  .session-icon {
-    color: var(--signal);
+
+  .session-row + .session-row {
+    border-top: 1px solid var(--border-hairline);
   }
+
+  .session-row > div {
+    min-width: 0;
+  }
+
   .session-heading {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-tight);
   }
+
   .session-row p,
   .session-row small {
     display: block;
-    margin: 0.2rem 0 0;
+    margin: 0.25rem 0 0;
     color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
     overflow-wrap: anywhere;
   }
+
   @media (max-width: 40rem) {
     .session-row {
-      grid-template-columns: auto 1fr;
-    }
-    .session-row .button {
-      grid-column: 1 / -1;
-    }
-    .section-heading {
-      display: grid;
+      flex-direction: column;
+      align-items: stretch;
     }
   }
 </style>
