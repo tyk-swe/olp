@@ -90,8 +90,10 @@
   .segment.icon-only {
     padding-inline: 0.375rem;
   }
-  .segmented-item:hover .segment {
-    color: var(--foreground);
+  @media (hover: hover) {
+    .segmented-item:hover .segment {
+      color: var(--foreground);
+    }
   }
   input:focus-visible + .segment {
     outline: 2px solid var(--focus);

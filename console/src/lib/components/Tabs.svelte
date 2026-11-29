@@ -82,9 +82,14 @@
     white-space: nowrap;
   }
 
-  a:hover,
   a.active {
     color: var(--foreground);
+  }
+
+  @media (hover: hover) {
+    a:hover {
+      color: var(--foreground);
+    }
   }
 
   a.active {

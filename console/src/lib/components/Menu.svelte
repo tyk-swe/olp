@@ -87,8 +87,14 @@
     text-decoration: none;
   }
 
-  .menu :global(:is(a, button):is(:hover, :focus-visible):not(:disabled)) {
+  .menu :global(:is(a, button):focus-visible:not(:disabled)) {
     background: var(--surface-hover);
+  }
+
+  @media (hover: hover) {
+    .menu :global(:is(a, button):hover:not(:disabled)) {
+      background: var(--surface-hover);
+    }
   }
 
   .menu :global(:is(a, button):focus-visible) {
@@ -99,9 +105,14 @@
     color: var(--danger);
   }
 
-  .menu
-    :global(:is(a, button).danger:is(:hover, :focus-visible):not(:disabled)) {
+  .menu :global(:is(a, button).danger:focus-visible:not(:disabled)) {
     background: var(--danger-soft);
+  }
+
+  @media (hover: hover) {
+    .menu :global(:is(a, button).danger:hover:not(:disabled)) {
+      background: var(--danger-soft);
+    }
   }
 
   .menu :global(:is(a, button):disabled) {

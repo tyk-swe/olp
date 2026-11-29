@@ -48,8 +48,10 @@
     transform: rotate(45deg);
   }
 
-  summary:hover {
-    color: var(--foreground);
+  @media (hover: hover) {
+    summary:hover {
+      color: var(--foreground);
+    }
   }
 
   .content {

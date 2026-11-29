@@ -62,9 +62,11 @@
     font-weight: 500;
   }
 
-  .back:hover {
-    background: var(--surface-hover);
-    color: var(--foreground);
+  @media (hover: hover) {
+    .back:hover {
+      background: var(--surface-hover);
+      color: var(--foreground);
+    }
   }
 
   .title-row {

@@ -140,8 +140,8 @@ export function findControl(
 
 export function reportedError(control: Element): string | undefined {
   if (control.getAttribute('aria-invalid') !== 'true') return undefined;
-  const id = control.getAttribute('aria-describedby');
-  return control.ownerDocument.getElementById(id ?? '')?.textContent?.trim();
+  const [id] = (control.getAttribute('aria-describedby') ?? '').split(' ');
+  return control.ownerDocument.getElementById(id)?.textContent?.trim();
 }
 
 export function submitForm(target: ParentNode): void {

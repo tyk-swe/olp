@@ -100,6 +100,10 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
+.text-button.danger {
+  color: var(--danger);
+}
+
 .table-link {
   display: inline-flex;
   min-height: 2rem;
@@ -124,6 +128,10 @@
 
   .button-danger:hover:not(:disabled, [aria-disabled='true']) {
     background: color-mix(in srgb, var(--danger) 18%, var(--surface));
+  }
+
+  .text-button.danger:hover:not(:disabled) {
+    background: var(--danger-soft);
   }
 
   .button-quiet:hover:not(:disabled, [aria-disabled='true']) {
@@ -177,8 +185,10 @@
   opacity: 1;
 }
 
-:where(input, select, textarea):hover:not(:disabled) {
-  border-color: var(--foreground-subtle);
+@media (hover: hover) {
+  :where(input, select, textarea):hover:not(:disabled) {
+    border-color: var(--foreground-subtle);
+  }
 }
 
 :where(
@@ -254,8 +264,13 @@ input[type='file']::file-selector-button {
   grid-column: 1 / -1;
 }
 
-.form-field label {
+.form-field label,
+label.form-field {
   font-weight: 500;
+}
+
+label.form-field :is(input, select, textarea, small, .field-error) {
+  font-weight: 400;
 }
 
 .form-field small {
@@ -302,6 +317,11 @@ input[type='file']::file-selector-button {
 
 .card .form-actions.is-sticky {
   background: var(--surface);
+}
+
+dialog .form-actions.is-sticky {
+  bottom: -1.5rem;
+  background: var(--surface-raised);
 }
 
 @media (max-width: 40rem) {
