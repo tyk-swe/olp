@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderPreset } from './models';
 import type { ProviderKindCapability } from '#lib/domain/providers/api.js';
 import {
-  parseManualModelNames,
   buildCreateProviderInput,
   buildUpdateProviderInput,
   createProviderDraft,
@@ -27,6 +26,7 @@ import {
   type ProviderReadiness
 } from './providerReadiness';
 import { validateConnection } from './wizard/connectionValidation';
+import { parseManualModelNames } from './modelNames';
 
 const preset: ProviderPreset = {
   id: 'hosted',

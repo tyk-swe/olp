@@ -13,6 +13,7 @@ import {
 } from '#test/mount.js';
 import type { UpdateApiKeyInput } from './api';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
+import ApiKeyEditorPage from './ApiKeyEditorPage.svelte';
 import ApiKeysPage from './ApiKeysPage.svelte';
 import RoutingPolicyEditor from '#lib/features/routes/RoutingPolicyEditor.svelte';
 
@@ -159,7 +160,7 @@ it('uses a permitted active embedding route and offers a matching connection tes
   );
   const { target } = mountWithState(
     ApiKeysPage,
-    { listState: emptyCursorHistory(), RoutingPolicyEditor },
+    { listState: emptyCursorHistory() },
     { attach: true }
   );
   await eventually(() =>
@@ -235,8 +236,8 @@ it('shows the certified OpenAI Chat Completions example and probes that endpoint
     ['read', 'keys']
   );
   const { target } = mountWithState(
-    ApiKeysPage,
-    { isNew: true, listState: emptyCursorHistory(), RoutingPolicyEditor },
+    ApiKeyEditorPage,
+    { RoutingPolicyEditor },
     { attach: true }
   );
   await eventually(() =>
@@ -294,7 +295,7 @@ it.each([
     );
     const { target, client } = mountWithState(
       ApiKeysPage,
-      { listState: emptyCursorHistory(), RoutingPolicyEditor },
+      { listState: emptyCursorHistory() },
       { attach: true }
     );
     await Promise.all([
@@ -348,8 +349,8 @@ it('still shows the newly issued secret when no permitted SDK example exists', a
     ['read', 'keys']
   );
   const { target } = mountWithState(
-    ApiKeysPage,
-    { isNew: true, listState: emptyCursorHistory(), RoutingPolicyEditor },
+    ApiKeyEditorPage,
+    { RoutingPolicyEditor },
     { attach: true }
   );
   await eventually(() =>
@@ -431,12 +432,8 @@ function renderEditor(
   const confirm = vi.fn(() => false);
   vi.stubGlobal('confirm', confirm);
   const { target } = mountWithState(
-    ApiKeysPage,
-    {
-      keyId: baseKey.id,
-      listState: emptyCursorHistory(),
-      RoutingPolicyEditor
-    },
+    ApiKeyEditorPage,
+    { keyId: baseKey.id, RoutingPolicyEditor },
     {
       attach: true,
       configureClient: (client) =>
@@ -473,7 +470,7 @@ function renderEditor(
   };
 }
 
-describe('ApiKeysPage editing lifecycle', () => {
+describe('ApiKeyEditorPage editing lifecycle', () => {
   it('navigates cleanly to /keys after a save without prompting for unsaved changes', async () => {
     const editor = renderEditor();
     await eventually(() => expect(editor.saveButton()).toBeDefined());
@@ -596,6 +593,29 @@ describe('ApiKeysPage editing lifecycle', () => {
   });
 });
 
+it('opens one key without reading the key list', async () => {
+  const requested: string[] = [];
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      requested.push(pathname);
+      if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
+      if (pathname === `/api/v1/api-keys/${baseKey.id}`) return json(baseKey);
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(
+    ApiKeyEditorPage,
+    { keyId: baseKey.id, RoutingPolicyEditor },
+    { attach: true }
+  );
+  await eventually(() =>
+    expect(findButton(target, 'Save and publish')).toBeDefined()
+  );
+  expect(requested).not.toContain('/api/v1/api-keys');
+});
+
 describe('ApiKeysPage inventory', () => {
   it('keeps the current keys and holds Next while the next page loads', async () => {
     const nextPage = Promise.withResolvers<Response>();
@@ -611,10 +631,7 @@ describe('ApiKeysPage inventory', () => {
       ['read', 'keys']
     );
     const listState = $state(emptyCursorHistory());
-    const { target } = mountWithState(ApiKeysPage, {
-      listState,
-      RoutingPolicyEditor
-    });
+    const { target } = mountWithState(ApiKeysPage, { listState });
     await eventually(() =>
       expect(findButton(target, 'Next')?.disabled).toBe(false)
     );

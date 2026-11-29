@@ -10,7 +10,7 @@ import {
 } from './models';
 import { acceptCatalogSuggestions } from './catalog';
 import { probeProvider } from './providers';
-import { parseManualModelNames } from './providerEditor';
+import { parseManualModelNames } from './modelNames';
 import { certificationPrerequisiteReady } from './providerReadiness';
 import {
   activationReceipt,

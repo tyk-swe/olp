@@ -9,7 +9,7 @@ import {
   unwrapAuthorizationUrl,
   unwrapOutcome
 } from '#lib/management/http.js';
-import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
+import { isFixedRole, type FixedRole } from '#lib/session/fixedRole.js';
 
 type Schemas = components['schemas'];
 

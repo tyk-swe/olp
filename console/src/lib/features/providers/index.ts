@@ -10,5 +10,5 @@ export {
   type LifecycleNotice,
   lifecycleNotice
 } from './provider-models/lifecycle.js';
-export { parseManualModelNames } from './providerEditor.js';
+export { parseManualModelNames } from './modelNames.js';
 export { requiresGrant } from './providerKindSpec.js';

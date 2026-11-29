@@ -53,12 +53,10 @@
 
   let {
     listState = $bindable(),
-    submitError,
     canManage,
     onSecret
   }: {
     listState: ApiKeyListState;
-    submitError: string;
     canManage: boolean;
     onSecret: (secret: ApiKeySecret, key: ApiKey) => void;
   } = $props();
@@ -240,8 +238,8 @@
     Your role can view API keys but not create, edit, rotate, or revoke them.
   </ReadOnlyNote>
 {/if}
-{#if submitError || write.error}<div class="key-notice">
-    <Callout tone="danger">{submitError || write.error}</Callout>
+{#if write.error}<div class="key-notice">
+    <Callout tone="danger">{write.error}</Callout>
   </div>{/if}
 {#if pauseSavedFor}<p class="muted" role="status">
     {pauseRollout.data?.paused && pauseRollout.data.enforced

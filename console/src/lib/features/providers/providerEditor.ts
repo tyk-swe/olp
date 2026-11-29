@@ -27,6 +27,7 @@ import {
   hasDeployment,
   requiresCredential
 } from './providerKindSpec';
+import { parseManualModelNames } from './modelNames';
 
 export type ProviderEditValues = {
   /** The sole configuration authority; the remaining properties are form views. */
@@ -352,13 +353,6 @@ export function buildUpdateProviderInput(
           ...buildConnectionFields(values, spec)
         }
   };
-}
-
-export function parseManualModelNames(value: string): string[] {
-  return value
-    .split(/[\n,]/)
-    .map((model) => model.trim())
-    .filter(Boolean);
 }
 
 export function validateModelNames(
