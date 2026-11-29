@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Server) RetainedSubmissionDigest(endpoint retainedapi.Endpoint, slug string, body []byte) ([]byte, *fault.Error) {
-	digester := s.Deps.Digester
+	digester := s.deps.Digester
 	if digester == nil {
 		return nil, fault.ServerError(503, "authority_unavailable", "Resource submission identity is unavailable.")
 	}
@@ -99,8 +99,8 @@ func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *f
 	if p.Provider.CredentialSource == "caller" {
 		return PolicyUnavailable("unsupported_provider_credentials", "Agent resources require managed provider credentials.")
 	}
-	if x.routingInputs == nil && s.Deps.Runtime != nil {
-		x.routingInputs = s.Deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.deps.Runtime != nil {
+		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
 	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt) > routinginputs.PerformanceMaxAge {
 		return fault.ServerError(http.StatusServiceUnavailable, "pricing_unavailable", "Current resource pricing is unavailable; retry shortly.")

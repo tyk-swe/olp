@@ -59,12 +59,13 @@ the staging spool. Handlers stay on an unexported `surface` type that holds the
 kernel and those collaborators, and a surface with nothing more to call takes
 only `k` and `mux`. `gateway.Register` receives the `kernel.Dependencies` that
 built the kernel and passes each surface its typed fields in
-`internal/gateway/gateway.go`, so a new surface does not read them from
-`Server.Deps`. `retained.Register` also takes the retrieval query handler for
-vector store search, and `media.Register` takes the `*media.Deps` bundle that
-arrives through `gateway.WithMedia`. The playground wires into management
-instead, where `playground.NewAPI(k *kernel.Server) *API` builds the API whose
-`Handle` and `Stream` handlers `cmd/olp` mounts on the management API mux.
+`internal/gateway/gateway.go`. The kernel keeps its own copy private, so a new
+surface cannot read dependencies from it. `retained.Register` also takes the
+retrieval query handler for vector store search, and `media.Register` takes the
+`*media.Deps` bundle that arrives through `gateway.WithMedia`. The playground
+wires into management instead, where `playground.NewAPI(k *kernel.Server) *API`
+builds the API whose `Handle` and `Stream` handlers `cmd/olp` mounts on the
+management API mux.
 
 The kernel never names a surface or a vendor flag for one. A surface that needs
 something from a shared step sets a general field on the `Call`, as

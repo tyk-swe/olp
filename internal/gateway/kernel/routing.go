@@ -13,18 +13,18 @@ import (
 // selectionOptions supplies the shared routing authority and measurements.
 // Each operation adds its own source demand and semantic preparation.
 func (s *Server) selectionOptions(ctx context.Context, x *Call) routing.Options {
-	inputs := s.Deps.Runtime.RoutingInputs()
+	inputs := s.deps.Runtime.RoutingInputs()
 	x.routingInputs = inputs
 	options := routing.Options{
 		Region: s.Config.Region,
 		KeyID:  x.keyID, Preferences: x.legPreferences(),
 		Inputs: inputs, Now: s.Now(),
-		CheckSlots: true, CredentialEligibility: s.Deps.Runtime.Eligibility,
+		CheckSlots: true, CredentialEligibility: s.deps.Runtime.Eligibility,
 		UnconfinedPlugins: s.Config.UnconfinedPlugins, Context: ctx,
 		CallerCostExempt: x.callerCostExempt(),
 	}
-	if s.Deps.Admission.Ready() {
-		options.Supply = s.Deps.Admission
+	if s.deps.Admission.Ready() {
+		options.Supply = s.deps.Admission
 	}
 	if s.fleet.Marked() {
 		options.Unhealthy = s.unhealthy

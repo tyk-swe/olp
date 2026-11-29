@@ -253,7 +253,7 @@ func (h *dispatchHold) begin(ctx context.Context, s *Server, x *Call, attempt ro
 
 func (h *dispatchHold) authorize(ctx context.Context, s *Server, x *Call) (context.Context, func() *fault.Error, *fault.Error) {
 	if x.authority.TaskCapability != nil {
-		admitter := s.Deps.TaskAttemptAdmitter
+		admitter := s.deps.TaskAttemptAdmitter
 		ok := admitter != nil
 		var err error
 		if ok {
@@ -332,8 +332,8 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 // replica's local cooldown when it is not.
 func (s *Server) cooling(ctx context.Context, providerID string, slot *routing.Slot) bool {
 	generation := s.slotGrantGeneration(slot)
-	if s.Deps.Admission.Ready() {
-		return s.Deps.Admission.Cooling(ctx, providerID, slot, generation)
+	if s.deps.Admission.Ready() {
+		return s.deps.Admission.Cooling(ctx, providerID, slot, generation)
 	}
 	return s.health.CoolingDown(providerID, slot.ID) ||
 		s.health.CoolingDown(providerID, credentialHealthKey(slot, generation))
@@ -343,7 +343,7 @@ func (s *Server) slotGrantGeneration(slot *routing.Slot) int64 {
 	if slot.CredentialID == nil {
 		return 0
 	}
-	return s.Deps.Runtime.GrantGeneration(*slot.CredentialID)
+	return s.deps.Runtime.GrantGeneration(*slot.CredentialID)
 }
 
 // gateSlot is the shared pre-dispatch boundary every new upstream attempt
@@ -356,10 +356,10 @@ func (s *Server) slotGrantGeneration(slot *routing.Slot) int64 {
 // until the attempt settles or releaseHold abandons them before dispatch.
 func (s *Server) gateSlot(ctx context.Context, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time, priority string, model string, generation int64) gateResult {
 	// Authority can change while an earlier credential attempt is pending.
-	if connectors.SecretRequired(provider.AuthMode) && slot.CredentialID != nil && s.Deps.Runtime.Eligibility(*slot.CredentialID) != routing.Eligible {
+	if connectors.SecretRequired(provider.AuthMode) && slot.CredentialID != nil && s.deps.Runtime.Eligibility(*slot.CredentialID) != routing.Eligible {
 		return gateResult{verdict: gateSkip}
 	}
-	if provider.Network != nil && provider.Network.CredentialID != "" && s.Deps.Runtime.Eligibility(provider.Network.CredentialID) != routing.Eligible {
+	if provider.Network != nil && provider.Network.CredentialID != "" && s.deps.Runtime.Eligibility(provider.Network.CredentialID) != routing.Eligible {
 		return gateResult{verdict: gateSkip}
 	}
 	// attempt.Timeout bounds first-byte/idle waits, not the lifetime of a
@@ -380,7 +380,7 @@ func (s *Server) gateSlot(ctx context.Context, provider *routing.Provider, slot 
 }
 
 func acquireDispatchHold(ctx context.Context, s *Server, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, ttl time.Duration, priority string, model string, generation int64) gateResult {
-	reservation, rejection, skip := s.Deps.Admission.ReserveTarget(ctx, provider, slot, demand, ttl, priority, model, generation)
+	reservation, rejection, skip := s.deps.Admission.ReserveTarget(ctx, provider, slot, demand, ttl, priority, model, generation)
 	if skip {
 		return gateResult{verdict: gateUnmeterable}
 	}
@@ -408,7 +408,7 @@ func (s *Server) cooldownFailure(ctx context.Context, providerID string, slot *r
 		// The upstream refused the credential, whatever rule classified the
 		// failure: a grant beneath it is refreshed early, which ends the
 		// cooldown (GrantRefreshed).
-		s.Deps.Runtime.CredentialRefused(*slot.CredentialID, generation)
+		s.deps.Runtime.CredentialRefused(*slot.CredentialID, generation)
 	}
 	switch failure.class {
 	case ClassCredential:
@@ -419,10 +419,10 @@ func (s *Server) cooldownFailure(ctx context.Context, providerID string, slot *r
 		// recording this cooldown. Its generation keeps that write scoped
 		// to the refused token, including across gateway replicas.
 		s.health.Cooldown(providerID, credentialHealthKey(slot, generation), health.CredentialCooldown)
-		s.Deps.Admission.Cooldown(ctx, providerID, slot, generation, health.CredentialCooldown, true)
+		s.deps.Admission.Cooldown(ctx, providerID, slot, generation, health.CredentialCooldown, true)
 	case classRateLimit:
 		s.health.Cooldown(providerID, slot.ID, failure.retryAfter)
-		s.Deps.Admission.Cooldown(ctx, providerID, slot, generation, health.CooldownDuration(failure.retryAfter), false)
+		s.deps.Admission.Cooldown(ctx, providerID, slot, generation, health.CooldownDuration(failure.retryAfter), false)
 	default:
 		return true
 	}
@@ -436,9 +436,9 @@ func (s *Server) GrantRefreshed(providerID, credentialID string) {
 	// Cleanup is best-effort: older generations are already ineligible and
 	// their cooldowns expire. A delayed notifier must never clear a refusal
 	// of the newly served token.
-	generation := max(0, s.Deps.Runtime.GrantGeneration(credentialID)-1)
+	generation := max(0, s.deps.Runtime.GrantGeneration(credentialID)-1)
 	s.health.EndCooldown(providerID, credentialHealthKey(&routing.Slot{CredentialID: &credentialID}, generation))
-	s.Deps.Admission.EndCredentialCooldown(context.Background(), providerID, credentialID, generation)
+	s.deps.Admission.EndCredentialCooldown(context.Background(), providerID, credentialID, generation)
 }
 
 func rateLimitedTarget(refusal *quota.TargetRefusal) *AttemptFailure {

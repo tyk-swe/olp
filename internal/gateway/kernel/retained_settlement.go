@@ -73,8 +73,8 @@ func (s *Server) retainedUnboundedLimits(x *Call, p *Pin) *fault.Error {
 		return route != nil && route.Budget != nil && (route.Budget.DailyCostLimit != nil || route.Budget.MonthlyCostLimit != nil) || provider != nil && provider.Limits != nil && provider.Limits.Costs() != nil || slot != nil && slot.Costs() != nil
 	}
 	capped := authority.CostBudgetedForRoute(x.Route.Slug) || monetary(&p.Provider, &p.Slot, x.Route)
-	if s.Deps.Runtime != nil {
-		if release := s.Deps.Runtime.Release(); release != nil {
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
 			var route *routing.Route
 			if current, ok := release.Snapshot().FindRoute(x.Route.Slug); ok {
 				route = &current

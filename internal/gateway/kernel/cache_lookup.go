@@ -222,7 +222,7 @@ func (s *Server) searchCache(ctx context.Context, x *Call, address cacheAddress)
 	}
 	lookup, cancel := context.WithTimeout(ctx, cacheReadTimeout)
 	defer cancel()
-	entry, similarity, err := s.Deps.Cache.Nearest(lookup, ticket, vector, c.policy, c.controls)
+	entry, similarity, err := s.deps.Cache.Nearest(lookup, ticket, vector, c.policy, c.controls)
 	if err != nil {
 		return cacheSearch{ticket: ticket, vector: vector, bypass: true}
 	}
@@ -236,13 +236,13 @@ func (s *Server) exactCache(ctx context.Context, c *responseCacheCall, address c
 	lookup, cancel := context.WithTimeout(ctx, cacheReadTimeout)
 	defer cancel()
 	if c.controls.NoCache {
-		ticket, err := s.Deps.Cache.Begin(lookup, address.space, address.canonical)
+		ticket, err := s.deps.Cache.Begin(lookup, address.space, address.canonical)
 		if err != nil {
 			return cacheSearch{}, err
 		}
 		return cacheSearch{ticket: ticket, reason: usage.CacheLookupRefresh}, nil
 	}
-	ticket, entry, err := s.Deps.Cache.Lookup(lookup, address.space, address.canonical, c.controls)
+	ticket, entry, err := s.deps.Cache.Lookup(lookup, address.space, address.canonical, c.controls)
 	return cacheSearch{ticket: ticket, entry: entry}, err
 }
 

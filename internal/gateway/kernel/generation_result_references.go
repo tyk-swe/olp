@@ -44,12 +44,12 @@ func (s *Server) generationResultResolver(ctx context.Context, x *Call, owner re
 				return bound.ID, nil
 			}
 		}
-		if s.Deps.Resources == nil {
+		if s.deps.Resources == nil {
 			return "", resources.ErrNotFound
 		}
-		resource, err := owner.find(ctx, s.Deps.Resources, kind, upstream)
+		resource, err := owner.find(ctx, s.deps.Resources, kind, upstream)
 		if errors.Is(err, resources.ErrNotFound) && kind == resources.KindFile {
-			resource, err = owner.find(ctx, s.Deps.Resources, resources.KindStrictFile, upstream)
+			resource, err = owner.find(ctx, s.deps.Resources, resources.KindStrictFile, upstream)
 		}
 		if err != nil {
 			return "", err

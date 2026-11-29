@@ -120,7 +120,7 @@ func attachGenerationHTTP(x *Call, resource *resources.Resource) error {
 
 func (s *Server) finalizeGenerationHTTP(x *Call, env events.Envelope) {
 	owner := x.generation.generationHTTP
-	if owner == nil || owner.localID == "" || s.Deps.Resources == nil || len(env.Attempts) == 0 {
+	if owner == nil || owner.localID == "" || s.deps.Resources == nil || len(env.Attempts) == 0 {
 		return
 	}
 	last := &owner.event.Attempts[len(owner.event.Attempts)-1]
@@ -147,7 +147,7 @@ func (s *Server) finalizeGenerationHTTP(x *Call, env events.Envelope) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := s.Deps.Resources.CompleteGenerationHTTP(ctx, owner.localID, completion); err != nil {
+	if err := s.deps.Resources.CompleteGenerationHTTP(ctx, owner.localID, completion); err != nil {
 		// A crash or failed bounded finalization leaves explicit missing HTTP
 		// metadata. Never manufacture success or replay its financial event.
 		s.Log.Warn("deferred generation HTTP outcome not recorded", "request_id", env.RequestID, "error", err)
@@ -167,11 +167,11 @@ func (s *Server) ApplyResponseObservation(ctx context.Context, localID string, o
 	if observation.Usage != nil {
 		evidence = events.ObservedUsage(observation.Usage, observation.Complete, "generation")
 	}
-	result, err := s.Deps.Resources.ObserveResponseUsage(ctx, localID, observation.Status, evidence, s.Now())
+	result, err := s.deps.Resources.ObserveResponseUsage(ctx, localID, observation.Status, evidence, s.Now())
 	if err != nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "response_usage_unavailable", "The stored response usage could not be reconciled; retry the request.")
 	}
-	if err := s.Deps.Admission.InstallSnapshots(ctx, result.CostSnapshots); err != nil {
+	if err := s.deps.Admission.InstallSnapshots(ctx, result.CostSnapshots); err != nil {
 		s.Log.Warn("response cost snapshot application failed; reconciliation will repair it", "error", err)
 	}
 	return nil

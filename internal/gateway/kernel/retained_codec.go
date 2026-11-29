@@ -47,7 +47,7 @@ func (s *Server) RetainedBodyDigest(e retainedapi.Endpoint, slug string, body []
 		digest, failure := s.RetainedSubmissionDigest(e, slug, body)
 		return digest, nil, failure
 	}
-	digester := s.Deps.Digester
+	digester := s.deps.Digester
 	if digester == nil {
 		return nil, nil, fault.ServerError(503, "authority_unavailable", "Resource submission identity is unavailable.")
 	}
@@ -322,7 +322,7 @@ func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources
 			identity.ParentID = &resource.UUID
 		} else if resource.ParentID != nil && len(e.Ancestors) > 0 && kind == e.Ancestors[len(e.Ancestors)-1] {
 			// The parent's own parent may not be nil (eval runs, for example).
-			parent, findErr := s.Deps.Resources.GetByUUID(ctx, *resource.ParentID, resource.APIKeyID)
+			parent, findErr := s.deps.Resources.GetByUUID(ctx, *resource.ParentID, resource.APIKeyID)
 			if findErr != nil {
 				return "", RetainedBindingStoreError(findErr)
 			}
@@ -361,7 +361,7 @@ func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources
 					submission = append(submission, original)
 				}
 			}
-			bound, findErr = s.Deps.Resources.BindDiscovered(ctx, child, submission...)
+			bound, findErr = s.deps.Resources.BindDiscovered(ctx, child, submission...)
 		}
 		if findErr != nil {
 			return "", RetainedBindingStoreError(findErr)
@@ -371,7 +371,7 @@ func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources
 			if err != nil {
 				return "", err
 			}
-			if err := s.Deps.Resources.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
+			if err := s.deps.Resources.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
 				return "", RetainedBindingStoreError(err)
 			}
 		}
@@ -385,7 +385,7 @@ func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources
 
 func (s *Server) retainedResultReference(ctx context.Context, e retainedapi.Endpoint, owner *resources.Resource, identity resources.NativeIdentity) (*resources.Resource, error) {
 	if e.Operation == "retrieval" {
-		return s.Deps.Resources.GetByUpstream(ctx, identity)
+		return s.deps.Resources.GetByUpstream(ctx, identity)
 	}
-	return s.Deps.Resources.GetReferenceOf(ctx, owner, identity)
+	return s.deps.Resources.GetReferenceOf(ctx, owner, identity)
 }

@@ -65,10 +65,10 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 		param := "store"
 		return fault.InvalidRequest("unsupported_parameter", "Storing responses at the provider requires the allow_provider_state policy.", &param)
 	}
-	if s.Deps.Resources == nil {
+	if s.deps.Resources == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
 	}
-	if route, ok := x.request.release.Snapshot().FindRoute(parsed.Route); ok && route.Fidelity.Strict() && !s.Deps.Resources.Encrypted() {
+	if route, ok := x.request.release.Snapshot().FindRoute(parsed.Route); ok && route.Fidelity.Strict() && !s.deps.Resources.Encrypted() {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Strict retained Responses requires encrypted resource authority.")
 	}
 	x.providerState = true
@@ -180,11 +180,11 @@ func (s *Server) previousResponseLocal(ctx context.Context, identity resources.N
 	if pin != nil && pin.UpstreamID == upstream {
 		return pin.ID
 	}
-	if s.Deps.Resources == nil {
+	if s.deps.Resources == nil {
 		return ""
 	}
 	identity.UpstreamID = upstream
-	res, err := s.Deps.Resources.GetByUpstream(ctx, identity)
+	res, err := s.deps.Resources.GetByUpstream(ctx, identity)
 	if err != nil {
 		return ""
 	}

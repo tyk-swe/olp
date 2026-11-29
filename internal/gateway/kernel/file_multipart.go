@@ -32,8 +32,8 @@ func (s *Server) ParseMultipartForm(w http.ResponseWriter, r *http.Request, keyI
 		return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The request could not be read.")
 	}
 	defer rc.SetReadDeadline(time.Time{})
-	lease := s.Deps.Uploads.TryAdmit(keyID, min(limit, maxFileBytes*int64(maxFiles)))
-	form, failure := staging.ParseMultipart(r.Context(), r, s.Deps.Staging, lease, maxFileBytes, maxFiles)
+	lease := s.deps.Uploads.TryAdmit(keyID, min(limit, maxFileBytes*int64(maxFiles)))
+	form, failure := staging.ParseMultipart(r.Context(), r, s.deps.Staging, lease, maxFileBytes, maxFiles)
 	if failure != nil {
 		return nil, fault.StagingError(failure)
 	}
@@ -51,7 +51,7 @@ func (s *Server) UploadMultipart(ctx context.Context, x *Call, p *Pin, endpoint,
 		}
 		defer panics.Recover(s.Log, "multipart upload", func(err error) { sendDone <- failure(err) })
 		writeFile := func() error {
-			opened, err := s.Deps.Staging.Open(file.Handle)
+			opened, err := s.deps.Staging.Open(file.Handle)
 			if err != nil {
 				return fmt.Errorf("%w: %w", errPinnedUploadRead, err)
 			}

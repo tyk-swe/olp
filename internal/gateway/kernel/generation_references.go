@@ -39,7 +39,7 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 	if len(refs) == 0 && x.previousResponse() == nil {
 		return nil
 	}
-	if s.Deps.Resources == nil {
+	if s.deps.Resources == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider resource authority is unavailable.")
 	}
 	if len(refs) > 0 && !x.authority.Policy.AllowProviderState {
@@ -78,7 +78,7 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 		if ref.Kind == resources.KindFile {
 			resource, durable, err = s.ReadDurable(ctx, DurableKind(resources.KindFile, ref.ID), x.keyID, ref.ID)
 		} else {
-			resource, err = s.Deps.Resources.Get(ctx, ref.Kind, x.keyID, localID)
+			resource, err = s.deps.Resources.Get(ctx, ref.Kind, x.keyID, localID)
 		}
 		if err != nil || resource == nil || resource.RouteSlug != parsed.Route || RetainedUnsettled(resource.State) || resource.State == resources.StateDeleted || resource.ExpiresAt != nil && !resource.ExpiresAt.After(s.Now()) {
 			return fault.InvalidRequest("invalid_resource_reference", "The resource is unavailable to this key and model.", &ref.Pointer)

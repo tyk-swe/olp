@@ -168,7 +168,7 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 		x.generation.parsed = parsed
 		x.generation.toolsetsSelected = true
 	}
-	if route.ToolExecution == "gateway" && (s.Deps.WorkflowRuns == nil || s.Deps.WorkflowTools == nil || s.Deps.Debits == nil) {
+	if route.ToolExecution == "gateway" && (s.deps.WorkflowRuns == nil || s.deps.WorkflowTools == nil || s.deps.Debits == nil) {
 		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "Gateway tool execution requires durable accounting and tool services.")
 	}
 	if x.pin != nil {
@@ -231,7 +231,7 @@ func (s *Server) planCanonical(ctx context.Context, x *Call) *fault.Error {
 		if x.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.family.Surface(), x.mode) {
 			return nil, errors.New("model tool-call capability unavailable")
 		}
-		if p.Network != nil && p.Network.CredentialID != "" && s.Deps.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
+		if p.Network != nil && p.Network.CredentialID != "" && s.deps.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
 			return nil, errors.New("provider network credential unavailable")
 		}
 		if !cfg.Supports(x.family.Operation(), x.family.Surface(), x.mode) {
@@ -283,10 +283,10 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 	x.endUserDigest = authority.EndUserDigest
 	x.budgetGroupID = authority.BudgetGroupID
 	x.responseMetadata = authority.Policy.ResponseMetadata
-	if s.Deps.Runtime == nil {
+	if s.deps.Runtime == nil {
 		return
 	}
-	inputs := s.Deps.Runtime.RoutingInputs()
+	inputs := s.deps.Runtime.RoutingInputs()
 	x.routingInputs = inputs
 	if authority.ProjectID != nil && inputs != nil {
 		if revision, known := inputs.RateCardRevision(authority.ProjectID, s.Now()); known {
@@ -300,16 +300,16 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 }
 
 func (s *Server) ObserveAdmittedGeneration(x *Call, authority keyauthority.Authority) {
-	if s.Deps.ObserveOverlap != nil && authority.SecretOverlap != nil {
-		s.Deps.ObserveOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
+	if s.deps.ObserveOverlap != nil && authority.SecretOverlap != nil {
+		s.deps.ObserveOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
 	}
 }
 
 func (s *Server) WorkflowResolver() WorkflowToolRunner {
-	if s == nil || s.Deps.WorkflowRuns == nil || s.Deps.WorkflowTools == nil || s.Deps.Debits == nil {
+	if s == nil || s.deps.WorkflowRuns == nil || s.deps.WorkflowTools == nil || s.deps.Debits == nil {
 		return nil
 	}
-	return s.Deps.WorkflowTools
+	return s.deps.WorkflowTools
 }
 
 func (s *Server) InlineMediaLimits() protocols.InlineMediaLimits {

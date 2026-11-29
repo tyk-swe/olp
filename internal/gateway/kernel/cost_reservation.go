@@ -53,16 +53,16 @@ func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quot
 	if x.workflow != nil {
 		return quota.CostReservation{}
 	}
-	if s.Deps.Runtime != nil {
-		if release := s.Deps.Runtime.Release(); release != nil {
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
 			x.currentCommitments = release.Snapshot()
 		}
 	}
 	if !x.costBudgeted(authority) {
 		return quota.CostReservation{}
 	}
-	if x.routingInputs == nil && s.Deps.Runtime != nil {
-		x.routingInputs = s.Deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.deps.Runtime != nil {
+		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
 	bound := s.routeCostBound(x)
 	charge := s.routeChargeBound(x)
@@ -111,8 +111,8 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 	if x.workflow != nil {
 		return nil
 	}
-	if s.Deps.Runtime != nil {
-		if release := s.Deps.Runtime.Release(); release != nil {
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
 			x.currentCommitments = release.Snapshot()
 		}
 	}
@@ -136,13 +136,13 @@ func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keya
 }
 
 func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
-	if s.Deps.Runtime != nil {
-		if release := s.Deps.Runtime.Release(); release != nil {
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
 			x.currentCommitments = release.Snapshot()
 		}
 	}
-	if x.routingInputs == nil && s.Deps.Runtime != nil {
-		x.routingInputs = s.Deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.deps.Runtime != nil {
+		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
 	hold := x.attemptCostReservation(authority, attempt)
 	if x.lease == nil || hold.Amount == "" || x.sessionDebit != nil {
@@ -152,12 +152,12 @@ func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keya
 }
 
 func (s *Server) growCost(ctx context.Context, lease *admission.Lease, cost, charge, requestID string, ttl time.Duration) *fault.Error {
-	if e := s.Deps.Admission.CheckCostAccounting(ctx); e != nil {
+	if e := s.deps.Admission.CheckCostAccounting(ctx); e != nil {
 		return e
 	}
-	if s.Deps.Admission != nil && s.Deps.Admission.PendingCostAccountingReady != nil {
+	if s.deps.Admission != nil && s.deps.Admission.PendingCostAccountingReady != nil {
 		for _, owner := range lease.CostOwnerIDs() {
-			if e := s.Deps.Admission.CheckPendingCostAccounting(ctx, owner); e != nil {
+			if e := s.deps.Admission.CheckPendingCostAccounting(ctx, owner); e != nil {
 				return e
 			}
 		}
@@ -166,7 +166,7 @@ func (s *Server) growCost(ctx context.Context, lease *admission.Lease, cost, cha
 	defer cancel()
 	err := lease.GrowCost(decision, cost, charge, requestID, ttl)
 	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-		s.Deps.Admission.RecordRejection(exceeded.Dimension)
+		s.deps.Admission.RecordRejection(exceeded.Dimension)
 		return quota.RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
 	}
 	if err != nil {

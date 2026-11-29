@@ -125,7 +125,7 @@ func enableTestCache(t *testing.T, h *harness) (*harness, *cacheMemory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.gateway.Deps.Cache = &cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"}
+	h.gateway.deps.Cache = &cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"}
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		r := s.Routes[routeSlug]
 		r.Cache = &cachepolicy.Policy{Mode: "exact"}
@@ -243,7 +243,7 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 		at          time.Time
 	}
 	observations := make(chan observation, 4)
-	h.gateway.Deps.ObserveOverlap = func(id string, overlap keyauthority.SecretOverlap, at time.Time) {
+	h.gateway.deps.ObserveOverlap = func(id string, overlap keyauthority.SecretOverlap, at time.Time) {
 		observations <- observation{key: id, lookup: overlap.LookupID, at: at}
 	}
 	for _, tc := range []struct {
@@ -283,7 +283,7 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 
 func TestCallerOptOutWinsWhenNoCacheBackendIsConfigured(t *testing.T) {
 	h, _ := cacheHarness(t)
-	h.gateway.Deps.Cache = nil
+	h.gateway.deps.Cache = nil
 	body := []byte(`{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`)
 	for i, tc := range []struct {
 		control string
@@ -464,8 +464,8 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 }
 
 var (
-	BedrockConverse       func(*Server) http.HandlerFunc
-	BedrockConverseStream func(*Server) http.HandlerFunc
+	BedrockConverse       func(*Server, Runtime) http.HandlerFunc
+	BedrockConverseStream func(*Server, Runtime) http.HandlerFunc
 )
 
 func serveBedrock(t *testing.T, h *harness) {
@@ -480,9 +480,9 @@ func serveBedrock(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterGateway(h.gateway, mux)
-	mux.HandleFunc("POST /bedrock/model/{model}/converse", BedrockConverse(h.gateway))
-	mux.HandleFunc("POST /bedrock/model/{model}/converse-stream", BedrockConverseStream(h.gateway))
+	RegisterGateway(h.gateway, h.gateway.deps, mux)
+	mux.HandleFunc("POST /bedrock/model/{model}/converse", BedrockConverse(h.gateway, h.gateway.deps.Runtime))
+	mux.HandleFunc("POST /bedrock/model/{model}/converse-stream", BedrockConverseStream(h.gateway, h.gateway.deps.Runtime))
 	h.server = httptest.NewServer(mux)
 	t.Cleanup(h.server.Close)
 }

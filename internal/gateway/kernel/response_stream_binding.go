@@ -49,7 +49,7 @@ func (binding *responseStreamBinding) mappedID(ordinal int, upstreamID string) (
 }
 
 func (s *Server) observeStreamResponseEvent(ctx context.Context, x *Call, fact *events.AttemptFact, event oif.Event) error {
-	if s.Deps.Resources == nil || !responseStoreRequested(x.generation.parsed) {
+	if s.deps.Resources == nil || !responseStoreRequested(x.generation.parsed) {
 		return nil
 	}
 	observation, lifecycle, err := openai.ObserveResponseEventUsage(event)
@@ -82,7 +82,7 @@ func (s *Server) observeStreamResponseEvent(ctx context.Context, x *Call, fact *
 	local := binding.localID
 	if local == "" {
 		commitCtx, stopCommit := ResourceCommitContext(ctx)
-		res, err := s.Deps.Resources.GetByUpstream(commitCtx, responseNativeIdentity(x, fact, upstreamID))
+		res, err := s.deps.Resources.GetByUpstream(commitCtx, responseNativeIdentity(x, fact, upstreamID))
 		if errors.Is(err, resources.ErrNotFound) {
 			res, err = s.putStreamResponse(commitCtx, x, fact, upstreamID, observation.Status, response)
 		}
@@ -110,7 +110,7 @@ func (s *Server) observeStreamResponseEvent(ctx context.Context, x *Call, fact *
 }
 
 func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *events.AttemptFact, frame []byte, observe bool) ([]byte, error) {
-	if s.Deps.Resources == nil || !responseStoreRequested(x.generation.parsed) {
+	if s.deps.Resources == nil || !responseStoreRequested(x.generation.parsed) {
 		return frame, nil
 	}
 	i := bytes.Index(frame, []byte("\ndata: "))
@@ -239,7 +239,7 @@ func (s *Server) putStreamResponse(ctx context.Context, x *Call, fact *events.At
 	if x.Strict() {
 		return s.putStrictResponse(ctx, x, fact, upstreamID, state, encoded, expires)
 	}
-	res, err := s.Deps.Resources.Put(ctx, &resources.Resource{
+	res, err := s.deps.Resources.Put(ctx, &resources.Resource{
 		Kind:               resources.KindResponse,
 		APIKeyID:           x.keyID,
 		RouteSlug:          x.Route.Slug,

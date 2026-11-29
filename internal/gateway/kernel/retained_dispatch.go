@@ -101,7 +101,7 @@ func (s *Server) dispatchFence(ctx context.Context, resource *resources.Resource
 	if !deletion {
 		return lifecycle, nil
 	}
-	return s.Deps.Resources.BeginDeletion(ctx, resource)
+	return s.deps.Resources.BeginDeletion(ctx, resource)
 }
 
 func (c retainedExchange) refused(ctx context.Context, headers http.Header, failure *AttemptFailure) *fault.Error {
@@ -117,7 +117,7 @@ func (c retainedExchange) refused(ctx context.Context, headers http.Header, fail
 	if c.resource != nil && e.Action != "create" && failure.Status == http.StatusNotFound {
 		commit, cancel := ResourceCommitContext(ctx)
 		defer cancel()
-		if removeErr := c.server.Deps.Resources.Tombstone(commit, c.resource.ID); removeErr == nil {
+		if removeErr := c.server.deps.Resources.Tombstone(commit, c.resource.ID); removeErr == nil {
 			return fault.NotFoundError("not_found", "No resource with this identifier exists for this key.")
 		}
 	}
@@ -171,7 +171,7 @@ func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool,
 		_ = ObserveRetainedUsage(a.native.Exchange, a.parsed, false)
 		a.native.Exchange.Complete(ClassSuccess)
 	}
-	if putErr := s.Deps.Resources.Tombstone(a.commit, c.resource.ID); putErr != nil {
+	if putErr := s.deps.Resources.Tombstone(a.commit, c.resource.ID); putErr != nil {
 		return false, fault.ServerError(503, "provider_state_unavailable", "Deletion was accepted but its local record could not be updated.")
 	}
 	if c.deletion {
@@ -183,7 +183,7 @@ func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool,
 		return false, nil
 	}
 	observation, observeErr := resources.ObserveRetained(c.resource, c.endpoint, a.parsed, s.Now())
-	if observeErr != nil || s.Deps.Resources.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
+	if observeErr != nil || s.deps.Resources.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
 		return false, fault.ServerError(503, "provider_state_unavailable", "Deletion evidence could not be committed.")
 	}
 	s.WriteStateJSONStatus(w, c.x, nil, a.native.StatusCode, a.native.Exchange)
@@ -297,7 +297,7 @@ func (c retainedExchange) record(ctx context.Context, a retainedAnswer, creation
 		_ = ObserveRetainedUsage(native.Exchange, a.parsed, false)
 		native.Exchange.Complete(ClassSuccess)
 	}
-	if s.Deps.Resources.RecordRetainedObservation(a.commit, resource, observation, nil) != nil {
+	if s.deps.Resources.RecordRetainedObservation(a.commit, resource, observation, nil) != nil {
 		return nil, fault.ServerError(503, "provider_state_unavailable", "Resource usage evidence could not be committed.")
 	}
 	if e.Metered && (e.Action == "update" || e.Action == "patch") {
@@ -339,16 +339,16 @@ func (s *Server) PersistRetainedResult(ctx context.Context, r *resources.Resourc
 	// Create results were already committed with their submission identities.
 	// Empty item creations intentionally leave a deleted placeholder.
 	if e.Action != "create" {
-		save := s.Deps.Resources.SaveRetainedResult
+		save := s.deps.Resources.SaveRetainedResult
 		if e.Metered && (e.Action == "update" || e.Action == "patch") {
-			save = s.Deps.Resources.SaveRetainedMutationResult
+			save = s.deps.Resources.SaveRetainedMutationResult
 		}
 		if err := save(ctx, r); err != nil {
 			return err
 		}
 	}
 	if e.Operation == "fine_tuning" {
-		return s.Deps.Resources.DiscoverRetainedModels(ctx, r, source)
+		return s.deps.Resources.DiscoverRetainedModels(ctx, r, source)
 	}
 	return nil
 }

@@ -195,7 +195,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 		return nil, nil
 	}
 	id, _ := value.Text()
-	base, err := q.server.kernel.Deps.Resources.Get(q.r.Context(), "agent_resource", q.x.KeyID(), id)
+	base, err := q.server.store.Get(q.r.Context(), "agent_resource", q.x.KeyID(), id)
 	if err != nil || base.RouteSlug != route.Slug || base.RouteRevisionID != route.RevisionID || kernel.RetainedUnsettled(base.State) || base.ContractVersion == nil || *base.ContractVersion != retainedapi.Revision {
 		return nil, retainedReferenceUnavailable()
 	}
@@ -204,7 +204,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 
 func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *fault.Error) {
 	bound, err := retainedapi.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
-		base, getErr := q.server.kernel.Deps.Resources.Get(q.r.Context(), kind, q.x.KeyID(), id)
+		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.KeyID(), id)
 		if getErr != nil || !kernel.RetainedAffinity(base, pin, route) || kernel.RetainedUnsettled(base.State) {
 			return "", resources.ErrNotFound
 		}
@@ -239,7 +239,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 	meta, _ := json.Marshal(map[string]string{"upstream_model": pin.Model, "contract_revision": retainedapi.Revision})
 	version := retainedapi.Revision
 	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
-	lifecycle, err := q.server.kernel.Deps.Resources.BeginCreate(ctx, candidate, submission.identity)
+	lifecycle, err := q.server.store.BeginCreate(ctx, candidate, submission.identity)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return nil, retainedSubmissionConflict()
 	}
@@ -258,7 +258,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 
 func (q agentRequest) change() {
 	s, e, end := q.server, q.endpoint, q.reply.end
-	lifecycle, getErr := s.kernel.Deps.Resources.OpenOwned(q.r.Context(), e.Kind, q.x.KeyID(), q.r.PathValue("id"))
+	lifecycle, getErr := s.store.OpenOwned(q.r.Context(), e.Kind, q.x.KeyID(), q.r.PathValue("id"))
 	if getErr != nil {
 		q.reply.fail(retainedMissing())
 		return
@@ -355,7 +355,7 @@ func (q agentRequest) refused(ctx context.Context, resource *resources.Resource,
 	}
 	commitCtx, cancel := kernel.ResourceCommitContext(ctx)
 	defer cancel()
-	if err := q.server.kernel.Deps.Resources.Tombstone(commitCtx, resource.ID); err != nil {
+	if err := q.server.store.Tombstone(commitCtx, resource.ID); err != nil {
 		return fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")
 	}
 	return retainedMissing()
@@ -364,7 +364,7 @@ func (q agentRequest) refused(ctx context.Context, resource *resources.Resource,
 func (q agentRequest) forget(ctx context.Context, native *kernel.PinnedResponse, resource *resources.Resource) {
 	s, end := q.server, q.reply.end
 	native.Exchange.CompleteRetainedControl()
-	if err := s.kernel.Deps.Resources.Tombstone(ctx, resource.ID); err != nil {
+	if err := s.store.Tombstone(ctx, resource.ID); err != nil {
 		q.reply.fail(fault.ServerError(503, "provider_state_unavailable", "Deletion was accepted but its local record could not be updated."))
 		return
 	}

@@ -33,14 +33,14 @@ func PinUnavailable() *fault.Error {
 }
 
 func (s *Server) AuthorizeListedResource(ctx context.Context, authority keyauthority.Authority, res *resources.Resource) *fault.Error {
-	if s.Deps.Resolver == nil {
+	if s.deps.Resolver == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is unavailable.")
 	}
 	operation := "batch"
 	if res.Kind == resources.KindFile {
 		operation = RetainedFileOperation(res)
 	}
-	resolved, err := s.Deps.Resolver.ResolveCurrent(ctx, res, operation)
+	resolved, err := s.deps.Resolver.ResolveCurrent(ctx, res, operation)
 	if errors.Is(err, resources.ErrUnavailable) || errors.Is(err, resources.ErrNoRows) {
 		return PinUnavailable()
 	}
@@ -56,10 +56,10 @@ func (s *Server) AuthorizeListedResource(ctx context.Context, authority keyautho
 const RetainedListCursorPrefix = "cursor_"
 
 func (s *Server) retainedListCursorCipher(owner string) (cipher.AEAD, error) {
-	if s.Deps.Digester == nil {
+	if s.deps.Digester == nil {
 		return nil, errors.New("retained cursor key is unavailable")
 	}
-	block, err := aes.NewCipher(s.Deps.Digester.Digest(secrets.RetainedListCursorDigest, owner))
+	block, err := aes.NewCipher(s.deps.Digester.Digest(secrets.RetainedListCursorDigest, owner))
 	if err != nil {
 		return nil, err
 	}
@@ -221,10 +221,10 @@ func (x *Call) retainedContentGate(resource *resources.Resource, route *routing.
 // resolveResource rebuilds the provider pin that owns a retained resource and
 // refuses a use its route no longer promises.
 func (s *Server) ResolveResource(ctx context.Context, x *Call, authority keyauthority.Authority, res *resources.Resource, operation string, use RetainedUse) (*Pin, *routing.Route, *fault.Error) {
-	if s.Deps.Resolver == nil || s.Deps.Resources == nil {
+	if s.deps.Resolver == nil || s.deps.Resources == nil {
 		return nil, nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
 	}
-	resolved, err := s.Deps.Resolver.ResolveCurrent(ctx, res, operation)
+	resolved, err := s.deps.Resolver.ResolveCurrent(ctx, res, operation)
 	if errors.Is(err, resources.ErrUnavailable) || errors.Is(err, resources.ErrNoRows) {
 		return nil, nil, PinUnavailable()
 	}

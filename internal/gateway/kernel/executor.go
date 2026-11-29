@@ -355,7 +355,7 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 	first := x.generation.firstStep
 	actual := x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
 	if err := x.lease.Reconcile(stepCtx, *actual); err != nil {
-		if e := s.Deps.Admission.Outage(x.authority.ID, false, err); e != nil {
+		if e := s.deps.Admission.Outage(x.authority.ID, false, err); e != nil {
 			return &Outcome{Err: e}
 		}
 	}
@@ -370,7 +370,7 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 	x.estimate = requestEstimate(x)
 	authority := cacheAuthority(x.AdmissionAuthority(current), false, true, false)
 	reservation := quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
-	lease, e := s.Deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	lease, e := s.deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if e != nil {
 		return &Outcome{Err: e}
 	}
@@ -424,7 +424,7 @@ func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provi
 	}
 	out := make([]routing.Slot, 0, len(ordered))
 	for _, slot := range ordered {
-		if !s.slotAvailable(x, attempt, &slot) || (!s.Deps.Admission.Ready() && (s.health.CoolingDown(provider.ID, slot.ID) || s.health.CoolingDown(provider.ID, credentialHealthKey(&slot, s.slotGrantGeneration(&slot))))) {
+		if !s.slotAvailable(x, attempt, &slot) || (!s.deps.Admission.Ready() && (s.health.CoolingDown(provider.ID, slot.ID) || s.health.CoolingDown(provider.ID, credentialHealthKey(&slot, s.slotGrantGeneration(&slot))))) {
 			continue
 		}
 		out = append(out, slot)
@@ -441,5 +441,5 @@ func (s *Server) slotAvailable(x *Call, attempt routing.Attempt, slot *routing.S
 	if !connectors.SecretRequired(provider.AuthMode) {
 		return true
 	}
-	return slot.CredentialID != nil && s.Deps.Runtime.Eligibility(*slot.CredentialID) == routing.Eligible
+	return slot.CredentialID != nil && s.deps.Runtime.Eligibility(*slot.CredentialID) == routing.Eligible
 }

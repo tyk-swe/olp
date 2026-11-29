@@ -52,12 +52,12 @@ func (s *Server) holdCaps(ctx context.Context, x *Call, attempt routing.Attempt,
 			continue
 		}
 		if !checked {
-			if e := s.Deps.Admission.CheckCostAccounting(ctx); e != nil {
+			if e := s.deps.Admission.CheckCostAccounting(ctx); e != nil {
 				return capCheck{quota: owner.Quota}
 			}
 			checked = true
 		}
-		if e := s.Deps.Admission.CheckPendingCostAccounting(ctx, owner.ID); e != nil {
+		if e := s.deps.Admission.CheckPendingCostAccounting(ctx, owner.ID); e != nil {
 			return capCheck{quota: owner.Quota}
 		}
 		check.owners = append(check.owners, owner.ID)
@@ -69,7 +69,7 @@ func (s *Server) holdCaps(ctx context.Context, x *Call, attempt routing.Attempt,
 				continue
 			}
 		}
-		if !s.Deps.Admission.Ready() {
+		if !s.deps.Admission.Ready() {
 			return capCheck{quota: owner.Quota}
 		}
 		ttl := max(time.Until(deadline), time.Second)
@@ -80,7 +80,7 @@ func (s *Server) holdCaps(ctx context.Context, x *Call, attempt routing.Attempt,
 			return capCheck{quota: owner.Quota, refusal: &AttemptFailure{class: classBudget, quota: owner.Quota, retryAfter: exceeded.RetryAfter}}
 		}
 		if err != nil {
-			s.Deps.Admission.Logger().Warn("skipping a target whose spend cap is unreadable", "owner_id", owner.ID, "error", err.Error())
+			s.deps.Admission.Logger().Warn("skipping a target whose spend cap is unreadable", "owner_id", owner.ID, "error", err.Error())
 			return capCheck{quota: owner.Quota}
 		}
 		if index < 0 {
@@ -98,7 +98,7 @@ func (s *Server) holdCap(ctx context.Context, x *Call, index int, owner quota.Ca
 		amount.Amount = bound.String()
 	}
 	if index < 0 || !x.caps[index].lease.HasCostReservation() {
-		return s.Deps.Admission.Reserve(ctx, amount.On(quota.CapRequest(owner, ttl)))
+		return s.deps.Admission.Reserve(ctx, amount.On(quota.CapRequest(owner, ttl)))
 	}
 	held := x.caps[index].lease
 	return held, held.GrowCost(ctx, amount.Amount, amount.Amount, amount.RequestID, ttl)

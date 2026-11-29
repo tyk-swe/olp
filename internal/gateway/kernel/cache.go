@@ -101,7 +101,7 @@ func (s *Server) initializeCache(x *Call) *fault.Error {
 		x.noteCacheLookupReason(usage.CacheLookupNoStore)
 		return nil
 	}
-	if s.Deps.Cache == nil {
+	if s.deps.Cache == nil {
 		x.noteCacheLookupReason(usage.CacheLookupUnavailable)
 		return nil
 	}
@@ -191,12 +191,12 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 	}
 	if x.cache == nil || x.cache.result == "bypass" {
 		var e *fault.Error
-		x.lease, e = s.Deps.Admission.ReserveKeyCosted(ctx, authority, x.clientSurface(), estimate, ttl, hold, x.limitRoute())
+		x.lease, e = s.deps.Admission.ReserveKeyCosted(ctx, authority, x.clientSurface(), estimate, ttl, hold, x.limitRoute())
 		return e
 	}
 	rates := cacheAuthority(*authority, true, false, false)
 	var e *fault.Error
-	x.cacheRateLease, e = s.Deps.Admission.ReserveKeyCosted(ctx, &rates, x.clientSurface(), 0, ttl, quota.CostReservation{}, x.limitRoute())
+	x.cacheRateLease, e = s.deps.Admission.ReserveKeyCosted(ctx, &rates, x.clientSurface(), 0, ttl, quota.CostReservation{}, x.limitRoute())
 	if e != nil {
 		return e
 	}
@@ -219,7 +219,7 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 		hold = quota.CostReservation{Amount: x.cache.budgetCost, Charge: x.cache.budgetCharge, RequestID: x.request.accountingID()}
 	}
 	remainder := cacheAuthority(*authority, false, tokens, budgets)
-	x.lease, e = s.Deps.Admission.ReserveKeyCosted(ctx, &remainder, x.clientSurface(), estimate, ttl, hold, x.limitRoute())
+	x.lease, e = s.deps.Admission.ReserveKeyCosted(ctx, &remainder, x.clientSurface(), estimate, ttl, hold, x.limitRoute())
 	if e == nil && x.cache.entry != nil {
 		x.cache.admitted = true
 		x.cache.result = "hit"
@@ -366,7 +366,7 @@ func (s *Server) storeCache(x *Call, out *Outcome, status int) {
 	metadata, _ := json.Marshal(cacheMetadata{Usage: f.Usage, ProviderID: f.ProviderID, ProviderRevisionID: f.ProviderRevisionID, UpstreamModel: f.UpstreamModel, UsageComplete: f.UsageComplete})
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if err := s.Deps.Cache.Put(ctx, c.ticket, cache.Entry{Body: c.body, Frames: c.frames, Metadata: metadata}, c.policy, c.controls, c.vector); err != nil {
+	if err := s.deps.Cache.Put(ctx, c.ticket, cache.Entry{Body: c.body, Frames: c.frames, Metadata: metadata}, c.policy, c.controls, c.vector); err != nil {
 		if !errors.Is(err, cache.ErrNotStored) {
 			c.backendIssue = true
 		}
