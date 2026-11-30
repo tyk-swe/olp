@@ -14,6 +14,7 @@ import {
   currentSession,
   logout
 } from './api';
+import { AUTHENTICATION_DEADLINE_MS } from './requestDeadline.js';
 
 vi.mock('#lib/session/mfaPrompt.svelte.js', () => ({
   confirmMFA: vi.fn()
@@ -42,7 +43,70 @@ const challenge: Schemas['MFAChallenge'] = {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.resetAllMocks();
+});
+
+describe.each([
+  { path: '/api/v1/sessions/current', load: currentSession },
+  { path: '/api/v1/auth/capabilities', load: authenticationCapabilities }
+])('$path', ({ path, load }) => {
+  function stallRequest() {
+    vi.useFakeTimers();
+    const { promise } = Promise.withResolvers<Response>();
+    const handler = vi.fn<(request: Request) => Promise<Response>>(
+      () => promise
+    );
+    serve(handler);
+    return async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(handler).toHaveBeenCalledOnce();
+      const request = handler.mock.calls[0][0];
+      route(request, 'GET', path);
+      return request;
+    };
+  }
+
+  it('times out and aborts a stalled request at the deadline', async () => {
+    const capture = stallRequest();
+    const rejected = vi.fn<(reason: unknown) => void>();
+    void load().catch(rejected);
+    const request = await capture();
+
+    await vi.advanceTimersByTimeAsync(AUTHENTICATION_DEADLINE_MS - 1);
+    expect(request.signal.aborted).toBe(false);
+    expect(rejected).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(request.signal.reason).toMatchObject({ name: 'TimeoutError' });
+    expect(rejected).toHaveBeenCalledOnce();
+    expect(rejected.mock.calls[0][0]).toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('cancels an in-flight request with the given reason', async () => {
+    const controller = new AbortController();
+    const reason = new DOMException('Verification cancelled', 'AbortError');
+    const capture = stallRequest();
+    const rejected = vi.fn<(reason: unknown) => void>();
+    void load(controller.signal).catch(rejected);
+    const request = await capture();
+
+    controller.abort(reason);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(request.signal.reason).toBe(reason);
+    expect(rejected).toHaveBeenCalledOnce();
+    expect(rejected.mock.calls[0][0]).toBe(reason);
+  });
+
+  it('skips fetching when the caller has already aborted', async () => {
+    const handler = vi.fn(() => json({}));
+    serve(handler);
+    const reason = new DOMException('Verification cancelled', 'AbortError');
+
+    await expect(load(AbortSignal.abort(reason))).rejects.toBe(reason);
+    expect(handler).not.toHaveBeenCalled();
+  });
 });
 
 describe('session API', () => {

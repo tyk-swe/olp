@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import type { components } from '#lib/management/schema.js';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import type { Organization } from '#lib/domain/organizations/api.js';
@@ -90,6 +91,24 @@ const lists = [
   }
 ];
 
+function serveMemberPages(total: number) {
+  const handler = vi.fn((request: Request) => {
+    route(request, 'GET', `${organizationPath}/members`);
+    const cursor = new URL(request.url).searchParams.get('cursor');
+    const start = Number(cursor ?? '0');
+    const end = Math.min(start + COLLECTION_PAGE_SIZE, total);
+    return json({
+      items: Array.from({ length: end - start }, (_, index) => ({
+        ...member,
+        user_id: `member-${start + index}`
+      })),
+      next_cursor: end < total ? String(end) : null
+    });
+  });
+  serve(handler, ['read']);
+  return handler;
+}
+
 describe('organization API', () => {
   it.each(lists)(
     'loads all pages of $name',
@@ -129,6 +148,26 @@ describe('organization API', () => {
       expect(handler).toHaveBeenCalledTimes(2);
     }
   );
+
+  it('collects a complete list of 10,000 organization members', async () => {
+    serveMemberPages(10_000);
+
+    const members = await organizationMembers(organization.id);
+
+    expect(members).toHaveLength(10_000);
+    expect(members.at(-1)?.user_id).toBe('member-9999');
+  });
+
+  it('stops fetching when the collection exceeds 10,000 members', async () => {
+    const handler = serveMemberPages(10_000 + 2 * COLLECTION_PAGE_SIZE);
+
+    await expect(organizationMembers(organization.id)).rejects.toMatchObject({
+      problem: { type: 'urn:olp:problem:pagination-limit-exceeded' }
+    });
+    expect(handler).toHaveBeenCalledTimes(
+      Math.floor(10_000 / COLLECTION_PAGE_SIZE) + 1
+    );
+  });
 
   it('creates organizations and their projects with idempotency keys', async () => {
     const handler = vi.fn(async (request: Request) => {
