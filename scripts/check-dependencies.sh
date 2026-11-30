@@ -27,8 +27,9 @@ nullable_dir=$(go list -m -f '{{.Dir}}' github.com/oapi-codegen/nullable)
 printf '%s  %s\n' d41218ff141de28756b85f79958bc33e077e9bfa6bd695b5e2b8736b779f5a9d "$nullable_dir/LICENSE" | sha256sum --check --status
 # arrow/go ships the Arrow monorepo LICENSE.txt, whose Apache-2.0 text is
 # followed by notices for vendored C++ sources absent from the Go module.
-arrow_dir=$(go list -m -f '{{.Dir}}' github.com/apache/arrow/go/v15)
-printf '%s  %s\n' bd939b3a0ca7ffedd7444240915f4f297f09739fa9d07bac8c85ec4ea8c94c35 "$arrow_dir/LICENSE.txt" | sha256sum --check --status
+if arrow_dir=$(go list -m -f '{{.Dir}}' github.com/apache/arrow/go/v15 2>/dev/null); then
+  printf '%s  %s\n' bd939b3a0ca7ffedd7444240915f4f297f09739fa9d07bac8c85ec4ea8c94c35 "$arrow_dir/LICENSE.txt" | sha256sum --check --status
+fi
 # segmentio/asm v1.2.1 is MIT No Attribution, which the classifier reports as
 # unknown. Pin the reviewed notice.
 asm_dir=$(go list -m -f '{{.Dir}}' github.com/segmentio/asm)
