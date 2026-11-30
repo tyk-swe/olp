@@ -91,5 +91,5 @@ nonexecution and cannot authorize replay.
 See [code mode](../../../../docs/use/code-mode.md) for routes and client
 configuration, and [qualification](../../../../docs/develop/qualification.md)
 for qualification lanes and release gates. Alibaba's terms govern Token Plan
-use, and while OLP forwards the client's requests unmodified, it cannot
+use, and while OLP applies coding-plan compatibility shaping, it cannot
 guarantee that Alibaba accepts their use through a gateway.

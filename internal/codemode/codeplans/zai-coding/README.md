@@ -86,5 +86,5 @@ fallback. None of these envelopes prove nonexecution or authorize replay.
 See [code mode](../../../../docs/use/code-mode.md) for routes and client
 configuration, and [qualification](../../../../docs/develop/qualification.md)
 for qualification lanes and release gates. Z.ai restricts the plan to its
-officially supported tools, and while OLP forwards the client's requests
-unmodified, it cannot guarantee that Z.ai accepts their use through a gateway.
+officially supported tools, and while OLP applies coding-plan compatibility
+shaping, it cannot guarantee that Z.ai accepts their use through a gateway.

@@ -42,8 +42,10 @@ terminal accounting.
 
 ## Code-mode forwarding boundary
 
-[Code mode](../use/code-mode.md) forwards `/code/{slug}` native models and
-bodies without ordinary translation, rewriting or inference retries by default.
+[Code mode](../use/code-mode.md) forwards `/code/{slug}` native models using
+their native protocol family, without ordinary translation or inference retries
+by default. Subscription dispatch applies the adapter-specific compatibility
+shaping implemented by `codecloak` before upstream transmission.
 An explicit published initial recovery policy permits bounded additional
 attempts only after complete supported HTTP rejection and positive
 portable-state proof. `Snapshot.CodeRoutes` and `CodeConnection` freeze route
@@ -55,10 +57,11 @@ unchanged.
 
 | Owner | Contract in | Invariant |
 | --- | --- | --- |
-| `codemode` | shared account, route, binding, usage and allowance types | observations never replace forwarded bytes |
+| `codemode` | shared account, route, binding, usage and allowance types | observations never decide the serving adapter or its compatibility profile |
 | `codeadapter`, fed by `codeplans`, `codexauth`, `claudeauth` and `antigravityauth` | subscription profiles, client and upstream paths, operations, transports, conversation identity, credentials and observation rules | families sharing a client path agree on semantics, checked by `codeadapter.Validate` during snapshot validation |
+| `codecloak` | adapter compatibility profiles for upstream headers, envelope identity, beta suppression and payload shaping | shaping is scoped to the selected subscription adapter, never applies to paid targets, and response uncloaking restores caller-facing names where the implementation supports it |
 | `routing`, installed by `release` | endpoint and model eligibility compiled from the frozen revision | a failed compile leaves the previous release serving |
-| `codewire` | native request classification and response observation on copies | parsing never reserializes the forwarded payload |
+| `codewire` | native request classification and response observation on copies | observation does not decide which bytes `codecloak` sends upstream |
 | `gateway/codeforward`, `codesessions.Store`, `limits` | dispatch, durable conversation pinning, admission and settlement, hard token budgets | one `MarkDispatched` per attributed attempt, atomic initial rebinding only after proven nonexecution, no replay of accepted or ambiguous work |
 | `codeclient`, `routes`, `codeaccounts.Authorizer` | generated client configuration, project authority, upstream credential construction | generated configuration never contains an OLP or vendor key |
 

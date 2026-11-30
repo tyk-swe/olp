@@ -39,8 +39,8 @@
           </p>
           <p class="section-help">
             Codex CLI identity compatibility {revision.route.codex_cli_identity
-              ? 'enabled. Codex subscription requests with no nonblank Originator receive Originator=codex_cli_rs. Explicit identity headers and prompts are preserved. This may violate provider terms and risk account suspension.'
-              : 'disabled. Identity headers and prompts are preserved.'}
+              ? 'enabled. Native Codex subscription requests use the Codex compatibility profile, which normalizes client identity headers and recognized request structure. This may violate provider terms and risk account suspension.'
+              : 'disabled for native traffic. Codex translation policies can still apply Codex compatibility shaping.'}
           </p>
           <code>{revision.id}</code>
         </li>{:else}<li class="section-help">No published revisions.</li>{/each}

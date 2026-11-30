@@ -5396,7 +5396,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation alone preserves client identity and prompts. Codex identity compatibility requires its separate codex_cli_identity opt-in. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -5414,7 +5414,7 @@
             "model_rewriting": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. This policy does not rewrite client identity or prompts."
+              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. Adapter compatibility shaping is governed separately."
             },
             "initial_recovery_attempts": {
               "type": "integer",
@@ -5466,11 +5466,11 @@
             },
             "codex_cli_identity": {
               "type": "boolean",
-              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, fills Originator with codex_cli_rs when every supplied Originator value is absent or blank. Preserves explicit Originator values, User-Agent, all prompts, tools, reasoning, state and other headers. Does not enable translation or prompt changes. Publication freezes the policy. Using subscription accounts through this compatibility identity may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
+              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Independent Codex identity and model rewriting policies remain separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [
@@ -8169,7 +8169,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation alone preserves client identity and prompts. Codex identity compatibility requires its separate codex_cli_identity opt-in. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -8187,7 +8187,7 @@
             "model_rewriting": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. This policy does not rewrite client identity or prompts."
+              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. Adapter compatibility shaping is governed separately."
             },
             "initial_recovery_attempts": {
               "type": "integer",
@@ -8225,7 +8225,7 @@
             },
             "chat_to_antigravity": {
               "type": "boolean",
-              "description": "Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. Client identity and prompts are preserved. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow."
+              "description": "Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. The Antigravity compatibility profile shapes the upstream envelope, client identity and recognized client-identifying prompt phrases. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow."
             },
             "paid_fallback_targets": {
               "type": "object",
@@ -8237,11 +8237,11 @@
             },
             "codex_cli_identity": {
               "type": "boolean",
-              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, fills Originator with codex_cli_rs when every supplied Originator value is absent or blank. Preserves explicit Originator values, User-Agent, all prompts, tools, reasoning, state and other headers. Does not enable translation or prompt changes. Publication freezes the policy. Using subscription accounts through this compatibility identity may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
+              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Independent Codex identity and model rewriting policies remain separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [
@@ -32011,7 +32011,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation alone preserves client identity and prompts. Codex identity compatibility requires its separate codex_cli_identity opt-in. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -32029,7 +32029,7 @@
             "model_rewriting": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. This policy does not rewrite client identity or prompts."
+              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. Adapter compatibility shaping is governed separately."
             },
             "initial_recovery_attempts": {
               "type": "integer",
@@ -32081,11 +32081,11 @@
             },
             "codex_cli_identity": {
               "type": "boolean",
-              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, fills Originator with codex_cli_rs when every supplied Originator value is absent or blank. Preserves explicit Originator values, User-Agent, all prompts, tools, reasoning, state and other headers. Does not enable translation or prompt changes. Publication freezes the policy. Using subscription accounts through this compatibility identity may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
+              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Independent Codex identity and model rewriting policies remain separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [
@@ -37547,7 +37547,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation alone preserves client identity and prompts. Codex identity compatibility requires its separate codex_cli_identity opt-in. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -37565,7 +37565,7 @@
             "model_rewriting": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. This policy does not rewrite client identity or prompts."
+              "description": "Explicitly enable model identifier rewriting through exact aliases or configured model_pools. Disabled by default. Adapter compatibility shaping is governed separately."
             },
             "initial_recovery_attempts": {
               "type": "integer",
@@ -37603,7 +37603,7 @@
             },
             "chat_to_antigravity": {
               "type": "boolean",
-              "description": "Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. Client identity and prompts are preserved. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow."
+              "description": "Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. The Antigravity compatibility profile shapes the upstream envelope, client identity and recognized client-identifying prompt phrases. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow."
             },
             "paid_fallback_targets": {
               "type": "object",
@@ -37615,11 +37615,11 @@
             },
             "codex_cli_identity": {
               "type": "boolean",
-              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, fills Originator with codex_cli_rs when every supplied Originator value is absent or blank. Preserves explicit Originator values, User-Agent, all prompts, tools, reasoning, state and other headers. Does not enable translation or prompt changes. Publication freezes the policy. Using subscription accounts through this compatibility identity may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
+              "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Independent Codex identity and model rewriting policies remain separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [

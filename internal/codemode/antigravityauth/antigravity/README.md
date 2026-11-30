@@ -87,8 +87,9 @@ The supported controlled combination is OpenCode Chat Completions, one
 candidate, text and function tools, over HTTP unary or SSE. Request aliases
 require the independent model rewriting policy. Responses, Messages, WebSocket,
 public Gemini ingress, images, audio, server tools, reasoning controls and
-signed thought state are unsupported. Native accounts retain native request and
-response bytes, and client identity and prompt compatibility stay disabled. The
+signed thought state are unsupported. The gateway's Antigravity compatibility
+profile shapes the Cloud Code Assist envelope and rewrites recognized phrases
+that identify another coding client. The
 gateway settles observed Gemini terminal usage independently of whether the
 client requested usage disclosure. Cancellation stops upstream work, and a
 partial response has unknown usage unless authoritative terminal counters were
@@ -116,8 +117,8 @@ source-observed behavior in CLIProxyAPI commit
 `90c447d3a8727d115aa7552ec93ce023736ed492`, specifically
 `internal/auth/antigravity/auth.go` and
 `internal/runtime/executor/antigravity_executor.go`. This plugin does not copy
-that project's client secret, inject client identity or prompts, rewrite
-reasoning signatures or probe inference.
+that project's client secret, rewrite reasoning signatures or probe inference.
+Gateway compatibility shaping is documented in code mode.
 
 ## One-time credential import
 
