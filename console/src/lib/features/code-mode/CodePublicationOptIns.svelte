@@ -21,8 +21,9 @@
     After publication, sends OpenCode Chat text and function tools through Codex
     Responses with low, medium or high reasoning effort. Signed reasoning,
     media, server-owned state and other unsupported required semantics are
-    refused, identity compatibility and model rewriting need their own opt-ins,
-    and current OpenCode client and live subscription use are unqualified.
+    refused. Translation applies Codex compatibility shaping, model rewriting
+    needs its own opt-in, and current OpenCode client and live subscription use
+    are unqualified.
   </small>
 </div>
 <div class="form-field">
@@ -38,8 +39,8 @@
     After publication, sends Messages text and tool use through Codex accounts
     with explicit low, medium or high reasoning effort. Signed thinking, numeric
     reasoning budgets, beta features and other unsupported required semantics
-    are refused. Client identity and prompts are preserved, and model rewriting
-    and Codex identity compatibility need their own opt-ins.
+    are refused. Translation applies Codex compatibility shaping independently
+    of the Codex identity option, and model rewriting needs its own opt-in.
   </small>
 </div>
 <div class="form-field">
@@ -52,10 +53,11 @@
     Translate Chat through Antigravity
   </label>
   <small>
-    Enables the controlled Gemini text and function tool path after publication,
-    preserving identity and prompts. Signed thought state, reasoning controls,
-    media and server tools are refused, and current models and live subscription
-    tool workflows are unqualified.
+    Enables the controlled Gemini text and function tool path after publication.
+    The Antigravity compatibility profile shapes the upstream envelope and
+    recognized client-identifying prompt phrases. Signed thought state,
+    reasoning controls, media and server tools are refused, and current models
+    and live subscription tool workflows are unqualified.
   </small>
 </div>
 <div class="form-field">
@@ -68,12 +70,12 @@
     Enable Codex CLI identity compatibility
   </label>
   <small>
-    Off by default and independent of translation. After publication, Codex
-    subscription HTTP and WebSocket requests with no nonblank Originator receive
-    Originator=codex_cli_rs, while explicit Originator values, User-Agent,
-    prompts, tools, reasoning and state stay unchanged. This identity may
-    violate provider terms and risk account suspension, so review the change and
-    risk before enabling and publishing. Route administrators authorize it for
-    eligible accounts in the route pool.
+    Off by default and independent of translation. After publication, native
+    Codex subscription HTTP and WebSocket requests use the Codex compatibility
+    profile, which normalizes client identity headers and recognized request
+    structure. This compatibility behavior may violate provider terms and risk
+    account suspension, so review the change and risk before enabling and
+    publishing. Route administrators authorize it for eligible accounts in the
+    route pool.
   </small>
 </div>

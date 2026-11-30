@@ -21,8 +21,8 @@ The [pinned authentication implementation](https://github.com/router-for-me/CLIP
 supplies navigation for the authorization-code JSON exchange, refresh and profile
 response fields. It is secondary evidence. OLP requires successful profile
 verification and stable identity even where that implementation permits a failed
-profile lookup. Its client impersonation and identity or prompt modifications
-are not part of this plugin.
+profile lookup. Client compatibility shaping is implemented by the gateway's `codecloak`
+component rather than by this authentication plugin.
 
 Authorization uses `https://claude.ai/oauth/authorize`, token exchange uses
 `https://platform.claude.com/v1/oauth/token`, and profile verification uses
@@ -69,11 +69,13 @@ including for already published routes.
 
 Use the route client-config operation with `client=claude-code`, then set the
 developer's `OLP_API_KEY`. Generated setup uses the gateway address and
-configured native models, never upstream tokens. Upstream requests target
-`https://api.anthropic.com/v1/messages`, and authorization adds only bearer
-`Authorization` and `Anthropic-Beta: oauth-2025-04-20`. Existing client beta
-values, identity metadata, prompts, tool history and native Messages bodies are
-retained. Personal pools keep their owner and key isolation rules.
+configured native models, never upstream tokens. Upstream requests target `https://api.anthropic.com/v1/messages`, and
+authorization supplies bearer `Authorization` plus the OAuth beta signal. The
+gateway then applies the Claude compatibility profile documented in code mode.
+That profile can normalize client identity headers, session and account metadata,
+billing and system-prompt markers, beta values and tool-name aliases while
+restoring caller-facing aliases in responses. Personal pools keep their owner
+and key isolation rules.
 
 ## One-time credential import
 
@@ -108,9 +110,9 @@ owns refresh afterward and does not synchronize local files.
 ## Qualification limits
 
 Claude subscription currently has no automated fixture or live qualification
-lane. Authentication profile verification and native forwarding do not prove
-live subscription acceptance, entitlement or allowance. Identity and prompt
-compatibility remain independently disabled. This adapter provides no proven
+lane. Authentication profile verification, native protocol forwarding and
+compatibility shaping do not prove live subscription acceptance, entitlement or
+allowance. This adapter provides no proven
 operation or model token bound for hard token budgets and retains no request or
 response content.
 

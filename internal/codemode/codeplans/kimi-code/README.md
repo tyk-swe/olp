@@ -27,7 +27,7 @@ documents `ANTHROPIC_BASE_URL` set to `https://api.kimi.ai/coding` with
 `ANTHROPIC_API_KEY`.
 
 Kimi's terms forbid altering the client's identity, and code mode forwards the
-client's own `User-Agent` unchanged.
+client compatibility behavior described in code mode.
 
 ## Installation and enrollment
 
@@ -89,5 +89,5 @@ not prove nonexecution and cannot authorize replay.
 See [code mode](../../../../docs/use/code-mode.md) for routes and client
 configuration, and [qualification](../../../../docs/develop/qualification.md)
 for qualification lanes and release gates. Kimi's terms govern its use, and
-while OLP forwards the client's own `User-Agent` and requests unmodified, it
+while OLP applies Kimi client and coding-plan compatibility shaping, it
 cannot guarantee that Kimi accepts their use through a gateway.

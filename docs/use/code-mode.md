@@ -12,10 +12,12 @@ model while each request reaches its own account. See
 [Mixing subscriptions](#mixing-subscriptions) for the account and conversation
 rules.
 
-Native forwarding is the default because coding clients depend on exact protocol
-fields and stream ordering. A published route policy can explicitly enable the
-Messages and Chat translations described in this guide. Compatibility behavior
-never turns on silently.
+Native protocol forwarding is the default because coding clients depend on exact
+fields and stream ordering. Subscription forwarding also applies adapter-specific
+client-compatibility shaping before dispatch. Some profiles always shape the
+request, while Codex shaping requires `codex_cli_identity` or one of the explicit
+translation policies described below. Compatibility shaping is not evidence of
+vendor acceptance and does not replace the qualification status in this guide.
 
 Code mode management, its durable ledger and raw transports are implemented.
 The fixture qualification gate installs lockfile-pinned official client versions
@@ -81,6 +83,26 @@ MiniMax and Qwen models, and Responses for GPT and Grok models. OpenCode picks
 that endpoint per model, while Claude Code speaks only Messages and therefore
 uses only Messages models on OpenCode Go. For MiniMax M Plan, generated OpenCode
 configuration sends requests through Anthropic Messages.
+
+### Client-compatibility shaping
+
+Compatibility shaping runs after a subscription account is selected and before
+upstream dispatch. It never applies to paid API targets. It removes cross-client
+identity headers that do not belong to the serving family, but the exact payload
+and header behavior depends on the adapter.
+
+| Adapter | Current upstream compatibility behavior |
+| --- | --- |
+| Claude subscription | Normalizes Claude Code session, device, account, beta, metadata, billing and system-prompt markers. Non-native clients can have tool names aliased upstream and restored in responses, and OAuth requests can have signed client-metadata state added or repaired. |
+| Codex | When `codex_cli_identity` or a Codex translation policy applies, normalizes Codex CLI headers, session and turn state, routing hints, request item shapes, cache keys, system roles and instruction placement. Translated requests additionally receive Responses transport normalization such as forced streaming, disabled storage and a default instruction when none was supplied. Without either policy, a native Codex request is not compatibility-shaped. |
+| Antigravity | Builds the Cloud Code Assist envelope with project, model, request, cascade and trajectory identity. It sets Antigravity client headers and rewrites recognized phrases in prompt text that identify another coding client. |
+| OpenCode Go | Sets OpenCode CLI user-agent, project, session, affinity and tracing headers, deriving a valid session when needed. It strips Claude billing metadata from request bodies. |
+| Kimi Code | Sets Kimi CLI device and client headers on Chat Completions. Messages traffic uses the narrower coding-plan handling below. |
+| GLM Coding Plan, MiniMax M Plan and Qwen Token Plan | Suppress the Go default user agent, remove Claude billing metadata and omit Anthropic beta values that the same upstream has already rejected. GLM error envelopes in its documented failure shape are projected into normal HTTP error replies. |
+
+These transformations are part of serving behavior rather than independent proof
+of entitlement. They do not turn a fixture-qualified or unqualified adapter into
+live-proven subscription support.
 
 ### Exact model aliases
 
@@ -163,8 +185,8 @@ those explicit effort values. This mapping follows the
 reviewed on 2026-10-30. Both unary Messages replies and Messages event streams are supported.
 System text is preserved in developer input, and the caller's output-token cap
 is preserved. Admission, selected-account authorization and usage settlement use
-the existing code-mode ledger. Native Messages accounts continue to forward
-native payloads unchanged.
+the existing code-mode ledger. Native Messages accounts continue to use their
+native protocol path with their own adapter compatibility shaping.
 
 The documented Claude `?beta=true` transport flag is accepted and removed before
 the Codex request is sent. Signed thinking, opaque reasoning state, numeric
@@ -172,10 +194,10 @@ reasoning budgets, error-marked tool results, media, beta headers, unknown query
 fields, stop sequences and other unsupported required semantics are refused.
 Cancellation and partial upstream failures end the attempt without replay or a
 successful Messages terminal event. Missing terminal usage remains unknown in
-the ledger. Translation alone does not enable identity compatibility, and prompt
-compatibility remains disabled. This translated
-path does not establish complete Claude Code qualification. CLI context and beta
-requirements and durable opaque state need separate qualification.
+the ledger. Translation applies the Codex compatibility shaping described
+above. This translated path does not establish complete Claude Code qualification. CLI
+context and beta requirements and durable opaque state need separate
+qualification.
 Live Codex acceptance, including output-token caps, remains unqualified.
 
 ### OpenCode Chat through Codex
@@ -204,30 +226,32 @@ messages, unsupported generation controls, beta headers, query parameters and
 unknown required fields are refused. Unsupported upstream state fails the
 projection while preserving observed usage. Cancellation emits no successful
 terminal marker, and missing terminal usage remains unknown. Native Chat,
-Messages and Responses forwarding retain their wire behavior. Translation does
-not enable the independent Codex identity policy or change prompts. Controlled
-codec and SDK fixtures do not establish current OpenCode client acceptance or
-live Codex subscription acceptance. Both remain unqualified.
+Messages and Responses forwarding retain their own adapter behavior. Translation
+applies Codex compatibility shaping independently of the `codex_cli_identity`
+policy. Controlled codec and SDK fixtures do not establish current OpenCode
+client acceptance or live Codex subscription acceptance. Both remain
+unqualified.
 
 ### Codex CLI identity compatibility
 
 This independent route option is disabled by default. Before enabling it, review
 its exact behavior and account-suspension risk. For Codex subscription HTTP and
-WebSocket requests only, it supplies `Originator: codex_cli_rs` when all supplied
-Originator values are absent or blank. It preserves every explicit nonblank
-Originator value, User-Agent, other headers and all body content, including
-instructions, tools, reasoning and conversation state. It does not add a client
-version or platform, change prompts, enable translation or alter required OAuth
-authentication signals. Other subscription adapters and paid API targets retain
-their native identity behavior.
+WebSocket requests only, it enables the Codex compatibility profile on native
+Codex traffic. The profile replaces cross-client identity headers with Codex CLI
+identity headers, including a Codex user agent, originator, default client version,
+session and thread identifiers, protocol beta values and routing hints. It also
+normalizes recognized Responses body structure, cache keys, system roles and
+instruction placement. It does not enable translation or alter required OAuth
+authentication signals. Other subscription adapters use their own compatibility
+profiles, and paid API targets are not shaped.
 
 An existing route administrator can select **Enable Codex CLI identity
 compatibility**, save the draft and publish it, or set `codex_cli_identity: true`
 through the existing route API and publish. This authorizes the policy for
 eligible accounts in the route pool without an additional account-contributor
 approval. The editor, API contract and publication confirmation describe the
-mutation and warn that using this compatibility identity may violate provider
-terms and risk account suspension. Turning the option off also requires
+compatibility behavior and warn that using it may violate provider terms and
+risk account suspension. Turning the option off also requires
 publication. Draft changes leave earlier publications unchanged, and
 configuration export and apply preserve draft and published choices separately.
 
@@ -236,14 +260,13 @@ frozen route revision. This means the policy was enabled, not that the attempt
 used Codex or that a header changed. Diagnostics do not record client identity
 header values or prompts. Publication history shows the same frozen policy.
 
-The reviewed behavior is narrower than the pinned compatibility implementation
-at [CLIProxyAPI commit 90c447d3](https://github.com/router-for-me/CLIProxyAPI/blob/90c447d3a8727d115aa7552ec93ce023736ed492/internal/runtime/executor/codex_executor_request.go),
-which supplies a subscription Originator fallback. The value used here was
-reviewed on 2026-10-30 against the official Codex
-[default client at commit 5e769a1c](https://github.com/openai/codex/blob/5e769a1cdae3fd93efd5e7b9df71e39efb2223ab/codex-rs/login/src/auth/default_client.rs).
-These source references establish the reviewed header policy, not live provider
-acceptance. No prompt transformation or live subscription qualification is
-claimed.
+The pinned compatibility implementation at
+[CLIProxyAPI commit 90c447d3](https://github.com/router-for-me/CLIProxyAPI/blob/90c447d3a8727d115aa7552ec93ce023736ed492/internal/runtime/executor/codex_executor_request.go)
+and the official Codex
+[default client at commit 5e769a1c](https://github.com/openai/codex/blob/5e769a1cdae3fd93efd5e7b9df71e39efb2223ab/codex-rs/login/src/auth/default_client.rs)
+are historical review evidence for parts of this behavior. Current behavior is
+defined by `internal/codemode/codecloak`, and those references do not establish
+live provider acceptance or subscription qualification.
 
 ### Paid API targets
 
@@ -1009,10 +1032,11 @@ curl --fail-with-body https://olp.example/code/team-coding/responses \
 ```
 
 Use `/v1/responses`, `/v1/messages` or `/v1/chat/completions` with the matching
-native body for other adapters. Native forwarding, model names and explicit
-translation or model-alias policies apply as usual. OLP preserves native bytes
-and unknown extensions and supplies the selected account's credential. It adds
-a Codex identity fallback only when the separate policy is enabled and published.
+native body for other adapters. Native protocol forwarding, model names and explicit
+translation or model-alias policies apply as usual. OLP supplies the selected
+account's credential and applies that account's compatibility shaping described
+above. Unknown extensions that the adapter does not shape remain native request
+content.
 Provider access rules still apply, and accepting a generic request locally does not establish live provider
 qualification.
 
@@ -1041,7 +1065,8 @@ limits and accounting checks described below.
 ### Recognized client lineage
 
 Recognized clients name their conversations in headers or Codex request metadata
-fields that OLP reads and forwards unchanged.
+fields that OLP reads for durable ownership. Compatibility shaping can replace or
+normalize the corresponding upstream representation.
 
 | Client | Conversation | Child conversation |
 | --- | --- | --- |
@@ -1342,28 +1367,29 @@ and portable initial state, and transport failures never qualify.
 
 ## Fidelity and privacy
 
-The forwarding contract preserves request bodies, response bytes, SSE content,
-WebSocket message payloads and order, and end-to-end header values including
-repeated values. Observation may parse copies in memory, and it must never
-reserialize the forwarded payload. Unknown fields on a qualified operation
-remain untouched. Unqualified paths and operation types refuse before upstream
-dispatch.
+The forwarding contract preserves protocol family, event order and every request
+or response field that the selected compatibility profile does not explicitly
+shape. Observation may parse copies in memory, but it does not decide what the
+upstream receives. Unknown fields on a qualified operation remain untouched.
+Unqualified paths and operation types refuse before upstream dispatch.
 
-Exceptions are upstream authentication replacing the OLP credential, OLP-only
-controls, hop-by-hop headers and protocol-required framing or upgrade handling.
+Compatibility shaping is an explicit exception described above. Other exceptions
+are upstream authentication replacing the OLP credential, OLP-only controls,
+hop-by-hop headers and protocol-required framing or upgrade handling.
 Request authentication fields consumed locally are `Authorization`,
 `ChatGPT-Account-ID`, `Cookie`, `X-API-Key` and `X-Goog-API-Key`. A route's
 Messages paths also accept the OLP key in `X-API-Key`, as Anthropic SDKs send
 it, and refuse in Anthropic's error envelope.
 
-Only the headers of the serving account's adapter replace them upstream. Codex
-sets bearer `Authorization` and `ChatGPT-Account-ID`. Claude sets bearer
-`Authorization` and `Anthropic-Beta: oauth-2025-04-20`. Antigravity sets bearer
-`Authorization`. GLM Coding Plan, MiniMax M Plan and Qwen Token Plan set bearer
-`Authorization`. OpenCode Go sets bearer `Authorization` on Chat Completions and
-Responses, and `X-Api-Key` on Messages as OpenCode's Anthropic SDK sends it.
-Kimi Code sets `X-Api-Key` on Messages, as its Claude Code setup does, and
-bearer `Authorization` on Chat Completions.
+Only the headers of the serving account's adapter and compatibility profile
+replace them upstream. Codex sets bearer `Authorization` and
+`ChatGPT-Account-ID`. Claude sets bearer `Authorization` and
+`Anthropic-Beta: oauth-2025-04-20`. Antigravity sets bearer `Authorization`.
+GLM Coding Plan, MiniMax M Plan and Qwen Token Plan set bearer `Authorization`.
+OpenCode Go sets bearer `Authorization` on Chat Completions and Responses, and
+`X-Api-Key` on Messages as OpenCode's Anthropic SDK sends it. Kimi Code sets
+`X-Api-Key` on Messages, as its Claude Code setup does, and bearer
+`Authorization` on Chat Completions.
 
 All `X-OLP-*` fields are consumed. Hop-by-hop exclusions are `Connection`,
 its named fields, `Proxy-Connection`, `Keep-Alive`, `Proxy-Authenticate`,
@@ -1390,9 +1416,10 @@ places to store secrets.
 Z.ai restricts the GLM Coding Plan to its officially supported coding tools and
 scenarios, OpenCode Go has its own terms, and MiniMax, Kimi and Alibaba each
 govern their coding plans by theirs. Kimi's terms forbid altering the client's
-identity. Native forwarding preserves the client's identity headers. The separate
-Codex identity policy changes only a missing or blank Originator and does
-not apply to Kimi or any other adapter. OLP cannot guarantee that a vendor
+identity. OLP nevertheless applies the compatibility behavior documented above
+when it serves a subscription account, so review that behavior against the
+vendor's terms before use. The Codex identity policy applies only to Codex
+accounts. OLP cannot guarantee that a vendor
 accepts a plan used through a gateway or shared
 by several developers. Review each vendor's terms before pooling an account,
 and prefer a personal pool per subscriber where they require it.
@@ -1439,8 +1466,8 @@ renewal behavior. No JWT or raw subject enters subscription ledgers.
 Published route policy `initial_recovery_attempts` defaults to zero. Setting it to
 one or two permits that many additional attempts per request for a new or
 established text-only conversation on the exact pinned model. Every attempt checks current key,
-project, pool, account and grant authority. Native forwarding remains unchanged
-when recovery is disabled.
+project, pool, account and grant authority. The same compatibility shaping
+applies whether recovery is enabled or disabled.
 
 The Codex adapter currently recognizes complete HTTP 401 errors with type
 `authentication_error` and code `invalid_api_key`, and complete HTTP 429 errors
@@ -1473,7 +1500,8 @@ assistant and tool histories and opaque input items cannot move between accounts
 Recovery checks the complete request against recognized fields and types.
 Function declarations with client-supplied schemas are portable, while account-owned tools, stored prompt IDs, unknown
 fields and unsupported nested options disable recovery. The first native
-dispatch still forwards those requests unchanged. A recognized nonexecution
+dispatch still applies the serving account's normal compatibility shaping. A
+recognized nonexecution
 rejection then returns `code_recovery_unsafe` with guidance to use the original
 account or start a new conversation with full context and no account-owned state.
 Transport loss, server errors, accepted responses, partial output and stream
@@ -1514,8 +1542,8 @@ text and function tool workflows over HTTP unary or SSE, targeting
 IDs start with `gemini-`, which is a routing restriction and does not establish
 model inventory, entitlement or live compatibility. Native forwarding remains
 the default. Public Gemini ingress, Responses, Messages, WebSocket, reasoning
-controls, signed state, media and server tools are unsupported. Identity and
-prompt compatibility remain disabled.
+controls, signed state, media and server tools are unsupported. The request is
+wrapped and shaped by the Antigravity compatibility profile described above.
 
 Google documents that current `generateContent` responses may carry required
 thought signatures on any part. This target refuses that state with

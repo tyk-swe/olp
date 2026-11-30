@@ -49,13 +49,13 @@ capability, so the generated custom provider uses that name.
 [Internal metadata](https://github.com/openai/codex/blob/a956835d020762cb2b570053af06f643a11c0ecc/codex-rs/model-provider-info/src/lib.rs#L197-L201)
 is a separate runtime-only field that cannot be enabled by TOML.
 
-By default OLP never manufactures first-party `User-Agent`, originator, session
-or beta headers. When a route administrator explicitly enables and publishes
+By default OLP does not apply Codex client-compatibility shaping to native
+Codex traffic. When a route administrator explicitly enables and publishes
 `codex_cli_identity: true` (**Enable Codex CLI identity compatibility** in the
-route editor), OLP supplies `Originator: codex_cli_rs` on Codex subscription
-HTTP and WebSocket requests only when all supplied `Originator` values are
-absent or blank. Explicit nonblank `Originator` values, `User-Agent`, other
-headers and all body content stay unchanged.
+route editor), or when a Codex translation policy serves the request, OLP
+normalizes Codex CLI headers, session and turn state, routing hints and
+recognized Responses body structure. Translation applies additional transport
+normalization.
 
 ## Installation and enrollment
 
@@ -157,9 +157,9 @@ through the Codex Responses transport after publication. Setting
 `messages_to_codex: true` enables HTTP `v1/messages` text and tool translation
 for Claude Code. Setting `chat_to_codex: true` enables HTTP
 `v1/chat/completions` text and function-tool translation for OpenCode under the
-`olp-codex` provider. Both policies default to disabled, preserve prompts and
-client identity by default, and refuse unsupported semantics such as signed or
-opaque reasoning, media and server-owned state.
+`olp-codex` provider. Both policies default to disabled and refuse unsupported semantics such as
+signed or opaque reasoning, media and server-owned state. Either policy applies
+the Codex compatibility shaping documented in code mode.
 
 ## Integrated composition
 

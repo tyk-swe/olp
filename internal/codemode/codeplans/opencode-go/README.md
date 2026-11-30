@@ -33,7 +33,9 @@ base URL, the endpoint serving each model, dollar-metered 5-hour, weekly and
 monthly limits, and the session header and user agent clients send. The
 [OpenCode session headers implementation](https://github.com/anomalyco/opencode/blob/v1.18.34/packages/opencode/src/session/llm/request.ts)
 documents `x-opencode-session` and `x-opencode-session-id` for the
-`opencode-go` provider, which code mode forwards unchanged.
+`opencode-go` provider. Code mode uses them for ownership and normalizes the
+upstream OpenCode CLI session, project, affinity, tracing and user-agent
+headers.
 
 ## Installation and enrollment
 
@@ -84,5 +86,5 @@ proof.
 See [code mode](../../../../docs/use/code-mode.md) for routes and client
 configuration, and [qualification](../../../../docs/develop/qualification.md)
 for qualification lanes and release gates. OpenCode Go's terms govern its use,
-and while OLP forwards the client's requests unmodified, it cannot guarantee
+and while OLP applies OpenCode compatibility shaping, it cannot guarantee
 that OpenCode accepts their use through a gateway.

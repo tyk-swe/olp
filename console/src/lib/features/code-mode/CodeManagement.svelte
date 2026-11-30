@@ -154,7 +154,7 @@
       !allowed ||
       !(await confirmAction({
         title: `Publish ${route.slug}?`,
-        body: `Provider connections are captured without a test request.${route.codex_cli_identity ? ' Codex CLI identity compatibility fills Originator=codex_cli_rs only when every supplied Originator value is absent or blank on Codex subscription HTTP and WebSocket requests. Explicit identity headers, User-Agent, prompts, tools, reasoning and state are kept. This may break the provider’s terms and risk account suspension.' : ' Codex CLI identity compatibility is off. Identity headers and prompts are kept.'}`,
+        body: `Provider connections are captured without a test request.${route.codex_cli_identity ? ' Codex CLI identity compatibility applies the Codex compatibility profile to native Codex subscription HTTP and WebSocket requests, normalizing client identity headers and recognized request structure. This may break the provider’s terms and risk account suspension.' : ' Codex CLI identity compatibility is off for native traffic. Codex translation policies can still apply compatibility shaping.'}`,
         confirmLabel: 'Publish'
       }))
     )
