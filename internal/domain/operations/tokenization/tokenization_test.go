@@ -99,7 +99,8 @@ func TestCountDialectsValidateRequestsResultsAndResourceAffinity(t *testing.T) {
 			t.Parallel()
 			d := tokenDialect(t, tc.dialect)
 			_, err := d.Request(tokenRequest(t, tc.dialect, tc.body))
-			if !errors.As(err, &incompatible) || incompatible.Code != "resource_affinity" {
+			var resourceProblem *oif.Incompatibility
+			if !errors.As(err, &resourceProblem) || resourceProblem.Code != "resource_affinity" {
 				t.Fatalf("%s error = %v, want resource_affinity", tc.name, err)
 			}
 		})
