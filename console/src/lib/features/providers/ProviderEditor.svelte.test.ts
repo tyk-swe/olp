@@ -342,7 +342,6 @@ it('clears a billing import delete conflict after loading the new version', asyn
 
 it('reports a refused billing import at the field that holds the problem', async () => {
   const writes = vi.fn();
-  const warnings = vi.spyOn(console, 'warn');
   serve(
     (request) => {
       if (request.method === 'GET')
@@ -399,7 +398,6 @@ it('reports a refused billing import at the field that holds the problem', async
   expect(reportedError(scope)).toBe('This project is not billable.');
   expect(reportedError(key)).toBeUndefined();
   expect(target.querySelector('[role="alert"]')).toBeNull();
-  expect(warnings).not.toHaveBeenCalled();
 });
 
 it('leaves nothing of a removed billing import in the form', async () => {

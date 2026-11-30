@@ -11,7 +11,7 @@
   import type { components } from '#lib/management/schema.js';
 
   let {
-    form,
+    form = $bindable(),
     errors,
     canManage,
     busy,

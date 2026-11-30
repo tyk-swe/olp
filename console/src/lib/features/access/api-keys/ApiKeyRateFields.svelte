@@ -6,7 +6,7 @@
   import { ADMISSION_PRIORITIES } from '#lib/management/enums.js';
 
   let {
-    form,
+    form = $bindable(),
     errors,
     canManage,
     services
