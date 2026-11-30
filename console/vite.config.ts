@@ -1,8 +1,10 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 const target = process.env.OLP_DEV_API_ORIGIN ?? 'http://127.0.0.1:8081';
+const browserBuildDir = process.env.OLP_TEST_BROWSER_BUILD_DIR;
 
 export default defineConfig({
   server: {
@@ -25,11 +27,14 @@ export default defineConfig({
   build: {
     // Keep packaged fonts compatible with the production `font-src 'self'`
     // policy even when a small Unicode subset falls below Vite's inline limit.
-    assetsInlineLimit: 0
+    assetsInlineLimit: 0,
+    reportCompressedSize: !browserBuildDir
   },
   plugins: [
     sveltekit({
+      outDir: browserBuildDir ? join(browserBuildDir, 'kit') : '.svelte-kit',
       adapter: adapter({
+        pages: browserBuildDir ? join(browserBuildDir, 'site') : 'build',
         fallback: 'index.html',
         precompress: true,
         strict: true

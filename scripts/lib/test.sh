@@ -21,6 +21,50 @@ release_test_slot() {
   exec 9>&-
 }
 
+go_test() {
+  go test -mod=readonly -count=1 -shuffle=on "$@"
+}
+
+cached_unit_tests() {
+  local packages group destination status=0
+  local -a paths
+  if ! packages=$(go list -mod=readonly ./... | LC_ALL=C sort | awk -F / '{
+    name = $NF ~ /^v([2-9]|[1-9][0-9]+)$/ ? $(NF-1) : $NF
+    print ++groups[name], $0
+  }'); then
+    go_test "$@" ./...
+    return
+  fi
+  while read -r group; do
+    destination="$test_cache_dir/unit/$group"
+    mkdir -p "$destination" || return
+    mapfile -t paths < <(awk -v group="$group" '$1 == group {print $2}' <<< "$packages")
+    go_test "$@" -ldflags=-w -o "$destination" "${paths[@]}" || status=$?
+  done < <(awk '{print $1}' <<< "$packages" | sort -nu)
+  return "$status"
+}
+
+run_go_tests() {
+  local name=$1
+  shift
+  if [[ -z ${OLP_TEST_RUN_DIR:-} || -n $(go env GOFLAGS) ]]; then
+    go_test "$@"
+    return
+  fi
+  case $name in
+    'unit go')
+      cached_unit_tests "${@:1:$#-1}"
+      ;;
+    integration|'e2e api')
+      mkdir -p "$test_cache_dir" || return
+      go_test -ldflags=-w -o "$test_cache_dir/${name// /-}.test" "$@"
+      ;;
+    *)
+      go_test "$@"
+      ;;
+  esac
+}
+
 go_suite() {
   local name=$1
   shift
@@ -28,7 +72,7 @@ go_suite() {
   local log status=0 began=$SECONDS
   log=$(mktemp)
   test_temp_files+=("$log")
-  go test -mod=readonly -count=1 -shuffle=on "$@" 2>&1 9>&- |
+  run_go_tests "$name" "$@" 2>&1 9>&- |
     awk '!/\[no test files\]$/ { print; fflush() }' 9>&- | tee "$log" 9>&- || status=$?
   release_test_slot
   local package_seconds
@@ -50,6 +94,7 @@ timed_suite() {
 }
 
 test_temp_files=()
+test_cache_dir="$PWD/.local/test-cache"
 
 cleanup_temp_files() {
   local status=$?
@@ -66,6 +111,7 @@ trap 'exit 143' TERM
 
 prepare_services() {
   test_scratch=$(mktemp -d)
+  test_console_scratch=
   test_processes=()
   test_build_pids=()
   test_build_logs=()
@@ -112,11 +158,27 @@ finish_builds() {
   return "$status"
 }
 
-start_binary_build() {
+compile_test_binary() {
   local version
-  version=$(jq -er .version package.json)
+  version=$(jq -er .version package.json) || return
+  CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags="-X main.Version=$version" -o "$1" ./cmd/olp
+}
+
+prepare_test_binary() (
+  mkdir -p "$test_cache_dir"
+  exec 8>"$test_cache_dir/build.lock"
+  flock 8
+  compile_test_binary "$test_cache_dir/olp"
+  cp -- "$test_cache_dir/olp" "$OLP_TEST_RUN_DIR/"
+)
+
+start_binary_build() {
+  if [[ -n ${OLP_TEST_RUN_DIR:-} ]]; then
+    export OLP_TEST_BINARY="$OLP_TEST_RUN_DIR/olp"
+    return
+  fi
   export OLP_TEST_BINARY="$test_scratch/olp"
-  start_build olp env CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags="-X main.Version=$version" -o "$OLP_TEST_BINARY" ./cmd/olp
+  start_build olp compile_test_binary "$OLP_TEST_BINARY"
 }
 
 build_binary() {
@@ -129,6 +191,13 @@ start_vendor_build() {
 }
 
 start_console_build() {
+  if [[ -n ${OLP_TEST_RUN_DIR:-} ]]; then
+    mkdir -p console/.svelte-kit
+    test_console_scratch=$(mktemp -d "$PWD/console/.svelte-kit/olp-e2e.XXXXXX")
+    start_build console env OLP_TEST_BROWSER_BUILD_DIR="$test_console_scratch" \
+      UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-8}" pnpm --dir console build
+    return
+  fi
   start_build console pnpm --dir console build
 }
 
@@ -139,13 +208,14 @@ free_port() {
 launch_console_stack() {
   # shellcheck source=scripts/secrets.sh
   source scripts/secrets.sh "$test_scratch/secrets"
-  local public private vendor olp_pid vendor_pid
+  local public private vendor olp_pid vendor_pid console_dir
   public=127.0.0.1:$(free_port)
   private=127.0.0.1:$(free_port)
   vendor=127.0.0.1:$(free_port)
   export OLP_DATABASE_URL=$OLP_TEST_DATABASE_URL OLP_VALKEY_URL=$OLP_TEST_VALKEY_URL
   export OLP_LISTEN_ADDR=$public OLP_OBSERVABILITY_LISTEN_ADDR=$private OLP_PUBLIC_ORIGIN=http://$public
-  export OLP_CONSOLE_DIR=console/build OLP_MEDIA_SPOOL_DIR=$test_scratch/spool
+  console_dir=${test_console_scratch:+$test_console_scratch/site}
+  export OLP_CONSOLE_DIR="${console_dir:-console/build}" OLP_MEDIA_SPOOL_DIR=$test_scratch/spool
   export OLP_PROVIDER_EGRESS_ALLOW_CIDRS=127.0.0.0/8 OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS=127.0.0.1
   export OLP_SHUTDOWN_TIMEOUT=2s OLP_LOG_LEVEL=warn
   "$OLP_TEST_BINARY" migrate >/dev/null
@@ -196,6 +266,9 @@ stop_services() {
     rm -f -- "${test_temp_files[@]}"
   fi
   "${test_compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  if [[ -n $test_console_scratch ]]; then
+    rm -rf -- "$test_console_scratch"
+  fi
   rm -rf -- "${test_scratch:-}"
   exit "$status"
 }

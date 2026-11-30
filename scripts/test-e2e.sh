@@ -4,6 +4,9 @@ cd "$(dirname "$0")/.."
 source scripts/lib/test.sh
 
 case ${1:-} in
+  prepare)
+    prepare_test_binary
+    ;;
   api)
     shift
     prepare_services
