@@ -1,7 +1,12 @@
 import { join } from 'node:path';
-import { test as base, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test as base,
+  type Locator,
+  type Page
+} from '@playwright/test';
 
-export { expect } from '@playwright/test';
+export { expect };
 
 function requireEnv(name: 'OLP_E2E_ORIGIN' | 'OLP_E2E_VENDOR'): string {
   const value = process.env[name]?.trim();
@@ -55,11 +60,19 @@ export async function askPlayground(
   streamed: boolean
 ): Promise<Locator> {
   await page.goto('/playground');
+  await expect(
+    page.locator(`#playground-routes option[value="${route}"]`)
+  ).toBeAttached();
   await page.getByRole('combobox', { name: 'Route slug' }).fill(route);
   await page.getByRole('textbox', { name: 'Prompt' }).fill('hello');
   await page
     .getByRole('checkbox', { name: 'Stream the response' })
     .setChecked(streamed);
+  if (streamed) {
+    await expect(
+      page.getByText('Checking streaming eligibility…')
+    ).toBeHidden();
+  }
   await page.getByRole('button', { name: 'Run test' }).click();
   return page.getByRole('region', { name: 'Result' });
 }
