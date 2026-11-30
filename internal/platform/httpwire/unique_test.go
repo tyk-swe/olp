@@ -3,6 +3,7 @@ package httpwire
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -93,5 +94,43 @@ func TestDecodeUniqueGeneratedContractShapes(t *testing.T) {
 		if _, err := decodeUniqueBody(body); err == nil {
 			t.Errorf("%s accepted", name)
 		}
+	}
+}
+
+func TestDecodeUniqueRejectsAmbiguousOrOversizedConfiguration(t *testing.T) {
+	t.Parallel()
+	const canonical = `{"zone":"west","inner":{"\u006eame":"worker"}}`
+	const duplicate = `{"zone":"west","inner":{"name":"worker","\u006eame":"second"}}`
+	for _, tc := range []struct {
+		name, body string
+		limit      int64
+		accepted   bool
+	}{
+		{"at the byte limit", canonical, int64(len(canonical)), true},
+		{"over the byte limit", canonical + " ", int64(len(canonical)), false},
+		{"repeated nested member", duplicate, 1 << 10, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			var document uniqueDocument
+			err := DecodeUnique(request, &document, tc.limit)
+			if tc.accepted {
+				zone, _ := document.Zone.Get()
+				inner, _ := document.Inner.Get()
+				if err != nil || zone != "west" || inner.Name != "worker" {
+					t.Fatalf("DecodeUnique = %+v, %v, want zone west and inner name worker", document, err)
+				}
+				return
+			}
+			p, ok := errors.AsType[*problem.Problem](err)
+			if !ok || p.Status != http.StatusBadRequest || p.Code != "invalid_json" {
+				t.Fatalf("DecodeUnique = %v, want 400 invalid_json", err)
+			}
+			if document.Zone.IsSpecified() || document.Inner.IsSpecified() {
+				t.Fatalf("DecodeUnique changed the destination on refusal: %+v", document)
+			}
+		})
 	}
 }

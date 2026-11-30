@@ -5,7 +5,45 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/usage"
 )
+
+func TestInteractionUsageSettlesWhenTheTurnFinishes(t *testing.T) {
+	t.Parallel()
+	const reported = `{"usage":{"total_input_tokens":10,"total_output_tokens":5}}`
+	const invalid = `{"usage":{"total_input_tokens":10,"total_output_tokens":-1}}`
+	for _, tc := range []struct {
+		name, status, object string
+		want                 usage.UsageEvidence
+	}{
+		{"in progress", "in_progress", reported, usage.EvidenceObservedIncompleteUncertain},
+		{"completed", "completed", reported, usage.EvidenceObservedComplete},
+		{"handed back to the caller", "requires_action", reported, usage.EvidenceObservedComplete},
+		{"missing usage", "completed", `{}`, usage.EvidenceUnobservedUncertain},
+		{"invalid usage", "completed", invalid, usage.EvidenceUnobservedUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			doc, err := oif.ParseJSON([]byte(tc.object), oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := terminalEvidence(tc.status, doc.Root())
+			if got.Evidence != tc.want {
+				t.Fatalf("usage evidence = %v, want %v", got.Evidence, tc.want)
+			}
+			if !tc.want.Observed() {
+				if got.InputTokens != nil || got.OutputTokens != nil {
+					t.Fatal("missing or invalid evidence provided billable token counts")
+				}
+				return
+			}
+			if got.InputTokens == nil || *got.InputTokens != 10 || got.OutputTokens == nil || *got.OutputTokens != 5 {
+				t.Fatal("billing evidence lost the reported token counts")
+			}
+		})
+	}
+}
 
 func TestInteractionUsageAccounting(t *testing.T) {
 	t.Parallel()

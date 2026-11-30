@@ -207,6 +207,50 @@ func TestCostBoundWithComponents(t *testing.T) {
 	}
 }
 
+func TestWorkflowModelCostBoundCoversEveryApplicableTierAndWindow(t *testing.T) {
+	t.Parallel()
+	discount, err := NewRoutingDiscount(RoutingDiscount{Multiplier: "0.5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, toolFee string
+		input         int64
+		want          string
+	}{
+		{"middle tier at peak pricing", "0", 300_000, "12.3"},
+		{"higher tiers outside the input limit", "0", 100_000, "0.45"},
+		{"tool fee without a call limit", "0.01", 300_000, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			price := NewRoutingPrice(RoutingPrice{Price: Price{
+				InputPerMillion: rate("1"), OutputPerMillion: rate("2"), PerRequest: rate("0.10"),
+				Tiers: []PriceTier{
+					{AboveInputTokens: 100_000, InputPerMillion: rate("40"), OutputPerMillion: rate("2")},
+					{AboveInputTokens: 200_000, InputPerMillion: rate("3"), OutputPerMillion: rate("2")},
+				},
+				Windows: &PriceWindows{TimeZone: "UTC", Periods: []PriceWindowPeriod{
+					{Days: []int{1}, Start: "09:00", End: "12:00", Multiplier: "1.5"},
+					{Days: []int{3}, Start: "09:00", End: "12:00", Multiplier: "3"},
+					{Days: []int{5}, Start: "09:00", End: "12:00", Multiplier: "2"},
+				}},
+				ToolCalls: map[string]string{"web_search": tc.toolFee},
+			}})
+			bound, priced := price.WorkflowModelCostBound(tc.input, 50_000, discount)
+			if tc.want == "" {
+				if priced {
+					t.Fatalf("WorkflowModelCostBound = %s with a paid tool fee, want no bound", bound)
+				}
+				return
+			}
+			if !priced || bound.String() != tc.want {
+				t.Fatalf("WorkflowModelCostBound = %s, priced = %t, want %s", bound, priced, tc.want)
+			}
+		})
+	}
+}
+
 func TestRetainedEvalAggregateUsageCannotChooseInvocationTiers(t *testing.T) {
 	price := Price{ProviderKind: "openai", Model: "m", Operation: "generation", InputPerMillion: new("1"), OutputPerMillion: new("0"), Tiers: []PriceTier{{AboveInputTokens: 100_000, InputPerMillion: new("3"), OutputPerMillion: new("0")}}}
 	evidence := usage.AttemptUsage{Evidence: usage.EvidenceObservedComplete, Deferred: true, UsageQuantities: usage.UsageQuantities{InvocationCount: new(int64(2)), InputTokens: new(int64(120_000)), OutputTokens: new(int64(0))}}
