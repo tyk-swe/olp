@@ -8,6 +8,7 @@ import { eventually } from '#test/eventually.js';
 import {
   clickButton,
   findButton,
+  findControl,
   mountWithState,
   setFieldValue
 } from '#test/mount.js';
@@ -568,6 +569,32 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
     clickButton(editor.target, 'Cancel');
     await eventually(() => expect(navigation.navigated).toEqual(['/keys']));
     expect(editor.confirm).not.toHaveBeenCalled();
+  });
+
+  it('saves the scopes, access rules and limits entered in the key form', async () => {
+    const editor = renderEditor();
+    await eventually(() => expect(editor.saveButton()).toBeDefined());
+
+    findControl(editor.target, 'Model listing').click();
+    findControl(editor.target, 'Allow provider-retained state').click();
+    flushSync();
+    for (const [id, value] of [
+      ['rpm', '120'],
+      ['daily-budget', '25']
+    ] as const)
+      setFieldValue(
+        editor.target.querySelector<HTMLInputElement>(`#${id}`)!,
+        value
+      );
+    editor.submit();
+
+    await eventually(() => expect(editor.patches).toHaveBeenCalledOnce());
+    expect(editor.patches.mock.calls[0][1]).toMatchObject({
+      scopes: ['inference', 'models_read'],
+      allow_provider_state: true,
+      requests_per_minute: 120,
+      daily_cost_limit: '25'
+    });
   });
 
   it('keeps the form dirty when saving fails so cancel prompts and stays on the page when dismissed', async () => {

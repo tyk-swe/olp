@@ -6,7 +6,7 @@
   import type { CredentialSlot as Slot } from '#lib/domain/providers/api.js';
 
   let {
-    slot,
+    slot = $bindable(),
     grant,
     canManage,
     secret = $bindable(),

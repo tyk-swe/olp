@@ -209,7 +209,7 @@
   </section>
   <ApiKeyOverlaps overlaps={overlaps ?? []} />
   <ApiKeyScopeFields
-    {form}
+    bind:form
     {errors}
     {canManage}
     {busy}
@@ -219,9 +219,9 @@
     {toggle}
     {touch}
   />
-  <ApiKeyRateFields {form} {errors} {canManage} {services} />
+  <ApiKeyRateFields bind:form {errors} {canManage} {services} />
   <ApiKeySpendingFields
-    {form}
+    bind:form
     {errors}
     {canManage}
     {editing}

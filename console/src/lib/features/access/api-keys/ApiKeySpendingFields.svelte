@@ -9,7 +9,7 @@
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
 
   let {
-    form,
+    form = $bindable(),
     errors,
     canManage,
     editing,

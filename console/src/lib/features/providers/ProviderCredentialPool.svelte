@@ -309,7 +309,7 @@
   {#if editing}
     <CredentialSlotForm
       {canManage}
-      slot={editing}
+      bind:slot={editing}
       {grant}
       bind:secret
       bind:useExternal
