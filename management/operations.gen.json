@@ -26310,7 +26310,7 @@
   },
   {
     "name": "listCaptureSinks",
-    "group": "Observability",
+    "group": "observability",
     "method": "GET",
     "read_only": true,
     "path": "/api/v1/observability/capture-sinks",

@@ -146,6 +146,17 @@ func TestInitSecretsProducesAStartableInstallationAndKeepsExistingFiles(t *testi
 			t.Fatal("setup-token did not print the mounted token")
 		}
 	})
+
+	t.Run("defaults public origin when unset", func(t *testing.T) {
+		var printed bytes.Buffer
+		env := map[string]string{"OLP_BOOTSTRAP_TOKEN_FILE": filepath.Join(dir, "olp_bootstrap_token")}
+		if err := setupToken(func(name string) string { return env[name] }, &printed); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(printed.String(), "http://127.0.0.1:8080/setup") {
+			t.Fatalf("setup-token without OLP_PUBLIC_ORIGIN printed %q", printed.String())
+		}
+	})
 }
 
 func TestMountedDatabasePasswordRejectsInvalidFiles(t *testing.T) {

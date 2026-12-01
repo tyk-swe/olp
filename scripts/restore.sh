@@ -3,6 +3,10 @@ set -euo pipefail
 : "${OLP_RESTORE_DATABASE_URL:?set OLP_RESTORE_DATABASE_URL to an empty destination database}"
 : "${OLP_RESTORE_VALKEY_ISOLATED:?use a separate Valkey service and set OLP_RESTORE_VALKEY_ISOLATED=true}"
 [[ $OLP_RESTORE_VALKEY_ISOLATED == true ]] || { echo 'OLP_RESTORE_VALKEY_ISOLATED must equal true.' >&2; exit 2; }
+if [[ -z ${OLP_VALKEY_URL:-} && -z ${OLP_VALKEY_URL_FILE:-} ]]; then
+  echo 'Set OLP_VALKEY_URL or OLP_VALKEY_URL_FILE to a separate empty Valkey service.' >&2
+  exit 2
+fi
 python3 - <<'PYURL'
 import os, sys, urllib.parse
 url = urllib.parse.urlsplit(os.environ['OLP_RESTORE_DATABASE_URL'])
@@ -72,7 +76,15 @@ export OLP_DATABASE_URL="$staging_url"
 unset OLP_DATABASE_URL_FILE
 maintenance=("${OLP_MAINTENANCE_BIN:-$repo_dir/.local/bin/olp}")
 "${maintenance[@]}" migrate >/dev/null
-"${maintenance[@]}" doctor >/dev/null
+doctor_args=()
+if [[ -z ${OLP_CONSOLE_DIR:-} ]]; then
+  if [[ -f $repo_dir/console/build/index.html ]]; then
+    export OLP_CONSOLE_DIR="$repo_dir/console/build"
+  else
+    doctor_args=(--skip-console)
+  fi
+fi
+"${maintenance[@]}" doctor "${doctor_args[@]}" >/dev/null
 pg_dump "$staging_url" --schema=olp --no-owner --no-privileges --file="$scratch/restore.sql"
 psql "$OLP_RESTORE_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 --single-transaction \
   -f "$scratch/empty.sql" -f "$scratch/restore.sql" >/dev/null

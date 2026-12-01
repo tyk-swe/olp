@@ -29,7 +29,7 @@ Credentials are never passed as arguments or printed in errors.
 
 ### Generated commands
 
-Generated commands are organized into 41 contract groups matching the tags in
+Generated commands are organized into 40 contract groups matching the tags in
 `management/operations.gen.json` (including `api-keys`, `providers`, `routes`,
 `usage`, `configuration`, `guardrails`, `budgets`, `budget-groups`, `pricing`,
 `export-sinks`, `notifications`, `mcp-servers`, `agents`, `code-mode`,

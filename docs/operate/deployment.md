@@ -11,7 +11,7 @@ The chart schema and example renders are validated against Kubernetes 1.27+ via 
 | PostgreSQL runtime URL | `olp-postgresql` / `url` (`config.databaseSecretName`, `config.databaseSecretKey`) |
 | PostgreSQL migration URL (optional) | Falls back to `config.databaseSecretName` and `config.databaseSecretKey`. Set `migration.databaseSecretName` and `migration.databaseSecretKey` for a dedicated migration owner, which also requires `migration.runtimeRole` |
 | PostgreSQL read-replica URL (optional) | None / `url`. Set `config.databaseReadSecretName` and `config.databaseReadSecretKey` |
-| Coordination Valkey URL | `olp-valkey` / `url` (`config.valkeySecretName`, `config.valkeySecretKey`) |
+| Coordination Valkey URL | `olp-valkey` / `url` (`config.valkeySecretName`, `config.valkeySecretKey`, and set `config.valkeyTlsCaFile` for private TLS trust roots) |
 | Response-cache Valkey URL (optional) | None / `url`. Set `config.cacheValkeySecretName` and `config.cacheValkeySecretKey` for a separate evicting Valkey instance |
 | Master keyring | `olp-master-key` / `key` (`config.masterKeySecretName`, `config.masterKeySecretKey`) |
 | Authentication HMAC key | `olp-auth-hmac-key` / `key` (`config.authHmacKeySecretName`, `config.authHmacKeySecretKey`) |
@@ -80,7 +80,7 @@ ingress:
 
 `config.publicOrigin` and `ingress.host` must identify the same trusted origin. Production deployments use OIDC and set `config.localLoginEnabled` to `false` after verifying the OIDC login path, while local login remains available for bootstrap and small installations. [Local MFA](../use/access.md#local-multi-factor-authentication) supports TOTP, WebAuthn, and one-use recovery codes, and installation owners can require it with `auth.mfa_required`. Use an HTTPS DNS public origin for security keys and keep recovery codes outside the browser. For Gateway API or a service mesh, leave chart Ingress disabled and reproduce the exact routing table above. Disable response buffering for SSE and avoid lowering request-size or idle-timeout bounds. Enable WebSocket upgrades for `/v1/realtime`, the Gemini Live paths under `/gemini/ws` and `/ws`, and native duplex paths under `/native/` when used.
 
-The checked-in chart Ingress routes exactly these inference prefixes to `gateway` and routes `/api` and `/` (covering `/scim` and console deep links) to `control`. `internal/domain/surface` also reserves these public prefixes, including `/scim/` on the control listener, so unknown API requests never fall through to the console SPA. Vite does not proxy WebSockets, so point local realtime and Gemini Live clients at the Go listener directly.
+The checked-in chart Ingress routes exactly these inference prefixes to `gateway` and routes `/api` and `/` (covering `/scim` and console deep links) to `control`. `internal/domain/surface` also reserves these public prefixes, including `/scim/` on the control listener, so unknown API requests never fall through to the console SPA. Vite proxies WebSockets only for `/code/`, so point local realtime, Gemini Live, and native duplex clients at the Go listener directly.
 
 ## Observability and capacity
 
@@ -92,7 +92,7 @@ By default, `gateway.httpAdmissionQueueDepth` (`OLP_HTTP_ADMISSION_QUEUE_DEPTH`)
 
 Mirrored shadow traffic runs in a separate pool controlled by `gateway.httpMaxInFlightShadowRequests` (`OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS`, default `16`, allowed from 1 to 100,000). Excess shadow mirrors are dropped immediately and never queued or counted against primary inference permits.
 
-The Helm chart validates related body-size, spool, and drain limits at template time and rejects invalid combinations before deployment. Rendering fails if `config.httpMaxInlineMediaTotalBytes` exceeds `config.httpMaxJsonBodyBytes`, if `config.httpMaxInlineMediaItemBytes` exceeds `config.httpMaxInlineMediaTotalBytes`, if `config.httpMaxMediaBodyBytes` exceeds half of `mediaSpool.capacityBytes`, if `config.providerMaxEventBytes` exceeds `config.providerMaxResponseBytes`, or if `config.httpConnectionDrainTimeoutSeconds` is not less than `terminationGracePeriodSeconds` minus `preStopDelaySeconds`.
+The Helm chart validates related body-size, spool, shutdown, and drain limits at template time and rejects invalid combinations before deployment. Rendering fails if `config.httpMaxInlineMediaTotalBytes` exceeds `config.httpMaxJsonBodyBytes`, if `config.httpMaxInlineMediaItemBytes` exceeds `config.httpMaxInlineMediaTotalBytes`, if `config.httpMaxMediaBodyBytes` exceeds half of `mediaSpool.capacityBytes`, if `config.providerMaxEventBytes` exceeds `config.providerMaxResponseBytes`, if `config.httpConnectionDrainTimeoutSeconds` is not less than `terminationGracePeriodSeconds` minus `preStopDelaySeconds`, or if `config.shutdownTimeout` (`OLP_SHUTDOWN_TIMEOUT`, default `30s`) falls outside `1s` to `10m`, is shorter than `config.httpConnectionDrainTimeoutSeconds`, or is not less than `terminationGracePeriodSeconds` minus `preStopDelaySeconds`.
 
 ### Capacity qualification
 

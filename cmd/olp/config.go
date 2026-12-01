@@ -105,7 +105,7 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 func parseWithFlags(args []string, getenv func(string) string, output io.Writer, extraFlags func(*flag.FlagSet)) (Config, error) {
 	var c Config
 	if len(args) == 0 {
-		return c, errors.New("usage: olp <all|gateway|control|worker|health-probe> [flags]")
+		return c, errors.New(cliUsage)
 	}
 	c.Mode = Mode(args[0])
 	switch c.Mode {
@@ -130,7 +130,7 @@ func parseWithFlags(args []string, getenv func(string) string, output io.Writer,
 	}
 	explicit := make(map[string]bool)
 	f.Visit(func(v *flag.Flag) { explicit[v.Name] = true })
-	var envErr error
+	var envErrs []error
 	for _, v := range configurationFlags {
 		if explicit[v.Name] {
 			continue
@@ -138,12 +138,12 @@ func parseWithFlags(args []string, getenv func(string) string, output io.Writer,
 		name := "OLP_" + strings.ToUpper(strings.ReplaceAll(v.Name, "-", "_"))
 		if value := getenv(name); value != "" {
 			if err := f.Set(v.Name, value); err != nil {
-				envErr = fmt.Errorf("invalid %s", name)
+				envErrs = append(envErrs, fmt.Errorf("invalid %s: %w", name, err))
 			}
 		}
 	}
-	if envErr != nil {
-		return c, envErr
+	if err := errors.Join(envErrs...); err != nil {
+		return c, err
 	}
 	return v.resolve(c, getenv)
 }

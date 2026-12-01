@@ -392,8 +392,9 @@ client := bedrockruntime.New(bedrockruntime.Options{
 })
 ```
 
-Remember to route `/bedrock` to the gateway service at your edge proxy or
-ingress, because the bundled Helm Ingress omits `/bedrock` by default. See the
+Both the bundled Helm Ingress and the console Vite dev proxy route `/bedrock` to
+the gateway service. When running behind a custom reverse proxy or ingress
+controller, route `/bedrock` to the gateway service as well. See the
 [Amazon Bedrock connector guide](providers/bedrock.md) for qualified Converse
 and InvokeModel families, event-stream validation, and authentication details.
 

@@ -1195,7 +1195,7 @@
         "summary": "List capture sink options",
         "description": "Enabled installation-wide export sinks a capture policy may write to; ids and names only, never destinations or credentials.",
         "tags": [
-          "Observability"
+          "observability"
         ],
         "operationId": "listCaptureSinks",
         "security": [

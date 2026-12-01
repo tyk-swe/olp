@@ -1,0 +1,117 @@
+package operatorcli
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestHelpFlagsAcrossCLIEntrypoints(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "client-env --help", args: []string{"client-env", "--help"}, want: []string{"usage: olp client-env", "claude-code", "llamaindex"}},
+		{name: "client-env help", args: []string{"client-env", "help"}, want: []string{"usage: olp client-env"}},
+		{name: "client-env -h", args: []string{"client-env", "-h"}, want: []string{"usage: olp client-env"}},
+		{name: "client-env after client", args: []string{"client-env", "openai", "--help"}, want: []string{"usage: olp client-env"}},
+		{name: "management group -h", args: []string{"keys", "-h"}, want: []string{"usage: olp GROUP COMMAND", "create_api_key"}},
+		{name: "code-setup -h", args: []string{"code-setup", "-h"}, want: []string{"usage: olp code-setup preview"}},
+		{name: "config help lists external bindings and apply output", args: []string{"config", "help"}, want: []string{"--external-bindings-file FILE", "config apply --plan-file PLAN", "[--output FILE]"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var out, errOut bytes.Buffer
+			runner := Runner{Getenv: func(string) string { return "" }, Out: &out, Err: &errOut}
+			if err := runner.Run(t.Context(), tc.args); err != nil {
+				t.Fatalf("Run(%v) error = %v", tc.args, err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("Run(%v) stdout %q missing %q", tc.args, out.String(), want)
+				}
+			}
+		})
+	}
+}
+
+func TestConfigPlanAndApplyNormalizeTrailingSlashInManagementURL(t *testing.T) {
+	t.Parallel()
+	var applied bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/configuration/export":
+			_, _ = w.Write([]byte(`{"digest":"dest-digest","document":{"version":"openllmproxy.dev/config/v2"}}`))
+		case "/api/v1/configuration/plan":
+			_, _ = w.Write([]byte(`{"digest":"plan-digest","actions":[],"conflicts":[],"blockers":[]}`))
+		case "/api/v1/configuration/apply":
+			applied = true
+			_, _ = w.Write([]byte(`{"digest":"plan-digest","applied":true}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "token")
+	docFile := filepath.Join(dir, "config.json")
+	planFile := filepath.Join(dir, "plan.json")
+	if err := os.WriteFile(tokenFile, []byte("olpm_test_token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(docFile, []byte(`{"version":"openllmproxy.dev/config/v2"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	planRunner := Runner{
+		Getenv: func(name string) string {
+			return map[string]string{
+				"OLP_MANAGEMENT_URL":        server.URL + "/",
+				"OLP_MANAGEMENT_TOKEN_FILE": tokenFile,
+			}[name]
+		},
+		Out: &bytes.Buffer{},
+		Err: &bytes.Buffer{},
+	}
+	if err := planRunner.Run(t.Context(), []string{"config", "plan", "--file", docFile, "--output", planFile}); err != nil {
+		t.Fatalf("config plan failed: %v", err)
+	}
+
+	applyRunner := Runner{
+		Getenv: func(name string) string {
+			return map[string]string{
+				"OLP_MANAGEMENT_URL":        server.URL,
+				"OLP_MANAGEMENT_TOKEN_FILE": tokenFile,
+			}[name]
+		},
+		Out: &bytes.Buffer{},
+		Err: &bytes.Buffer{},
+	}
+	if err := applyRunner.Run(t.Context(), []string{"config", "apply", "--plan-file", planFile, "--idempotency-key", "apply-1"}); err != nil {
+		t.Fatalf("config apply failed with normalized origin: %v", err)
+	}
+	if !applied {
+		t.Fatal("config apply did not call apply endpoint")
+	}
+
+	rawPlan, err := os.ReadFile(planFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved SavedPlan
+	if err := json.Unmarshal(rawPlan, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasSuffix(saved.Destination, "/") {
+		t.Fatalf("saved destination %q kept trailing slash", saved.Destination)
+	}
+}

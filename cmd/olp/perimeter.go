@@ -34,7 +34,7 @@ func Perimeter(publicOrigin string, next http.Handler) http.Handler {
 		switch {
 		case surface.Of(r.URL.Path).Inference:
 			h.Set("Cache-Control", "no-store")
-		case strings.HasPrefix(r.URL.Path, "/api/"):
+		case strings.HasPrefix(r.URL.Path, "/api/"), strings.HasPrefix(r.URL.Path, "/scim/"):
 			h.Set("Cache-Control", "no-store")
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("Cross-Origin-Resource-Policy", "same-origin")

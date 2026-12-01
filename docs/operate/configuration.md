@@ -85,7 +85,7 @@ OLP and its integrated cloud SDKs also observe a small set of standard ambient e
 | `HOSTNAME` | Identifies the gateway process instance and builds the Valkey stream consumer identity on workers. |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | Fallback AWS region for S3 object-store export sinks when neither the sink credential nor the endpoint sets a region, alongside standard AWS SDK default credential chain behavior. |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Service-account JSON file path read by Google Application Default Credentials for Vertex AI connectors, Google billing imports, and Google Cloud Secret Manager. |
-| `AZURE_FEDERATED_TOKEN_FILE`, `AZURE_CLIENT_ID` | Selects Azure workload identity when `AZURE_FEDERATED_TOKEN_FILE` is set, or specifies a user-assigned managed identity client ID through `AZURE_CLIENT_ID` for Azure Key Vault secret resolution. |
+| `AZURE_TENANT_ID`, `AZURE_FEDERATED_TOKEN_FILE`, `AZURE_CLIENT_ID` | Selects Azure workload identity federation when `AZURE_FEDERATED_TOKEN_FILE` is set (together with `AZURE_TENANT_ID` and `AZURE_CLIENT_ID`), or specifies a user-assigned managed identity client ID through `AZURE_CLIENT_ID` for Azure Key Vault secret resolution. |
 
 At maximum connection age, the server stops admitting new requests on that connection and sends HTTP/2 GOAWAY. Existing streams have the configured drain interval to finish before the connection closes. SIGTERM stops admission and gives HTTP, metadata delivery, and workers one shared shutdown budget. Keep `OLP_SHUTDOWN_TIMEOUT` below the deployment termination grace period minus its pre-stop delay because forced termination can leave accounting completeness gaps.
 
@@ -230,7 +230,7 @@ No environment variable relaxes OIDC transport checks. OIDC endpoints must use H
 
 For local manual checks, point providers at loopback mock upstreams through the standard egress allowlists (`OLP_PROVIDER_EGRESS_ALLOW_CIDRS=127.0.0.0/8,::1/128` and `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS=127.0.0.1,localhost`) rather than relying on any compiled-in escape hatch.
 
-Operations script variables are intentionally kept separate from server runtime settings. The `OLP_BACKUP_*`, `OLP_RESTORE_*`, and `OLP_PSQL` families support backup and restore scripts. See [`CONTRIBUTING.md`](../../CONTRIBUTING.md) and [Operations](operations.md) for command-specific requirements.
+Operations script variables are intentionally kept separate from server runtime settings. `OLP_BACKUP_*` supports `scripts/backup.sh`, `OLP_RESTORE_*` and `OLP_MAINTENANCE_BIN` support `scripts/restore.sh`, and `OLP_PSQL` and `OLP_CONFIRM_REQUEST_METADATA_STREAM_LOSS` support `scripts/record-request-metadata-stream-loss.sh`. See [`CONTRIBUTING.md`](../../CONTRIBUTING.md) and [Operations](operations.md) for command-specific requirements.
 
 ## Mounted connectors
 

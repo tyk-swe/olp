@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,9 +17,21 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/tyk-swe/olp/internal/operatorcli"
 )
+
+const cliUsage = "usage: olp <all|gateway|control|worker|migrate|doctor|health-probe> [flags]\n" +
+	"       olp init-secrets --dir DIR --database-dir DIR\n" +
+	"       olp setup-token\n" +
+	"       olp master-key <status|reencrypt|verify-retirement> [flags]\n" +
+	"       olp account reset-password EMAIL PASSWORD_FILE [--reset-mfa] [flags]\n" +
+	"       olp <GROUP|api> COMMAND [options]  (e.g. keys, routes, providers, usage, guardrails, config; run 'olp api help')\n" +
+	"       olp guardrails run-fixtures --file FIXTURES --baseline-revision ID --candidate-revision ID [--output REPORT]\n" +
+	"       olp client-env CLIENT --url ORIGIN --key-file FILE [--model ROUTE] [--format FORMAT] [--surface SURFACE]\n" +
+	"       olp code-setup <preview|apply|status|detach> [options]\n" +
+	"       olp version"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -44,8 +57,7 @@ func run(ctx context.Context, args []string) error {
 			fmt.Printf("olp %s\n", Version)
 			return nil
 		case "help", "--help", "-h":
-			fmt.Println("usage: olp <all|gateway|control|worker|migrate|doctor|health-probe> [flags]\n       olp init-secrets --dir DIR --database-dir DIR\n       olp setup-token\n       olp master-key <status|reencrypt|verify-retirement> [flags]\n       olp account reset-password EMAIL PASSWORD_FILE [--reset-mfa] [flags]\n       olp <keys|routes|providers|usage|config|api> COMMAND [options]\n       olp client-env CLIENT --url ORIGIN --key-file FILE [--model ROUTE] [--format FORMAT] [--surface SURFACE]")
-			fmt.Println("       olp code-setup <preview|apply|status|detach> [options]")
+			fmt.Println(cliUsage)
 			return nil
 		case "account":
 			if len(args) < 4 || args[1] != "reset-password" || strings.HasPrefix(args[2], "-") || strings.HasPrefix(args[3], "-") {
@@ -82,6 +94,11 @@ func run(ctx context.Context, args []string) error {
 					extraFlags = func(f *flag.FlagSet) {
 						f.BoolVar(&maintenance.DryRun, "dry-run", false, "authenticate records without changing them")
 					}
+				}
+			}
+			if command == "doctor" {
+				extraFlags = func(f *flag.FlagSet) {
+					f.BoolVar(&maintenance.SkipConsole, "skip-console", false, "skip static console asset verification")
 				}
 			}
 			c, err := parseWithFlags(append([]string{"all"}, options...), os.Getenv, os.Stderr, extraFlags)
@@ -148,7 +165,11 @@ func resetMFA(options []string) ([]string, bool) {
 }
 
 func healthProbe(ctx context.Context) error {
-	address := os.Getenv("OLP_OBSERVABILITY_LISTEN_ADDR")
+	return healthProbeWithEnv(ctx, os.Getenv)
+}
+
+func healthProbeWithEnv(ctx context.Context, getenv func(string) string) error {
+	address := getenv("OLP_OBSERVABILITY_LISTEN_ADDR")
 	if address == "" {
 		address = "127.0.0.1:9090"
 	}
@@ -177,9 +198,35 @@ func healthProbe(ctx context.Context) error {
 		return errors.New("readiness probe failed")
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("readiness probe returned %d", resp.StatusCode)
+		return readinessProbeError(resp.StatusCode, body)
 	}
 	return nil
+}
+
+func readinessProbeError(status int, body []byte) error {
+	const prefix = "https://openllmproxy.dev/problems/"
+	var doc struct {
+		Type   string `json:"type"`
+		Detail string `json:"detail"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return fmt.Errorf("readiness probe returned %d", status)
+	}
+	code, ok := strings.CutPrefix(doc.Type, prefix)
+	if !ok || !safeProbeText(code, 100) {
+		return fmt.Errorf("readiness probe returned %d", status)
+	}
+	if safeProbeText(doc.Detail, 200) {
+		return fmt.Errorf("readiness probe returned %d (%s): %s", status, code, doc.Detail)
+	}
+	return fmt.Errorf("readiness probe returned %d (%s)", status, code)
+}
+
+func safeProbeText(value string, maxLen int) bool {
+	if value == "" || len(value) > maxLen {
+		return false
+	}
+	return !strings.ContainsFunc(value, unicode.IsControl)
 }

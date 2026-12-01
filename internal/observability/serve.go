@@ -3,6 +3,7 @@ package observability
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -68,9 +69,16 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	h.metrics.ServeHTTP(w, r)
 }
 
-// readyHealth refuses a stale snapshot: a collector that stopped succeeding
-// cannot vouch for anything it reports.
 func readyHealth(snapshot snapshot[*Health], now time.Time) (*Health, error) {
+	if snapshot.LastAttempt.IsZero() {
+		return nil, problem.Fail(http.StatusServiceUnavailable, "observability_snapshot_unavailable", "No readiness snapshot has been collected.")
+	}
+	if now.Sub(snapshot.LastAttempt) > snapshotStaleAfter {
+		return nil, problem.Fail(http.StatusServiceUnavailable, "observability_snapshot_stale", "The readiness snapshot is stale.")
+	}
+	if snapshot.Err != nil {
+		return nil, readinessProblem(snapshot.Err)
+	}
 	if !snapshot.current(now) {
 		return nil, problem.Fail(http.StatusServiceUnavailable, "observability_snapshot_stale", "The readiness snapshot is stale.")
 	}
@@ -78,6 +86,22 @@ func readyHealth(snapshot snapshot[*Health], now time.Time) (*Health, error) {
 		return nil, problem.Fail(http.StatusServiceUnavailable, "observability_snapshot_unavailable", "No readiness snapshot has been collected.")
 	}
 	return snapshot.Value, nil
+}
+
+func readinessProblem(err error) error {
+	message := err.Error()
+	switch {
+	case message == "runtime_generation_unavailable":
+		return problem.Fail(http.StatusServiceUnavailable, "runtime_generation_unavailable", "No published runtime generation is installed.")
+	case message == "api_key_authority_stale":
+		return problem.Fail(http.StatusServiceUnavailable, "api_key_authority_stale", "API key authority is stale.")
+	case message == "provider_transport_unavailable":
+		return problem.Fail(http.StatusServiceUnavailable, "provider_transport_unavailable", "A pinned provider transport is unavailable.")
+	case message == "database_unavailable" || strings.HasPrefix(message, "database_unavailable:"):
+		return problem.Fail(http.StatusServiceUnavailable, "database_unavailable", "Database readiness check failed.")
+	default:
+		return problem.Fail(http.StatusServiceUnavailable, "readiness_unavailable", "The readiness check failed.")
+	}
 }
 
 func (c *Cache) collector() prometheus.Collector {
