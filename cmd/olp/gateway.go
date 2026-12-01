@@ -94,8 +94,11 @@ func newAdmission(in gatewayInputs, policy func() limitadmission.OutagePolicy) *
 	if in.accounting == nil {
 		return admission
 	}
+	resourceStore := resources.New(in.pool)
 	admission.PendingCostAccountingReady = in.shared.Syncer.CheckOwnerAccounting
-	admission.PendingTokenAccountingReady = resources.New(in.pool).CheckPendingTokenOwner
+	admission.PendingCostOwnersReady = in.shared.Syncer.CheckOwnersAccounting
+	admission.PendingTokenAccountingReady = resourceStore.CheckPendingTokenOwner
+	admission.PendingTokenOwnersReady = resourceStore.CheckPendingTokenOwners
 	admission.CostAccountingReady = in.accounting.Check
 	return admission
 }

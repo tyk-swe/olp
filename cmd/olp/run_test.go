@@ -175,7 +175,11 @@ func TestAccountedDoesNotMutateAdmissionTemplate(t *testing.T) {
 	shared := &sharedLimits{}
 	accounting := &delivery.Delivery{}
 	admission := newAdmission(gatewayInputs{shared: shared, accounting: accounting, log: slog.New(slog.DiscardHandler)}, nil)
-	if admission.CostAccountingReady == nil || admission.PendingCostAccountingReady == nil || admission.PendingTokenAccountingReady == nil {
+	if admission.CostAccountingReady == nil ||
+		admission.PendingCostAccountingReady == nil ||
+		admission.PendingCostOwnersReady == nil ||
+		admission.PendingTokenAccountingReady == nil ||
+		admission.PendingTokenOwnersReady == nil {
 		t.Fatal("newAdmission did not wire accounting readiness checks")
 	}
 
@@ -185,7 +189,11 @@ func TestAccountedDoesNotMutateAdmissionTemplate(t *testing.T) {
 	if out.Debits == nil || out.Sink == nil {
 		t.Fatalf("accounted did not wire debits/sink: %+v", out)
 	}
-	if plain.CostAccountingReady != nil || plain.PendingCostAccountingReady != nil || plain.PendingTokenAccountingReady != nil {
+	if plain.CostAccountingReady != nil ||
+		plain.PendingCostAccountingReady != nil ||
+		plain.PendingCostOwnersReady != nil ||
+		plain.PendingTokenAccountingReady != nil ||
+		plain.PendingTokenOwnersReady != nil {
 		t.Fatal("accounted mutated template Admission callbacks in place")
 	}
 }
