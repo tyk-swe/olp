@@ -136,10 +136,18 @@ func signals(source signalSource, cooldownSeconds int) evaluator {
 	cooldown := time.Duration(cooldownSeconds) * time.Second
 	return func(ctx context.Context, tx pgx.Tx, rule signalRule, env signalEnv) (int, error) {
 		readings, err := source.read(ctx, tx, rule, env)
+		if errors.Is(err, errSignalLimit) {
+			env.log.Warn("notification rule exceeds signal scope", "rule", rule.id, "event", rule.event)
+			return 0, nil
+		}
 		if errors.Is(err, errSignalUnavailable) {
 			env.log.Warn("notification signal evaluation unavailable", "event", rule.event, "code", "signal_source")
 			return 0, nil
 		}
+		if err != nil {
+			return 0, err
+		}
+		previous, err := previousSignalSubjects(ctx, tx, rule, source, env)
 		if err != nil {
 			return 0, err
 		}
@@ -153,19 +161,24 @@ func signals(source signalSource, cooldownSeconds int) evaluator {
 			}
 			claimed += count
 		}
-		if !source.recoversMissing {
-			return claimed, nil
-		}
-		recovered, err := recoverMissingSignals(ctx, tx, rule, source, cooldown, seen, env)
+		recovered, err := recoverMissingSignals(ctx, tx, rule, source, cooldown, previous, seen, env)
 		return claimed + recovered, err
 	}
 }
 
-func recoverMissingSignals(ctx context.Context, tx pgx.Tx, rule signalRule, source signalSource, cooldown time.Duration, seen map[string]bool, env signalEnv) (int, error) {
-	subjects, err := activeSignalSubjects(ctx, tx, rule.id)
-	if err != nil {
-		return 0, err
+func previousSignalSubjects(ctx context.Context, tx pgx.Tx, rule signalRule, source signalSource, env signalEnv) ([]string, error) {
+	if !source.recoversMissing {
+		return nil, nil
 	}
+	subjects, err := activeSignalSubjects(ctx, tx, rule.id)
+	if errors.Is(err, errSignalLimit) {
+		env.log.Warn("notification rule exceeds recovery scope", "rule", rule.id, "event", rule.event)
+		return nil, nil
+	}
+	return subjects, err
+}
+
+func recoverMissingSignals(ctx context.Context, tx pgx.Tx, rule signalRule, source signalSource, cooldown time.Duration, subjects []string, seen map[string]bool, env signalEnv) (int, error) {
 	claimed := 0
 	for _, subject := range subjects {
 		if seen[subject] {

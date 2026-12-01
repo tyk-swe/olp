@@ -10,6 +10,7 @@ type Snapshot struct {
 	// ProcessEpoch distinguishes this process's counters from those of the
 	// process that ran before it under the same gateway instance label.
 	ProcessEpoch string
+	Region       string
 	StartedAt    time.Time
 	Accepted     int64
 	Persisted    int64

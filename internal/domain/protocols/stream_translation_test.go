@@ -118,6 +118,28 @@ func TestGeminiParallelResultsKeepDistinctCallRelationships(t *testing.T) {
 	}
 }
 
+func TestResponsesMultilineSSEKeepsWholeJSONEvents(t *testing.T) {
+	t.Parallel()
+	source := "event: response.output_text.delta\ndata: {\ndata: \"type\":\"response.output_text.delta\",\ndata: \"delta\":\"sample\"\ndata: }\n\n" +
+		"data: " + `{"type":"response.completed","response":{"id":"answer","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n"
+	var text string
+	_, err := Stream(wire.Responses, wire.Responses, strings.NewReader(source), 4096, "route", func(payload []byte) error {
+		return sse.Decode(bytes.NewReader(payload), 4096, func(frame sse.Frame) error {
+			var event struct {
+				Delta string `json:"delta"`
+			}
+			if err := json.Unmarshal([]byte(frame.Data), &event); err != nil {
+				return err
+			}
+			text += event.Delta
+			return nil
+		})
+	})
+	if err != nil || text != "sample" {
+		t.Fatalf("relayed text = %q, error = %v", text, err)
+	}
+}
+
 func TestResponsesToolSnapshotsSurviveStreamingAndAggregation(t *testing.T) {
 	for _, fragmented := range []bool{false, true} {
 		t.Run(fmt.Sprintf("fragmented=%t", fragmented), func(t *testing.T) {

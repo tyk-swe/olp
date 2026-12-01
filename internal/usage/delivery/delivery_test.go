@@ -66,7 +66,7 @@ func (f *fakeLossCheckpoint) lastRecorded() int64 {
 }
 
 func newTestDelivery(fake *fakeLossCheckpoint) *Delivery {
-	d := NewDelivery(nil, "test", 1, &completeness.LossCounters{}, slog.New(slog.DiscardHandler))
+	d := NewDelivery(nil, "test", "", 1, &completeness.LossCounters{}, slog.New(slog.DiscardHandler))
 	d.recordLoss = fake.run(d)
 	return d
 }
@@ -214,7 +214,7 @@ func testUsageEvent(now time.Time) usage.Event {
 func TestRunWriterPipelinesReadyEventsUpToBatchLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const total = writerBatchLimit + 10
-		d := NewDelivery(nil, "test", total, &completeness.LossCounters{}, slog.New(slog.DiscardHandler))
+		d := NewDelivery(nil, "test", "", total, &completeness.LossCounters{}, slog.New(slog.DiscardHandler))
 		now := time.Now().UTC()
 		for range total {
 			if err := d.Emit(testUsageEvent(now)); err != nil {

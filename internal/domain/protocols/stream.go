@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
@@ -368,6 +369,12 @@ func streamGeminiEvents(r io.Reader, limit int, route string, emit wire.Emit, ob
 	seen := false
 	blocked := false
 	usageAtFinish := false
+	var groundedQueries int64
+	defer func() {
+		if c.Usage != nil {
+			c.Usage.ToolCalls = geminilifecycle.SearchToolCalls(groundedQueries)
+		}
+	}()
 	sequence := uint64(0)
 	err := sse.Decode(r, limit, func(frame sse.Frame) (parsed error) {
 		event, e := openai.LiftSSE(wire.Gemini, frame, sequence, limit)
@@ -382,6 +389,11 @@ func streamGeminiEvents(r io.Reader, limit int, route string, emit wire.Emit, ob
 			return e
 		}
 		f, _ := object(part.Body)
+		queries, err := geminiGroundingQueries(f)
+		if err != nil {
+			return err
+		}
+		groundedQueries += queries
 		for i, v := range arr(f["candidates"]) {
 			candidate, _ := object(v)
 			index, ok := count(candidate["index"])
@@ -420,22 +432,6 @@ func streamGeminiEvents(r io.Reader, limit int, route string, emit wire.Emit, ob
 			}
 		}
 		if present(f["usageMetadata"]) && part.Usage != nil {
-			if c.Usage != nil && len(c.Usage.ToolCalls) > 0 {
-				// Usage snapshots replace token counts, while metered tool
-				// invocations accumulate across the chunks that reported them.
-				if part.Usage.ToolCalls == nil {
-					part.Usage.ToolCalls = c.Usage.ToolCalls
-				} else {
-					for tool, invocations := range c.Usage.ToolCalls {
-						part.Usage.ToolCalls[tool] += invocations
-					}
-					// The grounded-prompt marker is a flag, not a count: one
-					// grounded prompt no matter how many chunks grounded.
-					if _, ok := part.Usage.ToolCalls["google_search_prompt"]; ok {
-						part.Usage.ToolCalls["google_search_prompt"] = 1
-					}
-				}
-			}
 			c.Usage = part.Usage
 			usageAtFinish = seen
 			for _, done := range finished {

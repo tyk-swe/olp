@@ -83,7 +83,7 @@
     event.preventDefault();
     if (!canEditPricing || create.busy) return;
     problem = '';
-    const submitted = { ...form };
+    const submitted = $state.snapshot(form);
     const prepared = preparePricingRevision(submitted);
     if (!prepared.ok) {
       problem = errorMessage(prepared.error, CREATE_FAILED);
@@ -97,7 +97,10 @@
         notify(
           'Pricing revision created. New usage will use the effective revision.'
         );
-        Object.assign(form, pricingFormResets(form, submitted, new Date()));
+        Object.assign(
+          form,
+          pricingFormResets($state.snapshot(form), submitted, new Date())
+        );
         resetCursor(pricingPagination);
         // The query observes the first page only once its options update, so
         // mark every cached page stale rather than refetching the current one.

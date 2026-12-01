@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -386,8 +387,12 @@ func decodeGemini(body []byte, route string, partial bool) (*wire.Completion, er
 	if e != nil {
 		return nil, e
 	}
-	if e := geminiGrounding(c.Usage, f); e != nil {
-		return nil, e
+	if !partial && c.Usage != nil {
+		queries, err := geminiGroundingQueries(f)
+		if err != nil {
+			return nil, err
+		}
+		c.Usage.ToolCalls = geminilifecycle.SearchToolCalls(queries)
 	}
 	if _, ok := f["modelVersion"]; ok {
 		f["modelVersion"] = raw(route)

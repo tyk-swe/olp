@@ -215,6 +215,10 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 		// Decisions does not expose a provider-enforced output bound. An input
 		// estimate alone cannot enforce a token or spend cap on this request.
 		if !operationregistry.PolicyFor(x.OperationName()).BoundedWork {
+			if _, _, limited := p.SharedTokenQuotaFor(t.ProviderModel); limited {
+				session.semantic = unboundedWorkBudget()
+				return nil, session.semantic
+			}
 			authority := x.AdmissionAuthority(x.authority)
 			if err := UnboundedWorkLimits(authority, &p, nil, &budgetRoute, x.limitRoute()); err != nil {
 				session.semantic = err

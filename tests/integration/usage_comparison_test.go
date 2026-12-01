@@ -165,8 +165,8 @@ func seedComparisonBoundary(t *testing.T, fixture usageFixture, at time.Time, ro
 
 func usageComparisonClient(t *testing.T, f usageFixture, start, end time.Time) func(url.Values) contract.UsageComparisonResponse {
 	t.Helper()
-	if _, err := f.pool.Exec(t.Context(), `INSERT INTO olp.request_metadata_consumer_health(singleton,pending_events,lag_events,checked_at)
-		VALUES(true,0,0,now()) ON CONFLICT(singleton) DO UPDATE SET pending_events=0,lag_events=0,checked_at=now()`); err != nil {
+	if _, err := f.pool.Exec(t.Context(), `INSERT INTO olp.request_metadata_consumer_health(region,pending_events,lag_events,checked_at)
+		VALUES('',0,0,now()) ON CONFLICT(region) DO UPDATE SET pending_events=0,lag_events=0,checked_at=now()`); err != nil {
 		t.Fatal(err)
 	}
 	client := managementHTTPAs(t, f.pool, f.ownerID, func(mux *http.ServeMux, server *access.Server) {

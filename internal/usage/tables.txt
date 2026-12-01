@@ -16,6 +16,7 @@ rate_card_prices
 rate_card_revisions
 rate_cards
 request_metadata_consumer_health
+retained_paid_code_usage
 request_metadata_event_receipts
 request_metadata_gap_hourly
 request_metadata_gateway_epochs

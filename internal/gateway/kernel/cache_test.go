@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -279,6 +280,29 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 		}
 	default:
 		t.Fatal("admitted cache hit did not record overlap use")
+	}
+}
+
+func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
+	t.Parallel()
+	h, _ := cacheHarness(t)
+	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
+		route := snapshot.Routes[routeSlug]
+		route.Targets = slices.Clone(route.Targets)
+		route.Targets[1].Shadow = &routing.Shadow{SampleRate: 1}
+		snapshot.Routes[routeSlug] = route
+	})
+	for _, want := range []string{"miss", "hit"} {
+		response, body := h.chat(fullKey, nil)
+		if response.StatusCode != http.StatusOK || response.Header.Get("X-OLP-Cache") != want {
+			t.Fatalf("cache = %q, want %q, status = %d, body = %v", response.Header.Get("X-OLP-Cache"), want, response.StatusCode, body)
+		}
+	}
+	if err := h.gateway.DrainShadows(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if calls := h.mock.count("b"); calls != 1 {
+		t.Fatalf("shadow calls across one miss and one hit = %d, want 1", calls)
 	}
 }
 

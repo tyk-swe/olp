@@ -158,7 +158,7 @@ func (s *Server) generationReferenceBudget(x *Call, p *Pin, route *routing.Route
 	}
 	authority := x.authority
 	authority.Attribution = x.attribution
-	return s.unboundedPinLimits(authority, p, route, p.Model)
+	return s.UnboundedPinLimits(authority, p, route)
 }
 
 // A connection pin can also belong to a file, conversation or vector store.

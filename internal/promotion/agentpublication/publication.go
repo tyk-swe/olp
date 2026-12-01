@@ -33,6 +33,10 @@ type Kind interface {
 
 type bearers struct{ Credential, PublishedCredential *promotion.Ref }
 
+func (b bearers) shared() bool {
+	return b.Credential != nil && b.PublishedCredential != nil && *b.Credential == *b.PublishedCredential
+}
+
 type Agent struct{ Credential, PublishedCredential *promotion.Ref }
 
 type Prompt struct {
@@ -60,6 +64,8 @@ func kindOf(name string, labels map[string]agentcontract.Draft, credential, publ
 }
 
 func (p Publication) key() string { return keyOf(p.Project, p.Kind.name(), p.Draft.Name) }
+
+func (p Publication) publishesAgent() bool { return p.Published != nil && p.Published.Agent != nil }
 
 func (p Publication) labels() map[string]agentcontract.Draft {
 	prompt, ok := p.Kind.(Prompt)

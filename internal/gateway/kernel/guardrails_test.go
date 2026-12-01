@@ -143,6 +143,53 @@ func TestGuardrailToolArgumentsBufferedBeforeDeny(t *testing.T) {
 	}
 }
 
+func TestGuardrailBufferingKeepsAnActiveStreamAlive(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
+		route := snapshot.Routes[routeSlug]
+		route.Targets = []routing.Target{route.Targets[0]}
+		route.Targets[0].Timeout = 300
+		route.MaxAttempts = 1
+		snapshot.Routes[routeSlug] = route
+	})
+	installTestGuardrail(t, h, guardrailpolicy.OutputStream, guardrailpolicy.Block, "builtin.tools", `{"allow":["*"],"deny":["delete*"]}`)
+	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		controller := http.NewResponseController(w)
+		emit := func(data string) bool {
+			_, err := io.WriteString(w, "data: "+data+"\n\n")
+			return err == nil && controller.Flush() == nil
+		}
+		if !emit(`{"choices":[{"index":0,"delta":{"role":"assistant"}}]}`) ||
+			!emit(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\""}}]}}]}`) {
+			return
+		}
+		ticker := time.NewTicker(50 * time.Millisecond)
+		defer ticker.Stop()
+		for range 8 {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ticker.C:
+				if !emit(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"a"}}]}}]}`) {
+					return
+				}
+			}
+		}
+		if emit(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}}]}}]}`) &&
+			emit(`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`) {
+			emit("[DONE]")
+		}
+	})
+	resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(`{"model":"`+routeSlug+`","stream":true,"messages":[{"role":"user","content":"hello"}]}`), nil)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "[DONE]") {
+		t.Fatalf("active stream ended with status %d, body %s, error %v", resp.StatusCode, body, err)
+	}
+}
+
 func TestNativeOperationOutputUnavailableIsExplicit(t *testing.T) {
 	for _, phase := range []guardrailpolicy.Phase{guardrailpolicy.Input, guardrailpolicy.Output} {
 		h := strictHarness(t, strictEmbeddings)

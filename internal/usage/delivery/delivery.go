@@ -20,6 +20,7 @@ import (
 type Delivery struct {
 	pool     *pgxpool.Pool
 	instance string
+	region   string
 	counters *completeness.LossCounters
 	log      *slog.Logger
 
@@ -58,9 +59,9 @@ type Delivery struct {
 	lastLossMS  atomic.Int64
 }
 
-func NewDelivery(pool *pgxpool.Pool, instance string, capacity int, counters *completeness.LossCounters, log *slog.Logger) *Delivery {
+func NewDelivery(pool *pgxpool.Pool, instance, region string, capacity int, counters *completeness.LossCounters, log *slog.Logger) *Delivery {
 	d := &Delivery{
-		pool: pool, instance: instance, counters: counters, log: log,
+		pool: pool, instance: instance, region: region, counters: counters, log: log,
 		events:       make(chan usage.Event, max(capacity, 1)),
 		processEpoch: ids.New(),
 		startedAt:    time.Now().UTC(),

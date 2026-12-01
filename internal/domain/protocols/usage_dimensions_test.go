@@ -48,6 +48,21 @@ func TestGeminiUsageModalityAndGrounding(t *testing.T) {
 	}
 }
 
+func TestGeminiStreamKeepsGroundingAcrossTokenUsageSnapshots(t *testing.T) {
+	t.Parallel()
+	input := "data: " + `{"candidates":[{"index":0,"content":{"parts":[{"text":"sample"}]},"groundingMetadata":{"webSearchQueries":["first","second"]}}]}` + "\n\n" +
+		"data: " + `{"candidates":[{"index":0,"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["third"]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15}}` + "\n\n" +
+		"data: " + `{"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":6,"totalTokenCount":16}}` + "\n\n"
+	completion, err := Stream(wire.Gemini, wire.GeminiStream, strings.NewReader(input), 4096, "route", func([]byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage := completion.Usage
+	if !completion.UsageComplete || usage == nil || usage.TotalTokens != 16 || usage.ToolCalls["google_search_query"] != 3 || usage.ToolCalls["google_search_prompt"] != 1 {
+		t.Fatalf("complete = %v, usage = %+v", completion.UsageComplete, usage)
+	}
+}
+
 func assertUsageJSON(t *testing.T, usage *wire.Usage, want string) {
 	t.Helper()
 	got, err := json.Marshal(usage)

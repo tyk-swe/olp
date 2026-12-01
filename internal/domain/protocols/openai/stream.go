@@ -387,7 +387,7 @@ func (s *responsesStream) frame(f sse.Frame, event oif.Event) error {
 			return err
 		}
 	}
-	if err := s.emit(encodeResponsesSSEFrame(f, kind, source.Bytes())); err != nil {
+	if err := s.emit(encodeResponsesSSEFrame(f, kind, source.Raw())); err != nil {
 		return err
 	}
 	if s.done {
@@ -457,7 +457,7 @@ func (s *responsesStream) applyLifecycle(event oif.Event, source oif.Document, k
 	return source, nil
 }
 
-func encodeResponsesSSEFrame(f sse.Frame, kind string, encoded []byte) []byte {
+func encodeResponsesSSEFrame(f sse.Frame, kind string, encoded string) []byte {
 	frame := make([]byte, 0, len(kind)+len(encoded)+48)
 	if f.ID != nil {
 		frame = append(frame, "id: "...)
@@ -472,7 +472,7 @@ func encodeResponsesSSEFrame(f sse.Frame, kind string, encoded []byte) []byte {
 	frame = append(frame, "event: "...)
 	frame = append(frame, kind...)
 	frame = append(frame, "\ndata: "...)
-	frame = append(frame, encoded...)
+	frame = append(frame, strings.ReplaceAll(encoded, "\n", " ")...)
 	return append(frame, '\n', '\n')
 }
 

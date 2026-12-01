@@ -1,4 +1,5 @@
 import { captureResult, type Result } from '#lib/editing/result.js';
+import { hasChanges } from '#lib/editing/unsavedChanges.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { PriceDraft, PricingRevision } from './pricing';
 import type { CardPriceDraft } from './rateCards';
@@ -361,14 +362,6 @@ export function preparePricingRevision(
   });
 }
 
-const CLEARED_EVEN_IF_EDITED: ReadonlySet<string> = new Set([
-  'containerFees',
-  'toolFees',
-  'tiers',
-  'windowZone',
-  'windowPeriods'
-]);
-
 export function pricingFormResets(
   current: PricingRevisionFormValues,
   submitted: PricingRevisionFormValues,
@@ -383,9 +376,7 @@ export function pricingFormResets(
   return Object.fromEntries(
     Object.entries(blank).filter(([key]) => {
       const field = key as keyof PricingRevisionFormValues;
-      return (
-        CLEARED_EVEN_IF_EDITED.has(field) || current[field] === submitted[field]
-      );
+      return !hasChanges(submitted[field], current[field]);
     })
   );
 }

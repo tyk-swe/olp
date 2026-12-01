@@ -13,6 +13,8 @@ import type { MCPServer } from './api';
 import GrantsPage from './GrantsPage.svelte';
 import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
 
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+
 const configuredServer: MCPServer = {
   id: 'server',
   project_id: 'project',

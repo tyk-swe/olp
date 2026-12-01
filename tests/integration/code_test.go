@@ -29,6 +29,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/reports"
+	"github.com/tyk-swe/olp/internal/usage/retention"
 	"github.com/tyk-swe/olp/plugin/abi"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -1010,6 +1011,53 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 		VALUES($1, $2, $3, $4, 'status-paid', $1, 'model', 'model', $5, $6, $7, $8)`, paidBinding, project, routeID, key, provider, slot, credential, permit.Binding.RootID); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("settled paid work survives usage retention", func(t *testing.T) {
+		attempt, observed := uuid.NewString(), time.Now().UTC()
+		if _, err := pool.Exec(t.Context(), `INSERT INTO olp.code_attempts(id,project_id,route_id,route_revision_id,api_key_id,paid_binding_id,paid_provider_id,paid_slot_id,operation,model,state,reserved_tokens,paid_cost_owners)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'responses','model','settled',0,ARRAY[$5::uuid,$7::uuid])`, attempt, project, routeID, revisionID, key, paidBinding, provider, slot); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(t.Context(), `INSERT INTO olp.usage_request_anchors(request_id,request_started_at) VALUES($1,$2)`, attempt, observed); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(t.Context(), `INSERT INTO olp.attempt_usage_facts
+			(attempt_id,event_id,request_id,request_started_at,attempt_ordinal,api_key_id,provider_id,route_slug,upstream_model,operation,surface,observed_at,charge_status,usage_observed,usage_complete,estimated_cost,charge,currency,unpriced,
+			request_counted,provider_request_counted,model_request_counted,target_request_counted,
+			request_unpriced_counted,provider_unpriced_counted,model_unpriced_counted,target_unpriced_counted,
+			request_incomplete_counted,provider_incomplete_counted,model_incomplete_counted,target_incomplete_counted)
+			VALUES($1,$1,$1,$2,1,$3,$4,'status','model','generation','openai',$2,'billable',true,true,0.01,0.01,'USD',false,
+			true,true,true,true,false,false,false,false,false,false,false,false)`, attempt, observed, key, provider); err != nil {
+			t.Fatal(err)
+		}
+		clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
+			(&reports.API{Access: server}).Register(mux)
+		})
+		assertSettled := func() {
+			t.Helper()
+			for _, owner := range []string{key, provider} {
+				var pending bool
+				if err := pool.QueryRow(t.Context(), `SELECT olp.has_pending_resource_usage($1::uuid)`, owner).Scan(&pending); err != nil || pending {
+					t.Fatalf("settled usage pending for owner %s: %t, %v", owner, pending, err)
+				}
+			}
+			path := "/api/v1/code/attempts?attempt_id=" + attempt
+			response := expectStatus(t, "paid usage report", clients.as(t, user).call(t, http.MethodGet, path, "", ""), http.StatusOK)
+			var report struct {
+				Items []struct {
+					State string `json:"paid_monetary_state"`
+				} `json:"items"`
+			}
+			if err := json.Unmarshal(response.body, &report); err != nil || len(report.Items) != 1 || report.Items[0].State != "settled" {
+				t.Fatalf("paid usage report = %+v, %v, want one settled attempt", report, err)
+			}
+		}
+		assertSettled()
+		maintenance, err := retention.RunMaintenance(t.Context(), pool, observed.AddDate(0, 0, 91), maintenancePurges())
+		if err != nil || maintenance.UsageRows != 1 {
+			t.Fatalf("rollup failed: %+v, %v", maintenance, err)
+		}
+		assertSettled()
+	})
 	paid := codemode.Identity{Conversation: "status-paid"}
 	paidLive, err := status(base.Add(8*time.Minute), route, key, paid)
 	if err != nil || paidLive.Status != codemode.ThreadUnknown {

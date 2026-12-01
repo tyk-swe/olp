@@ -72,6 +72,34 @@ func TestOverviewReportsOnlyUsableAPIKeys(t *testing.T) {
 	check("active key", true)
 }
 
+func TestOverviewExcludesDisabledProvidersFromReadiness(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server) {
+		(&management.Overview{Access: server}).Register(mux)
+	})
+	revision := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
+		SELECT $2::uuid,id,1,name,configuration,'[]','[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, revision)
+	mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=1,active_revision_id=$2 WHERE id=$1`, f.providerID, revision)
+	activeProviders := func() int64 {
+		reply := expectStatus(t, "overview", client.call(t, "GET", "/api/v1/overview", "", ""), http.StatusOK)
+		var overview contract.OverviewResponse
+		if err := json.Unmarshal(reply.body, &overview); err != nil {
+			t.Fatal(err)
+		}
+		return overview.ActiveProviders
+	}
+	if got := activeProviders(); got != 1 {
+		t.Fatalf("active provider count = %d, want 1", got)
+	}
+	mustExec(t, pool, `UPDATE olp.providers SET state='disabled' WHERE id=$1`, f.providerID)
+	if got := activeProviders(); got != 0 {
+		t.Errorf("active provider count after disabling = %d, want 0", got)
+	}
+}
+
 func TestRoutingPolicyWritesMoveOnlyTheirKeysETag(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

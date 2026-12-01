@@ -154,9 +154,14 @@ func (e *unaryExchange) terminal(raw []byte) ([]byte, *unaryFailure) {
 	case operations.PollSucceeded:
 		return raw, nil
 	case operations.PollFailed:
-		return nil, &unaryFailure{class: ClassUpstreamServer, failure: &AttemptFailure{Status: http.StatusOK}}
+		return nil, e.failedPollResult()
 	}
 	return nil, &unaryFailure{class: ClassProtocol, failure: &AttemptFailure{contractCode: "fidelity_protocol_violation"}}
+}
+
+func (e *unaryExchange) failedPollResult() *unaryFailure {
+	e.state.settled = true
+	return &unaryFailure{class: ClassUpstreamServer, failure: &AttemptFailure{Status: http.StatusOK, overall: true}}
 }
 
 func (e *unaryExchange) poll(location string) ([]byte, *unaryFailure) {
@@ -195,13 +200,15 @@ func (e *unaryExchange) poll(location string) ([]byte, *unaryFailure) {
 				return raw, nil
 			}
 			if state == operations.PollFailed {
-				return nil, &unaryFailure{class: ClassUpstreamServer, failure: &AttemptFailure{Status: http.StatusOK}}
+				return nil, e.failedPollResult()
 			}
 		case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500:
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, ErrorBodyLimit))
 			_ = response.Body.Close()
 		default:
-			return nil, e.rejected(response)
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, ErrorBodyLimit))
+			_ = response.Body.Close()
+			return nil, &unaryFailure{class: ClassAmbiguous}
 		}
 	}
 	e.cancelPoll(location)

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/publications"
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
@@ -25,13 +26,13 @@ type Deps struct {
 }
 
 type binder struct {
-	tx       pgx.Tx
+	query    database.Queryer
 	deps     Deps
 	project  string
 	bindings promotion.Bindings
 }
 
-func Applier(desired []Publication, bindings promotion.Bindings, deps Deps) promotion.Applier {
+func Applier(desired []Publication, bindings promotion.Bindings, prepared Prepared, deps Deps) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		if len(desired) == 0 {
 			return nil
@@ -41,7 +42,7 @@ func Applier(desired []Publication, bindings promotion.Bindings, deps Deps) prom
 			return err
 		}
 		for _, publication := range slices.SortedStableFunc(slices.Values(desired), toolsetsFirst) {
-			if err := apply(ctx, tx, p, directory, bindings, deps, publication); err != nil {
+			if err := apply(ctx, tx, p, directory, bindings, prepared, deps, publication); err != nil {
 				return err
 			}
 		}
@@ -66,7 +67,7 @@ func toolsetsFirst(a, b Publication) int {
 	return byKey(a, b)
 }
 
-func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, bindings promotion.Bindings, deps Deps, publication Publication) error {
+func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, bindings promotion.Bindings, prepared Prepared, deps Deps, publication Publication) error {
 	projectID, ok := directory.ID(publication.Project)
 	if !ok {
 		return promotion.UnknownProject(publication.Project)
@@ -78,12 +79,16 @@ func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotio
 	if err != nil {
 		return err
 	}
+	stamp, verified := prepared[publication.key()]
+	if publication.publishesAgent() && (!verified || stamp != agentETag(current)) {
+		return promotion.ConflictError{Item: promotion.Conflict(kind, publication.key(), "agent_publication_changed")}
+	}
 	previous, err := publishedDefinition(ctx, tx, current)
 	if err != nil {
 		return err
 	}
-	b := binder{tx: tx, deps: deps, project: projectID, bindings: bindings}
-	draft, err := b.bind(ctx, publication.Draft, publication.Kind.bearers().Credential, draftOf(current))
+	b := binder{query: tx, deps: deps, project: projectID, bindings: bindings}
+	draft, err := b.bind(ctx, tx, publication.Draft, publication.Kind.bearers().Credential, draftOf(current))
 	if err != nil {
 		return err
 	}
@@ -112,7 +117,7 @@ func publishDeclared(ctx context.Context, tx pgx.Tx, p authz.Principal, b binder
 	if publication.Published == nil {
 		return nil, nil
 	}
-	definition, err := b.bindPublished(ctx, *publication.Published, publication.Kind.bearers(), draft, previous)
+	definition, err := b.bindPublished(ctx, tx, *publication.Published, publication.Kind.bearers(), draft, previous)
 	if err != nil {
 		return nil, err
 	}
@@ -153,41 +158,60 @@ func priorOf(current *agentcontract.Publication, previous *agentcontract.Draft) 
 	return &agentcontract.Publication{Draft: *previous}
 }
 
-func (b binder) bindPublished(ctx context.Context, definition agentcontract.Draft, agent bearers, draft agentcontract.Draft, prior *agentcontract.Draft) (agentcontract.Draft, error) {
-	if agent.PublishedCredential != nil && agent.Credential != nil && *agent.PublishedCredential == *agent.Credential {
+func (b binder) bindPublished(ctx context.Context, tx pgx.Tx, definition agentcontract.Draft, agent bearers, draft agentcontract.Draft, prior *agentcontract.Draft) (agentcontract.Draft, error) {
+	if agent.shared() {
 		return publications.WithCredential(placed(definition, b.project), credentialID(&draft)), nil
 	}
-	return b.bind(ctx, definition, agent.PublishedCredential, prior)
+	return b.bind(ctx, tx, definition, agent.PublishedCredential, prior)
 }
 
-func (b binder) bind(ctx context.Context, definition agentcontract.Draft, ref *promotion.Ref, prior *agentcontract.Draft) (agentcontract.Draft, error) {
+func (b binder) bind(ctx context.Context, tx pgx.Tx, definition agentcontract.Draft, ref *promotion.Ref, prior *agentcontract.Draft) (agentcontract.Draft, error) {
 	base := placed(publications.WithCredential(definition, nil), b.project)
-	if base.Agent == nil || ref == nil {
-		return base, nil
+	choice, err := b.choose(ctx, slot{ref: ref, desired: &base, prior: prior})
+	if err != nil {
+		return base, err
 	}
-	reusable := reusableCredential(prior, &base)
-	sealed, bound := b.bindings[*ref].(promotion.Sealed)
-	if !bound && !reusable {
-		return base, problem.Invalid("agent_publications.credential_ref", "Supply the required destination credential; endpoint changes cannot inherit it.")
+	if choice.replacement == "" {
+		return publications.WithCredential(base, choice.id), nil
 	}
-	if !bound {
-		return publications.WithCredential(base, prior.Agent.CredentialID), nil
-	}
-	material := []byte(sealed.Secret)
+	material := []byte(choice.replacement)
 	defer clear(material)
-	if reusable {
-		matched, err := publications.CredentialMatches(ctx, b.tx, b.deps.Keys, b.deps.Installation, b.project, *prior.Agent.CredentialID, material)
-		if err != nil || matched {
-			return publications.WithCredential(base, prior.Agent.CredentialID), err
-		}
-	}
-	id, err := b.store(ctx, base, material)
+	id, err := b.store(ctx, tx, base, material)
 	return publications.WithCredential(base, &id), err
 }
 
-func (b binder) store(ctx context.Context, draft agentcontract.Draft, material []byte) (string, error) {
-	if draft.Agent.OAuth != nil && draft.Agent.OAuth.EntraOBO != nil {
-		return publications.StoreEntraCredential(ctx, b.tx, b.deps.Keys, b.deps.Installation, b.project, material)
+type credentialChoice struct {
+	id          *string
+	replacement string
+}
+
+func (b binder) choose(ctx context.Context, candidate slot) (credentialChoice, error) {
+	if candidate.desired.Agent == nil || candidate.ref == nil {
+		return credentialChoice{}, nil
 	}
-	return publications.StoreCredential(ctx, b.tx, b.deps.Keys, b.deps.Installation, b.project, material)
+	reusable := reusableCredential(candidate.prior, candidate.desired)
+	sealed, bound := b.bindings[*candidate.ref].(promotion.Sealed)
+	if !bound {
+		if !reusable {
+			return credentialChoice{}, problem.Invalid("agent_publications.credential_ref", "Supply the required destination credential; endpoint changes cannot inherit it.")
+		}
+		return credentialChoice{id: candidate.prior.Agent.CredentialID}, nil
+	}
+	if reusable {
+		material := []byte(sealed.Secret)
+		defer clear(material)
+		id := candidate.prior.Agent.CredentialID
+		matched, err := publications.CredentialMatches(ctx, b.query, b.deps.Keys, b.deps.Installation, b.project, *id, material)
+		if err != nil || matched {
+			return credentialChoice{id: id}, err
+		}
+	}
+	return credentialChoice{replacement: sealed.Secret}, nil
+}
+
+func (b binder) store(ctx context.Context, tx pgx.Tx, draft agentcontract.Draft, material []byte) (string, error) {
+	if draft.Agent.OAuth != nil && draft.Agent.OAuth.EntraOBO != nil {
+		return publications.StoreEntraCredential(ctx, tx, b.deps.Keys, b.deps.Installation, b.project, material)
+	}
+	return publications.StoreCredential(ctx, tx, b.deps.Keys, b.deps.Installation, b.project, material)
 }

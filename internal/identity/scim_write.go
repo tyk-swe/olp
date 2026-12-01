@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/identity/scim"
 )
 
@@ -24,10 +25,10 @@ type scimUserExtension struct {
 }
 
 type scimStoredGroup struct {
-	Schemas     []string           `json:"schemas"`
-	DisplayName string             `json:"displayName"`
-	ExternalID  string             `json:"externalId,omitempty"`
-	Extension   SCIMGroupExtension `json:"urn:openllmproxy:params:scim:schemas:extension:2.0:Group"`
+	Schemas     []string          `json:"schemas"`
+	DisplayName string            `json:"displayName"`
+	ExternalID  string            `json:"externalId,omitempty"`
+	Extension   scimUserExtension `json:"urn:openllmproxy:params:scim:schemas:extension:2.0:Group"`
 }
 
 type parsedSCIMGroup struct {
@@ -405,7 +406,7 @@ func (s *scimService) saveSCIMGroup(ctx context.Context, tx pgx.Tx, id string, g
 		Schemas:     []string{scim.GroupSchema, scim.GroupExtension},
 		DisplayName: group.display,
 		ExternalID:  group.external,
-		Extension:   group.extension,
+		Extension:   scimUserExtension{Role: ptr.Value(group.extension.Role), AccessScope: group.extension.AccessScope},
 	}
 	data, err := json.Marshal(stored)
 	if err != nil {

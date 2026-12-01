@@ -1,13 +1,54 @@
 package observability
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/tyk-swe/olp/internal/media/jobs"
 )
+
+type timedOutMetricsSource struct{}
+
+func (timedOutMetricsSource) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func (s timedOutMetricsSource) QueryRow(context.Context, string, ...any) pgx.Row { return s }
+
+func (timedOutMetricsSource) Scan(...any) error { return context.DeadlineExceeded }
+
+func (timedOutMetricsSource) Ping(context.Context) error { return context.DeadlineExceeded }
+
+func (timedOutMetricsSource) Summary(context.Context, time.Time) (jobs.Summary, error) {
+	return jobs.Summary{}, context.DeadlineExceeded
+}
+
+func TestTimedOutMetricsRefreshKeepsPreviousSnapshot(t *testing.T) {
+	t.Parallel()
+	cache := NewCache()
+	record(&cache.metrics, []prometheus.Metric{requests5m.Sample(7)}, nil)
+	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	source := timedOutMetricsSource{}
+	cache.refreshMetrics(expired, &Sources{Store: source, Media: source})
+	handler, err := NewHandler(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	handler.ServeMux().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if w.Header().Get(headerSnapshotFresh) != "0" || !strings.Contains(w.Body.String(), "olp_requests_5m 7\n") {
+		t.Fatalf("timed out refresh did not keep the prior snapshot with stale freshness, got %q", w.Header().Get(headerSnapshotFresh))
+	}
+}
 
 func TestReadyHandlerDistinguishesFailureFromStaleAndUncollected(t *testing.T) {
 	t.Parallel()

@@ -46,7 +46,7 @@ func (p *Peers) Card(ctx context.Context, definition agentcontract.Definition) (
 	if err != nil {
 		return protocol.AgentCard{}, err
 	}
-	return p.loadCard(ctx, definition, credential)
+	return loadCard(ctx, p.egress, definition, credential)
 }
 func (p *Peers) Open(ctx context.Context, definition agentcontract.Definition, oauth []byte, validateCard bool) (agents.Peer, error) {
 	if !supportedProtocol(definition.Protocol) || p.egress == nil {
@@ -67,7 +67,7 @@ func (p *Peers) Open(ctx context.Context, definition agentcontract.Definition, o
 		if !validateCard {
 			return protocol.AgentCard{}, nil
 		}
-		return p.loadCard(ctx, definition, credential)
+		return loadCard(ctx, p.egress, definition, credential)
 	}()
 	if cardErr != nil {
 		return nil, cardErr

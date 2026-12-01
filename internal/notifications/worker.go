@@ -56,13 +56,12 @@ func RunDelivery(ctx context.Context, config DeliveryConfig) {
 var errLockNotHeld = errors.New("another replica holds the notification claim lock")
 
 func (w *deliveryWorker) pass(ctx context.Context) (workerhealth.Outcome, bool) {
-	claimed, err := w.claimDue(ctx)
-	if errors.Is(err, errLockNotHeld) {
+	claimed, claimErr := w.claimDue(ctx)
+	if errors.Is(claimErr, errLockNotHeld) {
 		return workerhealth.OutcomeSkipped, false
 	}
-	if err != nil {
-		w.Log.Warn("notification claim failed", "error", err)
-		return workerhealth.OutcomeFailure, false
+	if claimErr != nil {
+		w.Log.Warn("notification claim failed", "error", claimErr)
 	}
 	deliveries, err := w.pending(ctx)
 	if err != nil {
@@ -77,6 +76,9 @@ func (w *deliveryWorker) pass(ctx context.Context) (workerhealth.Outcome, bool) 
 		if w.deliver(ctx, d) {
 			sent++
 		}
+	}
+	if claimErr != nil {
+		return workerhealth.OutcomeFailure, sent > 0
 	}
 	return workerhealth.OutcomeSuccess, claimed > 0 || sent > 0
 }

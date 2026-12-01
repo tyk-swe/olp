@@ -115,6 +115,7 @@ func (stream attemptStream) conclude(completion *wire.Completion, seen attemptSt
 }
 
 func (stream attemptStream) emit(frame []byte, seen attemptStreamed) (attemptStreamed, error) {
+	stream.heard(seen.committed)
 	if stream.guarded == nil {
 		return stream.deliver(frame, seen)
 	}
@@ -163,7 +164,6 @@ func (stream attemptStream) deliver(provided []byte, seen attemptStreamed) (atte
 	if err != nil {
 		return seen.with(fact), err
 	}
-	stream.heard(seen.committed)
 	if len(frame) > int(s.Config.MaxEventBytes) {
 		return seen.with(fact), wire.ErrEventTooLarge
 	}
