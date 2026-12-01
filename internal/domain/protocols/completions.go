@@ -14,31 +14,31 @@ import (
 
 var completionChatFields = strings.Fields("model prompt max_tokens temperature top_p n stop stream stream_options presence_penalty frequency_penalty logit_bias user seed")
 
-func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) ([]byte, wire.Format, error) {
+func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) (string, wire.Format, error) {
 	if target != wire.Chat {
-		return nil, target, unsupported("completions_mapping")
+		return "", target, unsupported("completions_mapping")
 	}
 	f := r.Document()
 	var prompt string
 	if json.Unmarshal(f["prompt"], &prompt) != nil {
-		return nil, target, unsupported("prompt")
+		return "", target, unsupported("prompt")
 	}
 	for key := range f {
 		if !slices.Contains(completionChatFields, key) {
-			return nil, target, unsupported(key)
+			return "", target, unsupported(key)
 		}
 	}
 	for key := range defaults {
 		if !slices.Contains(completionChatFields, key) || key == "model" || key == "prompt" || key == "stream" {
-			return nil, target, unsupported("defaults/" + key)
+			return "", target, unsupported("defaults/" + key)
 		}
 	}
 	if options, err := optionalObject(f["stream_options"]); err != nil {
-		return nil, target, unsupported("stream_options")
+		return "", target, unsupported("stream_options")
 	} else {
 		for name := range options {
 			if name != "include_usage" && name != "include_obfuscation" {
-				return nil, target, unsupported("stream_options/" + name)
+				return "", target, unsupported("stream_options/" + name)
 			}
 		}
 	}
@@ -52,7 +52,7 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 	f["model"] = raw(r.Route)
 	parsed, err := openai.Parse(wire.Chat, raw(f))
 	if err != nil {
-		return nil, target, err
+		return "", target, err
 	}
 	return encodeTransformed(parsed, target, kind, vendor, model, defaults, applied)
 }

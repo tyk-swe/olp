@@ -40,7 +40,7 @@ func prepareSourceFields(r *wire.Request, vendor, model string, shape vendors.Re
 	return f, nil
 }
 
-func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.RequestShape, f Object) ([]byte, error) {
+func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.RequestShape, f Object) (string, error) {
 	if family.Surface() != "gemini" {
 		f["model"] = raw(model)
 	} else if present(f["generateContentRequest"]) {
@@ -49,19 +49,20 @@ func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.
 		f["generateContentRequest"] = raw(nested)
 	}
 	if family == wire.Rerank {
-		return encodeRerank(vendor, f)
+		body, err := encodeRerank(vendor, f)
+		return string(body), err
 	}
 	conform(shape, f)
-	return json.Marshal(f)
+	return encodeObject(f)
 }
 
-func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance) ([]byte, wire.Format, error) {
+func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance) (string, wire.Format, error) {
 	c, err := decodeCanonical(r.Family, f)
 	if err != nil {
-		return nil, encodedWire, err
+		return "", encodedWire, err
 	}
 	if len(c.Extensions) > 0 {
-		return nil, encodedWire, requestError(c.Extensions[0], "The selected provider cannot preserve request semantics at "+strings.Join(c.Extensions, ", "))
+		return "", encodedWire, requestError(c.Extensions[0], "The selected provider cannot preserve request semantics at "+strings.Join(c.Extensions, ", "))
 	}
 	c.Stream = r.Stream
 	if encodedWire == wire.Anthropic && !present(c.Parameters["max_output_tokens"]) {
@@ -74,7 +75,7 @@ func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, mod
 	}
 	out, err := encodeCanonical(c, encodedWire, model, r.Family.Operation())
 	if err != nil {
-		return nil, encodedWire, err
+		return "", encodedWire, err
 	}
 	targetDefaults := Object{}
 	maps.Copy(targetDefaults, defaults)
@@ -96,8 +97,16 @@ func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, mod
 	mergeDefaultsTracked(out, targetDefaults, applied)
 	conform(shape, out)
 	if err := validateProfile(vendor, encodedWire, out); err != nil {
-		return nil, encodedWire, err
+		return "", encodedWire, err
 	}
-	encoded, err := json.Marshal(out)
+	encoded, err := encodeObject(out)
 	return encoded, encodedWire, err
+}
+
+func encodeObject(fields Object) (string, error) {
+	var body strings.Builder
+	if err := json.NewEncoder(&body).Encode(fields); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(body.String(), "\n"), nil
 }

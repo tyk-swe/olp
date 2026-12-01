@@ -80,7 +80,7 @@ func PrepareTarget(r *wire.Request, encodedWire wire.Format, kind, vendor, model
 	if _, err := contracts.Binding(destination.Dialect, destination.Operation); err != nil {
 		return oif.Prepared{}, encodedWire, unsupported("operation")
 	}
-	doc, err := oif.ParseJSON(body, r.OIF().Document().Limits())
+	doc, err := oif.ParseJSONString(body, r.OIF().Document().Limits())
 	if err != nil {
 		return oif.Prepared{}, encodedWire, err
 	}

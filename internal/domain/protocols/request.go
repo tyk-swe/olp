@@ -289,12 +289,12 @@ func countDefaults(encodedWire wire.Format, defaults Object) Object {
 	return out
 }
 
-func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) ([]byte, wire.Format, error) {
+func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) (string, wire.Format, error) {
 	if r.Family == wire.Completions && encodedWire != wire.Completions {
 		return encodeCompletionChat(r, encodedWire, kind, vendor, model, defaults, applied)
 	}
 	if encodedWire == wire.Completions && r.Family != wire.Completions {
-		return nil, encodedWire, unsupported("completions_mapping")
+		return "", encodedWire, unsupported("completions_mapping")
 	}
 	if r.Family.Operation() == "token_count" {
 		defaults = countDefaults(encodedWire, defaults)
@@ -303,18 +303,19 @@ func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, m
 	_, shape, _ := vendors.Shape(vendor, r.Family.Operation())
 	f, err := prepareSourceFields(r, vendor, model, shape, defaults, native, applied)
 	if err != nil {
-		return nil, encodedWire, err
+		return "", encodedWire, err
 	}
 	if native {
 		encoded, err := encodeNativeTarget(r.Family, vendor, model, shape, f)
 		return encoded, encodedWire, err
 	}
 	if r.Family == wire.Embeddings {
-		return encodeNativeEmbeddings(encodedWire, f, model)
+		encoded, family, err := encodeNativeEmbeddings(encodedWire, f, model)
+		return string(encoded), family, err
 	}
 	if r.Family == wire.Rerank && encodedWire == wire.BedrockRerank {
 		encoded, err := encodeBedrockRerank(f, model)
-		return encoded, encodedWire, err
+		return string(encoded), encodedWire, err
 	}
 	return encodeCanonicalTarget(r, encodedWire, vendor, model, shape, f, defaults, applied)
 }

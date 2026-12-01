@@ -173,12 +173,13 @@ func (s *chatStream) frame(f sse.Frame, event oif.Event) error {
 	if s.c.ProviderModel == "" {
 		s.c.ProviderModel, _ = stringField(fields, "model")
 	}
-	choices, ok := arrayField(fields, "choices")
-	if !ok {
+	choices, _ := event.Source().Root().Lookup("choices")
+	if choices.Kind() != oif.Array {
 		return &wire.ProtocolError{Detail: "chunk has no choices array"}
 	}
-	for _, raw := range choices {
-		if err := s.choice(raw); err != nil {
+	items := choices.Elements()
+	for _, item := range items {
+		if err := s.choice(item); err != nil {
 			return err
 		}
 	}
@@ -191,7 +192,7 @@ func (s *chatStream) frame(f sse.Frame, event oif.Event) error {
 		s.c.UsageComplete = s.expected <= 1 || s.checkFinishedChoices() == nil
 	}
 	if !s.includeUsage {
-		if usage != nil && len(choices) == 0 {
+		if usage != nil && len(items) == 0 {
 			return nil
 		}
 		delete(fields, "usage")
@@ -206,39 +207,37 @@ func (s *chatStream) frame(f sse.Frame, event oif.Event) error {
 	return s.emit(append(append([]byte("data: "), encoded...), '\n', '\n'))
 }
 
-func (s *chatStream) choice(raw json.RawMessage) error {
-	choice, err := object(raw)
-	if err != nil {
+func (s *chatStream) choice(choice oif.Value) error {
+	if choice.Kind() != oif.Object {
 		return &wire.ProtocolError{Detail: "choice is not an object"}
 	}
-	index, ok := int64Field(choice, "index")
-	if _, present := choice["index"]; (present || s.legacy) && !ok {
+	identity, present := choice.Lookup("index")
+	index, valid := chatIndex(identity)
+	if (present || s.legacy) && !valid {
 		return &wire.ProtocolError{Detail: "choice index is not a non-negative integer"}
 	}
 	if _, seen := s.finished[index]; !seen && len(s.finished) >= s.maxChoices {
 		return &wire.ProtocolError{Detail: "stream exceeds the choice tracking limit"}
 	}
-	finish, hasFinish := stringField(choice, "finish_reason")
+	reason, _ := choice.Lookup("finish_reason")
+	finish, hasFinish := reason.Chars()
 	// TGI uses an empty string on nonterminal legacy completion chunks.
 	if s.legacy && finish == "" {
 		hasFinish = false
 	}
-	delta := map[string]json.RawMessage{}
-	if raw, present := choice["delta"]; present && !isNull(raw) {
-		if delta, err = object(raw); err != nil {
-			return &wire.ProtocolError{Detail: "delta is not an object"}
-		}
+	delta, _ := choice.Lookup("delta")
+	if delta.Presence() == oif.Present && delta.Kind() != oif.Object {
+		return &wire.ProtocolError{Detail: "delta is not an object"}
 	}
-	content, hasContent := stringField(delta, "content")
-	if s.legacy {
-		content, hasContent = stringField(choice, "text")
-		if _, present := choice["text"]; present && !hasContent {
-			return &wire.ProtocolError{Detail: "completion text is not a string"}
-		}
+	value := chatContent(choice, delta, s.legacy)
+	content, hasContent := value.Chars()
+	if s.legacy && value.Kind() != oif.Absent && !hasContent {
+		return &wire.ProtocolError{Detail: "completion text is not a string"}
 	}
-	refusal, hasRefusal := stringField(delta, "refusal")
-	calls, hasCalls := arrayField(delta, "tool_calls")
-	if s.finished[index] && (hasFinish || hasContent || hasRefusal || hasCalls) {
+	refusalValue, _ := delta.Lookup("refusal")
+	refusal, hasRefusal := refusalValue.Chars()
+	calls, _ := delta.Lookup("tool_calls")
+	if s.finished[index] && (hasFinish || hasContent || hasRefusal || calls.Kind() == oif.Array) {
 		return &wire.ProtocolError{Detail: fmt.Sprintf("choice %d received data after its finish", index)}
 	}
 	if index == 0 {
@@ -246,32 +245,14 @@ func (s *chatStream) choice(raw json.RawMessage) error {
 			s.text.WriteString(content)
 			s.refusal.WriteString(refusal)
 		}
-		for _, raw := range calls {
-			call, err := object(raw)
-			if err != nil {
+		for _, call := range calls.Elements() {
+			if call.Kind() != oif.Object {
 				return &wire.ProtocolError{Detail: "tool call delta is not an object"}
 			}
 			if !s.collect {
 				continue
 			}
-			position, _ := int64Field(call, "index")
-			if s.calls == nil {
-				s.calls = map[int64]*chatCall{}
-			}
-			current := s.calls[position]
-			if current == nil {
-				current = &chatCall{}
-				s.calls[position] = current
-				s.callOrder = append(s.callOrder, position)
-			}
-			partial := chatToolCall(call)
-			if partial.ID != "" {
-				current.id = partial.ID
-			}
-			if partial.Name != "" {
-				current.name = partial.Name
-			}
-			current.arguments.WriteString(partial.Arguments)
+			s.collectCall(call)
 		}
 	}
 	if s.finished == nil {
@@ -279,9 +260,55 @@ func (s *chatStream) choice(raw json.RawMessage) error {
 	}
 	s.finished[index] = s.finished[index] || hasFinish
 	if hasFinish && index == 0 {
-		s.c.FinishReason = finish
+		s.c.FinishReason = strings.Clone(finish)
 	}
 	return nil
+}
+
+func chatContent(choice, delta oif.Value, legacy bool) oif.Value {
+	if legacy {
+		text, _ := choice.Lookup("text")
+		return text
+	}
+	content, _ := delta.Lookup("content")
+	return content
+}
+
+func (s *chatStream) collectCall(call oif.Value) {
+	identity, _ := call.Lookup("index")
+	index, _ := chatIndex(identity)
+	if s.calls == nil {
+		s.calls = map[int64]*chatCall{}
+	}
+	current := s.calls[index]
+	if current == nil {
+		current = &chatCall{}
+		s.calls[index] = current
+		s.callOrder = append(s.callOrder, index)
+	}
+	id, _ := call.Lookup("id")
+	if text, _ := id.Text(); text != "" {
+		current.id = text
+	}
+	function, _ := call.Lookup("function")
+	name, _ := function.Lookup("name")
+	if text, _ := name.Text(); text != "" {
+		current.name = text
+	}
+	arguments, _ := function.Lookup("arguments")
+	text, _ := arguments.Chars()
+	current.arguments.WriteString(text)
+}
+
+func chatIndex(value oif.Value) (int64, bool) {
+	if value.Kind() != oif.Number {
+		return 0, false
+	}
+	index, err := strconv.ParseInt(value.Raw(), 10, 64)
+	if err != nil || index < 0 {
+		return 0, false
+	}
+	return index, true
 }
 
 func (s *chatStream) checkFinishedChoices() error {

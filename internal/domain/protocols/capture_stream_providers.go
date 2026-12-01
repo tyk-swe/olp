@@ -3,27 +3,24 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-func (s *CaptureStream) completions(f map[string]json.RawMessage) {
-	if present(f["error"]) {
+func (s *CaptureStream) completions(root oif.Value) {
+	if presentValue(field(root, "error")) {
 		s.invalid = true
 	}
-	for _, raw := range s.array(f["choices"]) {
-		choice, err := s.object(raw)
-		if err != nil {
-			s.invalid = true
-			return
-		}
-		id := captureIndex(choice["index"])
+	for _, choice := range s.captureArray(field(root, "choices")) {
+		id := captureChoiceIndex(field(choice, "index"))
 		if id == "" {
 			s.invalid = true
 			return
 		}
-		text := s.str(choice["text"])
+		text := s.captureText(field(choice, "text"))
 		if s.groups[id] && text != "" {
 			s.invalid = true
 		}
@@ -31,7 +28,7 @@ func (s *CaptureStream) completions(f map[string]json.RawMessage) {
 			s.groups[id] = false
 		}
 		s.add(id+"/text", text, false, false)
-		if reason := s.str(choice["finish_reason"]); reason != "" {
+		if reason := s.captureText(field(choice, "finish_reason")); reason != "" {
 			if !captureCompleteReason(wire.Completions, reason) {
 				s.invalid = true
 			}
@@ -41,17 +38,12 @@ func (s *CaptureStream) completions(f map[string]json.RawMessage) {
 	}
 }
 
-func (s *CaptureStream) chat(f map[string]json.RawMessage) {
-	if present(f["error"]) {
+func (s *CaptureStream) chat(root oif.Value) {
+	if presentValue(field(root, "error")) {
 		s.invalid = true
 	}
-	for _, raw := range s.array(f["choices"]) {
-		c, err := s.object(raw)
-		if err != nil {
-			s.invalid = true
-			return
-		}
-		id := captureIndex(c["index"])
+	for _, choice := range s.captureArray(field(root, "choices")) {
+		id := captureChoiceIndex(field(choice, "index"))
 		if id == "" {
 			s.invalid = true
 			return
@@ -59,30 +51,31 @@ func (s *CaptureStream) chat(f map[string]json.RawMessage) {
 		if _, ok := s.groups[id]; !ok {
 			s.groups[id] = false
 		}
-		d, _ := s.object(c["delta"])
-		if s.output && (present(d["audio"]) || present(d["images"])) {
+		delta := s.captureObject(field(choice, "delta"))
+		if s.output && (presentValue(field(delta, "audio")) || presentValue(field(delta, "images"))) {
 			s.invalid = true
 		}
-		if s.groups[id] && (s.str(d["content"]) != "" || s.str(d["refusal"]) != "" || len(s.array(d["tool_calls"])) > 0) {
+		content := s.captureText(field(delta, "content"))
+		refusal := s.captureText(field(delta, "refusal"))
+		calls := s.captureArray(field(delta, "tool_calls"))
+		if s.groups[id] && (content != "" || refusal != "" || len(calls) > 0) {
 			s.invalid = true
 		}
-		s.add(id+"/text", s.str(d["content"]), false, false)
-		s.add(id+"/refusal", s.str(d["refusal"]), false, false)
-		for _, raw := range s.array(d["tool_calls"]) {
-			call, _ := s.object(raw)
-			ix := captureIndex(call["index"])
-			if ix == "" {
+		s.add(id+"/text", content, false, false)
+		s.add(id+"/refusal", refusal, false, false)
+		for _, call := range calls {
+			index := captureChoiceIndex(field(call, "index"))
+			if index == "" {
 				s.invalid = true
 				continue
 			}
-			fn, _ := s.object(call["function"])
-			s.tool(id+"/"+ix, s.str(fn["name"]), s.str(fn["arguments"]), false, false)
+			s.chatTool(id+"/"+index, s.captureObject(field(call, "function")))
 		}
-		if fn, err := s.object(d["function_call"]); err == nil {
-			s.tool(id+"/legacy", s.str(fn["name"]), s.str(fn["arguments"]), false, false)
+		if function := s.captureObject(field(delta, "function_call")); function.Kind() == oif.Object {
+			s.chatTool(id+"/legacy", function)
 		}
-		if present(c["finish_reason"]) {
-			reason := s.str(c["finish_reason"])
+		if finish := field(choice, "finish_reason"); presentValue(finish) {
+			reason := s.captureText(finish)
 			if reason != "stop" && reason != "tool_calls" && reason != "function_call" {
 				s.invalid = true
 			}
@@ -94,6 +87,18 @@ func (s *CaptureStream) chat(f map[string]json.RawMessage) {
 			}
 		}
 	}
+}
+
+func (s *CaptureStream) chatTool(id string, function oif.Value) {
+	s.tool(id, s.captureText(field(function, "name")), s.captureText(field(function, "arguments")), false, false)
+}
+
+func captureChoiceIndex(value oif.Value) string {
+	index, err := strconv.Atoi(value.Raw())
+	if err != nil || index < 0 {
+		return ""
+	}
+	return strconv.Itoa(index)
 }
 
 func (s *CaptureStream) responseItem(raw json.RawMessage, done bool) {
