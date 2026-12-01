@@ -160,17 +160,11 @@ var (
 
 func (s *Store) evalScript(ctx context.Context, script luaScript, numKeys int, args ...string) (any, error) {
 	keysArg := strconv.Itoa(numKeys)
-	shaArgs := make([]string, 0, 3+len(args))
-	shaArgs = append(shaArgs, "EVALSHA", script.digest, keysArg)
-	shaArgs = append(shaArgs, args...)
-	value, err := s.Client.Do(ctx, shaArgs...)
+	value, err := s.Client.Do(ctx, append([]string{"EVALSHA", script.digest, keysArg}, args...)...)
 	if err == nil || !shouldFallbackToEval(err) {
 		return value, err
 	}
-	evalArgs := make([]string, 0, 3+len(args))
-	evalArgs = append(evalArgs, "EVAL", script.source, keysArg)
-	evalArgs = append(evalArgs, args...)
-	return s.Client.Do(ctx, evalArgs...)
+	return s.Client.Do(ctx, append([]string{"EVAL", script.source, keysArg}, args...)...)
 }
 
 func shouldFallbackToEval(err error) bool {
