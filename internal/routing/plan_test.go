@@ -1,6 +1,8 @@
 package routing
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -410,5 +412,85 @@ func TestBoundedCostKeepsWeightedOrderWithoutTwoBounds(t *testing.T) {
 		if e != nil || !slices.Equal(attemptProviders(plan), attemptProviders(weighted)) {
 			t.Fatalf("tie on seed %s: bounded %v weighted %v %v", seed, attemptProviders(plan), attemptProviders(weighted), e)
 		}
+	}
+}
+
+func TestResolvePolicyDigestAndCanonicalJSONRoundTrip(t *testing.T) {
+	empty, err := ResolvePolicy(nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawEmpty, err := json.Marshal([]any{nil, nil, nil, nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHash := sha256.Sum256(rawEmpty)
+	if want := hex.EncodeToString(wantHash[:]); empty.Digest != want {
+		t.Fatalf("empty policy digest = %q, want %q", empty.Digest, want)
+	}
+	policy := Policy{
+		AllowedStrategies: []string{"bounded_cost", "weighted"},
+		Constraints: Preferences{
+			Regions:                  []string{"us"},
+			Ignore:                   []string{"p1"},
+			DenyDataCollection:       new(true),
+			RequireParameters:        new(true),
+			RequireZeroDataRetention: new(true),
+			MaxCost:                  new("0.10"),
+		},
+		Defaults: Preferences{
+			Strategy:                 new("bounded_cost"),
+			AllowFallbacks:           new(true),
+			DenyDataCollection:       new(false),
+			Order:                    []string{"p2"},
+			Only:                     []string{"p2"},
+			Ignore:                   []string{},
+			Quantizations:            []string{"fp16"},
+			Regions:                  []string{"eu"},
+			PreferredMinThroughput:   new(int64(100)),
+			RequireParameters:        new(false),
+			RequireZeroDataRetention: new(false),
+			MaxPrice:                 json.RawMessage(`{"output_per_million":"2.0","input_per_million":"1.5"}`),
+			MaxCost:                  new("0.05"),
+			MaxAttempts:              new(3),
+			Priority:                 new("high"),
+		},
+	}
+	encoded, err := json.Marshal(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Policy
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	reencoded, err := json.Marshal(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(reencoded) != string(encoded) {
+		t.Fatalf("policy JSON round-trip mismatch:\ngot:  %s\nwant: %s", reencoded, encoded)
+	}
+	var asMap map[string]any
+	if err := json.Unmarshal(encoded, &asMap); err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := json.Marshal(asMap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != string(canonical) {
+		t.Fatalf("policy JSON is not canonically sorted:\ngot:  %s\nwant: %s", encoded, canonical)
+	}
+	first, err := ResolvePolicy(nil, nil, nil, &Preferences{MaxPrice: json.RawMessage(`{"output_per_million":"2.0","input_per_million":"1.5"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := ResolvePolicy(nil, nil, nil, &Preferences{MaxPrice: json.RawMessage(`{"input_per_million":"1.5","output_per_million":"2.0"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Digest != second.Digest {
+		t.Fatalf("equivalent max_price key orders produced different digests: %q vs %q", first.Digest, second.Digest)
 	}
 }

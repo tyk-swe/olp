@@ -1,6 +1,10 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
+  import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { goto } from '$app/navigation';
@@ -10,11 +14,12 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { stateTitle } from '#lib/format.js';
+  import { createInvestigation, type InvestigationEvidence } from './api';
   import {
-    createInvestigation,
-    type InvestigationEvidence,
-    type InvestigationWrite
-  } from './api';
+    investigationServerFields,
+    validateInvestigationDraft,
+    type InvestigationField
+  } from './investigationDraft';
 
   const initialProject = page.url.searchParams.get('project') ?? '';
   const initialRun = page.url.searchParams.get('run') ?? '';
@@ -32,7 +37,7 @@
   };
   let evidenceID = $state('');
   let evidenceError = $state('');
-  const saveAction = useMutation();
+  const saveAction = useMutation<InvestigationField>();
   const projects = createQuery(projectQueries.memberships);
   let projectID = $state(initialProject);
   const validProject = $derived(
@@ -53,39 +58,45 @@
     evidenceError = '';
   }
 
-  async function save(event: SubmitEvent) {
+  async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
-    if (!validProject) return;
-    const form = new FormData(event.currentTarget as HTMLFormElement);
-    const value = (name: string) => String(form.get(name) ?? '').trim();
-    const from = value('from');
-    const to = value('to');
-    const runID = value('run_id');
-    const minDuration = value('min_duration_ms');
-    const maxDuration = value('max_duration_ms');
-    const errorFilter = value('error');
-    const tool = value('tool');
-    const input: InvestigationWrite = {
-      project_id: projectID,
-      filters: {
-        ...(from ? { from: new Date(from).toISOString() } : {}),
-        ...(to ? { to: new Date(to).toISOString() } : {}),
-        ...(runID ? { run_id: runID } : {}),
-        ...(minDuration ? { min_duration_ms: Number(minDuration) } : {}),
-        ...(maxDuration ? { max_duration_ms: Number(maxDuration) } : {}),
-        ...(errorFilter ? { error: errorFilter === 'true' } : {}),
-        ...(tool ? { tool } : {})
-      },
-      evidence,
-      summary: value('summary')
-    };
-    await saveAction.submit(
-      input,
+    const form = event.currentTarget;
+    if (saveAction.busy) return;
+    if (holdsIncompleteDateTime(form)) {
+      saveAction.check(
+        formProblem('Finish or clear the date and time fields.')
+      );
+      await focusFormError(form);
+      return;
+    }
+    const data = new FormData(form);
+    const value = (name: string) => String(data.get(name) ?? '');
+    const checked = validateInvestigationDraft({
+      projectId: projectID,
+      validProject,
+      from: value('from'),
+      to: value('to'),
+      runId: value('run_id'),
+      tool: value('tool'),
+      minDuration: value('min_duration_ms'),
+      maxDuration: value('max_duration_ms'),
+      errorFilter: value('error').trim(),
+      summary: value('summary'),
+      evidence
+    });
+    if (!saveAction.check(checked)) {
+      await focusFormError(form);
+      return;
+    }
+    const accepted = await saveAction.submit(
+      checked.value,
       (submission, id) => createInvestigation(submission, id),
       async (saved) => {
         await goto(resolve(`investigations/${saved.id}`));
-      }
+      },
+      { serverFields: investigationServerFields }
     );
+    if (!accepted) await focusFormError(form);
   }
 </script>
 
@@ -109,47 +120,64 @@
     {/snippet}
   </Callout>
 {/if}
-<form onsubmit={save}>
-  <label class="form-field">
-    Project
-    <select name="project_id" required bind:value={projectID}>
-      <option value="">Choose a project</option>
-      {#each projects.data ?? [] as project (project.id)}
-        <option value={project.id}>{project.name}</option>
-      {/each}
-    </select>
-  </label>
+<form novalidate onsubmit={save}>
+  <FormField label="Project" error={saveAction.fieldErrors.projectId}>
+    {#snippet control(attributes)}
+      <select {...attributes} name="project_id" required bind:value={projectID}>
+        <option value="">Choose a project</option>
+        {#each projects.data ?? [] as project (project.id)}
+          <option value={project.id}>{project.name}</option>
+        {/each}
+      </select>
+    {/snippet}
+  </FormField>
   <fieldset>
     <legend>Filters</legend>
     <div class="form-grid">
-      <label class="form-field">
-        From <input type="datetime-local" name="from" />
-      </label>
-      <label class="form-field">
-        To <input type="datetime-local" name="to" />
-      </label>
+      <FormField label="From" error={saveAction.fieldErrors.from}>
+        {#snippet control(attributes)}
+          <input {...attributes} type="datetime-local" name="from" />
+        {/snippet}
+      </FormField>
+      <FormField label="To" error={saveAction.fieldErrors.to}>
+        {#snippet control(attributes)}
+          <input {...attributes} type="datetime-local" name="to" />
+        {/snippet}
+      </FormField>
       <label class="form-field">
         Run ID <input name="run_id" value={initialRun} />
       </label>
       <label class="form-field">
         Tool <input name="tool" maxlength="256" />
       </label>
-      <label class="form-field">
-        Minimum duration (ms) <input
-          type="number"
-          name="min_duration_ms"
-          min="0"
-          step="1"
-        />
-      </label>
-      <label class="form-field">
-        Maximum duration (ms) <input
-          type="number"
-          name="max_duration_ms"
-          min="0"
-          step="1"
-        />
-      </label>
+      <FormField
+        label="Minimum duration (ms)"
+        error={saveAction.fieldErrors.minDuration}
+      >
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            type="number"
+            name="min_duration_ms"
+            min="0"
+            step="1"
+          />
+        {/snippet}
+      </FormField>
+      <FormField
+        label="Maximum duration (ms)"
+        error={saveAction.fieldErrors.maxDuration}
+      >
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            type="number"
+            name="max_duration_ms"
+            min="0"
+            step="1"
+          />
+        {/snippet}
+      </FormField>
       <label class="form-field">
         Error
         <select name="error">
@@ -208,10 +236,16 @@
         {evidenceError}
       </p>{/if}
   </fieldset>
-  <label class="form-field">
-    Summary <textarea name="summary" required maxlength="4096" rows="5"
-    ></textarea>
-  </label>
+  <FormField label="Summary" error={saveAction.fieldErrors.summary}>
+    {#snippet control(attributes)}
+      <textarea
+        {...attributes}
+        name="summary"
+        required
+        maxlength="4096"
+        rows="5"></textarea>
+    {/snippet}
+  </FormField>
   <div class="form-actions is-sticky">
     {#if saveAction.error}
       <p class="inline-problem" role="alert">{saveAction.error}</p>

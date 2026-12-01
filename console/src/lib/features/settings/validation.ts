@@ -10,7 +10,7 @@ export function isLimitsOutagePolicy(
 }
 
 /** Retention keys the control API validates as whole days in 1..=3650. */
-export const RETENTION_KEYS = [
+const RETENTION_KEYS = [
   'retention.requests_days',
   'retention.usage_days',
   'retention.audit_days'

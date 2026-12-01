@@ -27,8 +27,10 @@ it('retries publication refresh after a saved write without submitting the write
   serve(
     async (request) => {
       const path = new URL(request.url).pathname;
-      if (path.endsWith('/projects'))
-        return json({ items: [{ id: 'project', name: 'Project' }] });
+      if (path.endsWith('/project-memberships'))
+        return json({
+          items: [{ id: 'project', name: 'Project', role: 'manager' }]
+        });
       if (request.method === 'PUT') {
         const input = await request.json();
         writes(input);

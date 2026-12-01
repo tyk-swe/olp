@@ -14,7 +14,7 @@ import (
 )
 
 func (runner Runner) codeSetup(ctx context.Context, args []string) error {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		_, err := fmt.Fprintln(runner.Out, "usage: olp code-setup preview --route ID --gateway-url URL [--model MODEL]\n       olp code-setup apply --route ID --gateway-url URL [--model MODEL] [--revision ID]\n       olp code-setup status\n       olp code-setup detach")
 		return err
 	}

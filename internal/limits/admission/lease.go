@@ -149,23 +149,6 @@ func (le *Lease) held() *costReservation {
 	return le.cost.reservation
 }
 
-func (le *Lease) settleCost(ctx context.Context) error {
-	if le == nil {
-		return nil
-	}
-	err := le.joined.settleCost(ctx)
-	held := le.held()
-	if held == nil || le.cost.actual == "" {
-		return err
-	}
-	if zeroAmount(le.cost.actual) {
-		return errors.Join(err, le.limiter.release(ctx, held.hold))
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
-	return errors.Join(err, le.limiter.scripts.SettleCost(ctx, held.hold, le.cost.actual, costGrace))
-}
-
 func zeroAmount(amount string) bool {
 	digits := strings.Replace(amount, ".", "", 1)
 	return digits != "" && strings.Trim(digits, "0") == ""
@@ -190,24 +173,6 @@ func (le *Lease) abandonCost(ctx context.Context, outage bool) {
 	default:
 		_ = le.limiter.release(ctx, held.hold)
 	}
-}
-
-func (le *Lease) refund(ctx context.Context) error {
-	if le == nil {
-		return nil
-	}
-	err := le.joined.refund(ctx)
-	if held := le.held(); held != nil {
-		err = errors.Join(err, le.limiter.release(ctx, held.hold))
-	}
-	rate := le.rate
-	if rate == nil {
-		return err
-	}
-	tokens, input, output := rate.refundAmounts()
-	return errors.Join(err, cleanup(ctx, func(ctx context.Context) error {
-		return le.limiter.scripts.RefundRate(ctx, rate.hold, rate.countsRequest, tokens, input, output)
-	}))
 }
 
 func (h *rateHold) refundAmounts() (tokens, input, output int64) {
@@ -243,45 +208,77 @@ func (h *rateHold) adjustments(usage TokenUsage) (combined, input, output int64)
 		tokenAdjustment(h.countsOutput, usage.Credit, usage.Output, h.outputTokens)
 }
 
-func (le *Lease) reconcileUsage(ctx context.Context, usage TokenUsage) error {
-	if le == nil {
-		return nil
-	}
-	err := le.joined.reconcileUsage(ctx, usage)
-	rate := le.rate
-	if rate == nil || !rate.countsAnyTokens() {
-		return err
-	}
+func validateTokenUsage(usage TokenUsage) error {
 	for _, actual := range [...]int64{usage.Input, usage.Output, usage.Total} {
 		if actual < 0 || actual > limits.MaxCounter {
-			return errors.Join(err, invalid("actual tokens must be a non-negative Lua-safe integer"))
+			return invalid("actual tokens must be a non-negative Lua-safe integer")
 		}
 	}
-	combined, input, output := rate.adjustments(usage)
-	return errors.Join(err, cleanup(ctx, func(ctx context.Context) error {
-		return le.limiter.scripts.AdjustTokens(ctx, rate.hold, combined, input, output)
-	}))
+	return nil
 }
 
-func (le *Lease) releaseConcurrency(ctx context.Context) error {
-	if le == nil {
+func flattenLeases(leases ...*Lease) []*Lease {
+	var all []*Lease
+	for _, root := range leases {
+		for cur := root; cur != nil; cur = cur.joined {
+			all = append(all, cur)
+		}
+	}
+	return all
+}
+
+func (le *Lease) reconcileUsage(ctx context.Context, usage TokenUsage) error {
+	all := flattenLeases(le)
+	if len(all) == 0 {
 		return nil
 	}
-	err := le.joined.releaseConcurrency(ctx)
-	rate := le.rate
-	if rate == nil || !rate.holdsConcurrency {
-		return err
+	var ops []taggedCall
+	for _, lease := range all {
+		rate := lease.rate
+		if rate == nil || !rate.countsAnyTokens() {
+			continue
+		}
+		if err := validateTokenUsage(usage); err != nil {
+			return err
+		}
+		combined, input, output := rate.adjustments(usage)
+		if combined == 0 && input == 0 && output == 0 {
+			continue
+		}
+		ops = append(ops, taggedCall{
+			limiter: lease.limiter,
+			call:    lease.limiter.scripts.AdjustTokensCall(rate.hold, combined, input, output),
+		})
 	}
-	return errors.Join(err, cleanup(ctx, func(ctx context.Context) error {
-		return le.limiter.scripts.ReleaseConcurrency(ctx, rate.hold)
-	}))
+	return cleanupBatch(ctx, ops)
 }
 
 func (le *Lease) Refund(ctx context.Context) error {
-	if le == nil {
+	return RefundAll(ctx, le)
+}
+
+func RefundAll(ctx context.Context, leases ...*Lease) error {
+	all := flattenLeases(leases...)
+	if len(all) == 0 {
 		return nil
 	}
-	if err := le.refund(ctx); err != nil {
+	ops := make([]taggedCall, 0, len(all)*2)
+	for _, lease := range all {
+		if held := lease.held(); held != nil {
+			ops = append(ops, taggedCall{
+				limiter: lease.limiter,
+				call:    lease.limiter.scripts.SettleCostCall(held.hold, "0", 0),
+			})
+		}
+		if rate := lease.rate; rate != nil {
+			tokens, input, output := rate.refundAmounts()
+			ops = append(ops, taggedCall{
+				limiter: lease.limiter,
+				call:    lease.limiter.scripts.RefundRateCall(rate.hold, rate.countsRequest, tokens, input, output),
+			})
+		}
+	}
+	if err := cleanupBatch(ctx, ops); err != nil {
 		return fmt.Errorf("refund limit reservation: %w", err)
 	}
 	return nil
@@ -299,22 +296,152 @@ func (le *Lease) Settle(ctx context.Context, actualTokens *int64) error {
 }
 
 func (le *Lease) SettleUsage(ctx context.Context, usage *TokenUsage) error {
-	if le == nil {
+	return SettleUsageAll(ctx, usage, le)
+}
+
+func SettleUsageAll(ctx context.Context, usage *TokenUsage, leases ...*Lease) error {
+	all := flattenLeases(leases...)
+	if len(all) == 0 {
 		return nil
 	}
-	var err error
-	if usage != nil {
-		if e := le.reconcileUsage(ctx, *usage); e != nil {
-			err = errors.Join(err, fmt.Errorf("reconcile limit reservation: %w", e))
+	var validationErr error
+	retryable := make([]taggedCall, 0, len(all)*2)
+	finalCosts := make([]taggedCall, 0, len(all))
+	for _, lease := range all {
+		rate := lease.rate
+		if usage != nil && rate != nil && rate.countsAnyTokens() && validationErr == nil {
+			if err := validateTokenUsage(*usage); err != nil {
+				validationErr = fmt.Errorf("reconcile limit reservation: %w", err)
+			} else {
+				combined, input, output := rate.adjustments(*usage)
+				if combined != 0 || input != 0 || output != 0 {
+					retryable = append(retryable, taggedCall{
+						limiter: lease.limiter,
+						label:   "reconcile limit reservation",
+						call:    lease.limiter.scripts.AdjustTokensCall(rate.hold, combined, input, output),
+					})
+				}
+			}
+		}
+		if rate != nil && rate.holdsConcurrency {
+			retryable = append(retryable, taggedCall{
+				limiter: lease.limiter,
+				label:   "release limit reservation",
+				call:    lease.limiter.scripts.ReleaseConcurrencyCall(rate.hold),
+			})
+		}
+		if held := lease.held(); held != nil && lease.cost.actual != "" {
+			if zeroAmount(lease.cost.actual) {
+				retryable = append(retryable, taggedCall{
+					limiter: lease.limiter,
+					label:   "settle cost reservation",
+					call:    lease.limiter.scripts.SettleCostCall(held.hold, "0", 0),
+				})
+			} else {
+				finalCosts = append(finalCosts, taggedCall{
+					limiter: lease.limiter,
+					label:   "settle cost reservation",
+					call:    lease.limiter.scripts.SettleCostCall(held.hold, lease.cost.actual, costGrace),
+				})
+			}
 		}
 	}
-	if e := le.releaseConcurrency(ctx); e != nil {
-		err = errors.Join(err, fmt.Errorf("release limit reservation: %w", e))
+	return errors.Join(validationErr, cleanupBatch(ctx, retryable), runOnceBatch(ctx, settleTimeout, finalCosts))
+}
+
+type taggedCall struct {
+	limiter *Limiter
+	label   string
+	call    scripts.Call
+}
+
+func wrapTagged(label string, err error) error {
+	if label == "" {
+		return err
 	}
-	if e := le.settleCost(ctx); e != nil {
-		err = errors.Join(err, fmt.Errorf("settle cost reservation: %w", e))
+	return fmt.Errorf("%s: %w", label, err)
+}
+
+func groupByLimiter(ops []taggedCall) [][]taggedCall {
+	if len(ops) == 0 {
+		return nil
 	}
-	return err
+	groups := make([][]taggedCall, 0, 1)
+	byLimiter := make(map[*Limiter]int, 1)
+	for _, op := range ops {
+		index, ok := byLimiter[op.limiter]
+		if !ok {
+			index = len(groups)
+			byLimiter[op.limiter] = index
+			groups = append(groups, nil)
+		}
+		groups[index] = append(groups[index], op)
+	}
+	return groups
+}
+
+func cleanupBatch(ctx context.Context, ops []taggedCall) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	detached := context.WithoutCancel(ctx)
+	var failures []error
+	for _, group := range groupByLimiter(ops) {
+		pending := group
+		lastErrs := make([]error, len(pending))
+		for attempt := range cleanupAttempts {
+			if attempt > 0 {
+				time.Sleep(cleanupBackoff << (attempt - 1))
+			}
+			calls := make([]scripts.Call, len(pending))
+			for i, op := range pending {
+				calls[i] = op.call
+			}
+			attemptCtx, cancel := context.WithTimeout(detached, cleanupTimeout)
+			errs := pending[0].limiter.scripts.RunCalls(attemptCtx, calls)
+			cancel()
+			nextPending := make([]taggedCall, 0, len(pending))
+			nextErrs := make([]error, 0, len(pending))
+			for i, err := range errs {
+				if err != nil {
+					nextPending = append(nextPending, pending[i])
+					nextErrs = append(nextErrs, err)
+				}
+			}
+			pending = nextPending
+			lastErrs = nextErrs
+			if len(pending) == 0 {
+				break
+			}
+		}
+		for i, op := range pending {
+			failures = append(failures, wrapTagged(op.label, lastErrs[i]))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func runOnceBatch(ctx context.Context, timeout time.Duration, ops []taggedCall) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	detached := context.WithoutCancel(ctx)
+	var failures []error
+	for _, group := range groupByLimiter(ops) {
+		calls := make([]scripts.Call, len(group))
+		for i, op := range group {
+			calls[i] = op.call
+		}
+		attemptCtx, cancel := context.WithTimeout(detached, timeout)
+		errs := group[0].limiter.scripts.RunCalls(attemptCtx, calls)
+		cancel()
+		for i, err := range errs {
+			if err != nil {
+				failures = append(failures, wrapTagged(group[i].label, err))
+			}
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func cleanup(ctx context.Context, run func(context.Context) error) error {

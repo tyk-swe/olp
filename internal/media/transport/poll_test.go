@@ -270,6 +270,38 @@ func TestPollerAgainGuardsAndMaxStepsCeiling(t *testing.T) {
 			t.Fatalf("canceled wait = %+v, want Timeout", fail)
 		}
 	})
+
+	t.Run("injected wait receives poll delay and propagates errors", func(t *testing.T) {
+		t.Parallel()
+		var waited time.Duration
+		p := newPollHarness(t, func(*http.Request) (*http.Response, error) {
+			return httpResponse(http.StatusOK, "application/json", `{"done":true}`), nil
+		}, base, nil)
+		p.transport.deps.Wait = func(_ context.Context, d time.Duration) error {
+			waited = d
+			return nil
+		}
+		got, fail := p.finish(&media.Poll{
+			Next: func(body []byte) (media.Step, *media.Error) {
+				if bytes.Contains(body, []byte(`"done":true`)) {
+					return media.Finished{}, nil
+				}
+				return media.Visit{URL: base + "/poll", Wait: 2 * time.Second}, nil
+			},
+		}, []byte(`{}`))
+		if fail != nil || string(got) != `{"done":true}` || waited != 2*time.Second {
+			t.Fatalf("injected wait = (%q, %+v, waited=%v), want done and waited=2s", got, fail, waited)
+		}
+		p.transport.deps.Wait = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
+		_, fail = p.finish(&media.Poll{
+			Next: func([]byte) (media.Step, *media.Error) {
+				return media.Visit{URL: base + "/poll", Wait: time.Second}, nil
+			},
+		}, []byte(`{}`))
+		if fail == nil || fail.Class != upstream.Timeout {
+			t.Fatalf("failing injected wait = %+v, want Timeout", fail)
+		}
+	})
 }
 
 func TestPollerSecurityAndEgressGuards(t *testing.T) {

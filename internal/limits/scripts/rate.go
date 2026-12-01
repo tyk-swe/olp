@@ -230,22 +230,34 @@ func (h RateHold) classed(args ...string) []string {
 	return args
 }
 
-func (r Runner) RefundRate(ctx context.Context, h RateHold, request bool, tokens, input, output int64) error {
-	_, err := r.run(ctx, call{script: refundLimits, keys: r.rateKeys(h.Lookup),
+func (r Runner) RefundRateCall(h RateHold, request bool, tokens, input, output int64) Call {
+	return Call{call: call{script: refundLimits, keys: r.rateKeys(h.Lookup),
 		args: h.classed(strconv.FormatInt(h.WindowID, 10), switchArg(request),
-			strconv.FormatInt(tokens, 10), strconv.FormatInt(input, 10), strconv.FormatInt(output, 10), h.LeaseID)})
+			strconv.FormatInt(tokens, 10), strconv.FormatInt(input, 10), strconv.FormatInt(output, 10), h.LeaseID)}}
+}
+
+func (r Runner) RefundRate(ctx context.Context, h RateHold, request bool, tokens, input, output int64) error {
+	_, err := r.run(ctx, r.RefundRateCall(h, request, tokens, input, output).call)
 	return err
+}
+
+func (r Runner) AdjustTokensCall(h RateHold, combined, input, output int64) Call {
+	return Call{call: call{script: reconcileLimits, keys: r.rateKeys(h.Lookup)[:1],
+		args: h.classed(strconv.FormatInt(h.WindowID, 10), strconv.FormatInt(combined, 10),
+			strconv.FormatInt(input, 10), strconv.FormatInt(output, 10), h.LeaseID)}}
 }
 
 func (r Runner) AdjustTokens(ctx context.Context, h RateHold, combined, input, output int64) error {
-	_, err := r.run(ctx, call{script: reconcileLimits, keys: r.rateKeys(h.Lookup)[:1],
-		args: h.classed(strconv.FormatInt(h.WindowID, 10), strconv.FormatInt(combined, 10),
-			strconv.FormatInt(input, 10), strconv.FormatInt(output, 10), h.LeaseID)})
+	_, err := r.run(ctx, r.AdjustTokensCall(h, combined, input, output).call)
 	return err
 }
 
+func (r Runner) ReleaseConcurrencyCall(h RateHold) Call {
+	return Call{call: call{script: releaseConcurrency, keys: r.rateKeys(h.Lookup)[1:], args: []string{h.LeaseID}}}
+}
+
 func (r Runner) ReleaseConcurrency(ctx context.Context, h RateHold) error {
-	_, err := r.run(ctx, call{script: releaseConcurrency, keys: r.rateKeys(h.Lookup)[1:], args: []string{h.LeaseID}})
+	_, err := r.run(ctx, r.ReleaseConcurrencyCall(h).call)
 	return err
 }
 

@@ -184,7 +184,7 @@ func (s *Server) serve(o routeOptions, fn func(*http.Request) (httpkit.Reply, er
 		if result.Body != nil {
 			encoder := json.NewEncoder(w)
 			encoder.SetEscapeHTML(!result.DisableHTMLEscaping)
-			encoder.Encode(result.Body)
+			_ = encoder.Encode(result.Body)
 		}
 	}
 }

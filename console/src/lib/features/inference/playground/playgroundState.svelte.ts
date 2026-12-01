@@ -39,6 +39,7 @@ const defaultSchemaJson =
 
 const streamVerifyFailed =
   'Streaming capability could not be verified; the route may reject the stream.';
+const streamCheckDebounceMs = 200;
 
 export class PlaygroundState {
   private routingPreferences = $state('{}');
@@ -48,8 +49,9 @@ export class PlaygroundState {
   set routing(value: string) {
     if (value === this.routingPreferences) return;
     this.routingPreferences = value;
-    if (this.streamEnabled) void this.checkStreamCapability();
+    if (this.streamEnabled) this.scheduleStreamCheck();
   }
+  dryRunOpen = $state(false);
   mode = $state<Mode>('text');
   composer = $state<Composer>('basic');
   operation = $state<PlaygroundOperation>('generation');
@@ -70,6 +72,8 @@ export class PlaygroundState {
   streamDone = $state<PlaygroundStreamDone | null>(null);
   streamProblem = $state<string | null>(null);
   private streamAbort: AbortController | null = null;
+  private streamCheckAbort: AbortController | null = null;
+  private streamCheckTimer: ReturnType<typeof setTimeout> | undefined;
   private streamCheckSerial = 0;
   temperature = $state('');
   maxOutputTokens = $state('');
@@ -81,7 +85,10 @@ export class PlaygroundState {
     ...routeQueries.all(),
     select: selectActiveRoutes
   }));
-  apiKeys = createQuery(apiKeyQueries.all);
+  apiKeys = createQuery(() => ({
+    ...apiKeyQueries.all(),
+    enabled: this.dryRunOpen
+  }));
   mutation = createMutation(() => ({ mutationFn: runPlayground }));
   selectedRoute = $derived(
     (this.routes.data ?? []).find((route) => route.slug === this.model.trim())
@@ -141,7 +148,15 @@ export class PlaygroundState {
     this.rawJson = JSON.stringify(template.request, null, 2);
   };
 
+  private cancelStreamCheck() {
+    clearTimeout(this.streamCheckTimer);
+    this.streamCheckTimer = undefined;
+    this.streamCheckAbort?.abort();
+    this.streamCheckAbort = null;
+  }
+
   private resetStreamCheck() {
+    this.cancelStreamCheck();
     this.streamCheckSerial++;
     this.streamCheck = 'idle';
     this.streamCheckMessage = '';
@@ -159,7 +174,19 @@ export class PlaygroundState {
     this.streamCheckMessage = message;
   }
 
+  private scheduleStreamCheck() {
+    this.cancelStreamCheck();
+    this.streamCheckSerial++;
+    this.streamCheck = 'checking';
+    this.streamCheckMessage = '';
+    this.streamCheckTimer = setTimeout(() => {
+      this.streamCheckTimer = undefined;
+      void this.checkStreamCapability();
+    }, streamCheckDebounceMs);
+  }
+
   private async checkStreamCapability() {
+    this.cancelStreamCheck();
     const serial = ++this.streamCheckSerial;
     this.streamCheckMessage = '';
     if (!this.selectedRoute) {
@@ -174,16 +201,22 @@ export class PlaygroundState {
       this.setStreamStatus('unknown', streamVerifyFailed);
       return;
     }
+    const controller = new AbortController();
+    this.streamCheckAbort = controller;
     this.streamCheck = 'checking';
     const result = await readResult(() =>
-      simulateRouting({
-        route: this.model.trim(),
-        surface: this.surface,
-        mode: 'streaming',
-        preferences: preferences.value
-      })
+      simulateRouting(
+        {
+          route: this.model.trim(),
+          surface: this.surface,
+          mode: 'streaming',
+          preferences: preferences.value
+        },
+        controller.signal
+      )
     );
-    if (serial !== this.streamCheckSerial) return;
+    if (this.streamCheckAbort === controller) this.streamCheckAbort = null;
+    if (serial !== this.streamCheckSerial || controller.signal.aborted) return;
     if (!result.ok) {
       this.setStreamStatus('unknown', streamVerifyFailed);
       return;
@@ -376,6 +409,7 @@ export class PlaygroundState {
     });
 
     onDestroy(() => {
+      this.cancelStreamCheck();
       this.streamAbort?.abort();
     });
   }

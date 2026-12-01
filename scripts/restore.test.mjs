@@ -29,13 +29,45 @@ test('restore preflight rejects dbname query parameters before touching the data
       env: {
         PATH: process.env.PATH,
         OLP_RESTORE_DATABASE_URL: address,
-        OLP_RESTORE_VALKEY_ISOLATED: 'true'
+        OLP_RESTORE_VALKEY_ISOLATED: 'true',
+        OLP_VALKEY_URL: 'redis://127.0.0.1:6379'
       },
       encoding: 'utf8'
     });
     assert.notEqual(result.status, 0, `${name} unexpectedly succeeded`);
     assert.match(`${result.stdout}${result.stderr}`, new RegExp(want), name);
   }
+});
+
+test('restore preflight requires an explicit isolated Valkey URL or file', (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'olp-restore-valkey-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const missingDump = join(scratch, 'missing.dump');
+
+  const withoutValkey = spawnSync('bash', [join(repoRoot, 'scripts/restore.sh'), missingDump], {
+    cwd: scratch,
+    env: {
+      PATH: process.env.PATH,
+      OLP_RESTORE_DATABASE_URL: 'postgresql://127.0.0.1/replacement',
+      OLP_RESTORE_VALKEY_ISOLATED: 'true'
+    },
+    encoding: 'utf8'
+  });
+  assert.notEqual(withoutValkey.status, 0);
+  assert.match(withoutValkey.stderr, /OLP_VALKEY_URL or OLP_VALKEY_URL_FILE/);
+
+  const withValkeyFile = spawnSync('bash', [join(repoRoot, 'scripts/restore.sh'), missingDump], {
+    cwd: scratch,
+    env: {
+      PATH: process.env.PATH,
+      OLP_RESTORE_DATABASE_URL: 'postgresql://127.0.0.1/replacement',
+      OLP_RESTORE_VALKEY_ISOLATED: 'true',
+      OLP_VALKEY_URL_FILE: join(scratch, 'valkey.url')
+    },
+    encoding: 'utf8'
+  });
+  assert.notEqual(withValkeyFile.status, 0);
+  assert.match(withValkeyFile.stderr, /Backup and manifest are required\./);
 });
 
 test('secrets helper provisions private files idempotently and respects env overrides', (t) => {

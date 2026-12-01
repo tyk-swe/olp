@@ -14,7 +14,7 @@
   const pagination = $state(emptyCursorHistory());
   const exposure = createQuery(() => ({
     queryKey: agentKeys.exposures(filter, pagination.cursor),
-    queryFn: () => listExposures(filter, pagination.cursor),
+    queryFn: ({ signal }) => listExposures(filter, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
 </script>

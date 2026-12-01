@@ -81,7 +81,7 @@ func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error 
 	if len(values) != 1 || values[0] != interaction.ContinuationV1 || len(submission) != 1 || len(handles) > 1 || x.family != wire.Chat {
 		return fault.InvalidRequest("state_carrier", "Provide the tested chat-anthropic-tools-v1 continuation contract and one submission identity.", nil)
 	}
-	route, ok := x.request.release.Snapshot().FindRoute(x.generation.parsed.Route)
+	route, ok := x.request.release.Snapshot().LookupRoute(x.generation.parsed.Route)
 	if !ok || !route.Fidelity.Strict() {
 		return fault.InvalidRequest("state_carrier", "Negotiated continuation requires a strict route.", nil)
 	}

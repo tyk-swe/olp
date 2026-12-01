@@ -402,7 +402,7 @@ func withProviderDefaults(fields, defaults map[string]json.RawMessage) map[strin
 	return out
 }
 
-func object(data []byte) (map[string]json.RawMessage, error) {
+func ParseObject(data []byte) (map[string]json.RawMessage, error) {
 	// What nearly every call is given is one object, which is read in one go. The
 	// decoder, which copies what it reads into a buffer of its own, only says
 	// what is wrong with anything else.
@@ -412,6 +412,8 @@ func object(data []byte) (map[string]json.RawMessage, error) {
 	}
 	return explainedObject(data)
 }
+
+func object(data []byte) (map[string]json.RawMessage, error) { return ParseObject(data) }
 
 // explainedObject is object for input that is not one object, and says why it is
 // not.

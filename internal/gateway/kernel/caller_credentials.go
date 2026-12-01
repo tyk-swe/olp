@@ -100,7 +100,7 @@ func (x *Call) callerCostExempt() bool {
 		return false
 	}
 	if x.request.release != nil && x.request.release.Snapshot() != nil {
-		if current, ok := x.request.release.Snapshot().FindRoute(x.named().Slug); ok {
+		if current, ok := x.request.release.Snapshot().LookupRoute(x.named().Slug); ok {
 			return current.CallerCostExempt
 		}
 	}

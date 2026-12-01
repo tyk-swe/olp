@@ -11,6 +11,22 @@
 {{- if ge (int $root.Values.config.httpConnectionDrainTimeoutSeconds) (sub (int $root.Values.terminationGracePeriodSeconds) (int $root.Values.preStopDelaySeconds)) -}}
 {{- fail "config.httpConnectionDrainTimeoutSeconds must be less than terminationGracePeriodSeconds minus preStopDelaySeconds" -}}
 {{- end -}}
+{{- $shutdownRaw := trim $root.Values.config.shutdownTimeout -}}
+{{- $shutdownSeconds := 0 -}}
+{{- if hasSuffix "m" $shutdownRaw -}}
+{{- $shutdownSeconds = mul (int (trimSuffix "m" $shutdownRaw)) 60 -}}
+{{- else -}}
+{{- $shutdownSeconds = int (trimSuffix "s" $shutdownRaw) -}}
+{{- end -}}
+{{- if or (lt $shutdownSeconds 1) (gt $shutdownSeconds 600) -}}
+{{- fail "config.shutdownTimeout must be between 1s and 10m" -}}
+{{- end -}}
+{{- if lt $shutdownSeconds (int $root.Values.config.httpConnectionDrainTimeoutSeconds) -}}
+{{- fail "config.shutdownTimeout must be at least config.httpConnectionDrainTimeoutSeconds" -}}
+{{- end -}}
+{{- if ge $shutdownSeconds (sub (int $root.Values.terminationGracePeriodSeconds) (int $root.Values.preStopDelaySeconds)) -}}
+{{- fail "config.shutdownTimeout must be less than terminationGracePeriodSeconds minus preStopDelaySeconds" -}}
+{{- end -}}
 {{- if gt (int64 $root.Values.config.httpMaxMediaBodyBytes) (div (int64 $root.Values.mediaSpool.capacityBytes) 2) -}}
 {{- fail "config.httpMaxMediaBodyBytes must not exceed half of mediaSpool.capacityBytes" -}}
 {{- end -}}
@@ -129,6 +145,8 @@ spec:
               value: {{ $root.Values.config.httpConnectionMaxAgeSeconds | quote }}
             - name: OLP_HTTP_CONNECTION_DRAIN_TIMEOUT_SECONDS
               value: {{ $root.Values.config.httpConnectionDrainTimeoutSeconds | quote }}
+            - name: OLP_SHUTDOWN_TIMEOUT
+              value: {{ $shutdownRaw | quote }}
             - name: OLP_HTTP_MAX_JSON_BODY_BYTES
               value: {{ printf "%d" (int64 $root.Values.config.httpMaxJsonBodyBytes) | quote }}
             - name: OLP_HTTP_MAX_MEDIA_BODY_BYTES
@@ -176,6 +194,10 @@ spec:
                 secretKeyRef:
                   name: {{ required "config.valkeySecretName is required" $root.Values.config.valkeySecretName | quote }}
                   key: {{ required "config.valkeySecretKey is required" $root.Values.config.valkeySecretKey | quote }}
+            {{- if $root.Values.config.valkeyTlsCaFile }}
+            - name: OLP_VALKEY_TLS_CA_FILE
+              value: {{ $root.Values.config.valkeyTlsCaFile | quote }}
+            {{- end }}
             {{- if $root.Values.config.cacheValkeySecretName }}
             - name: OLP_CACHE_VALKEY_URL
               valueFrom:

@@ -137,13 +137,18 @@ func costExceeded(h head, basis limits.Basis) error {
 	return limits.ErrUnexpectedResponse
 }
 
-func (r Runner) SettleCost(ctx context.Context, h CostHold, amount string, grace time.Duration) error {
+const installSnapshotBatchSize = 256
+
+func (r Runner) SettleCostCall(h CostHold, amount string, grace time.Duration) Call {
 	keys := r.costKeys(h.Owner)
-	value, err := r.run(ctx, call{script: settleCost, keys: []string{keys.pending, keys.expiry},
-		args: []string{h.LeaseID, amount, strconv.FormatInt(grace.Milliseconds(), 10)}})
-	if err != nil {
-		return err
+	return Call{
+		call: call{script: settleCost, keys: []string{keys.pending, keys.expiry},
+			args: []string{h.LeaseID, amount, strconv.FormatInt(grace.Milliseconds(), 10)}},
+		decode: decodeSettleCost,
 	}
+}
+
+func decodeSettleCost(value any) error {
 	f, ok := decodeFlags(value)
 	if !ok || f.second != 0 || f.status != 1 || f.detail != "ok" || f.first != 0 && f.first != 1 {
 		return limits.ErrUnexpectedResponse
@@ -151,21 +156,24 @@ func (r Runner) SettleCost(ctx context.Context, h CostHold, amount string, grace
 	return nil
 }
 
-func (r Runner) InstallSnapshot(ctx context.Context, s limits.Snapshot, durable *Durable) (limits.Installed, error) {
-	if err := s.Validate(); err != nil {
-		return limits.Installed{}, err
+func (r Runner) SettleCost(ctx context.Context, h CostHold, amount string, grace time.Duration) error {
+	c := r.SettleCostCall(h, amount, grace)
+	value, err := r.run(ctx, c.call)
+	if err != nil {
+		return err
 	}
-	if durable != nil && (durable.Version < 0 || durable.Version > limits.MaxCounter || !limits.ValidDecimal(durable.Open) || s.Windows.DailyStart.IsZero()) {
-		return limits.Installed{}, &limits.InvalidRequestError{Reason: "a durable projection needs a version, an open amount and calendar bounds"}
-	}
-	value, err := r.run(ctx, call{
+	return c.decode(value)
+}
+
+func (r Runner) snapshotCall(s limits.Snapshot, durable *Durable) call {
+	return call{
 		script: reconcileCost,
 		keys:   r.costKeys(limits.Owner{ID: s.OwnerID, Basis: s.Basis}).windows(durable != nil),
 		args:   snapshotArgs(s, durable),
-	})
-	if err != nil {
-		return limits.Installed{}, err
 	}
+}
+
+func decodeInstalled(value any) (limits.Installed, error) {
 	f, ok := decodeFlags(value)
 	switch {
 	case ok && f.status == 1 && f.detail == "ok" && (f.first == 0 || f.first == 1) && (f.second == 0 || f.second == 1):
@@ -175,6 +183,55 @@ func (r Runner) InstallSnapshot(ctx context.Context, s limits.Snapshot, durable 
 	default:
 		return limits.Installed{}, limits.ErrUnexpectedResponse
 	}
+}
+
+func (r Runner) InstallSnapshot(ctx context.Context, s limits.Snapshot, durable *Durable) (limits.Installed, error) {
+	if err := s.Validate(); err != nil {
+		return limits.Installed{}, err
+	}
+	if durable != nil && (durable.Version < 0 || durable.Version > limits.MaxCounter || !limits.ValidDecimal(durable.Open) || s.Windows.DailyStart.IsZero()) {
+		return limits.Installed{}, &limits.InvalidRequestError{Reason: "a durable projection needs a version, an open amount and calendar bounds"}
+	}
+	value, err := r.run(ctx, r.snapshotCall(s, durable))
+	if err != nil {
+		return limits.Installed{}, err
+	}
+	return decodeInstalled(value)
+}
+
+func (r Runner) InstallSnapshots(ctx context.Context, snapshots []limits.Snapshot) ([]limits.Installed, []error) {
+	installed := make([]limits.Installed, len(snapshots))
+	errs := make([]error, len(snapshots))
+	if len(snapshots) == 0 {
+		return installed, errs
+	}
+	if len(snapshots) == 1 {
+		installed[0], errs[0] = r.InstallSnapshot(ctx, snapshots[0], nil)
+		return installed, errs
+	}
+	validIndices := make([]int, 0, len(snapshots))
+	validCalls := make([]call, 0, len(snapshots))
+	for i, s := range snapshots {
+		if err := s.Validate(); err != nil {
+			errs[i] = err
+			continue
+		}
+		validIndices = append(validIndices, i)
+		validCalls = append(validCalls, r.snapshotCall(s, nil))
+	}
+	for start := 0; start < len(validCalls); start += installSnapshotBatchSize {
+		end := min(start+installSnapshotBatchSize, len(validCalls))
+		replies := r.runAll(ctx, validCalls[start:end])
+		for offset, answer := range replies {
+			idx := validIndices[start+offset]
+			if answer.err != nil {
+				errs[idx] = wrapServiceError(answer.err)
+				continue
+			}
+			installed[idx], errs[idx] = decodeInstalled(answer.value)
+		}
+	}
+	return installed, errs
 }
 
 func snapshotArgs(s limits.Snapshot, durable *Durable) []string {

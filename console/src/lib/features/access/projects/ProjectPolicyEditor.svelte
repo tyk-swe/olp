@@ -5,7 +5,6 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import QueryView from '#lib/components/QueryView.svelte';
-  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
 
   let {
     name,
@@ -87,7 +86,6 @@
       async (saved) => {
         client.setQueryData(queryKey, saved);
         load(saved);
-        await client.invalidateQueries({ queryKey: projectKeys.root });
         notify(savedMessage);
       }
     );

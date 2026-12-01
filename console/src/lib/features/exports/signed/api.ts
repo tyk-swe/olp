@@ -11,11 +11,12 @@ import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 export type Sink = components['schemas']['SinkResponse'];
 export type SinkInput = components['schemas']['CreateSinkRequest'];
-export const listSinks = () =>
+export const listSinks = (signal?: AbortSignal) =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/sinks', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
+        signal
       })
     )
   );

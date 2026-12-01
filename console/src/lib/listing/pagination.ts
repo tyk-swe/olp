@@ -17,7 +17,7 @@ function pushCursor(state: CursorHistory, next: string) {
   state.cursor = next;
 }
 
-export function popCursor(state: CursorHistory) {
+function popCursor(state: CursorHistory) {
   state.cursor = state.history.at(-1);
   state.history = state.history.slice(0, -1);
 }

@@ -183,23 +183,46 @@ func TestManagementCLIErrorFormatScope(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 		io.WriteString(w, `{"type":"https://openllmproxy.dev/problems/permission_denied"}`)
 	}))
-	defer server.Close()
-	requireCLIFailure(t, server.URL, token, "", "olp: management API returned 403 (permission_denied)", "keys", "list")
-	requireCLIFailure(t, server.URL, token, "JSON", "olp: management API returned 403 (permission_denied)", "keys", "list")
-	requireCLIFailure(t, server.URL, token, "json", "olp: management API returned 403 (permission_denied)", "config", "export")
-	requireCLIFailure(t, server.URL, token, "json", "olp: code-setup takes named options", "code-setup", "preview", "extra")
-	requireCLIFailure(t, server.URL, token, "json", "olp: setup-token takes no arguments", "setup-token", "extra")
-	humanHelp, stderr, exit := runManagementCLI(t, server.URL, token, "", "keys", "help")
-	if exit != 0 || stderr != "" || !strings.Contains(humanHelp, "create_api_key") {
-		t.Fatalf("default help: exit=%d, stdout=%q, stderr=%q", exit, humanHelp, stderr)
+	t.Cleanup(server.Close)
+
+	for _, tc := range []struct {
+		name   string
+		origin string
+		format string
+		want   string
+		args   []string
+	}{
+		{name: "default text error", origin: server.URL, format: "", want: "olp: management API returned 403 (permission_denied)", args: []string{"keys", "list"}},
+		{name: "uppercase JSON stays text", origin: server.URL, format: "JSON", want: "olp: management API returned 403 (permission_denied)", args: []string{"keys", "list"}},
+		{name: "config export stays text", origin: server.URL, format: "json", want: "olp: management API returned 403 (permission_denied)", args: []string{"config", "export"}},
+		{name: "code-setup stays text", origin: server.URL, format: "json", want: "olp: code-setup takes named options", args: []string{"code-setup", "preview", "extra"}},
+		{name: "setup-token stays text", origin: server.URL, format: "json", want: "olp: setup-token takes no arguments", args: []string{"setup-token", "extra"}},
+		{name: "invalid origin local json", origin: "private-invalid-origin", format: "json", want: `{"kind":"local"}`, args: []string{"keys", "list"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requireCLIFailure(t, tc.origin, token, tc.format, tc.want, tc.args...)
+		})
 	}
-	out, stderr, exit := runManagementCLI(t, server.URL, token, "json", "keys", "help")
-	if exit != 0 || out != humanHelp || stderr != "" {
-		t.Fatalf("opt-in help: exit=%d, stdout=%q, stderr=%q", exit, out, stderr)
-	}
-	server.Close()
-	requireCLIFailure(t, server.URL, token, "json", `{"kind":"transport"}`, "keys", "list")
-	requireCLIFailure(t, "private-invalid-origin", token, "json", `{"kind":"local"}`, "keys", "list")
+
+	t.Run("help unaffected by json format", func(t *testing.T) {
+		t.Parallel()
+		humanHelp, stderr, exit := runManagementCLI(t, server.URL, token, "", "keys", "help")
+		if exit != 0 || stderr != "" || !strings.Contains(humanHelp, "create_api_key") {
+			t.Fatalf("default help: exit=%d, stdout=%q, stderr=%q", exit, humanHelp, stderr)
+		}
+		out, stderr, exit := runManagementCLI(t, server.URL, token, "json", "keys", "help")
+		if exit != 0 || out != humanHelp || stderr != "" {
+			t.Fatalf("opt-in help: exit=%d, stdout=%q, stderr=%q", exit, out, stderr)
+		}
+	})
+
+	t.Run("closed server reports transport error", func(t *testing.T) {
+		t.Parallel()
+		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		closed.Close()
+		requireCLIFailure(t, closed.URL, token, "json", `{"kind":"transport"}`, "keys", "list")
+	})
 }
 
 func TestManagementCLIStructuredErrorOnClosedStdout(t *testing.T) {

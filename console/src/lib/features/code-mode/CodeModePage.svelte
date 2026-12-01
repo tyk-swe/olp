@@ -11,6 +11,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import CodeManagement from './CodeManagement.svelte';
@@ -75,6 +76,7 @@
   );
 </script>
 
+<PageTitle title="Code mode" />
 <PageHeader
   title="Code mode"
   description="Point coding tools like subscription-based assistants at an OLP route. Requests keep their native models and conversations, and paid targets need pricing and a spend limit."

@@ -314,11 +314,11 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 		t.Fatalf("session date pin did not hold across midnight: %s", res2.Body)
 	}
 
-	ApplyClaudeWireHeaderCasing(res1.Headers)
-	if _, ok := res1.Headers["anthropic-beta"]; !ok {
+	ApplyWireHeaderCasing(res1.Headers, res1.WireHeaders)
+	if _, ok := res1.Headers["anthropic-beta"]; !ok { //nolint:staticcheck // SA1008: asserts raw non-canonical wire header key
 		t.Fatalf("wire header casing did not lowercase anthropic-beta")
 	}
-	if _, ok := res1.Headers["X-Stainless-OS"]; !ok {
+	if _, ok := res1.Headers["X-Stainless-OS"]; !ok { //nolint:staticcheck // SA1008: asserts raw non-canonical wire header key
 		t.Fatalf("wire header casing did not restore X-Stainless-OS")
 	}
 	if order := res1.HeaderOrder(http.MethodPost, "/v1/messages/count_tokens"); len(order) >= len(res1.HeaderOrder(http.MethodPost, "/v1/messages")) {

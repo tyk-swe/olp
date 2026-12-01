@@ -2,7 +2,9 @@ package ingest
 
 import (
 	"context"
+	"crypto/sha1"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"strings"
@@ -17,6 +19,11 @@ import (
 //go:embed scripts/*.lua
 var scripts embed.FS
 
+type luaScript struct {
+	source string
+	digest string
+}
+
 var (
 	// claimScript reclaims stale deliveries and, before the server forgets
 	// them, republishes the identifiers it dropped so their loss is recorded.
@@ -25,12 +32,13 @@ var (
 	ackDeleteScript = mustScript("scripts/ack_delete.lua")
 )
 
-func mustScript(name string) string {
+func mustScript(name string) luaScript {
 	source, err := scripts.ReadFile(name)
 	if err != nil {
 		panic("usage: embedded script " + name + " is missing")
 	}
-	return string(source)
+	sum := sha1.Sum(source)
+	return luaScript{source: string(source), digest: hex.EncodeToString(sum[:])}
 }
 
 const (
@@ -92,9 +100,14 @@ type Consumer struct {
 	Log     *slog.Logger
 }
 
+type streamClient interface {
+	Do(context.Context, ...string) (any, error)
+	DoBlocking(context.Context, ...string) (any, error)
+}
+
 type consumerRun struct {
 	pool     *pgxpool.Pool
-	client   *coordination.Client
+	client   streamClient
 	stream   string
 	consumer string
 	region   string

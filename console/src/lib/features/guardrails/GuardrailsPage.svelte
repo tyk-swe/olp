@@ -42,26 +42,37 @@
     'typesafe',
     'plugin'
   ];
+  type Tab = 'checks' | 'policies' | 'attachments' | 'credentials' | 'try';
+  let { tab }: { tab: Tab } = $props();
+  let definitionOpen = $state(false);
+  let policyOpen = $state(false);
   const access = useRole();
   const client = useQueryClient();
-  const definitions = createQuery(guardrailQueries.definitions);
+  const definitions = createQuery(() => ({
+    ...guardrailQueries.definitions(),
+    enabled: tab === 'checks' || tab === 'policies'
+  }));
   const policies = createQuery(() => ({
     queryKey: guardrailKeys.policies(),
-    notifyOnChangeProps: 'all',
-    queryFn: listPolicies
+    queryFn: ({ signal }) => listPolicies(signal),
+    enabled: tab === 'policies' || tab === 'attachments' || tab === 'try'
   }));
   const attachments = createQuery(() => ({
     queryKey: guardrailKeys.attachments(),
-    notifyOnChangeProps: 'all',
-    queryFn: listAttachments
+    queryFn: ({ signal }) => listAttachments(signal),
+    enabled: tab === 'attachments'
   }));
   const projects = createQuery(() => ({
-    ...projectQueries.all(),
-    notifyOnChangeProps: 'all'
+    ...projectQueries.memberships(),
+    enabled:
+      tab === 'credentials' ||
+      (tab === 'checks' && definitionOpen) ||
+      (tab === 'policies' && policyOpen)
   }));
   const credentials = createQuery(() => ({
     queryKey: guardrailKeys.credentials(),
-    queryFn: listCredentials
+    queryFn: ({ signal }) => listCredentials(signal),
+    enabled: tab === 'checks' && definitionOpen
   }));
   let credentialID = $state('');
   let creatingCredential = $state(false);
@@ -76,8 +87,6 @@
     configuration = '{}';
     clearEvaluation();
   });
-  type Tab = 'checks' | 'policies' | 'attachments' | 'credentials' | 'try';
-  let { tab }: { tab: Tab } = $props();
   const loadingLabels: Record<Tab, string> = {
     checks: 'Loading checks…',
     policies: 'Loading policies…',
@@ -105,8 +114,6 @@
   let evaluationRun = 0;
   const busy = $derived(action.busy || evaluating);
   let error = $state('');
-  let definitionOpen = $state(false);
-  let policyOpen = $state(false);
   let definitionEditor = $state(0);
   let selected = $state<Definition | null>(null);
   let name = $state('');
@@ -200,10 +207,7 @@
 {#if error && !definitionOpen && !policyOpen}<Callout tone="danger">
     {error}
   </Callout>{/if}
-{#if projects.isError && access.allows('GET /api/v1/projects')}<Callout
-    tone="danger"
-    title="Projects didn’t load"
-  >
+{#if projects.isError}<Callout tone="danger" title="Projects didn’t load">
     {errorMessage(projects.error)}
     {#snippet actions()}<button
         class="button button-secondary button-sm"

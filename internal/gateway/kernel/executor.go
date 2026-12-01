@@ -111,13 +111,14 @@ func (s *Server) walkDispatchable(x *Call, attempts []routing.Attempt, visit fun
 	}
 	repeats := retryDispatches(x.Route)
 	available := 0
+	snapshot := x.Snapshot()
 	for _, attempt := range attempts {
-		provider, ok := x.Snapshot().FindProvider(attempt.ProviderID)
+		provider, ok := snapshot.LookupProvider(attempt.ProviderID)
 		if !ok {
 			continue
 		}
 		for i := range provider.Slots {
-			if s.slotAvailable(x, attempt, &provider.Slots[i]) {
+			if s.slotAvailable(x, attempt, &provider, &provider.Slots[i]) {
 				for range min(repeats, remaining-available) {
 					available++
 					if visit != nil {
@@ -413,7 +414,7 @@ func (s *Server) execute(ctx context.Context, x *Call) *Outcome {
 func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provider) []routing.Slot {
 	if x.pinnedSlot != nil {
 
-		if !s.slotAvailable(x, attempt, x.pinnedSlot) {
+		if !s.slotAvailable(x, attempt, provider, x.pinnedSlot) {
 			return nil
 		}
 		return []routing.Slot{*x.pinnedSlot}
@@ -424,7 +425,7 @@ func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provi
 	}
 	out := make([]routing.Slot, 0, len(ordered))
 	for _, slot := range ordered {
-		if !s.slotAvailable(x, attempt, &slot) || (!s.deps.Admission.Ready() && (s.health.CoolingDown(provider.ID, slot.ID) || s.health.CoolingDown(provider.ID, credentialHealthKey(&slot, s.slotGrantGeneration(&slot))))) {
+		if !s.slotAvailable(x, attempt, provider, &slot) || (!s.deps.Admission.Ready() && (s.health.CoolingDown(provider.ID, slot.ID) || s.health.CoolingDown(provider.ID, credentialHealthKey(&slot, s.slotGrantGeneration(&slot))))) {
 			continue
 		}
 		out = append(out, slot)
@@ -433,11 +434,10 @@ func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provi
 	return out
 }
 
-func (s *Server) slotAvailable(x *Call, attempt routing.Attempt, slot *routing.Slot) bool {
+func (s *Server) slotAvailable(x *Call, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot) bool {
 	if !slot.Allows(attempt.UpstreamModel, x.Route.Slug, x.keyID) {
 		return false
 	}
-	provider := x.Snapshot().Provider(attempt.ProviderID)
 	if !connectors.SecretRequired(provider.AuthMode) {
 		return true
 	}

@@ -67,9 +67,9 @@
       enabled: !urlProblem,
       queryFn: async ({ signal }) => {
         const [summary, series, breakdown, apiKey] = await Promise.all([
-          usageSummary(snapshot.filters),
-          usageSeries(snapshot.filters, snapshot.granularity),
-          usageBreakdown(snapshot.filters, snapshot.dimension),
+          usageSummary(snapshot.filters, signal),
+          usageSeries(snapshot.filters, snapshot.granularity, signal),
+          usageBreakdown(snapshot.filters, snapshot.dimension, signal),
           // The key only adds its budget; a key that can't be read, such
           // as a removed one, leaves the report itself intact.
           snapshot.filters.api_key_id

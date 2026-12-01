@@ -48,7 +48,7 @@ func (s *Server) authorizePassthrough(r *http.Request, x *Call) (keyauthority.Au
 
 func (s *Server) SelectPassthrough(ctx context.Context, x *Call) (Pin, *fault.Error) {
 	target := x.Route.Targets[0]
-	provider, ok := x.Snapshot().FindProvider(target.ProviderID)
+	provider, ok := x.Snapshot().LookupProvider(target.ProviderID)
 	if !ok || !provider.Enabled {
 		return Pin{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The bound connection is unavailable.")
 	}

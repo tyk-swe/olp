@@ -38,8 +38,7 @@ it('requires confirmation before publishing template placements and displays ski
           runtime_generation: null
         });
       }
-      if (path === '/api/v1/projects')
-        return json({ items: [], next_cursor: null });
+      if (path === '/api/v1/project-memberships') return json({ items: [] });
       return json({
         items: [
           {
@@ -105,8 +104,10 @@ it.each(['draft', 'conflict', 'project'] as const)(
             412
           );
         }
-        if (path.endsWith('/projects'))
-          return json({ items: [{ id: 'project', name: 'Project' }] });
+        if (path.endsWith('/project-memberships'))
+          return json({
+            items: [{ id: 'project', name: 'Project', role: 'manager' }]
+          });
         return path.endsWith('/template') ? detail() : json({ items: [value] });
       },
       ['read', 'configure']
@@ -182,7 +183,7 @@ it.each([false, true])(
             items: applied.mock.calls.length ? [placed] : [],
             next_cursor: null
           });
-        if (path === '/api/v1/projects') return json({ items: [] });
+        if (path === '/api/v1/project-memberships') return json({ items: [] });
         return json({
           items: [
             {
@@ -333,7 +334,7 @@ it('refreshes the template after a stale Apply is rejected', async () => {
 function mountTemplates(operations: ManagementOperation[]) {
   serve((request) => {
     const path = new URL(request.url).pathname;
-    if (path === '/api/v1/projects') return json({ items: [] });
+    if (path === '/api/v1/project-memberships') return json({ items: [] });
     return path.endsWith('/route-templates')
       ? json({ items: [storedTemplate] })
       : json(storedTemplate);
@@ -399,7 +400,7 @@ it('reports a refused template at the field that holds the problem', async () =>
           422
         );
       }
-      if (path === '/api/v1/projects') return json({ items: [] });
+      if (path === '/api/v1/project-memberships') return json({ items: [] });
       return path.endsWith('/route-templates')
         ? json({ items: [storedTemplate] })
         : json(storedTemplate);

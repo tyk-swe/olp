@@ -6,6 +6,7 @@
   import { publicNativeOperations } from './nativeOperation';
   import { playgroundTemplates } from '#lib/requestTemplates.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { isApplePlatform } from '#lib/platform.js';
   import type { PlaygroundState } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
@@ -47,9 +48,7 @@
     { value: 'tools', label: 'Tools' },
     { value: 'structured', label: 'Structured output' }
   ];
-  const isMac = /(Mac|iPhone|iPad)/i.test(
-    globalThis.navigator?.userAgent ?? ''
-  );
+  const isMac = isApplePlatform();
 
   const running = $derived(
     playground.mutation.isPending || playground.streaming

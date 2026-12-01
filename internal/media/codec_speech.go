@@ -281,7 +281,7 @@ func decodeDeepgramTranscript(format string, fallbackLanguage *string) func([]by
 		best := channel.Alternatives[0]
 		words := make([]transcriptWord, len(best.Words))
 		for i, word := range best.Words {
-			words[i] = transcriptWord{Word: word.Word, Start: word.Start, End: word.End}
+			words[i] = transcriptWord(word)
 		}
 		language := channel.Language
 		if language == nil {

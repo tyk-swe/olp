@@ -143,7 +143,7 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 				if bound != nil && (bound.SlotID != slot.ID || !sameCredential(bound.CredentialID, slot.CredentialID)) {
 					continue
 				}
-				if qualifiesSlot(&p, slot, t.ProviderModel) && s.slotAvailable(x, attempt, slot) && !s.cooling(ctx, p.ID, slot) {
+				if qualifiesSlot(&p, slot, t.ProviderModel) && s.slotAvailable(x, attempt, &p, slot) && !s.cooling(ctx, p.ID, slot) {
 					return nil, nil
 				}
 			}
@@ -191,7 +191,7 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 		if !qualifiesSlot(&provider, slot, attempt.UpstreamModel) {
 			continue
 		}
-		if !s.slotAvailable(x, attempt, slot) || s.cooling(ctx, provider.ID, slot) {
+		if !s.slotAvailable(x, attempt, &provider, slot) || s.cooling(ctx, provider.ID, slot) {
 			continue
 		}
 		gate := s.gateAttempt(ctx, x, attempt, &provider, slot, demand, deadline)

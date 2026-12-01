@@ -111,12 +111,20 @@ func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpen
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fields["upstream_model"] != judge || fields["contract_revision"] != retainedapi.Revision {
-				t.Fatalf("kept %v, want the provider model and contract revision", fields)
+			if fields.UpstreamModel != judge || fields.ContractRevision != retainedapi.Revision {
+				t.Fatalf("kept %+v, want the provider model and contract revision", fields)
 			}
-			delete(fields, "upstream_model")
-			delete(fields, "contract_revision")
-			got, err := json.Marshal(fields)
+			raw, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var trimmed map[string]any
+			if err := json.Unmarshal(raw, &trimmed); err != nil {
+				t.Fatal(err)
+			}
+			delete(trimmed, "upstream_model")
+			delete(trimmed, "contract_revision")
+			got, err := json.Marshal(trimmed)
 			if err != nil {
 				t.Fatal(err)
 			}

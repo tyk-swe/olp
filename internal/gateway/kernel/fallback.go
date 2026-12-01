@@ -82,7 +82,7 @@ func (s *Server) replan(ctx context.Context, x *Call) *fault.Error {
 }
 
 func (s *Server) PlanSurfaceRoute(ctx context.Context, x *Call, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Call) *fault.Error) *fault.Error {
-	route, ok := x.Snapshot().FindRoute(slug)
+	route, ok := x.Snapshot().LookupRoute(slug)
 	if !ok {
 		return fault.ModelNotFound(slug)
 	}
@@ -146,7 +146,7 @@ func (s *Server) adopt(ctx context.Context, x *Call, slug string, via usage.LegV
 	if x.walk.Visited(slug) {
 		return routing.FallbackRepeated, nil
 	}
-	route, ok := x.Snapshot().FindRoute(slug)
+	route, ok := x.Snapshot().LookupRoute(slug)
 	if !ok {
 		return routing.FallbackUnavailable, nil
 	}

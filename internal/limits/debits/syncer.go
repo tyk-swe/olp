@@ -137,6 +137,10 @@ func spendTx(ctx context.Context, tx pgx.Tx, owner limits.Owner, w limits.Window
 	return snapshot, nil
 }
 
+type ownerAccountingQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 func (y *Syncer) CheckOwnerAccounting(ctx context.Context, owner string) error {
 	var pending bool
 	var version int64
@@ -150,6 +154,68 @@ func (y *Syncer) CheckOwnerAccounting(ctx context.Context, owner string) error {
 		return nil
 	}
 	return y.SyncOwner(ctx, owner)
+}
+
+func (y *Syncer) CheckOwnersAccounting(ctx context.Context, owners []string) error {
+	unique := uniqueOwners(owners)
+	if len(unique) == 0 {
+		return nil
+	}
+	if len(unique) == 1 {
+		return y.CheckOwnerAccounting(ctx, unique[0])
+	}
+	return checkOwnersAccounting(ctx, y.store.pool, unique, &y.versions, y.SyncOwner)
+}
+
+func checkOwnersAccounting(ctx context.Context, q ownerAccountingQuerier, owners []string, versions *versionCache, syncOwner func(context.Context, string) error) error {
+	rows, err := q.Query(ctx, `SELECT u.owner::text,olp.has_pending_resource_usage(u.owner),COALESCE(v.version,0)
+ FROM unnest($1::uuid[]) AS u(owner)
+ LEFT JOIN olp.execution_debit_versions v ON v.owner_id=u.owner`, owners)
+	if err != nil {
+		return err
+	}
+	type ownerStatus struct {
+		owner   string
+		pending bool
+		version int64
+	}
+	statuses, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ownerStatus, error) {
+		var s ownerStatus
+		err := row.Scan(&s.owner, &s.pending, &s.version)
+		return s, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, s := range statuses {
+		if s.pending {
+			return limits.ErrUninitializedCost
+		}
+	}
+	for _, s := range statuses {
+		if !versions.current(s.owner, s.version) {
+			if err := syncOwner(ctx, s.owner); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func uniqueOwners(owners []string) []string {
+	if len(owners) <= 1 {
+		return owners
+	}
+	seen := make(map[string]struct{}, len(owners))
+	unique := make([]string, 0, len(owners))
+	for _, owner := range owners {
+		if _, ok := seen[owner]; ok {
+			continue
+		}
+		seen[owner] = struct{}{}
+		unique = append(unique, owner)
+	}
+	return unique
 }
 
 func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limits.Boundary) error {

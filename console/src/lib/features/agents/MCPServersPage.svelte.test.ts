@@ -69,8 +69,10 @@ function renderCatalogApproval(approve: () => Response) {
   serve(
     (request) => {
       const path = new URL(request.url).pathname;
-      if (path === '/api/v1/projects')
-        return json({ items: [{ id: 'project', name: 'Project' }] });
+      if (path === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'project', name: 'Project', role: 'manager' }]
+        });
       if (path === '/api/v1/mcp-servers') return json({ items: [reads()] });
       if (path === '/api/v1/mcp-servers/server') return json(reads());
       if (path.endsWith('/catalog-preview')) return json(preview);
@@ -95,8 +97,10 @@ function renderCatalogApproval(approve: () => Response) {
 function mountServers(operations: ManagementOperation[]) {
   serve((request) => {
     const path = new URL(request.url).pathname;
-    if (path.endsWith('/projects'))
-      return json({ items: [{ id: 'project', name: 'Project' }] });
+    if (path.endsWith('/project-memberships'))
+      return json({
+        items: [{ id: 'project', name: 'Project', role: 'manager' }]
+      });
     return path.endsWith('/mcp-servers')
       ? json({ items: [server] })
       : json(server);
@@ -350,8 +354,10 @@ it.each(['save', 'conflict', 'retire'] as const)(
             412
           );
         }
-        if (path.endsWith('/projects'))
-          return json({ items: [{ id: 'project', name: 'Project' }] });
+        if (path.endsWith('/project-memberships'))
+          return json({
+            items: [{ id: 'project', name: 'Project', role: 'manager' }]
+          });
         const value = retired.mock.calls.length
           ? { ...server, retired_at: '2026-01-01T00:00:00Z', etag: 'retired' }
           : server;
@@ -670,10 +676,16 @@ it('offers read-only members inspection but no server create or edit controls', 
 
 it('offers projects that loaded before the new server form opened', async () => {
   serve(
-    (request) =>
-      new URL(request.url).pathname.endsWith('/projects')
-        ? json({ items: [{ id: 'project', name: 'Project' }] })
-        : json({ items: [] }),
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/projects')
+        return json({ title: 'Forbidden', status: 403 }, 403);
+      return path === '/api/v1/project-memberships'
+        ? json({
+            items: [{ id: 'project', name: 'Project', role: 'manager' }]
+          })
+        : json({ items: [] });
+    },
     ['read', 'configure']
   );
   const { target, client } = mountWithState(MCPServersPage);

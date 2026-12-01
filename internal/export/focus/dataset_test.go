@@ -47,18 +47,19 @@ func readPart(t *testing.T, body []byte) [][]string {
 }
 
 func TestAssemblePartsCarryEveryRowUnderHeaders(t *testing.T) {
+	const testPartRowLimit = 64
 	cases := []struct {
 		name  string
 		rows  int
 		parts int
 	}{
 		{"empty day", 0, 1},
-		{"over one part", PartRowLimit + 1, 2},
+		{"over one part", testPartRowLimit + 1, 2},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			usage := slices.Concat(slices.Repeat([]usageRow{usageFor("0.000000000004", true)}, c.rows/2), slices.Repeat([]usageRow{usageFor("0.000000000004", false)}, c.rows-c.rows/2))
-			got, err := assemble(datasetFor(destination.Cost), 3, chargeDay.Add(30*time.Hour), "test", usage, nil, facts{})
+			got, err := assembleWithRowLimit(datasetFor(destination.Cost), 3, chargeDay.Add(30*time.Hour), "test", usage, nil, facts{}, testPartRowLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,8 +98,8 @@ func TestAssemblePartsCarryEveryRowUnderHeaders(t *testing.T) {
 				if listed.Key != object.Key || listed.Rows != len(data) || listed.Bytes != len(object.Body) || listed.SHA256 != hex.EncodeToString(digest[:]) {
 					t.Errorf("manifest part %d = %+v does not describe the uploaded object %s with %d rows", i, listed, object.Key, len(data))
 				}
-				if len(data) > PartRowLimit {
-					t.Errorf("part %d has %d rows, over the %d limit", i, len(data), PartRowLimit)
+				if len(data) > testPartRowLimit {
+					t.Errorf("part %d has %d rows, over the %d limit", i, len(data), testPartRowLimit)
 				}
 				billedAt, effectiveAt := slices.Index(records[0], "BilledCost"), slices.Index(records[0], "EffectiveCost")
 				for _, row := range data {

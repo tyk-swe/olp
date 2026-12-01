@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -79,7 +80,8 @@ func setupToken(getenv func(string) string, out io.Writer) error {
 	if !ok {
 		return errors.New("no bootstrap token is configured: OLP_BOOTSTRAP_TOKEN_FILE must name a readable 32-256 byte secret file")
 	}
-	_, err := fmt.Fprintf(out, "Open %s/setup and paste this one-time setup token:\n%s\n", strings.TrimSuffix(getenv("OLP_PUBLIC_ORIGIN"), "/"), token)
+	origin := strings.TrimSuffix(cmp.Or(getenv("OLP_PUBLIC_ORIGIN"), "http://127.0.0.1:8080"), "/")
+	_, err := fmt.Fprintf(out, "Open %s/setup and paste this one-time setup token:\n%s\n", origin, token)
 	return err
 }
 

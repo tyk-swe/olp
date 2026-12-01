@@ -50,3 +50,31 @@ func TestCommandFlagsPreserveValuesWithoutReadingConfigurationEnvironment(t *tes
 		}
 	}
 }
+
+func TestParseReportsFullUsageAndEnvParseDetails(t *testing.T) {
+	t.Parallel()
+	_, err := Parse(nil, func(string) string { return "" }, io.Discard)
+	if err == nil {
+		t.Fatal("expected usage error when called with no arguments")
+	}
+	for _, want := range []string{"migrate", "doctor", "setup-token", "client-env", "code-setup", "version"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("no-args usage %q missing %q", err.Error(), want)
+		}
+	}
+
+	env := map[string]string{
+		"OLP_DATABASE_URL":             "postgres://localhost/test",
+		"OLP_SHUTDOWN_TIMEOUT":         "not-a-duration",
+		"OLP_DATABASE_MAX_CONNECTIONS": "not-an-int",
+	}
+	_, err = Parse([]string{"all"}, func(name string) string { return env[name] }, io.Discard)
+	if err == nil {
+		t.Fatal("expected error for invalid environment variables")
+	}
+	for _, want := range []string{"OLP_SHUTDOWN_TIMEOUT", "OLP_DATABASE_MAX_CONNECTIONS", "parse error"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("env parse error %q missing %q", err.Error(), want)
+		}
+	}
+}

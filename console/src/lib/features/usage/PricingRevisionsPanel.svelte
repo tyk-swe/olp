@@ -74,7 +74,7 @@
     return {
       queryKey: pricingKeys.page(cursor),
       enabled: services.limitsEnforced,
-      queryFn: () => listPricing(cursor),
+      queryFn: ({ signal }) => listPricing(cursor, signal),
       placeholderData: keepPreviousData
     };
   });

@@ -372,8 +372,8 @@ func manifestKey(day time.Time) string {
 	return partPrefix(day) + "manifest.json"
 }
 
-func buildParts(day time.Time, revision int64, rows [][]string) ([]part, error) {
-	chunks := chunk(rows, PartRowLimit)
+func buildParts(day time.Time, revision int64, rows [][]string, rowLimit int) ([]part, error) {
+	chunks := chunk(rows, rowLimit)
 	parts := make([]part, len(chunks))
 	for i, rows := range chunks {
 		body, err := gzipCSV(rows)

@@ -39,10 +39,23 @@
           : 'Expired'
   );
 
+  const nextBoundaryMs = $derived.by(() => {
+    if (!silence) return null;
+    const start = Date.parse(silence.starts_at);
+    if (now < start) return start - now;
+    const end = Date.parse(silence.ends_at);
+    if (now < end) return end - now;
+    return null;
+  });
+
   $effect(() => {
-    if (!silence) return;
-    const timer = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(timer);
+    const remaining = nextBoundaryMs;
+    if (remaining === null) return;
+    const delay = Math.min(Math.max(remaining, 0), 2_147_483_647);
+    const timer = setTimeout(() => {
+      now = Date.now();
+    }, delay);
+    return () => clearTimeout(timer);
   });
 
   const utcLabel = (date: string) =>

@@ -6,13 +6,15 @@ import {
   unwrapPage,
   type Fetched
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 
-export const listMCPGrants = () =>
+export const listMCPGrants = (signal?: AbortSignal) =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/mcp-user-grants', {
-        params: { query: { cursor, limit: 200 } }
+        params: { query: { cursor, limit: COLLECTION_PAGE_SIZE } },
+        signal
       })
     )
   );

@@ -11,10 +11,12 @@ export type AuditFilters = NonNullable<
 >;
 
 export async function listAudit(
-  filters: AuditFilters = {}
+  filters: AuditFilters = {},
+  signal?: AbortSignal
 ): Promise<CursorPage<AuditEvent>> {
   const { data, error, response } = await apiClient.GET('/api/v1/audit', {
-    params: { query: compactQuery({ limit: AUDIT_PAGE_SIZE, ...filters }) }
+    params: { query: compactQuery({ limit: AUDIT_PAGE_SIZE, ...filters }) },
+    signal
   });
   return unwrapPage({ data, error, response });
 }

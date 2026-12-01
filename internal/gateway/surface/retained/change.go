@@ -138,8 +138,8 @@ func (q retainedRequest) rewriteChange(pin *kernel.Pin, route *routing.Route, re
 	if e.Operation == "eval" && e.Action == "update" {
 		var metadata map[string]json.RawMessage
 		_ = json.Unmarshal(resource.Metadata, &metadata)
-		metadata["authorized_models"], _ = json.Marshal(fields["authorized_models"])
-		metadata["serving_models"], _ = json.Marshal(fields["serving_models"])
+		metadata["authorized_models"], _ = json.Marshal(fields.AuthorizedModels)
+		metadata["serving_models"], _ = json.Marshal(fields.ServingModels)
 		resource.Metadata, _ = json.Marshal(metadata)
 	}
 	rewritten, err := q.server.rewriteRetainedRequest(q.r.Context(), q.x, q.authority, pin, route, q.input.source, e)

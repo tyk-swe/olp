@@ -5,6 +5,7 @@ import {
   createHeaders,
   ifMatch
 } from '#lib/management/http.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import type { components } from '#lib/management/schema.js';
 type Schemas = components['schemas'];
 export type BudgetIncrease = Schemas['BudgetIncrease'];
@@ -15,7 +16,7 @@ export type IncreaseRequestInput =
 export async function listIncreases(cursor?: string, signal?: AbortSignal) {
   return unwrap(
     await apiClient.GET('/api/v1/budget-increases', {
-      params: { query: { cursor, limit: 50 } },
+      params: { query: { cursor, limit: DEFAULT_PAGE_SIZE } },
       signal
     })
   );
@@ -37,7 +38,7 @@ export async function listIncreaseRequests(
 ) {
   return unwrap(
     await apiClient.GET('/api/v1/budget-increase-requests', {
-      params: { query: { cursor, limit: 50 } },
+      params: { query: { cursor, limit: DEFAULT_PAGE_SIZE } },
       signal
     })
   );

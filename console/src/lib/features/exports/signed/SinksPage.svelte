@@ -19,9 +19,9 @@
   const client = useQueryClient();
   const sinks = createQuery(() => ({
     queryKey: sinkKeys.all,
-    queryFn: listSinks
+    queryFn: ({ signal }) => listSinks(signal)
   }));
-  const projects = createQuery(projectQueries.all);
+  const projects = createQuery(projectQueries.memberships);
   let selected = $state('');
   let editorVersion = $state(0);
   let editorOpen = $state(false);

@@ -144,14 +144,13 @@ func (l *Limiter) InstallSnapshot(ctx context.Context, s limits.Snapshot) (limit
 	return l.scripts.InstallSnapshot(ctx, s, nil)
 }
 
+func (l *Limiter) InstallSnapshotBatch(ctx context.Context, snapshots []limits.Snapshot) ([]limits.Installed, []error) {
+	return l.scripts.InstallSnapshots(ctx, snapshots)
+}
+
 func (l *Limiter) InstallSnapshots(ctx context.Context, snapshots []limits.Snapshot) error {
-	failures := make([]error, 0, len(snapshots))
-	for _, snapshot := range snapshots {
-		if _, err := l.InstallSnapshot(ctx, snapshot); err != nil {
-			failures = append(failures, err)
-		}
-	}
-	return errors.Join(failures...)
+	_, errs := l.scripts.InstallSnapshots(ctx, snapshots)
+	return errors.Join(errs...)
 }
 
 func ambiguous(err error) bool {

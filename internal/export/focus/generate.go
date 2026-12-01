@@ -146,6 +146,10 @@ type assembled struct {
 }
 
 func assemble(d dataset, revision int64, generatedAt time.Time, generator string, usage []usageRow, purchases []purchase, f facts) (assembled, error) {
+	return assembleWithRowLimit(d, revision, generatedAt, generator, usage, purchases, f, PartRowLimit)
+}
+
+func assembleWithRowLimit(d dataset, revision int64, generatedAt time.Time, generator string, usage []usageRow, purchases []purchase, f facts, rowLimit int) (assembled, error) {
 	rows := make([][]string, 0, len(usage)+2*len(purchases))
 	for _, r := range usage {
 		rows = append(rows, render(r, d))
@@ -157,7 +161,7 @@ func assemble(d dataset, revision int64, generatedAt time.Time, generator string
 	if err != nil {
 		return assembled{}, err
 	}
-	parts, err := buildParts(d.day, revision, rows)
+	parts, err := buildParts(d.day, revision, rows, rowLimit)
 	if err != nil {
 		return assembled{}, err
 	}

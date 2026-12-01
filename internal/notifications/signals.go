@@ -173,7 +173,7 @@ func recoverMissingSignals(ctx context.Context, tx pgx.Tx, rule signalRule, sour
 		}
 		count, err := claimSignal(ctx, tx, rule, source, cooldown, notificationSignal{
 			subject: subject, reading: observed{active: false},
-			evidence: map[string]any{"recovery_reason": "subject_no_longer_in_scope"},
+			evidence: recoveryEvidence{RecoveryReason: "subject_no_longer_in_scope"},
 		}, env)
 		if err != nil {
 			return 0, err
@@ -268,7 +268,7 @@ type signalRule struct {
 type notificationSignal struct {
 	subject  string
 	reading  reading
-	evidence map[string]any
+	evidence signalEvidence
 }
 
 type reading interface{ isReading() }
@@ -350,7 +350,7 @@ type signalPayload struct {
 	Subject     string         `json:"subject,omitempty"`
 	Incident    int64          `json:"incident"`
 	OccurredAt  string         `json:"occurred_at"`
-	Evidence    map[string]any `json:"evidence"`
+	Evidence    signalEvidence `json:"evidence"`
 }
 
 const signalRulesSQL = `SELECT r.id::text,r.event,r.name,r.project_id::text,r.configuration,r.created_at,

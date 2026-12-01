@@ -8,6 +8,7 @@ import {
   unwrapPage,
   type CursorPage
 } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import { compactQuery } from '#lib/management/query.js';
 
@@ -32,11 +33,13 @@ const retainedEvidenceBodyPlaceholder: components['schemas']['RetainedUsageEvide
   };
 
 export async function listProviderResources(
-  filters: ProviderResourceFilters
+  filters: ProviderResourceFilters,
+  signal?: AbortSignal
 ): Promise<CursorPage<ProviderResource>> {
   return unwrapPage(
     await apiClient.GET('/api/v1/provider-resources', {
-      params: { query: compactQuery(filters) }
+      params: { query: compactQuery(filters) },
+      signal
     })
   );
 }
@@ -67,11 +70,12 @@ export async function submitRetainedEvidence(id: string, serialized: string) {
   );
 }
 
-export const listRetrievalBindings = () =>
+export const listRetrievalBindings = (signal?: AbortSignal) =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/retrieval-bindings', {
-        params: { query: { cursor, limit: 200 } }
+        params: { query: { cursor, limit: COLLECTION_PAGE_SIZE } },
+        signal
       })
     )
   );

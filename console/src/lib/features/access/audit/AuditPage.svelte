@@ -48,7 +48,7 @@
         : undefined;
     return {
       queryKey: auditKeys.page(applied, cursor),
-      queryFn: () => listAudit({ ...applied, cursor }),
+      queryFn: ({ signal }) => listAudit({ ...applied, cursor }, signal),
       placeholderData: (previous) => previous,
       enabled: !urlProblem
     };

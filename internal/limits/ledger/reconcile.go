@@ -71,26 +71,54 @@ type Installer interface {
 	InstallSnapshot(ctx context.Context, s limits.Snapshot) (limits.Installed, error)
 }
 
+type batchInstaller interface {
+	InstallSnapshotBatch(ctx context.Context, snapshots []limits.Snapshot) ([]limits.Installed, []error)
+}
+
 func (l *Leader) Reconcile(ctx context.Context, installer Installer, now time.Time) (Report, error) {
 	snapshots, err := Snapshots(ctx, l.conn, now)
 	if err != nil {
 		return Report{LockAcquired: true}, err
 	}
-	report, failures := Report{LockAcquired: true}, []error{}
+	report, firstErr := reconcileSnapshots(ctx, installer, snapshots)
+	if firstErr != nil {
+		return report, firstErr
+	}
+	return report, l.conn.Ping(ctx)
+}
+
+func reconcileSnapshots(ctx context.Context, installer Installer, snapshots []limits.Snapshot) (Report, error) {
+	report := Report{LockAcquired: true}
+	if batch, ok := installer.(batchInstaller); ok {
+		installed, errs := batch.InstallSnapshotBatch(ctx, snapshots)
+		var firstErr error
+		for i, snapshot := range snapshots {
+			if errs[i] != nil {
+				if firstErr == nil {
+					firstErr = errs[i]
+				}
+				continue
+			}
+			if snapshot.Basis.Normalized() == limits.BasisCost {
+				report = report.counting(installed[i])
+			}
+		}
+		return report, firstErr
+	}
+	var firstErr error
 	for _, snapshot := range snapshots {
 		installed, err := installer.InstallSnapshot(ctx, snapshot)
 		if err != nil {
-			failures = append(failures, err)
+			if firstErr == nil {
+				firstErr = err
+			}
 			continue
 		}
 		if snapshot.Basis.Normalized() == limits.BasisCost {
 			report = report.counting(installed)
 		}
 	}
-	if len(failures) > 0 {
-		return report, failures[0]
-	}
-	return report, l.conn.Ping(ctx)
+	return report, firstErr
 }
 
 func (r Report) counting(installed limits.Installed) Report {

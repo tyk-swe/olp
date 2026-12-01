@@ -131,9 +131,9 @@ func (w *exportWorker) run() {
 			}
 			control.ack <- w.drain(context.Background())
 		case span := <-w.spans:
-			w.push(context.Background(), span)
+			_ = w.push(context.Background(), span)
 		case <-ticker.C:
-			w.exportPending(context.Background())
+			_ = w.exportPending(context.Background())
 		}
 	}
 }

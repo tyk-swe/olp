@@ -14,7 +14,6 @@
     type Policy
   } from './api';
   import { type Definition } from '#lib/domain/guardrails/api.js';
-  import type { Project } from '#lib/domain/projects/api.js';
 
   let {
     action,
@@ -43,7 +42,7 @@
     error: string;
     phases: readonly Entry['phase'][];
     definitions: Definition[];
-    projects: Project[];
+    projects: readonly { id: string; name: string }[];
     policyName: string;
     project: string;
     entries: Entry[];

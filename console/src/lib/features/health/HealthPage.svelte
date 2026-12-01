@@ -30,6 +30,9 @@
   // Runtime generations and unresolved gateway epochs are installation-wide
   // reads, so they run only for principals the contract admits.
   const access = useRole();
+  const persistenceAllowed = $derived(
+    access.allows('GET /api/v1/usage/completeness')
+  );
   const epochsAllowed = $derived(
     access.allows('GET /api/v1/request-metadata/gateway-epochs')
   );
@@ -40,38 +43,47 @@
 
   const readiness = createQuery(() => ({
     queryKey: healthKeys.readiness(),
-    queryFn: () => getReadiness(),
+    queryFn: ({ signal }) => getReadiness(signal),
     refetchInterval
   }));
   const providers = createQuery(() => ({
     queryKey: healthKeys.providers(windowMinutes),
-    queryFn: () => listProviderHealth(windowMinutes),
+    queryFn: ({ signal }) => listProviderHealth(windowMinutes, signal),
     placeholderData: keepPreviousData,
     refetchInterval
   }));
   const persistence = createQuery(() => ({
     queryKey: healthKeys.persistence(),
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const end = new Date();
       const start = new Date(end.valueOf() - 24 * 60 * 60 * 1000);
-      return usageCompleteness({
-        start: start.toISOString(),
-        end: end.toISOString()
-      });
+      return usageCompleteness(
+        {
+          start: start.toISOString(),
+          end: end.toISOString()
+        },
+        signal
+      );
     },
+    enabled: persistenceAllowed,
     refetchInterval
   }));
   const generations = createQuery(() => ({
     queryKey: healthKeys.generations(generationPagination.cursor),
-    queryFn: () => listRuntimeGenerations(generationPagination.cursor),
+    queryFn: ({ signal }) =>
+      listRuntimeGenerations(generationPagination.cursor, signal),
     placeholderData: keepPreviousData,
     enabled: access.globalScope,
     refetchInterval
   }));
   const epochs = createQuery(() => ({
     queryKey: healthKeys.epochs(epochPagination.cursor),
-    queryFn: () =>
-      listRequestMetadataGatewayEpochs('unresolved', epochPagination.cursor),
+    queryFn: ({ signal }) =>
+      listRequestMetadataGatewayEpochs(
+        'unresolved',
+        epochPagination.cursor,
+        signal
+      ),
     placeholderData: keepPreviousData,
     enabled: epochsAllowed,
     refetchInterval
@@ -80,7 +92,7 @@
   const panels = $derived([
     readiness,
     providers,
-    persistence,
+    ...(persistenceAllowed ? [persistence] : []),
     ...(access.globalScope ? [generations] : []),
     ...(epochsAllowed ? [epochs] : [])
   ]);
@@ -142,7 +154,7 @@
   <ReadinessPanels
     readiness={readiness.data}
     observedAt={readiness.dataUpdatedAt}
-    {persistence}
+    persistence={persistenceAllowed ? persistence : null}
   />
 
   {#if epochsAllowed}

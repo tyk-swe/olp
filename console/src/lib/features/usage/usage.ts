@@ -2,6 +2,7 @@ import type { paths } from '#lib/management/schema.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { apiProblem, unwrap } from '#lib/management/http.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { compactQuery } from '#lib/management/query.js';
 import type { USAGE_DIMENSIONS } from '#lib/management/enums.js';
 
@@ -16,12 +17,14 @@ type UsageSeriesResult = components['schemas']['UsageTimeSeriesResponse'];
 type UsageBreakdownResult = components['schemas']['UsageBreakdownResponse'];
 
 export async function usageSummary(
-  filters: UsageFilters
+  filters: UsageFilters,
+  signal?: AbortSignal
 ): Promise<UsageSummary> {
   const { data, error, response } = await apiClient.GET(
     '/api/v1/usage/summary',
     {
-      params: { query: compactQuery(filters) }
+      params: { query: compactQuery(filters) },
+      signal
     }
   );
   return unwrap({ data, error, response });
@@ -29,11 +32,12 @@ export async function usageSummary(
 
 export async function usageSeries(
   filters: UsageFilters,
-  granularity: 'hour' | 'day'
+  granularity: 'hour' | 'day',
+  signal?: AbortSignal
 ): Promise<UsageSeriesResult> {
   const { data, error, response } = await apiClient.GET(
     '/api/v1/usage/time-series',
-    { params: { query: compactQuery({ ...filters, granularity }) } }
+    { params: { query: compactQuery({ ...filters, granularity }) }, signal }
   );
   return unwrap({ data, error, response });
 }
@@ -42,21 +46,28 @@ export type UsageDimension = (typeof USAGE_DIMENSIONS)[number];
 
 export async function usageBreakdown(
   filters: UsageFilters,
-  dimension: UsageDimension
+  dimension: UsageDimension,
+  signal?: AbortSignal
 ): Promise<UsageBreakdownResult> {
   const { data, error, response } = await apiClient.GET(
     '/api/v1/usage/breakdown',
-    { params: { query: compactQuery({ ...filters, dimension, limit: 50 }) } }
+    {
+      params: {
+        query: compactQuery({ ...filters, dimension, limit: DEFAULT_PAGE_SIZE })
+      },
+      signal
+    }
   );
   return unwrap({ data, error, response });
 }
 
 export async function usageCompleteness(
-  filters: UsageFilters
+  filters: UsageFilters,
+  signal?: AbortSignal
 ): Promise<UsageCompleteness> {
   const { data, error, response } = await apiClient.GET(
     '/api/v1/usage/completeness',
-    { params: { query: compactQuery(filters) } }
+    { params: { query: compactQuery(filters) }, signal }
   );
   return unwrap({ data, error, response });
 }

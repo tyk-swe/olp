@@ -109,8 +109,9 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 		}
 	}
 	var out [][]byte
-	for len(s.frames) > 0 {
-		first := s.frames[0]
+	released := 0
+	for released < len(s.frames) {
+		first := s.frames[released]
 		ready := true
 		for id, n := range first.textBytes {
 			if n > 0 && release[id] < n {
@@ -127,7 +128,13 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 			s.texts[id] = s.texts[id][n:]
 		}
 		s.bytes -= len(first.frame)
-		s.frames = s.frames[1:]
+		s.frames[released] = heldFrame{}
+		released++
+	}
+	if released > 0 {
+		remaining := copy(s.frames, s.frames[released:])
+		clear(s.frames[remaining:])
+		s.frames = s.frames[:remaining]
 	}
 	return out, nil
 }
@@ -141,18 +148,19 @@ func assistantText(deltas []Delta) []Segment {
 
 func (s *Stream) inspect(ctx context.Context) error {
 	request := s.request
-	request.Segments = assistantText(slices.Collect(func(yield func(Delta) bool) {
-		for _, id := range s.ids {
-			if !yield(Delta{ID: id, Text: s.masks.Restore(s.texts[id])}) {
-				return
-			}
-		}
-	}))
+	segments := make([]Segment, len(s.ids))
+	for i, id := range s.ids {
+		segments[i] = Segment{ID: id, Role: Assistant, Text: s.masks.Restore(s.texts[id])}
+	}
+	request.Segments = segments
 	result, err := s.engine.Evaluate(ctx, request, nil)
 	s.decisions = guardrailpolicy.MergeEvidence(s.decisions, result.Decisions)
-	changed := map[string]string{}
+	var changed map[string]string
 	for _, segment := range result.Segments {
 		if segment.Text != s.texts[segment.ID] {
+			if changed == nil {
+				changed = make(map[string]string)
+			}
 			changed[segment.ID] = segment.Text
 		}
 	}

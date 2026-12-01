@@ -72,7 +72,7 @@ func build(ctx context.Context, runtime *plugins.Runtime, dir string) (built, er
 	command := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-buildmode=c-shared", "-o", output.Name(), "./"+filepath.ToSlash(filepath.Clean(dir)))
 	command.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0", "GOFLAGS=")
 	if out, err := command.CombinedOutput(); err != nil {
-		return built{}, fmt.Errorf("building %s: %v\n%s", dir, err, out)
+		return built{}, fmt.Errorf("building %s: %w\n%s", dir, err, out)
 	}
 	module, err := os.ReadFile(output.Name())
 	if err != nil {

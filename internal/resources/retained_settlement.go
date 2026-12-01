@@ -310,9 +310,30 @@ func (s *Store) RecordRetainedObservation(ctx context.Context, r *Resource, o Re
 	return err
 }
 
+type pendingTokenQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 func (s *Store) CheckPendingTokenOwner(ctx context.Context, owner string) error {
+	return checkPendingTokenOwners(ctx, s.pool, []string{owner})
+}
+
+func (s *Store) CheckPendingTokenOwners(ctx context.Context, owners []string) error {
+	return checkPendingTokenOwners(ctx, s.pool, owners)
+}
+
+func checkPendingTokenOwners(ctx context.Context, q pendingTokenQuerier, owners []string) error {
+	unique := uniqueStrings(owners)
+	if len(unique) == 0 {
+		return nil
+	}
 	var pending bool
-	err := s.pool.QueryRow(ctx, `SELECT olp.has_pending_retained_tokens($1::uuid)`, owner).Scan(&pending)
+	var err error
+	if len(unique) == 1 {
+		err = q.QueryRow(ctx, `SELECT olp.has_pending_retained_tokens($1::uuid)`, unique[0]).Scan(&pending)
+	} else {
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM unnest($1::uuid[]) AS u(owner) WHERE olp.has_pending_retained_tokens(u.owner))`, unique).Scan(&pending)
+	}
 	if err != nil {
 		return err
 	}
@@ -320,6 +341,22 @@ func (s *Store) CheckPendingTokenOwner(ctx context.Context, owner string) error 
 		return ErrPendingUsage
 	}
 	return nil
+}
+
+func uniqueStrings(values []string) []string {
+	if len(values) <= 1 {
+		return values
+	}
+	seen := make(map[string]struct{}, len(values))
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		unique = append(unique, value)
+	}
+	return unique
 }
 
 func sameOptional(a, b *string) bool {

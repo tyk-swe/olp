@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/management/contract"
@@ -186,7 +187,7 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 		if err = json.Unmarshal(exported.Body, &destination); err != nil || destination.Digest == "" {
 			return SavedPlan{}, errors.New("destination export has no digest")
 		}
-		saved = SavedPlan{Version: 2, Destination: runner.Getenv("OLP_MANAGEMENT_URL"), DestinationDigest: destination.Digest, Document: data}
+		saved = SavedPlan{Version: 2, Destination: strings.TrimSuffix(runner.Getenv("OLP_MANAGEMENT_URL"), "/"), DestinationDigest: destination.Digest, Document: data}
 	case "apply":
 		if opts.one("plan-file") == "" {
 			return SavedPlan{}, errors.New("config apply requires --plan-file PLAN")
@@ -202,7 +203,7 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 		if err != nil || intentDigest != saved.IntentDigest {
 			return SavedPlan{}, errors.New("saved configuration intent changed; compute a new plan")
 		}
-		if saved.Destination != runner.Getenv("OLP_MANAGEMENT_URL") {
+		if strings.TrimSuffix(saved.Destination, "/") != strings.TrimSuffix(runner.Getenv("OLP_MANAGEMENT_URL"), "/") {
 			return SavedPlan{}, errors.New("saved plan was computed for a different destination")
 		}
 		if len(saved.Plan.Blockers) != 0 || len(saved.Plan.Conflicts) != 0 {

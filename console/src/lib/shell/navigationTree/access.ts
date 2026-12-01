@@ -25,6 +25,7 @@ export const ACCESS_SECTION: NavigationSection = {
       href: resolve('organizations'),
       icon: 'building',
       route: 'GET /api/v1/organizations',
+      controlPlane: true,
       description: 'The top level that projects belong to'
     },
     {

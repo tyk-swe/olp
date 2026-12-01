@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState } from '#test/mount.js';
@@ -50,4 +50,28 @@ it('keeps previous gateway epochs read only while the next page loads', async ()
   await eventually(() =>
     expect(findButton(target, 'Acknowledge epoch')?.disabled).toBe(true)
   );
+});
+
+it('skips usage completeness polling when the user lacks usage permission', async () => {
+  const requested = vi.fn<(path: string) => void>();
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      requested(path);
+      if (path === '/api/v1/health/ready')
+        return json({ status: 'ready', generation: 1 });
+      if (path === '/api/v1/provider-health')
+        return json({ window_minutes: 15, items: [] });
+      if (path === '/api/v1/runtime-generations') return json({ items: [] });
+      return json({ title: 'Forbidden', status: 403 }, 403);
+    },
+    ['read']
+  );
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+
+  await eventually(() =>
+    expect(target.textContent).toContain('Background workers')
+  );
+  expect(requested).not.toHaveBeenCalledWith('/api/v1/usage/completeness');
+  expect(target.textContent).not.toContain('Usage accounting');
 });

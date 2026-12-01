@@ -106,7 +106,8 @@ func TestProjectScopedLatencyKeepsRuleProject(t *testing.T) {
 	project := "01990000-0000-7000-8000-000000000004"
 	rule := signalRule{event: contract.NotificationEventRouteLatency, project: &project}
 	signal, err := latencySignal(rule, resolved(t, resolveLatency), reports.RouteLatencyObservation{Route: "route", Samples: 20})
-	if err != nil || signal.evidence["project_id"] != &project {
+	evidence, ok := signal.evidence.(routeLatencyEvidence)
+	if err != nil || !ok || evidence.ProjectID != &project {
 		t.Fatalf("global route measurement lost its project-scoped rule boundary, error %v", err)
 	}
 }

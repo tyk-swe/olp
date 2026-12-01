@@ -61,7 +61,7 @@
     const cursor = pagination.cursor;
     return {
       queryKey: discountKeys.page(cursor),
-      queryFn: () => listDiscounts(cursor),
+      queryFn: ({ signal }) => listDiscounts(cursor, signal),
       placeholderData: keepPreviousData
     };
   });

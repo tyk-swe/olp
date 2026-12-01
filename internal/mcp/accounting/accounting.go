@@ -46,7 +46,6 @@ const (
 	StatusOutcomeUnknown   Status = "outcome_unknown"
 	StatusSettled          Status = "settled"
 	StatusNotAccepted      Status = "not_accepted"
-	StatusRefusedUnpriced  Status = "refused_unpriced"
 	StatusGuardrailBlocked Status = "guardrail_blocked"
 )
 

@@ -14,9 +14,25 @@ import (
 
 func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 
+func (runner Runner) clientEnvHelp() error {
+	_, err := fmt.Fprintln(runner.Out, "usage: olp client-env CLIENT --url ORIGIN --key-file FILE [--model ROUTE] [--format FORMAT] [--surface SURFACE] [--output FILE]\nClients: openai, anthropic, gemini, claude-code, gemini-cli, codex, openai-agents, vercel, langchain, llamaindex\nFormats: shell, javascript, python, go (frameworks use javascript)\nSurfaces: openai, anthropic, gemini")
+	return err
+}
+
 func (runner Runner) clientEnv(args []string) error {
 	if len(args) == 0 {
 		return errors.New("client-env requires a client name")
+	}
+	if args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+		return runner.clientEnvHelp()
+	}
+	for _, arg := range args[1:] {
+		if arg == "--" {
+			break
+		}
+		if arg == "--help" || arg == "-h" {
+			return runner.clientEnvHelp()
+		}
 	}
 	clientName := args[0]
 	switch clientName {

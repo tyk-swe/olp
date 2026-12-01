@@ -66,5 +66,8 @@ func (s *Server) mapGenerationResultReferences(ctx context.Context, x *Call, own
 }
 
 func (s *Server) mapGenerationReferenceFrame(ctx context.Context, x *Call, owner resultOwner, frame []byte) ([]byte, error) {
+	if !generationrefs.FrameHasReferenceCandidate(frame) {
+		return frame, nil
+	}
 	return generationrefs.ProjectFrame(frame, oif.Limits{MaxBytes: int(s.Config.MaxEventBytes)}, s.generationResultResolver(ctx, x, owner))
 }

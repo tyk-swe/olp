@@ -28,12 +28,13 @@ const (
 
 type snapshot[T any] struct {
 	Value       T
+	Err         error
 	LastAttempt time.Time
 	LastSuccess time.Time
 }
 
 func (s snapshot[T]) current(now time.Time) bool {
-	return !s.LastSuccess.IsZero() && now.Sub(s.LastSuccess) <= snapshotStaleAfter && s.LastSuccess.Equal(s.LastAttempt)
+	return s.Err == nil && !s.LastSuccess.IsZero() && now.Sub(s.LastSuccess) <= snapshotStaleAfter && s.LastSuccess.Equal(s.LastAttempt)
 }
 
 func (s snapshot[T]) age(now time.Time) float64 {
@@ -72,7 +73,7 @@ func record[T any](latest *atomic.Pointer[snapshot[T]], value T, err error) {
 	now := time.Now()
 	if err != nil {
 		previous := latest.Load()
-		latest.Store(&snapshot[T]{Value: previous.Value, LastAttempt: now, LastSuccess: previous.LastSuccess})
+		latest.Store(&snapshot[T]{Value: previous.Value, Err: err, LastAttempt: now, LastSuccess: previous.LastSuccess})
 		return
 	}
 	latest.Store(&snapshot[T]{Value: value, LastAttempt: now, LastSuccess: now})

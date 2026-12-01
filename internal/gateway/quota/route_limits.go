@@ -12,6 +12,13 @@ import (
 )
 
 func (a *Admission) ReserveRouteLimits(ctx context.Context, authority *keyauthority.Authority, route string, estimate int64, ttl time.Duration, hold CostReservation, costChecked *bool) (*admission.Lease, *fault.Error) {
+	tracker := &pendingTracker{costChecked: *costChecked}
+	lease, err := a.reserveRouteLimits(ctx, authority, route, estimate, ttl, hold, tracker)
+	*costChecked = tracker.costChecked
+	return lease, err
+}
+
+func (a *Admission) reserveRouteLimits(ctx context.Context, authority *keyauthority.Authority, route string, estimate int64, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
 	policy := authority.Policy.RouteLimits[route]
 	if !policy.Limited() {
 		return nil, nil
@@ -24,15 +31,15 @@ func (a *Admission) ReserveRouteLimits(ctx context.Context, authority *keyauthor
 		Cost: limits.Budget(basis, policy.DailyCostLimit, policy.WeeklyCostLimit, policy.MonthlyCostLimit, authority.BudgetIncreases[owner]),
 	})
 	if policy.TokensPerMinute != nil {
-		if e := a.checkPendingTokenAccounting(ctx, owner); e != nil {
+		if e := tracker.checkToken(ctx, a, owner); e != nil {
 			return nil, e
 		}
 	}
 	if policy.CostBudgeted() {
-		if e := a.checkCostAccountingOnce(ctx, costChecked); e != nil {
+		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 			return nil, e
 		}
-		if e := a.CheckPendingCostAccounting(ctx, owner); e != nil {
+		if e := tracker.checkCost(ctx, a, owner); e != nil {
 			return nil, e
 		}
 	}

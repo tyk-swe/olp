@@ -8,7 +8,6 @@
     type CalculatorForm
   } from './calculatorUsage';
   import type { listProviders } from '#lib/domain/providers/api.js';
-  import type { Project } from '#lib/domain/projects/api.js';
 
   let {
     form = $bindable(),
@@ -19,7 +18,7 @@
   }: {
     form: CalculatorForm;
     providers: Awaited<ReturnType<typeof listProviders>>;
-    projects: Project[];
+    projects: readonly { id: string; name: string }[];
     busy: boolean;
     onSubmit: () => void;
   } = $props();

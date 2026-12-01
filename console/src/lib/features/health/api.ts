@@ -20,11 +20,15 @@ export type RequestMetadataGatewayEpochState =
 
 export async function listRequestMetadataGatewayEpochs(
   state: RequestMetadataGatewayEpochState,
-  cursor?: string
+  cursor?: string,
+  signal?: AbortSignal
 ): Promise<CursorPage<RequestMetadataGatewayEpoch>> {
   const { data, error, response } = await apiClient.GET(
     '/api/v1/request-metadata/gateway-epochs',
-    { params: { query: { state, cursor, limit: GATEWAY_EPOCH_PAGE_SIZE } } }
+    {
+      params: { query: { state, cursor, limit: GATEWAY_EPOCH_PAGE_SIZE } },
+      signal
+    }
   );
   return unwrapPage({ data, error, response });
 }
@@ -39,12 +43,18 @@ export async function acknowledgeRequestMetadataGatewayEpoch(
   return unwrap({ data, error, response });
 }
 
-export async function getReadiness(): Promise<Readiness> {
-  const { data, error, response } = await apiClient.GET('/api/v1/health/ready');
+export async function getReadiness(signal?: AbortSignal): Promise<Readiness> {
+  const { data, error, response } = await apiClient.GET(
+    '/api/v1/health/ready',
+    { signal }
+  );
   return unwrap({ data, error, response });
 }
 
-export async function listProviderHealth(windowMinutes = 15): Promise<{
+export async function listProviderHealth(
+  windowMinutes = 15,
+  signal?: AbortSignal
+): Promise<{
   window_minutes: number;
   items: ProviderHealth[];
 }> {
@@ -57,7 +67,8 @@ export async function listProviderHealth(windowMinutes = 15): Promise<{
           cursor,
           limit: PROVIDER_HEALTH_PAGE_SIZE
         }
-      }
+      },
+      signal
     });
     const page = unwrap(response);
     responseWindow = page.window_minutes;

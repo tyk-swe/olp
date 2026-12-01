@@ -496,6 +496,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
 		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectors.NewAuth(&policy, func(string) string { return "" }),
 		Egress: &policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: log,
+		Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 	})}
 	admission, ledger := money.Scripted(t)
 	dependencies.Admission = admission

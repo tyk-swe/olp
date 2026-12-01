@@ -69,16 +69,28 @@
   let publishCardId = $state('');
   let revisionDraft = $state(emptyRateCardRevisionDraft());
 
-  const organizations = createQuery(organizationQueries.all);
-  const projects = createQuery(projectQueries.all);
-  const providerKinds = createQuery(providerQueries.kinds);
-  const providerVendors = createQuery(providerQueries.vendors);
+  const organizations = createQuery(() => ({
+    ...organizationQueries.all(),
+    enabled: canEdit
+  }));
+  const projects = createQuery(() => ({
+    ...projectQueries.memberships(),
+    enabled: canEdit
+  }));
+  const providerKinds = createQuery(() => ({
+    ...providerQueries.kinds(),
+    enabled: canEdit
+  }));
+  const providerVendors = createQuery(() => ({
+    ...providerQueries.vendors(),
+    enabled: canEdit
+  }));
 
   const cards = createQuery(() => {
     const cursor = pagination.cursor;
     return {
       queryKey: rateCardKeys.page(cursor),
-      queryFn: () => listRateCards(cursor),
+      queryFn: ({ signal }) => listRateCards(cursor, signal),
       placeholderData: keepPreviousData
     };
   });

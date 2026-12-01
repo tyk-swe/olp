@@ -2016,6 +2016,9 @@
     },
     "/api/v1/delegation-options": {
       "get": {
+        "tags": [
+          "agents"
+        ],
         "operationId": "get_delegation_options",
         "parameters": [
           {

@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -435,4 +437,59 @@ func TestValidateEvidenceSubmissionAndJSONHelpers(t *testing.T) {
 			t.Fatalf("unpinned model should fail with ErrContract, got %v", err)
 		}
 	})
+}
+
+type fakeBoolRow struct {
+	val bool
+	err error
+}
+
+func (r fakeBoolRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	dst, ok := dest[0].(*bool)
+	if !ok {
+		return errors.New("unexpected scan destination")
+	}
+	*dst = r.val
+	return nil
+}
+
+type fakePendingTokenQuerier struct {
+	sqls    []string
+	args    [][]any
+	pending bool
+}
+
+func (f *fakePendingTokenQuerier) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+	f.sqls = append(f.sqls, sql)
+	f.args = append(f.args, args)
+	return fakeBoolRow{val: f.pending}
+}
+
+func TestCheckPendingTokenOwnersBatchesAndDeduplicates(t *testing.T) {
+	t.Parallel()
+	const id1 = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
+	const id2 = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608"
+
+	q := &fakePendingTokenQuerier{pending: false}
+	if err := checkPendingTokenOwners(t.Context(), q, []string{id1, id2, id1}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(q.sqls) != 1 || !strings.Contains(q.sqls[0], "unnest($1::uuid[])") {
+		t.Fatalf("queries = %v, want 1 unnest query", q.sqls)
+	}
+	passed, _ := q.args[0][0].([]string)
+	if len(passed) != 2 || passed[0] != id1 || passed[1] != id2 {
+		t.Fatalf("passed owners = %v, want deduplicated [%s %s]", passed, id1, id2)
+	}
+
+	qSingle := &fakePendingTokenQuerier{pending: true}
+	if err := checkPendingTokenOwners(t.Context(), qSingle, []string{id1, id1}); !errors.Is(err, ErrPendingUsage) {
+		t.Fatalf("err = %v, want ErrPendingUsage", err)
+	}
+	if len(qSingle.sqls) != 1 || strings.Contains(qSingle.sqls[0], "unnest") {
+		t.Fatalf("single deduplicated owner ran %v, want single-owner SQL", qSingle.sqls)
+	}
 }

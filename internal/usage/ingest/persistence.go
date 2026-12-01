@@ -247,8 +247,9 @@ func persistEventTx(ctx context.Context, tx pgx.Tx, accepted usage.AccountingEve
 		return Persisted{}, fmt.Errorf("persist request metadata anchor: %w", err)
 	}
 	supply := map[string]limits.Snapshot{}
+	singleAttempt := len(validated.Attempts) == 1
 	for _, attempt := range validated.Attempts {
-		charge, err := insertFact(ctx, tx, ev, attempt)
+		charge, err := insertFact(ctx, tx, ev, attempt, singleAttempt)
 		if err != nil {
 			return Persisted{}, err
 		}
@@ -263,8 +264,10 @@ func persistEventTx(ctx context.Context, tx pgx.Tx, accepted usage.AccountingEve
 	for _, owner := range slices.Sorted(maps.Keys(supply)) {
 		snapshots = append(snapshots, supply[owner])
 	}
-	if _, err = tx.Exec(ctx, recomputeMarkersSQL, ev.RequestID); err != nil {
-		return Persisted{}, fmt.Errorf("recompute usage markers: %w", err)
+	if !singleAttempt {
+		if _, err = tx.Exec(ctx, recomputeMarkersSQL, ev.RequestID); err != nil {
+			return Persisted{}, fmt.Errorf("recompute usage markers: %w", err)
+		}
 	}
 	if err = markReceiptPersisted(ctx, tx, ev); err != nil {
 		return Persisted{}, err

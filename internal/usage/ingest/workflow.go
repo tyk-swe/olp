@@ -111,7 +111,7 @@ ON CONFLICT DO NOTHING RETURNING event_id::text`, event.EventID, event.RequestID
 		if attempt.Usage.Evidence.Observed() || attempt.Usage.Evidence.Uncertain() {
 			return Persisted{}, debits.ErrConflict
 		}
-		if _, err := insertFact(ctx, tx, event, attempt); err != nil {
+		if _, err := insertFact(ctx, tx, event, attempt, false); err != nil {
 			return Persisted{}, err
 		}
 	}
@@ -184,7 +184,7 @@ func PersistWorkflowAttempt(ctx context.Context, pool *pgxpool.Pool, event *usag
 	if exists {
 		return nil, debits.ErrConflict
 	}
-	charge, err := insertFact(ctx, tx, event, attempt)
+	charge, err := insertFact(ctx, tx, event, attempt, false)
 	if err != nil {
 		return nil, err
 	}

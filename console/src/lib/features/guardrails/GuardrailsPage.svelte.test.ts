@@ -70,8 +70,10 @@ for (const editor of [
         async (request) => {
           const path = new URL(request.url).pathname;
           if (request.method === 'GET') {
-            if (path === '/api/v1/projects')
-              return json({ items: [{ id: 'project', name: 'Project' }] });
+            if (path === '/api/v1/project-memberships')
+              return json({
+                items: [{ id: 'project', name: 'Project', role: 'manager' }]
+              });
             if (path === '/api/v1/guardrail-attachments')
               return json({ items: [] });
             return json({ items: [savedOriginal(), other] });
@@ -259,8 +261,10 @@ it('replaces an attachment atomically and retains its displayed revision when pu
         return json({
           items: [{ ...original, active_revision_id: 'next', retired_at: null }]
         });
-      if (path === '/api/v1/projects')
-        return json({ items: [{ id: 'project', name: 'Project' }] });
+      if (path === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'project', name: 'Project', role: 'manager' }]
+        });
       return json({ items: [] });
     },
     ['read', 'configure']
@@ -400,8 +404,10 @@ it.each(
           writes(request);
           return json(other);
         }
-        if (new URL(request.url).pathname === '/api/v1/projects')
-          return json({ items: [{ id: 'project', name: 'Project' }] });
+        if (new URL(request.url).pathname === '/api/v1/project-memberships')
+          return json({
+            items: [{ id: 'project', name: 'Project', role: 'manager' }]
+          });
         if (new URL(request.url).pathname === `/api/v1/${path}`)
           return json({
             items: [
@@ -635,8 +641,10 @@ it('retries a failed policy save and activation with the same idempotency key', 
     async (request) => {
       const path = new URL(request.url).pathname;
       if (request.method === 'GET') {
-        if (path === '/api/v1/projects')
-          return json({ items: [{ id: 'project', name: 'Project' }] });
+        if (path === '/api/v1/project-memberships')
+          return json({
+            items: [{ id: 'project', name: 'Project', role: 'manager' }]
+          });
         if (path === '/api/v1/guardrail-attachments')
           return json({ items: [] });
         return json({ items: [original, other] });
@@ -698,13 +706,21 @@ it('retries a failed policy save and activation with the same idempotency key', 
   expect(activateRetryKey).toBe(activateKey);
 });
 
-it('lists checks for a user who may not list projects', async () => {
+it('lists checks and loads projects via memberships without calling owner-only projects endpoint', async () => {
+  const requested = vi.fn<(path: string) => void>();
   serve(
-    (request) =>
-      new URL(request.url).pathname === '/api/v1/projects'
-        ? json({ title: 'Forbidden', status: 403 }, 403)
-        : json({ items: [original] }),
-    ['read']
+    (request) => {
+      const path = new URL(request.url).pathname;
+      requested(path);
+      if (path === '/api/v1/projects')
+        return json({ title: 'Forbidden', status: 403 }, 403);
+      if (path === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'project', name: 'Operator project', role: 'manager' }]
+        });
+      return json({ items: [original] });
+    },
+    ['read', 'configure']
   );
   const { target } = mountWithState(
     GuardrailsPage,
@@ -712,4 +728,10 @@ it('lists checks for a user who may not list projects', async () => {
     { attach: true }
   );
   await eventually(() => expect(target.textContent).toContain('Original'));
+  expect(requested).not.toHaveBeenCalledWith('/api/v1/projects');
+  clickButton(target, 'New check');
+  await eventually(() =>
+    expect(target.textContent).toContain('Operator project')
+  );
+  expect(requested).not.toHaveBeenCalledWith('/api/v1/projects');
 });

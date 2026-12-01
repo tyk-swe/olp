@@ -359,7 +359,8 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 			Client: h.gateway.Egress.Client(kernel.UpstreamHeaderTimeout),
 			Auth:   connectors.NewAuth(h.gateway.Egress, func(string) string { return "" }),
 			Egress: h.gateway.Egress, Spool: h.deps.Staging, MaxResponseBytes: 1 << 20,
-			Log: slog.New(slog.DiscardHandler),
+			Log:  slog.New(slog.DiscardHandler),
+			Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 		})}
 		gateway.Register(h.gateway, mux, h.deps, &mediaDeps)
 		done := make(chan struct{}, 1)

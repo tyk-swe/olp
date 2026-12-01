@@ -30,6 +30,7 @@ import (
 
 type MaintenanceOptions struct {
 	DryRun            bool
+	SkipConsole       bool
 	RetirementVersion int
 	AccountEmail      string
 	PasswordFile      string
@@ -155,14 +156,14 @@ func Maintenance(ctx context.Context, c Config, command string, options Maintena
 	}
 	report := map[string]any{"ok": true, "installation_id": installation, "valkey_namespace": coordination.Namespace(installation), "active_version": keys.Active, "stored_versions": versions, "reencrypted": rotated, "dry_run": options.DryRun}
 	if command == "doctor" {
-		if err := inspectDoctor(ctx, c, report); err != nil {
+		if err := inspectDoctor(ctx, c, options.SkipConsole, report); err != nil {
 			return err
 		}
 	}
 	return json.NewEncoder(output).Encode(report)
 }
 
-func inspectDoctor(ctx context.Context, c Config, report map[string]any) error {
+func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[string]any) error {
 	referenceCatalog, err := catalog.Embedded()
 	if err != nil {
 		return err
@@ -187,14 +188,18 @@ func inspectDoctor(ctx context.Context, c Config, report map[string]any) error {
 			return err
 		}
 	}
-	if _, err := os.Stat(filepath.Join(c.ConsoleDir, "index.html")); err != nil {
-		return errors.New("console index.html is unavailable")
+	if !skipConsole {
+		if _, err := os.Stat(filepath.Join(c.ConsoleDir, "index.html")); err != nil {
+			return errors.New("console index.html is unavailable")
+		}
+		_, closeAssets, err := console.Handler(c.ConsoleDir)
+		if err != nil {
+			return err
+		}
+		if err := closeAssets(); err != nil {
+			return err
+		}
 	}
-	_, closeAssets, err := console.Handler(c.ConsoleDir)
-	if err != nil {
-		return err
-	}
-	closeAssets()
 	if c.ConnectorConfigFile != "" {
 		policy := egress.Policy{AllowedNetworks: c.ProviderEgressAllowCIDRs, PlainHTTPHosts: c.ProviderEgressAllowHTTPHosts}
 		if _, err = providers.LoadMounted(c.ConnectorConfigFile, &policy); err != nil {

@@ -313,9 +313,7 @@ export type PricingRevisionFormValues = PriceFieldValues & {
   effectiveAt: string;
 };
 
-export function priceRevisionDraft(
-  values: PricingRevisionFormValues
-): PriceDraft {
+function priceRevisionDraft(values: PricingRevisionFormValues): PriceDraft {
   return {
     provider_kind: values.providerKind as PriceDraft['provider_kind'],
     vendor_id: values.vendorId || null,
@@ -327,7 +325,7 @@ export function priceRevisionDraft(
   };
 }
 
-export function hasAnyPrice(price: PriceDraft): boolean {
+function hasAnyPrice(price: PriceDraft): boolean {
   return Boolean(
     price.input_per_million ||
     price.output_per_million ||

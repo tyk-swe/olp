@@ -93,7 +93,7 @@ export async function enrollPassword(
   return unwrap({ data, error, response });
 }
 
-export async function beginOidcReauthentication(
+async function beginOidcReauthentication(
   purpose: RecentAuthenticationPurpose,
   resourceId?: string
 ): Promise<string> {

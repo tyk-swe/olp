@@ -265,5 +265,5 @@ func (x *Call) requiresParameters() bool {
 	} else if x.request.release != nil {
 		snapshot = x.request.release.Snapshot()
 	}
-	return snapshot != nil && (requires(snapshot.InstallationPolicy()) || requires(snapshot.KeyPolicy(x.keyID)))
+	return snapshot.RequiresParameters(x.keyID)
 }

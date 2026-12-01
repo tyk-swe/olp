@@ -12,6 +12,10 @@ import {
   createHeaders,
   mutationHeaders
 } from '#lib/management/http.js';
+import {
+  COLLECTION_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE
+} from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { PublicationCommand, PublicationIdentity } from './form';
 
@@ -82,18 +86,20 @@ export const getRevision = async (
       params: { path: { publication_id: id, revision_id: revision } }
     })
   );
-export const listServers = () =>
+export const listServers = (signal?: AbortSignal) =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/mcp-servers', {
-        params: { query: { cursor, limit: 200 } }
+        params: { query: { cursor, limit: COLLECTION_PAGE_SIZE } },
+        signal
       })
     )
   );
-export const getServer = async (id: string) =>
+export const getServer = async (id: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/mcp-servers/{server_id}', {
-      params: { path: { server_id: id } }
+      params: { path: { server_id: id } },
+      signal
     })
   );
 export async function saveServer(
@@ -111,38 +117,63 @@ export async function saveServer(
     })
   );
 }
-export const listRuns = async (project?: string, cursor?: string) =>
+export const listRuns = async (
+  project?: string,
+  cursor?: string,
+  signal?: AbortSignal
+) =>
   unwrapPage(
     await apiClient.GET('/api/v1/agent-runs', {
-      params: { query: { project_id: project || undefined, cursor, limit: 50 } }
+      params: {
+        query: {
+          project_id: project || undefined,
+          cursor,
+          limit: DEFAULT_PAGE_SIZE
+        }
+      },
+      signal
     })
   );
 
-export const getRun = async (runID: string) =>
+export const getRun = async (runID: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/agent-runs/{run_id}', {
-      params: { path: { run_id: runID } }
+      params: { path: { run_id: runID } },
+      signal
     })
   );
 
-export const listTasks = async (project?: string, cursor?: string) =>
+export const listTasks = async (
+  project?: string,
+  cursor?: string,
+  signal?: AbortSignal
+) =>
   unwrapPage(
     await apiClient.GET('/api/v1/a2a-tasks', {
-      params: { query: { project_id: project || undefined, cursor, limit: 50 } }
+      params: {
+        query: {
+          project_id: project || undefined,
+          cursor,
+          limit: DEFAULT_PAGE_SIZE
+        }
+      },
+      signal
     })
   );
 
-export const getTask = async (taskID: string) =>
+export const getTask = async (taskID: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/a2a-tasks/{task_id}', {
-      params: { path: { task_id: taskID } }
+      params: { path: { task_id: taskID } },
+      signal
     })
   );
 
 export const listDelegations = async (
   project?: string,
   cursor?: string,
-  delegationID?: string
+  delegationID?: string,
+  signal?: AbortSignal
 ) =>
   unwrapPage(
     await apiClient.GET('/api/v1/agent-delegations', {
@@ -151,23 +182,26 @@ export const listDelegations = async (
           project_id: project || undefined,
           delegation_id: delegationID || undefined,
           cursor,
-          limit: 50
+          limit: DEFAULT_PAGE_SIZE
         }
-      }
+      },
+      signal
     })
   );
 
 export const listRunSpans = async (
   runID: string,
   cursor?: string,
-  spanID?: string
+  spanID?: string,
+  signal?: AbortSignal
 ) =>
   unwrapPage(
     await apiClient.GET('/api/v1/agent-runs/{run_id}/spans', {
       params: {
         path: { run_id: runID },
-        query: { cursor, limit: 50, span_id: spanID }
-      }
+        query: { cursor, limit: DEFAULT_PAGE_SIZE, span_id: spanID }
+      },
+      signal
     })
   );
 
@@ -175,17 +209,29 @@ export type InvestigationWrite = components['schemas']['InvestigationWrite'];
 export type InvestigationEvidence =
   components['schemas']['InvestigationEvidence'];
 
-export const listInvestigations = async (project?: string, cursor?: string) =>
+export const listInvestigations = async (
+  project?: string,
+  cursor?: string,
+  signal?: AbortSignal
+) =>
   unwrapPage(
     await apiClient.GET('/api/v1/investigations', {
-      params: { query: { project_id: project || undefined, cursor, limit: 50 } }
+      params: {
+        query: {
+          project_id: project || undefined,
+          cursor,
+          limit: DEFAULT_PAGE_SIZE
+        }
+      },
+      signal
     })
   );
 
-export const getInvestigation = async (id: string) =>
+export const getInvestigation = async (id: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/investigations/{investigation_id}', {
-      params: { path: { investigation_id: id } }
+      params: { path: { investigation_id: id } },
+      signal
     })
   );
 
@@ -200,17 +246,29 @@ export const createInvestigation = async (
     })
   );
 
-export const listExposures = async (key?: string, cursor?: string) =>
+export const listExposures = async (
+  key?: string,
+  cursor?: string,
+  signal?: AbortSignal
+) =>
   unwrapPage(
     await apiClient.GET('/api/v1/execution-debits', {
-      params: { query: { api_key_id: key || undefined, cursor, limit: 50 } }
+      params: {
+        query: {
+          api_key_id: key || undefined,
+          cursor,
+          limit: DEFAULT_PAGE_SIZE
+        }
+      },
+      signal
     })
   );
 
 export const listToolCalls = async (
   project?: string,
   key?: string,
-  cursor?: string
+  cursor?: string,
+  signal?: AbortSignal
 ) =>
   unwrapPage(
     await apiClient.GET('/api/v1/mcp-tool-calls', {
@@ -219,9 +277,10 @@ export const listToolCalls = async (
           project_id: project || undefined,
           api_key_id: key || undefined,
           cursor,
-          limit: 50
+          limit: DEFAULT_PAGE_SIZE
         }
-      }
+      },
+      signal
     })
   );
 
@@ -389,10 +448,11 @@ export const retireServer = async (
       }
     })
   );
-export const getToolCall = async (id: string) =>
+export const getToolCall = async (id: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/mcp-tool-calls/{call_id}', {
-      params: { path: { call_id: id } }
+      params: { path: { call_id: id } },
+      signal
     })
   );
 export const resolveToolCall = async (
@@ -422,49 +482,14 @@ export const cancelRemoteTask = async (id: string) =>
     })
   );
 
-export type MCPExecutableList = components['schemas']['MCPExecutableList'];
-export type MCPExecutablePermission =
-  components['schemas']['MCPExecutablePermission'];
-
-export async function listMCPExecutables(
-  signal?: AbortSignal
-): Promise<MCPExecutableList> {
-  return unwrap(await apiClient.GET('/api/v1/mcp-executables', { signal }));
-}
-
-export async function reviewMCPExecutable(
-  name: string
-): Promise<MCPExecutablePermission> {
-  return unwrap(
-    await apiClient.POST('/api/v1/mcp-executables/{executable}/review', {
-      params: { path: { executable: name } }
-    })
-  );
-}
-
-export async function permitMCPExecutable(
-  review: MCPExecutablePermission
-): Promise<MCPExecutablePermission> {
-  return unwrap(
-    await apiClient.POST('/api/v1/mcp-executables/{executable}/permit', {
-      params: { path: { executable: review.name } },
-      body: { digest: review.digest, acknowledge_risk: true }
-    })
-  );
-}
-
-export async function revokeMCPExecutable(
-  review: MCPExecutablePermission
-): Promise<void> {
-  ensureOk(
-    await apiClient.DELETE(
-      '/api/v1/mcp-executables/{executable}/permissions/{digest}',
-      {
-        params: { path: { executable: review.name, digest: review.digest } }
-      }
-    )
-  );
-}
+export {
+  listMCPExecutables,
+  permitMCPExecutable,
+  reviewMCPExecutable,
+  revokeMCPExecutable,
+  type MCPExecutableList,
+  type MCPExecutablePermission
+} from './executables/api';
 
 export function needsReauthentication(error: unknown): boolean {
   return error instanceof ApiProblem && error.problem.status === 428;

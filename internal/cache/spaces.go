@@ -5,10 +5,12 @@ package cache
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
@@ -141,6 +143,38 @@ redis.call('EXPIRE', KEYS[1], ARGV[2])
 return 1
 `
 
+type luaScript struct {
+	source string
+	digest string
+}
+
+func newLuaScript(source string) luaScript {
+	sum := sha1.Sum([]byte(source))
+	return luaScript{source: source, digest: hex.EncodeToString(sum[:])}
+}
+
+var (
+	lookupLua = newLuaScript(lookupScript)
+	putLua    = newLuaScript(putScript)
+)
+
+func (s *Store) evalScript(ctx context.Context, script luaScript, numKeys int, args ...string) (any, error) {
+	keysArg := strconv.Itoa(numKeys)
+	value, err := s.Client.Do(ctx, append([]string{"EVALSHA", script.digest, keysArg}, args...)...)
+	if err == nil || !shouldFallbackToEval(err) {
+		return value, err
+	}
+	return s.Client.Do(ctx, append([]string{"EVAL", script.source, keysArg}, args...)...)
+}
+
+func shouldFallbackToEval(err error) bool {
+	if command, ok := errors.AsType[*coordination.CommandError](err); ok {
+		return !command.Ambiguous && command.Cause != nil && strings.Contains(command.Cause.Error(), "NOSCRIPT")
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "NOSCRIPT") || strings.Contains(strings.ToLower(msg), "unsupported")
+}
+
 func (s *Store) resolve(ctx context.Context, space Space, canonical []byte, read bool) (Ticket, string, error) {
 	readFlag := "0"
 	if read {
@@ -153,7 +187,8 @@ func (s *Store) resolve(ctx context.Context, space Space, canonical []byte, read
 	if space.NamedRoute != "" && space.NamedRoute != space.Route {
 		generations = append(generations, s.generationKey("route", space.NamedRoute))
 	}
-	args := append([]string{"EVAL", lookupScript, strconv.Itoa(len(generations))}, generations...)
+	args := make([]string, 0, len(generations)*2+3)
+	args = append(args, generations...)
 	for range generations {
 		nonce, err := randomHex(16)
 		if err != nil {
@@ -162,7 +197,7 @@ func (s *Store) resolve(ctx context.Context, space Space, canonical []byte, read
 		args = append(args, nonce)
 	}
 	args = append(args, base, s.digest(space), readFlag)
-	result, err := s.Client.Do(ctx, args...)
+	result, err := s.evalScript(ctx, lookupLua, len(generations), args...)
 	if err != nil {
 		return Ticket{}, "", ErrUnavailable
 	}
@@ -300,8 +335,7 @@ func (s *Store) Put(ctx context.Context, ticket Ticket, entry Entry, policy cach
 		}
 		vectorArg = vectorBytes(vector)
 	}
-	args := []string{"EVAL", putScript, "1", ticket.Key, string(blob), strconv.Itoa(ttl), s.vectorBucket(ticket), vectorArg}
-	if _, err = s.Client.Do(ctx, args...); err != nil {
+	if _, err = s.evalScript(ctx, putLua, 1, ticket.Key, string(blob), strconv.Itoa(ttl), s.vectorBucket(ticket), vectorArg); err != nil {
 		return ErrUnavailable
 	}
 	return nil

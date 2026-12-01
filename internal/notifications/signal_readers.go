@@ -23,6 +23,87 @@ var errSignalLimit = errors.New("notification signal scope exceeds its bound")
 
 var errSignalUnavailable = errors.New("notification signal source is unavailable")
 
+type signalEvidence interface{ isSignalEvidence() }
+
+type budgetExhaustedEvidence struct {
+	SubjectKind string  `json:"subject_kind"`
+	SubjectID   string  `json:"subject_id"`
+	SubjectName string  `json:"subject_name"`
+	ProjectID   *string `json:"project_id"`
+	WindowKind  string  `json:"window_kind"`
+	WindowID    int64   `json:"window_id"`
+	Accrued     string  `json:"accrued"`
+	Limit       string  `json:"limit"`
+}
+
+type providerErrorEvidence struct {
+	ProviderID    string  `json:"provider_id"`
+	ProviderName  string  `json:"provider_name"`
+	Samples       int64   `json:"samples"`
+	FailureRatio  *string `json:"failure_ratio"`
+	WindowSeconds int     `json:"window_seconds"`
+}
+
+type credentialFailureEvidence struct {
+	CredentialVersionID    string `json:"credential_version_id"`
+	ProviderID             string `json:"provider_id"`
+	AuthenticationFailures int64  `json:"authentication_failures"`
+	Samples                int64  `json:"samples"`
+	WindowSeconds          int    `json:"window_seconds"`
+}
+
+type routeLatencyEvidence struct {
+	RouteSlug     string        `json:"route_slug"`
+	ProjectID     *string       `json:"project_id"`
+	Samples       int64         `json:"samples"`
+	Metric        latencyMetric `json:"metric"`
+	P95MS         *string       `json:"p95_ms"`
+	WindowSeconds int           `json:"window_seconds"`
+}
+
+type workerStaleEvidence struct {
+	Task              string `json:"task"`
+	Region            string `json:"region,omitempty"`
+	AgeSeconds        string `json:"age_seconds"`
+	StaleAfterSeconds int64  `json:"stale_after_seconds"`
+}
+
+type runtimeInstallEvidence struct {
+	GatewayInstance     string `json:"gateway_instance"`
+	DesiredGeneration   int64  `json:"desired_generation"`
+	InstalledGeneration int64  `json:"installed_generation"`
+}
+
+type circuitEvidence struct {
+	ProviderID   string `json:"provider_id"`
+	ProviderName string `json:"provider_name"`
+	Open         bool   `json:"open"`
+	OpenUntil    string `json:"open_until,omitempty"`
+}
+
+type retirementEvidence struct {
+	RouteSlug     string        `json:"route_slug"`
+	ProjectID     *string       `json:"project_id"`
+	ProviderID    string        `json:"provider_id"`
+	ProviderModel string        `json:"provider_model"`
+	RetiresAt     *catalog.Date `json:"retires_at"`
+	Replacement   string        `json:"replacement"`
+}
+
+type recoveryEvidence struct {
+	RecoveryReason string `json:"recovery_reason"`
+}
+
+func (budgetExhaustedEvidence) isSignalEvidence()   {}
+func (providerErrorEvidence) isSignalEvidence()     {}
+func (credentialFailureEvidence) isSignalEvidence() {}
+func (routeLatencyEvidence) isSignalEvidence()      {}
+func (workerStaleEvidence) isSignalEvidence()       {}
+func (runtimeInstallEvidence) isSignalEvidence()    {}
+func (circuitEvidence) isSignalEvidence()           {}
+func (retirementEvidence) isSignalEvidence()        {}
+func (recoveryEvidence) isSignalEvidence()          {}
+
 func querySignals(ctx context.Context, tx pgx.Tx, query string, scan func(pgx.Row) (notificationSignal, error), args ...any) ([]notificationSignal, error) {
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
@@ -61,8 +142,10 @@ func scanBudgetExhausted(row pgx.Row) (notificationSignal, error) {
 	return notificationSignal{
 		subject: kind + ":" + id + ":" + window + ":" + strconv.FormatInt(windowID, 10),
 		reading: observation(known, accruedValue.Cmp(limitValue) >= 0),
-		evidence: map[string]any{"subject_kind": kind, "subject_id": id, "subject_name": name, "project_id": project,
-			"window_kind": window, "window_id": windowID, "accrued": accrued, "limit": limit},
+		evidence: budgetExhaustedEvidence{
+			SubjectKind: kind, SubjectID: id, SubjectName: name, ProjectID: project,
+			WindowKind: window, WindowID: windowID, Accrued: accrued, Limit: limit,
+		},
 	}, nil
 }
 
@@ -85,8 +168,10 @@ func scanProviderError(row pgx.Row, c measuredConfig) (notificationSignal, error
 	return notificationSignal{
 		subject: provider,
 		reading: reading,
-		evidence: map[string]any{"provider_id": provider, "provider_name": name, "samples": count,
-			"failure_ratio": ratio, "window_seconds": c.WindowSeconds},
+		evidence: providerErrorEvidence{
+			ProviderID: provider, ProviderName: name, Samples: count,
+			FailureRatio: ratio, WindowSeconds: c.WindowSeconds,
+		},
 	}, err
 }
 
@@ -108,8 +193,10 @@ func scanCredentialFailure(row pgx.Row, c measuredConfig) (notificationSignal, e
 	return notificationSignal{
 		subject: credential,
 		reading: reading,
-		evidence: map[string]any{"credential_version_id": credential, "provider_id": provider,
-			"authentication_failures": failures, "samples": samples, "window_seconds": c.WindowSeconds},
+		evidence: credentialFailureEvidence{
+			CredentialVersionID: credential, ProviderID: provider,
+			AuthenticationFailures: failures, Samples: samples, WindowSeconds: c.WindowSeconds,
+		},
 	}, err
 }
 
@@ -150,8 +237,10 @@ func latencySignal(rule signalRule, c latencyConfig, observation reports.RouteLa
 	return notificationSignal{
 		subject: observation.Route,
 		reading: reading,
-		evidence: map[string]any{"route_slug": observation.Route, "project_id": cmp.Or(rule.project, observation.ProjectID), "samples": observation.Samples,
-			"metric": c.Metric, "p95_ms": observation.Milliseconds, "window_seconds": c.WindowSeconds},
+		evidence: routeLatencyEvidence{
+			RouteSlug: observation.Route, ProjectID: cmp.Or(rule.project, observation.ProjectID), Samples: observation.Samples,
+			Metric: c.Metric, P95MS: observation.Milliseconds, WindowSeconds: c.WindowSeconds,
+		},
 	}, err
 }
 
@@ -171,12 +260,15 @@ func scanWorkerStale(row pgx.Row) (notificationSignal, error) {
 	known, recognized := workerhealth.Parse(task)
 	staleAfter := known.StaleAfter()
 	reading := observation(recognized, seconds.Cmp(decimal.NewFromInt(staleAfter)) > 0)
-	if region == "" {
-		return notificationSignal{subject: task, reading: reading,
-			evidence: map[string]any{"task": task, "age_seconds": age, "stale_after_seconds": staleAfter}}, nil
+	subject := task
+	if region != "" {
+		subject = "region:" + region + ":" + task
 	}
-	return notificationSignal{subject: "region:" + region + ":" + task, reading: reading,
-		evidence: map[string]any{"task": task, "region": region, "age_seconds": age, "stale_after_seconds": staleAfter}}, nil
+	return notificationSignal{
+		subject:  subject,
+		reading:  reading,
+		evidence: workerStaleEvidence{Task: task, Region: region, AgeSeconds: age, StaleAfterSeconds: staleAfter},
+	}, nil
 }
 
 func runtimeInstallSignals(ctx context.Context, tx pgx.Tx, _ signalRule, _ signalEnv) ([]notificationSignal, error) {
@@ -193,7 +285,7 @@ func scanRuntimeInstall(row pgx.Row) (notificationSignal, error) {
 	return notificationSignal{
 		subject:  instance,
 		reading:  observed{active: failed && desired > installed},
-		evidence: map[string]any{"gateway_instance": instance, "desired_generation": desired, "installed_generation": installed},
+		evidence: runtimeInstallEvidence{GatewayInstance: instance, DesiredGeneration: desired, InstalledGeneration: installed},
 	}, nil
 }
 
@@ -216,12 +308,15 @@ func scanCircuit(row pgx.Row, circuits map[string]time.Time) (notificationSignal
 		return notificationSignal{}, err
 	}
 	until, open := circuits[provider]
-	if !open {
-		return notificationSignal{subject: provider, reading: observed{active: false},
-			evidence: map[string]any{"provider_id": provider, "provider_name": name, "open": false}}, nil
+	openUntil := ""
+	if open {
+		openUntil = until.UTC().Format(time.RFC3339Nano)
 	}
-	return notificationSignal{subject: provider, reading: observed{active: true},
-		evidence: map[string]any{"provider_id": provider, "provider_name": name, "open": true, "open_until": until.UTC().Format(time.RFC3339Nano)}}, nil
+	return notificationSignal{
+		subject:  provider,
+		reading:  observed{active: open},
+		evidence: circuitEvidence{ProviderID: provider, ProviderName: name, Open: open, OpenUntil: openUntil},
+	}, nil
 }
 
 func retirementSignals(c retirementConfig) signalReader {
@@ -254,8 +349,10 @@ func scanRetirement(row pgx.Row, c retirementConfig, now time.Time, reference *c
 	return notificationSignal{
 		subject: subject,
 		reading: observed{active: !retirement.After(now.AddDate(0, 0, c.LeadDays))},
-		evidence: map[string]any{"route_slug": route, "project_id": project, "provider_id": provider, "provider_model": upstream,
-			"retires_at": model.Lifecycle.RetiresAt, "replacement": model.Lifecycle.Replacement},
+		evidence: retirementEvidence{
+			RouteSlug: route, ProjectID: project, ProviderID: provider, ProviderModel: upstream,
+			RetiresAt: model.Lifecycle.RetiresAt, Replacement: model.Lifecycle.Replacement,
+		},
 	}, nil
 }
 

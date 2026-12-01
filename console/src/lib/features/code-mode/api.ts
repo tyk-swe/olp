@@ -1,5 +1,6 @@
 import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import {
   ensureOk,
   unwrap,
@@ -104,7 +105,7 @@ export async function listCodeAccounts(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/accounts', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -150,7 +151,7 @@ export async function listCodePools(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/pools', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -181,7 +182,7 @@ export async function listCodeRoutes(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/routes', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -212,7 +213,7 @@ export async function listCodeBudgets(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/budgets', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -243,7 +244,7 @@ export async function listCodeBindings(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/bindings', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -255,7 +256,7 @@ export async function listCodeAttempts(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/attempts', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -267,7 +268,7 @@ export async function listCodeDecisions(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/decisions', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -279,7 +280,7 @@ export async function listCodeRefusals(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/refusals', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -291,7 +292,7 @@ export async function listCodeTokenWindows(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/token-windows', {
-      params: { query: { limit: 50, ...filters } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
   );
@@ -318,7 +319,7 @@ export async function listCodeRevisions(
 ) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/routes/{id}/revisions', {
-      params: { path: { id }, query: { limit: 50, cursor } },
+      params: { path: { id }, query: { limit: DEFAULT_PAGE_SIZE, cursor } },
       signal
     })
   );

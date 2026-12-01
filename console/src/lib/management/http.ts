@@ -93,9 +93,7 @@ export type ApiOutcome<T> =
   | { kind: 'failure' | 'invalid-response'; problem: ApiProblem }
   | { kind: 'canceled' | 'unavailable'; cause: unknown };
 
-export function responseOutcome<T>(
-  fetched: Fetched<T>
-): ApiOutcome<NonNullable<T>> {
+function responseOutcome<T>(fetched: Fetched<T>): ApiOutcome<NonNullable<T>> {
   if (!fetched.response.ok)
     return {
       kind: 'failure',

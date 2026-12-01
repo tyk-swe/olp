@@ -318,18 +318,20 @@ export async function restoreRouteRevision(
 
 export type RouteTemplate = Schemas['RouteTemplateResponse'];
 export type TemplateInput = Schemas['RouteTemplateRequest'];
-export const listTemplates = () =>
+export const listTemplates = (signal?: AbortSignal) =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/route-templates', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
+        signal
       })
     )
   );
-export const getTemplate = async (id: string) =>
+export const getTemplate = async (id: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/route-templates/{template_id}', {
-      params: { path: { template_id: id } }
+      params: { path: { template_id: id } },
+      signal
     })
   );
 export async function saveTemplate(

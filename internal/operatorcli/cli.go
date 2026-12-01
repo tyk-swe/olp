@@ -56,7 +56,7 @@ func (runner Runner) Run(ctx context.Context, args []string) error {
 	if args[0] == "code-setup" {
 		return runner.codeSetup(ctx, args[1:])
 	}
-	if len(args) < 2 || args[1] == "help" || args[1] == "--help" {
+	if len(args) < 2 || args[1] == "help" || args[1] == "--help" || args[1] == "-h" {
 		return runner.help(args[0])
 	}
 	if args[0] == "config" {
@@ -270,7 +270,9 @@ func (runner Runner) help(group string) error {
 	fmt.Fprintln(runner.Out, "       [--body-file FILE] [--if-match ETAG] [--idempotency-key KEY] [--output FILE]")
 	fmt.Fprintln(runner.Out, "Contract-required mutation keys must be explicit; retry an uncertain write with the same key and payload.")
 	if group == "configuration" {
-		fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig plan --file DOCUMENT [--bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN [--bindings-file FILE] [--code-bindings-file FILE] [--idempotency-key KEY]")
+		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig plan --file DOCUMENT [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--idempotency-key KEY] [--output FILE]"); err != nil {
+			return err
+		}
 	}
 	if group == "guardrails" {
 		fmt.Fprintln(runner.Out, "guardrails run-fixtures --file FIXTURES --baseline-revision REVISION_ID --candidate-revision REVISION_ID [--output REPORT]")
@@ -401,7 +403,9 @@ func usageCSV(raw json.RawMessage) ([]byte, error) {
 	slices.Sort(columns)
 	var out strings.Builder
 	writer := csv.NewWriter(&out)
-	writer.Write(columns)
+	if err := writer.Write(columns); err != nil {
+		return nil, err
+	}
 	for _, row := range rows {
 		values := make([]string, len(columns))
 		for i, name := range columns {
@@ -417,7 +421,9 @@ func usageCSV(raw json.RawMessage) ([]byte, error) {
 				values[i] = "'" + values[i]
 			}
 		}
-		writer.Write(values)
+		if err := writer.Write(values); err != nil {
+			return nil, err
+		}
 	}
 	writer.Flush()
 	return []byte(out.String()), writer.Error()

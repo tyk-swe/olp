@@ -44,7 +44,7 @@ function requiresField(spec: ProviderKindCapability, field: string): boolean {
   );
 }
 
-export function requiresSeedModel(spec: ProviderKindCapability): boolean {
+function requiresSeedModel(spec: ProviderKindCapability): boolean {
   return requiresField(spec, 'model');
 }
 

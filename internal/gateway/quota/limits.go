@@ -29,7 +29,9 @@ type Admission struct {
 	// CostAccountingReady checks shared loss evidence before cost admission.
 	CostAccountingReady         func(context.Context) error
 	PendingCostAccountingReady  func(context.Context, string) error
+	PendingCostOwnersReady      func(context.Context, []string) error
 	PendingTokenAccountingReady func(context.Context, string) error
+	PendingTokenOwnersReady     func(context.Context, []string) error
 	limiter                     *admission.Limiter
 	fleet                       *fleet.State
 	policy                      func() admission.OutagePolicy
@@ -232,8 +234,16 @@ func (a *Admission) ReserveKeyCosted(ctx context.Context, authority *keyauthorit
 }
 
 func (a *Admission) reserveKeyWithLimits(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route ...string) (*admission.Lease, *fault.Error) {
+	var named string
+	if len(route) > 0 {
+		named = route[0]
+	}
+	tracker := &pendingTracker{}
+	if failure := a.precheckCallerOwners(ctx, authority, named, tracker); failure != nil {
+		return nil, failure
+	}
 	if authority.DelegationAgentLimits == nil {
-		return a.reserveCallerLimits(ctx, authority, surface, estimate, ttl, hold, route...)
+		return a.reserveCallerLimits(ctx, authority, surface, estimate, ttl, hold, named, tracker)
 	}
 	agent := authority.DelegationAgentLimits
 	principal := keyauthority.Authority{ID: agent.ID, LookupID: agent.LookupID, BudgetIncreases: authority.BudgetIncreases, Policy: keyauthority.KeyPolicy{
@@ -245,12 +255,11 @@ func (a *Admission) reserveKeyWithLimits(ctx context.Context, authority *keyauth
 		MonthlyCostLimit:  agent.Limits.MonthlyCostLimit,
 		CostBasis:         agent.Limits.CostBasis,
 	}}
-	checked := false
-	agentLease, failure := a.reserveKeyAndGroup(ctx, &principal, "", estimate, ttl, hold, &checked)
+	agentLease, failure := a.reserveKeyAndGroup(ctx, &principal, "", estimate, ttl, hold, tracker)
 	if failure != nil {
 		return nil, failure
 	}
-	lease, failure := a.reserveCallerLimits(ctx, authority, surface, estimate, ttl, hold, route...)
+	lease, failure := a.reserveCallerLimits(ctx, authority, surface, estimate, ttl, hold, named, tracker)
 	if failure != nil {
 		SettleKey(ctx, agentLease, false, nil, a.Logger())
 		return nil, failure
@@ -262,19 +271,18 @@ func (a *Admission) reserveKeyWithLimits(ctx context.Context, authority *keyauth
 	return lease, nil
 }
 
-func (a *Admission) reserveCallerLimits(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route ...string) (*admission.Lease, *fault.Error) {
+func (a *Admission) reserveCallerLimits(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, named string, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
 	// Every cost boundary checks shared accounting evidence just before it
 	// spends against it, once per request, so keys without budgets stay free.
-	costChecked := false
 	if keyBoundariesOnly(authority) {
-		return a.reserveKeyAndGroup(ctx, authority, surface, estimate, ttl, hold, &costChecked)
+		return a.reserveKeyAndGroup(ctx, authority, surface, estimate, ttl, hold, tracker)
 	}
-	aggregate, err := a.ReserveAggregateBudgets(ctx, authority, ttl, hold, &costChecked)
+	aggregate, err := a.reserveAggregateBudgets(ctx, authority, ttl, hold, tracker)
 	if err != nil {
 		return nil, err
 	}
 
-	endUsers, err := a.reserveEndUsers(ctx, authority, estimate, ttl, hold, &costChecked)
+	endUsers, err := a.reserveEndUsers(ctx, authority, estimate, ttl, hold, tracker)
 	if err != nil {
 		SettleKey(ctx, aggregate, false, nil, a.Logger())
 		return nil, err
@@ -284,11 +292,7 @@ func (a *Admission) reserveCallerLimits(ctx context.Context, authority *keyautho
 	} else {
 		endUsers.Join(aggregate)
 	}
-	var named string
-	if len(route) > 0 {
-		named = route[0]
-	}
-	routeLease, refusal := a.ReserveRouteLimits(ctx, authority, named, estimate, ttl, hold, &costChecked)
+	routeLease, refusal := a.reserveRouteLimits(ctx, authority, named, estimate, ttl, hold, tracker)
 	if refusal != nil {
 		SettleKey(ctx, endUsers, false, nil, a.Logger())
 		return nil, refusal
@@ -297,7 +301,7 @@ func (a *Admission) reserveCallerLimits(ctx context.Context, authority *keyautho
 		routeLease.Join(endUsers)
 		endUsers = routeLease
 	}
-	lease, failure := a.reserveKeyAndGroup(ctx, authority, surface, estimate, ttl, hold, &costChecked)
+	lease, failure := a.reserveKeyAndGroup(ctx, authority, surface, estimate, ttl, hold, tracker)
 	if failure != nil {
 		SettleKey(ctx, endUsers, false, nil, a.Logger())
 		return nil, failure
@@ -334,15 +338,7 @@ func (a *Admission) CheckCostAccounting(ctx context.Context) *fault.Error {
 // Known accepted generations have a durable owner even when their final usage
 // has not arrived. A newly enabled cost budget cannot assume that work cost zero.
 func (a *Admission) CheckPendingCostAccounting(ctx context.Context, owner string) *fault.Error {
-	if a == nil || a.PendingCostAccountingReady == nil {
-		return nil
-	}
-	check, cancel := context.WithTimeout(ctx, ReserveTimeout)
-	defer cancel()
-	if err := a.PendingCostAccountingReady(check, owner); err != nil {
-		return fault.ServerError(http.StatusServiceUnavailable, "cost_accounting_incomplete", "Cost budgets cannot admit work while accounting is incomplete.")
-	}
-	return nil
+	return a.CheckPendingCostOwners(ctx, []string{owner})
 }
 
 // keyBoundariesOnly reports whether an authority configures no aggregate,
@@ -358,19 +354,19 @@ func keyHasHardLimits(policy *keyauthority.KeyPolicy) bool {
 		policy.DailyCostLimit != nil || policy.MonthlyCostLimit != nil || policy.WeeklyCostLimit != nil
 }
 
-func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, costChecked *bool) (*admission.Lease, *fault.Error) {
+func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
 	var group *admission.Lease
 	if request := groupRequest(authority, estimate, ttl); request != nil {
 		if request.Rate.TokensPerMinute != nil {
-			if e := a.checkPendingTokenAccounting(ctx, *authority.BudgetGroupID); e != nil {
+			if e := tracker.checkToken(ctx, a, *authority.BudgetGroupID); e != nil {
 				return nil, e
 			}
 		}
 		if request.Cost != nil {
-			if e := a.checkCostAccountingOnce(ctx, costChecked); e != nil {
+			if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 				return nil, e
 			}
-			if e := a.CheckPendingCostAccounting(ctx, request.Cost.Owner.ID); e != nil {
+			if e := tracker.checkCost(ctx, a, request.Cost.Owner.ID); e != nil {
 				return nil, e
 			}
 		}
@@ -403,17 +399,17 @@ func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthor
 	// A surface whose SDKs read no rate-limit headers is not answered an allowance nothing would write.
 	request := hold.On(admission.Request{Lookup: stated.Lookup, LeaseTTL: ttl, Cost: stated.Cost, Rate: reporting(stated.Rate, fault.ReportsRate(surface))})
 	if request.Rate.TokensPerMinute != nil {
-		if e := a.checkPendingTokenAccounting(ctx, authority.ID); e != nil {
+		if e := tracker.checkToken(ctx, a, authority.ID); e != nil {
 			SettleKey(ctx, group, false, nil, a.Logger())
 			return nil, e
 		}
 	}
 	if request.Cost != nil {
-		if e := a.checkCostAccountingOnce(ctx, costChecked); e != nil {
+		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 			SettleKey(ctx, group, false, nil, a.Logger())
 			return nil, e
 		}
-		if e := a.CheckPendingCostAccounting(ctx, authority.ID); e != nil {
+		if e := tracker.checkCost(ctx, a, authority.ID); e != nil {
 			SettleKey(ctx, group, false, nil, a.Logger())
 			return nil, e
 		}
@@ -556,13 +552,5 @@ func share(supply routing.Supply, priority string) admission.Share {
 }
 
 func (a *Admission) checkPendingTokenAccounting(ctx context.Context, owner string) *fault.Error {
-	if a == nil || a.PendingTokenAccountingReady == nil {
-		return nil
-	}
-	check, cancel := context.WithTimeout(ctx, ReserveTimeout)
-	defer cancel()
-	if a.PendingTokenAccountingReady(check, owner) != nil {
-		return fault.ServerError(http.StatusServiceUnavailable, "token_accounting_incomplete", "Token limits cannot admit work while token-consuming retained usage is unresolved.")
-	}
-	return nil
+	return a.checkPendingTokenOwners(ctx, []string{owner})
 }

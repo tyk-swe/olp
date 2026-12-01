@@ -191,6 +191,7 @@ config:
   region: ""
   valkeySecretName: olp-valkey
   valkeySecretKey: url
+  valkeyTlsCaFile: ""
   # Optional separate, evicting Valkey instance; never reuse the coordination server.
   cacheValkeySecretName: ""
   cacheValkeySecretKey: url
@@ -233,6 +234,10 @@ config:
   # Draining connections have a fixed deadline, even while responses stream.
   # Must stay below terminationGracePeriodSeconds - preStopDelaySeconds.
   httpConnectionDrainTimeoutSeconds: 30
+  # Shared HTTP, metadata, delivery and worker shutdown budget (1s to 10m).
+  # Must be at least httpConnectionDrainTimeoutSeconds and below
+  # terminationGracePeriodSeconds - preStopDelaySeconds.
+  shutdownTimeout: 30s
   # Request body caps. httpMaxMediaBodyBytes must stay within half of
   # mediaSpool.capacityBytes or every multipart request is refused.
   httpMaxJsonBodyBytes: 2097152
