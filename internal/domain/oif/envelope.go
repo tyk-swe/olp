@@ -1,7 +1,6 @@
 package oif
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -120,9 +119,9 @@ func Apply(source Document, changes []Change) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	var out bytes.Buffer
+	var out strings.Builder
 	renderOverlay(&out, source.Root(), "", byPath, paths)
-	return ParseJSON(out.Bytes(), source.Limits())
+	return ParseJSONString(out.String(), source.Limits())
 }
 
 func indexChanges(source Document, changes []Change) (map[string]Change, []string, error) {
@@ -165,7 +164,7 @@ func indexChanges(source Document, changes []Change) (map[string]Change, []strin
 			return nil, nil, errors.New("cannot remove document")
 		}
 		if !c.Remove {
-			if _, err := ParseJSON([]byte(c.Value), source.Limits()); err != nil {
+			if _, err := ParseJSONString(c.Value, source.Limits()); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -188,7 +187,7 @@ func indexChanges(source Document, changes []Change) (map[string]Change, []strin
 	return byPath, paths, nil
 }
 
-func renderOverlay(out *bytes.Buffer, v Value, path string, byPath map[string]Change, paths []string) {
+func renderOverlay(out *strings.Builder, v Value, path string, byPath map[string]Change, paths []string) {
 	if c, ok := byPath[path]; ok {
 		out.WriteString(c.Value)
 		return

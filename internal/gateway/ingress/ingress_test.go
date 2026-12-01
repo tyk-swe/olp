@@ -181,6 +181,22 @@ func TestReadBodyEnforcesMediaTypeEncodingAndBounds(t *testing.T) {
 	if err != nil || string(data) != `{"a":1}` {
 		t.Fatalf("valid ReadBody = (%q, %v)", data, err)
 	}
+
+	g3 := NewGate(fakeAuth{}, nil, nil, 8<<10, time.Now)
+	for _, size := range []int{6 << 10, 9 << 10} {
+		content := `{"a":"` + strings.Repeat("x", size) + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(content))
+		req.Header.Set("Content-Type", "application/json")
+		req.ContentLength = 4 << 10
+		body, err := g3.ReadBody(req)
+		if size > 8<<10 {
+			if err == nil || err.Status != http.StatusRequestEntityTooLarge {
+				t.Fatalf("oversized body with shorter declared length: %v", err)
+			}
+		} else if err != nil || string(body) != content {
+			t.Fatalf("body with shorter declared length: read %d bytes, error %v", len(body), err)
+		}
+	}
 }
 
 func TestIdentifyEndUserHeaderAndNativeSources(t *testing.T) {

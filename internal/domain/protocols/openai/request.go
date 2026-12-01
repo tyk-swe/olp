@@ -316,18 +316,16 @@ func EncodeFieldsWithProvenance(r *wire.Request, upstreamModel string, defaults 
 }
 func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]json.RawMessage, applied func(string)) (map[string]json.RawMessage, error) {
 	fields := r.Document()
-	out := make(map[string]json.RawMessage, len(fields)+len(defaults))
-	for name, value := range defaults {
-		out[name] = bytes.Clone(value)
-	}
-	maps.Copy(out, fields)
+	out := withProviderDefaults(fields, defaults)
 	if r.Family == wire.Chat {
 		// Either explicit token limit overrides the same setting under its alias,
 		// including an explicit null that opts out of the provider default.
-		if _, present := fields["max_tokens"]; present {
+		_, maxTokens := fields["max_tokens"]
+		_, maxCompletionTokens := fields["max_completion_tokens"]
+		if maxTokens {
 			delete(out, "max_completion_tokens")
 		}
-		if _, present := fields["max_completion_tokens"]; present {
+		if maxCompletionTokens {
 			delete(out, "max_tokens")
 		}
 	}
@@ -388,6 +386,20 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 		}
 	}
 	return out, nil
+}
+
+func withProviderDefaults(fields, defaults map[string]json.RawMessage) map[string]json.RawMessage {
+	if fields != nil && len(defaults) == 0 {
+		return fields
+	}
+	out := make(map[string]json.RawMessage, len(fields)+len(defaults))
+	for name, value := range defaults {
+		if _, exists := fields[name]; !exists {
+			out[name] = bytes.Clone(value)
+		}
+	}
+	maps.Copy(out, fields)
+	return out
 }
 
 func object(data []byte) (map[string]json.RawMessage, error) {

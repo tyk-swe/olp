@@ -23,7 +23,8 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 	limit := g.maxBody
 	encoded := &io.LimitedReader{R: r.Body, N: limit + 1}
 	var reader io.Reader = encoded
-	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))) {
+	encoding := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
+	switch encoding {
 	case "", "identity":
 	case "gzip":
 		gz, err := gzip.NewReader(reader)
@@ -38,7 +39,7 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 	default:
 		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_content_encoding", Message: "Only identity and gzip request encodings are supported."}
 	}
-	data, err := io.ReadAll(reader)
+	data, err := readJSONBody(reader, encoding, r.ContentLength, limit)
 	// Check the wire cap even when gzip has decoded a smaller body or reports
 	// truncation after reaching the encoded limit.
 	if encoded.N == 0 || int64(len(data)) > limit {
@@ -51,6 +52,16 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 		measured.Decoded = int64(len(data))
 	}
 	return data, nil
+}
+
+func readJSONBody(reader io.Reader, encoding string, length, limit int64) ([]byte, error) {
+	if encoding == "gzip" || length < 4<<10 || length > min(64<<10, limit) {
+		return io.ReadAll(reader)
+	}
+	var body bytes.Buffer
+	body.Grow(int(length) + bytes.MinRead)
+	_, err := body.ReadFrom(reader)
+	return body.Bytes(), err
 }
 
 func BodyTooLarge() *fault.Error {

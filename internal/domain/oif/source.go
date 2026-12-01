@@ -88,7 +88,22 @@ func ParseJSON(data []byte, limits Limits) (Document, error) {
 	if !utf8.Valid(data) {
 		return Document{}, &SourceError{Code: "invalid_utf8"}
 	}
-	d := &document{raw: string(data), limits: limits}
+	return parseJSON(string(data), limits)
+}
+
+func ParseJSONString(data string, limits Limits) (Document, error) {
+	limits = limits.effective()
+	if len(data) > limits.MaxBytes {
+		return Document{}, &SourceError{Code: "byte_limit"}
+	}
+	if !utf8.ValidString(data) {
+		return Document{}, &SourceError{Code: "invalid_utf8"}
+	}
+	return parseJSON(data, limits)
+}
+
+func parseJSON(data string, limits Limits) (Document, error) {
+	d := &document{raw: data, limits: limits}
 	p := parser{d: d}
 	if _, err := p.value(0); err != nil {
 		return Document{}, err

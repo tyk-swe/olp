@@ -32,6 +32,7 @@ func TestEventLimitCountsWireBytesAcrossFragmentation(t *testing.T) {
 		{"crlf", "data: x\r\n\r\n", "x"},
 		{"mixed", "data: x\r\n\r", "x"},
 		{"multiline", "data: x\rdata: y\n\r\n", "x\ny"},
+		{"multiline with empty lines", "data:\r\ndata: x\ndata:\n\n", "\nx\n"},
 		{"comments and ignored fields", ": keepalive\r\nunknown: value\r\ndata: x\r\n\r\n", "x"},
 		{"empty data", "data:\r\n\r\n", ""},
 		{"utf8", "data: héllo 🌍\r\n\r\n", "héllo 🌍"},

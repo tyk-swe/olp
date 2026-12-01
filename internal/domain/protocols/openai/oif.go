@@ -13,7 +13,7 @@ func LiftEvent(family wire.Format, data, name string, sequence uint64, maxBytes 
 	if data == "[DONE]" {
 		return oif.ControlEvent(d, name, data, sequence), nil
 	}
-	source, err := oif.ParseJSON([]byte(data), oif.Limits{MaxBytes: maxBytes})
+	source, err := oif.ParseJSONString(data, oif.Limits{MaxBytes: maxBytes})
 	if err != nil {
 		return oif.Event{}, &wire.ProtocolError{Detail: err.Error()}
 	}

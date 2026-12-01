@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -153,29 +154,19 @@ func (s *CaptureStream) Push(frame []byte) error {
 			s.invalid = true
 			return errCaptureStream
 		}
-		if !validCaptureJSON(m.Payload) {
+		doc, err := captureDocument(m.Payload)
+		if err != nil || doc.Root().Kind() != oif.Object {
 			s.invalid = true
 			return errCaptureStream
 		}
-		f, err := s.object(m.Payload)
-		if err != nil {
-			s.invalid = true
-			return errCaptureStream
-		}
-		s.bedrock(kind.String(), f)
+		s.bedrock(kind.String(), doc.Fields())
 	} else {
 		// SSE data lines form one JSON event. Multiple events can share a write.
-		for _, event := range bytes.Split(bytes.ReplaceAll(frame, []byte("\r\n"), []byte("\n")), []byte("\n\n")) {
-			var lines [][]byte
-			for line := range bytes.SplitSeq(event, []byte("\n")) {
-				if bytes.HasPrefix(line, []byte("data:")) {
-					lines = append(lines, bytes.TrimSpace(line[5:]))
-				}
-			}
-			if len(lines) == 0 {
+		for event := range bytes.SplitSeq(normalizeCaptureFrame(frame), []byte("\n\n")) {
+			data, found := captureEventData(event)
+			if !found {
 				continue
 			}
-			data := bytes.Join(lines, []byte("\n"))
 			if bytes.Equal(data, []byte("[DONE]")) {
 				if s.family == wire.Completions || s.family == wire.Chat || s.family == wire.MistralFIM {
 					if len(s.groups) == 0 {
@@ -192,34 +183,63 @@ func (s *CaptureStream) Push(frame []byte) error {
 				s.invalid = true
 				break
 			}
-			if !validCaptureJSON(data) {
-				s.invalid = true
-				break
-			}
-			f, err := s.object(data)
-			if err != nil {
+			doc, err := captureDocument(data)
+			if err != nil || doc.Root().Kind() != oif.Object {
 				s.invalid = true
 				break
 			}
 			switch s.family {
 			case wire.Completions:
-				s.completions(f)
+				s.completions(doc.Root())
 			case wire.Chat, wire.MistralFIM:
-				s.chat(f)
+				s.chat(doc.Root())
 			case wire.Responses:
-				s.responses(f)
+				s.responses(doc.Fields())
 			case wire.Anthropic:
-				s.anthropic(f)
+				s.anthropic(doc.Fields())
 			case wire.Gemini, wire.GeminiStream:
-				s.gemini(f)
+				s.gemini(doc.Fields())
 			case wire.CohereChat:
-				s.cohere(f)
+				s.cohere(doc.Fields())
 			default:
 				s.invalid = true
 			}
 		}
 	}
 	return s.bounds()
+}
+
+func normalizeCaptureFrame(frame []byte) []byte {
+	if bytes.Contains(frame, []byte("\r\n")) {
+		return bytes.ReplaceAll(frame, []byte("\r\n"), []byte("\n"))
+	}
+	return frame
+}
+
+func captureEventData(event []byte) ([]byte, bool) {
+	var first []byte
+	var joined bytes.Buffer
+	var found bool
+	for line := range bytes.SplitSeq(event, []byte("\n")) {
+		if !bytes.HasPrefix(line, []byte("data:")) {
+			continue
+		}
+		data := bytes.TrimSpace(line[5:])
+		if !found {
+			first = data
+			found = true
+			continue
+		}
+		if joined.Len() == 0 {
+			joined.Write(first)
+		}
+		joined.WriteByte('\n')
+		joined.Write(data)
+	}
+	if joined.Len() != 0 {
+		return joined.Bytes(), true
+	}
+	return first, found
 }
 
 func captureIndex(raw json.RawMessage) string {

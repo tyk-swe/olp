@@ -96,7 +96,9 @@ func (d *Decoder) NextFrame() (Frame, error) {
 	var event *string
 	var id *string
 	var retry *uint64
-	var data []string
+	var firstData string
+	var joinedData strings.Builder
+	var hasData bool
 	for d.scanner.Scan() {
 		line := d.scanner.Bytes()
 		if !utf8.Valid(line) {
@@ -104,8 +106,11 @@ func (d *Decoder) NextFrame() (Frame, error) {
 			return Frame{}, d.err
 		}
 		if len(line) == 0 {
-			if len(data) > 0 || event != nil || id != nil || retry != nil {
-				return Frame{Event: event, Data: strings.Join(data, "\n"), ID: id, RetryMS: retry, Control: len(data) == 0}, nil
+			if hasData || event != nil || id != nil || retry != nil {
+				if joinedData.Len() != 0 {
+					firstData = joinedData.String()
+				}
+				return Frame{Event: event, Data: firstData, ID: id, RetryMS: retry, Control: !hasData}, nil
 			}
 			event, retry = nil, nil
 			continue
@@ -123,7 +128,16 @@ func (d *Decoder) NextFrame() (Frame, error) {
 		value := bytes.TrimPrefix(field, []byte(" "))
 		switch string(name) {
 		case "data":
-			data = append(data, string(value))
+			if !hasData {
+				firstData = string(value)
+				hasData = true
+				continue
+			}
+			if joinedData.Len() == 0 {
+				joinedData.WriteString(firstData)
+			}
+			joinedData.WriteByte('\n')
+			joinedData.Write(value)
 		case "event":
 			if len(value) > 0 {
 				eventName := string(value)
