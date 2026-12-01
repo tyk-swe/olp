@@ -210,3 +210,21 @@ func TestStoredInputItemsShowTheCallersOwnFileIdentifiers(t *testing.T) {
 		t.Fatal("an item reference in stored input was accepted")
 	}
 }
+
+func TestProjectFrameFastPathAndEscapedKeys(t *testing.T) {
+	limits := oif.Limits{MaxBytes: 1 << 16}
+	delta := []byte("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\\nworld\"}\n\n")
+	got, err := generationrefs.ProjectFrame(delta, limits, owned)
+	if err != nil || string(got) != string(delta) {
+		t.Fatalf("delta frame: got %q, err %v", got, err)
+	}
+	escaped := []byte("event: response.completed\ndata: {\"response\":{\"convers\\u0061tion\":\"provider-c\"}}\n\n")
+	got, err = generationrefs.ProjectFrame(escaped, limits, owned)
+	if err != nil || !strings.Contains(string(got), `"conversation:c"`) {
+		t.Fatalf("escaped conversation key was not projected: got %q, err %v", got, err)
+	}
+	escapedContainer := []byte("event: response.output_item.done\ndata: {\"item\":{\"type\":\"code_interpreter_\\u0063all\"}}\n\n")
+	if _, err := generationrefs.ProjectFrame(escapedContainer, limits, owned); !errors.Is(err, resources.ErrContract) {
+		t.Fatalf("escaped container call was not refused: err %v", err)
+	}
+}

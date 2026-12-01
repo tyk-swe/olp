@@ -255,7 +255,7 @@ func (p Policy) Transport(responseHeaderTimeout time.Duration) *http.Transport {
 		ResponseHeaderTimeout:  responseHeaderTimeout,
 		ExpectContinueTimeout:  time.Second,
 		MaxResponseHeaderBytes: 32 << 10,
-		MaxIdleConnsPerHost:    16,
+		MaxIdleConnsPerHost:    128,
 		IdleConnTimeout:        90 * time.Second,
 		ForceAttemptHTTP2:      true,
 	}

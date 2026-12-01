@@ -47,6 +47,34 @@ func ProjectInputItems(source oif.Document, refs []Reference, resolve Resolve) (
 	return oif.Apply(source, changes)
 }
 
+var (
+	sseDataMarker              = []byte("\ndata: ")
+	candidateConversation      = []byte("conversation")
+	candidateFileSearch        = []byte("file_search")
+	candidateCodeInterpreter   = []byte("code_interpreter_call")
+	candidateFileCitation      = []byte("file_citation")
+	candidateContainerCitation = []byte("container_file_citation")
+	candidateUnicodeEscape     = []byte(`\u`)
+)
+
+func hasResultReferenceCandidate(payload []byte) bool {
+	return bytes.Contains(payload, candidateConversation) ||
+		bytes.Contains(payload, candidateFileSearch) ||
+		bytes.Contains(payload, candidateCodeInterpreter) ||
+		bytes.Contains(payload, candidateFileCitation) ||
+		bytes.Contains(payload, candidateContainerCitation) ||
+		bytes.Contains(payload, candidateUnicodeEscape)
+}
+
+func FrameHasReferenceCandidate(frame []byte) bool {
+	i := bytes.Index(frame, sseDataMarker)
+	if i < 0 {
+		return false
+	}
+	payload := bytes.TrimSpace(frame[i+len(sseDataMarker):])
+	return len(payload) > 0 && payload[0] == '{' && hasResultReferenceCandidate(payload)
+}
+
 // ProjectResult overlays documented result references, including partial
 // stream items. It never interprets function arguments or tool output strings
 // as resource identifiers, and cannot adopt an unknown native object.
@@ -54,6 +82,9 @@ func ProjectResult(source oif.Document, resolve Resolve) (oif.Document, error) {
 	changes, err := resolve.result(source.Root())
 	if err != nil {
 		return oif.Document{}, err
+	}
+	if len(changes) == 0 {
+		return source, nil
 	}
 	return oif.Apply(source, changes)
 }
@@ -63,7 +94,14 @@ func ProjectBody(body []byte, limits oif.Limits, resolve Resolve) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	projected, err := ProjectResult(doc, resolve)
+	changes, err := resolve.result(doc.Root())
+	if err != nil {
+		return nil, err
+	}
+	if len(changes) == 0 {
+		return body, nil
+	}
+	projected, err := oif.Apply(doc, changes)
 	if err != nil {
 		return nil, err
 	}
@@ -71,19 +109,30 @@ func ProjectBody(body []byte, limits oif.Limits, resolve Resolve) ([]byte, error
 }
 
 func ProjectFrame(frame []byte, limits oif.Limits, resolve Resolve) ([]byte, error) {
-	i := bytes.Index(frame, []byte("\ndata: "))
+	i := bytes.Index(frame, sseDataMarker)
 	if i < 0 {
 		return frame, nil
 	}
-	payload := bytes.TrimSpace(frame[i+7:])
-	if len(payload) == 0 || payload[0] != '{' {
+	payload := bytes.TrimSpace(frame[i+len(sseDataMarker):])
+	if len(payload) == 0 || payload[0] != '{' || !hasResultReferenceCandidate(payload) {
 		return frame, nil
 	}
-	projected, err := ProjectBody(payload, limits, resolve)
+	doc, err := oif.ParseJSON(payload, limits)
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(frame[:i+7], projected, []byte("\n\n")), nil
+	changes, err := resolve.result(doc.Root())
+	if err != nil {
+		return nil, err
+	}
+	if len(changes) == 0 {
+		return frame, nil
+	}
+	projected, err := oif.Apply(doc, changes)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(frame[:i+len(sseDataMarker)], projected.Bytes(), []byte("\n\n")), nil
 }
 
 func (resolve Resolve) result(root oif.Value) ([]oif.Change, error) {

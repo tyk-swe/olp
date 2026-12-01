@@ -136,7 +136,7 @@ func (x *Call) traceTerminal(env events.Envelope) {
 			snapshot = x.request.release.Snapshot()
 		}
 		if snapshot != nil {
-			if provider, ok := snapshot.FindProvider(serving.ProviderID); ok {
+			if provider, ok := snapshot.LookupProvider(serving.ProviderID); ok {
 				providerKind = string(provider.Kind)
 			}
 		}
@@ -231,7 +231,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 		}
 		labels := telemetry.BusinessLabels{Route: route, Project: project, Key: env.KeyID, EndUser: env.EndUserDigest}
 		if snapshot != nil {
-			if provider, ok := snapshot.FindProvider(fact.ProviderID); ok {
+			if provider, ok := snapshot.LookupProvider(fact.ProviderID); ok {
 				labels.ProviderKind = string(provider.Kind)
 			}
 		}

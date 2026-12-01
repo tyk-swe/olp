@@ -134,7 +134,7 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 	if x.generation.parsed.Stream {
 		x.mode = "streaming"
 	}
-	route, ok := x.Snapshot().FindRoute(x.generation.parsed.Route)
+	route, ok := x.Snapshot().LookupRoute(x.generation.parsed.Route)
 	if !ok {
 		return fault.ModelNotFound(x.generation.parsed.Route)
 	}
@@ -264,7 +264,7 @@ func checkAnthropicBeta(x *Call) *fault.Error {
 	snapshot := x.Snapshot()
 	targets := make([]connectors.Config, 0, len(x.Route.Targets))
 	for _, target := range x.Route.Targets {
-		provider := snapshot.Provider(target.ProviderID)
+		provider, _ := snapshot.LookupProvider(target.ProviderID)
 		targets = append(targets, provider.Connector())
 	}
 	return anthropicbeta.Check(false, x.generation.parsed.Family, x.semanticHeaders, targets)

@@ -2,11 +2,9 @@ package egress
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,12 +37,6 @@ func WithResponseHeaderTimeout(timeout time.Duration) ClientOption {
 	}
 }
 
-func WithSessionCacheCapacity(capacity int) ClientOption {
-	return func(o *clientOptions) {
-		o.sessionCacheCapacity = capacity
-	}
-}
-
 func applyClientOptions(opts []ClientOption) clientOptions {
 	var resolved clientOptions
 	for _, opt := range opts {
@@ -72,12 +64,11 @@ type ScopedTransportPool struct {
 	policy   Policy
 	capacity int
 
-	mu      sync.Mutex
-	entries []scopedPoolEntry
+	mu     sync.Mutex
+	recent lruMap[scopedPoolEntry]
 }
 
 type scopedPoolEntry struct {
-	key       [32]byte
 	scopeKey  string
 	client    *http.Client
 	transport *fingerprintTransport
@@ -90,6 +81,7 @@ func NewScopedTransportPool(policy Policy, capacity int) *ScopedTransportPool {
 	return &ScopedTransportPool{
 		policy:   policy,
 		capacity: capacity,
+		recent:   newLRUMap[scopedPoolEntry](capacity),
 	}
 }
 
@@ -101,31 +93,26 @@ func (p *ScopedTransportPool) Client(scopeKey string, cfg FingerprintConfig, opt
 		return nil, err
 	}
 	resolved := applyClientOptions(opts)
-	key, err := scopedPoolKey(scopeKey, p.policy, cfg, resolved)
-	if err != nil {
-		return nil, err
-	}
+	key := scopedPoolKey(scopeKey, p.policy, cfg, resolved)
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if idx := slices.IndexFunc(p.entries, func(e scopedPoolEntry) bool { return e.key == key }); idx >= 0 {
-		entry := p.entries[idx]
-		p.entries = append(slices.Delete(p.entries, idx, idx+1), entry)
+	if entry, ok := p.recent.get(key); ok {
+		p.mu.Unlock()
 		return entry.client, nil
 	}
 	transport, err := p.policy.newFingerprintTransport(cfg, resolved)
 	if err != nil {
+		p.mu.Unlock()
 		return nil, err
 	}
 	client := transport.client()
-	p.entries = append(p.entries, scopedPoolEntry{
-		key:       key,
+	evicted, hadEvicted := p.recent.put(key, scopedPoolEntry{
 		scopeKey:  scopeKey,
 		client:    client,
 		transport: transport,
-	})
-	if len(p.entries) > p.capacity {
-		p.entries[0].transport.retire()
-		p.entries = slices.Delete(p.entries, 0, 1)
+	}, p.capacity)
+	p.mu.Unlock()
+	if hadEvicted {
+		evicted.transport.retire()
 	}
 	return client, nil
 }
@@ -136,15 +123,14 @@ func (p *ScopedTransportPool) EvictScope(scopeKey string) {
 	}
 	var retired []*fingerprintTransport
 	p.mu.Lock()
-	kept := p.entries[:0]
-	for _, entry := range p.entries {
-		if entry.scopeKey == scopeKey {
-			retired = append(retired, entry.transport)
-			continue
+	for node := p.recent.head; node != nil; {
+		next := node.next
+		if node.value.scopeKey == scopeKey {
+			retired = append(retired, node.value.transport)
+			p.recent.remove(node)
 		}
-		kept = append(kept, entry)
+		node = next
 	}
-	p.entries = kept
 	p.mu.Unlock()
 	for _, tr := range retired {
 		tr.retire()
@@ -157,9 +143,9 @@ func (p *ScopedTransportPool) EvictHost(scopeKey, host string) {
 	}
 	var matched []*fingerprintTransport
 	p.mu.Lock()
-	for _, entry := range p.entries {
-		if entry.scopeKey == scopeKey {
-			matched = append(matched, entry.transport)
+	for node := p.recent.head; node != nil; node = node.next {
+		if node.value.scopeKey == scopeKey {
+			matched = append(matched, node.value.transport)
 		}
 	}
 	p.mu.Unlock()
@@ -173,10 +159,9 @@ func (p *ScopedTransportPool) CloseIdleConnections() {
 		return
 	}
 	p.mu.Lock()
-	entries := p.entries
-	p.entries = nil
+	retired := p.recent.clearAll()
 	p.mu.Unlock()
-	for _, entry := range entries {
+	for _, entry := range retired {
 		entry.transport.retire()
 	}
 }
@@ -188,38 +173,23 @@ func validateScopeKey(scopeKey string) error {
 	return nil
 }
 
-func scopedPoolKey(scopeKey string, policy Policy, cfg FingerprintConfig, opts clientOptions) ([32]byte, error) {
+func scopedPoolKey(scopeKey string, policy Policy, cfg FingerprintConfig, opts clientOptions) [32]byte {
 	var orderPtr uintptr
 	if cfg.HeaderOrder != nil && cfg.HeaderOrderKey == "" {
 		orderPtr = reflect.ValueOf(cfg.HeaderOrder).Pointer()
 	}
-	doc, err := json.Marshal(struct {
-		Scope                 string
-		Policy                Policy
-		Profile               FingerprintProfile
-		HeaderOrderKey        string
-		HeaderOrderPtr        uintptr
-		DisableCompression    bool
-		RawRedirects          bool
-		Options               *ConnectionOptions
-		SecretDigest          [32]byte
-		ResponseHeaderTimeout time.Duration
-		SessionCacheCapacity  int
-	}{
-		Scope:                 scopeKey,
-		Policy:                policy,
-		Profile:               cfg.Profile,
-		HeaderOrderKey:        cfg.HeaderOrderKey,
-		HeaderOrderPtr:        orderPtr,
-		DisableCompression:    cfg.DisableCompression,
-		RawRedirects:          cfg.RawRedirects,
-		Options:               opts.connectionOptions,
-		SecretDigest:          sha256.Sum256(opts.secret),
-		ResponseHeaderTimeout: opts.responseHeaderTimeout,
-		SessionCacheCapacity:  opts.sessionCacheCapacity,
-	})
-	if err != nil {
-		return [32]byte{}, errors.New("invalid scoped transport pool configuration")
-	}
-	return sha256.Sum256(doc), nil
+	w := newCacheKeyHasher()
+	w.writeString(scopeKey)
+	w.writePolicy(policy)
+	w.writeString(string(cfg.Profile))
+	w.writeString(cfg.HeaderOrderKey)
+	w.writeUint64(uint64(orderPtr))
+	w.writeBool(cfg.DisableCompression)
+	w.writeBool(cfg.RawRedirects)
+	w.writeConnectionOptions(opts.connectionOptions)
+	secretDigest := sha256.Sum256(opts.secret)
+	w.writeBytes(secretDigest[:])
+	w.writeUint64(uint64(opts.responseHeaderTimeout))
+	w.writeUint64(uint64(opts.sessionCacheCapacity))
+	return w.sum()
 }

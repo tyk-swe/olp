@@ -108,7 +108,7 @@ func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal 
 	}
 	fact.CardRev, fact.CardPinned = x.resolveAttemptCardRevision(a.ProviderID, x.Route, fact.StartedAt)
 	x.commitmentsAt = fact.StartedAt
-	provider, known := x.Snapshot().FindProvider(a.ProviderID)
+	provider, known := x.Snapshot().LookupProvider(a.ProviderID)
 	if len(pinned) != 0 && pinned[0] != nil {
 		provider, known = *pinned[0], true
 	}

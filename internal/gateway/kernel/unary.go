@@ -79,7 +79,7 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 		_ = json.Unmarshal(body, &header)
 		model = header.Model
 	}
-	route, exists := x.request.release.Snapshot().FindRoute(model)
+	route, exists := x.request.release.Snapshot().LookupRoute(model)
 	// The native Gemini embedding methods exist only on strict routes, and the
 	// parser that takes any other request cannot read their bodies, so an
 	// unknown or transformed route is refused here with its own error.

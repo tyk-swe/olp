@@ -25,7 +25,7 @@ type SingleSlotHold struct {
 
 func (s *Server) FirstPlannedTarget(x *Call) (SingleTarget, *fault.Error) {
 	attempt := x.attempts[0]
-	provider, ok := x.request.release.Snapshot().FindProvider(attempt.ProviderID)
+	provider, ok := x.request.release.Snapshot().LookupProvider(attempt.ProviderID)
 	if !ok {
 		return SingleTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+x.Route.Slug+"`.")
 	}

@@ -448,3 +448,21 @@ func BenchmarkGuardrailStreaming(b *testing.B) {
 		}
 	}
 }
+
+func TestMaskingRestoreInvalidatesReplacerOnNewPlaceholder(t *testing.T) {
+	var m Masking
+	p1, err := m.placeholder("alice@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Restore("send to " + p1); got != "send to alice@example.com" {
+		t.Fatalf("first restore = %q", got)
+	}
+	p2, err := m.placeholder("bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Restore(p1 + " and " + p2); got != "alice@example.com and bob@example.com" {
+		t.Fatalf("second restore = %q", got)
+	}
+}

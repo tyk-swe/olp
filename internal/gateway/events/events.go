@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -199,34 +200,63 @@ type Sink interface {
 // LogSink writes envelopes as structured metadata-only log records.
 type LogSink struct{ Log *slog.Logger }
 
+type logAttempt struct {
+	Ordinal            int                        `json:"ordinal"`
+	Prompt             *usage.PromptReference     `json:"prompt"`
+	ProviderID         string                     `json:"provider_id"`
+	ProviderRevisionID string                     `json:"provider_revision_id"`
+	UpstreamModel      string                     `json:"upstream_model"`
+	CredentialSource   string                     `json:"credential_source"`
+	CredentialID       string                     `json:"credential_id"`
+	StartedAt          time.Time                  `json:"started_at"`
+	Usage              *wire.Usage                `json:"usage"`
+	TargetID           string                     `json:"target_id"`
+	SlotID             string                     `json:"slot_id"`
+	CredentialVersion  int                        `json:"credential_version"`
+	Status             int                        `json:"status"`
+	Class              string                     `json:"class"`
+	Committed          bool                       `json:"committed"`
+	Duration           time.Duration              `json:"duration"`
+	Mode               string                     `json:"mode"`
+	FirstByte          *time.Duration             `json:"first_byte"`
+	RetryAfter         *time.Duration             `json:"retry_after"`
+	UsageObserved      bool                       `json:"usage_observed"`
+	UsageComplete      bool                       `json:"usage_complete"`
+	BillingUncertain   bool                       `json:"billing_uncertain"`
+	Interaction        *usage.InteractionEvidence `json:"interaction"`
+}
+
 func (l LogSink) Terminal(e Envelope) {
-	attempts := make([]map[string]any, 0, len(e.Attempts))
-	for _, a := range e.Attempts {
-		attempts = append(attempts, map[string]any{
-			"ordinal":              a.Ordinal,
-			"prompt":               a.Prompt,
-			"provider_id":          a.ProviderID,
-			"provider_revision_id": a.ProviderRevisionID,
-			"upstream_model":       a.UpstreamModel,
-			"credential_source":    a.CredentialSource,
-			"credential_id":        a.CredentialID,
-			"started_at":           a.StartedAt,
-			"usage":                a.Usage,
-			"target_id":            a.TargetID,
-			"slot_id":              a.SlotID,
-			"credential_version":   a.CredentialVersion,
-			"status":               a.Status,
-			"class":                a.Class,
-			"committed":            a.Committed,
-			"duration":             a.Duration,
-			"mode":                 a.Mode,
-			"first_byte":           a.FirstByte,
-			"retry_after":          a.RetryAfter,
-			"usage_observed":       a.UsageObserved,
-			"usage_complete":       a.UsageComplete,
-			"billing_uncertain":    a.BillingUncertain,
-			"interaction":          a.Interaction,
-		})
+	if l.Log == nil || !l.Log.Enabled(context.Background(), slog.LevelInfo) {
+		return
+	}
+	attempts := make([]logAttempt, len(e.Attempts))
+	for i, a := range e.Attempts {
+		attempts[i] = logAttempt{
+			Ordinal:            a.Ordinal,
+			Prompt:             a.Prompt,
+			ProviderID:         a.ProviderID,
+			ProviderRevisionID: a.ProviderRevisionID,
+			UpstreamModel:      a.UpstreamModel,
+			CredentialSource:   a.CredentialSource,
+			CredentialID:       a.CredentialID,
+			StartedAt:          a.StartedAt,
+			Usage:              a.Usage,
+			TargetID:           a.TargetID,
+			SlotID:             a.SlotID,
+			CredentialVersion:  a.CredentialVersion,
+			Status:             a.Status,
+			Class:              a.Class,
+			Committed:          a.Committed,
+			Duration:           a.Duration,
+			Mode:               a.Mode,
+			FirstByte:          a.FirstByte,
+			RetryAfter:         a.RetryAfter,
+			UsageObserved:      a.UsageObserved,
+			UsageComplete:      a.UsageComplete,
+			BillingUncertain:   a.BillingUncertain,
+			Interaction:        a.Interaction,
+		}
 	}
 	args := []any{
 		slog.String("request_id", e.RequestID),

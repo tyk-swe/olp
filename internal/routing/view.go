@@ -55,6 +55,10 @@ func (v *View) FindRoute(slug string) (Route, bool) {
 	return cloneRoute(route), ok
 }
 func (v *View) Route(slug string) Route { route, _ := v.FindRoute(slug); return route }
+func (v *View) LookupRoute(slug string) (Route, bool) {
+	route, ok := v.snapshot.Routes[slug]
+	return route, ok
+}
 func (v *View) FindProvider(id string) (Provider, bool) {
 	provider, ok := v.snapshot.Providers[id]
 	copy := cloneProvider(provider)
@@ -62,6 +66,19 @@ func (v *View) FindProvider(id string) (Provider, bool) {
 	return copy, ok
 }
 func (v *View) Provider(id string) Provider { provider, _ := v.FindProvider(id); return provider }
+func (v *View) LookupProvider(id string) (Provider, bool) {
+	provider, ok := v.snapshot.Providers[id]
+	return provider, ok
+}
+func (v *View) RequiresParameters(keyID string) bool {
+	if v == nil {
+		return false
+	}
+	requires := func(p *Policy) bool {
+		return p != nil && (required(p.Constraints.RequireParameters) || required(p.Defaults.RequireParameters))
+	}
+	return requires(v.snapshot.InstallationPolicy) || requires(v.snapshot.KeyPolicies[keyID])
+}
 func (v *View) Routes() iter.Seq2[string, Route] {
 	return func(yield func(string, Route) bool) {
 		for slug := range v.snapshot.Routes {
@@ -178,10 +195,10 @@ func (s *Snapshot) lookupProvider(id string) (Provider, bool) {
 func (s *Snapshot) selectionPolicies(key string) (*Policy, *Policy) {
 	return s.InstallationPolicy, s.KeyPolicies[key]
 }
-func (v *View) lookupRoute(slug string) (Route, bool)     { return v.FindRoute(slug) }
-func (v *View) lookupProvider(id string) (Provider, bool) { return v.FindProvider(id) }
+func (v *View) lookupRoute(slug string) (Route, bool)     { return v.snapshot.lookupRoute(slug) }
+func (v *View) lookupProvider(id string) (Provider, bool) { return v.snapshot.lookupProvider(id) }
 func (v *View) selectionPolicies(key string) (*Policy, *Policy) {
-	return v.InstallationPolicy(), v.KeyPolicy(key)
+	return v.snapshot.selectionPolicies(key)
 }
 
 func (v *View) InteractionTemplate(slug, target string) (*interaction.Template, bool) {

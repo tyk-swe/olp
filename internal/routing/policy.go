@@ -183,8 +183,17 @@ type EffectivePolicy struct {
 	MaxCost *string
 }
 
+var emptyPolicyDigest = func() string {
+	hash := sha256.Sum256([]byte("[null,null,null,null]"))
+	return hex.EncodeToString(hash[:])
+}()
+
 func ResolvePolicy(installation, route, key *Policy, requested *Preferences) (EffectivePolicy, error) {
 	e := EffectivePolicy{Strategy: strategyWeighted, Allowed: strategies()}
+	if installation == nil && route == nil && key == nil && requested == nil {
+		e.Digest = emptyPolicyDigest
+		return e, nil
+	}
 	narrow := func(maxCost *string) {
 		if maxCost == nil {
 			return
@@ -309,32 +318,109 @@ func lessOrEqual(value, ceiling *string) bool {
 	return ok && ok2 && a.Cmp(b) <= 0
 }
 
+type policyConstraintsWire struct {
+	DenyDataCollection       bool     `json:"deny_data_collection"`
+	Ignore                   []string `json:"ignore"`
+	MaxCost                  *string  `json:"max_cost"`
+	MaxPrice                 any      `json:"max_price"`
+	Only                     []string `json:"only"`
+	Quantizations            []string `json:"quantizations"`
+	Regions                  []string `json:"regions"`
+	RequireParameters        bool     `json:"require_parameters"`
+	RequireZeroDataRetention bool     `json:"require_zero_data_retention"`
+}
+
+type policyWire struct {
+	AllowedStrategies []string              `json:"allowed_strategies"`
+	Constraints       policyConstraintsWire `json:"constraints"`
+	Defaults          Preferences           `json:"defaults"`
+}
+
+type preferencesWire struct {
+	AllowFallbacks           *bool    `json:"allow_fallbacks"`
+	DenyDataCollection       bool     `json:"deny_data_collection"`
+	Ignore                   []string `json:"ignore"`
+	MaxAttempts              *int     `json:"max_attempts,omitempty"`
+	MaxCost                  *string  `json:"max_cost"`
+	MaxPrice                 any      `json:"max_price"`
+	Only                     []string `json:"only"`
+	Order                    []string `json:"order"`
+	PreferredMaxLatencyMS    *int64   `json:"preferred_max_latency_ms"`
+	PreferredMinThroughput   *int64   `json:"preferred_min_throughput"`
+	Priority                 *string  `json:"priority,omitempty"`
+	Quantizations            []string `json:"quantizations"`
+	Regions                  []string `json:"regions"`
+	RequireParameters        bool     `json:"require_parameters"`
+	RequireZeroDataRetention bool     `json:"require_zero_data_retention"`
+	Strategy                 *string  `json:"strategy"`
+}
+
+var emptyIgnore = []string{}
+
+func nonNilIgnore(values []string) []string {
+	if values == nil {
+		return emptyIgnore
+	}
+	return values
+}
+
+func canonicalMaxPrice(raw json.RawMessage) (any, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
 // Constraints serialize only hard controls, as required by the closed public
 // schema. Preferences share their validation but add delivery choices.
 func (p Policy) MarshalJSON() ([]byte, error) {
 	c := p.Constraints
-	constraints := map[string]any{"deny_data_collection": required(c.DenyDataCollection), "ignore": c.Ignore, "max_cost": c.MaxCost, "max_price": c.MaxPrice, "only": c.Only, "quantizations": c.Quantizations, "regions": c.Regions, "require_parameters": required(c.RequireParameters), "require_zero_data_retention": required(c.RequireZeroDataRetention)}
-	if c.Ignore == nil {
-		constraints["ignore"] = []string{}
-	}
-	return json.Marshal(map[string]any{"allowed_strategies": p.AllowedStrategies, "constraints": constraints, "defaults": p.Defaults})
-}
-
-func (p Preferences) MarshalJSON() ([]byte, error) {
-	type plain Preferences
-	data, err := json.Marshal(plain(p))
+	maxPrice, err := canonicalMaxPrice(c.MaxPrice)
 	if err != nil {
 		return nil, err
 	}
-	var fields map[string]any
-	if err = json.Unmarshal(data, &fields); err != nil {
+	return json.Marshal(policyWire{
+		AllowedStrategies: p.AllowedStrategies,
+		Constraints: policyConstraintsWire{
+			DenyDataCollection:       required(c.DenyDataCollection),
+			Ignore:                   nonNilIgnore(c.Ignore),
+			MaxCost:                  c.MaxCost,
+			MaxPrice:                 maxPrice,
+			Only:                     c.Only,
+			Quantizations:            c.Quantizations,
+			Regions:                  c.Regions,
+			RequireParameters:        required(c.RequireParameters),
+			RequireZeroDataRetention: required(c.RequireZeroDataRetention),
+		},
+		Defaults: p.Defaults,
+	})
+}
+
+func (p Preferences) MarshalJSON() ([]byte, error) {
+	maxPrice, err := canonicalMaxPrice(p.MaxPrice)
+	if err != nil {
 		return nil, err
 	}
-	fields["deny_data_collection"] = required(p.DenyDataCollection)
-	fields["require_parameters"] = required(p.RequireParameters)
-	fields["require_zero_data_retention"] = required(p.RequireZeroDataRetention)
-	if p.Ignore == nil {
-		fields["ignore"] = []string{}
-	}
-	return json.Marshal(fields)
+	return json.Marshal(preferencesWire{
+		AllowFallbacks:           p.AllowFallbacks,
+		DenyDataCollection:       required(p.DenyDataCollection),
+		Ignore:                   nonNilIgnore(p.Ignore),
+		MaxAttempts:              p.MaxAttempts,
+		MaxCost:                  p.MaxCost,
+		MaxPrice:                 maxPrice,
+		Only:                     p.Only,
+		Order:                    p.Order,
+		PreferredMaxLatencyMS:    p.PreferredMaxLatencyMS,
+		PreferredMinThroughput:   p.PreferredMinThroughput,
+		Priority:                 p.Priority,
+		Quantizations:            p.Quantizations,
+		Regions:                  p.Regions,
+		RequireParameters:        required(p.RequireParameters),
+		RequireZeroDataRetention: required(p.RequireZeroDataRetention),
+		Strategy:                 p.Strategy,
+	})
 }

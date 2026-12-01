@@ -103,21 +103,60 @@ func NewBusinessMetrics(seriesCap int, tenants []string) *BusinessMetrics {
 	return &BusinessMetrics{families: newBusinessFamilies(tenants), tenants: slices.Clone(tenants), cap: seriesCap, series: map[string]*businessSeries{}}
 }
 
+type businessFamily uint8
+
+const (
+	familyTokens businessFamily = iota + 1
+	familyCost
+	familyFirstToken
+	familyOutputRate
+	familyGuardrailDecisions
+	familyGuardrailDuration
+	familyCacheRequests
+	familyCacheBytesStored
+	familyCacheErrors
+)
+
 func (m *BusinessMetrics) labelValues(l BusinessLabels, extra ...string) []string {
-	values := append([]string{l.Route}, extra...)
+	values := make([]string, 0, 1+len(extra)+len(m.tenants))
+	values = append(values, l.Route)
+	values = append(values, extra...)
 	for _, tenant := range m.tenants {
 		values = append(values, l.tenant(tenant))
 	}
 	return values
 }
 
-func (m *BusinessMetrics) add(desc *prometheus.Desc, labels []string, value float64, buckets []float64) {
+func (m *BusinessMetrics) seriesKey(family businessFamily, l BusinessLabels, extra ...string) string {
+	size := 1 + len(l.Route)
+	for _, value := range extra {
+		size += 1 + len(value)
+	}
+	for _, tenant := range m.tenants {
+		size += 1 + len(l.tenant(tenant))
+	}
+	var b strings.Builder
+	b.Grow(size)
+	b.WriteByte(byte(family))
+	b.WriteString(l.Route)
+	for _, value := range extra {
+		b.WriteByte(0xff)
+		b.WriteString(value)
+	}
+	for _, tenant := range m.tenants {
+		b.WriteByte(0xff)
+		b.WriteString(l.tenant(tenant))
+	}
+	return b.String()
+}
+
+func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l BusinessLabels, value float64, buckets []float64, extra ...string) {
 	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 		return
 	}
+	key := m.seriesKey(family, l, extra...)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := desc.String() + "\xff" + strings.Join(labels, "\xff")
 	series := m.series[key]
 	if series == nil {
 		weight := 1
@@ -128,7 +167,7 @@ func (m *BusinessMetrics) add(desc *prometheus.Desc, labels []string, value floa
 			m.overflow++
 			return
 		}
-		series = &businessSeries{desc: desc, labels: labels, buckets: buckets, counts: make([]uint64, len(buckets))}
+		series = &businessSeries{desc: desc, labels: m.labelValues(l, extra...), buckets: buckets, counts: make([]uint64, len(buckets))}
 		m.series[key] = series
 		m.used += weight
 	}
@@ -148,31 +187,29 @@ func (m *BusinessMetrics) Tokens(l BusinessLabels, input, output *int64) {
 	if m == nil || l.Route == "" {
 		return
 	}
-	for _, item := range []struct {
-		direction string
-		value     *int64
-	}{{"input", input}, {"output", output}} {
-		if item.value != nil && *item.value >= 0 {
-			m.add(m.families.tokens, m.labelValues(l, l.ProviderKind, item.direction), float64(*item.value), nil)
-		}
+	if input != nil && *input >= 0 {
+		m.add(familyTokens, m.families.tokens, l, float64(*input), nil, l.ProviderKind, "input")
+	}
+	if output != nil && *output >= 0 {
+		m.add(familyTokens, m.families.tokens, l, float64(*output), nil, l.ProviderKind, "output")
 	}
 }
 
 func (m *BusinessMetrics) Cost(l BusinessLabels, currency string, amount float64) {
 	if m != nil && l.Route != "" && currency != "" {
-		m.add(m.families.cost, m.labelValues(l, currency), amount, nil)
+		m.add(familyCost, m.families.cost, l, amount, nil, currency)
 	}
 }
 
 func (m *BusinessMetrics) FirstToken(l BusinessLabels, seconds float64) {
 	if m != nil && l.Route != "" {
-		m.add(m.families.firstToken, m.labelValues(l), seconds, businessLatencyBuckets)
+		m.add(familyFirstToken, m.families.firstToken, l, seconds, businessLatencyBuckets)
 	}
 }
 
 func (m *BusinessMetrics) OutputRate(l BusinessLabels, tokens int64, seconds float64) {
 	if m != nil && l.Route != "" && tokens >= 0 && seconds > 0 {
-		m.add(m.families.outputRate, m.labelValues(l), float64(tokens)/seconds, businessThroughputBuckets)
+		m.add(familyOutputRate, m.families.outputRate, l, float64(tokens)/seconds, businessThroughputBuckets)
 	}
 }
 
@@ -181,9 +218,8 @@ func (m *BusinessMetrics) Guardrail(l BusinessLabels, phase, action, outcome str
 	if m == nil {
 		return
 	}
-	labels := m.labelValues(l, phase, action, outcome)
-	m.add(m.families.guardrailDecisions, labels, 1, nil)
-	m.add(m.families.guardrailDuration, labels, float64(latencyMS)/1000, businessLatencyBuckets)
+	m.add(familyGuardrailDecisions, m.families.guardrailDecisions, l, 1, nil, phase, action, outcome)
+	m.add(familyGuardrailDuration, m.families.guardrailDuration, l, float64(latencyMS)/1000, businessLatencyBuckets, phase, action, outcome)
 }
 
 // Cache records bounded, content-free cache outcome metrics.
@@ -192,12 +228,12 @@ func (m *BusinessMetrics) Cache(route, result string, storedBytes int, failed bo
 		return
 	}
 	l := BusinessLabels{Route: route}
-	m.add(m.families.cacheRequests, m.labelValues(l, result), 1, nil)
+	m.add(familyCacheRequests, m.families.cacheRequests, l, 1, nil, result)
 	if storedBytes > 0 {
-		m.add(m.families.cacheBytesStored, m.labelValues(l), float64(storedBytes), nil)
+		m.add(familyCacheBytesStored, m.families.cacheBytesStored, l, float64(storedBytes), nil)
 	}
 	if failed {
-		m.add(m.families.cacheErrors, m.labelValues(l), 1, nil)
+		m.add(familyCacheErrors, m.families.cacheErrors, l, 1, nil)
 	}
 }
 

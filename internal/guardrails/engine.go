@@ -224,6 +224,7 @@ type Masking struct {
 	prefix    string
 	values    map[string]string
 	originals map[string]string
+	replacer  *strings.Replacer
 }
 
 func (m *Masking) placeholder(value string) (string, error) {
@@ -247,6 +248,7 @@ func (m *Masking) placeholder(value string) (string, error) {
 	p := fmt.Sprintf("%s%d]", m.prefix, len(m.values))
 	m.values[p] = value
 	m.originals[value] = p
+	m.replacer = nil
 	return p, nil
 }
 func (m *Masking) Restore(text string) string {
@@ -258,13 +260,16 @@ func (m *Masking) Restore(text string) string {
 	if m.prefix == "" || !strings.Contains(text, m.prefix) {
 		return text
 	}
-	// Replace in a single pass: a restored value must never itself be treated
-	// as a placeholder chosen by a caller.
-	pairs := make([]string, 0, len(m.values)*2)
-	for p, v := range m.values {
-		pairs = append(pairs, p, v)
+	if m.replacer == nil {
+		// Replace in a single pass: a restored value must never itself be treated
+		// as a placeholder chosen by a caller.
+		pairs := make([]string, 0, len(m.values)*2)
+		for p, v := range m.values {
+			pairs = append(pairs, p, v)
+		}
+		m.replacer = strings.NewReplacer(pairs...)
 	}
-	return strings.NewReplacer(pairs...).Replace(text)
+	return m.replacer.Replace(text)
 }
 
 func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Masking) (Result, error) {
@@ -330,7 +335,9 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 			}
 			continue
 		}
-		ev.Categories = slices.Compact(slices.Sorted(slices.Values(verdict.Categories())))
+		if categories := verdict.Categories(); len(categories) > 0 {
+			ev.Categories = slices.Compact(slices.Sorted(slices.Values(categories)))
+		}
 		if verdict.Flagged() {
 			result, ev.Outcome = r.applyFlagged(result, request, verdict, masks)
 		}
@@ -354,6 +361,9 @@ func validateVerdict(v Verdict, segments []Segment) error {
 		if !guardrailpolicy.ValidCategory(c) {
 			return errEvaluation
 		}
+	}
+	if len(v.redactions) == 0 {
+		return nil
 	}
 	texts := make(map[string]string, len(segments))
 	for _, s := range segments {

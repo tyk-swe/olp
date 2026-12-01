@@ -164,6 +164,37 @@ func TestConnectionClientCacheEvictsTheLeastRecentlyUsedClient(t *testing.T) {
 	}
 }
 
+func TestConnectionClientCacheDistinguishesConfigDimensions(t *testing.T) {
+	cache := NewConnectionClientCache(8)
+	t.Cleanup(cache.CloseIdleConnections)
+	base, err := cache.ClientScoped("scope", Policy{}, nil, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := cache.ClientScoped("scope", Policy{}, nil, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base != same {
+		t.Fatal("identical inputs did not hit cache")
+	}
+	diffTimeout, err := cache.ClientScoped("scope", Policy{}, nil, nil, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffPolicy, err := cache.ClientScoped("scope", Policy{PlainHTTPHosts: []string{"example.internal"}}, nil, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffOpts, err := cache.ClientScoped("scope", Policy{}, &ConnectionOptions{MaxIdleConnsPerHost: new(32)}, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diffTimeout == base || diffPolicy == base || diffOpts == base {
+		t.Fatal("distinct connection dimensions collided on cache key")
+	}
+}
+
 func TestValidateConnectionRefusesProxiesOnNonPublicAddresses(t *testing.T) {
 	for proxy, want := range map[string]bool{
 		"https://proxy.example.com:3128":  true,

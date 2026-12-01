@@ -105,7 +105,7 @@ func runRoute[Result any](ctx context.Context, s *Server, x *Call, adapter attem
 		if run.over() {
 			break
 		}
-		provider, ok := snapshot.FindProvider(attempt.ProviderID)
+		provider, ok := snapshot.LookupProvider(attempt.ProviderID)
 		if !ok || s.health.Open(provider.ID) {
 			continue
 		}

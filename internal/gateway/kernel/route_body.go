@@ -13,7 +13,7 @@ func (x *Call) CheckBody(route *routing.Route) *fault.Error {
 	// Retained resources may return a historical serving route; ingress policy
 	// comes from the request's pinned release.
 	if x.request.release != nil && x.request.release.Snapshot() != nil {
-		if current, ok := x.request.release.Snapshot().FindRoute(route.Slug); ok {
+		if current, ok := x.request.release.Snapshot().LookupRoute(route.Slug); ok {
 			route = &current
 		}
 	}

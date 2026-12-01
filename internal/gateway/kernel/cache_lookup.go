@@ -102,7 +102,7 @@ func (s *Server) lookupCache(ctx context.Context, x *Call) *fault.Error {
 
 func (x *Call) cacheSubject() (cacheSubject, *fault.Error) {
 	attempt := x.attempts[0]
-	provider := x.Snapshot().Provider(attempt.ProviderID)
+	provider, _ := x.Snapshot().LookupProvider(attempt.ProviderID)
 	if x.unary != nil {
 		plan, err := x.unaryPlan(&provider, attempt.TargetID, attempt.UpstreamModel)
 		if err != nil {
@@ -171,14 +171,15 @@ func (x *Call) cacheFingerprint(subject cacheSubject, project string) ([]byte, b
 	if x.cache.policy.Mode != "semantic" {
 		return fingerprint, true
 	}
-	embedding, ok := x.Snapshot().FindRoute(x.cache.policy.EmbeddingRoute)
+	embedding, ok := x.Snapshot().LookupRoute(x.cache.policy.EmbeddingRoute)
 	if !ok {
 		return nil, false
 	}
 	revision, _ := json.Marshal(embedding)
 	fingerprint = append(fingerprint, revision...)
 	for _, target := range embedding.Targets {
-		fingerprint = append(fingerprint, []byte(x.Snapshot().Provider(target.ProviderID).RevisionID)...)
+		provider, _ := x.Snapshot().LookupProvider(target.ProviderID)
+		fingerprint = append(fingerprint, []byte(provider.RevisionID)...)
 	}
 	return fingerprint, true
 }

@@ -377,7 +377,7 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 	if x.generation.parsed == nil && x.unary == nil {
 		return
 	}
-	provider := x.Snapshot().Provider(a.ProviderID)
+	provider, _ := x.Snapshot().LookupProvider(a.ProviderID)
 	if admitted, err := x.attemptEstimate(&provider, a.TargetID, a.UpstreamModel); err == nil {
 		fact.EstimatedInputTokens, fact.EstimateProvenance = admitted.input, string(admitted.provenance)
 	}
