@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Project } from '#lib/domain/projects/api.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
@@ -29,7 +28,7 @@
       data: PublicationSummary[] | undefined;
       refetch: () => Promise<unknown>;
     };
-    projects: Project[];
+    projects: readonly { id: string; name: string }[];
     emptyCopy: { title: string; body: string };
     onCreate: () => void;
     onOpen: (id: string) => void;

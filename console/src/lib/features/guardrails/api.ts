@@ -27,17 +27,18 @@ export const getGuardrailPreview = async (
       signal
     })
   );
-export const listPolicies = async () => ({
+export const listPolicies = async (signal?: AbortSignal) => ({
   items: await collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/guardrail-policies', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
+        signal
       })
     )
   )
 });
-export const listAttachments = async () =>
-  unwrap(await apiClient.GET('/api/v1/guardrail-attachments'));
+export const listAttachments = async (signal?: AbortSignal) =>
+  unwrap(await apiClient.GET('/api/v1/guardrail-attachments', { signal }));
 export async function saveDefinition(
   current: Definition | null,
   project: string,
@@ -129,11 +130,12 @@ export async function evaluatePolicy(
 
 export type Credential = components['schemas']['GuardrailCredential'];
 export type Attachment = components['schemas']['GuardrailAttachment'];
-export const listCredentials = () =>
+export const listCredentials = (signal?: AbortSignal) =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
       await apiClient.GET('/api/v1/guardrail-credentials', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }
+        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
+        signal
       })
     )
   );

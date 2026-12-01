@@ -213,3 +213,32 @@ it('publishes each explicit price with only what was typed into it', async () =>
     )
   );
 });
+
+it('loads project memberships for non-owners and skips editor queries for read-only users', async () => {
+  const paths = vi.fn<(path: string) => void>();
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      paths(path);
+      if (path === '/api/v1/projects')
+        return json({ title: 'Forbidden', status: 403 }, 403);
+      if (path === '/api/v1/rate-cards')
+        return json({ items: [card], next_cursor: null });
+      if (path === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'proj-1', name: 'Operator project', role: 'manager' }]
+        });
+      return json({ items: [] });
+    },
+    ['usage', 'read']
+  );
+  const readOnly = mountWithState(RateCardsPanel, {}, { attach: true });
+  await eventually(() =>
+    expect(readOnly.target.textContent).toContain(
+      'Your role can view rate cards'
+    )
+  );
+  expect(paths).not.toHaveBeenCalledWith('/api/v1/project-memberships');
+  expect(paths).not.toHaveBeenCalledWith('/api/v1/organizations');
+  expect(paths).not.toHaveBeenCalledWith('/api/v1/projects');
+});

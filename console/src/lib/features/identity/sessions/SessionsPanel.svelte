@@ -40,8 +40,8 @@
   }));
   const sessions = createQuery(() => ({
     queryKey: userKeys.sessions(selectedUser, pagination.cursor),
-    queryFn: () =>
-      listSessionPage(selectedUser || undefined, pagination.cursor),
+    queryFn: ({ signal }) =>
+      listSessionPage(selectedUser || undefined, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
 

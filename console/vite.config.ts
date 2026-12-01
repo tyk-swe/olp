@@ -3,7 +3,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-const target = process.env.OLP_DEV_API_ORIGIN ?? 'http://127.0.0.1:8081';
+const target = process.env.OLP_DEV_API_ORIGIN ?? 'http://127.0.0.1:8082';
 const browserBuildDir = process.env.OLP_TEST_BROWSER_BUILD_DIR;
 
 export default defineConfig({
@@ -17,7 +17,10 @@ export default defineConfig({
         '/anthropic/',
         '/gemini/',
         '/v1beta/',
-        '/bedrock/'
+        '/bedrock/',
+        '/mcp/',
+        '/a2a/',
+        '/scim/'
       ].map((prefix) => [
         prefix,
         { target, changeOrigin: false, ws: prefix === '/code/' }

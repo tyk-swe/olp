@@ -17,25 +17,31 @@
     </a>
   {/if}
 
-  <a class="card" href={resolve('keys')}>
-    <h2>API keys</h2>
-    <p>Create keys for your apps, limit what they can do, and revoke them.</p>
-  </a>
+  {#if access.allows('GET /api/v1/api-keys')}
+    <a class="card" href={resolve('keys')}>
+      <h2>API keys</h2>
+      <p>Create keys for your apps, limit what they can do, and revoke them.</p>
+    </a>
+  {/if}
 
   <a class="card" href={resolve('settings/profile')}>
     <h2>Your profile</h2>
     <p>Your name, password, linked sign-ins, and sessions.</p>
   </a>
 
-  <a class="card" href={resolve('settings')}>
-    <h2>Installation settings</h2>
-    <p>Sign-in rules, data retention, and installation defaults.</p>
-  </a>
+  {#if access.allows('GET /api/v1/settings')}
+    <a class="card" href={resolve('settings')}>
+      <h2>Installation settings</h2>
+      <p>Sign-in rules, data retention, and installation defaults.</p>
+    </a>
+  {/if}
 
-  <a class="card" href={resolve('audit')}>
-    <h2>Audit log</h2>
-    <p>Who changed what, and when.</p>
-  </a>
+  {#if access.allows('GET /api/v1/audit')}
+    <a class="card" href={resolve('audit')}>
+      <h2>Audit log</h2>
+      <p>Who changed what, and when.</p>
+    </a>
+  {/if}
 </div>
 
 <style>

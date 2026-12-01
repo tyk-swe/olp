@@ -130,7 +130,7 @@ function optionalDecimal(value: string): string | null {
  * field holds whole local minutes, so re-sending it would round the stored
  * instant down; an unchanged expiry is left out of the update instead.
  */
-export function expiryUnchanged(
+function expiryUnchanged(
   state: ApiKeyFormState,
   editing: ApiKey | null = null
 ): boolean {

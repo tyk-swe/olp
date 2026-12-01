@@ -14,7 +14,6 @@
     type Credential
   } from './api';
   import { type Definition } from '#lib/domain/guardrails/api.js';
-  import type { Project } from '#lib/domain/projects/api.js';
 
   let {
     action,
@@ -48,7 +47,7 @@
     busy: boolean;
     error: string;
     external: boolean;
-    projects: Project[];
+    projects: readonly { id: string; name: string }[];
     credentials: Credential[];
     name: string;
     project: string;

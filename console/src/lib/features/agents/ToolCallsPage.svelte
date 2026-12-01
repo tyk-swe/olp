@@ -18,15 +18,15 @@
   let key = $state('');
   let applied = $state.raw({ project: '', key: '' });
   const pagination = $state(emptyCursorHistory());
-  const projects = createQuery(projectQueries.all);
+  const projects = createQuery(projectQueries.memberships);
   const calls = createQuery(() => ({
     queryKey: agentKeys.toolCalls(
       applied.project,
       applied.key,
       pagination.cursor
     ),
-    queryFn: () =>
-      listToolCalls(applied.project, applied.key, pagination.cursor),
+    queryFn: ({ signal }) =>
+      listToolCalls(applied.project, applied.key, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
 </script>

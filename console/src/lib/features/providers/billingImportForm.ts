@@ -72,7 +72,7 @@ export function newBillingImportForm(): BillingImportFormValues {
   };
 }
 
-export function scopeLines(document: BillingImport): string {
+function scopeLines(document: BillingImport): string {
   const scope = document.scope;
   if ('payer_account_id' in scope) return '';
   if ('billing_scope' in scope)
@@ -114,7 +114,7 @@ function lines(text: string): string[] {
     .filter(Boolean);
 }
 
-export function scopeBody(
+function scopeBody(
   form: BillingImportFormValues,
   kind: string
 ): NonNullable<PutBillingImportInput['scope']> {

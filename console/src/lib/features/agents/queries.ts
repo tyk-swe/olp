@@ -22,59 +22,60 @@ export const agentQueries = {
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.delegations(project, cursor, delegationID),
-      queryFn: () => listDelegations(project, cursor, delegationID),
+      queryFn: ({ signal }) =>
+        listDelegations(project, cursor, delegationID, signal),
       placeholderData: keepPreviousData
     }),
   investigation: (investigationID: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.investigation(investigationID),
-      queryFn: () => getInvestigation(investigationID)
+      queryFn: ({ signal }) => getInvestigation(investigationID, signal)
     }),
   investigations: (projectID: string, cursor?: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.investigations(projectID, cursor),
-      queryFn: () => listInvestigations(projectID, cursor),
+      queryFn: ({ signal }) => listInvestigations(projectID, cursor, signal),
       placeholderData: keepPreviousData
     }),
   run: (runID: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.run(runID),
-      queryFn: () => getRun(runID)
+      queryFn: ({ signal }) => getRun(runID, signal)
     }),
   runSpan: (runID: string, spanID: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.runSpans(runID, undefined, spanID),
-      queryFn: () => listRunSpans(runID, undefined, spanID)
+      queryFn: ({ signal }) => listRunSpans(runID, undefined, spanID, signal)
     }),
   runSpans: (runID: string, cursor?: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.runSpans(runID, cursor),
-      queryFn: () => listRunSpans(runID, cursor),
+      queryFn: ({ signal }) => listRunSpans(runID, cursor, undefined, signal),
       placeholderData: keepPreviousData
     }),
   runs: (projectID: string, cursor?: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.runs(projectID, cursor),
-      queryFn: () => listRuns(projectID, cursor),
+      queryFn: ({ signal }) => listRuns(projectID, cursor, signal),
       placeholderData: keepPreviousData
     }),
   task: (taskID: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.task(taskID),
-      queryFn: () => getTask(taskID)
+      queryFn: ({ signal }) => getTask(taskID, signal)
     }),
   tasks: (projectID: string, cursor?: string) =>
     queryOptions({
       ...liveQuery,
       queryKey: agentKeys.tasks(projectID, cursor),
-      queryFn: () => listTasks(projectID, cursor),
+      queryFn: ({ signal }) => listTasks(projectID, cursor, signal),
       placeholderData: keepPreviousData
     })
 };

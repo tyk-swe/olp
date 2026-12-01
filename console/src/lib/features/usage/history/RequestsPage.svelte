@@ -59,7 +59,7 @@
 
   const detail = createQuery(() => ({
     queryKey: requestKeys.detail(requestId),
-    queryFn: () => getRequest(requestId),
+    queryFn: ({ signal }) => getRequest(requestId, signal),
     enabled: Boolean(requestId) && services.retentionEnforced
   }));
 

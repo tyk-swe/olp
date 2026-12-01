@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Project } from '#lib/domain/projects/api.js';
   import PublicationPromptFields from './PublicationPromptFields.svelte';
   import PublicationTools from './PublicationTools.svelte';
   import PublicationTrustFields from './PublicationTrustFields.svelte';
@@ -53,7 +52,7 @@
     inspected: Revision | null;
     pricingNotice: string;
     status: Snippet;
-    projects: Project[];
+    projects: readonly { id: string; name: string }[];
     servers: Awaited<ReturnType<typeof listServers>>;
     form: PublicationForm;
     server: MCPServer | null;

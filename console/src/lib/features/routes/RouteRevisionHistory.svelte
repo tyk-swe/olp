@@ -38,7 +38,7 @@
   const canManage = $derived(access.can('routes.manage'));
   const revisions = createQuery(() => ({
     queryKey: routeKeys.revisions(routeId),
-    queryFn: () => listRouteRevisions(routeId)
+    queryFn: ({ signal }) => listRouteRevisions(routeId, signal)
   }));
   const route = createQuery(() => ({
     queryKey: routeKeys.detail(routeId),

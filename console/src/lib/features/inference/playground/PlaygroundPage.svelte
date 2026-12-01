@@ -25,10 +25,10 @@
 />
 
 <Callout tone="info" title="Request retention">
-  Standard runs keep prompts and outputs out of request history, though Request
-  Explorer can show route, timing and usage when metadata retention is on.
-  Negotiated tool recovery can keep the source request and original response,
-  encrypted, for up to 24 hours.
+  Standard runs keep prompts and outputs out of request history, though Requests
+  can show route, timing and usage when metadata retention is on. Negotiated
+  tool recovery can keep the source request and original response, encrypted,
+  for up to 24 hours.
 </Callout>
 
 <div class="playground-grid">

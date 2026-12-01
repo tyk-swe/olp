@@ -27,9 +27,9 @@
   const client = useQueryClient();
   const templates = createQuery(() => ({
     queryKey: routeKeys.templates(),
-    queryFn: listTemplates
+    queryFn: ({ signal }) => listTemplates(signal)
   }));
-  const projects = createQuery(projectQueries.all);
+  const projects = createQuery(projectQueries.memberships);
   let selected = $state('');
   let editorVersion = $state(0);
   let editor = $state<ReturnType<typeof TemplateEditor>>();
@@ -38,7 +38,7 @@
   >(null);
   const detail = createQuery(() => ({
     queryKey: routeKeys.template(selected),
-    queryFn: () => getTemplate(selected),
+    queryFn: ({ signal }) => getTemplate(selected, signal),
     enabled: Boolean(selected)
   }));
   const current = $derived(detail.data ?? null);

@@ -10,7 +10,7 @@
   }
 </script>
 
-<details class="dry-run">
+<details class="dry-run" bind:open={playground.dryRunOpen}>
   <summary>Inspect effective plan without running</summary>
   <p class="section-help">
     Shows current target eligibility and, in Advanced mode, the native request

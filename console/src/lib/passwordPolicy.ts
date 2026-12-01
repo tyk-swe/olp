@@ -2,7 +2,7 @@ export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 1024;
 
 export const PASSWORD_TOO_SHORT = `Use at least ${PASSWORD_MIN_LENGTH} characters.`;
-export const PASSWORD_TOO_LONG = `Use ${PASSWORD_MAX_LENGTH.toLocaleString('en-US')} characters or fewer.`;
+const PASSWORD_TOO_LONG = `Use ${PASSWORD_MAX_LENGTH.toLocaleString('en-US')} characters or fewer.`;
 
 export type PasswordPolicyErrors = {
   password?: string;

@@ -13,6 +13,7 @@
   } from '#lib/listing/pagination.js';
   import { PROVIDER_RESOURCE_KINDS } from '#lib/management/enums.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import AgentResources from './AgentResources.svelte';
   import NativeResources from './NativeResources.svelte';
@@ -30,12 +31,15 @@
   let apiKeyId = $state('');
   let providerId = $state('');
 
-  let applied = $state<Omit<ProviderResourceFilters, 'cursor'>>({ limit: 50 });
+  let applied = $state<Omit<ProviderResourceFilters, 'cursor'>>({
+    limit: DEFAULT_PAGE_SIZE
+  });
   const paging = $state(emptyCursorHistory());
 
   const resources = createQuery(() => ({
     queryKey: resourceKeys.page(applied, paging.cursor),
-    queryFn: () => listProviderResources({ ...applied, cursor: paging.cursor }),
+    queryFn: ({ signal }) =>
+      listProviderResources({ ...applied, cursor: paging.cursor }, signal),
     placeholderData: keepPreviousData
   }));
   const selected = $derived(
@@ -45,7 +49,7 @@
   function apply(event: SubmitEvent) {
     event.preventDefault();
     applied = {
-      limit: 50,
+      limit: DEFAULT_PAGE_SIZE,
       kind: kind || undefined,
       route: route.trim() || undefined,
       state: resourceState.trim() || undefined,
@@ -66,7 +70,7 @@
     resourceState = '';
     apiKeyId = '';
     providerId = '';
-    applied = { limit: 50 };
+    applied = { limit: DEFAULT_PAGE_SIZE };
     resetCursor(paging);
   }
 </script>

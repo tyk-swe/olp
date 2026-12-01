@@ -95,10 +95,10 @@
     pendingReceipt = null;
   });
   const items = createQuery(() => publicationQueries.list(kind));
-  const projects = createQuery(projectQueries.all);
+  const projects = createQuery(projectQueries.memberships);
   const servers = createQuery(() => ({
     queryKey: agentKeys.servers(),
-    queryFn: listServers,
+    queryFn: ({ signal }) => listServers(signal),
     enabled: kind === 'toolsets'
   }));
   const canManage = $derived(access.allows('POST /api/v1/toolsets'));

@@ -8,10 +8,13 @@ export type Branding = components['schemas']['InstallationBrandingResponse'];
 export const brandingKey = ['branding'] as const;
 export const productName = 'OpenLLMProxy';
 
-export async function getBranding(): Promise<Branding> {
-  return unwrap(await apiClient.GET('/api/v1/branding'));
+async function getBranding(signal?: AbortSignal): Promise<Branding> {
+  return unwrap(await apiClient.GET('/api/v1/branding', { signal }));
 }
 
 export function useBranding() {
-  return createQuery(() => ({ queryKey: brandingKey, queryFn: getBranding }));
+  return createQuery(() => ({
+    queryKey: brandingKey,
+    queryFn: ({ signal }) => getBranding(signal)
+  }));
 }

@@ -155,7 +155,7 @@ export type PublicationForm = {
   toolsetRevisions: string;
   routeRevisions: string;
 };
-export const resourceIDs = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
+const resourceIDs = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
 export function publicationForm(
   current: Publication | null = null
 ): PublicationForm {

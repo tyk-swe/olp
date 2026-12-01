@@ -43,10 +43,13 @@ export const operationKinds = [
   'passthrough'
 ] as const;
 
-export async function getRequest(requestId: string): Promise<RequestDetail> {
+export async function getRequest(
+  requestId: string,
+  signal?: AbortSignal
+): Promise<RequestDetail> {
   const { data, error, response } = await apiClient.GET(
     '/api/v1/requests/{request_id}',
-    { params: { path: { request_id: requestId } } }
+    { params: { path: { request_id: requestId } }, signal }
   );
   return unwrap({ data, error, response });
 }

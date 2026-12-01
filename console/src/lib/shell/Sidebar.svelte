@@ -8,6 +8,7 @@
   import { productName, useBranding } from '#lib/shell/branding/api.js';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { stateTitle } from '#lib/format.js';
+  import { isApplePlatform } from '#lib/platform.js';
   import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
   import {
     owningItem,
@@ -56,9 +57,7 @@
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView?.({ block: 'nearest' });
   });
-  const isMac = /(Mac|iPhone|iPad)/i.test(
-    globalThis.navigator?.userAgent ?? ''
-  );
+  const isMac = isApplePlatform();
 </script>
 
 {#snippet link(entry: VisibleItem)}

@@ -8,7 +8,10 @@ import {
   createHeaders,
   ifMatch
 } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import {
+  COLLECTION_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE
+} from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
@@ -120,7 +123,7 @@ export async function listExportSinkFocusDatasets(
     {
       params: {
         path: { export_sink_id: sinkId },
-        query: { limit: 50, cursor }
+        query: { limit: DEFAULT_PAGE_SIZE, cursor }
       },
       signal
     }

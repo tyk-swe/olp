@@ -35,11 +35,11 @@
   );
   const grants = createQuery(() => ({
     queryKey: agentKeys.grants(),
-    queryFn: listMCPGrants
+    queryFn: ({ signal }) => listMCPGrants(signal)
   }));
   const servers = createQuery(() => ({
     queryKey: agentKeys.servers(),
-    queryFn: listServers,
+    queryFn: ({ signal }) => listServers(signal),
     enabled: access.allows('GET /api/v1/mcp-servers')
   }));
   const agents = createQuery(() => ({

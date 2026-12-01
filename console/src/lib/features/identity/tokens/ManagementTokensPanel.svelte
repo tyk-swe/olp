@@ -58,7 +58,7 @@
 
   const tokens = createQuery(() => ({
     queryKey: managementTokenKeys.page(pagination.cursor),
-    queryFn: () => listManagementTokenPage(pagination.cursor),
+    queryFn: ({ signal }) => listManagementTokenPage(pagination.cursor, signal),
     enabled: isOwner,
     placeholderData: keepPreviousData
   }));

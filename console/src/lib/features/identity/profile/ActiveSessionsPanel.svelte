@@ -26,7 +26,8 @@
 
   const sessions = createQuery(() => ({
     queryKey: profileKeys.sessions(pagination.cursor),
-    queryFn: () => listSessionPage(undefined, pagination.cursor),
+    queryFn: ({ signal }) =>
+      listSessionPage(undefined, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
   const nextCursor = $derived(

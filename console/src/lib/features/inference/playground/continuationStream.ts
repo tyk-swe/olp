@@ -175,7 +175,7 @@ export function observationsFrom(value: unknown): Observation[] {
   return value.map(parseObservation);
 }
 
-export function concatBytes(
+function concatBytes(
   parts: readonly Uint8Array[],
   totalLength = parts.reduce((sum, part) => sum + part.length, 0)
 ): Uint8Array {

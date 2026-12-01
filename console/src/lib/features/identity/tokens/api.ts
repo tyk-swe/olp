@@ -8,6 +8,7 @@ import {
   mutationHeaders
 } from '#lib/management/http.js';
 import type { CursorPage } from '#lib/management/http.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 
 type Schemas = components['schemas'];
 
@@ -22,7 +23,7 @@ export async function listManagementTokenPage(
 ): Promise<CursorPage<ManagementToken>> {
   return unwrapPage(
     await apiClient.GET('/api/v1/management-tokens', {
-      params: { query: { limit: 50, cursor } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
       signal
     })
   );

@@ -77,7 +77,7 @@
         : undefined;
     return {
       queryKey: mediaJobKeys.page(applied, cursor),
-      queryFn: () => listMediaJobs({ ...applied, cursor }),
+      queryFn: ({ signal }) => listMediaJobs({ ...applied, cursor }, signal),
       placeholderData: keepPreviousData,
       enabled: !jobId && !urlProblem,
       refetchInterval: (query) =>
@@ -88,7 +88,7 @@
   });
   const detail = createQuery(() => ({
     queryKey: mediaJobKeys.detail(jobId),
-    queryFn: () => getMediaJob(jobId),
+    queryFn: ({ signal }) => getMediaJob(jobId, signal),
     enabled: Boolean(jobId),
     refetchInterval: (query) =>
       mediaJobPollInterval(
@@ -103,7 +103,7 @@
       () => refreshMediaJob(jobId),
       (updated) => {
         queryClient.setQueryData(mediaJobKeys.detail(jobId), updated);
-        void queryClient.invalidateQueries({ queryKey: mediaJobKeys.all });
+        void queryClient.invalidateQueries({ queryKey: mediaJobKeys.pages() });
       },
       {
         key: 'refresh',

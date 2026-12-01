@@ -16,18 +16,23 @@ export type MediaJobFilters = NonNullable<
 >;
 
 export async function listMediaJobs(
-  filters: MediaJobFilters
+  filters: MediaJobFilters,
+  signal?: AbortSignal
 ): Promise<CursorPage<MediaJob>> {
   const { data, error, response } = await apiClient.GET('/api/v1/media-jobs', {
-    params: { query: compactQuery(filters) }
+    params: { query: compactQuery(filters) },
+    signal
   });
   return unwrapPage({ data, error, response });
 }
 
-export async function getMediaJob(jobId: string): Promise<MediaJob> {
+export async function getMediaJob(
+  jobId: string,
+  signal?: AbortSignal
+): Promise<MediaJob> {
   const { data, error, response } = await apiClient.GET(
     '/api/v1/media-jobs/{job_id}',
-    { params: { path: { job_id: jobId } } }
+    { params: { path: { job_id: jobId } }, signal }
   );
   return unwrap({ data, error, response });
 }

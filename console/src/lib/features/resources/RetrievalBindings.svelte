@@ -31,7 +31,7 @@
   const queryKey = resourceKeys.retrievalBindings();
   const bindings = createQuery(() => ({
     queryKey,
-    queryFn: listRetrievalBindings
+    queryFn: ({ signal }) => listRetrievalBindings(signal)
   }));
   const writeAction = useMutation<RetrievalBindingField>(() =>
     client.invalidateQueries({ queryKey })

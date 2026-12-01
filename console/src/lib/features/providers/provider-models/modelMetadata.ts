@@ -21,7 +21,7 @@ function flag(value: boolean | null): string | null {
  * How a fact source reads: facts accepted from the reference catalog name the
  * catalog by its digest, any other source is shown as recorded.
  */
-export function sourceLabel(source: string): string {
+function sourceLabel(source: string): string {
   const digest = source.match(/^catalog@([0-9a-f]{64})$/)?.[1];
   return digest ? `Reference catalog (${digest.slice(0, 12)}…)` : source;
 }

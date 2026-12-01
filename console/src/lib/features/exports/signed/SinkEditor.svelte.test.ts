@@ -104,7 +104,7 @@ it.each(['refresh', 'conflict'])(
             412
           );
         }
-        return new URL(request.url).pathname.endsWith('/projects')
+        return new URL(request.url).pathname.endsWith('/project-memberships')
           ? json({ items: [] })
           : load();
       },
@@ -171,7 +171,7 @@ function mountSinks(operations: ManagementOperation[], listed: Sink = sink) {
   serve(
     (request) =>
       json(
-        new URL(request.url).pathname.endsWith('/projects')
+        new URL(request.url).pathname.endsWith('/project-memberships')
           ? { items: [] }
           : { items: [listed] }
       ),

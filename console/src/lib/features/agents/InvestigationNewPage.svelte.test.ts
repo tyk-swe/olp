@@ -75,3 +75,64 @@ it('saves a draft for a cached project membership after a refresh fails', async 
     )
   );
 });
+
+it('rejects inverted time and duration bounds before sending a request', async () => {
+  const saved = vi.fn();
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'project', name: 'Project', role: 'manager' }]
+        });
+      if (path === '/api/v1/investigations' && request.method === 'POST') {
+        saved();
+        return json({ id: 'new-investigation' });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(InvestigationNewPage, {}, { attach: true });
+  await eventually(() =>
+    expect(
+      target.querySelector('select option[value="project"]')
+    ).not.toBeNull()
+  );
+  setFieldValue(
+    target.querySelector<HTMLSelectElement>('select[name="project_id"]')!,
+    'project'
+  );
+  setFieldValue(
+    target.querySelector<HTMLInputElement>('input[name="from"]')!,
+    '2026-05-02T12:00'
+  );
+  setFieldValue(
+    target.querySelector<HTMLInputElement>('input[name="to"]')!,
+    '2026-05-01T12:00'
+  );
+  setFieldValue(
+    target.querySelector<HTMLInputElement>('input[name="min_duration_ms"]')!,
+    '500'
+  );
+  setFieldValue(
+    target.querySelector<HTMLInputElement>('input[name="max_duration_ms"]')!,
+    '100'
+  );
+  setFieldValue(
+    target.querySelector<HTMLTextAreaElement>('[name="summary"]')!,
+    'Summary'
+  );
+
+  submitForm(target);
+
+  await eventually(() => {
+    expect(target.textContent).toContain(
+      'Enter an end time on or after the start time.'
+    );
+    expect(target.textContent).toContain(
+      'Maximum duration must be at least the minimum duration.'
+    );
+  });
+  expect(saved).not.toHaveBeenCalled();
+});

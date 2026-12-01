@@ -18,7 +18,7 @@
     projectID = '',
     oncreated = () => {}
   }: {
-    projects: { id: string; name: string }[];
+    projects: readonly { id: string; name: string }[];
     projectID?: string;
     oncreated?: (id: string) => void;
   } = $props();
@@ -34,7 +34,7 @@
   const client = useQueryClient();
   const credentials = createQuery(() => ({
     queryKey: guardrailKeys.credentials(),
-    queryFn: listCredentials
+    queryFn: ({ signal }) => listCredentials(signal)
   }));
   const visibleCredentials = $derived(
     (credentials.data ?? []).filter(

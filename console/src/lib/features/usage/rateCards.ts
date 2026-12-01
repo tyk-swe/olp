@@ -2,6 +2,7 @@ import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, createHeaders } from '#lib/management/http.js';
 import type { CursorPage } from '#lib/management/http.js';
+import { PRICING_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { compactQuery } from '#lib/management/query.js';
 
 export type RateCard = components['schemas']['RateCard'];
@@ -12,10 +13,12 @@ export type RateCardRevisionInput =
   components['schemas']['RateCardRevisionRequest'];
 
 export async function listRateCards(
-  cursor?: string
+  cursor?: string,
+  signal?: AbortSignal
 ): Promise<CursorPage<RateCard>> {
   const { data, error, response } = await apiClient.GET('/api/v1/rate-cards', {
-    params: { query: compactQuery({ cursor, limit: 25 }) }
+    params: { query: compactQuery({ cursor, limit: PRICING_PAGE_SIZE }) },
+    signal
   });
   return unwrapPage({ data, error, response });
 }

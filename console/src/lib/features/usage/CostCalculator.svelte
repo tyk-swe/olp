@@ -44,7 +44,7 @@
     enabled: services.gatewayAvailable
   }));
   const projects = createQuery(() => ({
-    ...projectQueries.all(),
+    ...projectQueries.memberships(),
     enabled: services.gatewayAvailable
   }));
 

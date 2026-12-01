@@ -6,7 +6,6 @@
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import {
     getBudget,
     putBudget,
@@ -86,7 +85,6 @@
       async (value) => {
         client.setQueryData(budgetKey, value);
         load(value);
-        await client.invalidateQueries({ queryKey: projectKeys.root });
         notify(`${title} saved.`);
       },
       { serverFields: aggregateBudgetServerFields }

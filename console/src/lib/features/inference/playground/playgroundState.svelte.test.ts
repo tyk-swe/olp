@@ -9,6 +9,7 @@ import {
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { mountState, setFieldValue } from '#test/mount.js';
+import { listApiKeys } from '#lib/domain/api-keys/api.js';
 import { listRoutes } from '#lib/domain/routes/api.js';
 import { simulateRouting } from '#lib/features/routes/api.js';
 import AgentResources from '#lib/features/resources/AgentResources.svelte';
@@ -421,5 +422,45 @@ describe('playground composer', () => {
     await eventually(() => expect(state.streamCheck).toBe('ok'));
     await state.submit(submitEvent());
     expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it('defers API key loading until dry-run details open and debounces stream simulation with an AbortSignal', async () => {
+    listPublishedRoutes();
+    const signals: AbortSignal[] = [];
+    vi.mocked(simulateRouting).mockImplementation(async (_input, signal) => {
+      if (signal) signals.push(signal);
+      return [
+        {
+          eligible: true,
+          priority: 1,
+          provider_id: 'provider-a',
+          strategy: 'weighted',
+          target_id: 'target-a',
+          upstream_model: 'model-a'
+        }
+      ];
+    });
+    const state = playground();
+    state.model = publishedRoute.slug;
+    await eventually(() =>
+      expect(state.selectedRoute?.slug).toBe(publishedRoute.slug)
+    );
+    expect(listApiKeys).not.toHaveBeenCalled();
+
+    state.dryRunOpen = true;
+    await eventually(() => expect(listApiKeys).toHaveBeenCalledOnce());
+
+    flushSync();
+    state.toggleStream(true);
+    await eventually(() => expect(state.streamCheck).toBe('ok'));
+    expect(simulateRouting).toHaveBeenCalledTimes(1);
+
+    state.routing = '{"ignore":["a"]}';
+    state.routing = '{"ignore":["b"]}';
+    state.routing = '{"ignore":[]}';
+    expect(simulateRouting).toHaveBeenCalledTimes(1);
+    await eventually(() => expect(simulateRouting).toHaveBeenCalledTimes(2));
+    expect(signals.length).toBe(2);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
   });
 });

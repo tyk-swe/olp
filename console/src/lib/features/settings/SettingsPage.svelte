@@ -47,7 +47,7 @@
   const services = useServiceCapabilities();
   const settings = createQuery(() => ({
     queryKey: settingsKeys.all(),
-    queryFn: () => listSettings()
+    queryFn: ({ signal }) => listSettings(signal)
   }));
 
   const drafts = $state<Record<string, { value: string; etag: string }>>({});

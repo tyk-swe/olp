@@ -22,7 +22,7 @@
   }: {
     readiness: Readiness;
     observedAt: number;
-    persistence: CreateQueryResult<UsageCompleteness>;
+    persistence: CreateQueryResult<UsageCompleteness> | null;
   } = $props();
 
   // Ages are measured against the moment the snapshot arrived, so a paused tab
@@ -147,61 +147,63 @@
   </dl>
 </section>
 
-<section class="section" aria-labelledby="persistence-title">
-  <div class="section-heading">
-    <div>
-      <h2 id="persistence-title">Usage accounting</h2>
-      <p class="section-help">
-        Last 24 hours. Missing or uncertain metadata is reported, never silently
-        counted as zero cost.
-      </p>
+{#if persistence}
+  <section class="section" aria-labelledby="persistence-title">
+    <div class="section-heading">
+      <div>
+        <h2 id="persistence-title">Usage accounting</h2>
+        <p class="section-help">
+          Last 24 hours. Missing or uncertain metadata is reported, never
+          silently counted as zero cost.
+        </p>
+      </div>
+      {#if persistence.data && !persistence.isError}
+        <span
+          class="badge"
+          class:success={persistence.data.complete}
+          class:warning={!persistence.data.complete}
+        >
+          {persistence.data.complete ? 'Complete' : 'Needs attention'}
+        </span>
+      {/if}
     </div>
-    {#if persistence.data && !persistence.isError}
-      <span
-        class="badge"
-        class:success={persistence.data.complete}
-        class:warning={!persistence.data.complete}
-      >
-        {persistence.data.complete ? 'Complete' : 'Needs attention'}
-      </span>
-    {/if}
-  </div>
-  <QueryView
-    query={persistence}
-    compact
-    loading="Checking usage accounting…"
-    failure={errorMessage(
-      persistence.error,
-      'Usage accounting completeness is unavailable.'
-    )}
-  >
-    {#if persistence.data}
-      <dl class="card facts">
-        {@render fact(
-          'Metadata gap events (lower bound)',
-          formatInteger(persistence.data.request_metadata_gap_events)
-        )}
-        {@render fact(
-          'Uncertain metadata epochs',
-          formatInteger(persistence.data.uncertain_request_metadata_gap_count)
-        )}
-        {@render fact(
-          'Incomplete requests',
-          formatInteger(persistence.data.incomplete_count)
-        )}
-        {@render fact(
-          'Unpriced requests',
-          formatInteger(persistence.data.unpriced_count)
-        )}
-      </dl>
-    {/if}
-  </QueryView>
-  <p class="section-link">
-    <a class="table-link" href={resolve('usage')}>
-      Open usage for priced totals and range coverage
-    </a>
-  </p>
-</section>
+    <QueryView
+      query={persistence}
+      compact
+      loading="Checking usage accounting…"
+      failure={errorMessage(
+        persistence.error,
+        'Usage accounting completeness is unavailable.'
+      )}
+    >
+      {#if persistence.data}
+        <dl class="card facts">
+          {@render fact(
+            'Metadata gap events (lower bound)',
+            formatInteger(persistence.data.request_metadata_gap_events)
+          )}
+          {@render fact(
+            'Uncertain metadata epochs',
+            formatInteger(persistence.data.uncertain_request_metadata_gap_count)
+          )}
+          {@render fact(
+            'Incomplete requests',
+            formatInteger(persistence.data.incomplete_count)
+          )}
+          {@render fact(
+            'Unpriced requests',
+            formatInteger(persistence.data.unpriced_count)
+          )}
+        </dl>
+      {/if}
+    </QueryView>
+    <p class="section-link">
+      <a class="table-link" href={resolve('usage')}>
+        Open usage for priced totals and range coverage
+      </a>
+    </p>
+  </section>
+{/if}
 
 <section class="section" aria-labelledby="metadata-title">
   {@render heading(

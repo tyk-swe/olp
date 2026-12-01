@@ -7,8 +7,10 @@ export type Setting = components['schemas']['SettingResponse'];
 export type BrandingUpdate =
   components['schemas']['UpdateInstallationBrandingRequest'];
 
-export async function listSettings(): Promise<Setting[]> {
-  const { data, error, response } = await apiClient.GET('/api/v1/settings');
+export async function listSettings(signal?: AbortSignal): Promise<Setting[]> {
+  const { data, error, response } = await apiClient.GET('/api/v1/settings', {
+    signal
+  });
   return unwrap({ data, error, response }).items;
 }
 

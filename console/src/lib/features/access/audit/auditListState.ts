@@ -45,7 +45,7 @@ const params = {
 export const AUDIT_RANGE_MESSAGE =
   'Occurred before must be later than occurred after.';
 
-export function auditRangeError(
+function auditRangeError(
   state: AuditForm,
   applied?: AuditQuery
 ): string | null {

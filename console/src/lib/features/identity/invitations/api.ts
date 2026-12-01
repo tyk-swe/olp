@@ -1,6 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, createHeaders } from '#lib/management/http.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import type { CursorPage } from '#lib/management/http.js';
 
 type Schemas = components['schemas'];
@@ -14,7 +15,7 @@ export async function listInvitationPage(
 ): Promise<CursorPage<Invitation>> {
   return unwrapPage(
     await apiClient.GET('/api/v1/invitations', {
-      params: { query: { limit: 50, cursor } },
+      params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
       signal
     })
   );

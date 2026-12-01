@@ -78,7 +78,10 @@
     queryKey: apiKeyKeys.pauseRollout(pauseSavedFor),
     queryFn: ({ signal }) => getApiKeyPauseRollout(pauseSavedFor, signal),
     enabled: Boolean(pauseSavedFor),
-    refetchInterval: (query) => (query.state.data?.enforced ? false : 5000)
+    refetchInterval: (query) =>
+      query.state.status === 'error' || query.state.data?.enforced
+        ? false
+        : 5000
   }));
   const createdBy = $derived(
     page.url.searchParams.get('created_by')?.trim().toLowerCase() || undefined

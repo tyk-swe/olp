@@ -11,7 +11,10 @@ import {
   ifMatch,
   mutationHeaders
 } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import {
+  COLLECTION_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE
+} from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
@@ -178,7 +181,7 @@ export async function listNotificationDeliveryPage(
   signal?: AbortSignal
 ): Promise<CursorPage<NotificationDelivery>> {
   const response = await apiClient.GET('/api/v1/notifications/deliveries', {
-    params: { query: { limit: 50, cursor } },
+    params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
     signal
   });
   return unwrapPage(response);

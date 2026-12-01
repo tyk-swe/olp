@@ -37,7 +37,10 @@
       () => putExposure(routeId, { expose_upstream_models: exposed, etag }),
       async (result) => {
         client.setQueryData(catalogKeys.exposure(routeId), result);
-        await client.invalidateQueries({ queryKey: catalogKeys.root });
+        await client.invalidateQueries({
+          queryKey: catalogKeys.root,
+          predicate: (query) => query.queryKey[1] !== 'exposure'
+        });
         etag = result.etag;
         notify('Catalog disclosure saved.');
       }

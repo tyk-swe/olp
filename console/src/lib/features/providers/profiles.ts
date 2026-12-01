@@ -88,7 +88,7 @@ export function dialectSurface(
   return 'openai';
 }
 
-export function schemaProperties(schema: unknown): Record<string, FieldSchema> {
+function schemaProperties(schema: unknown): Record<string, FieldSchema> {
   if (!nativeObject(schema) || !nativeObject(schema.properties)) return {};
   return schema.properties as Record<string, FieldSchema>;
 }

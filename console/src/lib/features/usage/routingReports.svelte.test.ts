@@ -388,7 +388,11 @@ it('quotes each usage field under its own name and refuses shares that exceed th
           items: [{ id: 'connection', name: 'Primary connection' }]
         });
       if (path === '/api/v1/projects')
-        return json({ items: [{ id: 'billing', name: 'Billing project' }] });
+        return json({ title: 'Forbidden', status: 403 }, 403);
+      if (path === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'billing', name: 'Billing project', role: 'member' }]
+        });
       if (path === '/api/v1/pricing/quote' && request.method === 'POST') {
         quoted(await request.json());
         return json({ title: 'Quote unavailable', status: 422 }, 422);

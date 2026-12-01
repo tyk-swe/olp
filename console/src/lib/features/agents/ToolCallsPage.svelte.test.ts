@@ -32,3 +32,29 @@ it.each([
 
   await eventually(() => expect(requestedKey).toHaveBeenLastCalledWith(key));
 });
+
+it('populates project filter from project memberships without calling owner-only projects endpoint', async () => {
+  const requests = vi.fn<(path: string) => void>();
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      requests(path);
+      if (path === '/api/v1/projects')
+        return json({ title: 'Forbidden', status: 403 }, 403);
+      if (path === '/api/v1/project-memberships')
+        return json({
+          items: [{ id: 'proj-1', name: 'Alpha project', role: 'member' }]
+        });
+      return json({ items: [] });
+    },
+    ['read']
+  );
+  const { target } = mountWithState(ToolCallsPage, {}, { attach: true });
+
+  await eventually(() =>
+    expect(target.querySelector('option[value="proj-1"]')?.textContent).toBe(
+      'Alpha project'
+    )
+  );
+  expect(requests).not.toHaveBeenCalledWith('/api/v1/projects');
+});

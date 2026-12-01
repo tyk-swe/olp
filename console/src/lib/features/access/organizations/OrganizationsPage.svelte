@@ -97,16 +97,10 @@
       async (value) => {
         await after?.(value);
         notify('Saved.');
-        await Promise.all([
-          client.invalidateQueries(
-            { queryKey: organizationKeys.root },
-            { throwOnError: true }
-          ),
-          client.invalidateQueries(
-            { queryKey: projectKeys.root },
-            { throwOnError: true }
-          )
-        ]);
+        await client.invalidateQueries(
+          { queryKey: projectKeys.root },
+          { throwOnError: true }
+        );
       },
       {
         failure: (cause, stage) =>

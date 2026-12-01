@@ -24,16 +24,16 @@
   const client = useQueryClient();
   const servers = createQuery(() => ({
     queryKey: agentKeys.servers(),
-    queryFn: listServers
+    queryFn: ({ signal }) => listServers(signal)
   }));
-  const projects = createQuery(projectQueries.all);
+  const projects = createQuery(projectQueries.memberships);
   let selected = $state('');
   let editorVersion = $state(0);
   let editorOpen = $state(false);
   let editor = $state<ReturnType<typeof MCPServerEditor>>();
   const detail = createQuery(() => ({
     queryKey: agentKeys.server(selected),
-    queryFn: () => getServer(selected),
+    queryFn: ({ signal }) => getServer(selected, signal),
     enabled: Boolean(selected)
   }));
   const current = $derived(detail.data ?? null);

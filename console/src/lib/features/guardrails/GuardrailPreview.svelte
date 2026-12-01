@@ -58,18 +58,9 @@
     surface_uninspected: 'This surface cannot run this guardrail.'
   };
 
-  const routes = createQuery(() => ({
-    ...routeQueries.all(),
-    notifyOnChangeProps: 'all'
-  }));
-  const keys = createQuery(() => ({
-    ...apiKeyQueries.all(),
-    notifyOnChangeProps: 'all'
-  }));
-  const dialects = createQuery(() => ({
-    ...routeQueries.dialects(),
-    notifyOnChangeProps: 'all'
-  }));
+  const routes = createQuery(routeQueries.all);
+  const keys = createQuery(apiKeyQueries.all);
+  const dialects = createQuery(routeQueries.dialects);
   let routeId = $state('');
   let keyId = $state('');
   let operation = $state('');
@@ -130,7 +121,6 @@
     queryFn: ({ queryKey: [, , input], signal }) =>
       input ? getGuardrailPreview(input, signal) : null,
     enabled: submitted !== null,
-    notifyOnChangeProps: 'all',
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false

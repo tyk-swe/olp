@@ -88,16 +88,16 @@
             <dt>Context limit</dt>
             <dd>
               {model.capabilities.context_length != null
-                ? formatInteger(model.capabilities.context_length)
-                : 'Unknown'} tokens
+                ? `${formatInteger(model.capabilities.context_length)} tokens`
+                : 'Unknown'}
             </dd>
           </div>
           <div>
             <dt>Output limit</dt>
             <dd>
               {model.capabilities.max_output_tokens != null
-                ? formatInteger(model.capabilities.max_output_tokens)
-                : 'Unknown'} tokens
+                ? `${formatInteger(model.capabilities.max_output_tokens)} tokens`
+                : 'Unknown'}
             </dd>
           </div>
           <div>

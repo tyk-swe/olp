@@ -17,7 +17,7 @@
   const action = useMutation();
   const call = createQuery(() => ({
     queryKey: agentKeys.call(callID),
-    queryFn: () => getToolCall(callID),
+    queryFn: ({ signal }) => getToolCall(callID, signal),
     retry: false
   }));
   type Outcome = components['schemas']['MCPToolCallResolveRequest']['outcome'];

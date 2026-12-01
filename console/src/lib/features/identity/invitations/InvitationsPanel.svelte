@@ -55,7 +55,7 @@
 
   const invitations = createQuery(() => ({
     queryKey: invitationKeys.page(pagination.cursor),
-    queryFn: () => listInvitationPage(pagination.cursor),
+    queryFn: ({ signal }) => listInvitationPage(pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
   const nextCursor = $derived(
