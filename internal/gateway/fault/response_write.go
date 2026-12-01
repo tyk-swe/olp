@@ -15,7 +15,7 @@ func WriteJSON(w http.ResponseWriter, body any) {
 	data, _ := json.Marshal(body)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write(data)
+	_, _ = w.Write(data)
 }
 
 // StreamWriter commits the client response on the first upstream frame and
@@ -102,7 +102,7 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 	if sw.Family == wire.Responses || sw.Family.Surface() == "anthropic" {
 		frame = "event: error\n" + frame
 	}
-	sw.Emit([]byte(frame))
+	_ = sw.Emit([]byte(frame))
 	return http.StatusOK
 }
 

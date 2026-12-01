@@ -53,7 +53,7 @@ func WriteSurfaceError(w http.ResponseWriter, e *Error, surface string) {
 	SetRetryAfter(h, e.RetryAfter)
 	setRateLimitHeaders(h, surface, e.Rate)
 	w.WriteHeader(e.Status)
-	w.Write(e.SurfaceBody(surface))
+	_, _ = w.Write(e.SurfaceBody(surface))
 }
 
 func SetRetryAfter(h http.Header, wait time.Duration) {

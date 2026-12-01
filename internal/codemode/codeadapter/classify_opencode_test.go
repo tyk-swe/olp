@@ -47,10 +47,6 @@ func TestOpenCodeGoInferenceRouteMetadataAndRegistryValidation(t *testing.T) {
 	if err := codeadapter.Validate(); err != nil {
 		t.Fatalf("Validate() = %v", err)
 	}
-	routes := codeadapter.OpenCodeInferenceGoRoutes()
-	if routes["openai"] != codeadapter.OpenCodeInferenceGoOpenAI || routes["anthropic"] != codeadapter.OpenCodeInferenceGoAnthropic || routes["google"] != codeadapter.OpenCodeInferenceGoGoogle {
-		t.Fatalf("OpenCodeInferenceGoRoutes = %+v", routes)
-	}
 	vendor, ok := codeadapter.Lookup(codemode.AdapterOpenCodeGo)
 	if !ok || vendor.DefaultCloakProfile() != codeadapter.CloakProfileOpenCodeCLI {
 		t.Fatalf("opencode vendor = %+v, %v", vendor, ok)

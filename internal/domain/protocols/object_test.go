@@ -1,9 +1,24 @@
 package protocols
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"reflect"
 	"testing"
 )
+
+func decodeSingleObject(data []byte) (Object, error) {
+	var v Object
+	d := json.NewDecoder(bytes.NewReader(data))
+	if err := d.Decode(&v); err != nil || v == nil {
+		return nil, requestError("", "expected a JSON object")
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return nil, requestError("", "expected one JSON document")
+	}
+	return v, nil
+}
 
 // object reads one object in one go and leaves the decoder, which copies its
 // input into a buffer, to explain input that is not one. It must still give what
@@ -11,7 +26,7 @@ import (
 func sameObject(t testing.TB, data []byte) {
 	t.Helper()
 	got, gotErr := object(data)
-	want, wantErr := explainedObject(data)
+	want, wantErr := decodeSingleObject(data)
 	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotErr, wantErr) {
 		t.Fatalf("object(%q) = %v, %v; the decoder reads %v, %v", data, got, gotErr, want, wantErr)
 	}

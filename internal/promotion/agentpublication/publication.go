@@ -45,7 +45,7 @@ func (Agent) name() string   { return "agent" }
 func (Prompt) name() string  { return "prompt" }
 func (Toolset) name() string { return "toolset" }
 
-func (a Agent) bearers() bearers { return bearers{a.Credential, a.PublishedCredential} }
+func (a Agent) bearers() bearers { return bearers(a) }
 func (Prompt) bearers() bearers  { return bearers{} }
 func (Toolset) bearers() bearers { return bearers{} }
 

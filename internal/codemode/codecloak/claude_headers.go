@@ -91,10 +91,6 @@ func ClaudeWireHeaderCasing() map[string]string {
 	return maps.Clone(claudeWireHeaderCasing)
 }
 
-func ApplyClaudeWireHeaderCasing(h http.Header) {
-	ApplyWireHeaderCasing(h, claudeWireHeaderCasing)
-}
-
 func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 	countTokens := isClaudeCountTokensPath(input.Path)
 	sessionID := resolveClaudeSessionUUID(input)

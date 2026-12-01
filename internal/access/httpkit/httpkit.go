@@ -61,7 +61,7 @@ func RenderProblem(w http.ResponseWriter, p *problem.Problem) {
 		w.Header().Set("Retry-After", "60")
 	}
 	w.WriteHeader(p.Status)
-	json.NewEncoder(w).Encode(body)
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 type Reply struct {

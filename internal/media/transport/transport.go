@@ -38,6 +38,7 @@ type Deps struct {
 	MaxResponseBytes int64
 	Log              *slog.Logger
 	Now              func() time.Time
+	Wait             func(context.Context, time.Duration) error
 }
 
 type Transport struct {
@@ -59,6 +60,7 @@ func New(deps Deps) *Transport {
 		MaxResponseBytes: deps.MaxResponseBytes,
 		Log:              cmp.Or(deps.Log, slog.New(slog.DiscardHandler)),
 		Now:              now,
+		Wait:             deps.Wait,
 	}
 	return &Transport{deps: normalized, connections: egress.NewConnectionClientCache(128)}
 }

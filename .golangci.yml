@@ -9,7 +9,7 @@ linters:
     rowserrcheck:
       packages: [github.com/jackc/pgx/v5]
     staticcheck:
-      checks: [SA4006, SA4009, S1011, S1017, S1021, ST1012, ST1013, ST1019, ST1023]
+      checks: ["SA*", "S*", ST1012, ST1013, ST1019, ST1023]
     errorlint:
       errorf: false
       allowed-errors:
@@ -150,6 +150,10 @@ linters:
       # websocket.Dial owns the handshake response body and its documentation says callers never close it.
       - source: websocket\.Dial\(
         linters: [bodyclose]
+      # x/net/http2.Transport.NewClientConn wraps an already-handshaked *utls.UConn; stdlib http.Transport.NewClientConn dials its own conn.
+      - path: ^internal/platform/egress/fingerprint_utls\.go$
+        text: "^SA1019:"
+        linters: [staticcheck]
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

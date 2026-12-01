@@ -13,6 +13,7 @@ func replacePart(parts []string, index int, value string) string {
 }
 
 func TestPasswordRoundTrip(t *testing.T) {
+	t.Parallel()
 	first := HashPassword("correct horse")
 	second := HashPassword("correct horse")
 	if first == second {
@@ -29,6 +30,7 @@ func TestPasswordRoundTrip(t *testing.T) {
 }
 
 func TestVerifyPasswordRejectsMalformedRecords(t *testing.T) {
+	t.Parallel()
 	valid := HashPassword("correct horse")
 	parts := strings.Split(valid, "$")
 	records := map[string]string{

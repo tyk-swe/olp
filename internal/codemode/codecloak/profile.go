@@ -22,31 +22,6 @@ const (
 	ProfileMiniMaxPlan   Profile = "minimax-plan"
 )
 
-func ParseProfile(raw string) (Profile, bool) {
-	switch Profile(strings.ToLower(strings.TrimSpace(raw))) {
-	case "", ProfileNone:
-		return ProfileNone, true
-	case ProfileClaudeCodeCLI:
-		return ProfileClaudeCodeCLI, true
-	case ProfileCodexCLI:
-		return ProfileCodexCLI, true
-	case ProfileAntigravity:
-		return ProfileAntigravity, true
-	case ProfileOpenCodeCLI:
-		return ProfileOpenCodeCLI, true
-	case ProfileKimiCode:
-		return ProfileKimiCode, true
-	case ProfileZhipuGLM:
-		return ProfileZhipuGLM, true
-	case ProfileQwenPlan:
-		return ProfileQwenPlan, true
-	case ProfileMiniMaxPlan:
-		return ProfileMiniMaxPlan, true
-	default:
-		return ProfileNone, false
-	}
-}
-
 type RequestInput struct {
 	Profile          Profile
 	Method           string

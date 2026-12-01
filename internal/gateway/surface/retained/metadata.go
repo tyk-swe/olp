@@ -3,7 +3,6 @@ package retained
 import (
 	"encoding/json"
 	"errors"
-	"maps"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -12,6 +11,16 @@ import (
 	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type retainedMetadata struct {
+	UpstreamModel    string             `json:"upstream_model"`
+	ContractRevision string             `json:"contract_revision"`
+	ServingModel     string             `json:"serving_model,omitempty"`
+	NoCachedTools    bool               `json:"no_cached_tools,omitempty"`
+	MemoryTier       string             `json:"memory_tier,omitempty"`
+	AuthorizedModels *[]string          `json:"authorized_models,omitempty"`
+	ServingModels    *map[string]string `json:"serving_models,omitempty"`
+}
 
 type retainedControls struct {
 	pin      *kernel.Pin
@@ -25,107 +34,130 @@ type retainedControls struct {
 // retainedInputMetadata validates controls which can spend under the pinned
 // credential. Only the resulting model identities and billing dimensions are
 // retained; native source content and grader definitions remain provider-side.
-func retainedInputMetadata(p *kernel.Pin, route *routing.Route, owner string, e retainedapi.Endpoint, source oif.Document, parent *resources.Resource) (map[string]any, error) {
+func retainedInputMetadata(p *kernel.Pin, route *routing.Route, owner string, e retainedapi.Endpoint, source oif.Document, parent *resources.Resource) (retainedMetadata, error) {
 	c := retainedControls{pin: p, route: route, owner: owner, endpoint: e, root: source.Root(), parent: parent}
-	meta := map[string]any{"upstream_model": p.Model, "contract_revision": retainedapi.Revision}
-	for _, facts := range []func() (map[string]any, error){
-		c.contextCache, c.containerFile, c.submissionMetadata, c.tuningMethod, c.cloudTuning, c.cacheExpiry, c.evaluation, c.container,
-	} {
-		kept, err := facts()
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(meta, kept)
+	serving, noCachedTools, err := c.contextCache()
+	if err != nil {
+		return retainedMetadata{}, err
 	}
-	return meta, nil
+	fileTier, err := c.containerFile()
+	if err != nil {
+		return retainedMetadata{}, err
+	}
+	for _, check := range []func() error{c.submissionMetadata, c.tuningMethod, c.cloudTuning, c.cacheExpiry} {
+		if err := check(); err != nil {
+			return retainedMetadata{}, err
+		}
+	}
+	authorized, servingModels, err := c.evaluation()
+	if err != nil {
+		return retainedMetadata{}, err
+	}
+	containerTier, err := c.container()
+	if err != nil {
+		return retainedMetadata{}, err
+	}
+	tier := fileTier
+	if containerTier != "" {
+		tier = containerTier
+	}
+	return retainedMetadata{
+		UpstreamModel:    p.Model,
+		ContractRevision: retainedapi.Revision,
+		ServingModel:     serving,
+		NoCachedTools:    noCachedTools,
+		MemoryTier:       tier,
+		AuthorizedModels: authorized,
+		ServingModels:    servingModels,
+	}, nil
 }
 
 func (c retainedControls) creates(kind string) bool {
 	return c.endpoint.Kind == kind && c.endpoint.Action == "create"
 }
 
-func (c retainedControls) contextCache() (map[string]any, error) {
+func (c retainedControls) contextCache() (string, bool, error) {
 	if c.endpoint.Kind != "context_cache" {
-		return nil, nil
+		return "", false, nil
 	}
 	serving := c.pin.Provider.Connector().Model(c.pin.Model)
 	if c.endpoint.Action != "create" {
-		return map[string]any{"serving_model": serving}, nil
+		return serving, false, nil
 	}
 	if tools, present := c.root.Lookup("tools"); present && tools.Kind() != oif.Null && (tools.Kind() != oif.Array || len(tools.Elements()) != 0) {
-		return nil, errors.New("cached tools are unsupported; declare supported client tools on each generation request")
+		return "", false, errors.New("cached tools are unsupported; declare supported client tools on each generation request")
 	}
 	for _, field := range []string{"toolConfig", "tool_config"} {
 		if config, present := c.root.Lookup(field); present && config.Kind() != oif.Null {
-			return nil, errors.New("cached tool configuration has no qualified generation contract")
+			return "", false, errors.New("cached tool configuration has no qualified generation contract")
 		}
 	}
-	return map[string]any{"serving_model": serving, "no_cached_tools": true}, nil
+	return serving, true, nil
 }
 
-func (c retainedControls) containerFile() (map[string]any, error) {
+func (c retainedControls) containerFile() (string, error) {
 	if !c.creates("container_file") {
-		return nil, nil
+		return "", nil
 	}
 	var pins struct {
 		Tier string `json:"memory_tier"`
 	}
 	if c.parent == nil || json.Unmarshal(c.parent.Metadata, &pins) != nil || pins.Tier == "" {
-		return nil, resources.ErrContract
+		return "", resources.ErrContract
 	}
-	return map[string]any{"memory_tier": pins.Tier}, nil
+	return pins.Tier, nil
 }
 
-func (c retainedControls) submissionMetadata() (map[string]any, error) {
+func (c retainedControls) submissionMetadata() error {
 	metadata, present := c.root.Lookup("metadata")
 	if !present || metadata.Kind() == oif.Null {
-		return nil, nil
+		return nil
 	}
 	if metadata.Kind() != oif.Object {
-		return nil, errors.New("metadata must be an object")
+		return errors.New("metadata must be an object")
 	}
 	for _, field := range retainedSubmissionFields() {
 		if _, reserved := metadata.Lookup(field); reserved {
-			return nil, errors.New("gateway submission metadata is reserved for resource correlation")
+			return errors.New("gateway submission metadata is reserved for resource correlation")
 		}
 	}
-	return nil, nil
+	return nil
 }
 
-func (c retainedControls) tuningMethod() (map[string]any, error) {
+func (c retainedControls) tuningMethod() error {
 	if !c.creates("fine_tuning_job") {
-		return nil, nil
+		return nil
 	}
 	method, present := c.root.Lookup("method")
 	if !present || method.Kind() == oif.Null {
-		return nil, nil
+		return nil
 	}
 	kind, _ := method.Lookup("type")
 	text, _ := kind.Text()
 	if text != "supervised" && text != "dpo" {
-		return nil, errors.New("this tuning method has no supported training-token settlement contract")
+		return errors.New("this tuning method has no supported training-token settlement contract")
 	}
-	return nil, nil
+	return nil
 }
 
-func (c retainedControls) cloudTuning() (map[string]any, error) {
+func (c retainedControls) cloudTuning() error {
 	if !c.creates("vertex_tuning_job") {
-		return nil, nil
+		return nil
 	}
 	if err := c.tuningLabels(); err != nil {
-		return nil, err
+		return err
 	}
 	if err := c.tuningDatasets(); err != nil {
-		return nil, err
+		return err
 	}
 	// Custom model weights and additional remote datasets or evaluation
 	// sources need their own owner-bound source contracts.
 	for _, field := range c.root.Members() {
 		if slices.Contains([]string{"customBaseModel", "distillationSpec", "preferenceOptimizationSpec", "evaluationConfig"}, field.Name) && field.Value.Kind() != oif.Null {
-			return nil, errors.New("only the route's base model and configured supervised datasets are supported")
+			return errors.New("only the route's base model and configured supervised datasets are supported")
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 func (c retainedControls) tuningLabels() error {
@@ -162,72 +194,72 @@ func (c retainedControls) tuningDatasets() error {
 	return nil
 }
 
-func (c retainedControls) cacheExpiry() (map[string]any, error) {
+func (c retainedControls) cacheExpiry() error {
 	if c.endpoint.Kind != "context_cache" || c.endpoint.Action != "patch" {
-		return nil, nil
+		return nil
 	}
 	if len(c.root.Members()) == 0 {
-		return nil, errors.New("cache expiration update must not be empty")
+		return errors.New("cache expiration update must not be empty")
 	}
 	for _, field := range c.root.Members() {
 		if field.Name != "ttl" && field.Name != "expireTime" && field.Name != "expire_time" {
-			return nil, errors.New("only cache expiration can be updated")
+			return errors.New("only cache expiration can be updated")
 		}
 	}
-	return nil, nil
+	return nil
 }
 
-func (c retainedControls) container() (map[string]any, error) {
+func (c retainedControls) container() (string, error) {
 	if !c.creates("container") {
-		return nil, nil
+		return "", nil
 	}
 	if _, present := c.root.Lookup("metadata"); present {
-		return nil, errors.New("the pinned container API does not accept metadata")
+		return "", errors.New("the pinned container API does not accept metadata")
 	}
 	value, present := c.root.Lookup("memory_limit")
 	if !present {
-		return map[string]any{"memory_tier": resources.DefaultRetainedContainerMemoryTier}, nil
+		return resources.DefaultRetainedContainerMemoryTier, nil
 	}
 	tier, ok := value.Text()
 	if !ok || !resources.ValidRetainedContainerMemoryTier(tier) {
-		return nil, errors.New("unsupported container memory tier")
+		return "", errors.New("unsupported container memory tier")
 	}
-	return map[string]any{"memory_tier": tier}, nil
+	return tier, nil
 }
 
-func (c retainedControls) evaluation() (map[string]any, error) {
+func (c retainedControls) evaluation() (*[]string, *map[string]string, error) {
 	if c.endpoint.Operation != "eval" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if c.endpoint.Kind == "eval" && c.endpoint.Action == "update" {
 		for _, field := range c.root.Members() {
 			if field.Name != "name" && field.Name != "metadata" {
-				return nil, errors.New("only evaluation name and metadata can be updated")
+				return nil, nil, errors.New("only evaluation name and metadata can be updated")
 			}
 		}
 	}
 	prior, err := c.priorGraders()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := validateEvalSource(c.root, c.endpoint); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	models, err := c.declaredModels(prior)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, model := range models {
 		if !retainedEvalModelAllowed(c.pin, c.route, c.owner, model) {
-			return nil, resources.ErrContract
+			return nil, nil, resources.ErrContract
 		}
 	}
 	serving, err := c.servingModels(models)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	slices.Sort(models)
-	return map[string]any{"authorized_models": models, "serving_models": serving}, nil
+	return &models, &serving, nil
 }
 
 func (c retainedControls) priorGraders() ([]string, error) {

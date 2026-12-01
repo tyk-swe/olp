@@ -14,7 +14,6 @@ import (
 
 const (
 	CodexVersion       = "0.154.0"
-	CodexOriginator    = "codex_cli_rs"
 	CodexTUIOriginator = "codex-tui"
 	CodexUserAgent     = "codex-tui/" + CodexVersion + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; " + CodexVersion + ")"
 	CodexHTTPBeta      = "responses=experimental"

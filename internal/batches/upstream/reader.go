@@ -69,13 +69,13 @@ func (r Readers) For(adapter connectors.BatchAdapter) (Reader, bool) {
 	case connectors.BatchMistral:
 		return filesReader{transport: r.transport, flavor: mistralFlavor}, true
 	case connectors.BatchGemini, connectors.BatchGeminiManaged:
-		return geminiReader{transport: r.transport}, true
+		return geminiReader(r), true
 	case connectors.BatchAnthropic:
-		return anthropicReader{transport: r.transport}, true
+		return anthropicReader(r), true
 	case connectors.BatchVertex:
-		return vertexReader{transport: r.transport}, true
+		return vertexReader(r), true
 	case connectors.BatchBedrock:
-		return bedrockReader{transport: r.transport}, true
+		return bedrockReader(r), true
 	default:
 		return nil, false
 	}

@@ -318,7 +318,7 @@ func decode(raw json.RawMessage, into any) error {
 		if errors.Is(err, oif.ErrTrailingData) {
 			return errors.New("invalid guardrail configuration")
 		}
-		return fmt.Errorf("invalid guardrail configuration: %s", strings.TrimPrefix(err.Error(), "json: "))
+		return fmt.Errorf("invalid guardrail configuration: %w", err)
 	}
 	return nil
 }

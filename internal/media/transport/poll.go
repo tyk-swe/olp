@@ -116,6 +116,12 @@ func (p poller) wait(delay time.Duration) *Failure {
 	if delay <= 0 {
 		return nil
 	}
+	if p.transport.deps.Wait != nil {
+		if err := p.transport.deps.Wait(p.ctx, delay); err != nil {
+			return stepFailure(upstream.Timeout, "the vendor's work outlasted the attempt deadline")
+		}
+		return nil
+	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {

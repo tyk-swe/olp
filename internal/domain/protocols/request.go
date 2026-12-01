@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"regexp"
 	"strings"
@@ -23,28 +22,11 @@ import (
 type Object = map[string]json.RawMessage
 
 func object(data []byte) (Object, error) {
-	// What nearly every call is given is one object, which is read in one go. The
-	// decoder, which copies what it reads into a buffer of its own, only says
-	// what is wrong with anything else.
-	var v Object
-	if json.Unmarshal(data, &v) == nil && v != nil {
-		return v, nil
+	fields, err := openai.ParseObject(data)
+	if err != nil {
+		return nil, requestError("", err.Error())
 	}
-	return explainedObject(data)
-}
-
-// explainedObject is object for input that is not one object, and says why it is
-// not.
-func explainedObject(data []byte) (Object, error) {
-	var v Object
-	d := json.NewDecoder(bytes.NewReader(data))
-	if err := d.Decode(&v); err != nil || v == nil {
-		return nil, requestError("", "expected a JSON object")
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return nil, requestError("", "expected one JSON document")
-	}
-	return v, nil
+	return fields, nil
 }
 func raw(v any) json.RawMessage    { b, _ := json.Marshal(v); return b }
 func str(v json.RawMessage) string { var s string; _ = json.Unmarshal(v, &s); return s }

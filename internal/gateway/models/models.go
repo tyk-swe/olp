@@ -47,13 +47,52 @@ func (h *Handler) capabilities(ctx context.Context, rel *release.Release, author
 	}
 }
 
-func (h *Handler) object(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route *routing.Route) map[string]any {
-	return map[string]any{
-		"id":           route.Slug,
-		"object":       "model",
-		"created":      route.PublishedAt.Unix(),
-		"owned_by":     "openllmproxy",
-		"capabilities": h.capabilities(ctx, rel, authority, *route, "openai"),
+type openAIModel struct {
+	ID           string       `json:"id"`
+	Object       string       `json:"object"`
+	Created      int64        `json:"created"`
+	OwnedBy      string       `json:"owned_by"`
+	Capabilities capabilities `json:"capabilities"`
+}
+
+type openAIModelList struct {
+	Object string        `json:"object"`
+	Data   []openAIModel `json:"data"`
+}
+
+type anthropicModel struct {
+	ID           string       `json:"id"`
+	Type         string       `json:"type"`
+	DisplayName  string       `json:"display_name"`
+	CreatedAt    string       `json:"created_at"`
+	Capabilities capabilities `json:"capabilities"`
+}
+
+type anthropicModelList struct {
+	Data    []anthropicModel `json:"data"`
+	HasMore bool             `json:"has_more"`
+	FirstID *string          `json:"first_id"`
+	LastID  *string          `json:"last_id"`
+}
+
+type geminiModel struct {
+	Name                       string       `json:"name"`
+	DisplayName                string       `json:"displayName"`
+	SupportedGenerationMethods []string     `json:"supportedGenerationMethods"`
+	Capabilities               capabilities `json:"capabilities"`
+}
+
+type geminiModelList struct {
+	Models []geminiModel `json:"models"`
+}
+
+func (h *Handler) object(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route *routing.Route) openAIModel {
+	return openAIModel{
+		ID:           route.Slug,
+		Object:       "model",
+		Created:      route.PublishedAt.Unix(),
+		OwnedBy:      "openllmproxy",
+		Capabilities: h.capabilities(ctx, rel, authority, *route, "openai"),
 	}
 }
 
@@ -65,14 +104,14 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := h.now()
-	data := []map[string]any{}
+	data := []openAIModel{}
 	for _, slug := range rel.Snapshot().RouteSlugs() {
 		if authority.Allows("models_read", slug, rel.Snapshot().Route(slug).ProjectID, now) {
 			route := rel.Snapshot().Route(slug)
 			data = append(data, h.object(r.Context(), rel, authority, &route))
 		}
 	}
-	fault.WriteJSON(w, map[string]any{"object": "list", "data": data})
+	fault.WriteJSON(w, openAIModelList{Object: "list", Data: data})
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -91,11 +130,17 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	fault.WriteJSON(w, h.object(r.Context(), rel, authority, &route))
 }
 
-func (h *Handler) native(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) map[string]any {
-	caps := h.capabilities(ctx, rel, authority, route, surface)
-	if surface == "anthropic" {
-		return map[string]any{"id": route.Slug, "type": "model", "display_name": route.Slug, "created_at": route.PublishedAt.UTC().Format("2006-01-02T15:04:05Z"), "capabilities": caps}
+func (h *Handler) anthropic(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route) anthropicModel {
+	return anthropicModel{
+		ID:           route.Slug,
+		Type:         "model",
+		DisplayName:  route.Slug,
+		CreatedAt:    route.PublishedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		Capabilities: h.capabilities(ctx, rel, authority, route, "anthropic"),
 	}
+}
+
+func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) geminiModel {
 	methods := []string{}
 	if slices.Contains(route.Operations, "generation") {
 		methods = append(methods, "generateContent", "streamGenerateContent")
@@ -103,7 +148,12 @@ func (h *Handler) native(ctx context.Context, rel *release.Release, authority ke
 	if slices.Contains(route.Operations, "token_count") {
 		methods = append(methods, "countTokens")
 	}
-	return map[string]any{"name": "models/" + route.Slug, "displayName": route.Slug, "supportedGenerationMethods": methods, "capabilities": caps}
+	return geminiModel{
+		Name:                       "models/" + route.Slug,
+		DisplayName:                route.Slug,
+		SupportedGenerationMethods: methods,
+		Capabilities:               h.capabilities(ctx, rel, authority, route, surface),
+	}
 }
 
 func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
@@ -120,23 +170,34 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 			fault.WriteSurfaceError(w, fault.ModelNotFound(slug), surface)
 			return
 		}
-		fault.WriteJSON(w, h.native(r.Context(), rel, authority, route, surface))
+		if surface == "anthropic" {
+			fault.WriteJSON(w, h.anthropic(r.Context(), rel, authority, route))
+			return
+		}
+		fault.WriteJSON(w, h.gemini(r.Context(), rel, authority, route, surface))
 		return
 	}
-	rows := []map[string]any{}
-	for _, slug := range rel.Snapshot().RouteSlugs() {
-		if authority.Allows("models_read", slug, rel.Snapshot().Route(slug).ProjectID, h.now()) {
-			rows = append(rows, h.native(r.Context(), rel, authority, rel.Snapshot().Route(slug), surface))
-		}
-	}
+	now := h.now()
 	if surface == "anthropic" {
-		var first, last any
-		if len(rows) > 0 {
-			first = rows[0]["id"]
-			last = rows[len(rows)-1]["id"]
+		rows := []anthropicModel{}
+		for _, slug := range rel.Snapshot().RouteSlugs() {
+			if authority.Allows("models_read", slug, rel.Snapshot().Route(slug).ProjectID, now) {
+				rows = append(rows, h.anthropic(r.Context(), rel, authority, rel.Snapshot().Route(slug)))
+			}
 		}
-		fault.WriteJSON(w, map[string]any{"data": rows, "has_more": false, "first_id": first, "last_id": last})
-	} else {
-		fault.WriteJSON(w, map[string]any{"models": rows})
+		var first, last *string
+		if len(rows) > 0 {
+			first = &rows[0].ID
+			last = &rows[len(rows)-1].ID
+		}
+		fault.WriteJSON(w, anthropicModelList{Data: rows, HasMore: false, FirstID: first, LastID: last})
+		return
 	}
+	rows := []geminiModel{}
+	for _, slug := range rel.Snapshot().RouteSlugs() {
+		if authority.Allows("models_read", slug, rel.Snapshot().Route(slug).ProjectID, now) {
+			rows = append(rows, h.gemini(r.Context(), rel, authority, rel.Snapshot().Route(slug), surface))
+		}
+	}
+	fault.WriteJSON(w, geminiModelList{Models: rows})
 }

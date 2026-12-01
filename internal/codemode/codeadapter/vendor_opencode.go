@@ -1,7 +1,6 @@
 package codeadapter
 
 import (
-	"maps"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/codemode"
@@ -12,16 +11,7 @@ const (
 	OpenCodeInferenceGoBase      = "https://opencode.ai/inference/go"
 	OpenCodeInferenceGoOpenAI    = OpenCodeInferenceGoBase + "/openai/v1"
 	OpenCodeInferenceGoAnthropic = OpenCodeInferenceGoBase + "/anthropic"
-	OpenCodeInferenceGoGoogle    = OpenCodeInferenceGoBase + "/google/v1beta"
 )
-
-func OpenCodeInferenceGoRoutes() map[string]string {
-	return maps.Clone(map[string]string{
-		"openai":    OpenCodeInferenceGoOpenAI,
-		"anthropic": OpenCodeInferenceGoAnthropic,
-		"google":    OpenCodeInferenceGoGoogle,
-	})
-}
 
 func openCodeGoVendor() Vendor {
 	return Vendor{

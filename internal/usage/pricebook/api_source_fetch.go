@@ -45,13 +45,13 @@ func (s *API) fetchBounded(ctx context.Context, rawURL string, limit int64, requ
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 		return nil, problem.Fail(502, "source_fetch_failed", "The pricing source did not answer successfully.")
 	}
 	if requireJSON {
 		mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 		if err != nil || mediaType != "application/json" {
-			io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 			return nil, problem.Fail(415, "invalid_source_document",
 				"The pricing source did not return a JSON document.")
 		}
