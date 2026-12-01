@@ -23,6 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
+	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 const (
@@ -97,6 +98,9 @@ func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
+		if existing.ABIVersion != abi.Version {
+			return httpkit.Reply{}, unsupportedABI(existing.ABIVersion)
+		}
 		item, err := toContract(existing)
 		return httpkit.Detail(item, existing.ETag), err
 	}
@@ -112,6 +116,9 @@ func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		if existing, err := loadPlugin(r.Context(), tx, digest); !errors.Is(err, pgx.ErrNoRows) {
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
+			}
+			if existing.ABIVersion != abi.Version {
+				return httpkit.Reply{}, access.Event{}, unsupportedABI(existing.ABIVersion)
 			}
 			item, err := toContract(existing)
 			return httpkit.Reply{Status: http.StatusOK, Body: item, ETag: existing.ETag, Location: "/api/v1/plugins/" + digest}, access.Event{}, err
@@ -154,6 +161,9 @@ func (a *API) approve(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		return httpkit.Reply{}, err
 	}
 	reply, err := access.Transact(a.server, r, a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec Record) (httpkit.Reply, access.Event, error) {
+		if rec.ABIVersion != abi.Version {
+			return httpkit.Reply{}, access.Event{}, unsupportedABI(rec.ABIVersion)
+		}
 		if rec.ApprovedAt != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "plugin_approved", "An owner already approved this plugin.")
 		}
@@ -182,8 +192,8 @@ func (a *API) uninstall(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	reply, err := access.Transact(a.server, r, a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, _ Record) (httpkit.Reply, access.Event, error) {
-		return a.remove(r, tx, p, digest)
+	reply, err := access.Transact(a.server, r, a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec Record) (httpkit.Reply, access.Event, error) {
+		return a.remove(r, tx, p, rec)
 	})
 	if err == nil {
 		a.host.Evict(digest)
@@ -201,13 +211,16 @@ func (a *API) matched(r *http.Request, digest string) func(pgx.Tx, authz.Princip
 	}
 }
 
-func (a *API) remove(r *http.Request, tx pgx.Tx, p authz.Principal, digest string) (httpkit.Reply, access.Event, error) {
-	pinning, err := pinningResources(r.Context(), tx, digest)
-	if err != nil {
-		return httpkit.Reply{}, access.Event{}, err
-	}
-	if len(pinning) > 0 {
-		return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, CodePinned, "A draft or published revision of "+pinning+" pins this plugin. Keep this plugin installed while those revisions exist.")
+func (a *API) remove(r *http.Request, tx pgx.Tx, p authz.Principal, rec Record) (httpkit.Reply, access.Event, error) {
+	digest := rec.Digest
+	if rec.ABIVersion == abi.Version {
+		pinning, err := pinningResources(r.Context(), tx, digest)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if len(pinning) > 0 {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, CodePinned, "A draft or published revision of "+pinning+" pins this plugin. Keep this plugin installed while those revisions exist.")
+		}
 	}
 	if a.retireGrants == nil {
 		return httpkit.Reply{}, access.Event{}, errors.New("grant retirement callback is not configured")

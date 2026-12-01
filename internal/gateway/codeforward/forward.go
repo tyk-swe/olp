@@ -133,6 +133,13 @@ type codeRequest struct {
 	body        []byte
 }
 
+func (req codeRequest) initialRateEstimate() int64 {
+	if req.route.MessagesToCodex && req.inbound.protocol == codemode.ProtocolMessages || req.route.ChatToCodex && req.inbound.protocol == codemode.ProtocolChat {
+		return req.observation.Estimate - req.observation.OutputCap
+	}
+	return req.observation.Estimate
+}
+
 func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery *codesessions.Recovery, refuse func(error)) {
 	ctx := req.r.Context()
 	attempt, err := f.prepareCode(req, recovery)

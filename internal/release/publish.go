@@ -21,6 +21,14 @@ type Published struct {
 	Sequence int64  `json:"sequence"`
 }
 
+func RepublishAfterMigration(ctx context.Context, tx pgx.Tx, actor string) error {
+	if _, _, err := database.AdvanceInstallationAuthority(ctx, tx, ids.New()); err != nil {
+		return err
+	}
+	_, err := Publish(ctx, tx, actor)
+	return err
+}
+
 // Publish compiles the serving snapshot from active provider revisions and
 // published routes, validates it, and records it as the next release inside
 // the caller's transaction. The caller holds the installation row lock, so

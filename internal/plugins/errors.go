@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 var ErrNotSent = errors.New("the request was not sent")
@@ -26,6 +27,10 @@ const (
 
 func refuse(code, message string) *problem.Problem {
 	return &problem.Problem{Status: http.StatusUnprocessableEntity, Code: code, Detail: message}
+}
+
+func unsupportedABI(version int32) *problem.Problem {
+	return refuse(CodeABIUnsupported, fmt.Sprintf("The module was built for plugin ABI %d; this OLP runs ABI %d.", version, abi.Version))
 }
 
 func refuseField(code, field, message string) *problem.Problem {

@@ -14,11 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
-type boundCodeTarget struct {
-	target codeTarget
-	auth   codemode.Authorization
-}
-
 func (f *Forwarder) resolveCodeIngress(req codeRequest, recovery *codesessions.Recovery) (keyauthority.Authority, codemode.Operation, *codeAttempt, error) {
 	authority, failure := f.gate.Authenticate(req.r, "inference")
 	if failure != nil {
@@ -86,59 +81,68 @@ func (f *Forwarder) admitCodePermit(req codeRequest, in codePermitInput) (codese
 	return codesessions.Permit{}, nil, err
 }
 
-func (f *Forwarder) reconcileCodePermit(r *http.Request, permit *codesessions.Permit, lease *admission.Lease, authority keyauthority.Authority, labels map[string]string, observation codemode.Request, slug string) (*admission.Lease, error) {
+func (f *Forwarder) reconcileCodePermit(req codeRequest, permit *codesessions.Permit, lease *admission.Lease, authority keyauthority.Authority, labels map[string]string, target codeTarget, model string) (*admission.Lease, quota.TokenDemand, error) {
 	if err := bindCodeWorkload(&permit.Authority, authority); err != nil {
-		return lease, err
+		return lease, quota.TokenDemand{}, err
 	}
 	if !permit.Authority.AllowsAttribution(labels) {
-		return lease, codemode.Refuse(409, "code_attribution_changed")
-	}
-	activeLease := lease
-	if !reflect.DeepEqual(authority.Policy, permit.Authority.Policy) || !reflect.DeepEqual(authority.ProjectEndUserPolicy, permit.Authority.ProjectEndUserPolicy) || !reflect.DeepEqual(authority.BudgetGroupID, permit.Authority.BudgetGroupID) || !reflect.DeepEqual(authority.GroupLimits(), permit.Authority.GroupLimits()) {
-		quota.SettleKey(r.Context(), activeLease, false, nil, f.log)
-		fresh := permit.Authority
-		if failure := f.gate.CheckKeyAddress(r, fresh); failure != nil {
-			return nil, codemode.Refuse(failure.Status, "code_ip_not_allowed")
-		}
-		fresh, failure := f.gate.IdentifyEndUser(r, fresh)
-		if failure != nil {
-			return nil, codemode.Refuse(failure.Status, "code_end_user_invalid")
-		}
-		if fresh.EndUserDigest != authority.EndUserDigest {
-			return nil, codemode.Refuse(409, "code_end_user_changed")
-		}
-		activeLease, failure = f.admission.ReserveCodeRate(r.Context(), fresh, observation.Estimate, codeGenerationTimeout+time.Minute, slug)
-		if failure != nil {
-			return nil, codemode.Refuse(failure.Status, "code_rate_limited")
-		}
+		return lease, quota.TokenDemand{}, codemode.Refuse(409, "code_attribution_changed")
 	}
 	if permit.Pin.AccountID != permit.Account.ID || permit.Pin.Principal != permit.Account.Principal || permit.Authority.ID != authority.ID {
-		return activeLease, codemode.Refuse(503, "code_binding_invalid")
+		return lease, quota.TokenDemand{}, codemode.Refuse(503, "code_binding_invalid")
 	}
-	return activeLease, nil
+	changed := !reflect.DeepEqual(authority.Policy, permit.Authority.Policy) || !reflect.DeepEqual(authority.ProjectEndUserPolicy, permit.Authority.ProjectEndUserPolicy) || !reflect.DeepEqual(authority.BudgetGroupID, permit.Authority.BudgetGroupID) || !reflect.DeepEqual(authority.GroupLimits(), permit.Authority.GroupLimits())
+	rateAuthority, err := f.codeRateAuthority(req.r, authority, permit.Authority, changed)
+	if err != nil {
+		return lease, quota.TokenDemand{}, err
+	}
+	keyTokenLimited := rateAuthority.TokenBudgeted(req.route.Slug)
+	demand, keyEstimate, err := target.rateDemand(req, model, keyTokenLimited)
+	if err != nil {
+		return lease, quota.TokenDemand{}, err
+	}
+	if !changed && (!keyTokenLimited || keyEstimate == req.initialRateEstimate()) {
+		return lease, demand, nil
+	}
+	quota.SettleKey(req.r.Context(), lease, false, nil, f.log)
+	updated, failure := f.admission.ReserveCodeRate(req.r.Context(), rateAuthority, keyEstimate, codeGenerationTimeout+time.Minute, req.route.Slug)
+	if failure != nil {
+		return nil, quota.TokenDemand{}, codemode.Refuse(failure.Status, "code_rate_limited")
+	}
+	return updated, demand, nil
 }
 
-func (f *Forwarder) bindCodeTarget(req codeRequest, permit codesessions.Permit, recovery *codesessions.Recovery, model string) (boundCodeTarget, *admission.Lease, error) {
-	target, err := resolveCodeTarget(req.release.Snapshot(), req.route, permit.Account.ProviderID, req.inbound, req.transport)
-	if err != nil {
-		return boundCodeTarget{}, nil, err
+func (f *Forwarder) codeRateAuthority(r *http.Request, verified, fresh keyauthority.Authority, changed bool) (keyauthority.Authority, error) {
+	if !changed {
+		return verified, nil
 	}
-	if !target.adapter.ServesModel(target.endpoint.Protocol, model) {
-		return boundCodeTarget{}, nil, codemode.Refuse(503, "code_configuration_unsupported")
+	if failure := f.gate.CheckKeyAddress(r, fresh); failure != nil {
+		return keyauthority.Authority{}, codemode.Refuse(failure.Status, "code_ip_not_allowed")
 	}
-	providerLease, gateFailure := f.admission.ReserveCodeProvider(req.r.Context(), permit.Account.ProviderID, target.config, codeProviderDemand(req.observation), codeGenerationTimeout+time.Minute)
+	identified, failure := f.gate.IdentifyEndUser(r, fresh)
+	if failure != nil {
+		return keyauthority.Authority{}, codemode.Refuse(failure.Status, "code_end_user_invalid")
+	}
+	if identified.EndUserDigest != verified.EndUserDigest {
+		return keyauthority.Authority{}, codemode.Refuse(409, "code_end_user_changed")
+	}
+	return identified, nil
+}
+
+func (f *Forwarder) bindCodeTarget(req codeRequest, permit codesessions.Permit, recovery *codesessions.Recovery, target codeTarget, demand quota.TokenDemand) (codemode.Authorization, *admission.Lease, error) {
+	providerLease, gateFailure := f.admission.ReserveCodeProvider(req.r.Context(), permit.Account.ProviderID, target.config, demand, codeGenerationTimeout+time.Minute)
 	if gateFailure != nil {
-		return boundCodeTarget{}, nil, codemode.Refuse(gateFailure.Status, "code_provider_rate_limited")
+		return codemode.Authorization{}, nil, codemode.Refuse(gateFailure.Status, "code_provider_rate_limited")
 	}
 	auth, failure := f.authorizer.AuthorizeCode(req.r.Context(), target.config, permit.Account, target.dispatchDescriptor())
 	if failure != nil {
-		return boundCodeTarget{}, providerLease, codemode.Refuse(503, "code_account_unavailable")
+		return codemode.Authorization{}, providerLease, codemode.Refuse(503, "code_account_unavailable")
 	}
 	if err := target.adapter.ValidateAuthorization(target.endpoint, auth, permit.Pin.Principal); err != nil {
-		return boundCodeTarget{}, providerLease, err
+		return codemode.Authorization{}, providerLease, err
 	}
 	if recovery != nil && recovery.AccountID != "" && (auth.CredentialID != recovery.CredentialID || auth.GrantGeneration <= recovery.GrantGeneration) {
-		return boundCodeTarget{}, providerLease, codemode.Refuse(409, "code_recovery_unsafe")
+		return codemode.Authorization{}, providerLease, codemode.Refuse(409, "code_recovery_unsafe")
 	}
-	return boundCodeTarget{target: target, auth: auth}, providerLease, nil
+	return auth, providerLease, nil
 }

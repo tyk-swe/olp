@@ -26,7 +26,7 @@ func permanent(failure error) bool {
 		return reported.Code == abi.CodeInvalidGrant || reported.Code == abi.CodeUnknownMethod
 	}
 	if refusal, ok := errors.AsType[*problem.Problem](failure); ok {
-		return refusal.Code == plugins.CodeNotInstalled || refusal.Code == plugins.CodeNotApproved
+		return refusal.Code == plugins.CodeNotInstalled || refusal.Code == plugins.CodeNotApproved || refusal.Code == plugins.CodeABIUnsupported
 	}
 	return errors.Is(failure, errAnotherAccount) || errors.Is(failure, errRefreshInterrupted)
 }

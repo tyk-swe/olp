@@ -75,7 +75,7 @@ func (f *Forwarder) prepareCode(req codeRequest, recovery *codesessions.Recovery
 	if failure != nil {
 		return nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
 	}
-	lease, failure := f.admission.ReserveCodeRate(req.r.Context(), authority, req.observation.Estimate, codeGenerationTimeout+time.Minute, req.route.Slug)
+	lease, failure := f.admission.ReserveCodeRate(req.r.Context(), authority, req.initialRateEstimate(), codeGenerationTimeout+time.Minute, req.route.Slug)
 	if failure != nil {
 		return nil, codemode.Refuse(failure.Status, "code_rate_limited")
 	}
@@ -103,38 +103,45 @@ func (f *Forwarder) finalizePreparedCode(req codeRequest, permit codesessions.Pe
 			cleanup.finish(req.r.Context())
 		}
 	}()
-	reconciledLease, err := f.reconcileCodePermit(req.r, &permit, initialLease, authority, labels, req.observation, req.route.Slug)
+	target, err := resolveCodeTarget(req.release.Snapshot(), req.route, permit.Account.ProviderID, req.inbound, req.transport)
+	if err != nil {
+		return nil, err
+	}
+	if !target.adapter.ServesModel(target.endpoint.Protocol, model) {
+		return nil, codemode.Refuse(503, "code_configuration_unsupported")
+	}
+	reconciledLease, demand, err := f.reconcileCodePermit(req, &permit, initialLease, authority, labels, target, model)
 	cleanup.end.lease = reconciledLease
 	if err != nil {
 		return nil, err
 	}
-	bound, providerLease, err := f.bindCodeTarget(req, permit, recovery, model)
+	auth, providerLease, err := f.bindCodeTarget(req, permit, recovery, target, demand)
 	cleanup.end.providerLease = providerLease
 	if err != nil {
 		return nil, err
 	}
-	translated := bound.target.endpoint.Protocol != req.inbound.protocol
+	translated := target.endpoint.Protocol != req.inbound.protocol
 	spec := attemptSpec{
-		adapter:            bound.target.adapter.Adapter,
-		cloakProfile:       resolveCloakProfile(bound.target.adapter.Adapter, req.route, translated),
-		identityOriginator: bound.target.adapter.CompatibilityOriginator(req.route),
+		adapter:            target.adapter.Adapter,
+		cloakProfile:       resolveCloakProfile(target.adapter.Adapter, req.route, translated),
+		identityOriginator: target.adapter.CompatibilityOriginator(req.route),
 		forwarder:          f,
 		permit:             permit,
-		config:             bound.target.config,
-		auth:               bound.auth,
-		endpoint:           bound.target.endpoint,
+		config:             target.config,
+		auth:               auth,
+		endpoint:           target.endpoint,
 		model:              model,
 		publicModel:        operation.PublicModel(),
 		prewarm:            req.observation.Operation.Name == "prewarm",
 		conversationID:     req.observation.Operation.Identity.Conversation,
 		subagent:           req.observation.Operation.Identity.Parent != "",
-		upstreamHost:       endpointHost(bound.target.config.Endpoint),
+		upstreamHost:       endpointHost(target.config.Endpoint),
 	}
 	ready = true
 	return &codeAttempt{
 		attemptSpec: spec,
 		end:         attemptEnd{lease: reconciledLease, providerLease: providerLease},
-		observer:    codeObserver(bound.target.endpoint, req.observation.ChatChoices),
+		observer:    codeObserver(target.endpoint, req.observation.ChatChoices),
 	}, nil
 }
 

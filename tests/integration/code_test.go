@@ -3,6 +3,8 @@
 package integration_test
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,10 +20,69 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/codemode"
 	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
+	"github.com/tyk-swe/olp/internal/codemode/codexauth"
 	"github.com/tyk-swe/olp/internal/codesessions"
+	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/plugins"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/reports"
+	"github.com/tyk-swe/olp/plugin/abi"
 	"github.com/tyk-swe/olp/tests/harness"
 )
+
+func TestCodexCodeAccountAuthorizesConnectionWithModelMetadata(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project, provider, credential := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	digest := strings.Repeat("a", 64)
+	identity := codexauth.Identity{Account: "fixture-account", User: "fixture-user", ExpiresAt: time.Now().Add(time.Hour)}
+	claims := encoded(t, struct {
+		Expiry int64             `json:"exp"`
+		Auth   map[string]string `json:"https://api.openai.com/auth"`
+	}{
+		Expiry: identity.ExpiresAt.Unix(),
+		Auth:   map[string]string{"chatgpt_account_id": identity.Account, "chatgpt_user_id": identity.User},
+	})
+	token := "fixture." + base64.RawURLEncoding.EncodeToString(claims) + ".fixture"
+	configuration := routing.Configuration{
+		Identity: providerconfig.Identity[string]{Kind: connectors.KindPlugin, AuthMode: connectors.AuthGrant, ProfileID: codexauth.ProfileID, ProfileRevision: digest},
+		Options:  routing.ConfigurationOptions{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`{"max_output_tokens":512}`)}},
+	}
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1,'owner@example.test','Owner','owner',$1)`, owner)
+	mustExec(t, pool, `INSERT INTO olp.projects(id,name,etag,created_by) VALUES($1,'model-limits',$1,$2)`, project, owner)
+	mustExec(t, pool, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by,approved_by,approved_at)
+		VALUES($1,$2,$3,'\x00',1,$4,$4,$4,now())`, digest, abi.Version, encoded(t, codexauth.Manifest()), owner)
+	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by,project_id)
+		VALUES($1,'model-limits','plugin','active',$2,$1,$1,$3,$4)`, provider, encoded(t, configuration), owner, project)
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id,provider_id,version,plugin_digest,principal,grant_facts,profile_id)
+		VALUES($1,$2,1,$3,$4,$5,$6)`, credential, provider, digest, identity.Principal(), encoded(t, identity.Facts()), codexauth.ProfileID)
+	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id,expires_at) VALUES($1,$2)`, credential, identity.ExpiresAt)
+	served := encoded(t, connectors.GrantCredential{PluginDigest: digest, ProfileID: codexauth.ProfileID, AccessToken: token, Facts: identity.Facts()})
+	authorizer := codeaccounts.Authorizer{Pool: pool, Plugins: plugins.NewHost(nil, pool), Credentials: codeGrantCredentials{secret: served}}
+	account := codemode.Account{ProviderID: provider, ProjectID: project, CredentialID: credential, Principal: identity.Principal(), Enabled: true}
+	dispatch := codemode.Dispatch{Adapter: codemode.AdapterCodex, Protocol: codemode.ProtocolResponses, ClientPath: "responses"}
+	auth, err := authorizer.AuthorizeCode(t.Context(), configuration, account, dispatch)
+	if err != nil || auth.Principal != account.Principal || auth.CredentialID != account.CredentialID || auth.Headers.Get("Authorization") != "Bearer "+token {
+		t.Fatalf("authorize Codex connection with model limits: %v", err)
+	}
+}
+
+type codeGrantCredentials struct {
+	secret []byte
+}
+
+func (c codeGrantCredentials) Eligibility(string) routing.Eligibility { return routing.Eligible }
+
+func (c codeGrantCredentials) Secret(context.Context, *release.Release, string) ([]byte, int64, error) {
+	return c.secret, 1, nil
+}
+
+func (c codeGrantCredentials) NetworkSecret(context.Context, *release.Release, string, string) ([]byte, error) {
+	return nil, release.ErrCredentialUnavailable
+}
 
 func TestCodeDecisionJourneys(t *testing.T) {
 	t.Parallel()
