@@ -112,6 +112,7 @@ func parseJSON(data string, limits Limits) (Document, error) {
 	if p.at != len(d.raw) {
 		return Document{}, p.fail("trailing_data")
 	}
+	d.nodes = p.nodes()
 	return Document{d}, nil
 }
 

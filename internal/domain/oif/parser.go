@@ -7,11 +7,45 @@ import (
 )
 
 type parser struct {
-	d  *document
-	at int
+	d         *document
+	at        int
+	nodeCount int
+	inline    [8]node
+	overflow  []node
 }
 
 func (p *parser) fail(code string) error { return &SourceError{code, p.at} }
+
+func (p *parser) reserveNode() int {
+	index := p.nodeCount
+	p.nodeCount++
+	if index < len(p.inline) {
+		return index
+	}
+	if index == len(p.inline) {
+		p.overflow = make([]node, index, min(p.d.limits.MaxNodes, index*2))
+		copy(p.overflow, p.inline[:])
+	}
+	p.overflow = append(p.overflow, node{})
+	return index
+}
+
+func (p *parser) storeNode(index int, value node) {
+	if p.overflow == nil {
+		p.inline[index] = value
+		return
+	}
+	p.overflow[index] = value
+}
+
+func (p *parser) nodes() []node {
+	if p.overflow != nil {
+		return p.overflow
+	}
+	nodes := make([]node, p.nodeCount)
+	copy(nodes, p.inline[:p.nodeCount])
+	return nodes
+}
 
 func (p *parser) space() {
 	for p.at < len(p.d.raw) {
@@ -29,15 +63,14 @@ func (p *parser) value(depth int) (int, error) {
 	if depth > p.d.limits.MaxDepth {
 		return 0, p.fail("depth_limit")
 	}
-	if len(p.d.nodes) >= p.d.limits.MaxNodes {
+	if p.nodeCount >= p.d.limits.MaxNodes {
 		return 0, p.fail("node_limit")
 	}
 	if p.at >= len(p.d.raw) {
 		return 0, p.fail("unexpected_end")
 	}
-	index := len(p.d.nodes)
+	index := p.reserveNode()
 	n := node{start: p.at}
-	p.d.nodes = append(p.d.nodes, n)
 	var err error
 	switch p.d.raw[p.at] {
 	case '{':
@@ -72,7 +105,7 @@ func (p *parser) value(depth int) (int, error) {
 		return 0, err
 	}
 	n.end = p.at
-	p.d.nodes[index] = n
+	p.storeNode(index, n)
 	return index, nil
 }
 
