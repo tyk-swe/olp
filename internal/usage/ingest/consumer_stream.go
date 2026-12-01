@@ -79,10 +79,20 @@ func (r *consumerRun) readGroup(ctx context.Context, id string, block time.Durat
 	return parseReadReply(reply, r.stream, r.policy.batchSize)
 }
 
+func (r *consumerRun) evalScript(ctx context.Context, script luaScript, numKeys string, args ...string) (any, error) {
+	cached := append([]string{"EVALSHA", script.digest, numKeys}, args...)
+	reply, err := r.client.Do(ctx, cached...)
+	if err != nil && strings.Contains(serverAnswer(err), "NOSCRIPT") {
+		uncached := append([]string{"EVAL", script.source, numKeys}, args...)
+		reply, err = r.client.Do(ctx, uncached...)
+	}
+	return reply, err
+}
+
 func (r *consumerRun) autoClaim(ctx context.Context, start string) (*autoClaimPage, error) {
 	command, cancel := context.WithTimeout(ctx, consumerCommandTimeout)
 	defer cancel()
-	reply, err := r.client.Do(command, "EVAL", claimScript, "1", r.stream, consumerGroup, r.consumer,
+	reply, err := r.evalScript(command, claimScript, "1", r.stream, consumerGroup, r.consumer,
 		strconv.FormatInt(r.policy.reclaimIdle.Milliseconds(), 10), start,
 		strconv.Itoa(r.policy.batchSize))
 	if err != nil {
@@ -97,7 +107,7 @@ func (r *consumerRun) autoClaim(ctx context.Context, start string) (*autoClaimPa
 func (r *consumerRun) acknowledge(ctx context.Context, id string) error {
 	command, cancel := context.WithTimeout(context.WithoutCancel(ctx), consumerCommandTimeout)
 	defer cancel()
-	reply, err := r.client.Do(command, "EVAL", ackDeleteScript, "1", r.stream, consumerGroup, id)
+	reply, err := r.evalScript(command, ackDeleteScript, "1", r.stream, consumerGroup, id)
 	if err != nil {
 		return fmt.Errorf("acknowledge request metadata delivery: %w", err)
 	}
@@ -201,7 +211,8 @@ func (r *consumerRun) groupLag(ctx context.Context, pending int64) (int64, *time
 		if lag == 0 {
 			return 0, nil, nil
 		}
-		oldest, err := r.oldestLaggedEntry(ctx, lag)
+		lastDelivered, _ := fields["last-delivered-id"].(string)
+		oldest, err := r.oldestLaggedEntry(ctx, lastDelivered, lag)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -210,14 +221,23 @@ func (r *consumerRun) groupLag(ctx context.Context, pending int64) (int64, *time
 	return 0, nil, protocolError("consumer group disappeared")
 }
 
-// oldestLaggedEntry reads back the lag newest entries — exactly the ones the
-// group has never been delivered — and returns when the earliest of them was
-// written. A reported lag whose entries are already gone cannot age, so the
-// sample fails rather than publish one.
-func (r *consumerRun) oldestLaggedEntry(ctx context.Context, lag int64) (*time.Time, error) {
+func (r *consumerRun) oldestLaggedEntry(ctx context.Context, lastDelivered string, lag int64) (*time.Time, error) {
 	command, cancel := context.WithTimeout(ctx, consumerCommandTimeout)
 	defer cancel()
-	reply, err := r.client.Do(command, "XREVRANGE", r.stream, "+", "-", "COUNT", strconv.FormatInt(lag, 10))
+	var reply any
+	var err error
+	if lastDelivered != "" {
+		if _, _, parseErr := ParseStreamID(lastDelivered); parseErr != nil {
+			return nil, parseErr
+		}
+		start := "-"
+		if lastDelivered != "0-0" {
+			start = "(" + lastDelivered
+		}
+		reply, err = r.client.Do(command, "XRANGE", r.stream, start, "+", "COUNT", "1")
+	} else {
+		reply, err = r.client.Do(command, "XREVRANGE", r.stream, "+", "-", "COUNT", strconv.FormatInt(lag, 10))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read request metadata lagged entries: %w", err)
 	}

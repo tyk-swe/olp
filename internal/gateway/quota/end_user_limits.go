@@ -14,7 +14,7 @@ import (
 
 // Each boundary reserves independently. A later refusal refunds every earlier
 // reservation, while every dispatched request settles the complete chain.
-func (a *Admission) reserveEndUsers(ctx context.Context, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold CostReservation, costChecked *bool) (*admission.Lease, *fault.Error) {
+func (a *Admission) reserveEndUsers(ctx context.Context, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
 	if authority.Policy.EndUserPolicy == nil && authority.ProjectEndUserPolicy == nil {
 		return nil, nil
 	}
@@ -36,7 +36,7 @@ func (a *Admission) reserveEndUsers(ctx context.Context, authority *keyauthority
 			continue
 		}
 		if policy.CostBudgeted() {
-			if e := a.checkCostAccountingOnce(ctx, costChecked); e != nil {
+			if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 				SettleKey(ctx, chain, false, nil, a.Logger())
 				return nil, e
 			}
@@ -50,13 +50,13 @@ func (a *Admission) reserveEndUsers(ctx context.Context, authority *keyauthority
 			owner = limits.EndUserProjectID(*authority.ProjectID, authority.EndUserDigest)
 		}
 		if policy.CostBudgeted() {
-			if e := a.CheckPendingCostAccounting(ctx, owner); e != nil {
+			if e := tracker.checkCost(ctx, a, owner); e != nil {
 				SettleKey(ctx, chain, false, nil, a.Logger())
 				return nil, e
 			}
 		}
 		if policy.TokensPerMinute != nil {
-			if e := a.checkPendingTokenAccounting(ctx, owner); e != nil {
+			if e := tracker.checkToken(ctx, a, owner); e != nil {
 				SettleKey(ctx, chain, false, nil, a.Logger())
 				return nil, e
 			}

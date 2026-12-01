@@ -3,18 +3,45 @@ package cache
 import (
 	"cmp"
 	"context"
+	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 )
 
+type vectorIndexKey struct {
+	client cacheClient
+	name   string
+}
+
+var knownVectorIndexes sync.Map
+
+func vectorIndexCacheKey(client cacheClient, name string) (vectorIndexKey, bool) {
+	if client == nil || !reflect.TypeOf(client).Comparable() {
+		return vectorIndexKey{}, false
+	}
+	return vectorIndexKey{client: client, name: name}, true
+}
+
 // index returns the vector index for a dimension, creating it on first use.
 // Creating with IF NOT EXISTS semantics is not available, so an existing index
 // reports an error that FT.INFO confirms is benign.
 func (s *Store) index(ctx context.Context, dimension int) (string, error) {
+	name := s.prefix() + "vectors:" + strconv.Itoa(dimension)
+	if key, ok := vectorIndexCacheKey(s.Client, name); ok {
+		if _, cached := knownVectorIndexes.Load(key); cached {
+			return name, nil
+		}
+	}
+	return s.createIndex(ctx, dimension)
+}
+
+func (s *Store) createIndex(ctx context.Context, dimension int) (string, error) {
 	name := s.prefix() + "vectors:" + strconv.Itoa(dimension)
 	_, err := s.Client.Do(ctx, "FT.CREATE", name, "ON", "HASH", "PREFIX", "1", s.prefix()+"entry:", "SCHEMA", "bucket", "TAG", "vector", "VECTOR", "HNSW", "6", "TYPE", "FLOAT32", "DIM", strconv.Itoa(dimension), "DISTANCE_METRIC", "COSINE")
 	if err != nil {
@@ -23,7 +50,24 @@ func (s *Store) index(ctx context.Context, dimension int) (string, error) {
 			return "", ErrUnavailable
 		}
 	}
+	if key, ok := vectorIndexCacheKey(s.Client, name); ok {
+		knownVectorIndexes.Store(key, struct{}{})
+	}
 	return name, nil
+}
+
+func isMissingIndex(err error) bool {
+	cause := err
+	if command, ok := errors.AsType[*coordination.CommandError](err); ok {
+		if command.Ambiguous || command.Cause == nil {
+			return false
+		}
+		cause = command.Cause
+	}
+	msg := strings.ToLower(cause.Error())
+	return strings.Contains(msg, "no such index") ||
+		strings.Contains(msg, "index not found") ||
+		strings.Contains(msg, "unknown index")
 }
 
 func (s *Store) vectorBucket(ticket Ticket) string {
@@ -77,7 +121,19 @@ func (s *Store) Nearest(ctx context.Context, ticket Ticket, vector []float32, po
 		return nil, 0, err
 	}
 	query := "(@bucket:{" + s.vectorBucket(ticket) + "})=>[KNN " + strconv.Itoa(p.MaxCandidates) + " @vector $v]"
-	documents, err := s.Client.Search(ctx, name, query, "PARAMS", "2", "v", vectorBytes(vector), "RETURN", "1", "__vector_score", "LIMIT", "0", strconv.Itoa(p.MaxCandidates), "DIALECT", "2")
+	searchArgs := []string{name, query, "PARAMS", "2", "v", vectorBytes(vector), "RETURN", "1", "__vector_score", "LIMIT", "0", strconv.Itoa(p.MaxCandidates), "DIALECT", "2"}
+	documents, err := s.Client.Search(ctx, searchArgs...)
+	if err != nil && isMissingIndex(err) {
+		if key, ok := vectorIndexCacheKey(s.Client, name); ok {
+			knownVectorIndexes.Delete(key)
+		}
+		name, err = s.createIndex(ctx, len(vector))
+		if err != nil {
+			return nil, 0, err
+		}
+		searchArgs[0] = name
+		documents, err = s.Client.Search(ctx, searchArgs...)
+	}
 	if err != nil {
 		return nil, 0, ErrUnavailable
 	}

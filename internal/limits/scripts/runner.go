@@ -165,6 +165,53 @@ func (r Runner) runAll(ctx context.Context, calls []call) []reply {
 	return replies
 }
 
+type Call struct {
+	call   call
+	decode func(any) error
+}
+
+func (r Runner) RunCalls(ctx context.Context, calls []Call) []error {
+	if len(calls) == 0 {
+		return nil
+	}
+	if len(calls) == 1 {
+		value, err := r.run(ctx, calls[0].call)
+		if err != nil {
+			return []error{err}
+		}
+		if calls[0].decode != nil {
+			return []error{calls[0].decode(value)}
+		}
+		return []error{nil}
+	}
+	raw := make([]call, len(calls))
+	for i, c := range calls {
+		raw[i] = c.call
+	}
+	replies := r.runAll(ctx, raw)
+	errs := make([]error, len(calls))
+	for i, answer := range replies {
+		if answer.err != nil {
+			errs[i] = wrapServiceError(answer.err)
+			continue
+		}
+		if calls[i].decode != nil {
+			errs[i] = calls[i].decode(answer.value)
+		}
+	}
+	return errs
+}
+
+func wrapServiceError(err error) error {
+	if _, ok := errors.AsType[*limits.ServiceError](err); ok {
+		return err
+	}
+	if _, ok := errors.AsType[*coordination.CommandError](err); ok {
+		return &limits.ServiceError{Err: err}
+	}
+	return &limits.ServiceError{Err: &coordination.CommandError{Cause: err}}
+}
+
 func pipelined(ctx context.Context, pipeline Commander, calls []call, cached bool) []reply {
 	commands := make([][]string, len(calls))
 	for index, c := range calls {

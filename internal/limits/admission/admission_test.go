@@ -32,9 +32,10 @@ type answer struct {
 }
 
 type server struct {
-	mu      sync.Mutex
-	asked   [][]string
-	answers map[string]answer
+	mu            sync.Mutex
+	asked         [][]string
+	pipelineSizes []int
+	answers       map[string]answer
 }
 
 func touched(args []string) string {
@@ -45,6 +46,8 @@ func touched(args []string) string {
 		return "settle_cost"
 	case strings.HasSuffix(args[3], ":day"):
 		return "reserve_cost"
+	case strings.HasSuffix(args[3], ":concurrency"):
+		return "release_concurrency"
 	case strings.HasSuffix(args[3], ":rate") && len(args) >= 12:
 		return "reserve_rate"
 	case strings.HasSuffix(args[3], ":rate") && args[2] == "1":
@@ -67,6 +70,9 @@ func (s *server) Do(_ context.Context, args ...string) (any, error) {
 }
 
 func (s *server) Pipeline(ctx context.Context, commands ...[]string) ([]any, error) {
+	s.mu.Lock()
+	s.pipelineSizes = append(s.pipelineSizes, len(commands))
+	s.mu.Unlock()
 	replies := make([]any, len(commands))
 	for index, command := range commands {
 		value, err := s.Do(ctx, command...)
@@ -82,6 +88,12 @@ func (s *server) sent(name string) [][]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.DeleteFunc(slices.Clone(s.asked), func(args []string) bool { return touched(args) != name })
+}
+
+func (s *server) pipelines() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.pipelineSizes)
 }
 
 type slowServer struct {
@@ -105,6 +117,24 @@ func (s *slowServer) Do(ctx context.Context, args ...string) (any, error) {
 		return nil, lostReply
 	}
 	return s.Commander.Do(ctx, args...)
+}
+
+func (s *slowServer) Pipeline(ctx context.Context, commands ...[]string) ([]any, error) {
+	allowed := time.Hour
+	if deadline, ok := ctx.Deadline(); ok {
+		allowed = time.Until(deadline)
+	}
+	for _, args := range commands {
+		if touched(args) == "settle_cost" {
+			s.mu.Lock()
+			s.allowed = append(s.allowed, allowed)
+			s.mu.Unlock()
+		}
+	}
+	if allowed < s.latency {
+		return nil, lostReply
+	}
+	return s.Commander.Pipeline(ctx, commands...)
 }
 
 func limiterOn(t *testing.T, client scripts.Commander) *Limiter {
@@ -410,5 +440,117 @@ func TestDurableAdmissionRebuildsOnlyAMissingProjection(t *testing.T) {
 				t.Fatalf("the ledger was asked to rebuild %d times, want %d", synced, test.synced)
 			}
 		})
+	}
+}
+
+func TestSettleSkipsZeroDeltaAdjustTokens(t *testing.T) {
+	t.Parallel()
+	inner := &server{answers: map[string]answer{
+		"reserve_cost":   {value: costGranted},
+		"reserve_rate":   {value: rateGranted},
+		"reconcile_rate": {value: costSettled},
+	}}
+	lease, err := limiterOn(t, inner).Reserve(t.Context(), tokenCostRequest())
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+	if err := lease.Settle(t.Context(), pointer(int64(25))); err != nil {
+		t.Fatalf("Settle below estimate: %v", err)
+	}
+	if got := len(inner.sent("reconcile_rate")); got != 0 {
+		t.Fatalf("sent %d reconcile_rate calls for zero-delta settle, want 0", got)
+	}
+	if err := lease.Settle(t.Context(), pointer(int64(-1))); err == nil {
+		t.Fatal("negative actual tokens accepted")
+	}
+}
+
+func TestJoinedLeasesPipelineSettleAndRefund(t *testing.T) {
+	t.Parallel()
+	rateWithConcurrency := []any{int64(2), int64(1), "ok", int64(0), int64(5), int64(1)}
+	answers := map[string]answer{
+		"reserve_cost":        {value: costGranted},
+		"reserve_rate":        {value: rateWithConcurrency},
+		"reconcile_rate":      {value: costSettled},
+		"release_concurrency": {value: int64(1)},
+		"settle_cost":         {value: costSettled},
+		"refund_rate":         {value: costSettled},
+	}
+	makeReq := func(lookup string) Request {
+		budget := limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey}, pointer("10"), nil, nil, "")
+		return Request{
+			Lookup:   lookup,
+			LeaseTTL: 5 * time.Second,
+			Rate:     RateLimits{TokensPerMinute: pointer(int64(1000)), MaxConcurrency: pointer(int64(5)), Tokens: 40},
+			Cost:     budget.Holding("0.25", requestID),
+		}
+	}
+
+	t.Run("settle pipelines cleanup and cost settlement across joined leases", func(t *testing.T) {
+		t.Parallel()
+		inner := &server{answers: answers}
+		lim := limiterOn(t, inner)
+		l1, err := lim.Reserve(t.Context(), makeReq("lookup_one_abc"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l2, err := lim.Reserve(t.Context(), makeReq("lookup_two_abc"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l1.Join(l2)
+		l1.SetActualCost("0.15", "0.15")
+		if err := l1.Settle(t.Context(), pointer(int64(70))); err != nil {
+			t.Fatalf("Settle: %v", err)
+		}
+		if got := inner.pipelines(); !slices.Equal(got, []int{4, 2}) {
+			t.Fatalf("pipeline batches = %v, want [4 2]", got)
+		}
+	})
+
+	t.Run("refund pipelines all releases across multiple independent leases", func(t *testing.T) {
+		t.Parallel()
+		inner := &server{answers: answers}
+		lim := limiterOn(t, inner)
+		l1, err := lim.Reserve(t.Context(), makeReq("lookup_one_abc"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l2, err := lim.Reserve(t.Context(), makeReq("lookup_two_abc"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := RefundAll(t.Context(), l1, l2); err != nil {
+			t.Fatalf("RefundAll: %v", err)
+		}
+		if got := inner.pipelines(); !slices.Equal(got, []int{4}) {
+			t.Fatalf("pipeline batches = %v, want [4]", got)
+		}
+	})
+}
+
+func TestLimiterInstallSnapshotsPipelinesInChunks(t *testing.T) {
+	t.Parallel()
+	inner := &server{answers: map[string]answer{
+		"reserve_cost": {value: []any{int64(1), int64(1), "ok", int64(1), int64(1)}},
+	}}
+	lim := limiterOn(t, inner)
+	const total = 300
+	snapshots := make([]limits.Snapshot, total)
+	for i := range snapshots {
+		snapshots[i] = limits.Snapshot{
+			OwnerID:        owner,
+			Basis:          limits.BasisCost,
+			Windows:        limits.Windows{DailyID: 20_000, WeeklyID: 3_000, MonthlyID: 24_000},
+			DailyAccrued:   "1",
+			WeeklyAccrued:  "2",
+			MonthlyAccrued: "3",
+		}
+	}
+	if err := lim.InstallSnapshots(t.Context(), snapshots); err != nil {
+		t.Fatalf("InstallSnapshots: %v", err)
+	}
+	if got := inner.pipelines(); !slices.Equal(got, []int{256, 44}) {
+		t.Fatalf("pipeline batches = %v, want [256 44]", got)
 	}
 }

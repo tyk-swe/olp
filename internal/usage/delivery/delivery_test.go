@@ -11,6 +11,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
 
@@ -155,6 +157,84 @@ func TestCheckpointLossCoalescesFailedCheckpoints(t *testing.T) {
 		}
 		if elapsed >= losses*20*time.Millisecond {
 			t.Fatalf("got %d concurrent failed losses taking %s, want far less than one checkpoint wait each", losses, elapsed)
+		}
+	})
+}
+
+type fakePipelineWriter struct {
+	mu           sync.Mutex
+	doCalls      int
+	pipelineLens []int
+	written      []string
+	failOnce     int
+}
+
+func (f *fakePipelineWriter) Do(_ context.Context, args ...string) (any, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.doCalls++
+	f.written = append(f.written, args[len(args)-1])
+	return "1-0", nil
+}
+
+func (f *fakePipelineWriter) Pipeline(_ context.Context, commands ...[]string) ([]any, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pipelineLens = append(f.pipelineLens, len(commands))
+	replies := make([]any, len(commands))
+	for i, cmd := range commands {
+		if f.failOnce > 0 && i == 0 {
+			f.failOnce--
+			replies[i] = errors.New("transient error")
+			continue
+		}
+		f.written = append(f.written, cmd[len(cmd)-1])
+		replies[i] = "1-0"
+	}
+	return replies, nil
+}
+
+func testUsageEvent(now time.Time) usage.Event {
+	status := 200
+	return usage.Event{
+		Version:             usage.WireVersion,
+		EventID:             ids.New(),
+		RequestID:           ids.New(),
+		RuntimeGenerationID: ids.New(),
+		RouteSlug:           "gpt-4",
+		Operation:           "generation",
+		Surface:             "openai",
+		ObservedAt:          now,
+		RequestStartedAt:    now,
+		RequestCompletedAt:  now,
+		StatusCode:          &status,
+	}
+}
+
+func TestRunWriterPipelinesReadyEventsUpToBatchLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const total = writerBatchLimit + 10
+		d := NewDelivery(nil, "test", total, &completeness.LossCounters{}, slog.New(slog.DiscardHandler))
+		now := time.Now().UTC()
+		for range total {
+			if err := d.Emit(testUsageEvent(now)); err != nil {
+				t.Fatalf("Emit: %v", err)
+			}
+		}
+		d.closeIntake()
+		writer := &fakePipelineWriter{failOnce: 1}
+		d.runWriter(t.Context(), writer, "olp:stream", slog.New(slog.DiscardHandler))
+		if got := d.Snapshot().Persisted; got != total {
+			t.Fatalf("persisted=%d, want %d", got, total)
+		}
+		if len(writer.written) != total {
+			t.Fatalf("written=%d, want %d", len(writer.written), total)
+		}
+		if writer.doCalls != 0 {
+			t.Fatalf("doCalls=%d, want 0 when pipelining batches", writer.doCalls)
+		}
+		if len(writer.pipelineLens) != 3 || writer.pipelineLens[0] != writerBatchLimit || writer.pipelineLens[1] != 1 || writer.pipelineLens[2] != 10 {
+			t.Fatalf("unexpected pipeline batch sizes: %v", writer.pipelineLens)
 		}
 	})
 }

@@ -16,9 +16,34 @@ import (
 )
 
 func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keyauthority.Authority, ttl time.Duration, hold CostReservation, costChecked *bool) (*admission.Lease, *fault.Error) {
+	tracker := &pendingTracker{costChecked: *costChecked}
+	lease, err := a.reserveAggregateBudgets(ctx, authority, ttl, hold, tracker)
+	*costChecked = tracker.costChecked
+	return lease, err
+}
+
+func (a *Admission) reserveAggregateBudgets(ctx context.Context, authority *keyauthority.Authority, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
 	labels := authority.BudgetAttribution()
 	if !authority.OrganizationBudget.Limited() && !authority.InstallationBudget.Limited() && !authority.ProjectBudget.Limited() && !authority.ProjectAttributionBudgets.Matches(labels) {
 		return nil, nil
+	}
+	if a.Ready() {
+		owners := collectAggregateCostOwners(authority)
+		unchecked := make([]string, 0, len(owners))
+		for _, owner := range owners {
+			if !tracker.costOwners[owner] {
+				unchecked = append(unchecked, owner)
+			}
+		}
+		if len(unchecked) > 0 {
+			if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
+				return nil, e
+			}
+			if e := a.CheckPendingCostOwners(ctx, unchecked); e != nil {
+				return nil, e
+			}
+			tracker.markCostChecked(unchecked)
+		}
 	}
 	var chain *admission.Lease
 	for _, boundary := range [...]struct {
@@ -32,7 +57,7 @@ func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keya
 		if !boundary.policy.Limited() {
 			continue
 		}
-		if e := a.checkCostAccountingOnce(ctx, costChecked); e != nil {
+		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 			SettleKey(ctx, chain, false, nil, a.Logger())
 			return nil, e
 		}
@@ -41,7 +66,7 @@ func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keya
 			return nil, LimitsUnavailable()
 		}
 		owner := limits.AggregateBudgetID(boundary.level, boundary.subject)
-		lease, failure := a.reserveCostBoundary(ctx, authority.ID, owner, boundary.level, "budget."+boundary.level, authority.BudgetIncreases[owner], boundary.policy, ttl, hold, costChecked)
+		lease, failure := a.reserveCostBoundary(ctx, authority.ID, owner, boundary.level, "budget."+boundary.level, authority.BudgetIncreases[owner], boundary.policy, ttl, hold, tracker)
 		if failure != nil {
 			SettleKey(ctx, chain, false, nil, a.Logger())
 			return nil, failure
@@ -55,7 +80,7 @@ func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keya
 		if !ok || !policy.Limited() {
 			continue
 		}
-		if e := a.checkCostAccountingOnce(ctx, costChecked); e != nil {
+		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 			SettleKey(ctx, chain, false, nil, a.Logger())
 			return nil, e
 		}
@@ -64,7 +89,7 @@ func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keya
 			return nil, LimitsUnavailable()
 		}
 		owner := limits.AttributionBudgetID(*authority.ProjectID, key, value)
-		lease, failure := a.reserveCostBoundary(ctx, authority.ID, owner, "project attribution", "attribution_budgets."+key+"."+value, authority.BudgetIncreases[owner], &policy, ttl, hold, costChecked)
+		lease, failure := a.reserveCostBoundary(ctx, authority.ID, owner, "project attribution", "attribution_budgets."+key+"."+value, authority.BudgetIncreases[owner], &policy, ttl, hold, tracker)
 		if failure != nil {
 			SettleKey(ctx, chain, false, nil, a.Logger())
 			return nil, failure
@@ -85,11 +110,11 @@ func budgetKind(basis limits.Basis) string {
 
 // Every aggregate boundary uses the same reservation and fail-closed semantics.
 // The caller attaches successful leases or refunds earlier boundaries on refusal.
-func (a *Admission) reserveCostBoundary(ctx context.Context, keyID, owner, label, param string, increases string, policy *keyauthority.BudgetPolicy, ttl time.Duration, hold CostReservation, costChecked *bool) (*admission.Lease, *fault.Error) {
-	if e := a.checkCostAccountingOnce(ctx, costChecked); e != nil {
+func (a *Admission) reserveCostBoundary(ctx context.Context, keyID, owner, label, param string, increases string, policy *keyauthority.BudgetPolicy, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
+	if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 		return nil, e
 	}
-	if e := a.CheckPendingCostAccounting(ctx, owner); e != nil {
+	if e := tracker.checkCost(ctx, a, owner); e != nil {
 		return nil, e
 	}
 	request := hold.On(admission.Request{

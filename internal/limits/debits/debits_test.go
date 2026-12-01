@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -336,4 +338,105 @@ func TestResultReplayMatchesOnlyIdenticalEvidence(t *testing.T) {
 			t.Fatalf("changed %s was accepted as a settlement replay", name)
 		}
 	}
+}
+
+type ownerStatusRow struct {
+	owner   string
+	pending bool
+	version int64
+}
+
+type fakeOwnerRows struct {
+	pgx.Rows
+	rows   []ownerStatusRow
+	cursor int
+	closed bool
+}
+
+func (r *fakeOwnerRows) Close()                                       { r.closed = true }
+func (r *fakeOwnerRows) Err() error                                   { return nil }
+func (r *fakeOwnerRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (r *fakeOwnerRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (r *fakeOwnerRows) RawValues() [][]byte                          { return nil }
+func (r *fakeOwnerRows) Conn() *pgx.Conn                              { return nil }
+func (r *fakeOwnerRows) Values() ([]any, error)                       { return nil, nil }
+
+func (r *fakeOwnerRows) Next() bool {
+	if r.cursor >= len(r.rows) {
+		return false
+	}
+	r.cursor++
+	return true
+}
+
+func (r *fakeOwnerRows) Scan(dest ...any) error {
+	row := r.rows[r.cursor-1]
+	ownerDst, ok0 := dest[0].(*string)
+	pendingDst, ok1 := dest[1].(*bool)
+	versionDst, ok2 := dest[2].(*int64)
+	if !ok0 || !ok1 || !ok2 {
+		return errors.New("unexpected scan destination")
+	}
+	*ownerDst = row.owner
+	*pendingDst = row.pending
+	*versionDst = row.version
+	return nil
+}
+
+type fakeOwnerQuerier struct {
+	sqls [][]string
+	rows []ownerStatusRow
+}
+
+func (f *fakeOwnerQuerier) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	passed, _ := args[0].([]string)
+	f.sqls = append(f.sqls, append([]string{sql}, passed...))
+	return &fakeOwnerRows{rows: f.rows}, nil
+}
+
+func TestCheckOwnersAccountingBatchesQueryAndSyncsOnlyStaleVersions(t *testing.T) {
+	t.Parallel()
+	t.Run("clean owners sync only uncached non-zero versions", func(t *testing.T) {
+		t.Parallel()
+		q := &fakeOwnerQuerier{rows: []ownerStatusRow{
+			{owner: testID, pending: false, version: 0},
+			{owner: otherID, pending: false, version: 3},
+		}}
+		cache := &versionCache{seen: map[string]int64{}}
+		var synced []string
+		err := checkOwnersAccounting(t.Context(), q, []string{testID, otherID}, cache, func(_ context.Context, owner string) error {
+			synced = append(synced, owner)
+			cache.record(owner, 3)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("checkOwnersAccounting: %v", err)
+		}
+		if len(q.sqls) != 1 || !strings.Contains(q.sqls[0][0], "unnest($1::uuid[])") {
+			t.Fatalf("queries = %v, want 1 unnest batch query", q.sqls)
+		}
+		if len(synced) != 1 || synced[0] != otherID {
+			t.Fatalf("synced = %v, want [%s]", synced, otherID)
+		}
+	})
+
+	t.Run("pending owner rejects without syncing", func(t *testing.T) {
+		t.Parallel()
+		q := &fakeOwnerQuerier{rows: []ownerStatusRow{
+			{owner: testID, pending: false, version: 2},
+			{owner: otherID, pending: true, version: 1},
+		}}
+		cache := &versionCache{seen: map[string]int64{}}
+		syncCalls := 0
+		err := checkOwnersAccounting(t.Context(), q, []string{testID, otherID}, cache, func(context.Context, string) error {
+			syncCalls++
+			return nil
+		})
+		if !errors.Is(err, limits.ErrUninitializedCost) {
+			t.Fatalf("err = %v, want ErrUninitializedCost", err)
+		}
+		if syncCalls != 0 {
+			t.Fatalf("syncCalls = %d, want 0 when an owner is pending", syncCalls)
+		}
+	})
 }

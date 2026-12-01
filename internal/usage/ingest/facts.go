@@ -14,9 +14,8 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
 
-// The counted markers are written false and recomputed once every fact of the
-// request is in place, so a partially delivered request never counts itself
-// twice under one scope.
+// Single-attempt events write their counted markers directly; multi-attempt
+// events write false and recompute once every fact of the request is in place.
 const insertFactSQL = `INSERT INTO olp.attempt_usage_facts
         (attempt_id, event_id, request_id, request_started_at, attempt_ordinal,
          api_key_id, budget_group_id, provider_id, route_slug, upstream_model, operation, surface,
@@ -38,7 +37,7 @@ const insertFactSQL = `INSERT INTO olp.attempt_usage_facts
          list_cost, contracted_cost, caller_credential, cost_lines, charge_lines, commitment_schedule_id, commitment_bucket, training_tokens, storage_byte_seconds, cache_token_seconds, container_sessions, invocation_count, agent_principal_id, delegation_pair_digest, member_principal_id, unpriced_cause)
     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, NULLIF($6, '')::uuid, $24::uuid, $7::uuid, $8, $9, $10, $11, $12,
             $13, $14, $15, $16, $17, $18, $25, $26, $27, $19::numeric, $20::numeric, $21, $22::uuid, $23,
-            false, false, false, false, false, false, false, false, false, false, false, false, $28::jsonb,
+            $67, $67, $67, $67, $68, $68, $68, $68, $69, $69, $69, $69, $28::jsonb,
             $29, $30, $31, $32, $33::numeric, $34, $35,
             $36, $37, $38, $39, $40, $41, $42::jsonb, $43, $44::text[],
             $45::numeric, $46::numeric, $47,
@@ -59,7 +58,25 @@ const factTotalsSQL = `SELECT count(*), COALESCE(sum(COALESCE(estimated_cost,0)+
 // attempt that never reached a provider is not billable and carries no price; an
 // attempt whose evidence never arrived is billing uncertain, priced if it can
 // be, and never counted as complete.
-func insertFact(ctx context.Context, tx pgx.Tx, ev *usage.Event, attempt usage.ValidatedAttempt) (factCharge, error) {
+type attemptMarkers struct {
+	counted           bool
+	unpricedCounted   bool
+	incompleteCounted bool
+}
+
+func singleAttemptMarkers(singleAttempt bool, status string, unpriced, usageComplete bool) attemptMarkers {
+	if !singleAttempt {
+		return attemptMarkers{}
+	}
+	billable := status != chargeNotBillable
+	return attemptMarkers{
+		counted:           true,
+		unpricedCounted:   billable && unpriced,
+		incompleteCounted: billable && !usageComplete,
+	}
+}
+
+func insertFact(ctx context.Context, tx pgx.Tx, ev *usage.Event, attempt usage.ValidatedAttempt, singleAttempt bool) (factCharge, error) {
 	usage := attempt.Usage
 	status := chargeNotBillable
 	switch {
@@ -78,6 +95,7 @@ func insertFact(ctx context.Context, tx pgx.Tx, ev *usage.Event, attempt usage.V
 	usageComplete := status == chargeNotBillable || usage.Evidence.Complete()
 	cause := classifyUnpriced(status, usage.Evidence, pricing)
 	unpriced := cause != costKnown
+	markers := singleAttemptMarkers(singleAttempt, status, unpriced, usageComplete)
 	var selector, baselineCost *string
 	if routing := attempt.Attempt.Routing; routing != nil {
 		selector = routing.Selector
@@ -116,7 +134,7 @@ func insertFact(ctx context.Context, tx pgx.Tx, ev *usage.Event, attempt usage.V
 		attempt.Attempt.Routing != nil && attempt.Attempt.Routing.CredentialSource == "caller",
 		pricing.CostLines, pricing.ChargeLines, pricing.CommitmentScheduleID, pricing.CommitmentBucket,
 		usage.TrainingTokens, usage.StorageByteSeconds, usage.CacheTokenSeconds, pricebook.OptionalJSON(usage.ContainerSessions), usage.InvocationCount, ev.AgentPrincipalID, ev.DelegationPairDigest, ev.MemberPrincipalID,
-		cause,
+		cause, markers.counted, markers.unpricedCounted, markers.incompleteCounted,
 	); err != nil {
 		return factCharge{}, fmt.Errorf("persist attempt usage fact: %w", err)
 	}

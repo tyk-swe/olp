@@ -44,9 +44,7 @@ func (t *TargetReservation) Settle(ctx context.Context, dispatched bool, usage *
 	if t == nil {
 		return
 	}
-	SettleLease(ctx, t.shared, dispatched, usage, t.log)
-	SettleLease(ctx, t.connection, dispatched, usage, t.log)
-	SettleLease(ctx, t.slot, dispatched, usage, t.log)
+	settleLeases(ctx, dispatched, usage, t.log, t.shared, t.connection, t.slot)
 }
 
 func quotaRequest(lookup string, rate admission.RateLimits, ttl time.Duration) admission.Request {
@@ -82,15 +80,15 @@ func slotRequest(slot *routing.Slot, demand TokenDemand, ttl time.Duration, prio
 // is configured but cannot be consulted: an unmeterable target is passed over
 // so a sibling can serve, never used unmetered.
 func (a *Admission) ReserveTarget(ctx context.Context, provider *routing.Provider, slot *routing.Slot, demand TokenDemand, ttl time.Duration, priority string, model string, generation int64) (reservation *TargetReservation, rejection *TargetRefusal, skip bool) {
+	var tokenOwners []string
 	if provider.Limits.TokenLimited() {
-		if a.checkPendingTokenAccounting(ctx, provider.ID) != nil {
-			return nil, nil, true
-		}
+		tokenOwners = append(tokenOwners, provider.ID)
 	}
 	if slot.TokenLimited() {
-		if a.checkPendingTokenAccounting(ctx, slot.ID) != nil {
-			return nil, nil, true
-		}
+		tokenOwners = append(tokenOwners, slot.ID)
+	}
+	if len(tokenOwners) > 0 && a.checkPendingTokenOwners(ctx, tokenOwners) != nil {
+		return nil, nil, true
 	}
 	assignment, shared := sharedQuotaFor(provider, model)
 	var group admission.Request
@@ -134,9 +132,19 @@ func (a *Admission) ReserveTarget(ctx context.Context, provider *routing.Provide
 
 // settleTargetRefund returns everything a partially reserved attempt took.
 func settleTargetRefund(ctx context.Context, reservation *TargetReservation) {
-	SettleKey(ctx, reservation.shared, false, nil, reservation.log)
-	SettleKey(ctx, reservation.connection, false, nil, reservation.log)
-	SettleKey(ctx, reservation.slot, false, nil, reservation.log)
+	settleLeases(ctx, false, nil, reservation.log, reservation.shared, reservation.connection, reservation.slot)
+}
+
+func settleLeases(ctx context.Context, dispatched bool, usage *admission.TokenUsage, log *slog.Logger, leases ...*admission.Lease) {
+	if dispatched {
+		if err := admission.SettleUsageAll(ctx, usage, leases...); err != nil {
+			log.Warn("limit reservation settlement failed", "error", err.Error())
+		}
+		return
+	}
+	if err := admission.RefundAll(ctx, leases...); err != nil {
+		log.Warn("limit reservation refund failed", "error", err.Error())
+	}
 }
 
 // Cooldown records a shared cooldown for the credential and for the slot, so

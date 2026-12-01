@@ -1,9 +1,14 @@
 package ingest
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
+	"time"
+
+	"github.com/tyk-swe/olp/internal/platform/coordination"
 )
 
 func ingestEntry(id string, fields ...any) []any { return []any{id, fields} }
@@ -132,4 +137,137 @@ func ingestManyIDs(count int) []any {
 		ids = append(ids, "9-"+strconv.Itoa(index))
 	}
 	return ids
+}
+
+type fakeStreamClient struct {
+	commands [][]string
+	handler  func(args []string) (any, error)
+}
+
+func (f *fakeStreamClient) Do(_ context.Context, args ...string) (any, error) {
+	f.commands = append(f.commands, slices.Clone(args))
+	return f.handler(args)
+}
+
+func (f *fakeStreamClient) DoBlocking(ctx context.Context, args ...string) (any, error) {
+	return f.Do(ctx, args...)
+}
+
+func TestGroupLagReadsSingleOldestEntryViaXRange(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name          string
+		lastDelivered any
+		wantCommand   []string
+		reply         any
+		wantMilli     int64
+	}{
+		{
+			name:          "exclusive after last delivered id",
+			lastDelivered: "1700000001000-0",
+			wantCommand:   []string{"XRANGE", "olp:stream", "(1700000001000-0", "+", "COUNT", "1"},
+			reply:         []any{[]any{"1700000002500-0", []any{"event", "{}"}}},
+			wantMilli:     1700000002500,
+		},
+		{
+			name:          "from beginning when group never delivered",
+			lastDelivered: "0-0",
+			wantCommand:   []string{"XRANGE", "olp:stream", "-", "+", "COUNT", "1"},
+			reply:         []any{[]any{"1700000000100-0", []any{"event", "{}"}}},
+			wantMilli:     1700000000100,
+		},
+		{
+			name:          "fallback when last delivered id absent",
+			lastDelivered: nil,
+			wantCommand:   []string{"XREVRANGE", "olp:stream", "+", "-", "COUNT", "50000"},
+			reply:         []any{[]any{"1700000009000-0", []any{}}, []any{"1700000003000-0", []any{}}},
+			wantMilli:     1700000003000,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &fakeStreamClient{handler: func(args []string) (any, error) {
+				if args[0] == "XINFO" {
+					group := map[string]any{"name": consumerGroup, "lag": int64(50000)}
+					if tc.lastDelivered != nil {
+						group["last-delivered-id"] = tc.lastDelivered
+					}
+					return []any{group}, nil
+				}
+				return tc.reply, nil
+			}}
+			run := &consumerRun{client: client, stream: "olp:stream", consumer: "c1", policy: defaultConsumerPolicy()}
+			lag, oldest, err := run.groupLag(t.Context(), 0)
+			if err != nil {
+				t.Fatalf("groupLag: %v", err)
+			}
+			if lag != 50000 || oldest == nil || !oldest.Equal(time.UnixMilli(tc.wantMilli).UTC()) {
+				t.Fatalf("got lag=%d oldest=%v, want 50000 and %v", lag, oldest, time.UnixMilli(tc.wantMilli).UTC())
+			}
+			if len(client.commands) != 2 || !slices.Equal(client.commands[1], tc.wantCommand) {
+				t.Fatalf("got command %v, want %v", client.commands, tc.wantCommand)
+			}
+		})
+	}
+}
+
+func TestAcknowledgeAndAutoClaimUseEvalSHAWithFallback(t *testing.T) {
+	t.Parallel()
+	var calls int
+	client := &fakeStreamClient{handler: func(args []string) (any, error) {
+		calls++
+		if args[0] == "EVALSHA" && calls == 1 {
+			return nil, &coordination.CommandError{Cause: errors.New("NOSCRIPT No matching script")}
+		}
+		if args[1] == ackDeleteScript.digest || args[1] == ackDeleteScript.source {
+			return []any{int64(1), int64(1)}, nil
+		}
+		return []any{"0-0", nil, nil}, nil
+	}}
+	run := &consumerRun{client: client, stream: "olp:stream", consumer: "c1", policy: defaultConsumerPolicy()}
+	if err := run.acknowledge(t.Context(), "1-0"); err != nil {
+		t.Fatalf("acknowledge with NOSCRIPT fallback: %v", err)
+	}
+	if len(client.commands) != 2 || client.commands[0][0] != "EVALSHA" || client.commands[0][1] != ackDeleteScript.digest || client.commands[1][0] != "EVAL" {
+		t.Fatalf("unexpected ack commands: %v", client.commands)
+	}
+	if err := run.acknowledge(t.Context(), "2-0"); err != nil {
+		t.Fatalf("cached acknowledge: %v", err)
+	}
+	if len(client.commands) != 3 || client.commands[2][0] != "EVALSHA" {
+		t.Fatalf("expected cached EVALSHA on second ack, got %v", client.commands[2])
+	}
+	if _, err := run.autoClaim(t.Context(), "0-0"); err != nil {
+		t.Fatalf("autoClaim: %v", err)
+	}
+	if len(client.commands) != 4 || client.commands[3][0] != "EVALSHA" || client.commands[3][1] != claimScript.digest {
+		t.Fatalf("expected EVALSHA for autoClaim, got %v", client.commands[3])
+	}
+}
+
+func TestSingleAttemptMarkersMatchWindowSemantics(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name          string
+		single        bool
+		status        string
+		unpriced      bool
+		usageComplete bool
+		want          attemptMarkers
+	}{
+		{"multi attempt defers to recompute", false, chargeBillable, true, false, attemptMarkers{}},
+		{"billable priced complete", true, chargeBillable, false, true, attemptMarkers{counted: true}},
+		{"billable unpriced complete", true, chargeBillable, true, true, attemptMarkers{counted: true, unpricedCounted: true}},
+		{"uncertain unpriced incomplete", true, chargeBillingUncertain, true, false, attemptMarkers{counted: true, unpricedCounted: true, incompleteCounted: true}},
+		{"not billable ignores unpriced and incomplete", true, chargeNotBillable, true, false, attemptMarkers{counted: true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := singleAttemptMarkers(tc.single, tc.status, tc.unpriced, tc.usageComplete); got != tc.want {
+				t.Fatalf("singleAttemptMarkers = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
 }

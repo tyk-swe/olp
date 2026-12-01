@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/platform/coordination"
@@ -20,6 +21,7 @@ type Remote struct {
 	configuration coordination.Config
 	control       Commander
 	client        *coordination.Client
+	fastClient    atomic.Pointer[coordination.Client]
 	retry         time.Time
 	closed        bool
 }
@@ -73,6 +75,9 @@ func (r *Remote) Search(ctx context.Context, args ...string) ([]coordination.Sea
 }
 
 func (r *Remote) connection(ctx context.Context) (*coordination.Client, error) {
+	if c := r.fastClient.Load(); c != nil {
+		return c, nil
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -94,6 +99,7 @@ func (r *Remote) connection(ctx context.Context) (*coordination.Client, error) {
 			return nil, ErrUnavailable
 		}
 		r.client = c
+		r.fastClient.Store(c)
 	}
 	return r.client, nil
 }
@@ -102,6 +108,7 @@ func (r *Remote) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
+	r.fastClient.Store(nil)
 	if r.client != nil {
 		r.client.Close()
 	}
