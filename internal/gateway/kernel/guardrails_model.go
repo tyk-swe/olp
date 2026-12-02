@@ -124,8 +124,14 @@ func (s *Server) admitGuardrailEvaluation(r *http.Request) error {
 	return nil
 }
 
+func (s *Server) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) request {
+	req := s.mintedRequest(clientIP, release)
+	req.trace = telemetry.LinkedRequest(ctx)
+	return req
+}
+
 func (s *Server) evaluatePinnedGuardrails(r *http.Request, member Member, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
-	x := newCall(s.mintedRequest("", s.deps.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
+	x := newCall(s.guardrailRequest(r.Context(), "", s.deps.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
 		callLineage{origin: usage.OriginPlayground}, callWork{operationOverride: "guardrail", authorize: member.Admit})
 	result, err := s.evaluateGuardrails(r.Context(), x, in, func(*routing.View) (guardrails.PolicyRevision, *guardrails.Engine, error) {
 		return pinned.Compile()
@@ -230,12 +236,12 @@ func (s *Server) authorizeModelEvaluatorRoute(parent *Call, slug string) (routin
 	return route, true
 }
 
-func (s *Server) newEvaluatorCall(parent *Call, d guardrails.Revision, route *routing.Route) *Call {
+func (s *Server) newEvaluatorCall(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route) *Call {
 	origin := usage.OriginClassifier
 	if parent.keyID == "" {
 		origin = usage.OriginPlayground
 	}
-	return newCall(s.mintedRequest(parent.request.clientIP, parent.request.release), noFamily, parent.callIdentity,
+	return newCall(s.guardrailRequest(ctx, parent.request.clientIP, parent.request.release), noFamily, parent.callIdentity,
 		callLineage{origin: origin, parent: parent.request.accountingID(), priority: parent.priority, evaluatorGuardrailID: d.GuardrailID, internalModel: true},
 		callWork{authorize: parent.authorize, routeLeg: routeLeg{Route: route}})
 }
@@ -248,7 +254,7 @@ func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guard
 	if err != nil || len(embeddingInputs) == 0 {
 		return guardrails.Verdict{}, err
 	}
-	x := s.newEvaluatorCall(parent, d, route)
+	x := s.newEvaluatorCall(ctx, parent, d, route)
 	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
 	body, _ := json.Marshal(map[string]any{"model": route.Slug, "input": embeddingInputs, "encoding_format": "float"})
 	x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
@@ -304,7 +310,7 @@ func (s *Server) executeSemanticEmbeddings(ctx context.Context, x *Call, route *
 }
 
 func (s *Server) runRuleModelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, rule guardrails.ModelRule, text string) (guardrails.Verdict, error) {
-	x := s.newEvaluatorCall(parent, d, route)
+	x := s.newEvaluatorCall(ctx, parent, d, route)
 	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
 	raw, out, err := s.executeRuleEvaluator(ctx, x, route, text)
 	if err != nil {

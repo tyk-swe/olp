@@ -51,6 +51,15 @@ func RequestFromContext(ctx context.Context) *RequestTrace {
 	return &RequestTrace{span: trace.SpanFromContext(ctx)}
 }
 
+func LinkedRequest(ctx context.Context) *RequestTrace {
+	span := trace.SpanFromContext(ctx)
+	if !span.SpanContext().IsValid() {
+		return nil
+	}
+	parent, _ := ctx.Value(contextKey{}).(*RequestTrace)
+	return &RequestTrace{span: span, propagateUpstream: parent != nil && parent.propagateUpstream}
+}
+
 func (t *RequestTrace) SpanContext() trace.SpanContext {
 	if t == nil {
 		return trace.SpanContext{}

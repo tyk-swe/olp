@@ -166,5 +166,12 @@ func validTraceURLTemplate(value string) bool {
 	}
 	resolved := strings.ReplaceAll(value, placeholder, "0123456789abcdef0123456789abcdef")
 	parsed, err := url.Parse(resolved)
-	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil && !strings.ContainsAny(resolved, "{}\\ \t\r\n")
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || strings.ContainsAny(resolved, "{}\\ \t\r\n") {
+		return false
+	}
+	if parsed.Port() == "" {
+		return true
+	}
+	_, portErr := strconv.ParseUint(parsed.Port(), 10, 16)
+	return portErr == nil
 }
