@@ -2,6 +2,9 @@ package telemetry
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -10,6 +13,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 type retentionHarness struct {
@@ -113,10 +118,13 @@ func TestRetainedTraceBounds(t *testing.T) {
 	for i := range roots {
 		_, roots[i] = tracer.Start(t.Context(), "request")
 	}
+	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}, TraceFlags: trace.FlagsSampled})
+	_, sampled := tracer.Start(trace.ContextWithRemoteSpanContext(t.Context(), sc), "request")
+	sampled.End()
 	for _, span := range roots {
 		span.End()
 	}
-	if got := testutil.ToFloat64(h.full); got != 1 {
+	if got := testutil.ToFloat64(h.full); got != 2 {
 		t.Errorf("global overflow %v", got)
 	}
 
@@ -128,5 +136,57 @@ func TestRetainedTraceBounds(t *testing.T) {
 	}
 	if len(h.exporter.GetSpans()) != maxHeldTraceSpans+1 {
 		t.Fatal("capacity not released after fast requests ended")
+	}
+}
+
+func TestKeepHTTPRefusalAtZeroSampleRatio(t *testing.T) {
+	t.Parallel()
+	exported := make(chan trace.TraceID, 1)
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		var batch collector.ExportTraceServiceRequest
+		if err := proto.Unmarshal(data, &batch); err != nil {
+			t.Error(err)
+			return
+		}
+		for _, resource := range batch.ResourceSpans {
+			for _, scope := range resource.ScopeSpans {
+				for _, span := range scope.Spans {
+					if span.Name == "request" && len(span.TraceId) == 16 {
+						exported <- trace.TraceID(span.TraceId)
+					}
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	defer receiver.Close()
+	h, err := Install(Config{Endpoint: receiver.URL + "/v1/traces", SampleRatio: 0, Retention: Retention{KeepErrors: true}}, func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want trace.TraceID
+	h.Middleware("local")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sc := trace.SpanContextFromContext(r.Context())
+		if sc.IsSampled() {
+			t.Error("ratio-zero request was head sampled")
+		}
+		want = sc.TraceID()
+		w.WriteHeader(http.StatusUnauthorized)
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil))
+	if err := h.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-exported:
+		if got != want {
+			t.Errorf("exported %s, want %s", got, want)
+		}
+	default:
+		t.Fatal("401 trace missing at receiver")
 	}
 }
