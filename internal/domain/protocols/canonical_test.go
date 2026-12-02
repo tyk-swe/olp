@@ -798,25 +798,20 @@ func TestTranslatedToolErrorsPreserveResultText(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		target                       wire.Format
-		textPath, statusPath, status string
+		target                                     wire.Format
+		kind, vendor, textPath, statusPath, status string
 	}{
-		{wire.Chat, "/messages/1/content", "", ""},
-		{wire.Responses, "/input/1/output", "", ""},
-		{wire.Gemini, "/contents/1/parts/0/functionResponse/response/error", "", ""},
-		{wire.Bedrock, "/messages/1/content/0/toolResult/content/0/text", "/messages/1/content/0/toolResult/status", `"error"`},
-		{wire.Anthropic, "/messages/1/content/0/content/0/text", "/messages/1/content/0/is_error", "true"},
+		{wire.Chat, "openai_compatible", "custom", "/messages/1/content", "", ""},
+		{wire.Responses, "openai", "openai", "/input/1/output", "", ""},
+		{wire.Gemini, "gemini", "gemini", "/contents/1/parts/0/functionResponse/response/error", "", ""},
+		{wire.Bedrock, "bedrock", "amazon-bedrock", "/messages/1/content/0/toolResult/content/0/text", "/messages/1/content/0/toolResult/status", `"error"`},
 	} {
 		t.Run(string(tc.target), func(t *testing.T) {
-			generation, err := decodeCanonical(wire.Anthropic, request.Document())
+			encoded, _, err := EncodeTarget(request, tc.target, tc.kind, tc.vendor, "target", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			encoded, err := encodeCanonical(generation, tc.target, "target", "generation")
-			if err != nil {
-				t.Fatal(err)
-			}
-			doc, err := oif.ParseJSON(raw(encoded), oif.Limits{})
+			doc, err := oif.ParseJSON(encoded, oif.Limits{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -830,6 +825,25 @@ func TestTranslatedToolErrorsPreserveResultText(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Anthropic round trip", func(t *testing.T) {
+		generation, err := decodeCanonical(wire.Anthropic, request.Document())
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := encodeCanonical(generation, wire.Anthropic, "target", "generation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := oif.ParseJSON(raw(encoded), oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, _ := doc.Lookup("/messages/1/content/0")
+		if field(result, "is_error").Raw() != "true" || valueStr(field(field(result, "content").Elem(0), "text")) != "clock unavailable" {
+			t.Errorf("lost failed tool result: %s", doc.Raw())
+		}
+	})
 }
 
 func TestAnthropicReplyAndStreamSplitCachedInput(t *testing.T) {
