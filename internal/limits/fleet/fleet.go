@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"time"
 
@@ -54,7 +55,7 @@ func (s *State) PublishCooldown(ctx context.Context, scope string, until time.Ti
 		_, err := s.scripts.Do(ctx, "ZREM", key, scope)
 		return err
 	}
-	if _, err := s.scripts.Do(ctx, "ZADD", key, strconv.FormatInt(until.UnixMilli(), 10), scope); err != nil {
+	if _, err := s.scripts.Do(ctx, "ZADD", key, "GT", strconv.FormatInt(until.UnixMilli(), 10), scope); err != nil {
 		return err
 	}
 	_, err := s.scripts.Do(ctx, "PEXPIRE", key, strconv.FormatInt(healthRetention.Milliseconds(), 10))
@@ -73,18 +74,40 @@ func (s *State) Cooldowns(ctx context.Context, now time.Time) (map[string]time.T
 		return map[string]time.Time{}, nil
 	}
 	items, ok := value.([]any)
-	if !ok || len(items)%2 != 0 {
+	if !ok {
+		return nil, limits.ErrUnexpectedResponse
+	}
+	return parseScoredCooldowns(items, now)
+}
+
+func parseScoredCooldowns(items []any, now time.Time) (map[string]time.Time, error) {
+	if len(items) == 0 {
+		return map[string]time.Time{}, nil
+	}
+	if _, nested := items[0].([]any); nested {
+		active := make(map[string]time.Time, len(items))
+		for _, entry := range items {
+			pair, ok := entry.([]any)
+			if !ok || len(pair) != 2 {
+				return nil, limits.ErrUnexpectedResponse
+			}
+			scope, ms, ok := parseScorePair(pair[0], pair[1])
+			if !ok {
+				return nil, limits.ErrUnexpectedResponse
+			}
+			if until := time.UnixMilli(ms); until.After(now) {
+				active[scope] = until
+			}
+		}
+		return active, nil
+	}
+	if len(items)%2 != 0 {
 		return nil, limits.ErrUnexpectedResponse
 	}
 	active := make(map[string]time.Time, len(items)/2)
 	for i := 0; i < len(items); i += 2 {
-		scope, sok := items[i].(string)
-		raw, rok := items[i+1].(string)
-		if !sok || !rok {
-			return nil, limits.ErrUnexpectedResponse
-		}
-		ms, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
+		scope, ms, ok := parseScorePair(items[i], items[i+1])
+		if !ok {
 			return nil, limits.ErrUnexpectedResponse
 		}
 		if until := time.UnixMilli(ms); until.After(now) {
@@ -92,6 +115,33 @@ func (s *State) Cooldowns(ctx context.Context, now time.Time) (map[string]time.T
 		}
 	}
 	return active, nil
+}
+
+func parseScorePair(rawScope, rawScore any) (string, int64, bool) {
+	scope, ok := rawScope.(string)
+	if !ok {
+		return "", 0, false
+	}
+	switch v := rawScore.(type) {
+	case int64:
+		return scope, v, true
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "", 0, false
+		}
+		return scope, int64(math.Round(v)), true
+	case string:
+		if ms, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return scope, ms, true
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return "", 0, false
+		}
+		return scope, int64(math.Round(f)), true
+	default:
+		return "", 0, false
+	}
 }
 
 func (s *State) Cooling(ctx context.Context, scopes ...string) (bool, error) {
