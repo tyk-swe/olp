@@ -221,7 +221,6 @@
       {#snippet control(attributes)}
         <input
           {...attributes}
-          id="code-slug"
           bind:value={slug}
           disabled={!!persisted}
           placeholder="team-coding"
@@ -233,7 +232,6 @@
       {#snippet control(attributes)}
         <select
           {...attributes}
-          id="code-pool"
           value={poolId}
           onchange={(event) => {
             handlePoolChange(event.currentTarget.value);
@@ -345,7 +343,6 @@
         {#snippet control(attributes)}
           <input
             {...attributes}
-            id="code-max-body"
             inputmode="numeric"
             bind:value={maxBodyBytes}
             placeholder="Installation limit"

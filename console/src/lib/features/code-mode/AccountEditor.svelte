@@ -158,7 +158,6 @@
           {#snippet control(attributes)}
             <select
               {...attributes}
-              id="code-credential"
               bind:value={credentialId}
               disabled={enrolling}
             >
@@ -199,7 +198,6 @@
       {#snippet control(attributes)}
         <input
           {...attributes}
-          id="code-name"
           bind:value={name}
           maxlength="100"
           placeholder="e.g. Team Codex Pro"
@@ -232,7 +230,6 @@
         {#snippet control(attributes)}
           <input
             {...attributes}
-            id="code-max-concurrency"
             type="number"
             min="1"
             max="2147483647"
@@ -250,12 +247,7 @@
           full
         >
           {#snippet control(attributes)}
-            <input
-              {...attributes}
-              id="code-cycle-anchor"
-              type="date"
-              bind:value={cycleAnchor}
-            />
+            <input {...attributes} type="date" bind:value={cycleAnchor} />
           {/snippet}
         </FormField>
       {/if}
@@ -267,11 +259,7 @@
           full
         >
           {#snippet control(attributes)}
-            <select
-              {...attributes}
-              id="code-extra-usage"
-              bind:value={extraUsage}
-            >
+            <select {...attributes} bind:value={extraUsage}>
               <option value="">Not recorded</option>
               <option value="true">On</option>
               <option value="false">Off</option>

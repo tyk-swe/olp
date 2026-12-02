@@ -344,12 +344,29 @@ export type StatusBadgeSummary = {
   readonly tone: StatusTone;
 };
 
-export function accountStatusBadge(account: CodeAccount): StatusBadgeSummary {
+export function hasActiveUnavailability(
+  value: string | null | undefined,
+  now = Date.now()
+): boolean {
+  if (!value) return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && parsed > now;
+}
+
+export function accountStatusBadge(
+  account: CodeAccount,
+  now = Date.now()
+): StatusBadgeSummary {
   if (!account.enabled) return { label: 'Disabled', tone: 'neutral' };
   if (account.grant_state === 'lapsed')
     return { label: 'Grant lapsed', tone: 'danger' };
   if (account.draining) return { label: 'Draining', tone: 'warning' };
-  if (account.unavailable_until || account.cooldowns?.length)
+  if (
+    hasActiveUnavailability(account.unavailable_until, now) ||
+    account.cooldowns?.some((cooldown) =>
+      hasActiveUnavailability(cooldown.retry_at, now)
+    )
+  )
     return { label: 'Cooldown', tone: 'warning' };
   if (account.eligible) return { label: 'Eligible', tone: 'success' };
   return { label: 'Ineligible', tone: 'warning' };
@@ -376,9 +393,12 @@ export function routeStatusBadge(route: CodeRoute): StatusBadgeSummary {
   return { label: `Published · Rev ${route.revision}`, tone: 'success' };
 }
 
-export function allowanceShortSummary(account: CodeAccount): string {
-  if (account.unavailable_until) {
-    return `Retry ${formatDate(account.unavailable_until)}`;
+export function allowanceShortSummary(
+  account: CodeAccount,
+  now = Date.now()
+): string {
+  if (hasActiveUnavailability(account.unavailable_until, now)) {
+    return `Retry ${formatDate(account.unavailable_until!)}`;
   }
   const allowance = account.allowance;
   if (allowance) {

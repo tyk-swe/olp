@@ -174,3 +174,32 @@ it('loads account filter choices even when displayed attempts are paid-only', as
     expect(options).toContain('Personal Codex');
   });
 });
+
+it('opens attempts filtered by full binding ID from a binding card', async () => {
+  const fullId = '11111111-2222-3333-4444-555555555555';
+  const requestedBindings: string[] = [];
+  serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/v1/code/bindings') {
+      return json({ items: [binding(fullId)] });
+    }
+    if (url.pathname === '/api/v1/code/attempts') {
+      requestedBindings.push(url.searchParams.get('binding_id') ?? '');
+      return json({ items: [attempt('att-1')] });
+    }
+    return json({ items: [] });
+  });
+  const { target } = mountWithState(CodeDiagnostics, {
+    projectId: 'project',
+    kind: 'bindings',
+    allowed: false
+  });
+  await eventually(() =>
+    expect(findButton(target, 'View attempts')).toBeDefined()
+  );
+  expect(
+    target.querySelector('button[aria-label="Copy binding ID"]')
+  ).not.toBeNull();
+  findButton(target, 'View attempts')?.click();
+  await eventually(() => expect(requestedBindings).toEqual([fullId]));
+});

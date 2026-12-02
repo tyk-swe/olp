@@ -80,12 +80,7 @@
     </p>
     <FormField label="Route scope" error={undefined} full>
       {#snippet control(attributes)}
-        <select
-          {...attributes}
-          id="code-budget-route"
-          bind:value={routeId}
-          disabled={!!current}
-        >
+        <select {...attributes} bind:value={routeId} disabled={!!current}>
           <option value="">All project routes</option>
           {#each routes as route (route.id)}
             <option value={route.id}>/code/{route.slug}</option>
@@ -98,12 +93,7 @@
     </FormField>
     <FormField label="API key scope" error={undefined} full>
       {#snippet control(attributes)}
-        <select
-          {...attributes}
-          id="code-budget-key"
-          bind:value={keyId}
-          disabled={!!current}
-        >
+        <select {...attributes} bind:value={keyId} disabled={!!current}>
           <option value="">All project keys</option>
           {#each projectKeysList as key (key.id)}
             <option value={key.id}>{key.name}</option>
@@ -122,7 +112,6 @@
       {#snippet control(attributes)}
         <input
           {...attributes}
-          id="code-daily"
           inputmode="numeric"
           bind:value={daily}
           placeholder="No daily cap"
@@ -137,7 +126,6 @@
       {#snippet control(attributes)}
         <input
           {...attributes}
-          id="code-monthly"
           inputmode="numeric"
           bind:value={monthly}
           placeholder="No monthly cap"

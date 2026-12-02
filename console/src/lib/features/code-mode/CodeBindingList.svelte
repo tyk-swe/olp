@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate } from '#lib/format.js';
   import type { CodeBinding } from '#lib/features/code-mode/api.js';
@@ -11,6 +12,7 @@
     allowed,
     retiringKey,
     stale,
+    onShowAttempts,
     onRetire
   }: {
     items: CodeBinding[];
@@ -18,6 +20,7 @@
     allowed: boolean;
     retiringKey: string | null;
     stale: boolean;
+    onShowAttempts?: (bindingId: string) => void;
     onRetire: (item: CodeBinding) => void;
   } = $props();
 
@@ -31,19 +34,33 @@
   {@const route = directory?.routes.get(item.route_id)}
   {@const keyName = directory?.keys.get(item.api_key_id)}
   {#snippet actions()}
-    <button
-      type="button"
-      class="button button-danger button-sm"
-      disabled={stale || !!retiringKey}
-      aria-busy={retiringKey === item.id}
-      onclick={() => onRetire(item)}
-    >
-      {retiringKey === item.id ? 'Retiring…' : 'Retire tree'}
-    </button>
+    {#if onShowAttempts}
+      <button
+        type="button"
+        class="button button-secondary button-sm"
+        disabled={stale}
+        onclick={() => onShowAttempts(item.id)}
+      >
+        View attempts
+      </button>
+    {/if}
+    {#if allowed && !item.retired_at}
+      <button
+        type="button"
+        class="button button-danger button-sm"
+        disabled={stale || !!retiringKey}
+        aria-busy={retiringKey === item.id}
+        onclick={() => onRetire(item)}
+      >
+        {retiringKey === item.id ? 'Retiring…' : 'Retire tree'}
+      </button>
+    {/if}
   {/snippet}
   <ResourceCard
     title={item.conversation}
-    actions={allowed && !item.retired_at ? actions : undefined}
+    actions={onShowAttempts || (allowed && !item.retired_at)
+      ? actions
+      : undefined}
   >
     <div class="badges">
       <StatusBadge
@@ -79,8 +96,26 @@
           · Retired {formatDate(item.retired_at)}
         {/if}
       </dd>
-      <dt>Binding / root</dt>
-      <dd><code>{shortId(item.id)} / {shortId(item.root_id)}</code></dd>
+      <dt>Binding ID</dt>
+      <dd class="id-cell">
+        <code title={item.id}>{shortId(item.id)}</code>
+        <CopyButton
+          value={item.id}
+          label="Copy"
+          ariaLabel="Copy binding ID"
+          class="button button-quiet button-sm"
+        />
+      </dd>
+      <dt>Root ID</dt>
+      <dd class="id-cell">
+        <code title={item.root_id}>{shortId(item.root_id)}</code>
+        <CopyButton
+          value={item.root_id}
+          label="Copy"
+          ariaLabel="Copy root ID"
+          class="button button-quiet button-sm"
+        />
+      </dd>
     </dl>
   </ResourceCard>
 {/each}
@@ -88,5 +123,12 @@
 <style>
   .badges {
     margin-bottom: 0.5rem;
+  }
+
+  .id-cell {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
   }
 </style>

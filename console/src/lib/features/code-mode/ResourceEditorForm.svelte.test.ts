@@ -121,7 +121,14 @@ describe('code-mode resource editor submissions', () => {
           client.setDefaultOptions({ queries: { retry: false } })
       }
     );
-    const provider = target.querySelector<HTMLSelectElement>('#code-provider');
+    const providerLabel = Array.from(target.querySelectorAll('label')).find(
+      (label) => label.textContent?.trim() === 'Subscription connection'
+    );
+    const provider = providerLabel?.htmlFor
+      ? target.querySelector<HTMLSelectElement>(
+          `#${CSS.escape(providerLabel.htmlFor)}`
+        )
+      : null;
     await eventually(() => expect(provider?.options.length).toBe(2));
     if (!provider) throw new Error('Provider selection is missing');
     setFieldValue(provider, 'provider', 'change');

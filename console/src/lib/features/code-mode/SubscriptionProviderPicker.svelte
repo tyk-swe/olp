@@ -168,7 +168,6 @@
         <div class="select-row">
           <select
             {...attributes}
-            id="code-provider"
             value={providerId}
             {disabled}
             onchange={(event) => {

@@ -232,6 +232,7 @@
   }
 
   function showConversation(bindingId: string) {
+    kind = 'attempts';
     filterForm = { ...emptyFilterForm, binding: bindingId };
     applied = { binding_id: bindingId };
     paging = emptyCursorHistory();
@@ -353,6 +354,7 @@
         {allowed}
         retiringKey={retireMutation.key}
         stale={bindings.isPlaceholderData}
+        onShowAttempts={showConversation}
         onRetire={retire}
       />
     {:else if kind === 'attempts'}

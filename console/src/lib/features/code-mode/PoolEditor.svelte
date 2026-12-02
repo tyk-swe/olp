@@ -109,7 +109,6 @@
       {#snippet control(attributes)}
         <input
           {...attributes}
-          id="code-name"
           bind:value={name}
           maxlength="100"
           placeholder="e.g. Engineering Subscriptions"
@@ -126,12 +125,7 @@
       full
     >
       {#snippet control(attributes)}
-        <select
-          {...attributes}
-          id="code-kind"
-          bind:value={kind}
-          disabled={!!current}
-        >
+        <select {...attributes} bind:value={kind} disabled={!!current}>
           {#each Object.entries(poolKindLabels) as [value, label] (value)}
             <option {value}>{label}</option>
           {/each}
@@ -142,12 +136,7 @@
     {#if kind === 'personal'}
       <FormField label="Owner" error={fieldErrors.owner} full>
         {#snippet control(attributes)}
-          <select
-            {...attributes}
-            id="code-owner"
-            bind:value={owner}
-            disabled={!!current}
-          >
+          <select {...attributes} bind:value={owner} disabled={!!current}>
             <option value="">Choose a project member</option>
             {#each members.data ?? [] as member (member.user_id)}
               <option value={member.user_id}>{member.email}</option>
@@ -204,7 +193,6 @@
               {#snippet control(attributes)}
                 <input
                   {...attributes}
-                  id={`code-weight-${account.id}`}
                   type="number"
                   min="1"
                   max="2147483647"

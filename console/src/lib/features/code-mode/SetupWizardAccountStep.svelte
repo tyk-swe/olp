@@ -51,6 +51,7 @@
         class="button button-sm"
         class:button-primary={accountMode === 'new'}
         class:button-secondary={accountMode !== 'new'}
+        disabled={enrolling || providerLocked}
         onclick={() => (accountMode = 'new')}
       >
         Connect new subscription
@@ -60,6 +61,7 @@
         class="button button-sm"
         class:button-primary={accountMode === 'existing'}
         class:button-secondary={accountMode !== 'existing'}
+        disabled={enrolling || providerLocked}
         onclick={() => {
           accountMode = 'existing';
           if (!selectedAccountId && eligibleAccounts[0]) {

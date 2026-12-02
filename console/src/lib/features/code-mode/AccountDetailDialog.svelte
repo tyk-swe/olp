@@ -13,6 +13,7 @@
     allowanceWindowSummary,
     cooldownSummary,
     extraUsageLabel,
+    hasActiveUnavailability,
     nextMonthlyReset,
     servingHealthLabel,
     showsExtraUsage,
@@ -30,6 +31,14 @@
   } = $props();
 
   const status = $derived(accountStatusBadge(account));
+  const activeUnavailable = $derived(
+    hasActiveUnavailability(account.unavailable_until)
+  );
+  const activeCooldowns = $derived(
+    (account.cooldowns ?? []).filter((cooldown) =>
+      hasActiveUnavailability(cooldown.retry_at)
+    )
+  );
   const providerName = $derived(directory.providers.get(account.provider_id));
 </script>
 
@@ -62,13 +71,13 @@
       </dd>
       <dt>Cooldowns</dt>
       <dd>
-        {#if account.unavailable_until}
+        {#if activeUnavailable && account.unavailable_until}
           Retry after {formatDate(account.unavailable_until)}
-        {:else if !account.cooldowns?.length}
+        {:else if !activeCooldowns.length}
           None active
         {/if}
-        {#if account.cooldowns?.length}
-          {#each account.cooldowns as cooldown (cooldown.class + ':' + (cooldown.model ?? ''))}
+        {#if activeCooldowns.length}
+          {#each activeCooldowns as cooldown (cooldown.class + ':' + (cooldown.model ?? ''))}
             <p>
               {cooldownSummary(cooldown)} · until {formatDate(
                 cooldown.retry_at

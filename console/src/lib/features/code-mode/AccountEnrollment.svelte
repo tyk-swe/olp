@@ -82,6 +82,7 @@
   let importActive = true;
   onDestroy(() => {
     importActive = false;
+    onBusyChange(false);
   });
 
   const grant = new GrantEnrollmentState({

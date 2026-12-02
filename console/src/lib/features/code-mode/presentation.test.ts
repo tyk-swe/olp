@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { CodeAttempt } from '#lib/features/code-mode/api.js';
+import type { CodeAccount, CodeAttempt } from '#lib/features/code-mode/api.js';
 import { ApiProblem } from '#lib/management/http.js';
 import {
+  accountStatusBadge,
   adapterLabel,
   allowanceChargeSummary,
   allowanceEvidenceLabel,
+  allowanceShortSummary,
   allowanceWindowSummary,
   clientLabel,
   cooldownClassLabel,
@@ -504,5 +506,39 @@ describe('observed allowance charge presentation', () => {
     });
     expect(summary).not.toMatch(/\$/);
     expect(summary).not.toMatch(/remaining/i);
+  });
+});
+
+describe('account unavailability expiry', () => {
+  const baseAccount = {
+    enabled: true,
+    grant_state: 'active',
+    draining: false,
+    eligible: true,
+    health: 'healthy',
+    cooldowns: [],
+    allowance: null
+  } as unknown as CodeAccount;
+
+  it('ignores expired unavailable_until timestamps when determining badge and summary', () => {
+    const now = Date.parse('2026-06-01T12:00:00Z');
+    const expired = {
+      ...baseAccount,
+      unavailable_until: '2026-06-01T11:00:00Z'
+    };
+    const active = {
+      ...baseAccount,
+      unavailable_until: '2026-06-01T13:00:00Z'
+    };
+    expect(accountStatusBadge(expired, now)).toEqual({
+      label: 'Eligible',
+      tone: 'success'
+    });
+    expect(allowanceShortSummary(expired, now)).toBe('Healthy');
+    expect(accountStatusBadge(active, now)).toEqual({
+      label: 'Cooldown',
+      tone: 'warning'
+    });
+    expect(allowanceShortSummary(active, now)).toMatch(/^Retry /);
   });
 });

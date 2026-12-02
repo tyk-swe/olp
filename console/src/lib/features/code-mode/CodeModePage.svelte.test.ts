@@ -15,7 +15,19 @@ import CodeManagement from './CodeManagement.svelte';
 import CodeRewritingFields from './CodeRewritingFields.svelte';
 import CodeSetupWizard from './CodeSetupWizard.svelte';
 import RouteEditor from './RouteEditor.svelte';
+import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
 import { runWizardProvision, validateWizardStep2 } from './setupWizard';
+
+function controlForLabel<T extends HTMLElement>(
+  root: HTMLElement,
+  text: string
+): T | null {
+  const label = Array.from(root.querySelectorAll('label')).find(
+    (item) => item.textContent?.trim() === text
+  );
+  if (!label?.htmlFor) return null;
+  return root.querySelector<T>(`#${CSS.escape(label.htmlFor)}`);
+}
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
@@ -139,9 +151,9 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
   await eventually(() => assert.isDefined(findButton(target, 'Create pool')));
   clickButton(target, 'Create pool');
   const name = await eventually(() => {
-    const field = target.querySelector('#code-name');
+    const field = controlForLabel<HTMLInputElement>(target, 'Pool name');
     assert.instanceOf(field, HTMLInputElement);
-    return field as HTMLInputElement;
+    return field;
   });
   setFieldValue(name, 'On-call pool');
 
@@ -150,7 +162,7 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
   await eventually(() =>
     expect(findButton(target, 'Retry choices')).toBeDefined()
   );
-  expect(target.querySelector<HTMLInputElement>('#code-name')?.value).toBe(
+  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe(
     'On-call pool'
   );
 
@@ -159,7 +171,7 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
   await eventually(() =>
     expect(findButton(target, 'Retry choices')).toBeUndefined()
   );
-  expect(target.querySelector<HTMLInputElement>('#code-name')?.value).toBe(
+  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe(
     'On-call pool'
   );
 });
@@ -237,7 +249,7 @@ it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex
     { attach: true }
   );
 
-  const poolSelect = target.querySelector<HTMLSelectElement>('#code-pool');
+  const poolSelect = controlForLabel<HTMLSelectElement>(target, 'Account pool');
   assert.instanceOf(poolSelect, HTMLSelectElement);
   setFieldValue(poolSelect, 'pool-glm', 'change');
 
@@ -709,4 +721,37 @@ it('deduplicates duplicate alias names in recovery pool model options', () => {
   assert.instanceOf(select, HTMLSelectElement);
   const values = Array.from(select.options).map((option) => option.value);
   expect(values.filter((value) => value === 'team-code')).toHaveLength(1);
+});
+
+it('disables account-mode switching while enrollment is active', () => {
+  const { target } = mountWithState(
+    SetupWizardAccountStep,
+    {
+      projectId: 'atlas',
+      accountMode: 'new',
+      selectedAccountId: '',
+      providerId: '',
+      credentialId: '',
+      accountName: '',
+      accountModels: [],
+      enrolling: true,
+      eligibleAccounts: [
+        {
+          id: 'acc-1',
+          project_id: 'atlas',
+          name: 'Codex One',
+          adapter: 'codex',
+          models: ['gpt-5.4'],
+          enabled: true
+        } as unknown as CodeAccount
+      ],
+      enrolledCredentials: [],
+      error: '',
+      onContinue: vi.fn(),
+      onCancel: vi.fn()
+    },
+    { attach: true }
+  );
+  expect(findButton(target, 'Connect new subscription')?.disabled).toBe(true);
+  expect(findButton(target, 'Use existing account (1)')?.disabled).toBe(true);
 });
