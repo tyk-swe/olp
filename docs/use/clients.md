@@ -145,6 +145,20 @@ For scripted checks, run `claude -p` with `--output-format json` and
 `--permission-mode default`, because this release defaults to auto mode,
 whose classifier makes requests of its own.
 
+For a Chat Completions target, certify streaming generation on the Anthropic
+surface and publish a transformed route. Keep the base URL and API key above
+and pass its slug as the model. Claude Code 2.1.334 completed a session with
+successful and failed file reads using this configuration:
+
+```sh
+MAX_THINKING_TOKENS=0 claude --bare --model assistant --permission-mode default \
+  --tools Read --allowedTools Read -p "Read note.txt and missing-note.txt"
+```
+
+Claude Code can send additional beta fields in other modes. The
+[translation rules](compatibility.md#what-translation-drops-or-refuses) list
+the supported controls.
+
 ### Codex CLI
 
 Codex takes OLP as a custom model provider that speaks the Responses API, in
@@ -205,6 +219,27 @@ gemini --skip-trust --model assistant -p "Hello"
 
 Turn off telemetry, usage statistics, and update checks in the same settings
 file for reproducible checks.
+
+For a Chat Completions target, certify streaming generation on the Gemini
+surface and publish a transformed route. Gemini CLI 0.72.0 uses sampling and
+thinking controls by default that a Chat target cannot represent. Define the
+route as its own model alias in the same settings file. This starts the
+request with an empty generation configuration.
+
+```json
+{
+  "modelConfigs": {
+    "customAliases": { "assistant": { "modelConfig": { "model": "assistant" } } }
+  }
+}
+```
+
+Replace both occurrences of `assistant` with the published route slug. The
+headless command above completed a text turn against the compatible fixture
+vendor. With a function call, Gemini CLI read the file, then inserted a
+synthetic `thoughtSignature` in the request carrying the result. The gateway
+refused that field. The [recorded requests](../../tests/fixtures/clients/)
+cover both turns.
 
 ### OpenAI Agents SDK
 
@@ -495,11 +530,10 @@ gets a pre-dispatch `state_carrier` error on this translated workflow.
 
 ## Open items
 
-Coding agents were qualified against their own dialects rather than cross-vendor
-routes. Claude cache, thinking, context, output, and safeguards controls, Codex
-retained, reasoning, and `include` controls, and Gemini `topK` and thinking
-controls can refuse cross-dialect translation because semantic dropping is a
-product decision rather than a client workaround.
+Claude context and safeguards controls, Codex retained, reasoning, and
+`include` controls, and Gemini `topK` can still refuse cross-dialect translation.
+Wider support for thinking controls and Gemini tool-result replay is tracked
+in [issue #1287](https://github.com/tyk-swe/olp/issues/1287).
 
 Ordinary-route Codex continuation relies on history replay. Database-backed
 retained continuation and key-limit typed `429` behavior were covered only by

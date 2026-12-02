@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,7 +16,61 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/tests/fixtures"
+	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
+
+func TestRecordedClientRequestsAgainstCompatibleChat(t *testing.T) {
+	for _, tc := range []struct {
+		file                string
+		source              wire.Format
+		calls               int
+		reply, refusedField string
+	}{
+		{"claude-initial", wire.Anthropic, 2, "", ""},
+		{"claude-results", wire.Anthropic, 0, vendor.Answer, ""},
+		{"gemini-text", wire.GeminiStream, 0, vendor.Answer, ""},
+		{"gemini-initial", wire.GeminiStream, 1, "", ""},
+		{"gemini-result", wire.GeminiStream, 0, vendor.Answer, "/contents/1/parts/0/thoughtSignature"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			body, err := fixtures.Files.ReadFile("clients/" + tc.file + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			request, err := Parse(tc.source, body, "compatible-fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			target, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom-endpoint", vendor.Model, nil)
+			if err != nil && tc.refusedField != "" {
+				refusal, ok := errors.AsType[*wire.RequestError](err)
+				if !ok || refusal.Code != "unsupported_parameter" || refusal.Param != tc.refusedField {
+					t.Fatalf("want refusal for %s, got %v", tc.refusedField, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			call := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewReader(target))
+			call.Header.Set("Authorization", "Bearer "+vendor.Secret)
+			reply := httptest.NewRecorder()
+			vendor.Handler().ServeHTTP(reply, call)
+			if reply.Code != 200 {
+				t.Fatalf("vendor refused translated request: %s", reply.Body)
+			}
+			stream := NewCaptureStream(wire.Chat, 8192, true, true)
+			if err := stream.Push(reply.Body.Bytes()); err != nil {
+				t.Fatal(err)
+			}
+			output, calls, err := stream.Finish()
+			if err != nil || output != tc.reply || len(calls) != tc.calls {
+				t.Fatalf("reply %q, calls %v, error %v", output, calls, err)
+			}
+		})
+	}
+}
 
 func TestChatImageDetailSurvivesResponsesTranslation(t *testing.T) {
 	for _, detail := range []string{"low", "high", "original", "auto", ""} {

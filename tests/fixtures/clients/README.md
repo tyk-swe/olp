@@ -1,0 +1,28 @@
+# Recorded compatible Chat sessions
+
+Captured on 2026-12-02 from Claude Code 2.1.334 and Gemini CLI 0.72.0 at the
+HTTP ingress of a local gateway. The published transformed route
+`compatible-fixture` used the Chat Completions endpoint in
+`tests/harness/vendor`. Both clients used a temporary workspace containing
+`note.txt` with the line `the sample is indigo`. System prompts, tool and
+parameter descriptions, workspace paths and identity values were replaced
+with invented text. Request fields, tool arguments and result flags were kept.
+
+Claude Code ran with `MAX_THINKING_TOKENS=0` and sent the initial request and
+a second request containing a successful read and a failed one.
+
+```sh
+claude --bare --model compatible-fixture --tools Read --allowedTools Read \
+  --permission-mode default --system-prompt 'Read the fixture files.' \
+  -p 'fixture read: note.txt and missing-note.txt' --output-format json
+```
+
+Gemini CLI used the route alias from the [client guide](../../../docs/use/clients.md#gemini-cli)
+with `tools.core` set to `["read_file"]`. The greeting returned the fixture
+answer. The second command received a function call and read the file, then
+received a 400 when it replayed the call with a synthetic `thoughtSignature`.
+
+```sh
+gemini --skip-trust --model compatible-fixture -p 'Return a greeting.' --output-format json
+gemini --skip-trust --model compatible-fixture -p 'fixture read: note.txt' --output-format json
+```

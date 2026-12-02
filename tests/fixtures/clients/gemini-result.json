@@ -1,0 +1,85 @@
+{
+  "contents": [
+    {
+      "parts": [
+        {
+          "text": "Use the current workspace."
+        },
+        {
+          "text": "fixture read: note.txt"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "id": "call_fixture_read_0",
+            "args": {
+              "file_path": "note.txt"
+            },
+            "name": "read_file"
+          },
+          "thoughtSignature": "skip_thought_signature_validator"
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_fixture_read_0",
+            "name": "read_file",
+            "response": {
+              "output": "the sample is indigo\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "You are a reading assistant."
+      }
+    ],
+    "role": "user"
+  },
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "read_file",
+          "description": "Read a file.",
+          "parametersJsonSchema": {
+            "type": "object",
+            "properties": {
+              "file_path": {
+                "description": "Fixture tool parameter.",
+                "type": "string"
+              },
+              "start_line": {
+                "description": "Fixture tool parameter.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "end_line": {
+                "description": "Fixture tool parameter.",
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "file_path"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "generationConfig": {}
+}
