@@ -38,12 +38,14 @@ func (b binding) previousID() string {
 }
 
 type relay struct {
-	turn     turn
-	pin      *kernel.Pin
-	exchange *kernel.PinnedExchange
-	binding  binding
-	state    *geminilifecycle.InteractionStream
-	limit    int
+	turn            turn
+	pin             *kernel.Pin
+	exchange        *kernel.PinnedExchange
+	binding         binding
+	state           *geminilifecycle.InteractionStream
+	limit           int
+	controller      *http.ResponseController
+	deadlineUpdated time.Time
 }
 
 type relayed struct {
@@ -87,14 +89,15 @@ func (t turn) relay(ctx context.Context, pin *kernel.Pin, response *kernel.Pinne
 	return seen.committed, err
 }
 
-func (t turn) newRelay(pin *kernel.Pin, exchange *kernel.PinnedExchange, b binding) relay {
-	return relay{
+func (t turn) newRelay(pin *kernel.Pin, exchange *kernel.PinnedExchange, b binding) *relay {
+	return &relay{
 		turn: t, pin: pin, exchange: exchange, binding: b, limit: cmp.Or(max(int(t.kernel.Config.MaxEventBytes), 0), 1<<20),
-		state: &geminilifecycle.InteractionStream{ID: b.upstream, Created: b.resumed, Resumed: b.resumed},
+		state:      &geminilifecycle.InteractionStream{ID: b.upstream, Created: b.resumed, Resumed: b.resumed},
+		controller: http.NewResponseController(t.w),
 	}
 }
 
-func (r relay) forward(ctx context.Context, frame sse.Frame, seen relayed) (relayed, error) {
+func (r *relay) forward(ctx context.Context, frame sse.Frame, seen relayed) (relayed, error) {
 	event, err := r.accept(frame)
 	if err != nil {
 		return seen, err
@@ -206,10 +209,13 @@ func (r relay) project(event geminilifecycle.InteractionEvent, seen relayed) ([]
 	return projected, nil
 }
 
-func (r relay) write(output []byte, event geminilifecycle.InteractionEvent, committed bool) error {
+func (r *relay) write(output []byte, event geminilifecycle.InteractionEvent, committed bool) error {
 	t := r.turn
-	controller := http.NewResponseController(t.w)
-	_ = controller.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
+	controller := r.controller
+	if now := time.Now(); r.deadlineUpdated.IsZero() || now.Sub(r.deadlineUpdated) >= time.Second {
+		_ = controller.SetWriteDeadline(now.Add(fault.ResponseWriteTimeout))
+		r.deadlineUpdated = now
+	}
 	if !committed {
 		t.w.Header().Set("Content-Type", "text/event-stream")
 		t.w.Header().Set("Cache-Control", "no-store")

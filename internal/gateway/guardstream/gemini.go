@@ -32,7 +32,8 @@ func (g *Stream) collectGemini(data []byte) (bool, error) {
 			}
 			touched = true
 			call := g.tool(strconv.Itoa(i) + "_" + strconv.Itoa(j))
-			call.name, call.arguments, call.done = part.Function.Name, string(part.Function.Args), true
+			call.name, call.done = part.Function.Name, true
+			call.setArguments(string(part.Function.Args))
 		}
 	}
 	return touched, nil
@@ -47,7 +48,7 @@ func (g *Stream) rewriteGemini(root map[string]any) error {
 				continue
 			}
 			var args any
-			if decodeJSON([]byte(g.calls[strconv.Itoa(ci)+"_"+strconv.Itoa(pi)].arguments), &args) != nil {
+			if decodeJSON([]byte(g.calls[strconv.Itoa(ci)+"_"+strconv.Itoa(pi)].arguments()), &args) != nil {
 				return guardrails.ErrSurface
 			}
 			fn["args"] = args

@@ -21,13 +21,33 @@ func LiftEvent(family wire.Format, data, name string, sequence uint64, maxBytes 
 }
 
 func LiftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int) (oif.Event, error) {
+	return liftSSE(family, frame, sequence, maxBytes, false)
+}
+
+func liftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int, validUTF8 bool) (oif.Event, error) {
 	name := ""
 	if frame.Event != nil {
 		name = *frame.Event
 	}
-	event, err := LiftEvent(family, frame.Data, name, sequence, maxBytes)
-	if err != nil {
-		return event, err
+	d := wire.Descriptor(family, true)
+	var event oif.Event
+	if frame.Data == "[DONE]" {
+		event = oif.ControlEvent(d, name, frame.Data, sequence)
+	} else {
+		var source oif.Document
+		var err error
+		if validUTF8 {
+			source, err = oif.ParseValidJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+		} else {
+			source, err = oif.ParseJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+		}
+		if err != nil {
+			return oif.Event{}, &wire.ProtocolError{Detail: err.Error()}
+		}
+		event, err = oif.NewEvent(d, source, name, sequence)
+		if err != nil {
+			return oif.Event{}, err
+		}
 	}
 	framing := oif.Framing{}
 	if frame.ID != nil {
@@ -39,6 +59,24 @@ func LiftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int)
 		framing.HasRetry = true
 	}
 	return event.WithFraming(framing), nil
+}
+
+func ParseStreamFrame(p *oif.Parser, family wire.Format, frame sse.Frame, sequence uint64, maxBytes int, needEvent bool) (oif.Document, oif.Event, error) {
+	if needEvent {
+		event, err := liftSSE(family, frame, sequence, maxBytes, true)
+		if err != nil {
+			return oif.Document{}, oif.Event{}, err
+		}
+		return event.Source(), event, nil
+	}
+	if frame.Data == "[DONE]" {
+		return oif.Document{}, oif.Event{}, nil
+	}
+	doc, err := p.ParseValidString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+	if err != nil {
+		return oif.Document{}, oif.Event{}, &wire.ProtocolError{Detail: err.Error()}
+	}
+	return doc, oif.Event{}, nil
 }
 
 func liftResult(family wire.Format, body []byte) (oif.Result, error) {

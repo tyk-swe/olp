@@ -503,8 +503,8 @@ func TestJoinedLeasesPipelineSettleAndRefund(t *testing.T) {
 		if err := l1.Settle(t.Context(), pointer(int64(70))); err != nil {
 			t.Fatalf("Settle: %v", err)
 		}
-		if got := inner.pipelines(); !slices.Equal(got, []int{4, 2}) {
-			t.Fatalf("pipeline batches = %v, want [4 2]", got)
+		if got := inner.pipelines(); !slices.Equal(got, []int{6}) {
+			t.Fatalf("pipeline batches = %v, want [6]", got)
 		}
 	})
 
@@ -525,6 +525,19 @@ func TestJoinedLeasesPipelineSettleAndRefund(t *testing.T) {
 		}
 		if got := inner.pipelines(); !slices.Equal(got, []int{4}) {
 			t.Fatalf("pipeline batches = %v, want [4]", got)
+		}
+	})
+
+	t.Run("reserve all pipelines cost and rate reservations across boundaries", func(t *testing.T) {
+		t.Parallel()
+		inner := &server{answers: answers}
+		lim := limiterOn(t, inner)
+		leases, failIdx, err := lim.ReserveAll(t.Context(), []Request{makeReq("lookup_one_abc"), makeReq("lookup_two_abc")})
+		if err != nil || failIdx != -1 || len(leases) != 2 {
+			t.Fatalf("ReserveAll = (%d, %d, %v), want 2 leases", len(leases), failIdx, err)
+		}
+		if got := inner.pipelines(); !slices.Equal(got, []int{2, 2}) {
+			t.Fatalf("pipeline batches = %v, want [2 2]", got)
 		}
 	})
 }

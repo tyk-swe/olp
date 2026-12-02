@@ -44,6 +44,7 @@ type Capability struct {
 
 // Slot is a credential slot pinned to an exact credential version.
 type Slot struct {
+	idUUID            parsedUUID
 	ID                string   `json:"id"`
 	Name              string   `json:"name"`
 	Enabled           bool     `json:"enabled"`
@@ -101,6 +102,7 @@ type Commitment struct {
 // Provider is the serving view of one active provider revision.
 type Provider struct {
 	metadata         map[string]decodedMetadata
+	capabilitySet    map[capabilityKey]struct{}
 	CredentialSource string                    `json:"credential_source,omitempty"`
 	Network          *egress.ConnectionOptions `json:"network,omitempty"`
 	// Plugin is the plugin profile a plugin provider pins as its profile
@@ -161,6 +163,7 @@ type Provider struct {
 
 // Target is one route attempt candidate.
 type Target struct {
+	routingUUID   parsedUUID
 	ID            string `json:"id"`
 	ProviderID    string `json:"provider_id"`
 	ProviderModel string `json:"provider_model"`
@@ -176,6 +179,7 @@ type Target struct {
 
 // Route is the latest published revision of one slug.
 type Route struct {
+	routingUUID    parsedUUID
 	ID             string        `json:"id"`
 	Slug           string        `json:"slug"`
 	Operations     []string      `json:"operations"`
@@ -213,6 +217,7 @@ type Snapshot struct {
 	realtime             map[string]map[string]*RealtimeTemplate
 	webrtc               map[string]map[string]*RealtimeTemplate
 	duplex               map[string]map[string]*duplex.Template
+	policies             *policyCache
 	Generation           Generation          `json:"generation"`
 	Providers            map[string]Provider `json:"providers"`
 	Routes               map[string]Route    `json:"routes"`
@@ -242,16 +247,6 @@ func (s *Snapshot) Digest() (string, error) {
 	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:]), nil
-}
-
-// Supports reports whether the provider certified the tuple.
-func (p *Provider) Supports(model, operation, surface, mode string) bool {
-	for _, c := range p.Capabilities {
-		if c.Model == model && c.Operation == operation && c.Surface == surface && c.Mode == mode {
-			return true
-		}
-	}
-	return false
 }
 
 func (p *Provider) SupportsToolCalls(model, surface, mode string) bool {
@@ -420,6 +415,7 @@ func (s *Snapshot) Compile() error {
 		}
 		next.duplex[slug] = duplex
 	}
+	next.compileRoutingCache()
 	*s = next
 	return nil
 }

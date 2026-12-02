@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -54,11 +55,12 @@ func (g *Gate) IdentifyEndUser(r *http.Request, authority keyauthority.Authority
 		// Native identification is defined only for JSON OpenAI and Anthropic
 		// bodies. Other surfaces must use the header source.
 		if surface := fault.RequestSurface(r); surface == "openai" || surface == "anthropic" {
-			// Inspect decoded JSON while retaining the bounded original wire body
-			// for strict forwarding, including its content encoding.
-			var encodedWire bytes.Buffer
+			encoding := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
 			original := r.Body
-			r.Body = io.NopCloser(io.TeeReader(original, &encodedWire))
+			var encodedWire bytes.Buffer
+			if encoding != "" && encoding != "identity" {
+				r.Body = io.NopCloser(io.TeeReader(original, &encodedWire))
+			}
 			body, err := g.ReadBody(r)
 			_ = original.Close()
 			if err != nil {
@@ -67,8 +69,12 @@ func (g *Gate) IdentifyEndUser(r *http.Request, authority keyauthority.Authority
 			if measured, ok := original.(*MeasuredBody); ok {
 				measured.Decoded = int64(len(body))
 			}
-			r.Body = io.NopCloser(bytes.NewReader(encodedWire.Bytes()))
-			r.ContentLength = int64(encodedWire.Len())
+			wireBytes := body
+			if encoding != "" && encoding != "identity" {
+				wireBytes = encodedWire.Bytes()
+			}
+			r.Body = &replayedBody{Reader: bytes.NewReader(wireBytes), decoded: body}
+			r.ContentLength = int64(len(wireBytes))
 			identifier = nativeEndUser(body, surface)
 		}
 	}

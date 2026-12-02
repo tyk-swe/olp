@@ -36,19 +36,33 @@ func (r *consumerRun) processEntries(ctx context.Context, entries []StreamEntry)
 	return summary
 }
 
-func (r *consumerRun) reportActivity(ctx context.Context, summary entrySummary, recovered bool) {
-	if summary.completed == 0 && summary.duplicates == 0 {
+func (r *consumerRun) reportActivity(ctx context.Context, summary entrySummary, recovered, flushNow bool) {
+	if summary.completed > 0 || summary.duplicates > 0 {
+		r.pendingActivity.Duplicates += summary.duplicates
+		r.pendingActivity.Processed += summary.completed
+		if recovered {
+			r.pendingActivity.Recovered += summary.completed
+		}
+	}
+	if !flushNow && time.Now().Before(r.activityDue) {
 		return
 	}
-	activity := Activity{Duplicates: summary.duplicates, Processed: summary.completed}
-	if recovered {
-		activity.Recovered = summary.completed
+	r.flushActivity(ctx)
+}
+
+func (r *consumerRun) flushActivity(ctx context.Context) {
+	a := r.pendingActivity
+	if a.Reclaimed == 0 && a.Recovered == 0 && a.Duplicates == 0 && a.Processed == 0 {
+		return
 	}
-	if err := ReportConsumerActivity(ctx, r.pool, r.region, activity); err != nil {
+	if err := ReportConsumerActivity(ctx, r.pool, r.region, a); err != nil {
 		if ctx.Err() == nil {
 			r.log.Warn("request metadata consumer counters were not recorded", "error", err)
 		}
+		return
 	}
+	r.pendingActivity = Activity{}
+	r.activityDue = time.Now().Add(r.policy.healthInterval)
 }
 
 type entryOutcome uint8

@@ -419,9 +419,11 @@ func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provi
 		}
 		return []routing.Slot{*x.pinnedSlot}
 	}
-	ordered := routing.SelectSlots(*provider, attempt.UpstreamModel, *x.Route, x.keyID, x.OperationName(), x.surfaceName(), x.mode, x.affinity)
+	var ordered []routing.Slot
 	if attempt.Slots != nil {
-		ordered = routing.ArrangeSlots(ordered, attempt.Slots)
+		ordered = routing.ArrangeSlots(provider.Slots, attempt.Slots)
+	} else {
+		ordered = routing.SelectSlots(*provider, attempt.UpstreamModel, *x.Route, x.keyID, x.OperationName(), x.surfaceName(), x.mode, x.affinity)
 	}
 	out := make([]routing.Slot, 0, len(ordered))
 	for _, slot := range ordered {

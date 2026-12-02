@@ -62,7 +62,24 @@ end
 
 local member = nil
 local member_generation = nil
-if #KEYS == 3 then
+local members_key = nil
+local class_concurrency_key = nil
+for i = 3, #KEYS do
+  if string.find(KEYS[i], ":concurrency:", 1, true) ~= nil then
+    if class_concurrency_key ~= nil then
+      return failure("invalid_arguments")
+    end
+    class_concurrency_key = KEYS[i]
+  elseif string.sub(KEYS[i], -9) == "}:members" then
+    if members_key ~= nil then
+      return failure("invalid_arguments")
+    end
+    members_key = KEYS[i]
+  else
+    return failure("invalid_arguments")
+  end
+end
+if members_key ~= nil then
   member_generation = parse_safe_unsigned_integer(ARGV[#ARGV])
   member = ARGV[#ARGV - 1]
   ARGV[#ARGV] = nil
@@ -72,7 +89,7 @@ if #KEYS == 3 then
   end
 end
 
-if (#KEYS ~= 2 and #KEYS ~= 3) or (#ARGV ~= 11 and #ARGV ~= 12 and #ARGV ~= 14 and #ARGV ~= 15) then
+if #KEYS < 2 or #KEYS > 4 or (#ARGV ~= 11 and #ARGV ~= 12 and #ARGV ~= 14 and #ARGV ~= 15) then
   return failure("invalid_arguments")
 end
 
@@ -146,11 +163,11 @@ if window_remaining_ms < 1 or window_remaining_ms > MINUTE_MS then
 end
 
 if member ~= nil then
-  local kind = redis.call("TYPE", KEYS[3]).ok
+  local kind = redis.call("TYPE", members_key).ok
   if kind ~= "none" and kind ~= "hash" then
     return failure("malformed_rate_state", window_id)
   end
-  local state = redis.call("HMGET", KEYS[3], "@generation", "@ceiling", member)
+  local state = redis.call("HMGET", members_key, "@generation", "@ceiling", member)
   local installed, ceiling, stored = state[1], state[2], state[3]
   if installed ~= false or ceiling ~= false then
     local installed_generation = parse_safe_unsigned_integer(installed)
@@ -169,7 +186,7 @@ if member ~= nil then
     end
     tpm_limit = stored_ceiling
   elseif stored == false then
-    redis.call("HSET", KEYS[3], member, member_generation)
+    redis.call("HSET", members_key, member, member_generation)
   else
     local departed = string.sub(stored, 1, 1) == "-"
     local stored_generation = parse_safe_unsigned_integer(departed and string.sub(stored, 2) or stored)
@@ -180,7 +197,7 @@ if member ~= nil then
       return failure("stale_membership", window_id)
     end
     if departed then
-      redis.call("HSET", KEYS[3], member, member_generation)
+      redis.call("HSET", members_key, member, member_generation)
     end
   end
 end
@@ -357,6 +374,12 @@ if track_concurrency then
   if kind ~= "none" and kind ~= "zset" then
     return failure("malformed_concurrency_state", window_id)
   end
+  if class_concurrency_key ~= nil then
+    local class_kind = redis.call("TYPE", class_concurrency_key).ok
+    if class_kind ~= "none" and class_kind ~= "zset" then
+      return failure("malformed_concurrency_state", window_id)
+    end
+  end
   redis.call("ZREMRANGEBYSCORE", KEYS[2], "-inf", now_ms)
   concurrency = tonumber(redis.call("ZCARD", KEYS[2]))
   if concurrency > 0 then
@@ -388,17 +411,24 @@ if track_concurrency then
     return failure("malformed_concurrency_state", window_id)
   end
   if share_class ~= nil and concurrency_limit > 0 then
-    local prefix = share_class .. "."
-    local class_concurrency = 0
-    if concurrency > 0 then
-      for _, member in ipairs(redis.call("ZRANGE", KEYS[2], 0, -1)) do
-        if string.sub(member, 1, #prefix) == prefix then
-          class_concurrency = class_concurrency + 1
+    if concurrency + 1 > portion(concurrency_limit, saturation_percent) then
+      local class_concurrency = 0
+      if concurrency > 0 then
+        if class_concurrency_key ~= nil then
+          redis.call("ZREMRANGEBYSCORE", class_concurrency_key, "-inf", now_ms)
+          class_concurrency = tonumber(redis.call("ZCARD", class_concurrency_key))
+        else
+          local prefix = share_class .. "."
+          for _, member in ipairs(redis.call("ZRANGE", KEYS[2], 0, -1)) do
+            if string.sub(member, 1, #prefix) == prefix then
+              class_concurrency = class_concurrency + 1
+            end
+          end
         end
       end
-    end
-    if not within(concurrency_limit, concurrency + 1, class_concurrency + 1) then
-      return decision(0, "concurrency", concurrency_retry_ms, 0, rpm, tpm)
+      if not within(concurrency_limit, concurrency + 1, class_concurrency + 1) then
+        return decision(0, "concurrency", concurrency_retry_ms, 0, rpm, tpm)
+      end
     end
   end
 end
@@ -465,6 +495,10 @@ if track_concurrency then
     newest_concurrency_expiry = lease_expires_at_ms
   end
   redis.call("PEXPIRE", KEYS[2], newest_concurrency_expiry - now_ms)
+  if class_concurrency_key ~= nil then
+    redis.call("ZADD", class_concurrency_key, lease_expires_at_ms, lease_id)
+    redis.call("PEXPIRE", class_concurrency_key, newest_concurrency_expiry - now_ms)
+  end
 end
 
 -- A limited counter stays within its limit here, so the sums are exact.

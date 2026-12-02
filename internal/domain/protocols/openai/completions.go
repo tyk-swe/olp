@@ -2,7 +2,7 @@ package openai
 
 import (
 	"encoding/json"
-	"fmt"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -80,58 +80,59 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields := source.Source().Fields()
-	if fields == nil {
+	doc := source.Source()
+	root := doc.Root()
+	if root.Kind() != oif.Object {
 		return nil, &wire.ProtocolError{Detail: "completion is not an object"}
 	}
-	if raw, present := fields["error"]; present && !isNull(raw) {
-		if e := errorObject(raw); e != nil {
+	if errVal, present := root.Lookup("error"); present && errVal.Kind() != oif.Null {
+		if e := errorObjectValue(errVal); e != nil {
 			return nil, e
 		}
 	}
-	if kind, ok := stringField(fields, "object"); ok && kind != "text_completion" {
+	if kind, ok := valueString(root, "object"); ok && kind != "text_completion" {
 		return nil, &wire.ProtocolError{Detail: "unexpected completion object"}
 	}
-	choices, ok := arrayField(fields, "choices")
-	if !ok || len(choices) == 0 {
+	choices, _ := root.Lookup("choices")
+	if choices.Kind() != oif.Array || choices.Len() == 0 {
 		return nil, &wire.ProtocolError{Detail: "completion has no choices"}
 	}
 	c := &wire.Completion{Native: source}
-	c.UpstreamID, _ = stringField(fields, "id")
-	c.ProviderModel, _ = stringField(fields, "model")
-	seen := map[int64]bool{}
-	for i, raw := range choices {
-		choice, e := object(raw)
-		if e != nil {
+	if id, ok := valueString(root, "id"); ok {
+		c.UpstreamID = strings.Clone(id)
+	}
+	if model, ok := valueString(root, "model"); ok {
+		c.ProviderModel = strings.Clone(model)
+	}
+	seen := make(map[int64]bool, choices.Len())
+	for i := range choices.Len() {
+		choice := choices.Elem(i)
+		if choice.Kind() != oif.Object {
 			return nil, &wire.ProtocolError{Detail: "invalid completion choice"}
 		}
-		index, ok := int64Field(choice, "index")
+		index, ok := fieldInt64(choice, "index")
 		if !ok || seen[index] {
 			return nil, &wire.ProtocolError{Detail: "completion indices must be unique non-negative integers"}
 		}
 		seen[index] = true
-		text, ok := stringField(choice, "text")
-		if !ok {
+		textVal, hasText := choice.Lookup("text")
+		text, ok := textVal.Text()
+		if !hasText || !ok {
 			return nil, &wire.ProtocolError{Detail: "completion text must be a string"}
 		}
-		reason, ok := stringField(choice, "finish_reason")
+		reason, ok := valueString(choice, "finish_reason")
 		if !ok || reason == "" {
 			return nil, &wire.ProtocolError{Detail: "completion lacks a terminal finish reason"}
 		}
 		if i == 0 {
 			c.OutputText = text
-			c.FinishReason = reason
+			c.FinishReason = strings.Clone(reason)
 		}
 	}
-	c.Usage, err = chatUsage(fields, true)
-	if err != nil {
+	usageVal, _ := root.Lookup("usage")
+	if c.Usage, err = chatUsageValue(usageVal, true); err != nil {
 		return nil, err
 	}
-	model, _ := json.Marshal(route)
-	doc, err := oif.Apply(source.Source(), []oif.Change{{Pointer: "/model", Value: string(model), Origin: oif.IdentityBinding, Reason: "published route model"}})
-	if err != nil {
-		return nil, fmt.Errorf("completion model binding: %w", err)
-	}
-	c.Body = doc.Bytes()
+	c.Body = spliceModelBody(doc.Raw(), root, quoteJSON(route), true)
 	return c, nil
 }

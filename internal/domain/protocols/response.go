@@ -3,16 +3,12 @@ package protocols
 import (
 	"encoding/json"
 	"math"
-	"strconv"
 
-	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-// Decode validates a bounded upstream result. Native extensions survive model
-// rewriting; translated results contain only the shared, represented fields.
 func Decode(encodedWire, target wire.Format, body []byte, route, encoding string) (*wire.Completion, error) {
 	return decode(encodedWire, target, body, route, encoding, nil)
 }
@@ -23,7 +19,7 @@ func DecodeRequest(encodedWire, target wire.Format, body []byte, route, encoding
 
 func decode(encodedWire, target wire.Format, body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
 	if encodedWire == wire.Chat || encodedWire == wire.Responses {
-		return decodeTransformed(encodedWire, target, body, route, encoding, request)
+		return decodeTransformed(encodedWire, target, oif.Document{}, body, route, encoding, request)
 	}
 	doc, err := oif.ParseJSON(body, oif.Limits{})
 	if err != nil {
@@ -33,27 +29,30 @@ func decode(encodedWire, target wire.Format, body []byte, route, encoding string
 	if err != nil {
 		return nil, protocolError("unregistered result contract")
 	}
-	c, err := decodeTransformed(encodedWire, target, result.Source().Bytes(), route, encoding, request)
+	c, err := decodeTransformed(encodedWire, target, doc, result.Source().Bytes(), route, encoding, request)
 	if c != nil {
 		c.Native = result
 		if encodedWire == wire.Bedrock && target == encodedWire {
-			// Converse's model belongs to the URL; native output needs no
-			// model rewrite. Keep every validated source member verbatim.
 			c.Body = result.Source().Bytes()
 		}
 	}
 	return c, err
 }
 
-// decodeTransformed is the family result codec. It translates a completion
-// when the target dialect differs; strict callers pass wire == target, so it
-// only applies the native grammar.
-func decodeTransformed(encodedWire, target wire.Format, body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
-	c, err := decodeWireCompletion(encodedWire, target, body, route, encoding, request)
+func decodeTransformed(encodedWire, target wire.Format, doc oif.Document, body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
+	c, err := decodeWireCompletion(encodedWire, target, doc, body, route, encoding, request)
 	if err != nil {
 		return c, err
 	}
+	if !doc.Valid() && c.Native.Source().Valid() {
+		doc = c.Native.Source()
+	}
+	return projectDecodedCompletion(encodedWire, target, doc, body, route, c)
+}
+
+func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route string, c *wire.Completion) (*wire.Completion, error) {
 	if encodedWire == wire.Chat && target == wire.Completions {
+		var err error
 		c.Body, err = projectChatCompletion(c.Body, false)
 		return c, err
 	}
@@ -66,7 +65,7 @@ func decodeTransformed(encodedWire, target wire.Format, body []byte, route, enco
 				return c, protocolError("translated tool arguments must be a JSON object")
 			}
 		}
-		if supportsCandidates(encodedWire) {
+		if supportsCandidates(encodedWire) && (!doc.Valid() || hasMultipleCandidates(encodedWire, doc.Root())) {
 			translated, e := translateCandidates(encodedWire, target, body, route)
 			if e != nil {
 				return c, e
@@ -81,7 +80,7 @@ func decodeTransformed(encodedWire, target wire.Format, body []byte, route, enco
 	return c, nil
 }
 
-func decodeWireCompletion(encodedWire, target wire.Format, body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
+func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
 	switch encodedWire {
 	case wire.Completions:
 		return openai.DecodeCompletions(body, route)
@@ -92,8 +91,14 @@ func decodeWireCompletion(encodedWire, target wire.Format, body []byte, route, e
 	case wire.CohereChat:
 		return decodeCohereChat(body)
 	case wire.Anthropic:
+		if doc.Valid() {
+			return decodeAnthropicDoc(doc, route, target)
+		}
 		return decodeAnthropic(body, route)
 	case wire.Gemini:
+		if doc.Valid() {
+			return decodeGeminiDoc(doc, route, target, false)
+		}
 		return decodeGemini(body, route, false)
 	case wire.InputTokens, wire.AnthropicCount, wire.GeminiCount, wire.BedrockCount:
 		return decodeCountResult(encodedWire, target, body)
@@ -114,6 +119,9 @@ func decodeWireCompletion(encodedWire, target wire.Format, body []byte, route, e
 	case wire.Moderation:
 		return decodeModerationResult(body, route, request)
 	case "bedrock":
+		if doc.Valid() {
+			return decodeBedrockDoc(doc, route)
+		}
 		return decodeBedrock(body, route)
 	default:
 		return nil, protocolError("unknown response family")
@@ -121,23 +129,26 @@ func decodeWireCompletion(encodedWire, target wire.Format, body []byte, route, e
 }
 
 func decodeResponsesWire(target wire.Format, body []byte, route string, request *wire.Request) (*wire.Completion, error) {
-	if target == wire.Anthropic || target == wire.Chat {
-		response, parseErr := object(body)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		if validationErr := validateResponsesOutput(response); validationErr != nil {
-			return nil, validationErr
-		}
-	}
 	var background bool
 	if request != nil && target == wire.Responses {
 		_ = json.Unmarshal(request.Field("background"), &background)
 	}
+	var c *wire.Completion
+	var err error
 	if background {
-		return openai.DecodeBackgroundResponse(body, route)
+		c, err = openai.DecodeBackgroundResponse(body, route)
+	} else {
+		c, err = openai.DecodeResponse(body, route)
 	}
-	return openai.DecodeResponse(body, route)
+	if err != nil {
+		return nil, err
+	}
+	if target == wire.Anthropic || target == wire.Chat {
+		if err := validateResponsesOutputValue(c.Native.Source().Root()); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
 }
 
 func decodeCountResult(encodedWire, target wire.Format, body []byte) (*wire.Completion, error) {
@@ -217,83 +228,12 @@ func decodeModerationResult(body []byte, route string, request *wire.Request) (*
 	return &wire.Completion{Body: raw(f), FinishReason: "stop"}, nil
 }
 
-func validateResponsesOutput(response Object) error {
-	for _, value := range arr(response["output"]) {
-		item, err := object(value)
-		if err != nil {
-			return protocolError("invalid translated output item")
-		}
-		if err := validateResponsesItem(item); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func validateResponsesItem(item Object) error {
-	switch str(item["type"]) {
-	case "reasoning":
-		for name, value := range item {
-			switch name {
-			case "type", "id", "status":
-			case "summary":
-				var summary []json.RawMessage
-				if err := json.Unmarshal(value, &summary); err != nil || len(summary) != 0 {
-					return protocolError("unrepresentable translated reasoning summary")
-				}
-			default:
-				return protocolError("unrepresentable translated reasoning state")
-			}
-		}
-		return nil
-	case "function_call":
-		return nil
-	case "message":
-		for _, value := range arr(item["content"]) {
-			part, err := object(value)
-			if err != nil || (str(part["type"]) != "output_text" && str(part["type"]) != "refusal") {
-				return protocolError("unrepresentable translated response content")
-			}
-		}
-		return nil
-	default:
-		return protocolError("unrepresentable translated output item")
-	}
-}
-
 func decodeAnthropic(body []byte, route string) (*wire.Completion, error) {
-	f, e := object(body)
-	if e != nil {
+	doc, err := oif.ParseJSON(body, oif.Limits{})
+	if err != nil {
 		return nil, protocolError("message is not an object")
 	}
-	if str(f["type"]) == "error" {
-		if upstream := openai.ParseErrorBody(body); upstream != nil {
-			return nil, upstream
-		}
-		return nil, protocolError("invalid native error envelope")
-	}
-	if str(f["type"]) != "message" || str(f["role"]) != "assistant" {
-		return nil, protocolError("invalid Anthropic message")
-	}
-	reason := str(f["stop_reason"])
-	if reason == "" {
-		return nil, protocolError("message has no stop reason")
-	}
-	c := &wire.Completion{UpstreamID: str(f["id"]), ProviderModel: str(f["model"]), FinishReason: anthropicFinish(reason)}
-	if err := anthropicContent(c, f["content"]); err != nil {
-		return nil, err
-	}
-	usage, e := optionalObject(f["usage"])
-	if e != nil {
-		return nil, e
-	}
-	c.Usage, e = nativeUsage(usage, "anthropic")
-	if e != nil {
-		return nil, e
-	}
-	f["model"] = raw(route)
-	c.Body = raw(f)
-	return c, nil
+	return decodeAnthropicDoc(doc, route, wire.Anthropic)
 }
 
 func optionalObject(v json.RawMessage) (Object, error) {
@@ -305,36 +245,6 @@ func optionalObject(v json.RawMessage) (Object, error) {
 		return nil, protocolError("expected response object")
 	}
 	return f, nil
-}
-
-func anthropicContent(c *wire.Completion, v json.RawMessage) error {
-	parts := arr(v)
-	if parts == nil {
-		return protocolError("message content is not an array")
-	}
-	for _, v := range parts {
-		p, e := object(v)
-		if e != nil {
-			return protocolError("invalid message content")
-		}
-		switch str(p["type"]) {
-		case "text":
-			var text string
-			if json.Unmarshal(p["text"], &text) != nil {
-				return protocolError("invalid text block")
-			}
-			c.OutputText += text
-		case "tool_use":
-			if str(p["id"]) == "" || str(p["name"]) == "" {
-				return protocolError("incomplete tool call")
-			}
-			if _, e := object(p["input"]); e != nil {
-				return protocolError("invalid tool input")
-			}
-			c.ToolCalls = append(c.ToolCalls, wire.ToolCall{ID: str(p["id"]), Name: str(p["name"]), Arguments: string(p["input"])})
-		}
-	}
-	return nil
 }
 
 func anthropicFinish(reason string) string {
@@ -351,132 +261,11 @@ func anthropicFinish(reason string) string {
 }
 
 func decodeGemini(body []byte, route string, partial bool) (*wire.Completion, error) {
-	f, e := object(body)
-	if e != nil {
+	doc, err := oif.ParseJSON(body, oif.Limits{})
+	if err != nil {
 		return nil, protocolError("generation is not an object")
 	}
-	if present(f["error"]) {
-		if upstream := openai.ParseErrorBody(body); upstream != nil {
-			return nil, upstream
-		}
-		return nil, protocolError("invalid native error envelope")
-	}
-	candidates := arr(f["candidates"])
-	if len(candidates) == 0 && !present(f["promptFeedback"]) && !partial {
-		return nil, protocolError("generation has no candidates")
-	}
-	c := &wire.Completion{UpstreamID: str(f["responseId"]), ProviderModel: str(f["modelVersion"])}
-	seen := map[int64]bool{}
-	for i, v := range candidates {
-		target := c
-		if i > 0 {
-			target = &wire.Completion{}
-		}
-		if err := decodeGeminiCandidate(v, i, partial, seen, target); err != nil {
-			return nil, err
-		}
-	}
-	if len(candidates) == 0 && present(f["promptFeedback"]) {
-		c.FinishReason = "content_filter"
-	}
-	usage, e := optionalObject(f["usageMetadata"])
-	if e != nil {
-		return nil, e
-	}
-	c.Usage, e = nativeUsage(usage, "gemini")
-	if e != nil {
-		return nil, e
-	}
-	if !partial && c.Usage != nil {
-		queries, err := geminiGroundingQueries(f)
-		if err != nil {
-			return nil, err
-		}
-		c.Usage.ToolCalls = geminilifecycle.SearchToolCalls(queries)
-	}
-	if _, ok := f["modelVersion"]; ok {
-		f["modelVersion"] = raw(route)
-	}
-	c.Body = raw(f)
-	return c, nil
-}
-
-func decodeGeminiCandidate(v json.RawMessage, i int, partial bool, seen map[int64]bool, c *wire.Completion) error {
-	candidate, e := object(v)
-	if e != nil {
-		return protocolError("invalid candidate")
-	}
-	idx, ok := count(candidate["index"])
-	if !ok {
-		if present(candidate["index"]) {
-			return protocolError("invalid candidate index")
-		}
-		idx = int64(i)
-	}
-	if seen[idx] {
-		return protocolError("duplicate candidate index")
-	}
-	seen[idx] = true
-	reason := str(candidate["finishReason"])
-	if !partial && reason == "" {
-		return protocolError("candidate has no finish reason")
-	}
-	content, e := optionalObject(candidate["content"])
-	if e != nil {
-		return e
-	}
-	for j, rawPart := range arr(content["parts"]) {
-		if err := decodeGeminiCandidatePart(rawPart, j, c); err != nil {
-			return err
-		}
-	}
-	if reason != "" {
-		c.FinishReason = geminiFinish(reason)
-		if c.FinishReason == "stop" && len(c.ToolCalls) > 0 {
-			c.FinishReason = "tool_calls"
-		}
-	}
-	return nil
-}
-
-func decodeGeminiCandidatePart(v json.RawMessage, j int, c *wire.Completion) error {
-	p, e := object(v)
-	if e != nil {
-		return protocolError("invalid candidate part")
-	}
-	if present(p["text"]) {
-		var text string
-		if json.Unmarshal(p["text"], &text) != nil {
-			return protocolError("invalid candidate text")
-		}
-		var thought bool
-		_ = json.Unmarshal(p["thought"], &thought)
-		if !thought {
-			c.OutputText += text
-		}
-	}
-	if present(p["functionCall"]) {
-		call, e := object(p["functionCall"])
-		if e != nil {
-			return protocolError("invalid function call")
-		}
-		id := str(call["id"])
-		if id == "" {
-			id = "call_" + strconv.Itoa(j)
-		}
-		if str(call["name"]) == "" {
-			return protocolError("function call has no name")
-		}
-		if present(call["partialArgs"]) || present(call["willContinue"]) {
-			return protocolError("partial function arguments are unsupported")
-		}
-		arguments := geminiArguments(call["args"])
-		if _, e := object(arguments); e != nil {
-			return protocolError("invalid function arguments")
-		}
-		c.ToolCalls = append(c.ToolCalls, wire.ToolCall{ID: id, Name: str(call["name"]), Arguments: string(arguments)})
-	}
-	return nil
+	return decodeGeminiDoc(doc, route, wire.Gemini, partial)
 }
 
 func validateModerationCount(request *wire.Request, actual int) error {

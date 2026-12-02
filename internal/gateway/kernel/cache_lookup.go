@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/cache"
@@ -60,7 +61,7 @@ func (s *Server) lookupCache(ctx context.Context, x *Call) *fault.Error {
 		return nil
 	}
 	c.target = subject.attempt.TargetID
-	address, ok := x.cacheAddress(subject)
+	address, ok := s.cacheAddress(x, subject)
 	if !ok {
 		c.result = "bypass"
 		return nil
@@ -121,10 +122,73 @@ func (x *Call) cacheSubject() (cacheSubject, *fault.Error) {
 	return cacheSubject{attempt: attempt, provider: provider, document: prepared.document, generates: true, segments: prepared.guardrailSegments}, nil
 }
 
-func (x *Call) cacheAddress(subject cacheSubject) (cacheAddress, bool) {
+type snapshotFingerprintCache struct {
+	snapshot   *routing.View
+	routes     sync.Map
+	guardrails sync.Map
+	embeddings sync.Map
+}
+
+func (s *Server) fingerprintCache(snapshot *routing.View) *snapshotFingerprintCache {
+	if c := s.cacheFingerprints.Load(); c != nil && c.snapshot == snapshot {
+		return c
+	}
+	c := &snapshotFingerprintCache{snapshot: snapshot}
+	s.cacheFingerprints.Store(c)
+	return c
+}
+
+func (c *snapshotFingerprintCache) routeJSON(route *routing.Route) json.RawMessage {
+	if raw, ok := c.routes.Load(route.Slug); ok {
+		if cached, valid := raw.(json.RawMessage); valid {
+			return cached
+		}
+	}
+	data, _ := json.Marshal(route)
+	raw := json.RawMessage(data)
+	c.routes.Store(route.Slug, raw)
+	return raw
+}
+
+func (c *snapshotFingerprintCache) guardrailJSON(boundary guardrails.Boundary) (json.RawMessage, error) {
+	if raw, ok := c.guardrails.Load(boundary); ok {
+		if cached, valid := raw.(json.RawMessage); valid {
+			return cached, nil
+		}
+	}
+	entries, err := c.snapshot.GuardrailEntries(boundary)
+	if err != nil {
+		return nil, err
+	}
+	data, _ := json.Marshal(entries)
+	raw := json.RawMessage(data)
+	c.guardrails.Store(boundary, raw)
+	return raw, nil
+}
+
+func (c *snapshotFingerprintCache) embeddingBytes(slug string) ([]byte, bool) {
+	if raw, ok := c.embeddings.Load(slug); ok {
+		if cached, valid := raw.([]byte); valid {
+			return cached, true
+		}
+	}
+	embedding, ok := c.snapshot.LookupRoute(slug)
+	if !ok {
+		return nil, false
+	}
+	revision, _ := json.Marshal(embedding)
+	for _, target := range embedding.Targets {
+		provider, _ := c.snapshot.LookupProvider(target.ProviderID)
+		revision = append(revision, []byte(provider.RevisionID)...)
+	}
+	c.embeddings.Store(slug, revision)
+	return revision, true
+}
+
+func (s *Server) cacheAddress(x *Call, subject cacheSubject) (cacheAddress, bool) {
 	c := x.cache
 	project := x.captureProject()
-	fingerprint, ok := x.cacheFingerprint(subject, project)
+	fingerprint, ok := s.cacheFingerprint(x, subject, project)
 	if !ok {
 		return cacheAddress{}, false
 	}
@@ -152,10 +216,9 @@ func (x *Call) cacheScope(project string) string {
 	return x.keyID
 }
 
-func (x *Call) cacheFingerprint(subject cacheSubject, project string) ([]byte, bool) {
-	// Effective entries pin immutable definition revisions and capture attachment
-	// changes at every scope, without hashing unrelated tenants' policy registries.
-	entries, err := x.Snapshot().GuardrailEntries(guardrails.Boundary{ProjectID: cmp.Or(project, guardrails.InstallationProject), RouteID: x.Route.ID, KeyID: x.keyID})
+func (s *Server) cacheFingerprint(x *Call, subject cacheSubject, project string) ([]byte, bool) {
+	fc := s.fingerprintCache(x.Snapshot())
+	entries, err := fc.guardrailJSON(guardrails.Boundary{ProjectID: cmp.Or(project, guardrails.InstallationProject), RouteID: x.Route.ID, KeyID: x.keyID})
 	if err != nil {
 		return nil, false
 	}
@@ -164,23 +227,16 @@ func (x *Call) cacheFingerprint(subject cacheSubject, project string) ([]byte, b
 		dialect = x.unary.dialect.Identity
 	}
 	includeUsage := x.mode == "streaming" && x.family == wire.Chat && x.generation.parsed.IncludeUsage
-	// Entries already contain the caller's projected response, including its
-	// native dialect, named model, and usage preference. Upstream preparation
-	// always requests stream usage for accounting, even when the caller does not.
-	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, x.Route, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.surfaceName(), x.family, dialect, x.named().ID, x.named().RevisionID, x.named().Slug, x.mode, x.cachedProviderHeaders(), x.semanticQuery, x.cachedEncoding(subject.provider), includeUsage})
+	routeRaw := fc.routeJSON(x.Route)
+	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.surfaceName(), x.family, dialect, x.named().ID, x.named().RevisionID, x.named().Slug, x.mode, x.cachedProviderHeaders(), x.semanticQuery, x.cachedEncoding(subject.provider), includeUsage})
 	if x.cache.policy.Mode != "semantic" {
 		return fingerprint, true
 	}
-	embedding, ok := x.Snapshot().LookupRoute(x.cache.policy.EmbeddingRoute)
+	embeddingSuffix, ok := fc.embeddingBytes(x.cache.policy.EmbeddingRoute)
 	if !ok {
 		return nil, false
 	}
-	revision, _ := json.Marshal(embedding)
-	fingerprint = append(fingerprint, revision...)
-	for _, target := range embedding.Targets {
-		provider, _ := x.Snapshot().LookupProvider(target.ProviderID)
-		fingerprint = append(fingerprint, []byte(provider.RevisionID)...)
-	}
+	fingerprint = append(fingerprint, embeddingSuffix...)
 	return fingerprint, true
 }
 

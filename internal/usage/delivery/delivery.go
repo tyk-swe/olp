@@ -17,6 +17,13 @@ import (
 // delivery. Emitting never blocks and never fails a request: an overflow is
 // counted, timestamped, and later reported as a gap, because accounting that
 // silently forgets what it dropped is worse than accounting that admits it.
+const budgetHealthCacheTTL = 500 * time.Millisecond
+
+type checkCall struct {
+	done chan struct{}
+	err  error
+}
+
 type Delivery struct {
 	pool     *pgxpool.Pool
 	instance string
@@ -24,18 +31,18 @@ type Delivery struct {
 	counters *completeness.LossCounters
 	log      *slog.Logger
 
-	recordLoss func(ctx context.Context) error
+	recordLoss  func(ctx context.Context) error
+	checkHealth func(ctx context.Context) error
 
-	lossGeneration atomic.Uint64
-	checkpointMu   sync.Mutex
-	// checkpointRunning is closed when the in-flight checkpoint finishes.
-	// checkpointCovered is the newest generation a completed checkpoint
-	// attempt snapshotted, so waiters it already included do not each queue
-	// behind the PostgreSQL advisory lock, and a generation past it runs
-	// exactly one follow-up. A failed attempt still covers its waiters
-	// because the periodic reporter recovers a failed write.
+	lossGeneration    atomic.Uint64
+	checkpointMu      sync.Mutex
 	checkpointRunning chan struct{}
 	checkpointCovered uint64
+
+	started       atomic.Bool
+	healthyUntil  atomic.Int64
+	checkMu       sync.Mutex
+	checkInFlight *checkCall
 
 	events chan usage.Event
 
@@ -127,6 +134,51 @@ func (d *Delivery) checkpointLoss(requestID string) {
 }
 
 func (d *Delivery) Check(ctx context.Context) error {
+	if d.dropped.Load() > 0 || d.abandoned.Load() > 0 || d.retrying.Load() {
+		d.healthyUntil.Store(0)
+		return d.runHealthCheck(ctx)
+	}
+	if d.started.Load() && time.Now().UnixNano() < d.healthyUntil.Load() {
+		return nil
+	}
+	d.checkMu.Lock()
+	if d.started.Load() && d.dropped.Load() == 0 && d.abandoned.Load() == 0 && !d.retrying.Load() && time.Now().UnixNano() < d.healthyUntil.Load() {
+		d.checkMu.Unlock()
+		return nil
+	}
+	if d.checkInFlight != nil {
+		call := d.checkInFlight
+		d.checkMu.Unlock()
+		select {
+		case <-call.done:
+			return call.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	call := &checkCall{done: make(chan struct{})}
+	d.checkInFlight = call
+	d.checkMu.Unlock()
+
+	err := d.runHealthCheck(ctx)
+	if err == nil && d.started.Load() && d.dropped.Load() == 0 && d.abandoned.Load() == 0 && !d.retrying.Load() {
+		d.healthyUntil.Store(time.Now().Add(budgetHealthCacheTTL).UnixNano())
+	} else {
+		d.healthyUntil.Store(0)
+	}
+
+	call.err = err
+	d.checkMu.Lock()
+	d.checkInFlight = nil
+	close(call.done)
+	d.checkMu.Unlock()
+	return err
+}
+
+func (d *Delivery) runHealthCheck(ctx context.Context) error {
+	if d.checkHealth != nil {
+		return d.checkHealth(ctx)
+	}
 	return completeness.CheckBudgetAccounting(ctx, d.pool, d)
 }
 
@@ -141,6 +193,8 @@ func (d *Delivery) Start(ctx context.Context, client StreamWriter, stream string
 	if _, err := completeness.CheckpointEpoch(ctx, d.pool, d.instance, d.Snapshot(), false); err != nil {
 		return nil, err
 	}
+	d.healthyUntil.Store(0)
+	d.started.Store(true)
 	d.log.Info("request metadata gateway registered", "gateway_instance", d.instance)
 	running, stop := context.WithCancel(context.WithoutCancel(ctx))
 	writerDone, reportDone := make(chan struct{}), make(chan struct{})

@@ -411,3 +411,54 @@ func TestFingerprintClientPreservesDuplexBodyForWebSocketUpgrade(t *testing.T) {
 		t.Fatalf("websocket reply = %q, want echo:ping", reply)
 	}
 }
+
+func TestChromeAutoClosesUnusedPreDialedHTTP11Conn(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	t.Cleanup(srv.Close)
+
+	loopback := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	tr, err := loopback.newFingerprintTransport(
+		FingerprintConfig{Profile: ProfileChromeAuto},
+		applyClientOptions([]ClientOption{
+			WithConnectionOptions(&ConnectionOptions{TrustRootsPEM: serverTrustRootsPEM(t, srv)}),
+			WithResponseHeaderTimeout(5 * time.Second),
+		}),
+	)
+	if err != nil {
+		t.Fatalf("newFingerprintTransport: %v", err)
+	}
+	rt, ok := tr.base.(*chromeAutoRoundTripper)
+	if !ok {
+		t.Fatalf("expected *chromeAutoRoundTripper, got %T", tr.base)
+	}
+	client := tr.client()
+	resp, err := client.Get(srv.URL + "/first")
+	if err != nil {
+		t.Fatalf("first GET: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/second", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := hostPortForURL(req.URL)
+	uconn, err := dialUTLS(req.Context(), rt.prep, "tcp", addr, rt.sessions, utls.HelloChrome_Auto, nil)
+	if err != nil {
+		t.Fatalf("dialUTLS: %v", err)
+	}
+	resp2, err := rt.roundTripConn(req, addr, uconn)
+	if err != nil {
+		t.Fatalf("roundTripConn: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp2.Body)
+	_ = resp2.Body.Close()
+
+	if _, writeErr := uconn.Write([]byte("x")); writeErr == nil {
+		_ = uconn.Close()
+		t.Fatal("unused pre-dialed connection remained open after pooled reuse")
+	}
+}

@@ -61,7 +61,7 @@ func (c Config) evaluation(segments []guardrails.Segment) guardrails.Evaluation 
 func (g *Stream) Decisions() []guardrailpolicy.Evidence { return g.stream.Decisions() }
 
 func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
-	touched, err := g.collectTools(frame)
+	touched, payload, err := g.collectTools(frame)
 	if err != nil {
 		return nil, err
 	}
@@ -80,11 +80,12 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 		}
 		segments := []guardrails.Segment{}
 		for id, call := range g.calls {
-			if call.name == "" || !json.Valid([]byte(call.arguments)) {
+			args := call.arguments()
+			if call.name == "" || !json.Valid([]byte(args)) {
 				return nil, guardrails.ErrSurface
 			}
 			var data any
-			if err := decodeJSON([]byte(call.arguments), &data); err != nil {
+			if err := decodeJSON([]byte(args), &data); err != nil {
 				return nil, guardrails.ErrSurface
 			}
 			canonical, _ := json.Marshal(data)
@@ -99,7 +100,7 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 		restoreChanged := false
 		for _, segment := range segments {
 			if strings.HasPrefix(segment.ID, "tool_") {
-				original := g.calls[strings.TrimPrefix(segment.ID, "tool_")].arguments
+				original := g.calls[strings.TrimPrefix(segment.ID, "tool_")].arguments()
 				restoreChanged = restoreChanged || g.config.Masks.Restore(original) != original
 			}
 		}
@@ -112,7 +113,7 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 					if !json.Valid([]byte(segment.Text)) {
 						return nil, guardrails.ErrSurface
 					}
-					g.calls[strings.TrimPrefix(segment.ID, "tool_")].arguments = segment.Text
+					g.calls[strings.TrimPrefix(segment.ID, "tool_")].setArguments(segment.Text)
 				}
 			}
 			if err := g.rewriteTools(); err != nil {
@@ -121,7 +122,7 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 		}
 		var out [][]byte
 		for _, pending := range g.pending {
-			frames, err := g.pushText(ctx, pending)
+			frames, err := g.pushText(ctx, pending, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -132,11 +133,11 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 		g.calls = map[string]*toolCall{}
 		return out, nil
 	}
-	return g.pushText(ctx, frame)
+	return g.pushText(ctx, frame, payload)
 }
 
-func (g *Stream) pushText(ctx context.Context, frame []byte) ([][]byte, error) {
-	fields, err := frameFields(g.config.Family, frame)
+func (g *Stream) pushText(ctx context.Context, frame []byte, payload []byte) ([][]byte, error) {
+	fields, err := frameFields(g.config.Family, frame, payload)
 	if err != nil {
 		return nil, err
 	}

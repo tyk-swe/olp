@@ -17,7 +17,23 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-type attemptClock struct{ idle, limit *time.Timer }
+type attemptClock struct {
+	idle          *time.Timer
+	limit         *time.Timer
+	lastIdleReset time.Time
+}
+
+func (clock *attemptClock) resetIdle(timeout time.Duration, force bool) {
+	now := time.Now()
+	if !force {
+		interval := min(time.Second, timeout/4)
+		if interval > 0 && !clock.lastIdleReset.IsZero() && now.Sub(clock.lastIdleReset) < interval {
+			return
+		}
+	}
+	clock.idle.Reset(timeout)
+	clock.lastIdleReset = now
+}
 
 func (run attemptRun) streamClock(plan attemptPlan) attemptClock {
 	if !run.x.generation.parsed.Stream {
@@ -55,10 +71,6 @@ type attemptStreamed struct {
 	incomplete bool
 }
 
-func (seen attemptStreamed) with(fact events.AttemptFact) attemptStreamed {
-	return attemptStreamed{fact: fact, committed: seen.committed, actionable: seen.actionable, incomplete: seen.incomplete}
-}
-
 func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply, *attemptEnd, error) {
 	x, plan := run.x, sent.plan
 	if err := plan.reader.ValidateStream(sent.response.Header); err != nil {
@@ -69,7 +81,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	if err != nil {
 		return attemptReply{fact: sent.fact}, ended(classPolicy, &AttemptFailure{policyCode: guardrailError(err).Code, overall: true, noRetry: true}), nil
 	}
-	stream := attemptStream{attemptRun: run, sent: sent, clock: clock, guarded: guarded}
+	stream := &attemptStream{attemptRun: run, sent: sent, clock: clock, guarded: guarded}
 	completion, seen, err := stream.relay()
 	if guarded != nil {
 		flushed, flushErr := stream.flushGuarded(seen, err)
@@ -87,25 +99,21 @@ func (run attemptRun) guardedStream() (*guardstream.Stream, error) {
 	return x.guardrailStream()
 }
 
-func (stream attemptStream) relay() (*wire.Completion, attemptStreamed, error) {
+func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) {
 	plan := stream.sent.plan
 	if plan.contract != nil && plan.contract.ToolContinuation() {
 		return stream.continuation()
 	}
 	seen := attemptStreamed{fact: stream.sent.fact}
 	completion, err := plan.codec.Stream(plan.reader.Stream(stream.sent.response.Body), int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
-		next, err := stream.emit(frame, seen)
-		seen = next
-		return err
+		return stream.emit(frame, &seen)
 	}, stream.observer(func(event oif.Event) error {
-		next, err := stream.observe(event, seen)
-		seen = next
-		return err
+		return stream.observe(event, &seen)
 	}))
 	return completion, seen, err
 }
 
-func (stream attemptStream) conclude(completion *wire.Completion, seen attemptStreamed, err error) (attemptReply, *attemptEnd, error) {
+func (stream *attemptStream) conclude(completion *wire.Completion, seen attemptStreamed, err error) (attemptReply, *attemptEnd, error) {
 	reply := attemptReply{fact: seen.fact, completion: completion, committed: seen.committed}
 	if err == nil && seen.incomplete {
 		stream.state.settled = true
@@ -114,19 +122,19 @@ func (stream attemptStream) conclude(completion *wire.Completion, seen attemptSt
 	return reply, nil, err
 }
 
-func (stream attemptStream) emit(frame []byte, seen attemptStreamed) (attemptStreamed, error) {
+func (stream *attemptStream) emit(frame []byte, seen *attemptStreamed) error {
 	stream.heard(seen.committed)
 	if stream.guarded == nil {
 		return stream.deliver(frame, seen)
 	}
 	frames, err := stream.guarded.Push(stream.sent.plan.sending, frame)
 	if err != nil {
-		return seen, err
+		return err
 	}
 	return stream.deliverAll(frames, seen)
 }
 
-func (stream attemptStream) flushGuarded(seen attemptStreamed, relayed error) (attemptStreamed, error) {
+func (stream *attemptStream) flushGuarded(seen attemptStreamed, relayed error) (attemptStreamed, error) {
 	if relayed != nil {
 		return seen, relayed
 	}
@@ -134,136 +142,123 @@ func (stream attemptStream) flushGuarded(seen attemptStreamed, relayed error) (a
 	if err != nil {
 		return seen, err
 	}
-	return stream.deliverAll(frames, seen)
+	err = stream.deliverAll(frames, &seen)
+	return seen, err
 }
 
-func (stream attemptStream) deliverAll(frames [][]byte, seen attemptStreamed) (attemptStreamed, error) {
-	delivered := seen
+func (stream *attemptStream) deliverAll(frames [][]byte, seen *attemptStreamed) error {
 	for _, frame := range frames {
-		next, err := stream.deliver(frame, delivered)
-		delivered = next
-		if err != nil {
-			return delivered, err
+		if err := stream.deliver(frame, seen); err != nil {
+			return err
 		}
 	}
-	return delivered, nil
+	return nil
 }
 
-func (stream attemptStream) deliver(provided []byte, seen attemptStreamed) (attemptStreamed, error) {
+func (stream *attemptStream) deliver(provided []byte, seen *attemptStreamed) error {
 	s, x := stream.server, stream.x
 	if p := stream.sent.parallel; p != nil {
 		if p.finished {
 			if p.err != nil {
-				return seen, p.err
+				return p.err
 			}
 		} else if err := p.join(x, guardstream.Terminal(x.family, provided)); err != nil {
-			return seen, err
+			return err
 		}
 	}
-	frame, fact, err := stream.clientFrame(provided, seen.fact)
+	frame, err := stream.clientFrame(provided, &seen.fact)
 	if err != nil {
-		return seen.with(fact), err
+		return err
 	}
 	if len(frame) > int(s.Config.MaxEventBytes) {
-		return seen.with(fact), wire.ErrEventTooLarge
+		return wire.ErrEventTooLarge
 	}
 	err = x.generation.emit(frame)
 	if err == nil && x.capture != nil {
 		x.capture.CaptureStreamFrame(x.family, frame)
 	}
-	if fact.Interaction != nil {
-		if fact.Interaction.ClientState == usage.ClientUnobserved {
-			fact.Interaction.ClientState = usage.ClientPartial
+	if seen.fact.Interaction != nil {
+		if seen.fact.Interaction.ClientState == usage.ClientUnobserved {
+			seen.fact.Interaction.ClientState = usage.ClientPartial
 		}
 		if seen.actionable {
-			// A failed write can have exposed a complete call before losing
-			// the remaining frame. Do not infer non-actionability from error.
-			fact.Interaction.ClientState = usage.ClientActionable
+			seen.fact.Interaction.ClientState = usage.ClientActionable
 		}
 	}
-	return attemptStreamed{fact: stream.timed(fact, frame, err), committed: true, actionable: seen.actionable, incomplete: seen.incomplete}, err
-}
-
-func (stream attemptStream) timed(fact events.AttemptFact, frame []byte, written error) events.AttemptFact {
-	if written != nil || fact.FirstOutput != nil || !protocols.MeaningfulFrame(stream.x.family, frame) {
-		return fact
+	seen.committed = true
+	if err == nil && seen.fact.FirstOutput == nil && protocols.MeaningfulFrame(x.family, frame) {
+		elapsed := s.Now().Sub(seen.fact.StartedAt)
+		seen.fact.FirstOutput = &elapsed
 	}
-	elapsed := stream.server.Now().Sub(fact.StartedAt)
-	timed := fact
-	timed.FirstOutput = &elapsed
-	return timed
+	return err
 }
 
-func (stream attemptStream) clientFrame(provided []byte, seen events.AttemptFact) ([]byte, events.AttemptFact, error) {
+func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFact) ([]byte, error) {
 	s, x, format := stream.server, stream.x, stream.sent.plan.format
-	fact := seen
-	stateful, err := stream.statefulFrame(provided, &fact)
-	if err != nil {
-		return nil, fact, err
-	}
-	frame := stateful
-	if x.family == wire.Responses && generationrefs.FrameHasReferenceCandidate(stateful) {
-		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, liveResult(responseNativeIdentity(x, &fact, "")), stateful)
+	frame := provided
+	if x.providerState {
+		var err error
+		frame, err = stream.server.mapStreamResponseFrame(stream.ctx, x, fact, provided, format != wire.Responses)
 		if err != nil {
-			return nil, fact, &responseLocalRefusal{cause: err}
+			return nil, err
+		}
+	}
+	if x.family == wire.Responses && generationrefs.FrameHasReferenceCandidate(frame) {
+		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, liveResult(responseNativeIdentity(x, fact, "")), frame)
+		if err != nil {
+			return nil, &responseLocalRefusal{cause: err}
 		}
 		frame = mapped
 	}
 	if format == wire.Responses && (bytes.Contains(frame, []byte("event: response.failed\n")) || bytes.Contains(frame, []byte("event: error\n"))) {
-		redacted, err := redactFailedResponseFrame(frame, x.sensitive)
-		return redacted, fact, err
+		return redactFailedResponseFrame(frame, x.sensitive)
 	}
-	return frame, fact, nil
+	return frame, nil
 }
 
-func (stream attemptStream) statefulFrame(provided []byte, fact *events.AttemptFact) ([]byte, error) {
-	if !stream.x.providerState {
-		return provided, nil
-	}
-	return stream.server.mapStreamResponseFrame(stream.ctx, stream.x, fact, provided, stream.sent.plan.format != wire.Responses)
-}
-
-func (stream attemptStream) heard(committed bool) {
+func (stream *attemptStream) heard(committed bool) {
 	if !committed {
 		stream.sent.plan.firstByte.Stop()
+		stream.clock.resetIdle(stream.target.Timeout, true)
+		return
 	}
-	stream.clock.idle.Reset(stream.target.Timeout)
+	stream.clock.resetIdle(stream.target.Timeout, false)
 }
 
-func (stream attemptStream) observer(observe func(oif.Event) error) func(oif.Event) error {
+func (stream *attemptStream) observer(observe func(oif.Event) error) func(oif.Event) error {
 	if stream.sent.plan.contract == nil && !stream.stateful() {
 		return nil
 	}
 	return observe
 }
 
-func (stream attemptStream) stateful() bool {
+func (stream *attemptStream) stateful() bool {
 	return stream.sent.plan.format == wire.Responses && stream.x.providerState
 }
 
-func (stream attemptStream) observe(event oif.Event, seen attemptStreamed) (attemptStreamed, error) {
-	fact := seen.fact
+func (stream *attemptStream) observe(event oif.Event, seen *attemptStreamed) error {
 	if stream.stateful() {
-		if err := stream.server.observeStreamResponseEvent(stream.ctx, stream.x, &fact, event); err != nil {
-			return seen.with(fact), err
+		if err := stream.server.observeStreamResponseEvent(stream.ctx, stream.x, &seen.fact, event); err != nil {
+			return err
 		}
 	}
-	observed := seen.with(fact)
 	contract := stream.sent.plan.contract
 	if contract == nil {
-		return observed, nil
+		return nil
 	}
 	if err := contract.ValidateEvent(event); err != nil {
-		return observed, err
+		return err
 	}
-	return attemptStreamed{
-		fact: fact, committed: seen.committed,
-		actionable: seen.actionable || eventActionable(event),
-		incomplete: seen.incomplete || stream.endsIncomplete(event),
-	}, nil
+	if !seen.actionable && eventActionable(event) {
+		seen.actionable = true
+	}
+	if !seen.incomplete && stream.endsIncomplete(event) {
+		seen.incomplete = true
+	}
+	return nil
 }
 
-func (stream attemptStream) endsIncomplete(event oif.Event) bool {
+func (stream *attemptStream) endsIncomplete(event oif.Event) bool {
 	if !stream.x.Strict() || stream.x.family != wire.Responses {
 		return false
 	}
@@ -275,7 +270,7 @@ func (stream attemptStream) endsIncomplete(event oif.Event) bool {
 	return ok && text == "response.incomplete"
 }
 
-func (stream attemptStream) continuation() (*wire.Completion, attemptStreamed, error) {
+func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, error) {
 	s, x, plan := stream.server, stream.x, stream.sent.plan
 	seen := attemptStreamed{fact: stream.sent.fact}
 	projection, err := plan.contract.NewToolProjection(min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
@@ -288,12 +283,10 @@ func (stream attemptStream) continuation() (*wire.Completion, attemptStreamed, e
 			return err
 		}
 		if seen.committed {
-			stream.clock.idle.Reset(stream.target.Timeout)
+			stream.clock.resetIdle(stream.target.Timeout, false)
 		}
 		for _, frame := range frames {
-			next, err := stream.emit(interaction.ContinuationFrame(frame), seen)
-			seen = next
-			if err != nil {
+			if err := stream.emit(interaction.ContinuationFrame(frame), &seen); err != nil {
 				return err
 			}
 			x.generation.continuation.emitted++
@@ -314,19 +307,18 @@ func (stream attemptStream) continuation() (*wire.Completion, attemptStreamed, e
 	if err := s.commitToolDelivery(stream.ctx, x, state, delivery); err != nil {
 		return completion, seen, err
 	}
-	return stream.deliverContinuation(completion, delivery.Frames[x.generation.continuation.emitted:], seen)
+	err = stream.deliverContinuation(delivery.Frames[x.generation.continuation.emitted:], &seen)
+	return completion, seen, err
 }
 
-func (stream attemptStream) deliverContinuation(completion *wire.Completion, frames []json.RawMessage, seen attemptStreamed) (*wire.Completion, attemptStreamed, error) {
-	delivered := seen
+func (stream *attemptStream) deliverContinuation(frames []json.RawMessage, seen *attemptStreamed) error {
 	for _, frame := range frames {
-		actionable := attemptStreamed{fact: delivered.fact, committed: delivered.committed, incomplete: delivered.incomplete, actionable: delivered.actionable || interaction.ContinuationActionable(frame)}
-		next, err := stream.emit(interaction.ContinuationFrame(frame), actionable)
-		delivered = next
-		if err != nil {
-			return completion, delivered, err
+		if !seen.actionable && interaction.ContinuationActionable(frame) {
+			seen.actionable = true
+		}
+		if err := stream.emit(interaction.ContinuationFrame(frame), seen); err != nil {
+			return err
 		}
 	}
-	done, err := stream.emit([]byte("data: [DONE]\n\n"), delivered)
-	return completion, done, err
+	return stream.emit([]byte("data: [DONE]\n\n"), seen)
 }

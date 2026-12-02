@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -130,10 +131,7 @@ func (m *Manager) authenticateWorkload(raw string) (*keyauthority.Authority, err
 	if e != nil {
 		return nil, ErrInvalidKey
 	}
-	m.mu.RLock()
-	snapshot := m.authority
-	m.mu.RUnlock()
-	state := &snapshot
+	state := m.currentAuthority()
 	issuer, ok := state.workloadIssuers[token.Issuer()]
 	if !ok || !issuer.Config.Enabled {
 		return nil, ErrInvalidKey
@@ -157,9 +155,7 @@ func (m *Manager) authenticateWorkload(raw string) (*keyauthority.Authority, err
 	if !ok {
 		return nil, ErrInvalidKey
 	}
-	m.mu.RLock()
 	principal, known := state.workloadPrincipals[digest]
-	m.mu.RUnlock()
 	if !known {
 		principal, e = m.registerWorkload(ctx, state, issuer, identity.Mapping, digest)
 		if e != nil {
@@ -190,9 +186,8 @@ func (m *Manager) authenticateWorkload(raw string) (*keyauthority.Authority, err
 	if !base.AllowsEndUser(base.EndUserDigest) {
 		return nil, ErrInvalidKey
 	}
-	m.mu.RLock()
-	current := m.authority.id == state.id && time.Since(m.authority.readAt) <= AuthorityStaleAfter
-	m.mu.RUnlock()
+	latest := m.currentAuthority()
+	current := latest.id == state.id && time.Since(latest.readAt) <= AuthorityStaleAfter
 	if !current {
 		return nil, ErrStaleAuthority
 	}
@@ -210,7 +205,7 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 	}
 	defer tx.Rollback(ctx)
 	var current string
-	if e = tx.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton FOR UPDATE").Scan(&current); e != nil || current != state.id {
+	if e = tx.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton FOR SHARE").Scan(&current); e != nil || current != state.id {
 		return keyauthority.Authority{}, ErrStaleAuthority
 	}
 	if e = apikeys.EnrollWorkloadKey(ctx, tx, apikeys.WorkloadSubject{IssuerID: issuer.ID, CreatedBy: issuer.Creator, Digest: digest, Mapping: mapping}); e != nil {
@@ -227,8 +222,14 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 	// This cache entry carries revocation metadata only; permissions always come
 	// from the current issuer mapping. It is discarded at authority refresh.
 	m.mu.Lock()
-	if m.authority.id == state.id {
-		m.authority.workloadPrincipals[digest] = a
+	if cur := m.currentAuthority(); cur.id == state.id {
+		updated := *cur
+		updated.workloadPrincipals = maps.Clone(cur.workloadPrincipals)
+		if updated.workloadPrincipals == nil {
+			updated.workloadPrincipals = map[string]keyauthority.Authority{}
+		}
+		updated.workloadPrincipals[digest] = a
+		m.authority.Store(&updated)
 	}
 	m.mu.Unlock()
 	return a, nil

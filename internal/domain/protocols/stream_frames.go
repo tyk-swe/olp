@@ -1,61 +1,292 @@
 package protocols
 
 import (
-	"encoding/json"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-func (t *streamTranslator) frame(frame []byte) error {
-	return sse.Decode(strings.NewReader(string(frame)), max(t.limit, len(frame)), func(event sse.Frame) error {
-		if event.Data == "[DONE]" {
-			return nil
-		}
-		f, e := object([]byte(event.Data))
-		if e != nil {
-			return protocolError("invalid translated event")
-		}
-		switch t.source {
-		case wire.Chat:
-			return t.chatFrame(f)
-		case wire.Responses:
-			return t.responsesFrame(f)
-		case wire.Anthropic:
-			return t.anthropicFrame(f)
-		case wire.Gemini:
-			return t.geminiFrame(f)
-		case "bedrock":
-			return t.bedrockFrame(f)
-		}
+func (t *streamTranslator) frameDoc(doc oif.Document, kind string) error {
+	if !doc.Valid() {
 		return nil
-	})
+	}
+	root := doc.Root()
+	if root.Kind() != oif.Object {
+		return protocolError("invalid translated event")
+	}
+	switch t.source {
+	case wire.Chat:
+		return t.chatFrameVal(root)
+	case wire.Responses:
+		return t.responsesFrameVal(root)
+	case wire.Anthropic:
+		return t.anthropicFrameVal(root)
+	case wire.Gemini:
+		return t.geminiFrameVal(root)
+	case "bedrock":
+		return t.bedrockFrameVal(kind, root)
+	}
+	return nil
 }
 
-func (t *streamTranslator) chatFrame(f Object) error {
-	if e := t.start(str(f["id"])); e != nil {
+func (t *streamTranslator) chatFrameVal(root oif.Value) error {
+	if e := t.start(valueStr(field(root, "id"))); e != nil {
 		return e
 	}
-	for _, v := range arr(f["choices"]) {
-		choice, _ := object(v)
-		idx, _ := position(choice["index"])
+	choices := field(root, "choices")
+	for i := range choices.Len() {
+		choice := choices.Elem(i)
+		idx, _ := valuePosition(field(choice, "index"))
 		if idx != 0 {
 			return protocolError("translation requires one candidate")
 		}
-		delta, _ := optionalObject(choice["delta"])
-		if e := t.refusalDelta(str(delta["refusal"])); e != nil {
+		if e := t.chatChoiceVal(choice); e != nil {
 			return e
 		}
-		if e := t.textDelta(str(delta["content"])); e != nil {
+	}
+	return nil
+}
+
+func (t *streamTranslator) chatChoiceVal(choice oif.Value) error {
+	delta := field(choice, "delta")
+	if delta.Kind() != oif.Object {
+		return nil
+	}
+	if refusal := valueStr(field(delta, "refusal")); refusal != "" {
+		if e := t.refusalDelta(refusal); e != nil {
 			return e
 		}
-		for _, v := range arr(delta["tool_calls"]) {
-			call, _ := object(v)
-			index, _ := position(call["index"])
-			fun, _ := optionalObject(call["function"])
-			if e := t.toolDelta(index, str(call["id"]), str(fun["name"]), str(fun["arguments"])); e != nil {
+	}
+	if content := valueStr(field(delta, "content")); content != "" {
+		if e := t.textDelta(content); e != nil {
+			return e
+		}
+	}
+	calls := field(delta, "tool_calls")
+	for j := range calls.Len() {
+		call := calls.Elem(j)
+		index, _ := valuePosition(field(call, "index"))
+		fun := field(call, "function")
+		if e := t.toolDelta(index, valueStr(field(call, "id")), valueStr(field(fun, "name")), valueStr(field(fun, "arguments"))); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
+	if response := field(root, "response"); presentValue(response) {
+		if response.Kind() != oif.Object {
+			return protocolError("expected response object")
+		}
+		if e := t.start(valueStr(field(response, "id"))); e != nil {
+			return e
+		}
+	}
+	switch valueStr(field(root, "type")) {
+	case "response.function_call_arguments.done":
+		index, _ := valuePosition(field(root, "output_index"))
+		call, present := t.calls[index]
+		if !present {
+			return protocolError("Responses argument snapshot has no tool call")
+		}
+		return t.responseToolSnapshotValues(index, call.id, call.name, valueStr(field(root, "arguments")))
+	case "response.output_item.done":
+		item := field(root, "item")
+		if t.target == wire.Anthropic || t.target == wire.Chat {
+			if err := validateResponsesItemValue(item); err != nil {
+				return err
+			}
+		}
+		index, _ := valuePosition(field(root, "output_index"))
+		if err := t.responseItemSnapshotVal(index, item); err != nil {
+			return err
+		}
+		return nil
+	case "response.completed", "response.incomplete":
+		response := field(root, "response")
+		if t.target == wire.Anthropic || t.target == wire.Chat {
+			if err := validateResponsesOutputValue(response); err != nil {
+				return err
+			}
+		}
+		output := field(response, "output")
+		for index := range output.Len() {
+			if err := t.responseItemSnapshotVal(index, output.Elem(index)); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "response.refusal.delta":
+		index, _ := valuePosition(field(root, "output_index"))
+		return t.responseRefusalDelta(index, valueStr(field(root, "delta")))
+	case "response.output_text.delta":
+		index, _ := valuePosition(field(root, "output_index"))
+		return t.responseTextDelta(index, valueStr(field(root, "delta")))
+	case "response.output_item.added":
+		item := field(root, "item")
+		if item.Kind() == oif.Object && (t.target == wire.Anthropic || t.target == wire.Chat) {
+			if err := validateResponsesItemValue(item); err != nil {
+				return err
+			}
+		}
+		if valueStr(field(item, "type")) == "function_call" {
+			index, _ := valuePosition(field(root, "output_index"))
+			return t.toolDelta(index, valueStr(field(item, "call_id")), valueStr(field(item, "name")), valueStr(field(item, "arguments")))
+		}
+	case "response.function_call_arguments.delta":
+		index, _ := valuePosition(field(root, "output_index"))
+		return t.toolDelta(index, "", "", valueStr(field(root, "delta")))
+	}
+	return nil
+}
+
+func (t *streamTranslator) responseItemSnapshotVal(index int, item oif.Value) error {
+	switch valueStr(field(item, "type")) {
+	case "function_call":
+		return t.responseToolSnapshotValues(index, valueStr(field(item, "call_id")), valueStr(field(item, "name")), valueStr(field(item, "arguments")))
+	case "message":
+		var text, refusal strings.Builder
+		content := field(item, "content")
+		for i := range content.Len() {
+			part := content.Elem(i)
+			switch valueStr(field(part, "type")) {
+			case "output_text":
+				text.WriteString(valueStr(field(part, "text")))
+			case "refusal":
+				refusal.WriteString(valueStr(field(part, "refusal")))
+			}
+		}
+		return t.responseMessageSnapshotValues(index, text.String(), refusal.String())
+	}
+	return nil
+}
+
+func validateResponsesOutputValue(response oif.Value) error {
+	output := field(response, "output")
+	for i := range output.Len() {
+		item := output.Elem(i)
+		if item.Kind() != oif.Object {
+			return protocolError("invalid translated output item")
+		}
+		if err := validateResponsesItemValue(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateResponsesItemValue(item oif.Value) error {
+	switch valueStr(field(item, "type")) {
+	case "reasoning":
+		for i := range item.Len() {
+			m := item.MemberAt(i)
+			switch m.Name {
+			case "type", "id", "status":
+			case "summary":
+				if m.Value.Kind() != oif.Array || m.Value.Len() != 0 {
+					return protocolError("unrepresentable translated reasoning summary")
+				}
+			default:
+				return protocolError("unrepresentable translated reasoning state")
+			}
+		}
+		return nil
+	case "function_call":
+		return nil
+	case "message":
+		content := field(item, "content")
+		for i := range content.Len() {
+			part := content.Elem(i)
+			if part.Kind() != oif.Object {
+				return protocolError("unrepresentable translated response content")
+			}
+			kind := valueStr(field(part, "type"))
+			if kind != "output_text" && kind != "refusal" {
+				return protocolError("unrepresentable translated response content")
+			}
+		}
+		return nil
+	default:
+		return protocolError("unrepresentable translated output item")
+	}
+}
+
+func (t *streamTranslator) anthropicFrameVal(root oif.Value) error {
+	index, _ := valuePosition(field(root, "index"))
+	switch valueStr(field(root, "type")) {
+	case "message_start":
+		m := field(root, "message")
+		return t.start(valueStr(field(m, "id")))
+	case "content_block_start":
+		b := field(root, "content_block")
+		switch valueStr(field(b, "type")) {
+		case "text":
+			return t.textDelta(valueStr(field(b, "text")))
+		case "tool_use":
+			input := ""
+			if inVal := field(b, "input"); inVal.Kind() == oif.Object && inVal.Len() > 0 {
+				input = inVal.Raw()
+			}
+			return t.toolDelta(index, valueStr(field(b, "id")), valueStr(field(b, "name")), input)
+		}
+	case "content_block_delta":
+		d := field(root, "delta")
+		switch valueStr(field(d, "type")) {
+		case "text_delta":
+			return t.textDelta(valueStr(field(d, "text")))
+		case "input_json_delta":
+			return t.toolDelta(index, "", "", valueStr(field(d, "partial_json")))
+		}
+	}
+	return nil
+}
+
+func (t *streamTranslator) geminiFrameVal(root oif.Value) error {
+	if e := t.start(valueStr(field(root, "responseId"))); e != nil {
+		return e
+	}
+	candidates := field(root, "candidates")
+	for i := range candidates.Len() {
+		candidate := candidates.Elem(i)
+		index, _ := valuePosition(field(candidate, "index"))
+		if index != 0 {
+			return protocolError("translation requires one candidate")
+		}
+		if e := t.geminiCandidateVal(candidate); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+func (t *streamTranslator) geminiCandidateVal(candidate oif.Value) error {
+	content := field(candidate, "content")
+	parts := field(content, "parts")
+	for i := range parts.Len() {
+		part := parts.Elem(i)
+		if field(part, "thought").Raw() != "true" {
+			if text := valueStr(field(part, "text")); text != "" {
+				if e := t.textDelta(text); e != nil {
+					return e
+				}
+			}
+		}
+		if call := field(part, "functionCall"); presentValue(call) {
+			index := len(t.calls)
+			id := valueStr(field(call, "id"))
+			if id == "" {
+				id = "call_" + strconv.Itoa(index)
+			}
+			args := "{}"
+			if a := field(call, "args"); presentValue(a) {
+				args = a.Raw()
+			}
+			if e := t.toolDelta(index, id, valueStr(field(call, "name")), args); e != nil {
 				return e
 			}
 		}
@@ -63,137 +294,86 @@ func (t *streamTranslator) chatFrame(f Object) error {
 	return nil
 }
 
-func (t *streamTranslator) responsesFrame(f Object) error {
-	if response, e := optionalObject(f["response"]); e != nil {
-		return e
-	} else if response != nil {
-		if e := t.start(str(response["id"])); e != nil {
+func (t *streamTranslator) bedrockFrameVal(kind string, root oif.Value) error {
+	index, _ := valuePosition(field(root, "contentBlockIndex"))
+	switch kind {
+	case "messageStart":
+		return t.start("")
+	case "contentBlockStart":
+		start := field(root, "start")
+		if call := field(start, "toolUse"); call.Kind() == oif.Object {
+			return t.toolDelta(index, valueStr(field(call, "toolUseId")), valueStr(field(call, "name")), "")
+		}
+	case "contentBlockDelta":
+		delta := field(root, "delta")
+		if text := valueStr(field(delta, "text")); text != "" {
+			if e := t.textDelta(text); e != nil {
+				return e
+			}
+		}
+		if call := field(delta, "toolUse"); call.Kind() == oif.Object {
+			return t.toolDelta(index, "", "", valueStr(field(call, "input")))
+		}
+	}
+	return nil
+}
+
+func (t *streamTranslator) finishAnthropic(summary *wire.Completion) error {
+	for i := 0; i < t.nextBlock; i++ {
+		if e := t.send("content_block_stop", Object{"type": raw("content_block_stop"), "index": raw(i)}); e != nil {
 			return e
 		}
 	}
-	switch str(f["type"]) {
-	case "response.function_call_arguments.done":
-		index, _ := position(f["output_index"])
-		call, present := t.calls[index]
-		if !present {
-			return protocolError("Responses argument snapshot has no tool call")
-		}
-		return t.responseToolSnapshot(index, Object{"type": raw("function_call"), "call_id": raw(call.id), "name": raw(call.name), "arguments": f["arguments"]})
-	case "response.output_item.done":
-		item, _ := object(f["item"])
-		if t.target == wire.Anthropic || t.target == wire.Chat {
-			if err := validateResponsesItem(item); err != nil {
-				return err
-			}
-		}
-		index, _ := position(f["output_index"])
-		if err := t.responseToolSnapshot(index, item); err != nil {
-			return err
-		}
-		return t.responseMessageSnapshot(index, item)
-	case "response.completed", "response.incomplete":
-		response, _ := object(f["response"])
-		if t.target == wire.Anthropic || t.target == wire.Chat {
-			if err := validateResponsesOutput(response); err != nil {
-				return err
-			}
-		}
-		for index, value := range arr(response["output"]) {
-			item, _ := object(value)
-			if err := t.responseToolSnapshot(index, item); err != nil {
-				return err
-			}
-			if err := t.responseMessageSnapshot(index, item); err != nil {
-				return err
-			}
-		}
-		return nil
-	case "response.refusal.delta":
-		index, _ := position(f["output_index"])
-		return t.responseRefusalDelta(index, str(f["delta"]))
-	case "response.output_text.delta":
-		index, _ := position(f["output_index"])
-		return t.responseTextDelta(index, str(f["delta"]))
-	case "response.output_item.added":
-		item, _ := optionalObject(f["item"])
-		if t.target == wire.Anthropic || t.target == wire.Chat {
-			if err := validateResponsesItem(item); err != nil {
-				return err
-			}
-		}
-		if str(item["type"]) == "function_call" {
-			index, _ := position(f["output_index"])
-			return t.toolDelta(index, str(item["call_id"]), str(item["name"]), str(item["arguments"]))
-		}
-	case "response.function_call_arguments.delta":
-		index, _ := position(f["output_index"])
-		return t.toolDelta(index, "", "", str(f["delta"]))
+	reason := "end_turn"
+	switch summary.FinishReason {
+	case "tool_calls":
+		reason = "tool_use"
+	case "length":
+		reason = "max_tokens"
+	case "content_filter":
+		reason = "refusal"
 	}
-	return nil
-}
-
-func (t *streamTranslator) anthropicFrame(f Object) error {
-	index, _ := position(f["index"])
-	switch str(f["type"]) {
-	case "message_start":
-		m, _ := object(f["message"])
-		return t.start(str(m["id"]))
-	case "content_block_start":
-		b, _ := object(f["content_block"])
-		switch str(b["type"]) {
-		case "text":
-			return t.textDelta(str(b["text"]))
-		case "tool_use":
-			input := ""
-			if value, err := object(b["input"]); err == nil && len(value) > 0 {
-				input = string(b["input"])
-			}
-			return t.toolDelta(index, str(b["id"]), str(b["name"]), input)
-		}
-	case "content_block_delta":
-		d, _ := object(f["delta"])
-		switch str(d["type"]) {
-		case "text_delta":
-			return t.textDelta(str(d["text"]))
-		case "input_json_delta":
-			return t.toolDelta(index, "", "", str(d["partial_json"]))
-		}
+	f := Object{"type": raw("message_delta"), "delta": raw(map[string]any{"stop_reason": reason, "stop_sequence": nil})}
+	if summary.Usage != nil {
+		f["usage"] = raw(map[string]int64{"input_tokens": summary.Usage.InputTokens, "output_tokens": summary.Usage.OutputTokens})
 	}
-	return nil
-}
-
-func (t *streamTranslator) geminiFrame(f Object) error {
-	if e := t.start(str(f["responseId"])); e != nil {
+	if e := t.send("message_delta", f); e != nil {
 		return e
 	}
-	for _, v := range arr(f["candidates"]) {
-		candidate, _ := object(v)
-		index, _ := position(candidate["index"])
-		if index != 0 {
-			return protocolError("translation requires one candidate")
+	return t.send("message_stop", Object{"type": raw("message_stop")})
+}
+
+func (t *streamTranslator) finishResponses(summary *wire.Completion) error {
+	output := make([]Object, t.nextBlock)
+	if t.textBlock != nil {
+		index := *t.textBlock
+		part := Object{"type": raw("output_text"), "text": raw(t.text.String()), "annotations": raw([]any{})}
+		if e := t.send("response.output_text.done", Object{"type": raw("response.output_text.done"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "text": raw(t.text.String())}); e != nil {
+			return e
 		}
-		content, _ := optionalObject(candidate["content"])
-		for _, v := range arr(content["parts"]) {
-			part, _ := object(v)
-			var thought bool
-			_ = json.Unmarshal(part["thought"], &thought)
-			if !thought {
-				if e := t.textDelta(str(part["text"])); e != nil {
-					return e
-				}
-			}
-			if present(part["functionCall"]) {
-				call, _ := object(part["functionCall"])
-				index := len(t.calls)
-				id := str(call["id"])
-				if id == "" {
-					id = "call_" + strconv.Itoa(index)
-				}
-				if e := t.toolDelta(index, id, str(call["name"]), string(geminiArguments(call["args"]))); e != nil {
-					return e
-				}
-			}
+		if e := t.send("response.content_part.done", Object{"type": raw("response.content_part.done"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "part": raw(part)}); e != nil {
+			return e
+		}
+		output[index] = Object{"id": raw("msg_" + t.id), "type": raw("message"), "role": raw("assistant"), "status": raw("completed"), "content": raw([]Object{part})}
+	}
+	for _, i := range slices.Sorted(maps.Keys(t.calls)) {
+		call := t.calls[i]
+		index := t.blocks[i]
+		if e := t.send("response.function_call_arguments.done", Object{"type": raw("response.function_call_arguments.done"), "item_id": raw("fc_" + call.id), "output_index": raw(index), "arguments": raw(call.arguments.String())}); e != nil {
+			return e
+		}
+		output[index] = Object{"id": raw("fc_" + call.id), "type": raw("function_call"), "status": raw("completed"), "call_id": raw(call.id), "name": raw(call.name), "arguments": raw(call.arguments.String())}
+	}
+	if e := t.finishRefusal(output); e != nil {
+		return e
+	}
+	for i, item := range output {
+		if e := t.send("response.output_item.done", Object{"type": raw("response.output_item.done"), "output_index": raw(i), "item": raw(item)}); e != nil {
+			return e
 		}
 	}
-	return nil
+	f, _ := object(renderCompletion(summary, t.target, t.route))
+	f["output"] = raw(output)
+	kind := "response." + str(f["status"])
+	return t.send(kind, Object{"type": raw(kind), "response": raw(f)})
 }

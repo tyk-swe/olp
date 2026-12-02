@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -9,38 +8,26 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
-
-// wire.ErrEventTooLarge marks a streamed event over the configured cap.
 
 var errStreamComplete = errors.New("terminal stream event delivered")
 
-// responseProjectionError carries a refusal after native Responses grammar and
-// accounting have been validated. Native observers still own that evidence;
-// client projection cannot undo provider work.
 type responseProjectionError struct{ cause error }
 
 func (e *responseProjectionError) Error() string { return e.cause.Error() }
 func (e *responseProjectionError) Unwrap() error { return e.cause }
 
-// IsResponseProjectionError reports a local overlay refusal after native
-// Responses grammar and accounting have already been validated.
 func IsResponseProjectionError(err error) bool {
 	_, found := errors.AsType[*responseProjectionError](err)
 	return found
 }
 
-// wire.Emit receives one encoded client frame. The first call marks the point of
-// no return: callers commit the response to the client there.
-
 // Stream decodes an upstream event stream for the family, validates each event,
 // rewrites model names, and reports the completion summary.
-// On failure, the partial summary preserves usage observed before the error.
 func Stream(family wire.Format, r io.Reader, maxEventBytes int, route string) (*wire.Completion, error) {
-	return stream(family, family, r, maxEventBytes, route, true, true, func([]byte) error { return nil }, nil, 0)
+	return stream(family, family, r, maxEventBytes, route, true, true, func([]byte) error { return nil }, nil, nil, 0)
 }
 
 func StreamMetadataEvents(family, target wire.Format, r io.Reader, maxEventBytes int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, expectedChoices ...int64) (*wire.Completion, error) {
@@ -48,37 +35,70 @@ func StreamMetadataEvents(family, target wire.Format, r io.Reader, maxEventBytes
 	if len(expectedChoices) != 0 {
 		expected = expectedChoices[0]
 	}
-	return stream(family, target, r, maxEventBytes, route, includeUsage, false, emit, observe, expected)
+	return stream(family, target, r, maxEventBytes, route, includeUsage, false, emit, nil, observe, expected)
 }
 
-func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route string, includeUsage, collect bool, emit wire.Emit, observe func(oif.Event) error, expected int64) (*wire.Completion, error) {
+// StreamDocuments validates an upstream event stream and invokes emitDoc with
+// each parsed document (or done=true for [DONE]) without serializing an SSE frame.
+func StreamDocuments(family, target wire.Format, r io.Reader, maxEventBytes int, route string, includeUsage bool, emitDoc func(oif.Document, bool) error, observe func(oif.Event) error, expectedChoices ...int64) (*wire.Completion, error) {
+	expected := int64(0)
+	if len(expectedChoices) != 0 {
+		expected = expectedChoices[0]
+	}
+	return stream(family, target, r, maxEventBytes, route, includeUsage, false, nil, emitDoc, observe, expected)
+}
+
+func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route string, includeUsage, collect bool, emit wire.Emit, emitDoc func(oif.Document, bool) error, observe func(oif.Event) error, expected int64) (*wire.Completion, error) {
 	var s streamer
 	var encoded []byte
+	var emitPendingDoc bool
+	var pendingDoc oif.Document
+	var pendingDone bool
 	retain := func(frame []byte) error { encoded = frame; return nil }
+	retainDoc := func(doc oif.Document, done bool) error {
+		emitPendingDoc = true
+		pendingDoc = doc
+		pendingDone = done
+		return nil
+	}
+	quotedRoute := quoteJSON(route)
 	switch family {
 	case wire.Completions, wire.Chat, wire.MistralFIM:
-		// Fill-in-the-middle streams chat completion chunks.
-		// Bound distinct-choice bookkeeping as well as individual wire events.
-		s = &chatStream{legacy: family == wire.Completions, exactUsage: target == wire.Completions, route: route, includeUsage: includeUsage, collect: collect, maxChoices: max(1, maxEventBytes/16), expected: expected, emit: retain}
+		cs := &chatStream{
+			legacy: family == wire.Completions, exactUsage: target == wire.Completions,
+			route: route, quotedRoute: quotedRoute, includeUsage: includeUsage, collect: collect,
+			maxChoices: max(1, maxEventBytes/16), expected: expected, emit: retain,
+		}
+		if emitDoc != nil {
+			cs.emitDoc = retainDoc
+		}
+		s = cs
 	case wire.Responses:
-		s = &responsesStream{route: route, collect: collect, emit: retain}
+		rs := &responsesStream{route: route, quotedRoute: quotedRoute, collect: collect, emit: retain}
+		if emitDoc != nil {
+			rs.emitDoc = retainDoc
+		}
+		s = rs
 	default:
 		return nil, errors.New("unknown request family")
 	}
+	var scratch oif.Parser
+	needEvent := observe != nil
 	sequence := uint64(0)
 	err := sse.Decode(r, maxEventBytes, func(frame sse.Frame) error {
-		event, err := LiftSSE(family, frame, sequence, maxEventBytes)
+		doc, event, err := ParseStreamFrame(&scratch, family, frame, sequence, maxEventBytes, needEvent)
 		if err != nil {
 			return err
 		}
 		sequence++
 		encoded = nil
-		if event.Source().Valid() {
-			frame.Data = event.Source().Raw()
-		} else {
+		emitPendingDoc = false
+		if doc.Valid() {
+			frame.Data = doc.Raw()
+		} else if needEvent {
 			frame.Data = event.Control()
 		}
-		parsed := s.frame(frame, event)
+		parsed := s.frame(frame, doc)
 		projection, projectionFailed := errors.AsType[*responseProjectionError](parsed)
 		if parsed != nil && !errors.Is(parsed, errStreamComplete) && !projectionFailed {
 			return parsed
@@ -91,7 +111,11 @@ func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route st
 		if projectionFailed {
 			return projection
 		}
-		if encoded != nil {
+		if emitDoc != nil && emitPendingDoc {
+			if err := emitDoc(pendingDoc, pendingDone); err != nil {
+				return err
+			}
+		} else if encoded != nil {
 			if err := emit(encoded); err != nil {
 				return err
 			}
@@ -112,7 +136,7 @@ func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route st
 }
 
 type streamer interface {
-	frame(sse.Frame, oif.Event) error
+	frame(sse.Frame, oif.Document) error
 	finish() (*wire.Completion, error)
 }
 
@@ -129,7 +153,9 @@ type chatStream struct {
 	maxChoices   int
 	expected     int64
 	route        string
+	quotedRoute  string
 	emit         wire.Emit
+	emitDoc      func(oif.Document, bool) error
 	done         bool
 	finished     map[int64]bool
 	text         strings.Builder
@@ -139,24 +165,30 @@ type chatStream struct {
 	c            wire.Completion
 }
 
-func (s *chatStream) frame(f sse.Frame, event oif.Event) error {
+func (s *chatStream) frame(f sse.Frame, doc oif.Document) error {
 	if f.Data == "[DONE]" {
 		if err := s.checkFinishedChoices(); err != nil {
 			return err
 		}
 		s.c.UsageComplete = s.c.Usage != nil
 		s.done = true
+		if s.emitDoc != nil {
+			if err := s.emitDoc(oif.Document{}, true); err != nil {
+				return err
+			}
+			return errStreamComplete
+		}
 		if err := s.emit([]byte("data: [DONE]\n\n")); err != nil {
 			return err
 		}
 		return errStreamComplete
 	}
-	fields := event.Source().Fields()
-	if fields == nil {
+	root := doc.Root()
+	if root.Kind() != oif.Object {
 		return &wire.ProtocolError{Detail: "chunk is not a JSON object"}
 	}
-	if raw, present := fields["error"]; present && !isNull(raw) {
-		if upstream := errorObject(raw); upstream != nil {
+	if errVal, present := root.Lookup("error"); present && errVal.Kind() != oif.Null {
+		if upstream := errorObjectValue(errVal); upstream != nil {
 			return upstream
 		}
 	}
@@ -164,26 +196,31 @@ func (s *chatStream) frame(f sse.Frame, event oif.Event) error {
 	if s.legacy {
 		expected = "text_completion"
 	}
-	if kind, ok := stringField(fields, "object"); ok && kind != expected {
+	if kind, ok := valueString(root, "object"); ok && kind != expected {
 		return &wire.ProtocolError{Detail: "unexpected object " + kind}
 	}
 	if s.c.UpstreamID == "" {
-		s.c.UpstreamID, _ = stringField(fields, "id")
+		if id, ok := valueString(root, "id"); ok {
+			s.c.UpstreamID = strings.Clone(id)
+		}
 	}
 	if s.c.ProviderModel == "" {
-		s.c.ProviderModel, _ = stringField(fields, "model")
+		if model, ok := valueString(root, "model"); ok {
+			s.c.ProviderModel = strings.Clone(model)
+		}
 	}
-	choices, _ := event.Source().Root().Lookup("choices")
+	choices, _ := root.Lookup("choices")
 	if choices.Kind() != oif.Array {
 		return &wire.ProtocolError{Detail: "chunk has no choices array"}
 	}
-	items := choices.Elements()
-	for _, item := range items {
-		if err := s.choice(item); err != nil {
+	choiceCount := choices.Len()
+	for i := range choiceCount {
+		if err := s.choice(choices.Elem(i)); err != nil {
 			return err
 		}
 	}
-	usage, err := chatUsage(fields, s.exactUsage)
+	usageVal, _ := root.Lookup("usage")
+	usage, err := chatUsageValue(usageVal, s.exactUsage)
 	if err != nil {
 		return err
 	}
@@ -191,20 +228,13 @@ func (s *chatStream) frame(f sse.Frame, event oif.Event) error {
 		s.c.Usage = usage
 		s.c.UsageComplete = s.expected <= 1 || s.checkFinishedChoices() == nil
 	}
-	if !s.includeUsage {
-		if usage != nil && len(items) == 0 {
-			return nil
-		}
-		delete(fields, "usage")
+	if !s.includeUsage && usage != nil && choiceCount == 0 {
+		return nil
 	}
-	if err := rewriteModel(fields, s.route); err != nil {
-		return err
+	if s.emitDoc != nil {
+		return s.emitDoc(doc, false)
 	}
-	encoded, err := json.Marshal(fields)
-	if err != nil {
-		return err
-	}
-	return s.emit(append(append([]byte("data: "), encoded...), '\n', '\n'))
+	return s.emit(spliceChatFrame(doc.Raw(), root, s.quotedRoute, !s.includeUsage))
 }
 
 func (s *chatStream) choice(choice oif.Value) error {
@@ -221,7 +251,6 @@ func (s *chatStream) choice(choice oif.Value) error {
 	}
 	reason, _ := choice.Lookup("finish_reason")
 	finish, hasFinish := reason.Chars()
-	// TGI uses an empty string on nonterminal legacy completion chunks.
 	if s.legacy && finish == "" {
 		hasFinish = false
 	}
@@ -245,7 +274,8 @@ func (s *chatStream) choice(choice oif.Value) error {
 			s.text.WriteString(content)
 			s.refusal.WriteString(refusal)
 		}
-		for _, call := range calls.Elements() {
+		for i := range calls.Len() {
+			call := calls.Elem(i)
 			if call.Kind() != oif.Object {
 				return &wire.ProtocolError{Detail: "tool call delta is not an object"}
 			}
@@ -304,7 +334,11 @@ func chatIndex(value oif.Value) (int64, bool) {
 	if value.Kind() != oif.Number {
 		return 0, false
 	}
-	index, err := strconv.ParseInt(value.Raw(), 10, 64)
+	raw := value.Raw()
+	if len(raw) == 1 && raw[0] >= '0' && raw[0] <= '9' {
+		return int64(raw[0] - '0'), true
+	}
+	index, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || index < 0 {
 		return 0, false
 	}
@@ -350,20 +384,21 @@ func (s *chatStream) finish() (*wire.Completion, error) {
 type responsesStream struct {
 	collect     bool
 	route       string
+	quotedRoute string
 	emit        wire.Emit
+	emitDoc     func(oif.Document, bool) error
 	done        bool
 	terminalErr error
 	c           *wire.Completion
 	upstreamID  string
 }
 
-func (s *responsesStream) frame(f sse.Frame, event oif.Event) error {
-	source := event.Source()
-	fields := source.Fields()
-	if fields == nil {
+func (s *responsesStream) frame(f sse.Frame, source oif.Document) error {
+	root := source.Root()
+	if root.Kind() != oif.Object {
 		return &wire.ProtocolError{Detail: "event is not a JSON object"}
 	}
-	kind, ok := stringField(fields, "type")
+	kind, ok := valueString(root, "type")
 	if !ok || kind == "" || strings.ContainsAny(kind, "\r\n\x00") {
 		return &wire.ProtocolError{Detail: "event has an invalid type"}
 	}
@@ -371,24 +406,36 @@ func (s *responsesStream) frame(f sse.Frame, event oif.Event) error {
 		return &wire.ProtocolError{Detail: "event name disagrees with type"}
 	}
 	if kind == "error" {
-		upstream := errorObject(fields["error"])
+		errVal, _ := root.Lookup("error")
+		upstream := errorObjectValue(errVal)
 		if upstream == nil {
 			upstream = &wire.UpstreamError{Message: "upstream reported an error"}
 		}
 		s.terminalErr, s.done = upstream, true
 	}
-	observed, err := observeResponseEventUsage(event, fields, kind)
+	eventName := ""
+	if f.Event != nil {
+		eventName = *f.Event
+	}
+	observed, err := observeResponseEventValue(eventName, root, kind)
 	if err != nil {
 		return err
 	}
+	payload := source.Raw()
 	if observed.lifecycle {
-		source, err = s.applyLifecycle(event, source, kind, observed)
+		payload, err = s.applyLifecycle(source, kind, observed)
 		if err != nil {
 			return err
 		}
 	}
-	if err := s.emit(encodeResponsesSSEFrame(f, kind, source.Raw())); err != nil {
-		return err
+	if s.emitDoc != nil {
+		if err := s.emitDoc(source, false); err != nil {
+			return err
+		}
+	} else {
+		if err := s.emit(encodeResponsesSSEFrame(f, kind, payload)); err != nil {
+			return err
+		}
 	}
 	if s.done {
 		return errStreamComplete
@@ -396,30 +443,27 @@ func (s *responsesStream) frame(f sse.Frame, event oif.Event) error {
 	return nil
 }
 
-func (s *responsesStream) applyLifecycle(event oif.Event, source oif.Document, kind string, observed responseEventUsage) (oif.Document, error) {
+func (s *responsesStream) applyLifecycle(source oif.Document, kind string, observed responseEventValue) (string, error) {
 	response := observed.response
-	id, present := event.Source().Lookup("/response/id")
-	upstreamID, valid := id.Text()
+	idVal, present := response.Lookup("id")
+	upstreamID, valid := idVal.Chars()
 	if s.upstreamID != "" && (!present || !valid || upstreamID != s.upstreamID) {
-		return source, &wire.ProtocolError{Detail: "response identity changed during the stream"}
+		return source.Raw(), &wire.ProtocolError{Detail: "response identity changed during the stream"}
 	}
 	if present && valid && upstreamID != "" {
-		s.upstreamID = upstreamID
+		s.upstreamID = strings.Clone(upstreamID)
 	}
 	if wire.IsTerminalResponseEvent(kind) {
-		completion, err := responseSummaryWithUsage(response, observed.usage.Usage)
+		completion, err := responseSummaryValue(response, observed.usage.Usage, s.collect)
 		if err != nil {
-			return source, err
+			return source.Raw(), err
 		}
-		if !s.collect {
-			completion.OutputText, completion.Refusal, completion.ToolCalls = "", "", nil
-		}
-		terminalErr := terminalResponseError(response)
+		terminalErr := terminalResponseErrorValue(response)
 		if terminalErr != nil && kind != "response.failed" {
-			return source, terminalErr
+			return source.Raw(), terminalErr
 		}
 		if _, invalid := errors.AsType[*wire.ProtocolError](terminalErr); invalid {
-			return source, terminalErr
+			return source.Raw(), terminalErr
 		}
 		if kind == "response.failed" && terminalErr == nil {
 			terminalErr = &wire.UpstreamError{Message: "upstream reported a failed response"}
@@ -439,41 +483,23 @@ func (s *responsesStream) applyLifecycle(event oif.Event, source oif.Document, k
 		}
 		if !s.c.UsageComplete {
 			s.c.Usage = observed.usage.Usage
-			s.c.UpstreamID, _ = stringField(response, "id")
-			s.c.ProviderModel, _ = stringField(response, "model")
+			if id, ok := valueString(response, "id"); ok {
+				s.c.UpstreamID = strings.Clone(id)
+			}
+			if model, ok := valueString(response, "model"); ok {
+				s.c.ProviderModel = strings.Clone(model)
+			}
 		}
 	}
-	if _, present := source.Lookup("/response/model"); present {
-		bound, marshalErr := json.Marshal(s.route)
-		if marshalErr != nil {
-			return source, marshalErr
+	raw := source.Raw()
+	if modelVal, present := response.Lookup("model"); present {
+		start, end := modelVal.Bounds()
+		if len(raw)-(end-start)+len(s.quotedRoute) > source.Limits().MaxBytes {
+			return raw, &responseProjectionError{cause: &oif.SourceError{Code: "byte_limit"}}
 		}
-		var err error
-		source, err = oif.Apply(source, []oif.Change{{Pointer: "/response/model", Value: string(bound), Origin: oif.IdentityBinding, Reason: "published response model"}})
-		if err != nil {
-			return source, &responseProjectionError{cause: err}
-		}
+		return raw[:start] + s.quotedRoute + raw[end:], nil
 	}
-	return source, nil
-}
-
-func encodeResponsesSSEFrame(f sse.Frame, kind string, encoded string) []byte {
-	frame := make([]byte, 0, len(kind)+len(encoded)+48)
-	if f.ID != nil {
-		frame = append(frame, "id: "...)
-		frame = append(frame, *f.ID...)
-		frame = append(frame, '\n')
-	}
-	if f.RetryMS != nil {
-		frame = append(frame, "retry: "...)
-		frame = strconv.AppendUint(frame, *f.RetryMS, 10)
-		frame = append(frame, '\n')
-	}
-	frame = append(frame, "event: "...)
-	frame = append(frame, kind...)
-	frame = append(frame, "\ndata: "...)
-	frame = append(frame, strings.ReplaceAll(encoded, "\n", " ")...)
-	return append(frame, '\n', '\n')
+	return raw, nil
 }
 
 func (s *responsesStream) finish() (*wire.Completion, error) {

@@ -29,7 +29,7 @@ func CaptureRates(ctx context.Context, q database.Queryer, now time.Time) ([]pro
 		return nil, err
 	}
 	invoices, err := windowInvoices(ctx, q, window, currency)
-	if err != nil {
+	if err != nil || len(invoices) == 0 {
 		return nil, err
 	}
 	providers := make([]uuid.UUID, len(invoices))

@@ -15,33 +15,35 @@ import (
 )
 
 type candidateEvaluator struct {
-	source    selectionSource
-	route     Route
-	routeID   uuid.UUID
-	operation string
-	surface   string
-	mode      string
-	affinity  []byte
-	policy    EffectivePolicy
-	chosen    selection
-	options   Options
-	now       time.Time
+	source      selectionSource
+	route       Route
+	routeID     uuid.UUID
+	operation   string
+	surface     string
+	mode        string
+	affinity    []byte
+	policy      EffectivePolicy
+	chosen      selection
+	options     Options
+	now         time.Time
+	lazyPrepare bool
 }
 
 // evaluateCandidates preserves admission order: published eligibility and
 // source constraints precede preparation, then effective request constraints.
-func evaluateCandidates(s selectionSource, route Route, operation, surface, mode string, affinity []byte, policy EffectivePolicy, chosen selection, options Options) ([]rankedCandidate, error) {
+func evaluateCandidates(s selectionSource, route Route, operation, surface, mode string, affinity []byte, policy EffectivePolicy, chosen selection, options Options, lazyPrepare bool) ([]rankedCandidate, error) {
 	now := options.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
-	routeID, e := uuid.Parse(route.RoutingID)
+	routeID, e := route.routingUUID.resolve(route.RoutingID)
 	if e != nil {
 		return nil, &SelectionError{Code: NoEligibleTargets}
 	}
 	eval := candidateEvaluator{
 		source: s, route: route, routeID: routeID, operation: operation, surface: surface,
 		mode: mode, affinity: affinity, policy: policy, chosen: chosen, options: options, now: now,
+		lazyPrepare: lazyPrepare,
 	}
 	rows := make([]rankedCandidate, 0, len(route.Targets))
 	for _, target := range route.Targets {
@@ -52,7 +54,8 @@ func evaluateCandidates(s selectionSource, route Route, operation, surface, mode
 
 func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	provider, exists := e.source.lookupProvider(target.ProviderID)
-	row := rankedCandidate{provider: provider, decision: Decision{TargetID: target.ID, ProviderID: target.ProviderID, UpstreamModel: target.ProviderModel, Priority: target.Priority, Strategy: e.policy.Strategy, Shadow: target.Shadow != nil}, order: len(e.policy.Preferences.Order), shadow: target.Shadow != nil}
+	metadata, _ := provider.lookupMetadata(target.ProviderModel)
+	row := rankedCandidate{provider: provider, target: target, metadata: metadata, decision: Decision{TargetID: target.ID, ProviderID: target.ProviderID, UpstreamModel: target.ProviderModel, Priority: target.Priority, Strategy: e.policy.Strategy, Shadow: target.Shadow != nil}, order: len(e.policy.Preferences.Order), shadow: target.Shadow != nil}
 	if e.chosen.selector != nil && !row.shadow {
 		row.decision.Selector = &e.chosen.selector.ID
 	}
@@ -60,7 +63,6 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	if provider.VendorID != "" {
 		row.decision.VendorID = &provider.VendorID
 	}
-	metadata, _ := provider.Metadata(target.ProviderModel)
 	connectionRegion := provider.CloudRegion
 	if connectionRegion == "" && metadata.Region != nil {
 		connectionRegion = *metadata.Region
@@ -72,7 +74,7 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	row.decision.ContextLength = metadata.ContextLength
 	row.decision.MaxOutputTokens = metadata.MaxOutputTokens
 	demand := e.options.TokenDemand
-	if e.options.Demand != nil {
+	if e.options.Demand != nil && (!e.options.Live || e.options.EstimateCost || metadata.ContextLength != nil || metadata.MaxOutputTokens != nil) {
 		demand = e.options.Demand(provider, target)
 	}
 	if demand != nil {
@@ -88,7 +90,7 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	}
 	row.decision.Performance = e.options.Inputs.Metrics(provider.ID, target.ProviderModel, e.operation, e.mode, e.now)
 	reason := e.qualify(&row, provider, exists, target, metadata, demand)
-	targetID, err := uuid.Parse(target.RoutingID)
+	targetID, err := target.routingUUID.resolve(target.RoutingID)
 	if err != nil {
 		reason = "target_unknown"
 	}
@@ -153,7 +155,7 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 			reason = noSlotReason(row.skipped)
 		}
 	}
-	if reason == "" && e.options.Prepare != nil {
+	if reason == "" && e.options.Prepare != nil && !e.lazyPrepare {
 		reason = e.applyPrepared(row, provider, target, metadata)
 	}
 	if reason == "" && e.options.WorstCost != nil && (e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation") {
@@ -162,11 +164,56 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 		}
 	}
 	if reason == "" && e.policy.MaxCost != nil && e.options.WorstCost != nil && provider.CommitmentAt(e.now) == nil {
-		if row.bound == nil || !lessOrEqual(strptr(row.bound.Cost.String()), e.policy.MaxCost) {
+		if row.bound == nil {
 			reason = "cost_limit_exceeded"
+		} else {
+			costStr := row.bound.Cost.String()
+			ok := lessOrEqual(&costStr, e.policy.MaxCost)
+			if e.policy.maxCostRat.set {
+				ok = lessOrEqualRat(&costStr, e.policy.maxCostRat)
+			}
+			if !ok {
+				reason = "cost_limit_exceeded"
+			}
 		}
 	}
 	return reason
+}
+
+func CheckPrepared(policy EffectivePolicy, provider Provider, model string, price *rates.RoutingPrice, prepared *CandidatePreparation) string {
+	if prepared == nil {
+		return ""
+	}
+	metadata, _ := provider.lookupMetadata(model)
+	if reason := capacityReason(metadata, prepared.Demand); reason != "" {
+		return reason
+	}
+	return constraintReason(policy, provider, metadata, price, prepared.Parameters)
+}
+
+func prepareRankedCandidates(rows []rankedCandidate, policy EffectivePolicy, options Options) bool {
+	eval := candidateEvaluator{policy: policy, options: options, now: options.Now}
+	foundPrimary := false
+	anyFailed := false
+	for i := range rows {
+		row := &rows[i]
+		if !row.decision.Eligible {
+			continue
+		}
+		if !row.shadow && foundPrimary {
+			continue
+		}
+		if reason := eval.applyPrepared(row, row.provider, row.target, row.metadata); reason != "" {
+			row.decision.Eligible = false
+			row.decision.Reason = &reason
+			anyFailed = true
+			continue
+		}
+		if !row.shadow {
+			foundPrimary = true
+		}
+	}
+	return anyFailed
 }
 
 func (e candidateEvaluator) applyPrepared(row *rankedCandidate, provider Provider, target Target, metadata ModelMetadata) string {
@@ -399,7 +446,7 @@ func saturatingSum(a, b int64) int64 {
 }
 
 func constraintReason(policy EffectivePolicy, p Provider, m ModelMetadata, price *rates.RoutingPrice, parameters Names) string {
-	for _, c := range policy.Constraints {
+	for i, c := range policy.Constraints {
 		if c.Only != nil && !anySelector(c.Only, p) {
 			return "provider_not_allowed"
 		}
@@ -430,10 +477,14 @@ func constraintReason(policy EffectivePolicy, p Provider, m ModelMetadata, price
 				}
 			}
 		}
-		if len(c.MaxPrice) > 0 && string(c.MaxPrice) != "null" {
+		if i < len(policy.ceilings) && policy.ceilings[i].active {
+			ceiling := policy.ceilings[i]
+			if ceiling.invalid || price == nil || !lessOrEqualRat(price.InputPerMillion, ceiling.input) || !lessOrEqualRat(price.OutputPerMillion, ceiling.output) || !lessOrEqualRat(price.UnitPrice, ceiling.unit) {
+				return "price_ceiling_exceeded_or_unknown"
+			}
+		} else if len(c.MaxPrice) > 0 && string(c.MaxPrice) != "null" {
 			var ceiling PriceCeiling
-			_ = json.Unmarshal(c.MaxPrice, &ceiling)
-			if price == nil || !lessOrEqual(price.InputPerMillion, ceiling.Input) || !lessOrEqual(price.OutputPerMillion, ceiling.Output) || !lessOrEqual(price.UnitPrice, ceiling.Unit) {
+			if json.Unmarshal(c.MaxPrice, &ceiling) != nil || price == nil || !lessOrEqual(price.InputPerMillion, ceiling.Input) || !lessOrEqual(price.OutputPerMillion, ceiling.Output) || !lessOrEqual(price.UnitPrice, ceiling.Unit) {
 				return "price_ceiling_exceeded_or_unknown"
 			}
 		}

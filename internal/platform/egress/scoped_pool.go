@@ -1,7 +1,6 @@
 package egress
 
 import (
-	"crypto/sha256"
 	"errors"
 	"net/http"
 	"reflect"
@@ -99,12 +98,18 @@ func (p *ScopedTransportPool) Client(scopeKey string, cfg FingerprintConfig, opt
 		p.mu.Unlock()
 		return entry.client, nil
 	}
+	p.mu.Unlock()
 	transport, err := p.policy.newFingerprintTransport(cfg, resolved)
 	if err != nil {
-		p.mu.Unlock()
 		return nil, err
 	}
 	client := transport.client()
+	p.mu.Lock()
+	if existing, ok := p.recent.get(key); ok {
+		p.mu.Unlock()
+		transport.retire()
+		return existing.client, nil
+	}
 	evicted, hadEvicted := p.recent.put(key, scopedPoolEntry{
 		scopeKey:  scopeKey,
 		client:    client,
@@ -187,7 +192,7 @@ func scopedPoolKey(scopeKey string, policy Policy, cfg FingerprintConfig, opts c
 	w.writeBool(cfg.DisableCompression)
 	w.writeBool(cfg.RawRedirects)
 	w.writeConnectionOptions(opts.connectionOptions)
-	secretDigest := sha256.Sum256(opts.secret)
+	secretDigest := digestSecret(opts.secret)
 	w.writeBytes(secretDigest[:])
 	w.writeUint64(uint64(opts.responseHeaderTimeout))
 	w.writeUint64(uint64(opts.sessionCacheCapacity))

@@ -57,7 +57,7 @@ func validateResponses(fields map[string]json.RawMessage, doc oif.Value) error {
 			return err
 		}
 	}
-	return toolsField(fields)
+	return toolsField(fields, doc)
 }
 
 // ValidateResponsesInput validates inline Responses input and rejects

@@ -247,17 +247,23 @@ func persistEventTx(ctx context.Context, tx pgx.Tx, accepted usage.AccountingEve
 		return Persisted{}, fmt.Errorf("persist request metadata anchor: %w", err)
 	}
 	supply := map[string]limits.Snapshot{}
+	charges := make([]factCharge, 0, len(validated.Attempts))
 	singleAttempt := len(validated.Attempts) == 1
 	for _, attempt := range validated.Attempts {
 		charge, err := insertFact(ctx, tx, ev, attempt, singleAttempt)
 		if err != nil {
 			return Persisted{}, err
 		}
+		charges = append(charges, charge)
 		if err = chargeSupply(ctx, tx, ev, attempt, charge, supply, supplyOwners); err != nil {
 			return Persisted{}, err
 		}
 	}
-	snapshots, err := applyCostDelta(ctx, tx, ev)
+	delta, err := sumFactCharges(ev.ObservedAt, charges)
+	if err != nil {
+		return Persisted{}, err
+	}
+	snapshots, err := applyComputedCostDelta(ctx, tx, ev, len(charges), delta)
 	if err != nil {
 		return Persisted{}, err
 	}

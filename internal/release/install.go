@@ -37,9 +37,7 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 			break
 		}
 	}
-	m.mu.RLock()
-	current := m.release.Sequence
-	m.mu.RUnlock()
+	current := m.Release().Sequence
 	if sequence <= current {
 		return nil
 	}
@@ -88,7 +86,7 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	}
 	release := &Release{ID: id, Sequence: sequence, Digest: digest, credentials: map[string][]byte{}}
 	m.mu.RLock()
-	candidate := &releaseCandidate{release: release, baseSequence: m.release.Sequence}
+	candidate := &releaseCandidate{release: release, baseSequence: m.Release().Sequence}
 	knownGrants := m.grants
 	m.mu.RUnlock()
 	if m.keys == nil {
@@ -260,7 +258,7 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 	}
 	refreshed := advancedGrants(grantProviders(candidate.release.Snapshot()), m.grants, candidate.grants)
 	m.serveGrantsLocked(candidate.grants)
-	m.release = candidate.release
+	m.release.Store(candidate.release)
 	m.mu.Unlock()
 	m.grantsRefreshed(refreshed)
 	return true, nil

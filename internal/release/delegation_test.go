@@ -195,7 +195,8 @@ func TestMemberConsentOffersOnlySharedResourcesUnderCurrentAuthority(t *testing.
 	binding := func(owner string, policy keyauthority.KeyPolicy) keyauthority.Authority {
 		return keyauthority.Authority{ProjectID: &owner, AgentPrincipal: true, Policy: policy}
 	}
-	manager := &Manager{authority: authorityState{
+	manager := &Manager{}
+	manager.authority.Store(&authorityState{
 		loaded: true, readAt: time.Now(), id: "current",
 		agentPrincipals: map[string]keyauthority.Authority{
 			"delegating": {ID: "delegating", ProjectID: &project, Policy: keyauthority.KeyPolicy{
@@ -222,7 +223,7 @@ func TestMemberConsentOffersOnlySharedResourcesUnderCurrentAuthority(t *testing.
 				"foreign": binding(otherProject, keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"alpha"}}),
 			},
 		}},
-	}}
+	})
 	resources := delegatableResources{routes: []string{"alpha", "beta", "gamma"}, toolsets: []string{"toolset", "unshared"}, agents: []string{"target"}}
 	options, err := manager.memberConsentOptions("current", project, "delegating", resources)
 	if err != nil {

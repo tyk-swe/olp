@@ -115,7 +115,8 @@ func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent keyauthority.
 	var memberID *string
 	var approved, approvedScopes, approvedToolsets, approvedAgents []string
 	var expiry time.Time
-	queryErr := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE consent_digest=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, m.auth.Digest(secrets.DelegationConsentDigest, consent)).Scan(&keyID, &project, &agentID, &revision, &approved, &expiry, &memberID, &approvedScopes, &approvedToolsets, &approvedAgents)
+	consentDigest := m.auth.Digest(secrets.DelegationConsentDigest, consent)
+	queryErr := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE consent_digest=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, consentDigest).Scan(&keyID, &project, &agentID, &revision, &approved, &expiry, &memberID, &approvedScopes, &approvedToolsets, &approvedAgents)
 	if errors.Is(queryErr, pgx.ErrNoRows) {
 		return DelegationGrant{}, ErrInvalidKey
 	}
@@ -148,15 +149,13 @@ func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent keyauthority.
 			return DelegationGrant{}, problem.Forbidden()
 		}
 	}
-	m.mu.RLock()
-	key, exists := m.authority.agentPrincipals[keyID]
-	m.mu.RUnlock()
+	key, exists := m.currentAuthority().agentPrincipals[keyID]
 	if !exists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") || !delegationResourcesAllowed(agent, key, bounds.AllowedRoutes, bounds.AllowedToolsets, bounds.AllowedAgents, time.Now()) {
 		return DelegationGrant{}, ErrInvalidKey
 	}
 	token := "olpd_" + secrets.Token()
 	expires := boundDelegationExpiry(boundDelegationExpiry(time.Now().Add(delegationTTL(bounds.TTLSeconds)), &expiry), agent.ExpiresAt)
-	if _, err := tx.Exec(ctx, `UPDATE olp.agent_delegations SET token_digest=$1,consent_digest=NULL,allowed_routes=COALESCE($2,'{}'::text[]),expires_at=$3,scopes=$5,allowed_toolsets=COALESCE($6,'{}'::text[]),allowed_agents=COALESCE($7,'{}'::text[]) WHERE consent_digest=$4`, m.auth.Digest(secrets.DelegationTokenDigest, token), bounds.AllowedRoutes, expires, m.auth.Digest(secrets.DelegationConsentDigest, consent), bounds.Scopes, bounds.AllowedToolsets, bounds.AllowedAgents); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE olp.agent_delegations SET token_digest=$1,consent_digest=NULL,allowed_routes=COALESCE($2,'{}'::text[]),expires_at=$3,scopes=$5,allowed_toolsets=COALESCE($6,'{}'::text[]),allowed_agents=COALESCE($7,'{}'::text[]) WHERE consent_digest=$4`, m.auth.Digest(secrets.DelegationTokenDigest, token), bounds.AllowedRoutes, expires, consentDigest, bounds.Scopes, bounds.AllowedToolsets, bounds.AllowedAgents); err != nil {
 		return DelegationGrant{}, ErrStaleAuthority
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -197,7 +196,8 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 	var memberID *string
 	var routes, scopes, toolsets, agents []string
 	var expires time.Time
-	queryErr := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE token_digest=$1 AND (consumed_at IS NOT NULL)=$2 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, m.auth.Digest(secrets.DelegationTokenDigest, token), consumed).Scan(&keyID, &project, &agentID, &revision, &routes, &expires, &memberID, &scopes, &toolsets, &agents)
+	tokenDigest := m.auth.Digest(secrets.DelegationTokenDigest, token)
+	queryErr := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE token_digest=$1 AND (consumed_at IS NOT NULL)=$2 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, tokenDigest, consumed).Scan(&keyID, &project, &agentID, &revision, &routes, &expires, &memberID, &scopes, &toolsets, &agents)
 	if errors.Is(queryErr, pgx.ErrNoRows) {
 		return nil, ErrInvalidKey
 	}
@@ -210,9 +210,7 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 	if err := memberDelegationAllowed(ctx, tx, memberID, project); err != nil {
 		return nil, err
 	}
-	m.mu.RLock()
-	key, exists := m.authority.agentPrincipals[keyID]
-	m.mu.RUnlock()
+	key, exists := m.currentAuthority().agentPrincipals[keyID]
 	if !exists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") {
 		return nil, ErrInvalidKey
 	}
@@ -221,7 +219,7 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 		return nil, ErrInvalidKey
 	}
 	if !consumed {
-		if _, err := tx.Exec(ctx, `UPDATE olp.agent_delegations SET consumed_at=now() WHERE token_digest=$1`, m.auth.Digest(secrets.DelegationTokenDigest, token)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE olp.agent_delegations SET consumed_at=now() WHERE token_digest=$1`, tokenDigest); err != nil {
 			return nil, ErrStaleAuthority
 		}
 	}
@@ -240,7 +238,7 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 		Agent:       *agent,
 		MemberID:    member,
 		PairDigest:  pairDigest,
-		TokenDigest: hex.EncodeToString(m.auth.Digest(secrets.DelegationTokenDigest, token)),
+		TokenDigest: hex.EncodeToString(tokenDigest),
 		ExpiresAt:   boundDelegationExpiry(expires, agent.ExpiresAt),
 	}), nil
 }
@@ -249,9 +247,7 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 	if m == nil || m.pool == nil {
 		return nil, ErrInvalidKey
 	}
-	m.mu.RLock()
-	snapshot := m.authority.id
-	m.mu.RUnlock()
+	snapshot := m.currentAuthority().id
 	tx, err := m.delegationReadTransaction(ctx, snapshot)
 	if err != nil {
 		return nil, err
@@ -278,10 +274,10 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 	if err := memberDelegationAllowed(ctx, tx, memberID, project); err != nil {
 		return nil, err
 	}
-	m.mu.RLock()
-	key, keyExists := m.authority.agentPrincipals[keyID]
-	owner, ownerExists := m.authority.agentPrincipals[expectedKey]
-	policy, principal, currentSnapshot, _, agentExists := m.authority.taskCapabilityPrincipal(agentID, revision, &expires)
+	auth := m.currentAuthority()
+	key, keyExists := auth.agentPrincipals[keyID]
+	owner, ownerExists := auth.agentPrincipals[expectedKey]
+	policy, principal, currentSnapshot, _, agentExists := auth.taskCapabilityPrincipal(agentID, revision, &expires)
 	agent := policy.TaskAuthority(keyauthority.TaskDerivation{
 		Identity:         principal,
 		SnapshotID:       currentSnapshot,
@@ -289,8 +285,7 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 		ExpiresAt:        &expires,
 	})
 	now := time.Now()
-	current := agentExists && m.authority.currentAgentPrincipal(agent, "agents", publication, project, now, admission)
-	m.mu.RUnlock()
+	current := agentExists && auth.currentAgentPrincipal(agent, "agents", publication, project, now, admission)
 	if !keyExists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") || !ownerExists || owner.WorkloadIssuerID != nil || owner.ProjectID == nil || *owner.ProjectID != project || !slices.Contains(owner.Policy.Scopes, "delegate") || !current {
 		return nil, ErrInvalidKey
 	}
@@ -351,7 +346,7 @@ func memberDelegationAllowed(ctx context.Context, tx pgx.Tx, memberID *string, p
 }
 
 func (m *Manager) delegationTransaction(ctx context.Context, expected string) (pgx.Tx, error) {
-	return m.delegationTransactionWithLock(ctx, expected, true)
+	return m.delegationTransactionWithLock(ctx, expected, false)
 }
 
 func (m *Manager) delegationReadTransaction(ctx context.Context, expected string) (pgx.Tx, error) {
@@ -359,9 +354,7 @@ func (m *Manager) delegationReadTransaction(ctx context.Context, expected string
 }
 
 func (m *Manager) delegationTransactionWithLock(ctx context.Context, expected string, exclusive bool) (pgx.Tx, error) {
-	m.mu.RLock()
-	status := m.authority
-	m.mu.RUnlock()
+	status := m.currentAuthority()
 	if !status.loaded || status.id != expected || time.Since(status.readAt) > AuthorityStaleAfter {
 		return nil, ErrStaleAuthority
 	}

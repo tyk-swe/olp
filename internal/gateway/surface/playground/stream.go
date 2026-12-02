@@ -38,14 +38,18 @@ func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) e
 }
 
 type streamWriter struct {
-	w         http.ResponseWriter
-	committed bool
-	total     int64
-	maxTotal  int64
+	w               http.ResponseWriter
+	rc              *http.ResponseController
+	deadlineUpdated time.Time
+	committed       bool
+	total           int64
+	maxTotal        int64
 }
 
 func (sw *streamWriter) emit(frame []byte) error {
-	payload, _ := json.Marshal(map[string]any{"data": string(frame)})
+	payload, _ := json.Marshal(struct {
+		Data string `json:"data"`
+	}{Data: string(frame)})
 	return sw.write("frame", payload, true)
 }
 
@@ -57,7 +61,10 @@ func (sw *streamWriter) write(event string, data []byte, limited bool) error {
 	if limited && sw.total+chunk > sw.maxTotal {
 		return kernel.ErrResponseTooLarge
 	}
-	rc := http.NewResponseController(sw.w)
+	if sw.rc == nil {
+		sw.rc = http.NewResponseController(sw.w)
+	}
+	rc := sw.rc
 	if !sw.committed {
 		// The playground answers a signed-in member, not an API key: there is no
 		// allowance or key policy to state, so it adds no response headers.
@@ -66,7 +73,10 @@ func (sw *streamWriter) write(event string, data []byte, limited bool) error {
 		sw.w.WriteHeader(http.StatusOK)
 		sw.committed = true
 	}
-	rc.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
+	if now := time.Now(); sw.deadlineUpdated.IsZero() || now.Sub(sw.deadlineUpdated) >= time.Second {
+		_ = rc.SetWriteDeadline(now.Add(fault.ResponseWriteTimeout))
+		sw.deadlineUpdated = now
+	}
 	if _, err := fmt.Fprintf(sw.w, "event: %s\ndata: %s\n\n", event, data); err != nil {
 		return fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
 	}

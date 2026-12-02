@@ -1,0 +1,228 @@
+package routing
+
+import (
+	"encoding/json"
+	"math/big"
+	"sync"
+
+	"github.com/google/uuid"
+)
+
+type parsedUUID struct {
+	value uuid.UUID
+	valid bool
+}
+
+func parseUUID(raw string) parsedUUID {
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return parsedUUID{}
+	}
+	return parsedUUID{value: id, valid: true}
+}
+
+func (u parsedUUID) resolve(raw string) (uuid.UUID, error) {
+	if u.valid {
+		return u.value, nil
+	}
+	return uuid.Parse(raw)
+}
+
+type capabilityKey struct {
+	model     string
+	operation string
+	surface   string
+	mode      string
+}
+
+func (p *Provider) Supports(model, operation, surface, mode string) bool {
+	if p.capabilitySet != nil {
+		_, ok := p.capabilitySet[capabilityKey{model: model, operation: operation, surface: surface, mode: mode}]
+		return ok
+	}
+	for _, c := range p.Capabilities {
+		if c.Model == model && c.Operation == operation && c.Surface == surface && c.Mode == mode {
+			return true
+		}
+	}
+	return false
+}
+
+type parsedRat struct {
+	value *big.Rat
+	set   bool
+	valid bool
+}
+
+type parsedPriceCeiling struct {
+	active  bool
+	invalid bool
+	input   parsedRat
+	output  parsedRat
+	unit    parsedRat
+}
+
+func parsePriceCeiling(raw json.RawMessage) parsedPriceCeiling {
+	if len(raw) == 0 || string(raw) == "null" {
+		return parsedPriceCeiling{}
+	}
+	var ceiling PriceCeiling
+	if json.Unmarshal(raw, &ceiling) != nil {
+		return parsedPriceCeiling{active: true, invalid: true}
+	}
+	return parsedPriceCeiling{
+		active: true,
+		input:  parseRat(ceiling.Input),
+		output: parseRat(ceiling.Output),
+		unit:   parseRat(ceiling.Unit),
+	}
+}
+
+func parseRat(s *string) parsedRat {
+	if s == nil {
+		return parsedRat{}
+	}
+	r, ok := new(big.Rat).SetString(*s)
+	return parsedRat{value: r, set: true, valid: ok}
+}
+
+func lessOrEqualRat(value *string, ceiling parsedRat) bool {
+	if !ceiling.set {
+		return true
+	}
+	if !ceiling.valid || value == nil {
+		return false
+	}
+	a, ok := new(big.Rat).SetString(*value)
+	return ok && a.Cmp(ceiling.value) <= 0
+}
+
+func (e *EffectivePolicy) compileCeilings() {
+	if e.MaxCost != nil {
+		e.maxCostRat = parseRat(e.MaxCost)
+	}
+	hasAny := false
+	for _, c := range e.Constraints {
+		if len(c.MaxPrice) > 0 && string(c.MaxPrice) != "null" {
+			hasAny = true
+			break
+		}
+	}
+	if !hasAny {
+		return
+	}
+	e.ceilings = make([]parsedPriceCeiling, len(e.Constraints))
+	for i, c := range e.Constraints {
+		e.ceilings[i] = parsePriceCeiling(c.MaxPrice)
+	}
+}
+
+type policyCacheKey struct {
+	slug  string
+	keyID string
+}
+
+type cachedPolicyResult struct {
+	policy EffectivePolicy
+	err    error
+}
+
+type policyCache struct {
+	routes map[string]cachedPolicyResult
+	keyed  sync.Map
+}
+
+func compileProvidersFast(providers map[string]Provider) map[string]Provider {
+	if providers == nil {
+		return nil
+	}
+	for id, provider := range providers {
+		if len(provider.Capabilities) > 0 {
+			caps := make(map[capabilityKey]struct{}, len(provider.Capabilities))
+			for _, c := range provider.Capabilities {
+				caps[capabilityKey{model: c.Model, operation: c.Operation, surface: c.Surface, mode: c.Mode}] = struct{}{}
+			}
+			provider.capabilitySet = caps
+		}
+		if len(provider.Slots) > 0 {
+			slots := make([]Slot, len(provider.Slots))
+			copy(slots, provider.Slots)
+			for i := range slots {
+				slots[i].idUUID = parseUUID(slots[i].ID)
+			}
+			provider.Slots = slots
+		}
+		providers[id] = provider
+	}
+	return providers
+}
+
+func (s *Snapshot) compileRoutingCache() {
+	s.Providers = compileProvidersFast(s.Providers)
+	s.CodePaidConnections = compileProvidersFast(s.CodePaidConnections)
+	routes := make(map[string]Route, len(s.Routes))
+	cache := &policyCache{routes: make(map[string]cachedPolicyResult, len(s.Routes))}
+	for slug, r := range s.Routes {
+		r.routingUUID = parseUUID(r.RoutingID)
+		if len(r.Targets) > 0 {
+			targets := make([]Target, len(r.Targets))
+			copy(targets, r.Targets)
+			for i := range targets {
+				targets[i].routingUUID = parseUUID(targets[i].RoutingID)
+			}
+			r.Targets = targets
+		}
+		routes[slug] = r
+		policy, err := ResolvePolicy(s.InstallationPolicy, r.Policy, nil, nil)
+		cache.routes[slug] = cachedPolicyResult{policy: policy, err: err}
+	}
+	s.Routes = routes
+	s.policies = cache
+}
+
+func (s *Snapshot) attachCompiled(src *Snapshot) {
+	s.policies = src.policies
+	for id, provider := range s.Providers {
+		orig := src.Providers[id]
+		provider.metadata = orig.metadata
+		provider.capabilitySet = orig.capabilitySet
+		for i := range provider.Slots {
+			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
+				provider.Slots[i].idUUID = orig.Slots[i].idUUID
+			}
+		}
+		s.Providers[id] = provider
+	}
+	for slug, route := range s.Routes {
+		orig := src.Routes[slug]
+		route.routingUUID = orig.routingUUID
+		for i := range route.Targets {
+			if i < len(orig.Targets) && route.Targets[i].ID == orig.Targets[i].ID {
+				route.Targets[i].routingUUID = orig.Targets[i].routingUUID
+			}
+		}
+		s.Routes[slug] = route
+	}
+}
+
+func (s *Snapshot) resolvePolicy(route Route, keyID string, requested *Preferences) (EffectivePolicy, error) {
+	if requested == nil && s.policies != nil {
+		keyPolicy := s.KeyPolicies[keyID]
+		if keyPolicy == nil {
+			if cached, ok := s.policies.routes[route.Slug]; ok {
+				return cached.policy, cached.err
+			}
+		} else {
+			k := policyCacheKey{slug: route.Slug, keyID: keyID}
+			if raw, ok := s.policies.keyed.Load(k); ok {
+				if cached, valid := raw.(cachedPolicyResult); valid {
+					return cached.policy, cached.err
+				}
+			}
+			policy, err := ResolvePolicy(s.InstallationPolicy, route.Policy, keyPolicy, nil)
+			s.policies.keyed.Store(k, cachedPolicyResult{policy: policy, err: err})
+			return policy, err
+		}
+	}
+	return ResolvePolicy(s.InstallationPolicy, route.Policy, s.KeyPolicies[keyID], requested)
+}

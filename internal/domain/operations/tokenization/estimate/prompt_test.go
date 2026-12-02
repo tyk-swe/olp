@@ -58,3 +58,24 @@ func mustParse(t testing.TB, family wire.Format, body string) *wire.Request {
 	}
 	return request
 }
+
+func TestSchemaTextCompactFastPath(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"compact-with-in-string-spaces-and-escapes", `{"type":"object","description":"hello \"world\" with spaces\nand tabs"}`, `{"type":"object","description":"hello \"world\" with spaces\nand tabs"}`},
+		{"pretty-printed", "{\n  \"type\": \"object\",\n  \"properties\": { \"a\": { \"type\": \"string\" } }\n}", `{"type":"object","properties":{"a":{"type":"string"}}}`},
+		{"invalid-json", `{"type":"object",}`, ""},
+		{"empty", ``, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := SchemaText([]byte(tc.raw)); got != tc.want {
+				t.Fatalf("SchemaText(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}

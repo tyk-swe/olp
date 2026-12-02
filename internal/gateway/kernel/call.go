@@ -107,6 +107,9 @@ type callSemantics struct {
 }
 
 func readSemantics(r *http.Request) callSemantics {
+	if r.URL.RawQuery == "" {
+		return callSemantics{semanticHeaders: semanticHeaders(r.Header)}
+	}
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	return callSemantics{semanticHeaders: semanticHeaders(r.Header), semanticQuery: query, semanticQueryInvalid: err != nil}
 }
@@ -135,6 +138,7 @@ type callBudget struct {
 	walk          routing.RouteWalk
 	fallbacks     []routing.FallbackStep
 	caps          []capHold
+	costChecked   bool
 	classified    map[string]classification
 	mirrors       bool
 }
@@ -184,6 +188,7 @@ type routeLeg struct {
 	planConditions []string
 	costExcluded   bool
 	shadows        []routing.Attempt
+	lazyPrepare    routing.PrepareCandidate
 }
 
 // generationCall owns the source, delivery and continuation of a generation.

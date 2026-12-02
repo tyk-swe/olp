@@ -14,9 +14,9 @@ const routeLatencySQL = `SELECT rt.slug,rt.project_id::text,
  AND r.origin='caller' AND ($2::uuid IS NULL OR ` + requestProjectExpression + `=$2)
  LEFT JOIN LATERAL (
  SELECT min(EXTRACT(epoch FROM a.started_at-r.started_at)*1000+(a.routing->>'first_output_ms')::numeric) AS milliseconds
- FROM olp.attempts a WHERE a.request_id=r.id AND a.request_started_at=r.started_at AND a.committed
+ FROM olp.attempts a WHERE $3 AND a.request_id=r.id AND a.request_started_at=r.started_at AND a.committed
  AND a.routing->>'first_output_ms' IS NOT NULL
- ) first_output ON true
+ ) first_output ON $3
  WHERE rt.state='active' AND ($2::uuid IS NULL OR rt.project_id=$2 OR rt.project_id IS NULL)
  GROUP BY rt.slug,rt.project_id ORDER BY rt.slug LIMIT 10001`
 

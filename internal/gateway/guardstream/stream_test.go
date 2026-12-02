@@ -244,3 +244,27 @@ func TestLogprobsAreRefusedBecauseTheyRepeatUninspectedText(t *testing.T) {
 		}
 	}
 }
+
+func TestToolFastSkipDoesNotBypassEscapesResponsesDeltasOrNonObjectFrames(t *testing.T) {
+	escapedChat := exchange{family: wire.Chat, frames: [][]byte{
+		sse(`{"choices":[{"index":0,"delta":{"\u0074ool_calls":[{"index":0,"function":{"name":"lookup","arguments":"{\"q\":\"forbidden\"}"}}]}}]}`),
+		sse(`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`),
+		sse("[DONE]"),
+	}}
+	checkBlocked(t, escapedChat)
+
+	responsesArgsOnly := exchange{family: wire.Responses, frames: [][]byte{
+		sse(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"q\":\"for"}`),
+		sse(`{"type":"response.function_call_arguments.done","item_id":"fc_1","arguments":"{\"q\":\"forbidden\"}"}`),
+	}}
+	if got := play(t, guardrailpolicy.Block, false, responsesArgsOnly); got.err == nil || bytes.Contains(got.all(), []byte("forbidden")) {
+		t.Fatalf("responses argument-only frames bypassed tool inspection: err=%v out=%q", got.err, got.all())
+	}
+
+	for _, raw := range []string{`"text"`, `[1,2]`} {
+		got := play(t, guardrailpolicy.Block, false, exchange{family: wire.Chat, frames: [][]byte{sse(raw)}})
+		if !errors.Is(got.err, guardrails.ErrSurface) || len(got.all()) != 0 {
+			t.Fatalf("non-object frame %s: err=%v out=%q, want ErrSurface", raw, got.err, got.all())
+		}
+	}
+}

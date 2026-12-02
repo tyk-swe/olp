@@ -14,9 +14,10 @@ func (m *Manager) recordInstallStatus(ctx context.Context) error {
 
 func (m *Manager) installStatus() (int64, int64, bool, int64) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-	desired, installed := m.desired.Load(), m.release.Sequence
-	return desired, installed, desired > installed && m.failed == desired, m.authority.sequence
+	failed := m.failed
+	m.mu.RUnlock()
+	desired, installed := m.desired.Load(), m.Release().Sequence
+	return desired, installed, desired > installed && failed == desired, m.currentAuthority().sequence
 }
 
 func ExpireInstallStatus(ctx context.Context, pool *pgxpool.Pool) error {

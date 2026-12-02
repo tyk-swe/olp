@@ -161,7 +161,7 @@ const requestProjection = `r.id::text, r.runtime_generation_id::text, r.api_key_
         r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured,r.evaluator_guardrail_id::text,r.cache_result,u.training_tokens,u.storage_byte_seconds,u.cache_token_seconds,u.container_sessions
     FROM olp.requests r LEFT JOIN LATERAL (
       SELECT SUM(f.training_tokens)::bigint AS training_tokens,SUM(f.storage_byte_seconds)::text AS storage_byte_seconds,SUM(f.cache_token_seconds)::text AS cache_token_seconds,
- (SELECT jsonb_object_agg(tier,quantity) FROM (SELECT e.key AS tier,sum(e.value::bigint) AS quantity FROM olp.attempt_usage_facts cf CROSS JOIN LATERAL jsonb_each_text(COALESCE(cf.container_sessions,'{}'::jsonb)) e WHERE cf.request_id=r.id AND cf.request_started_at=r.started_at GROUP BY e.key) counts) AS container_sessions,
+ (SELECT jsonb_object_agg(tier,quantity) FROM (SELECT e.key AS tier,sum(e.value::bigint) AS quantity FROM jsonb_array_elements(COALESCE(jsonb_agg(f.container_sessions) FILTER (WHERE f.container_sessions IS NOT NULL AND f.container_sessions<>'{}'::jsonb),'[]'::jsonb)) cs CROSS JOIN LATERAL jsonb_each_text(cs) e GROUP BY e.key) counts) AS container_sessions,
  SUM(f.input_tokens)::bigint AS input_tokens,
              SUM(f.output_tokens)::bigint AS output_tokens,
              SUM(f.cached_input_tokens)::bigint AS cached_input_tokens,

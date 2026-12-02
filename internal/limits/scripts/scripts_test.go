@@ -362,3 +362,28 @@ func TestVerifyCostRetainsRefusedBudgetBasisAndRetry(t *testing.T) {
 		}
 	}
 }
+
+func TestReserveRateShareClassMembersKeyDoesNotCollideWithMembershipKey(t *testing.T) {
+	t.Parallel()
+	runner, err := NewRunner(&scripted{answer: func([]string) (any, error) {
+		return rateReply(1, "ok", 0, testWindow, 1, allowance{}), nil
+	}}, "olp:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := runner.reservationKeys(RateReservation{
+		Lookup: "lookup_one_abc",
+		Share:  &Share{Class: "members", Percent: 50, SaturationPercent: 80},
+	})
+	if len(keys) != 3 || !strings.Contains(keys[2], ":concurrency:members") || strings.HasSuffix(keys[2], "}:members") {
+		t.Fatalf("share class 'members' keys = %v, want :concurrency:members distinct from }:members", keys)
+	}
+	both := runner.reservationKeys(RateReservation{
+		Lookup: "lookup_one_abc",
+		Member: "provider_1",
+		Share:  &Share{Class: "members", Percent: 50, SaturationPercent: 80},
+	})
+	if len(both) != 4 || !strings.HasSuffix(both[2], "}:members") || !strings.HasSuffix(both[3], ":concurrency:members") {
+		t.Fatalf("combined member + share keys = %v", both)
+	}
+}

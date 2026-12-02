@@ -3,6 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -10,6 +11,173 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
+
+func prepareNativeOverlay(r *wire.Request, encodedWire wire.Format, vendor, model string, defaults Object, applied *[]oif.Provenance) (oif.Document, bool, error) {
+	native := encodedWire == r.Family || (encodedWire == wire.Gemini && r.Family == wire.GeminiStream)
+	if !native || r.Family == wire.Rerank {
+		return oif.Document{}, false, nil
+	}
+	if r.Family.Operation() == "token_count" {
+		defaults = countDefaults(encodedWire, defaults)
+	}
+	doc := r.OIF().Document()
+	root := doc.Root()
+	if root.Kind() != oif.Object {
+		return oif.Document{}, false, nil
+	}
+	if r.Family == wire.GeminiCount && presentValue(field(root, "generateContentRequest")) {
+		return oif.Document{}, false, nil
+	}
+	if r.Family.Surface() == "openai" && (!r.IsValidated() || len(defaults) > 0) {
+		return oif.Document{}, false, nil
+	}
+	_, shape, _ := vendors.Shape(vendor, r.Family.Operation())
+	if len(defaults) > 0 {
+		if _, hasGenCfg := defaults["generationConfig"]; hasGenCfg {
+			return oif.Document{}, false, nil
+		}
+		if len(shape.Drop) > 0 || len(shape.Rewrites) > 0 {
+			return oif.Document{}, false, nil
+		}
+	}
+	if !isCompactAndHTMLSafe(doc.Raw()) {
+		return oif.Document{}, false, nil
+	}
+	if err := refuseRewriteConflicts(shape, r); err != nil {
+		return oif.Document{}, true, err
+	}
+	defaults = yieldDefaults(shape, r, defaults)
+	if err := validateProfileValue(vendor, r.Family, root, defaults); err != nil {
+		return oif.Document{}, true, err
+	}
+	changes, overlayApplied, ok := buildNativeOverlayChanges(r, root, model, shape, defaults)
+	if !ok {
+		return oif.Document{}, false, nil
+	}
+	patched, err := oif.ApplySorted(doc, changes)
+	if err == nil && applied != nil && len(overlayApplied) > 0 {
+		*applied = append(*applied, overlayApplied...)
+	}
+	return patched, true, err
+}
+
+func isCompactAndHTMLSafe(s string) bool {
+	inStr := false
+	escaped := false
+	for i := range len(s) {
+		c := s[i]
+		if inStr {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inStr = false
+			} else if c == '<' || c == '>' || c == '&' {
+				return false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case ' ', '\t', '\r', '\n':
+			return false
+		}
+	}
+	return true
+}
+
+func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, shape vendors.RequestShape, defaults Object) ([]oif.Change, []oif.Provenance, bool) {
+	for _, rw := range shape.Rewrites {
+		switch rw.From {
+		case "model", "input", "stream_options":
+			return nil, nil, false
+		}
+		switch rw.To {
+		case "model", "input", "stream_options":
+			return nil, nil, false
+		}
+	}
+	changes := make([]oif.Change, 0, len(defaults)+len(shape.Drop)+len(shape.Rewrites)+3)
+	var overlayApplied []oif.Provenance
+	touched := make([]string, 0, 4)
+	addChange := func(c oif.Change) bool {
+		if slices.Contains(touched, c.Pointer) {
+			return false
+		}
+		touched = append(touched, c.Pointer)
+		changes = append(changes, c)
+		return true
+	}
+	if r.Family.Surface() != "gemini" && !slices.Contains(shape.Drop, "model") {
+		quoted, _ := json.Marshal(model)
+		addChange(oif.Change{Pointer: "/model", Value: string(quoted), Origin: oif.TransformedMapping, Reason: "transformed route codec"})
+	}
+	if (r.Family == wire.Responses || r.Family == wire.InputTokens) && !slices.Contains(shape.Drop, "input") {
+		if in, ok := root.Lookup("input"); ok && in.Kind() == oif.String {
+			var b strings.Builder
+			b.Grow(len(in.Raw()) + 64)
+			b.WriteString(`[{"content":[{"text":`)
+			b.WriteString(in.Raw())
+			b.WriteString(`,"type":"input_text"}],"role":"user","type":"message"}]`)
+			addChange(oif.Change{Pointer: "/input", Value: b.String(), Origin: oif.TransformedMapping, Reason: "transformed route codec"})
+		}
+	}
+	if r.Stream && (r.Family == wire.Chat || r.Family == wire.Completions) && !slices.Contains(shape.Drop, "stream_options") {
+		if opts, ok := root.Lookup("stream_options"); ok && opts.Kind() == oif.Object {
+			if opts.Len() > 1 {
+				return nil, nil, false
+			}
+			if opts.Len() == 0 {
+				addChange(oif.Change{Pointer: "/stream_options", Value: `{"include_usage":true}`, Origin: oif.TransformedMapping, Reason: "transformed route codec"})
+			} else if _, has := opts.Lookup("include_usage"); !has {
+				return nil, nil, false
+			} else {
+				addChange(oif.Change{Pointer: "/stream_options/include_usage", Value: "true", Origin: oif.TransformedMapping, Reason: "transformed route codec"})
+			}
+		} else {
+			addChange(oif.Change{Pointer: "/stream_options", Value: `{"include_usage":true}`, Origin: oif.TransformedMapping, Reason: "transformed route codec"})
+		}
+	}
+	for key, val := range defaults {
+		if _, exists := root.Lookup(key); !exists {
+			if !addChange(oif.Change{Pointer: oif.Pointer("", key), Value: string(val), Origin: oif.ProviderDefault, Reason: "absent caller field inherited provider default"}) {
+				return nil, nil, false
+			}
+			overlayApplied = append(overlayApplied, oif.Provenance{Pointer: oif.Pointer("", key), Origin: oif.ProviderDefault, Reason: "absent caller field inherited provider default"})
+		}
+	}
+	for _, drop := range shape.Drop {
+		if _, exists := root.Lookup(drop); exists {
+			if !addChange(oif.Change{Pointer: oif.Pointer("", drop), Remove: true, Origin: oif.TransformedMapping, Reason: "transformed route codec"}) {
+				return nil, nil, false
+			}
+		}
+	}
+	for _, rw := range shape.Rewrites {
+		if slices.Contains(shape.Drop, rw.From) {
+			continue
+		}
+		v, exists := root.Lookup(rw.From)
+		if !exists {
+			continue
+		}
+		val := v.Raw()
+		if rw.Value != nil {
+			val = string(rw.Value)
+		}
+		if !addChange(oif.Change{Pointer: oif.Pointer("", rw.To), Value: val, Origin: oif.TransformedMapping, Reason: "transformed route codec"}) {
+			return nil, nil, false
+		}
+		if !addChange(oif.Change{Pointer: oif.Pointer("", rw.From), Remove: true, Origin: oif.TransformedMapping, Reason: "transformed route codec"}) {
+			return nil, nil, false
+		}
+	}
+	return changes, overlayApplied, true
+}
 
 func prepareSourceFields(r *wire.Request, vendor, model string, shape vendors.RequestShape, defaults Object, native bool, applied *[]oif.Provenance) (Object, error) {
 	var f Object

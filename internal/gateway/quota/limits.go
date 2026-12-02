@@ -242,6 +242,11 @@ func (a *Admission) reserveKeyWithLimits(ctx context.Context, authority *keyauth
 	if failure := a.precheckCallerOwners(ctx, authority, named, tracker); failure != nil {
 		return nil, failure
 	}
+	if a.Ready() {
+		if lease, failure, handled := a.reserveCallerBatch(ctx, authority, surface, estimate, ttl, hold, named); handled {
+			return lease, failure
+		}
+	}
 	if authority.DelegationAgentLimits == nil {
 		return a.reserveCallerLimits(ctx, authority, surface, estimate, ttl, hold, named, tracker)
 	}

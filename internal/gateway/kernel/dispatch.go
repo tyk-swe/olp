@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/fleet"
 )
 
 // gateVerdict is the shared pre-dispatch decision for one candidate slot.
@@ -332,11 +333,17 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 // replica's local cooldown when it is not.
 func (s *Server) cooling(ctx context.Context, providerID string, slot *routing.Slot) bool {
 	generation := s.slotGrantGeneration(slot)
+	if s.health.CoolingDown(providerID, slot.ID) ||
+		s.health.CoolingDown(providerID, credentialHealthKey(slot, generation)) {
+		return true
+	}
 	if s.deps.Admission.Ready() {
+		if s.fleet.MirroringCooldowns() {
+			return s.fleet.Cooling(fleet.CredentialScope(providerID, slot.CredentialID, generation), fleet.SlotScope(slot.ID))
+		}
 		return s.deps.Admission.Cooling(ctx, providerID, slot, generation)
 	}
-	return s.health.CoolingDown(providerID, slot.ID) ||
-		s.health.CoolingDown(providerID, credentialHealthKey(slot, generation))
+	return false
 }
 
 func (s *Server) slotGrantGeneration(slot *routing.Slot) int64 {
@@ -420,9 +427,12 @@ func (s *Server) cooldownFailure(ctx context.Context, providerID string, slot *r
 		// to the refused token, including across gateway replicas.
 		s.health.Cooldown(providerID, credentialHealthKey(slot, generation), health.CredentialCooldown)
 		s.deps.Admission.Cooldown(ctx, providerID, slot, generation, health.CredentialCooldown, true)
+		s.fleet.PublishCooldown(fleet.CredentialScope(providerID, slot.CredentialID, generation), s.Now().Add(health.CredentialCooldown))
 	case classRateLimit:
 		s.health.Cooldown(providerID, slot.ID, failure.retryAfter)
-		s.deps.Admission.Cooldown(ctx, providerID, slot, generation, health.CooldownDuration(failure.retryAfter), false)
+		d := health.CooldownDuration(failure.retryAfter)
+		s.deps.Admission.Cooldown(ctx, providerID, slot, generation, d, false)
+		s.fleet.PublishCooldown(fleet.SlotScope(slot.ID), s.Now().Add(d))
 	default:
 		return true
 	}
@@ -439,6 +449,7 @@ func (s *Server) GrantRefreshed(providerID, credentialID string) {
 	generation := max(0, s.deps.Runtime.GrantGeneration(credentialID)-1)
 	s.health.EndCooldown(providerID, credentialHealthKey(&routing.Slot{CredentialID: &credentialID}, generation))
 	s.deps.Admission.EndCredentialCooldown(context.Background(), providerID, credentialID, generation)
+	s.fleet.PublishCooldown(fleet.CredentialScope(providerID, &credentialID, generation), time.Time{})
 }
 
 func rateLimitedTarget(refusal *quota.TargetRefusal) *AttemptFailure {

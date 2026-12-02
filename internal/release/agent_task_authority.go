@@ -29,12 +29,11 @@ func (m *Manager) AuthorizeAgentTask(keyID, projectID, publicationID, revisionID
 
 func (m *Manager) authorizeAgentTask(keyID, projectID, publicationID, revisionID, workloadRevision string, callerExpiresAt *time.Time, admission agentWorkAdmission) error {
 	now := time.Now()
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if !m.authority.loaded || now.Sub(m.authority.readAt) > AuthorityStaleAfter {
+	auth := m.currentAuthority()
+	if !auth.loaded || now.Sub(auth.readAt) > AuthorityStaleAfter {
 		return ErrStaleAuthority
 	}
-	principal, ok := m.authority.taskPrincipal(keyID)
+	principal, ok := auth.taskPrincipal(keyID)
 	if !ok || principal.ID != keyID || principal.ProjectID == nil || *principal.ProjectID != projectID || principal.RevokedAt != nil || principal.ExpiresAt != nil && !principal.ExpiresAt.After(now) || callerExpiresAt != nil && !callerExpiresAt.After(now) {
 		return problem.Forbidden()
 	}
@@ -48,10 +47,10 @@ func (m *Manager) authorizeAgentTask(keyID, projectID, publicationID, revisionID
 		WorkloadMapping:  principal.WorkloadMapping,
 		WorkloadRevision: workloadRevision,
 	}
-	if !m.authority.currentAgentPrincipal(identity, "agents", publicationID, projectID, now, admission) {
+	if !auth.currentAgentPrincipal(identity, "agents", publicationID, projectID, now, admission) {
 		return problem.Forbidden()
 	}
-	return m.authority.authorizeTaskPublication(projectID, publicationID, revisionID)
+	return auth.authorizeTaskPublication(projectID, publicationID, revisionID)
 }
 
 func (state authorityState) taskPrincipal(keyID string) (keyauthority.Authority, bool) {

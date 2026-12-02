@@ -1,6 +1,7 @@
 package providerinvoke
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"mime"
@@ -50,7 +51,11 @@ func (r ResponseReader) Accept() string {
 }
 
 func (r ResponseReader) ValidateStream(header http.Header) error {
-	mediaType, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
+	ct := header.Get("Content-Type")
+	mediaType := ct
+	if ct != "text/event-stream" && ct != "application/vnd.amazon.eventstream" {
+		mediaType, _, _ = mime.ParseMediaType(ct)
+	}
 	if mediaType == "text/event-stream" || !r.Aggregated() && (r.wire == wire.Bedrock || r.config.EventStream()) && mediaType == "application/vnd.amazon.eventstream" {
 		return nil
 	}
@@ -75,7 +80,7 @@ func (r ResponseReader) Read(response *http.Response) (ResponseBody, error) {
 		}
 		return ResponseBody{Body: completion.Body, Usage: completion.Usage, UsageComplete: completion.UsageComplete}, err
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, r.maxBody+1))
+	body, err := readBoundedBody(response.Body, response.ContentLength, r.maxBody)
 	if err != nil {
 		return ResponseBody{}, err
 	}
@@ -83,4 +88,15 @@ func (r ResponseReader) Read(response *http.Response) (ResponseBody, error) {
 		return ResponseBody{}, ErrResponseTooLarge
 	}
 	return ResponseBody{Body: r.config.UnwrapResponse(body)}, nil
+}
+
+func readBoundedBody(body io.Reader, contentLength, maxBody int64) ([]byte, error) {
+	limited := io.LimitReader(body, maxBody+1)
+	if contentLength <= 0 || contentLength > min(4<<20, maxBody) {
+		return io.ReadAll(limited)
+	}
+	var buf bytes.Buffer
+	buf.Grow(int(contentLength) + 1)
+	_, err := buf.ReadFrom(limited)
+	return buf.Bytes(), err
 }

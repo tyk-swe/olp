@@ -4,8 +4,10 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -64,20 +66,38 @@ func newBusinessFamilies(tenants []string) businessFamilies {
 type businessSeries struct {
 	desc    *prometheus.Desc
 	labels  []string
-	value   float64
-	count   uint64
+	value   atomic.Uint64
 	buckets []float64
-	counts  []uint64
+	counts  []atomic.Uint64
+}
+
+func (s *businessSeries) addFloat(delta float64) {
+	for {
+		old := s.value.Load()
+		next := math.Float64bits(math.Float64frombits(old) + delta)
+		if s.value.CompareAndSwap(old, next) {
+			return
+		}
+	}
+}
+
+func (s *businessSeries) observe(value float64) {
+	s.addFloat(value)
+	if s.buckets == nil {
+		return
+	}
+	idx := sort.SearchFloat64s(s.buckets, value)
+	s.counts[idx].Add(1)
 }
 
 type BusinessMetrics struct {
 	families businessFamilies
 	tenants  []string
 	cap      int
-	mu       sync.Mutex
+	mu       sync.RWMutex
 	used     int
 	series   map[string]*businessSeries
-	overflow uint64
+	overflow atomic.Uint64
 }
 
 func ParseMetricsTenantLabels(raw string) ([]string, error) {
@@ -127,60 +147,56 @@ func (m *BusinessMetrics) labelValues(l BusinessLabels, extra ...string) []strin
 	return values
 }
 
-func (m *BusinessMetrics) seriesKey(family businessFamily, l BusinessLabels, extra ...string) string {
-	size := 1 + len(l.Route)
+func (m *BusinessMetrics) appendSeriesKey(dst []byte, family businessFamily, l BusinessLabels, extra ...string) []byte {
+	dst = append(dst, byte(family))
+	dst = append(dst, l.Route...)
 	for _, value := range extra {
-		size += 1 + len(value)
+		dst = append(dst, 0xff)
+		dst = append(dst, value...)
 	}
 	for _, tenant := range m.tenants {
-		size += 1 + len(l.tenant(tenant))
+		dst = append(dst, 0xff)
+		dst = append(dst, l.tenant(tenant)...)
 	}
-	var b strings.Builder
-	b.Grow(size)
-	b.WriteByte(byte(family))
-	b.WriteString(l.Route)
-	for _, value := range extra {
-		b.WriteByte(0xff)
-		b.WriteString(value)
-	}
-	for _, tenant := range m.tenants {
-		b.WriteByte(0xff)
-		b.WriteString(l.tenant(tenant))
-	}
-	return b.String()
+	return dst
 }
 
 func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l BusinessLabels, value float64, buckets []float64, extra ...string) {
 	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 		return
 	}
-	key := m.seriesKey(family, l, extra...)
+	var keyBuf [192]byte
+	keyBytes := m.appendSeriesKey(keyBuf[:0], family, l, extra...)
+	m.mu.RLock()
+	series := m.series[string(keyBytes)]
+	m.mu.RUnlock()
+	if series != nil {
+		series.observe(value)
+		return
+	}
+	key := string(keyBytes)
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	series := m.series[key]
+	series = m.series[key]
 	if series == nil {
 		weight := 1
 		if buckets != nil {
 			weight = len(buckets) + 3
 		}
 		if m.used+weight > m.cap {
-			m.overflow++
+			m.mu.Unlock()
+			m.overflow.Add(1)
 			return
 		}
-		series = &businessSeries{desc: desc, labels: m.labelValues(l, extra...), buckets: buckets, counts: make([]uint64, len(buckets))}
+		var counts []atomic.Uint64
+		if buckets != nil {
+			counts = make([]atomic.Uint64, len(buckets)+1)
+		}
+		series = &businessSeries{desc: desc, labels: m.labelValues(l, extra...), buckets: buckets, counts: counts}
 		m.series[key] = series
 		m.used += weight
 	}
-	series.value += value
-	if buckets == nil {
-		return
-	}
-	series.count++
-	for i, bound := range series.buckets {
-		if value <= bound {
-			series.counts[i]++
-		}
-	}
+	m.mu.Unlock()
+	series.observe(value)
 }
 
 func (m *BusinessMetrics) Tokens(l BusinessLabels, input, output *int64) {
@@ -245,13 +261,18 @@ func (m *BusinessMetrics) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (m *BusinessMetrics) Collect(ch chan<- prometheus.Metric) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	snapshot := make([]*businessSeries, 0, len(m.series))
 	for _, s := range m.series {
+		snapshot = append(snapshot, s)
+	}
+	used := m.used
+	m.mu.RUnlock()
+	for _, s := range snapshot {
 		ch <- s.metric()
 	}
-	ch <- prometheus.MustNewConstMetric(m.families.seriesActive, prometheus.GaugeValue, float64(m.used))
-	ch <- prometheus.MustNewConstMetric(m.families.seriesOverflow, prometheus.CounterValue, float64(m.overflow))
+	ch <- prometheus.MustNewConstMetric(m.families.seriesActive, prometheus.GaugeValue, float64(used))
+	ch <- prometheus.MustNewConstMetric(m.families.seriesOverflow, prometheus.CounterValue, float64(m.overflow.Load()))
 }
 
 func (s *businessSeries) metric() prometheus.Metric {
@@ -263,12 +284,16 @@ func (s *businessSeries) metric() prometheus.Metric {
 }
 
 func (s *businessSeries) build() (prometheus.Metric, error) {
+	val := math.Float64frombits(s.value.Load())
 	if s.buckets == nil {
-		return prometheus.NewConstMetric(s.desc, prometheus.CounterValue, s.value, s.labels...)
+		return prometheus.NewConstMetric(s.desc, prometheus.CounterValue, val, s.labels...)
 	}
 	buckets := make(map[float64]uint64, len(s.buckets))
+	var running uint64
 	for i, bound := range s.buckets {
-		buckets[bound] = s.counts[i]
+		running += s.counts[i].Load()
+		buckets[bound] = running
 	}
-	return prometheus.NewConstHistogram(s.desc, s.count, s.value, buckets, s.labels...)
+	total := running + s.counts[len(s.buckets)].Load()
+	return prometheus.NewConstHistogram(s.desc, total, val, buckets, s.labels...)
 }

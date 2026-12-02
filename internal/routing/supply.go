@@ -182,23 +182,39 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 	if route.Budget != nil && !route.CallerCostExempt {
 		query.Caps = append(query.Caps, SpendCap{OwnerID: route.ID, Limits: *route.Budget})
 	}
-	seen := map[string]bool{}
-	for _, row := range rows {
+	var seen map[string]bool
+	for i := range rows {
+		row := &rows[i]
 		if !row.decision.Eligible {
 			continue
 		}
 		provider := row.provider
-		if costs := provider.supply().Costs(); costs != nil && !route.CallerCostExempt && !seen[provider.ID] {
-			seen[provider.ID] = true
-			query.Caps = append(query.Caps, SpendCap{OwnerID: provider.ID, Limits: *costs})
+		if !route.CallerCostExempt {
+			if costs := provider.supply().Costs(); costs != nil {
+				if seen == nil {
+					seen = make(map[string]bool, len(rows))
+				}
+				if !seen[provider.ID] {
+					seen[provider.ID] = true
+					query.Caps = append(query.Caps, SpendCap{OwnerID: provider.ID, Limits: *costs})
+				}
+			}
 		}
 		for _, slot := range row.slots {
-			if costs := slot.Costs(); costs != nil && !route.CallerCostExempt && !seen[slot.ID] {
-				seen[slot.ID] = true
-				query.Caps = append(query.Caps, SpendCap{OwnerID: slot.ID, Limits: *costs})
+			if !route.CallerCostExempt {
+				if costs := slot.Costs(); costs != nil {
+					if seen == nil {
+						seen = make(map[string]bool, len(rows))
+					}
+					if !seen[slot.ID] {
+						seen[slot.ID] = true
+						query.Caps = append(query.Caps, SpendCap{OwnerID: slot.ID, Limits: *costs})
+					}
+				}
 			}
 			if capacity {
-				query.Slots = append(query.Slots, SupplySlot{Provider: &provider, Slot: slot, Model: row.attempt.UpstreamModel})
+				p := provider
+				query.Slots = append(query.Slots, SupplySlot{Provider: &p, Slot: slot, Model: row.attempt.UpstreamModel})
 			}
 		}
 	}

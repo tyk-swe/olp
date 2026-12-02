@@ -68,35 +68,89 @@ func encodeBedrock(c *Generation, model, operation string) (Object, error) {
 	return f, nil
 }
 
+var bedrockInferenceParams = [...]struct {
+	from, to string
+}{
+	{"max_output_tokens", "maxTokens"},
+	{"temperature", "temperature"},
+	{"top_p", "topP"},
+	{"stop", "stopSequences"},
+}
+
+type (
+	bedrockTextPart struct {
+		Text string `json:"text"`
+	}
+	bedrockImgSource struct {
+		Bytes string `json:"bytes"`
+	}
+	bedrockImg struct {
+		Format string           `json:"format"`
+		Source bedrockImgSource `json:"source"`
+	}
+	bedrockImgPart struct {
+		Image bedrockImg `json:"image"`
+	}
+	bedrockToolRes struct {
+		Content   []any  `json:"content"`
+		ToolUseID string `json:"toolUseId"`
+	}
+	bedrockToolResPart struct {
+		ToolResult bedrockToolRes `json:"toolResult"`
+	}
+	bedrockToolUse struct {
+		Input     json.RawMessage `json:"input"`
+		Name      string          `json:"name"`
+		ToolUseID string          `json:"toolUseId"`
+	}
+	bedrockToolUsePart struct {
+		ToolUse bedrockToolUse `json:"toolUse"`
+	}
+	bedrockMsg struct {
+		Content []any  `json:"content"`
+		Role    string `json:"role"`
+	}
+	bedrockInputSchema struct {
+		JSON json.RawMessage `json:"json"`
+	}
+	bedrockToolSpec struct {
+		Description string             `json:"description,omitempty"`
+		InputSchema bedrockInputSchema `json:"inputSchema"`
+		Name        string             `json:"name"`
+	}
+	bedrockToolWrap struct {
+		ToolSpec bedrockToolSpec `json:"toolSpec"`
+	}
+)
+
 func encodeBedrockInference(params Object) (Object, error) {
 	inference := Object{}
-	for from, to := range map[string]string{"max_output_tokens": "maxTokens", "temperature": "temperature", "top_p": "topP", "stop": "stopSequences"} {
-		if v := params[from]; present(v) {
-			if from == "max_output_tokens" {
+	for _, pair := range bedrockInferenceParams {
+		if v := params[pair.from]; present(v) {
+			if pair.from == "max_output_tokens" {
 				n, ok := count(v)
 				if !ok || n == 0 || n > 2147483647 {
 					return nil, unsupported("max_output_tokens")
 				}
 			}
-			if from == "stop" && str(v) != "" {
-				v = raw([]string{str(v)})
+			if pair.from == "stop" && str(v) != "" {
+				v = raw([1]string{str(v)})
 			}
-			inference[to] = v
+			inference[pair.to] = v
 		}
 	}
 	return inference, nil
 }
 
-func encodeBedrockParts(rawParts []Part) ([]Object, error) {
-	parts := []Object{}
+func encodeBedrockParts(rawParts []Part) ([]any, error) {
+	parts := make([]any, 0, len(rawParts))
 	for _, p := range rawParts {
 		if p.Detail != "" {
 			return nil, unsupported("image detail")
 		}
 		if p.URL == "" {
-			// Converse rejects blank text blocks.
 			if p.Text != "" {
-				parts = append(parts, Object{"text": raw(p.Text)})
+				parts = append(parts, bedrockTextPart{Text: p.Text})
 			}
 			continue
 		}
@@ -111,18 +165,18 @@ func encodeBedrockParts(rawParts []Part) ([]Object, error) {
 		if _, e := base64.StdEncoding.DecodeString(data); e != nil {
 			return nil, unsupported("image data")
 		}
-		parts = append(parts, Object{"image": raw(map[string]any{"format": format, "source": map[string]string{"bytes": data}})})
+		parts = append(parts, bedrockImgPart{Image: bedrockImg{Format: format, Source: bedrockImgSource{Bytes: data}}})
 	}
 	return parts, nil
 }
 
-func encodeBedrockMessages(input []Message) ([]Object, []Object, error) {
+func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 	type turn struct {
 		role    string
-		content []Object
+		content []any
 	}
-	turns := []turn{}
-	system := []Object{}
+	turns := make([]turn, 0, len(input))
+	system := []any{}
 	for _, m := range input {
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
@@ -135,8 +189,6 @@ func encodeBedrockMessages(input []Message) ([]Object, []Object, error) {
 			return nil, nil, err
 		}
 		if m.Role == "system" || m.Role == "developer" {
-			// Converse has one system field, ahead of the conversation. A system
-			// message between turns would silently move to the front.
 			if len(turns) > 0 {
 				return nil, nil, unsupported("late system message")
 			}
@@ -161,7 +213,7 @@ func encodeBedrockMessages(input []Message) ([]Object, []Object, error) {
 					return nil, nil, unsupported("non-text tool result")
 				}
 			}
-			parts = []Object{{"toolResult": raw(map[string]any{"toolUseId": m.ToolID, "content": parts})}}
+			parts = []any{bedrockToolResPart{ToolResult: bedrockToolRes{Content: parts, ToolUseID: m.ToolID}}}
 			role = "user"
 		}
 		for _, call := range m.Calls {
@@ -171,7 +223,7 @@ func encodeBedrockMessages(input []Message) ([]Object, []Object, error) {
 			if _, e := object([]byte(call.Arguments)); e != nil {
 				return nil, nil, unsupported("tool arguments")
 			}
-			parts = append(parts, Object{"toolUse": raw(map[string]any{"toolUseId": call.ID, "name": call.Name, "input": json.RawMessage(call.Arguments)})})
+			parts = append(parts, bedrockToolUsePart{ToolUse: bedrockToolUse{Input: json.RawMessage(call.Arguments), Name: call.Name, ToolUseID: call.ID}})
 		}
 		if role != "user" && role != "assistant" {
 			return nil, nil, unsupported("message role")
@@ -179,17 +231,15 @@ func encodeBedrockMessages(input []Message) ([]Object, []Object, error) {
 		if len(parts) == 0 {
 			return nil, nil, unsupported("empty message content")
 		}
-		// Converse requires alternating roles, with every toolResult for an
-		// assistant turn in the next user message, so adjacent turns merge.
 		if n := len(turns); n > 0 && turns[n-1].role == role {
 			turns[n-1].content = append(turns[n-1].content, parts...)
 		} else {
 			turns = append(turns, turn{role, parts})
 		}
 	}
-	messages := make([]Object, 0, len(turns))
-	for _, t := range turns {
-		messages = append(messages, Object{"role": raw(t.role), "content": raw(t.content)})
+	messages := make([]bedrockMsg, len(turns))
+	for i, t := range turns {
+		messages[i] = bedrockMsg{Content: t.content, Role: t.role}
 	}
 	return messages, system, nil
 }
@@ -201,8 +251,8 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 		}
 		return nil, nil
 	}
-	tools := []Object{}
-	names := map[string]bool{}
+	tools := make([]bedrockToolWrap, 0, len(input))
+	names := make(map[string]bool, len(input))
 	for _, t := range input {
 		if !toolName.MatchString(t.Name) || names[t.Name] {
 			return nil, unsupported("tool name")
@@ -211,20 +261,19 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 		if _, e := object(t.Schema); e != nil {
 			return nil, unsupported("tool schema")
 		}
-		spec := map[string]any{"name": t.Name, "inputSchema": map[string]any{"json": t.Schema}}
-		// Converse requires a non-empty description when one is sent.
-		if t.Description != "" {
-			spec["description"] = t.Description
-		}
-		tools = append(tools, Object{"toolSpec": raw(spec)})
+		tools = append(tools, bedrockToolWrap{ToolSpec: bedrockToolSpec{
+			Description: t.Description,
+			InputSchema: bedrockInputSchema{JSON: t.Schema},
+			Name:        t.Name,
+		}})
 	}
 	cfg := Object{"tools": raw(tools)}
 	if present(choice) {
 		switch str(choice) {
 		case "auto":
-			cfg["toolChoice"] = raw(map[string]any{"auto": map[string]any{}})
+			cfg["toolChoice"] = json.RawMessage(`{"auto":{}}`)
 		case "required":
-			cfg["toolChoice"] = raw(map[string]any{"any": map[string]any{}})
+			cfg["toolChoice"] = json.RawMessage(`{"any":{}}`)
 		case "none":
 			return nil, unsupported("tool_choice none with tools")
 		default:
@@ -240,7 +289,13 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 			if !names[name] {
 				return nil, unsupported("unknown named tool")
 			}
-			cfg["toolChoice"] = raw(map[string]any{"tool": map[string]string{"name": name}})
+			cfg["toolChoice"] = raw(struct {
+				Tool struct {
+					Name string `json:"name"`
+				} `json:"tool"`
+			}{Tool: struct {
+				Name string `json:"name"`
+			}{Name: name}})
 		}
 	}
 	return cfg, nil

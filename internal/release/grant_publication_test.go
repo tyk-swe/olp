@@ -73,7 +73,7 @@ func TestCredentialRefusedRequestsRefreshOncePerGenerationAndRetriesOnFailure(t 
 			return nil
 		},
 	})
-	m.authority = authorityState{loaded: true, readAt: time.Now(), ineligible: map[string]routing.Eligibility{"revoked": routing.Revoked}}
+	m.authority.Store(&authorityState{loaded: true, readAt: time.Now(), ineligible: map[string]routing.Eligibility{"revoked": routing.Revoked}})
 	publishGrantCandidate(t, m, grantCandidate(1, 2, "credential"))
 
 	m.CredentialRefused("revoked", 1)

@@ -109,6 +109,12 @@ func runRoute[Result any](ctx context.Context, s *Server, x *Call, adapter attem
 		if !ok || s.health.Open(provider.ID) {
 			continue
 		}
+		if x.lazyPrepare != nil && !x.prepared.hasAttempt(attempt) {
+			prepared, err := x.lazyPrepare(provider, routing.Target{ID: attempt.TargetID, ProviderID: attempt.ProviderID, ProviderModel: attempt.UpstreamModel})
+			if err != nil || routing.CheckPrepared(x.policy, provider, attempt.UpstreamModel, attempt.Price, prepared) != "" {
+				continue
+			}
+		}
 		if e := x.checkCallerTarget(&provider, attempt.UpstreamModel); e != nil {
 			return attemptOutcome[Result]{err: e}, nil
 		}
@@ -206,7 +212,12 @@ func (r routeRun[Result]) target(attempt routing.Attempt, provider *routing.Prov
 }
 
 func (r routeRun[Result]) slot(attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, retry int) routeStep[Result] {
-	demand := r.adapter.demand(attempt, provider)
+	var demand quota.TokenDemand
+	if provider.Limits.TokenLimited() || slot.TokenLimited() || len(provider.SharedTokenQuotas) > 0 {
+		demand = r.adapter.demand(attempt, provider)
+	} else {
+		demand = quota.TokenDemand{Total: 1}
+	}
 	gate := r.server.gateAttempt(r.ctx, r.call, attempt, provider, &slot, demand, r.deadline)
 	switch gate.verdict {
 	case gateExpired:

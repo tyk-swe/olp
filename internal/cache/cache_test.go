@@ -320,8 +320,9 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 func TestRemoteFastClientBypassesMutexAndClearsOnClose(t *testing.T) {
 	remote := &Remote{}
 	sentinel := &coordination.Client{}
-	remote.client = sentinel
-	remote.fastClient.Store(sentinel)
+	pool := []*coordination.Client{sentinel}
+	remote.clients = pool
+	remote.fastPool.Store(&pool)
 
 	remote.mu.Lock()
 	got, err := remote.connection(t.Context())
@@ -330,7 +331,7 @@ func TestRemoteFastClientBypassesMutexAndClearsOnClose(t *testing.T) {
 		t.Fatalf("fast path returned (%v, %v), want (%v, nil)", got, err, sentinel)
 	}
 
-	remote.client = nil
+	remote.clients = nil
 	remote.Close()
 	if _, err := remote.connection(t.Context()); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("after Close returned %v, want ErrUnavailable", err)

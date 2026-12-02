@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -464,5 +466,45 @@ func TestMaskingRestoreInvalidatesReplacerOnNewPlaceholder(t *testing.T) {
 	}
 	if got := m.Restore(p1 + " and " + p2); got != "alice@example.com and bob@example.com" {
 		t.Fatalf("second restore = %q", got)
+	}
+}
+
+func TestSecretAzurePrefilterPreservesUnicodeCaseFolding(t *testing.T) {
+	t.Parallel()
+	engine := testEngine(t, "builtin.secrets", `{"categories":["secret.azure"]}`, guardrailpolicy.Input, guardrailpolicy.Block, false, nil)
+	if _, err := evaluateText(t, engine, "SharedAcce\u017fsSignature token", guardrailpolicy.Input, nil); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("expected Unicode case-folded secret.azure input to be blocked, got err=%v", err)
+	}
+}
+
+func TestLocalPatternDetectorStopsRulesWhenDeadlineExpires(t *testing.T) {
+	t.Parallel()
+	var checked int
+	patterns := make([]entityPattern, 20)
+	re := regexp.MustCompile(`match`)
+	for i := range patterns {
+		patterns[i] = entityPattern{
+			category: "test",
+			re:       re,
+			check: func(string) bool {
+				checked++
+				time.Sleep(5 * time.Millisecond)
+				return false
+			},
+		}
+	}
+	engine := &Engine{
+		entries: []compiledEntry{{
+			entry:      Entry{GuardrailID: "guard", RevisionID: "rev", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block},
+			definition: Revision{ID: "rev", GuardrailID: "guard", Type: "builtin.regex", TimeoutMS: 10, OnError: guardrailpolicy.FailClosed},
+			detector:   &patternDetector{patterns: patterns},
+		}},
+	}
+	res, err := evaluateText(t, engine, "match", guardrailpolicy.Input, nil)
+	if err == nil {
+		t.Fatalf("expected timeout error, got nil (decisions=%+v)", res.Decisions)
+	}
+	if checked >= len(patterns) {
+		t.Fatalf("ran all %d rules despite 10ms deadline", checked)
 	}
 }

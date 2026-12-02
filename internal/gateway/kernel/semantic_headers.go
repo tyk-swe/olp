@@ -12,8 +12,19 @@ import (
 // a repeated semantic header as ambiguous, which stays true of the others: a
 // second Anthropic-Version still has no meaning.
 func semanticHeaders(header http.Header) http.Header {
+	needsCopy := len(header["Anthropic-Beta"]) > 1
+	if !needsCopy {
+		for _, name := range [...]string{"X-Olp-Cache", "X-Olp-End-User", "X-Olp-Attribution", "X-Olp-Agent-Identity", "X-Olp-Delegating-Key", callerCredentialHeader} {
+			if _, ok := header[name]; ok {
+				needsCopy = true
+				break
+			}
+		}
+	}
+	if !needsCopy {
+		return header
+	}
 	out := header.Clone()
-	// Canonical names keep absent private-header removal allocation-free.
 	out.Del("X-Olp-Cache")
 	out.Del("X-Olp-End-User")
 	out.Del("X-Olp-Attribution")

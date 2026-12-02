@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -21,7 +20,6 @@ type capturePart struct {
 
 // CaptureStream assembles complete fields by native identity. It never holds
 // response frames and never modifies bytes delivered to the inference caller.
-// Bounds apply to selected content, identities and the number of parts.
 type CaptureStream struct {
 	family               wire.Format
 	limit                int
@@ -29,14 +27,24 @@ type CaptureStream struct {
 	text, calls          map[string]*capturePart
 	textOrder, callOrder []string
 	groups               map[string]bool
+	textSize, toolSize   int
 	terminal             bool
 	anthropicFinished    bool
 	geminiCallSequence   uint64
+	parser               oif.Parser
 	captureReader
 }
 
 func NewCaptureStream(f wire.Format, limit int, output, tools bool) *CaptureStream {
 	return &CaptureStream{family: f, limit: limit, output: output, tools: tools, text: map[string]*capturePart{}, calls: map[string]*capturePart{}, groups: map[string]bool{}}
+}
+
+func (s *CaptureStream) setGroup(id string, done bool) {
+	if _, exists := s.groups[id]; exists {
+		s.groups[id] = done
+		return
+	}
+	s.groups[strings.Clone(id)] = done
 }
 
 func (s *CaptureStream) part(id string, tool bool) *capturePart {
@@ -51,9 +59,15 @@ func (s *CaptureStream) part(id string, tool bool) *capturePart {
 		s.invalid = true
 		return &capturePart{}
 	}
+	owned := strings.Clone(id)
 	p := &capturePart{}
-	parts[id] = p
-	*order = append(*order, id)
+	parts[owned] = p
+	*order = append(*order, owned)
+	if tool {
+		s.toolSize += len(owned)
+	} else {
+		s.textSize += len(owned)
+	}
 	return p
 }
 
@@ -61,20 +75,27 @@ func (s *CaptureStream) add(id, value string, tool, snapshot bool) {
 	if s.invalid || (tool && !s.tools) || (!tool && !s.output) {
 		return
 	}
+	if !snapshot && value == "" {
+		if p := s.existingPart(id, tool); p != nil {
+			return
+		}
+		if !tool {
+			return
+		}
+	}
 	p := s.part(id, tool)
 	if len(value) > s.limit {
 		s.invalid = true
 		return
 	}
 	if snapshot {
-		// A terminal snapshot may supply content absent from deltas, but must agree
-		// with a previously assembled value. Repeated snapshots are not appended.
 		if p.text.Len() != 0 && p.text.String() != value {
 			s.invalid = true
 			return
 		}
-		if p.text.Len() == 0 {
+		if p.text.Len() == 0 && len(value) > 0 {
 			p.text.WriteString(value)
+			s.addSize(tool, len(value))
 		}
 	} else {
 		if p.done && value != "" {
@@ -85,9 +106,27 @@ func (s *CaptureStream) add(id, value string, tool, snapshot bool) {
 			s.invalid = true
 			return
 		}
-		p.text.WriteString(value)
+		if len(value) > 0 {
+			p.text.WriteString(value)
+			s.addSize(tool, len(value))
+		}
 	}
 	_ = s.bounds()
+}
+
+func (s *CaptureStream) existingPart(id string, tool bool) *capturePart {
+	if tool {
+		return s.calls[id]
+	}
+	return s.text[id]
+}
+
+func (s *CaptureStream) addSize(tool bool, delta int) {
+	if tool {
+		s.toolSize += delta
+		return
+	}
+	s.textSize += delta
 }
 
 func (s *CaptureStream) tool(id, name, args string, snapshot, done bool) {
@@ -98,10 +137,16 @@ func (s *CaptureStream) tool(id, name, args string, snapshot, done bool) {
 	if name != "" {
 		if !snapshot && (s.family == wire.Chat || s.family == wire.MistralFIM) {
 			p.name.WriteString(name)
+			s.toolSize += len(name)
 		} else if p.name.Len() != 0 && p.name.String() != name {
 			s.invalid = true
 		} else if p.name.Len() == 0 {
 			p.name.WriteString(name)
+			s.toolSize += len(name)
+		}
+		if s.toolSize > s.limit {
+			s.invalid = true
+			return
 		}
 	}
 	s.add(id, args, true, snapshot)
@@ -118,14 +163,7 @@ func (s *CaptureStream) done(id string) {
 }
 
 func (s *CaptureStream) bounds() error {
-	textSize, toolSize := 0, 0
-	for id, p := range s.text {
-		textSize += p.text.Len() + len(id)
-	}
-	for id, p := range s.calls {
-		toolSize += p.text.Len() + p.name.Len() + len(id)
-	}
-	if s.invalid || textSize > s.limit || toolSize > s.limit || len(s.groups) > 2048 {
+	if s.invalid || s.textSize > s.limit || s.toolSize > s.limit || len(s.groups) > 2048 {
 		s.invalid = true
 		return errCaptureStream
 	}
@@ -136,91 +174,121 @@ func (s *CaptureStream) Push(frame []byte) error {
 	if s.invalid {
 		return errCaptureStream
 	}
-	// Native frame decoders already impose their own bounds. Keep a second
-	// ceiling here for direct users and avoid allocating oversized JSON trees.
 	if len(frame) > 8<<20 || !utf8.Valid(frame) && s.family != wire.Bedrock {
 		s.invalid = true
 		return errCaptureStream
 	}
 	if s.family == wire.Bedrock {
-		m, err := ReadBedrockEvent(bytes.NewReader(frame), len(frame))
-		if err != nil {
-			s.invalid = true
-			return errCaptureStream
+		return s.pushBedrock(frame)
+	}
+	remaining := normalizeCaptureFrame(frame)
+	for len(remaining) > 0 {
+		var event []byte
+		if sep := bytes.Index(remaining, []byte("\n\n")); sep >= 0 {
+			event = remaining[:sep]
+			remaining = remaining[sep+2:]
+		} else {
+			event = remaining
+			remaining = nil
 		}
-		typ := m.Headers.Get(":message-type")
-		kind := m.Headers.Get(":event-type")
-		if typ == nil || typ.String() != "event" || kind == nil {
-			s.invalid = true
-			return errCaptureStream
-		}
-		doc, err := captureDocument(m.Payload)
-		if err != nil || doc.Root().Kind() != oif.Object {
-			s.invalid = true
-			return errCaptureStream
-		}
-		s.bedrock(kind.String(), doc.Fields())
-	} else {
-		// SSE data lines form one JSON event. Multiple events can share a write.
-		for event := range bytes.SplitSeq(normalizeCaptureFrame(frame), []byte("\n\n")) {
-			data, found := captureEventData(event)
-			if !found {
-				continue
-			}
-			if bytes.Equal(data, []byte("[DONE]")) {
-				if s.family == wire.Completions || s.family == wire.Chat || s.family == wire.MistralFIM {
-					if len(s.groups) == 0 {
-						s.invalid = true
-					}
-					for _, done := range s.groups {
-						if !done {
-							s.invalid = true
-						}
-					}
-					s.terminal = true
-					continue
-				}
-				s.invalid = true
-				break
-			}
-			doc, err := captureDocument(data)
-			if err != nil || doc.Root().Kind() != oif.Object {
-				s.invalid = true
-				break
-			}
-			switch s.family {
-			case wire.Completions:
-				s.completions(doc.Root())
-			case wire.Chat, wire.MistralFIM:
-				s.chat(doc.Root())
-			case wire.Responses:
-				s.responses(doc.Fields())
-			case wire.Anthropic:
-				s.anthropic(doc.Fields())
-			case wire.Gemini, wire.GeminiStream:
-				s.gemini(doc.Fields())
-			case wire.CohereChat:
-				s.cohere(doc.Fields())
-			default:
-				s.invalid = true
-			}
+		if err := s.pushSSEEvent(event); err != nil {
+			return err
 		}
 	}
 	return s.bounds()
 }
 
+func (s *CaptureStream) pushBedrock(frame []byte) error {
+	m, err := ReadBedrockEvent(bytes.NewReader(frame), len(frame))
+	if err != nil {
+		s.invalid = true
+		return errCaptureStream
+	}
+	typ := m.Headers.Get(":message-type")
+	kind := m.Headers.Get(":event-type")
+	if typ == nil || typ.String() != "event" || kind == nil {
+		s.invalid = true
+		return errCaptureStream
+	}
+	doc, err := s.parser.ParseBytesView(m.Payload, captureLimits, false)
+	if err != nil || doc.Root().Kind() != oif.Object {
+		s.invalid = true
+		return errCaptureStream
+	}
+	s.bedrock(kind.String(), doc.Root())
+	return s.bounds()
+}
+
+func (s *CaptureStream) pushSSEEvent(event []byte) error {
+	data, found := captureEventData(event)
+	if !found {
+		return nil
+	}
+	if bytes.Equal(data, []byte("[DONE]")) {
+		if s.family == wire.Completions || s.family == wire.Chat || s.family == wire.MistralFIM {
+			if len(s.groups) == 0 {
+				s.invalid = true
+			}
+			for _, done := range s.groups {
+				if !done {
+					s.invalid = true
+				}
+			}
+			s.terminal = true
+			return nil
+		}
+		s.invalid = true
+		return errCaptureStream
+	}
+	doc, err := s.parser.ParseBytesView(data, captureLimits, true)
+	if err != nil || doc.Root().Kind() != oif.Object {
+		s.invalid = true
+		return errCaptureStream
+	}
+	root := doc.Root()
+	switch s.family {
+	case wire.Completions:
+		s.completions(root)
+	case wire.Chat, wire.MistralFIM:
+		s.chat(root)
+	case wire.Responses:
+		s.responses(root)
+	case wire.Anthropic:
+		s.anthropic(root)
+	case wire.Gemini, wire.GeminiStream:
+		s.gemini(root)
+	case wire.CohereChat:
+		s.cohere(root)
+	default:
+		s.invalid = true
+	}
+	return nil
+}
+
 func normalizeCaptureFrame(frame []byte) []byte {
-	if bytes.Contains(frame, []byte("\r\n")) {
+	if bytes.IndexByte(frame, '\r') >= 0 && bytes.Contains(frame, []byte("\r\n")) {
 		return bytes.ReplaceAll(frame, []byte("\r\n"), []byte("\n"))
 	}
 	return frame
 }
 
 func captureEventData(event []byte) ([]byte, bool) {
+	if bytes.HasPrefix(event, []byte("data:")) && bytes.IndexByte(event, '\n') < 0 {
+		return bytes.TrimSpace(event[5:]), true
+	}
 	var first []byte
 	var joined bytes.Buffer
 	var found bool
-	for line := range bytes.SplitSeq(event, []byte("\n")) {
+	remaining := event
+	for len(remaining) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(remaining, '\n'); nl >= 0 {
+			line = remaining[:nl]
+			remaining = remaining[nl+1:]
+		} else {
+			line = remaining
+			remaining = nil
+		}
 		if !bytes.HasPrefix(line, []byte("data:")) {
 			continue
 		}
@@ -240,14 +308,6 @@ func captureEventData(event []byte) ([]byte, bool) {
 		return joined.Bytes(), true
 	}
 	return first, found
-}
-
-func captureIndex(raw json.RawMessage) string {
-	var n int
-	if !present(raw) || json.Unmarshal(raw, &n) != nil || n < 0 {
-		return ""
-	}
-	return fmt.Sprint(n)
 }
 
 func (s *CaptureStream) Finish() (string, []json.RawMessage, error) {

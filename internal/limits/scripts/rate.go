@@ -74,10 +74,17 @@ func (q RateReservation) args() []string {
 	return shared
 }
 
+func (r Runner) classConcurrencyKey(lookup, class string) string {
+	return r.Key("{" + lookup + "}:concurrency:" + class)
+}
+
 func (r Runner) reservationKeys(q RateReservation) []string {
 	keys := r.rateKeys(q.Lookup)
 	if q.Member != "" {
-		return append(keys, r.Key("{"+q.Lookup+"}:members"))
+		keys = append(keys, r.Key("{"+q.Lookup+"}:members"))
+	}
+	if q.Share != nil {
+		keys = append(keys, r.classConcurrencyKey(q.Lookup, q.Share.Class))
 	}
 	return keys
 }
@@ -107,6 +114,20 @@ func (r Runner) ReserveRate(ctx context.Context, q RateReservation) (RateGrant, 
 		return RateGrant{}, err
 	}
 	return decodeRate(value, q)
+}
+
+func (r Runner) ReserveRateCall(q RateReservation, dst *RateGrant) Call {
+	return Call{
+		call: call{script: reserveLimits, keys: r.reservationKeys(q), args: q.args()},
+		decode: func(value any) error {
+			grant, err := decodeRate(value, q)
+			if err != nil {
+				return err
+			}
+			*dst = grant
+			return nil
+		},
+	}
 }
 
 func decodeRate(value any, q RateReservation) (RateGrant, error) {
@@ -231,7 +252,11 @@ func (h RateHold) classed(args ...string) []string {
 }
 
 func (r Runner) RefundRateCall(h RateHold, request bool, tokens, input, output int64) Call {
-	return Call{call: call{script: refundLimits, keys: r.rateKeys(h.Lookup),
+	keys := r.rateKeys(h.Lookup)
+	if h.Class != "" {
+		keys = append(keys, r.classConcurrencyKey(h.Lookup, h.Class))
+	}
+	return Call{call: call{script: refundLimits, keys: keys,
 		args: h.classed(strconv.FormatInt(h.WindowID, 10), switchArg(request),
 			strconv.FormatInt(tokens, 10), strconv.FormatInt(input, 10), strconv.FormatInt(output, 10), h.LeaseID)}}
 }
@@ -253,7 +278,11 @@ func (r Runner) AdjustTokens(ctx context.Context, h RateHold, combined, input, o
 }
 
 func (r Runner) ReleaseConcurrencyCall(h RateHold) Call {
-	return Call{call: call{script: releaseConcurrency, keys: r.rateKeys(h.Lookup)[1:], args: []string{h.LeaseID}}}
+	keys := r.rateKeys(h.Lookup)[1:]
+	if h.Class != "" {
+		keys = append(keys, r.classConcurrencyKey(h.Lookup, h.Class))
+	}
+	return Call{call: call{script: releaseConcurrency, keys: keys, args: []string{h.LeaseID}}}
 }
 
 func (r Runner) ReleaseConcurrency(ctx context.Context, h RateHold) error {

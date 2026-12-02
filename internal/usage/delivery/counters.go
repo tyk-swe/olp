@@ -75,6 +75,7 @@ func (d *Delivery) countLoss(counter *atomic.Int64, count int64) {
 	if count <= 0 {
 		return
 	}
+	d.healthyUntil.Store(0)
 	now := time.Now().UnixMilli()
 	d.firstLossMS.CompareAndSwap(0, now)
 	d.lastLossMS.Store(now)

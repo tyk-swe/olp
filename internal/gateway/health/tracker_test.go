@@ -89,3 +89,17 @@ func TestHalfOpenProbeIsReleasedOnlyByItsOwnCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestFleetPublishCooldownUpdatesAndClearsLocalMirrorImmediately(t *testing.T) {
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	fleet := NewFleet(func() time.Time { return now })
+	fleet.synced.Store(true)
+	fleet.PublishCooldown("cred:1", now.Add(time.Minute))
+	if !fleet.Cooling("cred:1") {
+		t.Fatal("expected cred:1 to be cooling immediately after PublishCooldown")
+	}
+	fleet.PublishCooldown("cred:1", time.Time{})
+	if fleet.Cooling("cred:1") {
+		t.Fatal("expected cred:1 cooldown to clear immediately on zero PublishCooldown")
+	}
+}

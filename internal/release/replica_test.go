@@ -20,7 +20,7 @@ func TestReplicaLagConsumesTheAuthorityAgeBudget(t *testing.T) {
 		t.Fatalf("lag reset authority age: %v %v", confirmed, err)
 	}
 	manager := authorityManager(confirmed, nil)
-	manager.authority.readAt = confirmed.Add(-AuthorityStaleAfter - time.Second)
+	manager.currentAuthority().readAt = confirmed.Add(-AuthorityStaleAfter - time.Second)
 	if manager.Eligibility("credential") != routing.StaleAuthority {
 		t.Fatal("lagged authority vouched for credentials")
 	}

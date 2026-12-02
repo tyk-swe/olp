@@ -183,76 +183,142 @@ func decodeOpenAITools(r *reader, family wire.Format, c *Generation) error {
 	return nil
 }
 
+type (
+	oaiChatToolDef struct {
+		Description string          `json:"description"`
+		Name        string          `json:"name"`
+		Parameters  json.RawMessage `json:"parameters,omitempty"`
+	}
+	oaiChatTool struct {
+		Function oaiChatToolDef `json:"function"`
+		Type     string         `json:"type"`
+	}
+	oaiChatImgURL struct {
+		Detail string `json:"detail,omitempty"`
+		URL    string `json:"url"`
+	}
+	oaiChatImgPart struct {
+		ImageURL oaiChatImgURL `json:"image_url"`
+		Type     string        `json:"type"`
+	}
+	oaiChatTextPart struct {
+		Text string `json:"text"`
+		Type string `json:"type"`
+	}
+	oaiChatToolFn struct {
+		Arguments string `json:"arguments"`
+		Name      string `json:"name"`
+	}
+	oaiChatToolCall struct {
+		Function oaiChatToolFn `json:"function"`
+		ID       string        `json:"id"`
+		Type     string        `json:"type"`
+	}
+	oaiChatMsg struct {
+		Content    any               `json:"content"`
+		Name       string            `json:"name,omitempty"`
+		Role       string            `json:"role"`
+		ToolCallID string            `json:"tool_call_id,omitempty"`
+		ToolCalls  []oaiChatToolCall `json:"tool_calls,omitempty"`
+	}
+	oaiRespFnCall struct {
+		Arguments string `json:"arguments"`
+		CallID    string `json:"call_id"`
+		Name      string `json:"name"`
+		Type      string `json:"type"`
+	}
+	oaiRespFnOut struct {
+		CallID string `json:"call_id"`
+		Output string `json:"output"`
+		Type   string `json:"type"`
+	}
+	oaiRespImgPart struct {
+		Detail   string `json:"detail,omitempty"`
+		ImageURL string `json:"image_url"`
+		Type     string `json:"type"`
+	}
+	oaiRespTextPart struct {
+		Text string `json:"text"`
+		Type string `json:"type"`
+	}
+	oaiRespMsg struct {
+		Content []any  `json:"content"`
+		Role    string `json:"role"`
+	}
+	oaiRespTool struct {
+		Description string          `json:"description"`
+		Name        string          `json:"name"`
+		Parameters  json.RawMessage `json:"parameters,omitempty"`
+		Type        string          `json:"type"`
+	}
+)
+
 func encodeOpenAIGeneration(c *Generation, model string, count bool) (Object, error) {
-	f := Object{"model": raw(model), "messages": raw(encodeOpenAIChatMessages(c.Messages))}
+	f := Object{"model": raw(model)}
 	for k, v := range c.Parameters {
 		if k == "max_output_tokens" {
 			k = "max_completion_tokens"
 		}
 		f[k] = v
 	}
-	if len(c.Tools) > 0 {
-		tools := []Object{}
-		for _, t := range c.Tools {
-			fn := map[string]any{"name": t.Name, "description": t.Description}
-			if present(t.Schema) {
-				fn["parameters"] = t.Schema
-			}
-			tools = append(tools, Object{"type": raw("function"), "function": raw(fn)})
-		}
-		f["tools"] = raw(tools)
-	}
 	if count {
 		return encodeOpenAICountPayload(c, f)
 	}
-	f["stream"] = raw(c.Stream)
+	f["messages"] = raw(encodeOpenAIChatMessages(c.Messages))
+	if len(c.Tools) > 0 {
+		tools := make([]oaiChatTool, len(c.Tools))
+		for i, t := range c.Tools {
+			def := oaiChatToolDef{Description: t.Description, Name: t.Name}
+			if present(t.Schema) {
+				def.Parameters = t.Schema
+			}
+			tools[i] = oaiChatTool{Function: def, Type: "function"}
+		}
+		f["tools"] = raw(tools)
+	}
 	if c.Stream {
-		f["stream_options"] = raw(map[string]bool{"include_usage": true})
+		f["stream"] = json.RawMessage("true")
+		f["stream_options"] = json.RawMessage(`{"include_usage":true}`)
+	} else {
+		f["stream"] = json.RawMessage("false")
 	}
 	return f, nil
 }
 
-func encodeOpenAIChatMessages(input []Message) []Object {
-	messages := []Object{}
-	for _, m := range input {
-		v := Object{"role": raw(m.Role)}
-		if m.Name != "" {
-			v["name"] = raw(m.Name)
-		}
-		if m.ToolID != "" {
-			v["tool_call_id"] = raw(m.ToolID)
-		}
-		content := []Object{}
-		for _, p := range m.Parts {
-			if p.URL != "" {
-				image := Object{"url": raw(p.URL)}
-				if p.Detail != "" {
-					image["detail"] = raw(p.Detail)
-				}
-				content = append(content, Object{"type": raw("image_url"), "image_url": raw(image)})
-			} else {
-				content = append(content, Object{"type": raw("text"), "text": raw(p.Text)})
-			}
+func encodeOpenAIChatMessages(input []Message) []oaiChatMsg {
+	messages := make([]oaiChatMsg, len(input))
+	for i, m := range input {
+		msg := oaiChatMsg{
+			Name:       m.Name,
+			Role:       m.Role,
+			ToolCallID: m.ToolID,
 		}
 		switch {
-		case len(content) == 1 && str(content[0]["type"]) == "text":
-			v["content"] = content[0]["text"]
-		case len(content) == 0 && len(m.Calls) > 0:
-			// Chat accepts null beside tool_calls but rejects an empty array.
-			v["content"] = raw(nil)
-		case len(content) == 0:
-			v["content"] = raw("")
+		case len(m.Parts) == 1 && m.Parts[0].URL == "":
+			msg.Content = m.Parts[0].Text
+		case len(m.Parts) == 0 && len(m.Calls) > 0:
+			msg.Content = nil
+		case len(m.Parts) == 0:
+			msg.Content = ""
 		default:
-			v["content"] = raw(content)
+			content := make([]any, len(m.Parts))
+			for j, p := range m.Parts {
+				if p.URL != "" {
+					content[j] = oaiChatImgPart{ImageURL: oaiChatImgURL{Detail: p.Detail, URL: p.URL}, Type: "image_url"}
+				} else {
+					content[j] = oaiChatTextPart{Text: p.Text, Type: "text"}
+				}
+			}
+			msg.Content = content
 		}
 		if len(m.Calls) > 0 {
-			calls := []Object{}
-			for _, t := range m.Calls {
-				calls = append(calls, Object{"id": raw(t.ID), "type": raw("function"), "function": raw(map[string]any{"name": t.Name, "arguments": t.Arguments})})
+			calls := make([]oaiChatToolCall, len(m.Calls))
+			for j, t := range m.Calls {
+				calls[j] = oaiChatToolCall{Function: oaiChatToolFn{Arguments: t.Arguments, Name: t.Name}, ID: t.ID, Type: "function"}
 			}
-			v["tool_calls"] = raw(calls)
+			msg.ToolCalls = calls
 		}
-		messages = append(messages, v)
+		messages[i] = msg
 	}
 	return messages
 }
@@ -260,41 +326,36 @@ func encodeOpenAIChatMessages(input []Message) []Object {
 func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
 	if effort := f["reasoning_effort"]; present(effort) {
 		delete(f, "reasoning_effort")
-		f["reasoning"] = raw(map[string]json.RawMessage{"effort": effort})
+		f["reasoning"] = raw(struct {
+			Effort json.RawMessage `json:"effort"`
+		}{Effort: effort})
 	}
-	input := []Object{}
+	input := make([]any, 0, len(c.Messages))
 	for _, m := range c.Messages {
 		for _, call := range m.Calls {
-			input = append(input, Object{"type": raw("function_call"), "call_id": raw(call.ID), "name": raw(call.Name), "arguments": raw(call.Arguments)})
+			input = append(input, oaiRespFnCall{Arguments: call.Arguments, CallID: call.ID, Name: call.Name, Type: "function_call"})
 		}
 		if m.Role == "tool" {
-			input = append(input, Object{"type": raw("function_call_output"), "call_id": raw(m.ToolID), "output": raw(joinText(m.Parts))})
+			input = append(input, oaiRespFnOut{CallID: m.ToolID, Output: joinText(m.Parts), Type: "function_call_output"})
 		} else if len(m.Parts) > 0 {
-			// Responses assistant history carries output_text, never input_text.
 			textType := "input_text"
 			if m.Role == "assistant" {
 				textType = "output_text"
 			}
-			parts := []Object{}
-			for _, p := range m.Parts {
+			parts := make([]any, len(m.Parts))
+			for j, p := range m.Parts {
 				if p.URL != "" {
-					image := Object{"type": raw("input_image"), "image_url": raw(p.URL)}
-					if p.Detail != "" {
-						image["detail"] = raw(p.Detail)
-					}
-					parts = append(parts, image)
+					parts[j] = oaiRespImgPart{Detail: p.Detail, ImageURL: p.URL, Type: "input_image"}
 				} else {
-					parts = append(parts, Object{"type": raw(textType), "text": raw(p.Text)})
+					parts[j] = oaiRespTextPart{Text: p.Text, Type: textType}
 				}
 			}
-			input = append(input, Object{"role": raw(m.Role), "content": raw(parts)})
+			input = append(input, oaiRespMsg{Content: parts, Role: m.Role})
 		}
 	}
 	delete(f, "messages")
 	f["input"] = raw(input)
-	// input_tokens takes the Responses request shape and no sampling or
-	// output-limit controls.
-	for _, k := range []string{"max_completion_tokens", "temperature", "top_p", "stop", "n", "seed", "response_format"} {
+	for _, k := range [...]string{"max_completion_tokens", "temperature", "top_p", "stop", "n", "seed", "response_format"} {
 		delete(f, k)
 	}
 	if v := c.Parameters["response_format"]; present(v) {
@@ -308,26 +369,31 @@ func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
 			if e != nil {
 				return nil, e
 			}
-			schema["type"] = raw("json_schema")
+			schema["type"] = json.RawMessage(`"json_schema"`)
 			format = raw(schema)
 		}
-		f["text"] = raw(Object{"format": format})
+		f["text"] = raw(struct {
+			Format json.RawMessage `json:"format"`
+		}{Format: format})
 	}
 	if v := c.Parameters["tool_choice"]; present(v) {
 		if tc, e := object(v); e == nil {
 			if fn, e := object(tc["function"]); e == nil && present(fn["name"]) {
-				f["tool_choice"] = raw(Object{"type": raw("function"), "name": fn["name"]})
+				f["tool_choice"] = raw(struct {
+					Name json.RawMessage `json:"name"`
+					Type string          `json:"type"`
+				}{Name: fn["name"], Type: "function"})
 			}
 		}
 	}
 	if len(c.Tools) > 0 {
-		tools := []Object{}
-		for _, t := range c.Tools {
-			tool := Object{"type": raw("function"), "name": raw(t.Name), "description": raw(t.Description)}
+		tools := make([]oaiRespTool, len(c.Tools))
+		for i, t := range c.Tools {
+			tool := oaiRespTool{Description: t.Description, Name: t.Name, Type: "function"}
 			if present(t.Schema) {
-				tool["parameters"] = t.Schema
+				tool.Parameters = t.Schema
 			}
-			tools = append(tools, tool)
+			tools[i] = tool
 		}
 		f["tools"] = raw(tools)
 	}

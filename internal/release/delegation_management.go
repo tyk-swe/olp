@@ -18,9 +18,7 @@ type delegationOption struct {
 }
 
 func (m *Manager) memberConsentOptions(authorityID, projectID, keyID string, resources delegatableResources) ([]delegationOption, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	state := m.authority
+	state := m.currentAuthority()
 	if err := state.consentable(authorityID); err != nil {
 		return nil, err
 	}
@@ -79,9 +77,7 @@ type memberConsentTarget struct {
 }
 
 func (m *Manager) memberConsentTarget(authorityID, agentID, keyID string) (memberConsentTarget, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	state := m.authority
+	state := m.currentAuthority()
 	if err := state.consentable(authorityID); err != nil {
 		return memberConsentTarget{}, err
 	}

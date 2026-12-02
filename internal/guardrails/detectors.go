@@ -61,6 +61,7 @@ type entityPattern struct {
 	re                    *regexp.Regexp
 	category, replacement string
 	check                 func(string) bool
+	prefilter             func(string) bool
 }
 
 func (p *patternDetector) width() int { return p.maxWidth }
@@ -96,7 +97,7 @@ func compileEntities(available map[string]entityTemplate) func(json.RawMessage) 
 			if !ok {
 				return nil, errors.New("unknown detector category")
 			}
-			builtins = append(builtins, entityPattern{re: t.re, category: name, replacement: replacement, check: t.check})
+			builtins = append(builtins, entityPattern{re: t.re, category: name, replacement: replacement, check: t.check, prefilter: t.prefilter})
 		}
 		custom, err := compilePatterns(config.Patterns, "pii.custom", config.Replacement)
 		if err != nil {
@@ -253,6 +254,9 @@ func (p *patternDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 	for _, s := range e.Segments {
 		hasDigits := strings.ContainsAny(s.Text, "0123456789")
 		for _, r := range p.patterns {
+			if r.prefilter != nil && !r.prefilter(s.Text) {
+				continue
+			}
 			if strings.HasPrefix(r.category, "pii.") && r.category != "pii.email" && r.category != "pii.custom" && !hasDigits && !strings.Contains(s.Text, ":") {
 				continue
 			}

@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -96,4 +97,62 @@ func TestBusinessMetricsExposeLintCleanFamilies(t *testing.T) {
 			t.Errorf("%s has no help text", family)
 		}
 	}
+}
+
+func TestBusinessMetricsHistogramBucketsAreMonotonicUnderConcurrency(t *testing.T) {
+	t.Parallel()
+	metrics := NewBusinessMetrics(1000, nil)
+	labels := BusinessLabels{Route: "chat"}
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(metrics)
+
+	done := make(chan struct{})
+	var writers sync.WaitGroup
+	for g := range 4 {
+		writers.Add(1)
+		go func(worker int) {
+			defer writers.Done()
+			samples := []float64{0.005, 0.03, 0.1, 0.4, 1.5, 8, 45}
+			for i := 0; ; i++ {
+				select {
+				case <-done:
+					return
+				default:
+					metrics.FirstToken(labels, samples[(i+worker)%len(samples)])
+				}
+			}
+		}(g)
+	}
+	for range 100 {
+		families, err := registry.Gather()
+		if err != nil {
+			close(done)
+			writers.Wait()
+			t.Fatalf("Gather: %v", err)
+		}
+		for _, fam := range families {
+			if fam.GetName() != "olp_time_to_first_token_seconds" {
+				continue
+			}
+			for _, m := range fam.GetMetric() {
+				h := m.GetHistogram()
+				var prev uint64
+				for _, b := range h.GetBucket() {
+					if b.GetCumulativeCount() < prev {
+						close(done)
+						writers.Wait()
+						t.Fatalf("non-monotonic bucket at le=%v: %d < %d", b.GetUpperBound(), b.GetCumulativeCount(), prev)
+					}
+					prev = b.GetCumulativeCount()
+				}
+				if h.GetSampleCount() < prev {
+					close(done)
+					writers.Wait()
+					t.Fatalf("sample count %d < highest bucket %d", h.GetSampleCount(), prev)
+				}
+			}
+		}
+	}
+	close(done)
+	writers.Wait()
 }

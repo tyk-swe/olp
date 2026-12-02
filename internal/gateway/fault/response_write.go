@@ -27,8 +27,10 @@ type StreamWriter struct {
 	// Headers adds the streamed request's own headers, once as the stream is
 	// committed and once as it finishes. A writer that only reports an error
 	// has none.
-	Headers   StreamHeaders
-	Committed bool
+	Headers         StreamHeaders
+	Committed       bool
+	rc              *http.ResponseController
+	deadlineUpdated time.Time
 }
 
 type StreamHeaders interface {
@@ -37,14 +39,32 @@ type StreamHeaders interface {
 }
 
 // ResponseWriteTimeout bounds unary delivery and each streamed frame.
-const ResponseWriteTimeout = 30 * time.Second
+const (
+	ResponseWriteTimeout = 30 * time.Second
+	deadlineRefreshEvery = time.Second
+)
 
 // ErrClientWrite marks a frame the client could not or would not read; the
 // executor classifies it as client cancellation rather than provider failure.
 var ErrClientWrite = errors.New("client write failed")
 
+func (sw *StreamWriter) controller() *http.ResponseController {
+	if sw.rc == nil {
+		sw.rc = http.NewResponseController(sw.W)
+	}
+	return sw.rc
+}
+
+func (sw *StreamWriter) refreshDeadline(rc *http.ResponseController) {
+	now := time.Now()
+	if sw.deadlineUpdated.IsZero() || now.Sub(sw.deadlineUpdated) >= deadlineRefreshEvery {
+		_ = rc.SetWriteDeadline(now.Add(ResponseWriteTimeout))
+		sw.deadlineUpdated = now
+	}
+}
+
 func (sw *StreamWriter) Emit(frame []byte) error {
-	rc := http.NewResponseController(sw.W)
+	rc := sw.controller()
 	if !sw.Committed {
 		h := sw.W.Header()
 		h.Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -58,7 +78,7 @@ func (sw *StreamWriter) Emit(frame []byte) error {
 		sw.W.WriteHeader(http.StatusOK)
 		sw.Committed = true
 	}
-	rc.SetWriteDeadline(time.Now().Add(ResponseWriteTimeout))
+	sw.refreshDeadline(rc)
 	if _, err := sw.W.Write(frame); err != nil {
 		return fmt.Errorf("%w: %v", ErrClientWrite, err)
 	}
@@ -89,13 +109,14 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 	// official SDKs detect it, then end the stream without a completion
 	// marker so the client cannot mistake it for success.
 	if sw.Family == wire.Bedrock {
+		rc := sw.controller()
 		headers := eventstream.Headers{}
 		headers.Set(":message-type", eventstream.StringValue("exception"))
 		headers.Set(":exception-type", eventstream.StringValue("modelStreamErrorException"))
 		payload, _ := json.Marshal(map[string]string{"message": failure.Message, "code": failure.Code})
-		http.NewResponseController(sw.W).SetWriteDeadline(time.Now().Add(ResponseWriteTimeout))
+		sw.refreshDeadline(rc)
 		_ = eventstream.NewEncoder().Encode(sw.W, eventstream.Message{Headers: headers, Payload: payload})
-		_ = http.NewResponseController(sw.W).Flush()
+		_ = rc.Flush()
 		return http.StatusOK
 	}
 	frame := "data: " + string(failure.SurfaceBody(sw.Family.Surface())) + "\n\n"

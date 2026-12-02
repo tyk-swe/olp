@@ -64,10 +64,7 @@ func (k *KeyRing) VerifyAll(ctx context.Context, q RowsQuerier, installation str
 
 func (k *KeyRing) Store(ctx context.Context, tx pgx.Tx, installation, id string, purpose SealPurpose, data []byte, expires *time.Time) error {
 	var active int
-	// Shared writers may seal independent records concurrently. Rotation takes
-	// FOR UPDATE on this row, so it still waits for every in-flight write and
-	// fences the active version before changing key material.
-	if err := tx.QueryRow(ctx, "SELECT active_key_version FROM olp.installation WHERE singleton FOR SHARE").Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT active_key_version FROM olp.installation WHERE singleton FOR KEY SHARE").Scan(&active); err != nil {
 		return err
 	}
 	if active != k.Active {
@@ -109,7 +106,10 @@ func DeletePurpose(ctx context.Context, tx pgx.Tx, purpose SealPurpose) error {
 }
 
 func DeleteExpired(ctx context.Context, tx pgx.Tx, limit int) error {
-	_, err := tx.Exec(ctx, "DELETE FROM olp.secrets WHERE id IN (SELECT id FROM olp.secrets WHERE expires_at<=now() LIMIT $1)", limit)
+	_, err := tx.Exec(ctx, `WITH expired AS (
+      SELECT ctid FROM olp.secrets WHERE expires_at <= now() LIMIT $1 FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM olp.secrets target USING expired WHERE target.ctid = expired.ctid`, limit)
 	return err
 }
 

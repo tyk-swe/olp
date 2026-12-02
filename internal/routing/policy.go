@@ -180,7 +180,9 @@ type EffectivePolicy struct {
 	Allowed     []string
 	Digest      string
 	// MaxCost is the narrowest cost ceiling every scope set, or nil.
-	MaxCost *string
+	MaxCost    *string
+	maxCostRat parsedRat
+	ceilings   []parsedPriceCeiling
 }
 
 var emptyPolicyDigest = func() string {
@@ -254,6 +256,7 @@ func ResolvePolicy(installation, route, key *Policy, requested *Preferences) (Ef
 	data, _ := json.Marshal([]any{installation, route, key, request})
 	hash := sha256.Sum256(data)
 	e.Digest = hex.EncodeToString(hash[:])
+	e.compileCeilings()
 	return e, nil
 }
 

@@ -15,7 +15,7 @@ func (t *streamTranslator) refusalDelta(text string) error {
 			return err
 		}
 		t.refusal.WriteString(text)
-		return t.chat(Object{"refusal": raw(text)}, nil, nil)
+		return t.emitChatDeltaString("refusal", text)
 	}
 	if t.target != wire.Responses {
 		return t.textDelta(text)

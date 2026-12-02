@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
@@ -15,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/anthropicbeta"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -212,18 +214,18 @@ func (s *Server) planCanonical(ctx context.Context, x *Call) *fault.Error {
 		return e
 	}
 	session := s.planning(x, canonicalPlanning, x.Route, x.family.Operation(), x.family.Surface(), x.mode)
-	source := x.summarizeSource()
 	options := s.selectionOptions(ctx, x)
-	// A target's context window is weighed against the request as the model that
-	// would serve it counts it, so the demand follows the target.
-	options.Parameters = source.parameters
+	options.Live = x.actor == "api_key" && x.origin == ""
+	options.LazyPrepare = options.Live && !x.costBudgeted(x.authority) && !quota.NeedsCallerTokenEstimate(&x.authority, x.limitRoute())
+	parsed := x.generation.parsed
+	options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(parsed) })
 	options.Demand = func(_ routing.Provider, t routing.Target) *routing.TokenDemand {
 		if x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Redact) || x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Mask) {
 			return nil
 		}
 		return x.sourceDemand(t.ProviderModel)
 	}
-	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
+	prepareCandidate := func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		cfg := p.Connector()
 		if x.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.family.Surface(), x.mode) {
 			return nil, errors.New("model tool-call capability unavailable")
@@ -252,8 +254,12 @@ func (s *Server) planCanonical(ctx context.Context, x *Call) *fault.Error {
 		}
 		return prepared, nil
 	}
+	options.Prepare = prepareCandidate
 	options.Preferences = x.legPreferences()
 	_, _, failure := session.selectPlan(ctx, options)
+	if failure == nil && options.LazyPrepare {
+		x.lazyPrepare = prepareCandidate
+	}
 	return failure
 }
 

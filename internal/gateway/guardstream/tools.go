@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -11,9 +12,21 @@ import (
 )
 
 type toolCall struct {
-	chunks          bool
-	name, arguments string
-	done            bool
+	chunks bool
+	name   string
+	args   strings.Builder
+	done   bool
+}
+
+func (c *toolCall) arguments() string { return c.args.String() }
+
+func (c *toolCall) setArguments(s string) {
+	c.args.Reset()
+	c.args.WriteString(s)
+}
+
+func (c *toolCall) appendArguments(s string) {
+	c.args.WriteString(s)
 }
 
 func (g *Stream) tool(id string) *toolCall {
@@ -66,28 +79,85 @@ func empty(data []byte) bool {
 	return len(data) == 0 || bytes.Equal(data, []byte("[DONE]"))
 }
 
-func (g *Stream) collectTools(frame []byte) (bool, error) {
-	_, data, err := openFrame(g.config.Family, frame)
-	if err != nil || empty(data) {
-		return false, err
+func extractFrameData(family wire.Format, frame []byte) ([]byte, error) {
+	if family == wire.Bedrock {
+		message, err := eventstream.NewDecoder().Decode(bytes.NewReader(frame), nil)
+		if err != nil {
+			return nil, guardrails.ErrSurface
+		}
+		return message.Payload, nil
 	}
-	var root map[string]json.RawMessage
-	if json.Unmarshal(data, &root) != nil {
-		return false, guardrails.ErrSurface
+	rest := frame
+	for len(rest) > 0 {
+		var line []byte
+		if idx := bytes.IndexByte(rest, '\n'); idx >= 0 {
+			line, rest = rest[:idx], rest[idx+1:]
+		} else {
+			line, rest = rest, nil
+		}
+		if bytes.HasPrefix(line, []byte("data:")) {
+			return bytes.TrimSpace(line[5:]), nil
+		}
+	}
+	return nil, nil
+}
+
+func mayContainToolData(family wire.Format, data []byte) bool {
+	if bytes.Contains(data, []byte(`\u`)) {
+		return true
+	}
+	switch family {
+	case wire.Chat:
+		return bytes.Contains(data, []byte(`"tool_calls"`)) || bytes.Contains(data, []byte(`"function_call"`))
+	case wire.Anthropic:
+		return bytes.Contains(data, []byte(`"tool_use"`)) || bytes.Contains(data, []byte(`"partial_json"`))
+	case wire.Responses:
+		return bytes.Contains(data, []byte(`"function_call`)) || bytes.Contains(data, []byte(`"response.function_call_arguments.`))
+	case wire.Gemini, wire.GeminiStream:
+		return bytes.Contains(data, []byte(`"functionCall"`))
+	case wire.Bedrock:
+		return bytes.Contains(data, []byte(`"toolUse"`))
+	}
+	return false
+}
+
+func (g *Stream) collectTools(frame []byte) (bool, []byte, error) {
+	data, err := extractFrameData(g.config.Family, frame)
+	if err != nil || empty(data) {
+		return false, data, err
+	}
+	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
+		return false, nil, guardrails.ErrSurface
+	}
+	if len(g.calls) == 0 && !mayContainToolData(g.config.Family, data) {
+		return false, data, nil
 	}
 	switch g.config.Family {
 	case wire.Chat:
-		return g.collectChat(root["choices"])
+		var root map[string]json.RawMessage
+		if json.Unmarshal(data, &root) != nil {
+			return false, nil, guardrails.ErrSurface
+		}
+		touched, err := g.collectChat(root["choices"])
+		return touched, data, err
 	case wire.Anthropic:
-		return g.collectAnthropic(data)
+		touched, err := g.collectAnthropic(data)
+		return touched, data, err
 	case wire.Responses:
-		return g.collectResponses(data)
+		touched, err := g.collectResponses(data)
+		return touched, data, err
 	case wire.Gemini, wire.GeminiStream:
-		return g.collectGemini(data)
+		touched, err := g.collectGemini(data)
+		return touched, data, err
 	case wire.Bedrock:
-		return g.collectBedrock(data, root)
+		var root map[string]json.RawMessage
+		if json.Unmarshal(data, &root) != nil {
+			return false, nil, guardrails.ErrSurface
+		}
+		touched, err := g.collectBedrock(data, root)
+		return touched, data, err
 	}
-	return false, nil
+	return false, data, nil
 }
 
 func jsonObject(v any) map[string]any { m, _ := v.(map[string]any); return m }
@@ -116,7 +186,7 @@ func (g *Stream) rewriteTools() error {
 			return ""
 		}
 		emitted[id] = true
-		return g.calls[id].arguments
+		return g.calls[id].arguments()
 	}
 	for i, frame := range g.pending {
 		envelope, data, err := openFrame(g.config.Family, frame)

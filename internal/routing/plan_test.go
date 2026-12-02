@@ -494,3 +494,40 @@ func TestResolvePolicyDigestAndCanonicalJSONRoundTrip(t *testing.T) {
 		t.Fatalf("equivalent max_price key orders produced different digests: %q vs %q", first.Digest, second.Digest)
 	}
 }
+
+func TestCheckPreparedAndInvalidCeilingsFailClosed(t *testing.T) {
+	provider := Provider{
+		ID: "p1",
+		Models: map[string]json.RawMessage{
+			"m1": json.RawMessage(`{"context_length":100,"max_output_tokens":50,"supported_parameters":["temperature"]}`),
+		},
+	}
+	reqParams := true
+	policy, err := ResolvePolicy(nil, &Policy{Constraints: Preferences{RequireParameters: &reqParams}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := CheckPrepared(policy, provider, "m1", nil, &CandidatePreparation{
+		Demand: &TokenDemand{EstimatedInputTokens: 120},
+	}); reason != "context_length_exceeded" {
+		t.Fatalf("CheckPrepared context overflow = %q, want context_length_exceeded", reason)
+	}
+	if reason := CheckPrepared(policy, provider, "m1", nil, &CandidatePreparation{
+		Demand:     &TokenDemand{EstimatedInputTokens: 10},
+		Parameters: Listed([]string{"top_k"}),
+	}); reason != "parameter_not_supported" {
+		t.Fatalf("CheckPrepared unsupported param = %q, want parameter_not_supported", reason)
+	}
+
+	invalidPricePolicy, err := ResolvePolicy(nil, &Policy{Constraints: Preferences{MaxPrice: json.RawMessage(`{"input_per_million":"not-a-number"}`)}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	price := &rates.RoutingPrice{Price: rates.Price{InputPerMillion: new("1.0"), OutputPerMillion: new("1.0")}}
+	if reason := constraintReason(invalidPricePolicy, provider, ModelMetadata{}, price, nil); reason != "price_ceiling_exceeded_or_unknown" {
+		t.Fatalf("invalid MaxPrice reason = %q, want price_ceiling_exceeded_or_unknown", reason)
+	}
+	if lessOrEqualRat(new("1.0"), parseRat(new("invalid"))) {
+		t.Fatal("invalid MaxCost ceiling failed open")
+	}
+}

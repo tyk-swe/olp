@@ -2,6 +2,7 @@ package egress
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	utls "github.com/refraction-networking/utls"
 	"golang.org/x/net/http2"
@@ -120,26 +122,56 @@ func dialUTLS(
 	return uconn, nil
 }
 
+type preDialedConnKey struct{}
+
+type preDialedConn struct {
+	conn atomic.Pointer[utls.UConn]
+}
+
 type chromeAutoRoundTripper struct {
 	prep     preparedConnection
 	cfg      FingerprintConfig
 	sessions utls.ClientSessionCache
 	plain    *http.Transport
+	h1       *http.Transport
 
 	mu      sync.Mutex
 	h2Conns map[string]*http2.ClientConn
+	h1Hosts map[string]bool
 }
 
 func newChromeAutoRoundTripper(prep preparedConnection, cfg FingerprintConfig, sessions utls.ClientSessionCache) *chromeAutoRoundTripper {
 	plain := baseHTTPTransport(prep, cfg, false)
 	plain.DialContext = wrapOrderedDial(prep.dialer.DialContext, cfg.HeaderOrder)
-	return &chromeAutoRoundTripper{
+	h1 := baseHTTPTransport(prep, cfg, false)
+	h1.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	rt := &chromeAutoRoundTripper{
 		prep:     prep,
 		cfg:      cfg,
 		sessions: sessions,
 		plain:    plain,
+		h1:       h1,
 		h2Conns:  make(map[string]*http2.ClientConn),
+		h1Hosts:  make(map[string]bool),
 	}
+	h1.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if holder, ok := ctx.Value(preDialedConnKey{}).(*preDialedConn); ok && holder != nil {
+			if pre := holder.conn.Swap(nil); pre != nil {
+				return httpwire.NewOrderedRequestConn(pre, cfg.HeaderOrder), nil
+			}
+		}
+		uconn, err := dialUTLS(ctx, prep, network, address, sessions, utls.HelloChrome_Auto, nil)
+		if err != nil {
+			return nil, err
+		}
+		if proto := uconn.ConnectionState().NegotiatedProtocol; proto != "" && proto != "http/1.1" {
+			_ = uconn.Close()
+			rt.dropH1Host(address)
+			return nil, fmt.Errorf("egress: unexpected ALPN %q on HTTP/1.1 transport", proto)
+		}
+		return httpwire.NewOrderedRequestConn(uconn, cfg.HeaderOrder), nil
+	}
+	return rt
 }
 
 func (t *chromeAutoRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -154,6 +186,9 @@ func (t *chromeAutoRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 				return resp, nil
 			}
 			t.dropH2Conn(addr, cc)
+		}
+		if t.isH1Host(addr) {
+			return t.h1.RoundTrip(req)
 		}
 	}
 	uconn, err := dialUTLS(req.Context(), t.prep, "tcp", addr, t.sessions, utls.HelloChrome_Auto, nil)
@@ -186,28 +221,41 @@ func (t *chromeAutoRoundTripper) roundTripConn(req *http.Request, addr string, u
 		}
 		return resp, nil
 	case "", "http/1.1":
-		conn := httpwire.NewOrderedRequestConn(uconn, t.cfg.HeaderOrder)
-		tr := &http.Transport{
-			DisableKeepAlives:      true,
-			DisableCompression:     t.cfg.DisableCompression,
-			ResponseHeaderTimeout:  t.prep.responseHeaderTimeout,
-			MaxResponseHeaderBytes: 32 << 10,
-			DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
-				return conn, nil
-			},
+		if !req.Close {
+			t.markH1Host(addr)
 		}
-		resp, err := tr.RoundTrip(req)
-		tr.CloseIdleConnections()
-		if err != nil {
-			_ = uconn.Close()
-			return nil, err
-		}
-		resp.Body = wrapClosingBody(resp.Body, uconn.Close)
-		return resp, nil
+		holder := &preDialedConn{}
+		holder.conn.Store(uconn)
+		defer func() {
+			if unused := holder.conn.Swap(nil); unused != nil {
+				_ = unused.Close()
+			}
+		}()
+		reqWithConn := req.WithContext(context.WithValue(req.Context(), preDialedConnKey{}, holder))
+		return t.h1.RoundTrip(reqWithConn)
 	default:
 		_ = uconn.Close()
 		return nil, fmt.Errorf("egress: unsupported negotiated protocol %q", proto)
 	}
+}
+
+func (t *chromeAutoRoundTripper) isH1Host(addr string) bool {
+	t.mu.Lock()
+	ok := t.h1Hosts[addr]
+	t.mu.Unlock()
+	return ok
+}
+
+func (t *chromeAutoRoundTripper) markH1Host(addr string) {
+	t.mu.Lock()
+	t.h1Hosts[addr] = true
+	t.mu.Unlock()
+}
+
+func (t *chromeAutoRoundTripper) dropH1Host(addr string) {
+	t.mu.Lock()
+	delete(t.h1Hosts, addr)
+	t.mu.Unlock()
 }
 
 func (t *chromeAutoRoundTripper) cachedH2Conn(addr string) *http2.ClientConn {
@@ -244,12 +292,18 @@ func (t *chromeAutoRoundTripper) dropH2Conn(addr string, cc *http2.ClientConn) {
 
 func (t *chromeAutoRoundTripper) evictHost(host string) {
 	t.plain.CloseIdleConnections()
+	t.h1.CloseIdleConnections()
 	var evicted []*http2.ClientConn
 	t.mu.Lock()
 	for addr, cc := range t.h2Conns {
 		if host == "" || normalizeHost(addr) == host {
 			evicted = append(evicted, cc)
 			delete(t.h2Conns, addr)
+		}
+	}
+	for addr := range t.h1Hosts {
+		if host == "" || normalizeHost(addr) == host {
+			delete(t.h1Hosts, addr)
 		}
 	}
 	t.mu.Unlock()
@@ -269,36 +323,11 @@ type closingBody struct {
 	err     error
 }
 
-type closingDuplexBody struct {
-	io.ReadWriteCloser
-	closeFn func() error
-	once    sync.Once
-	err     error
-}
-
-func wrapClosingBody(body io.ReadCloser, closeFn func() error) io.ReadCloser {
-	if duplex, ok := body.(io.ReadWriteCloser); ok {
-		return &closingDuplexBody{ReadWriteCloser: duplex, closeFn: closeFn}
-	}
-	return &closingBody{ReadCloser: body, closeFn: closeFn}
-}
-
 func (b *closingBody) Close() error {
 	b.once.Do(func() {
 		var bodyErr error
 		if b.ReadCloser != nil {
 			bodyErr = b.ReadCloser.Close()
-		}
-		b.err = joinClose(bodyErr, b.closeFn)
-	})
-	return b.err
-}
-
-func (b *closingDuplexBody) Close() error {
-	b.once.Do(func() {
-		var bodyErr error
-		if b.ReadWriteCloser != nil {
-			bodyErr = b.ReadWriteCloser.Close()
 		}
 		b.err = joinClose(bodyErr, b.closeFn)
 	})

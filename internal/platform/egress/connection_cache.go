@@ -153,12 +153,18 @@ func (c *ConnectionClientCache) ClientScoped(scope string, policy Policy, option
 		c.mu.Unlock()
 		return entry.client, nil
 	}
+	c.mu.Unlock()
 	transport, err := policy.newConnectionTransport(options, secret, defaultResponseHeaderTimeout, false, policy)
 	if err != nil {
-		c.mu.Unlock()
 		return nil, err
 	}
 	client := transport.client()
+	c.mu.Lock()
+	if existing, ok := c.recent.get(key); ok {
+		c.mu.Unlock()
+		transport.retire()
+		return existing.client, nil
+	}
 	evicted, hadEvicted := c.recent.put(key, cachedConnection{client: client, transport: transport}, c.capacity)
 	c.mu.Unlock()
 	if hadEvicted {
@@ -181,12 +187,42 @@ func (c *ConnectionClientCache) CloseIdleConnections() {
 	}
 }
 
+var (
+	emptySecretDigest = sha256.Sum256(nil)
+	pemDigestMu       sync.RWMutex
+	pemDigests        = map[string][32]byte{}
+)
+
+func digestSecret(secret []byte) [32]byte {
+	if len(secret) == 0 {
+		return emptySecretDigest
+	}
+	return sha256.Sum256(secret)
+}
+
+func digestTrustRoots(pem string) [32]byte {
+	pemDigestMu.RLock()
+	sum, ok := pemDigests[pem]
+	pemDigestMu.RUnlock()
+	if ok {
+		return sum
+	}
+	sum = sha256.Sum256([]byte(pem))
+	pemDigestMu.Lock()
+	if len(pemDigests) >= 256 {
+		clear(pemDigests)
+	}
+	pemDigests[pem] = sum
+	pemDigestMu.Unlock()
+	return sum
+}
+
 func connectionCacheKey(scope string, policy Policy, options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration) [32]byte {
 	w := newCacheKeyHasher()
 	w.writeString(scope)
 	w.writePolicy(policy)
 	w.writeConnectionOptions(options)
-	secretDigest := sha256.Sum256(secret)
+	secretDigest := digestSecret(secret)
 	w.writeBytes(secretDigest[:])
 	w.writeUint64(uint64(defaultResponseHeaderTimeout))
 	return w.sum()
@@ -263,7 +299,14 @@ func (w *cacheKeyHasher) writeConnectionOptions(o *ConnectionOptions) {
 		return
 	}
 	w.writeString(o.ProxyURL)
-	w.writeString(o.TrustRootsPEM)
+	if len(o.TrustRootsPEM) > 256 {
+		pemSum := digestTrustRoots(o.TrustRootsPEM)
+		w.writeBool(true)
+		w.writeBytes(pemSum[:])
+	} else {
+		w.writeBool(false)
+		w.writeString(o.TrustRootsPEM)
+	}
 	w.writeString(o.CredentialID)
 	w.writeOptInt64(o.ConnectTimeoutMS)
 	w.writeOptInt64(o.TLSHandshakeTimeoutMS)
