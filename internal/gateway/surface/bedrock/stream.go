@@ -117,6 +117,7 @@ type bedrockStreamState struct {
 	authoritativeUsage bool
 	initialUsage       bool
 	finalUsage         bool
+	deadlineUpdated    time.Time
 }
 
 func (st *bedrockStreamState) observeUsage(observation protocols.BedrockObservation) bool {
@@ -203,7 +204,10 @@ func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc
 	if observation.Terminal && !observation.Failed {
 		resp.Exchange.Complete(kernel.ClassSuccess)
 	}
-	_ = rc.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
+	if now := time.Now(); st.deadlineUpdated.IsZero() || now.Sub(st.deadlineUpdated) >= time.Second {
+		_ = rc.SetWriteDeadline(now.Add(fault.ResponseWriteTimeout))
+		st.deadlineUpdated = now
+	}
 	if err := encoder.Encode(w, message); err != nil {
 		st.failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The native stream could not be delivered.")
 		st.class = kernel.ClassCancelled

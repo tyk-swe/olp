@@ -236,9 +236,9 @@ func baseHTTPTransport(prep preparedConnection, cfg FingerprintConfig, attemptH2
 		ExpectContinueTimeout:  time.Second,
 		MaxResponseHeaderBytes: 32 << 10,
 		IdleConnTimeout:        milliseconds(prep.options.IdleConnTimeoutMS, 90*time.Second),
-		MaxIdleConns:           ptr.Or(prep.options.MaxIdleConns, 128),
-		MaxIdleConnsPerHost:    ptr.Or(prep.options.MaxIdleConnsPerHost, 16),
-		MaxConnsPerHost:        ptr.Or(prep.options.MaxConnsPerHost, 64),
+		MaxIdleConns:           ptr.Or(prep.options.MaxIdleConns, 256),
+		MaxIdleConnsPerHost:    ptr.Or(prep.options.MaxIdleConnsPerHost, 128),
+		MaxConnsPerHost:        ptr.Or(prep.options.MaxConnsPerHost, 512),
 		DisableCompression:     cfg.DisableCompression,
 		ForceAttemptHTTP2:      attemptH2,
 	}

@@ -140,6 +140,25 @@ func (p *requestPreparation) output(key preparationKey, build func() (encodedReq
 	return encoded.output, err
 }
 
+func (p *requestPreparation) hasAttempt(attempt routing.Attempt) bool {
+	if p == nil {
+		return false
+	}
+	record, ok := p.targets[attemptPreparationKey(attempt)]
+	return ok && (record.hasOutput || record.encoding.document.Valid() || record.provider.invocation.Prepared.Document().Valid() || record.provider.demand != nil || record.unary.plan != nil)
+}
+
+func (p *requestPreparation) hasAdmitted(key preparationKey) bool {
+	if p == nil {
+		return false
+	}
+	if p.sourceSummary != nil {
+		return true
+	}
+	record := p.targets[key]
+	return record.provider.admitted.provenance != ""
+}
+
 func (p *requestPreparation) attemptEvidence(attempt routing.Attempt) preparationEvidence {
 	return p.evidence(attemptPreparationKey(attempt))
 }

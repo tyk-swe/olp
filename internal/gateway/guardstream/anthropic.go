@@ -31,17 +31,18 @@ func (g *Stream) collectAnthropic(data []byte) (bool, error) {
 		call := g.tool(id)
 		call.name = event.Block.Name
 		if len(event.Block.Input) > 0 && !bytes.Equal(event.Block.Input, []byte("{}")) {
-			call.arguments = string(event.Block.Input)
+			call.setArguments(string(event.Block.Input))
 		}
 	}
 	if event.Delta.Partial != "" {
 		touched = true
-		g.tool(id).arguments += event.Delta.Partial
-		g.tool(id).chunks = true
+		call := g.tool(id)
+		call.appendArguments(event.Delta.Partial)
+		call.chunks = true
 	}
 	if call := g.calls[id]; event.Type == "content_block_stop" && call != nil {
-		if call.arguments == "" {
-			call.arguments = "{}"
+		if call.args.Len() == 0 {
+			call.setArguments("{}")
 		}
 		call.done = true
 	}
@@ -56,7 +57,7 @@ func (g *Stream) rewriteAnthropic(root map[string]any, argument func(string) str
 	}
 	if block := jsonObject(root["content_block"]); jsonText(block["type"]) == "tool_use" {
 		var input any = map[string]any{}
-		if !call.chunks && decodeJSON([]byte(call.arguments), &input) != nil {
+		if !call.chunks && decodeJSON([]byte(call.arguments()), &input) != nil {
 			return guardrails.ErrSurface
 		}
 		block["input"] = input

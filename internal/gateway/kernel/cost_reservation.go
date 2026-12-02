@@ -390,30 +390,50 @@ func (x *Call) responseCost() (rates.Cost, bool) {
 // never was gives everything back. Either way this runs before the usage event
 // is consumed or after, and the reservation script makes the order immaterial.
 func (s *Server) SettleAdmission(ctx context.Context, x *Call) {
-	s.SettleCaps(ctx, x)
+	settled, refunded := s.takeCapLeases(x)
 	if x.cacheRateLease != nil {
-		zero := int64(0)
-		// A cache embedding uses this shared request reservation even when the
-		// parent's subsequent token or cost admission fails.
 		consumed := x.dispatched || x.cacheHit() || x.cache != nil && x.cache.embeddingDispatched
-		quota.SettleKey(ctx, x.cacheRateLease, consumed, &zero, s.Log)
+		if consumed {
+			settled = append(settled, x.cacheRateLease)
+		} else {
+			refunded = append(refunded, x.cacheRateLease)
+		}
 	}
-	if x.lease == nil {
-		// A request that reserved nothing has nothing to settle, and is not made to
-		// total the tokens it would have settled.
-		return
+	var tokenUsage *admission.TokenUsage
+	if x.lease != nil {
+		s.recordCost(x)
+		dispatched := x.dispatched || x.cacheHit()
+		var actual *int64
+		switch {
+		case x.operationOverride == "guardrail":
+			dispatched = x.dispatched
+			v := x.estimate
+			actual = &v
+		case x.generation.firstStep != nil:
+			first := x.generation.firstStep
+			actual = x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
+		default:
+			actual = x.settledTokens()
+		}
+		if dispatched {
+			if actual != nil {
+				tokenUsage = &admission.TokenUsage{Total: *actual}
+			}
+			settled = append(settled, x.lease)
+		} else {
+			refunded = append(refunded, x.lease)
+		}
 	}
-	s.recordCost(x)
-	if x.operationOverride == "guardrail" {
-		actual := x.estimate
-		quota.SettleKey(ctx, x.lease, x.dispatched, &actual, s.Log)
-		return
+	if len(settled) > 0 {
+		if err := admission.SettleUsageAll(ctx, tokenUsage, settled...); err != nil {
+			s.Log.Warn("limit reservation settlement failed", "error", err.Error())
+		}
 	}
-	if first := x.generation.firstStep; first != nil {
-		quota.SettleKey(ctx, x.lease, x.dispatched || x.cacheHit(), x.settledTokensFor(x.facts[:first.factEnd], first.estimate), s.Log)
-		return
+	if len(refunded) > 0 {
+		if err := admission.RefundAll(ctx, refunded...); err != nil {
+			s.Log.Warn("limit reservation refund failed", "error", err.Error())
+		}
 	}
-	quota.SettleKey(ctx, x.lease, x.dispatched || x.cacheHit(), x.settledTokens(), s.Log)
 }
 
 // settledCharge is what the request's consumers owe from the attempts that

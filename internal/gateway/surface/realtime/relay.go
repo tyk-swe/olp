@@ -61,7 +61,7 @@ func (st *relayState) onClientFrame(typ websocket.MessageType, data []byte) ([]b
 
 func (st *relayState) onProviderFrame(typ websocket.MessageType, data []byte) (duplexrelay.FrameAction, error) {
 	st.observeProviderFrame(typ, data)
-	if typ == websocket.MessageText && (bytes.Contains(data, []byte(`"error"`)) || bytes.Contains(data, []byte(`\`))) {
+	if typ == websocket.MessageText && (bytes.Contains(data, []byte(`"error"`)) || bytes.Contains(data, []byte(`\u`))) {
 		scrubbed, err := redactRealtimeError(data, st.x.Sensitive())
 		if err != nil {
 			return duplexrelay.FrameAction{}, err

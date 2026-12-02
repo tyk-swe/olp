@@ -30,7 +30,7 @@ func (g *Stream) collectResponses(data []byte) (bool, error) {
 		call := g.tool(event.Item.ID)
 		call.name = event.Item.Name
 		if event.Item.Arguments != "" {
-			call.arguments = event.Item.Arguments
+			call.setArguments(event.Item.Arguments)
 		}
 		if event.Type == "response.output_item.done" {
 			call.done = true
@@ -38,13 +38,14 @@ func (g *Stream) collectResponses(data []byte) (bool, error) {
 	}
 	if event.Type == "response.function_call_arguments.delta" {
 		touched = true
-		g.tool(event.ItemID).arguments += event.Delta
-		g.tool(event.ItemID).chunks = true
+		call := g.tool(event.ItemID)
+		call.appendArguments(event.Delta)
+		call.chunks = true
 	}
 	if event.Type == "response.function_call_arguments.done" {
 		touched = true
 		call := g.tool(event.ItemID)
-		call.arguments = event.Arguments
+		call.setArguments(event.Arguments)
 		call.done = true
 	}
 	// Terminal responses repeat full tool calls, even when their deltas
@@ -53,7 +54,8 @@ func (g *Stream) collectResponses(data []byte) (bool, error) {
 		if item.Type == "function_call" {
 			touched = true
 			call := g.tool(item.ID)
-			call.name, call.arguments, call.done = item.Name, item.Arguments, true
+			call.name, call.done = item.Name, true
+			call.setArguments(item.Arguments)
 		}
 	}
 	return touched, nil
@@ -65,20 +67,20 @@ func (g *Stream) rewriteResponses(root map[string]any, argument func(string) str
 		root["delta"] = argument(id)
 	}
 	if typ == "response.function_call_arguments.done" && g.calls[id] != nil {
-		root["arguments"] = g.calls[id].arguments
+		root["arguments"] = g.calls[id].arguments()
 	}
 	if item := jsonObject(root["item"]); item != nil && jsonText(item["type"]) == "function_call" {
 		if call := g.calls[jsonText(item["id"])]; call != nil {
 			item["arguments"] = ""
 			if typ == "response.output_item.done" || !call.chunks {
-				item["arguments"] = call.arguments
+				item["arguments"] = call.arguments()
 			}
 		}
 	}
 	for _, value := range jsonArray(jsonObject(root["response"])["output"]) {
 		item := jsonObject(value)
 		if call := g.calls[jsonText(item["id"])]; call != nil && jsonText(item["type"]) == "function_call" {
-			item["arguments"] = call.arguments
+			item["arguments"] = call.arguments()
 		}
 	}
 }

@@ -39,13 +39,13 @@ func (g *Stream) collectChat(encoded json.RawMessage) (bool, error) {
 		for _, part := range choice.Delta.Tools {
 			call := g.tool(strconv.Itoa(choice.Index) + "_" + strconv.Itoa(part.Index))
 			call.name += part.Function.Name
-			call.arguments += part.Function.Arguments
+			call.appendArguments(part.Function.Arguments)
 			call.chunks = true
 		}
 		if part := choice.Delta.Function; part != nil {
 			call := g.tool(strconv.Itoa(choice.Index) + "_legacy")
 			call.name += part.Name
-			call.arguments += part.Arguments
+			call.appendArguments(part.Arguments)
 		}
 		if choice.Finish != nil {
 			g.finishChoice(strconv.Itoa(choice.Index) + "_")

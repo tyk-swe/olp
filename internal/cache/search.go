@@ -79,8 +79,10 @@ func (s *Store) vectorBucket(ticket Ticket) string {
 }
 
 type candidate struct {
-	key   string
-	score float64
+	key       string
+	score     float64
+	sealed    string
+	hasSealed bool
 }
 
 func (s *Store) generationsCurrent(ctx context.Context, ticket Ticket) (bool, error) {
@@ -122,7 +124,7 @@ func (s *Store) Nearest(ctx context.Context, ticket Ticket, vector []float32, po
 		return nil, 0, err
 	}
 	query := "(@bucket:{" + s.vectorBucket(ticket) + "})=>[KNN " + strconv.Itoa(p.MaxCandidates) + " @vector $v]"
-	searchArgs := []string{name, query, "PARAMS", "2", "v", vectorBytes(vector), "RETURN", "1", "__vector_score", "LIMIT", "0", strconv.Itoa(p.MaxCandidates), "DIALECT", "2"}
+	searchArgs := []string{name, query, "PARAMS", "2", "v", vectorBytes(vector), "RETURN", "2", "__vector_score", "sealed", "LIMIT", "0", strconv.Itoa(p.MaxCandidates), "DIALECT", "2"}
 	documents, err := s.Client.Search(ctx, searchArgs...)
 	if err != nil && isMissingIndex(err) {
 		if key, ok := vectorIndexCacheKey(s.Client, name); ok {
@@ -143,7 +145,13 @@ func (s *Store) Nearest(ctx context.Context, ticket Ticket, vector []float32, po
 		return nil, 0, err
 	}
 	for _, c := range candidates {
-		entry, err := s.get(ctx, Ticket{Key: c.key, Bucket: ticket.Bucket, VectorSpace: ticket.VectorSpace}, controls)
+		candidateTicket := Ticket{Key: c.key, Bucket: ticket.Bucket, VectorSpace: ticket.VectorSpace}
+		var entry *Entry
+		if c.hasSealed {
+			entry, err = s.open(candidateTicket, c.sealed, controls)
+		} else {
+			entry, err = s.get(ctx, candidateTicket, controls)
+		}
 		if err != nil {
 			return nil, 0, err
 		}
@@ -167,7 +175,8 @@ func (s *Store) searchCandidates(documents []coordination.SearchDocument, p cach
 		}
 		similarity := 1 - distance
 		if similarity >= p.SimilarityThreshold && similarity <= 1.000001 {
-			candidates = append(candidates, candidate{document.Key, min(similarity, 1)})
+			sealed, hasSealed := document.Doc["sealed"]
+			candidates = append(candidates, candidate{key: document.Key, score: min(similarity, 1), sealed: sealed, hasSealed: hasSealed})
 		}
 	}
 	slices.SortStableFunc(candidates, func(a, b candidate) int {

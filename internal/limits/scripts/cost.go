@@ -66,6 +66,13 @@ func (r Runner) ReserveCost(ctx context.Context, c CostCaps, amount, leaseID str
 	return r.decided(ctx, r.costCall(c, amount, leaseID, ttl), c.Owner.Basis)
 }
 
+func (r Runner) ReserveCostCall(c CostCaps, amount, leaseID string, ttl time.Duration) Call {
+	return Call{
+		call:   r.costCall(c, amount, leaseID, ttl),
+		decode: func(value any) error { return decodeCost(value, c.Owner.Basis) },
+	}
+}
+
 func (r Runner) VerifyCost(ctx context.Context, c CostCaps) error {
 	return r.decided(ctx, r.costCall(c, "verify", "", 0), c.Owner.Basis)
 }

@@ -54,4 +54,7 @@ if state[1] == ARGV[1] and redis.call('HEXISTS', KEYS[1], refunded) == 0 then
   end
 end
 redis.call('ZREM', KEYS[2], lease)
+if #KEYS >= 3 then
+  redis.call('ZREM', KEYS[3], lease)
+end
 return 1

@@ -60,7 +60,7 @@ func (l *Limiter) holdCost(ctx context.Context, budget *limits.CostBudget, ttl t
 	return &costHold{budget: *budget, reservation: reservation}, nil
 }
 
-func (l *Limiter) reserveRate(ctx context.Context, r Request) (*rateHold, error) {
+func buildRateReservation(r Request) scripts.RateReservation {
 	id := ids.New()
 	reservation := scripts.RateReservation{
 		Lookup: r.Lookup, LeaseID: id, TTL: r.LeaseTTL,
@@ -78,10 +78,10 @@ func (l *Limiter) reserveRate(ctx context.Context, r Request) (*rateHold, error)
 		reservation.Member = r.Membership.Member
 		reservation.Generation = r.Membership.Generation
 	}
-	granted, err := l.scripts.ReserveRate(ctx, reservation)
-	if err != nil {
-		return nil, err
-	}
+	return reservation
+}
+
+func buildRateHold(r Request, reservation scripts.RateReservation, granted scripts.RateGrant) *rateHold {
 	hold := &rateHold{
 		hold: scripts.RateHold{
 			Lookup: r.Lookup, LeaseID: reservation.LeaseID, WindowID: granted.WindowID, Class: r.Rate.Share.Class,
@@ -99,7 +99,16 @@ func (l *Limiter) reserveRate(ctx context.Context, r Request) (*rateHold, error)
 	if reservation.Stated {
 		hold.reported = &rateAnswer{state: granted.Rate, at: time.Now()}
 	}
-	return hold, nil
+	return hold
+}
+
+func (l *Limiter) reserveRate(ctx context.Context, r Request) (*rateHold, error) {
+	reservation := buildRateReservation(r)
+	granted, err := l.scripts.ReserveRate(ctx, reservation)
+	if err != nil {
+		return nil, err
+	}
+	return buildRateHold(r, reservation, granted), nil
 }
 
 func (l *Limiter) reserveCost(ctx context.Context, b limits.CostBudget, ttl time.Duration, retain bool) (*costReservation, error) {

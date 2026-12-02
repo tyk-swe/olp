@@ -322,7 +322,7 @@ func (p Policy) newConnectionTransport(options *ConnectionOptions, secret []byte
 	transport := &http.Transport{
 		Proxy: nil, DialContext: dial.DialContext, DialTLSContext: dial.DialTLSContext, TLSClientConfig: tlsConfig, TLSHandshakeTimeout: tlsTimeout,
 		ResponseHeaderTimeout: milliseconds(options.ResponseHeaderTimeoutMS, defaultResponseHeaderTimeout), ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 32 << 10,
-		IdleConnTimeout: milliseconds(options.IdleConnTimeoutMS, 90*time.Second), MaxIdleConns: ptr.Or(options.MaxIdleConns, 128), MaxIdleConnsPerHost: ptr.Or(options.MaxIdleConnsPerHost, 16), MaxConnsPerHost: ptr.Or(options.MaxConnsPerHost, 64), ForceAttemptHTTP2: true,
+		IdleConnTimeout: milliseconds(options.IdleConnTimeoutMS, 90*time.Second), MaxIdleConns: ptr.Or(options.MaxIdleConns, 256), MaxIdleConnsPerHost: ptr.Or(options.MaxIdleConnsPerHost, 128), MaxConnsPerHost: ptr.Or(options.MaxConnsPerHost, 512), ForceAttemptHTTP2: true,
 	}
 	if raw {
 		transport.DialContext = captureConnectionHeaders(dial.DialContext)

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -214,9 +215,22 @@ func writeHeader(w http.ResponseWriter, method string, resp *http.Response, sens
 	w.WriteHeader(resp.StatusCode)
 }
 
+var passthroughCopyPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 32<<10)
+		return &buf
+	},
+}
+
 func copyResponse(w http.ResponseWriter, source io.Reader, limit int64) (error, error) {
 	bounded := &io.LimitedReader{R: source, N: limit + 1}
-	buffer := make([]byte, 32<<10)
+	bufPtr, ok := passthroughCopyPool.Get().(*[]byte)
+	if !ok {
+		b := make([]byte, 32<<10)
+		bufPtr = &b
+	}
+	buffer := *bufPtr
+	defer passthroughCopyPool.Put(bufPtr)
 	controller := http.NewResponseController(w)
 	var deliveryErr error
 	for {

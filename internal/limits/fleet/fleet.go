@@ -48,6 +48,33 @@ func (s *State) Cooldown(ctx context.Context, scope string, d time.Duration) err
 	return s.scripts.Cooldown(ctx, s.cooldownKey(scope), d)
 }
 
+func (s *State) PublishCooldown(ctx context.Context, scope string, until time.Time) error {
+	key := s.healthKey("cooldowns")
+	if until.IsZero() {
+		_, err := s.scripts.Do(ctx, "HDEL", key, scope)
+		return err
+	}
+	return s.store(ctx, key, scope, strconv.FormatInt(until.UnixMilli(), 10))
+}
+
+func (s *State) Cooldowns(ctx context.Context, now time.Time) (map[string]time.Time, error) {
+	fields, err := s.hash(ctx, s.healthKey("cooldowns"))
+	if err != nil {
+		return nil, err
+	}
+	active := make(map[string]time.Time, len(fields))
+	for scope, raw := range fields {
+		ms, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return nil, limits.ErrUnexpectedResponse
+		}
+		if until := time.UnixMilli(ms); until.After(now) {
+			active[scope] = until
+		}
+	}
+	return active, nil
+}
+
 func (s *State) Cooling(ctx context.Context, scopes ...string) (bool, error) {
 	if len(scopes) == 0 {
 		return false, nil

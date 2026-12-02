@@ -258,7 +258,7 @@ func (l LogSink) Terminal(e Envelope) {
 			Interaction:        a.Interaction,
 		}
 	}
-	args := []any{
+	attrs := [29]slog.Attr{
 		slog.String("request_id", e.RequestID),
 		slog.String("accounting_id", e.AccountingID),
 		slog.String("client_ip", e.ClientIP),
@@ -287,8 +287,11 @@ func (l LogSink) Terminal(e Envelope) {
 		slog.Any("attempts", attempts),
 		slog.Bool("usage_known", e.Usage != nil),
 	}
+	n := 27
 	if e.Usage != nil {
-		args = append(args, slog.Int64("input_tokens", e.Usage.InputTokens), slog.Int64("output_tokens", e.Usage.OutputTokens))
+		attrs[27] = slog.Int64("input_tokens", e.Usage.InputTokens)
+		attrs[28] = slog.Int64("output_tokens", e.Usage.OutputTokens)
+		n = 29
 	}
-	l.Log.Info("inference request", args...)
+	l.Log.LogAttrs(context.Background(), slog.LevelInfo, "inference request", attrs[:n]...)
 }

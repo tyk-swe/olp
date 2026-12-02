@@ -136,7 +136,7 @@ func (s *Server) runShadow(parent *Call, attempt routing.Attempt) {
 			ingress:       parent.ingress,
 			mode:          parent.mode,
 			primary:       route,
-			callSemantics: callSemantics{semanticHeaders: parent.semanticHeaders, semanticQuery: parent.semanticQuery},
+			callSemantics: callSemantics{semanticHeaders: parent.semanticHeaders.Clone(), semanticQuery: parent.semanticQuery},
 			callPricing:   parent.callPricing,
 			callBudget:    callBudget{allowance: 1, fixed: true},
 			routeLeg:      routeLeg{affinity: parent.affinity, Route: route, policy: parent.policy, attempts: []routing.Attempt{attempt}, budget: 1},

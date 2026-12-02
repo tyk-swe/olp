@@ -123,6 +123,7 @@ func cloneLimits(l *Limits) *Limits {
 	return new(l.clone())
 }
 func cloneSlot(s Slot) Slot {
+	s.idUUID = parsedUUID{}
 	s.CredentialID = ptr.Clone(s.CredentialID)
 	s.CredentialVersion = ptr.Clone(s.CredentialVersion)
 	s.AllowedModels = slices.Clone(s.AllowedModels)
@@ -137,6 +138,7 @@ func cloneProvider(provider Provider) Provider {
 	p.BatchStorage = ptr.Clone(p.BatchStorage)
 	p.Plugin = ptr.Clone(p.Plugin)
 	p.metadata = nil
+	p.capabilitySet = nil
 	p.ActiveCredential = ptr.Clone(p.ActiveCredential)
 	p.Capabilities = slices.Clone(p.Capabilities)
 	p.ProjectID = ptr.Clone(p.ProjectID)
@@ -162,9 +164,11 @@ func cloneCommitment(c *Commitment) *Commitment {
 	return &copied
 }
 func cloneRoute(r Route) Route {
+	r.routingUUID = parsedUUID{}
 	r.Operations = slices.Clone(r.Operations)
 	r.Targets = slices.Clone(r.Targets)
 	for i := range r.Targets {
+		r.Targets[i].routingUUID = parsedUUID{}
 		r.Targets[i].Tags = slices.Clone(r.Targets[i].Tags)
 		r.Targets[i].Shadow = ptr.Clone(r.Targets[i].Shadow)
 	}

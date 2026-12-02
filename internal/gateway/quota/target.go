@@ -6,11 +6,47 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+func NeedsCallerTokenEstimate(authority *keyauthority.Authority, route string) bool {
+	if authority == nil {
+		return false
+	}
+	if authority.Policy.TokensPerMinute != nil {
+		return true
+	}
+	if authority.BudgetGroupID != nil && authority.BudgetGroupTPM != nil {
+		return true
+	}
+	if authority.DelegationAgentLimits != nil && authority.DelegationAgentLimits.Limits.TokensPerMinute != nil {
+		return true
+	}
+	if route != "" {
+		if rl, ok := authority.Policy.RouteLimits[route]; ok && rl.TokensPerMinute != nil {
+			return true
+		}
+	}
+	hasEndUserTPM := func(p *keyauthority.EndUserPolicy) bool {
+		if p == nil {
+			return false
+		}
+		if p.Defaults.TokensPerMinute != nil {
+			return true
+		}
+		if authority.EndUserDigest != "" {
+			if ov, ok := p.Overrides[authority.EndUserDigest]; ok && ov.TokensPerMinute != nil {
+				return true
+			}
+		}
+		return false
+	}
+	return hasEndUserTPM(authority.Policy.EndUserPolicy) || hasEndUserTPM(authority.ProjectEndUserPolicy)
+}
 
 type TargetRefusal struct {
 	Quota      string
@@ -20,6 +56,10 @@ type TargetRefusal struct {
 
 func (a *Admission) Reserve(ctx context.Context, request admission.Request) (*admission.Lease, error) {
 	return a.limiter.Reserve(ctx, request)
+}
+
+func (a *Admission) ReserveAll(ctx context.Context, requests []admission.Request) ([]*admission.Lease, int, error) {
+	return a.limiter.ReserveAll(ctx, requests)
 }
 
 func (a *Admission) InstallSnapshots(ctx context.Context, snapshots []limits.Snapshot) error {
@@ -105,34 +145,35 @@ func (a *Admission) ReserveTarget(ctx context.Context, provider *routing.Provide
 		return nil, nil, true
 	}
 	reservation = &TargetReservation{log: a.Logger()}
-	for _, step := range [...]struct {
+	type targetStep struct {
 		request admission.Request
 		lease   **admission.Lease
 		quota   string
-	}{{group, &reservation.shared, SharedGroup}, {connection, &reservation.connection, Connection}, {credential, &reservation.slot, Slot}} {
-		if !step.request.HasHardLimits() {
-			continue
+	}
+	var active []targetStep
+	for _, step := range [...]targetStep{{group, &reservation.shared, SharedGroup}, {connection, &reservation.connection, Connection}, {credential, &reservation.slot, Slot}} {
+		if step.request.HasHardLimits() {
+			active = append(active, step)
 		}
-		decision, cancel := context.WithTimeout(ctx, ReserveTimeout)
-		lease, err := a.limiter.Reserve(decision, step.request)
-		cancel()
-		if err == nil {
-			*step.lease = lease
-			continue
-		}
-		settleTargetRefund(ctx, reservation)
+	}
+	requests := make([]admission.Request, len(active))
+	for i, step := range active {
+		requests[i] = step.request
+	}
+	decision, cancel := context.WithTimeout(ctx, ReserveTimeout)
+	leases, failIdx, err := a.limiter.ReserveAll(decision, requests)
+	cancel()
+	if err != nil {
 		if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-			return nil, &TargetRefusal{Quota: step.quota, Dimension: exceeded.Dimension, RetryAfter: retryHint(exceeded.Dimension, exceeded.RetryAfter)}, false
+			return nil, &TargetRefusal{Quota: active[failIdx].quota, Dimension: exceeded.Dimension, RetryAfter: retryHint(exceeded.Dimension, exceeded.RetryAfter)}, false
 		}
 		a.Logger().Warn("skipping target with unenforceable quotas", "provider_id", provider.ID, "slot_id", slot.ID, "error", err.Error())
 		return nil, nil, true
 	}
+	for i, step := range active {
+		*step.lease = leases[i]
+	}
 	return reservation, nil, false
-}
-
-// settleTargetRefund returns everything a partially reserved attempt took.
-func settleTargetRefund(ctx context.Context, reservation *TargetReservation) {
-	settleLeases(ctx, false, nil, reservation.log, reservation.shared, reservation.connection, reservation.slot)
 }
 
 func settleLeases(ctx context.Context, dispatched bool, usage *admission.TokenUsage, log *slog.Logger, leases ...*admission.Lease) {

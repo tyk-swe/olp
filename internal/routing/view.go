@@ -36,10 +36,7 @@ func (s *Snapshot) ReadOnly() *View {
 	owned.realtime = s.realtime
 	owned.webrtc = s.webrtc
 	owned.duplex = s.duplex
-	for id, provider := range owned.Providers {
-		provider.metadata = s.Providers[id].metadata
-		owned.Providers[id] = provider
-	}
+	owned.attachCompiled(s)
 	return &View{snapshot: owned}
 }
 
@@ -182,6 +179,7 @@ type selectionSource interface {
 	lookupRoute(string) (Route, bool)
 	lookupProvider(string) (Provider, bool)
 	selectionPolicies(string) (*Policy, *Policy)
+	resolvePolicy(Route, string, *Preferences) (EffectivePolicy, error)
 }
 
 func (s *Snapshot) lookupRoute(slug string) (Route, bool) {
@@ -199,6 +197,9 @@ func (v *View) lookupRoute(slug string) (Route, bool)     { return v.snapshot.lo
 func (v *View) lookupProvider(id string) (Provider, bool) { return v.snapshot.lookupProvider(id) }
 func (v *View) selectionPolicies(key string) (*Policy, *Policy) {
 	return v.snapshot.selectionPolicies(key)
+}
+func (v *View) resolvePolicy(route Route, keyID string, requested *Preferences) (EffectivePolicy, error) {
+	return v.snapshot.resolvePolicy(route, keyID, requested)
 }
 
 func (v *View) InteractionTemplate(slug, target string) (*interaction.Template, bool) {
@@ -239,6 +240,7 @@ func (v *View) OperationTemplate(slug, target, operation string) (*unary.Templat
 func (v *View) WithRoute(route Route) *View {
 	snapshot := *v.snapshot
 	snapshot.Routes = map[string]Route{route.Slug: cloneRoute(route)}
+	snapshot.policies = nil
 	return &View{snapshot: &snapshot}
 }
 

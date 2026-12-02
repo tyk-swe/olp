@@ -14,11 +14,31 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 )
 
+type replayedBody struct {
+	*bytes.Reader
+	decoded []byte
+}
+
+func (replayedBody) Close() error { return nil }
+
+func isJSONContentType(value string) bool {
+	if value == "application/json" || value == "application/json; charset=utf-8" || value == "application/json;charset=utf-8" {
+		return true
+	}
+	mediaType, _, err := mime.ParseMediaType(value)
+	return err == nil && mediaType == "application/json"
+}
+
 // ReadBody bounds both the encoded and decoded body before parsing.
 func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
+	if !isJSONContentType(r.Header.Get("Content-Type")) {
 		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_media_type", Message: "Request bodies must be application/json."}
+	}
+	if replayed, ok := r.Body.(*replayedBody); ok && replayed.decoded != nil {
+		if int64(len(replayed.decoded)) > g.maxBody {
+			return nil, BodyTooLarge()
+		}
+		return replayed.decoded, nil
 	}
 	limit := g.maxBody
 	encoded := &io.LimitedReader{R: r.Body, N: limit + 1}
@@ -55,11 +75,11 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 }
 
 func readJSONBody(reader io.Reader, encoding string, length, limit int64) ([]byte, error) {
-	if encoding == "gzip" || length < 4<<10 || length > min(64<<10, limit) {
+	if encoding == "gzip" || length <= 0 || length > min(4<<20, limit) {
 		return io.ReadAll(reader)
 	}
 	var body bytes.Buffer
-	body.Grow(int(length) + bytes.MinRead)
+	body.Grow(int(length) + 1)
 	_, err := body.ReadFrom(reader)
 	return body.Bytes(), err
 }

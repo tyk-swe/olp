@@ -87,6 +87,8 @@ type Options struct {
 	// accounting. The gateway bounds none of its attempts, so bounded_cost
 	// keeps weighted order even where WorstCost prices a target.
 	CallerCostExempt bool
+	Live             bool
+	LazyPrepare      bool
 }
 
 // CostBound is one candidate's upper attempt cost. InputTokens and
@@ -215,6 +217,8 @@ func (p Plan) Conditions() []string {
 
 type rankedCandidate struct {
 	provider   Provider
+	target     Target
+	metadata   ModelMetadata
 	slots      []Slot
 	skipped    []skippedSlot
 	attempt    Attempt
@@ -241,8 +245,7 @@ func Select(s selectionSource, slug, operation, surface, mode string, affinity [
 	if !slices.Contains(route.Operations, operation) {
 		return plan, &SelectionError{Code: OperationNotSupported}
 	}
-	installationPolicy, keyPolicy := s.selectionPolicies(options.KeyID)
-	policy, e := ResolvePolicy(installationPolicy, route.Policy, keyPolicy, options.Preferences)
+	policy, e := s.resolvePolicy(route, options.KeyID, options.Preferences)
 	if e != nil {
 		return plan, e
 	}
@@ -257,7 +260,8 @@ func Select(s selectionSource, slug, operation, surface, mode string, affinity [
 		plan.Delegate = chosen.selector.Route
 		return plan, nil
 	}
-	rows, e := evaluateCandidates(s, route, operation, surface, mode, affinity, policy, chosen, options)
+	lazyPrepare := options.LazyPrepare && options.Prepare != nil && !options.EstimateCost && policy.MaxCost == nil && policy.Strategy != strategyBoundedCost
+	rows, e := evaluateCandidates(s, route, operation, surface, mode, affinity, policy, chosen, options, lazyPrepare)
 	if e != nil {
 		return plan, e
 	}
@@ -282,6 +286,11 @@ func Select(s selectionSource, slug, operation, surface, mode string, affinity [
 	}
 	ranked := applyBoundedCost(rows, policy.Strategy, operation, options.CallerCostExempt)
 	orderCandidates(ranked, policy.Strategy, operation)
+	if lazyPrepare {
+		if prepareRankedCandidates(ranked, policy, options) {
+			orderCandidates(ranked, policy.Strategy, operation)
+		}
+	}
 	plan.addCandidates(ranked, options.CheckSlots)
 	return plan, nil
 }

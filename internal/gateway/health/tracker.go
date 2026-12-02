@@ -2,6 +2,7 @@ package health
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -19,7 +20,7 @@ const (
 // Tracker keeps in-memory provider circuit state and credential slot
 // cooldowns.
 type Tracker struct {
-	mu        sync.Mutex
+	mu        sync.RWMutex
 	providers map[string]*providerHealth
 	now       func() time.Time
 	// changes carries circuit transitions to the fleet.
@@ -27,11 +28,12 @@ type Tracker struct {
 }
 
 type providerHealth struct {
-	failures     int
-	firstFailure time.Time
-	openUntil    time.Time
-	probing      bool
-	cooldowns    map[string]time.Time
+	failures      int
+	firstFailure  time.Time
+	openUntil     time.Time
+	openUntilNano atomic.Int64
+	probing       atomic.Bool
+	cooldowns     map[string]time.Time
 }
 
 func NewTracker(now func() time.Time) *Tracker {
@@ -47,22 +49,50 @@ func (h *Tracker) provider(id string) *providerHealth {
 	return p
 }
 
+func (p *providerHealth) setOpenUntil(until time.Time) {
+	p.openUntil = until
+	if until.IsZero() {
+		p.openUntilNano.Store(0)
+	} else {
+		p.openUntilNano.Store(until.UnixNano())
+	}
+}
+
+func (p *providerHealth) isOpen(now time.Time) bool {
+	if p == nil {
+		return false
+	}
+	if p.probing.Load() {
+		return true
+	}
+	until := p.openUntilNano.Load()
+	return until != 0 && now.UnixNano() < until
+}
+
 // Open reports whether the provider circuit currently rejects attempts.
 func (h *Tracker) Open(providerID string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	p := h.provider(providerID)
-	return p.probing || h.now().Before(p.openUntil)
+	h.mu.RLock()
+	p := h.providers[providerID]
+	h.mu.RUnlock()
+	if p == nil {
+		return false
+	}
+	if p.probing.Load() {
+		return true
+	}
+	until := p.openUntilNano.Load()
+	return until != 0 && h.now().UnixNano() < until
 }
 
 // OpenCircuits counts providers whose circuit is open or half-open right now.
 // It is the source of the olp_open_target_circuits metric.
 func (h *Tracker) OpenCircuits() int64 {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	now := h.now()
 	var count int64
 	for _, p := range h.providers {
-		if p.probing || h.now().Before(p.openUntil) {
+		if p.isOpen(now) {
 			count++
 		}
 	}
@@ -71,9 +101,15 @@ func (h *Tracker) OpenCircuits() int64 {
 
 // CoolingDown reports whether a credential slot is paused after a failure.
 func (h *Tracker) CoolingDown(providerID, slotID string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.now().Before(h.provider(providerID).cooldowns[slotID])
+	h.mu.RLock()
+	p := h.providers[providerID]
+	if p == nil || len(p.cooldowns) == 0 {
+		h.mu.RUnlock()
+		return false
+	}
+	until := p.cooldowns[slotID]
+	h.mu.RUnlock()
+	return !until.IsZero() && h.now().Before(until)
 }
 
 func (h *Tracker) Cooldown(providerID, slotID string, d time.Duration) {
@@ -104,12 +140,21 @@ func CooldownDuration(d time.Duration) time.Duration {
 // Record folds one attempt into the circuit. probe says
 // the attempt holds the half-open probe, which only its own completion releases.
 func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool) {
+	if !probe && fact.Class == "success" {
+		h.mu.RLock()
+		p := h.providers[providerID]
+		clean := p == nil || (p.failures == 0 && p.openUntilNano.Load() == 0 && len(p.cooldowns) == 0)
+		h.mu.RUnlock()
+		if clean {
+			return
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.now()
 	p := h.provider(providerID)
 	if probe {
-		p.probing = false
+		p.probing.Store(false)
 	}
 	// Grant generations have separate cooldowns. Retire expired ones
 	// even when a gateway missed intermediate refresh notifications.
@@ -125,7 +170,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	case "success":
 		p.failures = 0
 		if !p.openUntil.IsZero() {
-			p.openUntil = time.Time{}
+			p.setOpenUntil(time.Time{})
 			h.publish(providerID, p.openUntil)
 		}
 		return
@@ -145,7 +190,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 		return
 	}
 	if probe {
-		p.openUntil = now.Add(CircuitOpenFor)
+		p.setOpenUntil(now.Add(CircuitOpenFor))
 		p.failures = 0
 		h.publish(providerID, p.openUntil)
 		return
@@ -156,7 +201,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	}
 	p.failures++
 	if p.failures >= circuitFailures {
-		p.openUntil = now.Add(CircuitOpenFor)
+		p.setOpenUntil(now.Add(CircuitOpenFor))
 		p.failures = 0
 		h.publish(providerID, p.openUntil)
 	}
@@ -177,15 +222,22 @@ func (h *Tracker) publish(providerID string, until time.Time) {
 // Credential-only outcomes release it in Record without charging an endpoint
 // failure.
 func (h *Tracker) Claim(id string) (probed, granted bool) {
+	h.mu.RLock()
+	p := h.providers[id]
+	if p == nil || (!p.probing.Load() && p.openUntilNano.Load() == 0) {
+		h.mu.RUnlock()
+		return false, true
+	}
+	h.mu.RUnlock()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	p := h.provider(id)
-	if p.probing || h.now().Before(p.openUntil) {
+	p = h.provider(id)
+	if p.probing.Load() || h.now().Before(p.openUntil) {
 		return false, false
 	}
 	probed = !p.openUntil.IsZero()
 	if probed {
-		p.probing = true
+		p.probing.Store(true)
 	}
 	return probed, true
 }
@@ -195,5 +247,5 @@ func (h *Tracker) Claim(id string) (probed, granted bool) {
 func (h *Tracker) ReleaseProbe(id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.provider(id).probing = false
+	h.provider(id).probing.Store(false)
 }

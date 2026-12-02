@@ -41,9 +41,19 @@ func frameDocument(frame []byte) (*oif.Document, [][]byte, []int, error) {
 	return &doc, lines, indices, nil
 }
 
-func frameFields(family wire.Format, frame []byte) ([]field, error) {
+func frameFields(family wire.Format, frame, payload []byte) ([]field, error) {
 	if family == wire.Bedrock {
-		return bedrockFields(frame)
+		return bedrockFields(frame, payload)
+	}
+	if payload != nil && bytes.Count(frame, []byte("data:")) == 1 {
+		if empty(payload) {
+			return nil, nil
+		}
+		doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: guardrails.MaxWindowBytes})
+		if err != nil {
+			return nil, guardrails.ErrSurface
+		}
+		return documentFields(family, doc)
 	}
 	doc, _, _, err := frameDocument(frame)
 	if err != nil || doc == nil {

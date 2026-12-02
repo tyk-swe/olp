@@ -30,7 +30,7 @@ func (g *Stream) collectBedrock(data []byte, root map[string]json.RawMessage) (b
 	}
 	if event.Delta.Tool != nil {
 		touched = true
-		g.tool(id).arguments += event.Delta.Tool.Input
+		g.tool(id).appendArguments(event.Delta.Tool.Input)
 	}
 	_, start := root["start"]
 	_, delta := root["delta"]
@@ -46,16 +46,19 @@ func rewriteBedrock(root map[string]any, argument func(string) string) {
 	}
 }
 
-func bedrockFields(frame []byte) ([]field, error) {
-	message, err := eventstream.NewDecoder().Decode(bytes.NewReader(frame), nil)
-	if err != nil {
-		return nil, guardrails.ErrSurface
+func bedrockFields(frame, payload []byte) ([]field, error) {
+	if payload == nil {
+		message, err := eventstream.NewDecoder().Decode(bytes.NewReader(frame), nil)
+		if err != nil {
+			return nil, guardrails.ErrSurface
+		}
+		payload = message.Payload
 	}
-	var payload struct {
+	var parsed struct {
 		Delta struct{ Text string } `json:"delta"`
 	}
-	if json.Unmarshal(message.Payload, &payload) != nil {
+	if json.Unmarshal(payload, &parsed) != nil {
 		return nil, guardrails.ErrSurface
 	}
-	return []field{{id: "stream", text: payload.Delta.Text}}, nil
+	return []field{{id: "stream", text: parsed.Delta.Text}}, nil
 }

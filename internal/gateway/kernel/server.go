@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/batches"
@@ -146,11 +147,12 @@ type Server struct {
 	fleet       *health.Fleet
 	// unhealthy is fleet.unhealthy bound once, so selection never allocates
 	// a method value per request.
-	unhealthy func(string) bool
-	shadows   *shadowing
-	Now       func() time.Time
-	counted   func(estimate.Family)
-	exposures *sessionExposures
+	unhealthy         func(string) bool
+	shadows           *shadowing
+	Now               func() time.Time
+	counted           func(estimate.Family)
+	exposures         *sessionExposures
+	cacheFingerprints atomic.Pointer[snapshotFingerprintCache]
 }
 
 type sessionExposures struct {

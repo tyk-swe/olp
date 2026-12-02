@@ -25,13 +25,21 @@ type circuitChange struct {
 // each until the moment it closes. A provider in it moves to the end of the
 // attempt order rather than leaving it, so a fleet-wide false positive costs
 // latency, never availability.
+type cooldownChange struct {
+	scope string
+	until time.Time
+}
+
 type Fleet struct {
-	open atomic.Pointer[map[string]time.Time]
-	now  func() time.Time
+	open            atomic.Pointer[map[string]time.Time]
+	cooldowns       atomic.Pointer[map[string]time.Time]
+	cooldownChanges chan cooldownChange
+	synced          atomic.Bool
+	now             func() time.Time
 }
 
 func NewFleet(now func() time.Time) *Fleet {
-	return &Fleet{now: now}
+	return &Fleet{now: now, cooldownChanges: make(chan cooldownChange, 64)}
 }
 
 // Marked reports whether any provider is marked, which keeps the check out
@@ -51,6 +59,37 @@ func (f *Fleet) Unhealthy(providerID string) bool {
 	return ok && f.now().Before(until)
 }
 
+func (f *Fleet) MirroringCooldowns() bool {
+	return f != nil && f.synced.Load()
+}
+
+func (f *Fleet) Cooling(scopes ...string) bool {
+	if f == nil {
+		return false
+	}
+	active := f.cooldowns.Load()
+	if active == nil || len(*active) == 0 {
+		return false
+	}
+	now := f.now()
+	for _, scope := range scopes {
+		if until, ok := (*active)[scope]; ok && now.Before(until) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *Fleet) PublishCooldown(scope string, until time.Time) {
+	if f == nil || !f.synced.Load() {
+		return
+	}
+	select {
+	case f.cooldownChanges <- cooldownChange{scope: scope, until: until}:
+	default:
+	}
+}
+
 // Follow shares the local circuit transitions with the fleet and follows the
 // fleet's, until ctx ends. timeout bounds each round trip to the shared state.
 func (f *Fleet) Follow(ctx context.Context, local *Tracker, shared *fleet.State, timeout time.Duration, log *slog.Logger) {
@@ -68,6 +107,13 @@ func (f *Fleet) Follow(ctx context.Context, local *Tracker, shared *fleet.State,
 			if err != nil {
 				log.Warn("circuit transition not shared with the fleet", "provider_id", change.provider, "error", err.Error())
 			}
+		case change := <-f.cooldownChanges:
+			call, cancel := context.WithTimeout(ctx, timeout)
+			err := shared.PublishCooldown(call, change.scope, change.until)
+			cancel()
+			if err != nil {
+				log.Warn("cooldown transition not shared with the fleet", "scope", change.scope, "error", err.Error())
+			}
 		case <-ticker.C:
 			f.poll(ctx, shared, timeout)
 		}
@@ -79,10 +125,21 @@ func (f *Fleet) Follow(ctx context.Context, local *Tracker, shared *fleet.State,
 func (f *Fleet) poll(ctx context.Context, shared *fleet.State, timeout time.Duration) {
 	call, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	open, err := shared.Circuits(call, f.now())
+	now := f.now()
+	open, err := shared.Circuits(call, now)
 	if err != nil {
 		f.open.Store(nil)
+		f.cooldowns.Store(nil)
+		f.synced.Store(false)
 		return
 	}
 	f.open.Store(&open)
+	cooldowns, err := shared.Cooldowns(call, now)
+	if err != nil {
+		f.cooldowns.Store(nil)
+		f.synced.Store(false)
+		return
+	}
+	f.cooldowns.Store(&cooldowns)
+	f.synced.Store(true)
 }
