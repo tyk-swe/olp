@@ -35,9 +35,6 @@ func (s *Server) replay(r *http.Request, tx pgx.Tx, p authz.Principal, input any
 		return c, nil, err
 	}
 	c.Fingerprint = s.Auth.Digest(secrets.MutationDigest, string(data))
-	if _, err = tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", p.ID, c.Key); err != nil {
-		return c, nil, err
-	}
 	if err = secrets.DeleteExpired(r.Context(), tx, 100); err != nil {
 		return c, nil, err
 	}

@@ -2,6 +2,7 @@ package pricebook
 
 import (
 	"sync"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -23,9 +24,10 @@ type pinnedPricingKey struct {
 }
 
 type cachedPricingInputs struct {
-	inputs   pricingInputs
-	price    *rates.Price
-	explicit *rates.Price
+	inputs      pricingInputs
+	effectiveAt time.Time
+	price       *rates.Price
+	explicit    *rates.Price
 }
 
 var (
@@ -60,15 +62,18 @@ func pinnedCacheKey(providerID, model, operation string, pin routingPin) (pinned
 	return key, true
 }
 
-func loadPinnedPricing(key pinnedPricingKey) (cachedPricingInputs, bool) {
+func loadPinnedPricing(key pinnedPricingKey, observedAt time.Time) (cachedPricingInputs, bool) {
 	pinnedCacheMu.RLock()
 	entry, ok := pinnedCache[key]
 	pinnedCacheMu.RUnlock()
-	return entry, ok
+	if !ok || observedAt.Before(entry.effectiveAt) {
+		return cachedPricingInputs{}, false
+	}
+	return entry, true
 }
 
-func storePinnedPricing(key pinnedPricingKey, in pricingInputs) (cachedPricingInputs, error) {
-	entry := cachedPricingInputs{inputs: in}
+func storePinnedPricing(key pinnedPricingKey, in pricingInputs, effectiveAt time.Time) (cachedPricingInputs, error) {
+	entry := cachedPricingInputs{inputs: in, effectiveAt: effectiveAt}
 	if len(in.priceDoc) > 0 {
 		decoded, err := rates.DecodePriceRowJSON(in.priceDoc)
 		if err != nil {

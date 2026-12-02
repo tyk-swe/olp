@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -66,7 +67,6 @@ type businessSeries struct {
 	desc    *prometheus.Desc
 	labels  []string
 	value   atomic.Uint64
-	count   atomic.Uint64
 	buckets []float64
 	counts  []atomic.Uint64
 }
@@ -86,12 +86,8 @@ func (s *businessSeries) observe(value float64) {
 	if s.buckets == nil {
 		return
 	}
-	s.count.Add(1)
-	for i, bound := range s.buckets {
-		if value <= bound {
-			s.counts[i].Add(1)
-		}
-	}
+	idx := sort.SearchFloat64s(s.buckets, value)
+	s.counts[idx].Add(1)
 }
 
 type BusinessMetrics struct {
@@ -191,7 +187,11 @@ func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l Bu
 			m.overflow.Add(1)
 			return
 		}
-		series = &businessSeries{desc: desc, labels: m.labelValues(l, extra...), buckets: buckets, counts: make([]atomic.Uint64, len(buckets))}
+		var counts []atomic.Uint64
+		if buckets != nil {
+			counts = make([]atomic.Uint64, len(buckets)+1)
+		}
+		series = &businessSeries{desc: desc, labels: m.labelValues(l, extra...), buckets: buckets, counts: counts}
 		m.series[key] = series
 		m.used += weight
 	}
@@ -289,8 +289,11 @@ func (s *businessSeries) build() (prometheus.Metric, error) {
 		return prometheus.NewConstMetric(s.desc, prometheus.CounterValue, val, s.labels...)
 	}
 	buckets := make(map[float64]uint64, len(s.buckets))
+	var running uint64
 	for i, bound := range s.buckets {
-		buckets[bound] = s.counts[i].Load()
+		running += s.counts[i].Load()
+		buckets[bound] = running
 	}
-	return prometheus.NewConstHistogram(s.desc, s.count.Load(), val, buckets, s.labels...)
+	total := running + s.counts[len(s.buckets)].Load()
+	return prometheus.NewConstHistogram(s.desc, total, val, buckets, s.labels...)
 }

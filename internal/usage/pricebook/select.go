@@ -115,6 +115,7 @@ var defaultVendorCases = func() string {
 // in force for one attempt; all cost, charge, and SKU-line math runs in Go via
 // internal/usage/rates.
 var selectPricingInputsSQL = `SELECT selected.pricing_revision_id::text,
+        selected.effective_at,
         selected.currency,
         selected.price_doc,
         discount.id::text,
@@ -142,7 +143,7 @@ var selectPricingInputsSQL = `SELECT selected.pricing_revision_id::text,
                               END) END AS vendor
     ) derived
     LEFT JOIN LATERAL (
-        SELECT revision.id AS pricing_revision_id, to_jsonb(price) AS price_doc,
+        SELECT revision.id AS pricing_revision_id, revision.effective_at, to_jsonb(price) AS price_doc,
                btrim(price.currency::text) AS currency
         FROM olp.pricing_revisions revision
         JOIN olp.prices price ON price.pricing_revision_id = revision.id
@@ -268,18 +269,19 @@ func priceUsageQuoted(ctx context.Context, tx pgx.Tx, event *usage.Event, u usag
 	startedAt time.Time, successful bool, providerID, model string, pin routingPin, consumer quoteConsumer) (AttemptPricing, error) {
 	cacheKey, cacheable := pinnedCacheKey(providerID, model, event.Operation, pin)
 	if cacheable && !consumer.set {
-		if cached, ok := loadPinnedPricing(cacheKey); ok {
+		if cached, ok := loadPinnedPricing(cacheKey, event.ObservedAt); ok {
 			return evaluateDecodedPricingInputs(cached.inputs, cached.price, cached.explicit, u, startedAt, successful, true)
 		}
 	}
 	var in pricingInputs
+	var effectiveAt *time.Time
 	err := tx.QueryRow(ctx, selectPricingInputsSQL,
 		providerID, model, event.Operation, event.ObservedAt, startedAt,
 		pin.pricingRevisionID, pin.providerRevisionID, pin.pinned, pin.vendorID,
 		pin.discountPinned, pin.discountID, pin.rateCardPinned, pin.rateCardRevisionID,
 		event.APIKeyID, event.RouteSlug, consumer.set, consumer.project, pin.commitmentPinned, pin.commitmentID,
 	).Scan(
-		&in.pricingRevisionID, &in.currency, &in.priceDoc,
+		&in.pricingRevisionID, &effectiveAt, &in.currency, &in.priceDoc,
 		&in.discountID, &in.discountMultiplier,
 		&in.commitmentID, &in.commitmentAmount, &in.commitmentPeriod, &in.commitmentBucket,
 		&in.rateCardRevisionID, &in.rateCardMarkup, &in.explicitDoc,
@@ -287,8 +289,8 @@ func priceUsageQuoted(ctx context.Context, tx pgx.Tx, event *usage.Event, u usag
 	if err != nil {
 		return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 	}
-	if cacheable && !consumer.set && in.pricingRevisionID != nil {
-		cached, err := storePinnedPricing(cacheKey, in)
+	if cacheable && !consumer.set && in.pricingRevisionID != nil && effectiveAt != nil {
+		cached, err := storePinnedPricing(cacheKey, in, *effectiveAt)
 		if err != nil {
 			return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 		}

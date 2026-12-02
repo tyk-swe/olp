@@ -18,27 +18,32 @@ type fidelityKey struct {
 
 type fidelityCache struct {
 	mu      sync.RWMutex
+	gen     uint64
 	entries map[fidelityKey]time.Time
 }
 
-func (c *fidelityCache) valid(key fidelityKey, now time.Time) bool {
+func (c *fidelityCache) check(key fidelityKey, now time.Time) (bool, uint64) {
 	c.mu.RLock()
 	until, ok := c.entries[key]
+	gen := c.gen
 	c.mu.RUnlock()
-	return ok && now.Before(until)
+	return ok && now.Before(until), gen
 }
 
-func (c *fidelityCache) allow(key fidelityKey, until time.Time) {
+func (c *fidelityCache) allow(key fidelityKey, gen uint64, until time.Time) {
 	c.mu.Lock()
-	if c.entries == nil {
-		c.entries = map[fidelityKey]time.Time{}
+	if c.gen == gen {
+		if c.entries == nil {
+			c.entries = map[fidelityKey]time.Time{}
+		}
+		c.entries[key] = until
 	}
-	c.entries[key] = until
 	c.mu.Unlock()
 }
 
 func (c *fidelityCache) invalidate() {
 	c.mu.Lock()
+	c.gen++
 	clear(c.entries)
 	c.mu.Unlock()
 }
@@ -55,7 +60,8 @@ func (m *Manager) CheckRouteFidelity(ctx context.Context, route routing.Route) e
 	key := fidelityKey{id: route.ID, slug: route.Slug}
 	canCache := m.listenerActive.Load()
 	now := time.Now()
-	if canCache && m.fidelity.valid(key, now) {
+	hit, gen := m.fidelity.check(key, now)
+	if canCache && hit {
 		return nil
 	}
 	var allowed bool
@@ -71,7 +77,7 @@ func (m *Manager) CheckRouteFidelity(ctx context.Context, route routing.Route) e
 		return errors.New("published route no longer permits strict admission")
 	}
 	if canCache && m.listenerActive.Load() {
-		m.fidelity.allow(key, now.Add(fidelityCacheTTL))
+		m.fidelity.allow(key, gen, now.Add(fidelityCacheTTL))
 	}
 	return nil
 }

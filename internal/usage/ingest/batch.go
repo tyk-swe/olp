@@ -54,12 +54,67 @@ func batchEligible(ev *usage.Event) bool {
 	return true
 }
 
+var errBatchRequiresIndividualInit = errors.New("batch requires per-event account initialization")
+
+const endUsersInitializedSQL = `SELECT NOT EXISTS (
+ SELECT 1 FROM unnest($1::uuid[], $2::text[]) AS t(api_key_id, digest)
+ LEFT JOIN olp.api_keys k ON k.id = t.api_key_id
+ WHERE NOT EXISTS (SELECT 1 FROM olp.end_user_accounts a WHERE a.api_key_id = t.api_key_id AND a.end_user_digest = t.digest)
+    OR (k.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM olp.end_user_accounts a WHERE a.project_id = k.project_id AND a.end_user_digest = t.digest))
+)`
+
+func batchAccountState(ctx context.Context, tx pgx.Tx, items []batchItem) (hasAggregates, canBatch bool, err error) {
+	var hasUninitializedAggregates bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.aggregate_budget_accounts),
+		EXISTS(SELECT 1 FROM olp.aggregate_budget_accounts WHERE NOT initialized)`).Scan(&hasAggregates, &hasUninitializedAggregates); err != nil {
+		return false, false, fmt.Errorf("check aggregate budget accounts: %w", err)
+	}
+	if hasUninitializedAggregates {
+		return hasAggregates, false, nil
+	}
+	var keyIDs, digests []string
+	seen := map[[2]string]struct{}{}
+	for _, item := range items {
+		ev := item.accepted.Event()
+		if ev.EndUserDigest == "" || ev.APIKeyID == "" {
+			continue
+		}
+		pair := [2]string{ev.APIKeyID, ev.EndUserDigest}
+		if _, ok := seen[pair]; ok {
+			continue
+		}
+		seen[pair] = struct{}{}
+		keyIDs = append(keyIDs, ev.APIKeyID)
+		digests = append(digests, ev.EndUserDigest)
+	}
+	if len(keyIDs) == 0 {
+		return hasAggregates, true, nil
+	}
+	var initialized bool
+	if err = tx.QueryRow(ctx, endUsersInitializedSQL, keyIDs, digests).Scan(&initialized); err != nil {
+		return false, false, fmt.Errorf("check end-user budget accounts: %w", err)
+	}
+	return hasAggregates, initialized, nil
+}
+
 func persistBatch(ctx context.Context, pool *pgxpool.Pool, items []batchItem) (batchPersistResult, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return batchPersistResult{}, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	hasAggregates, canBatch, err := batchAccountState(ctx, tx, items)
+	if err != nil {
+		return batchPersistResult{}, err
+	}
+	if !canBatch {
+		fallback := make([]StreamEntry, len(items))
+		for i, item := range items {
+			fallback[i] = item.entry
+		}
+		return batchPersistResult{fallback: fallback}, nil
+	}
 
 	admitted, fallback, err := batchAdmitReceipts(ctx, tx, items)
 	if err != nil {
@@ -73,7 +128,7 @@ func persistBatch(ctx context.Context, pool *pgxpool.Pool, items []batchItem) (b
 	if err != nil {
 		return batchPersistResult{}, err
 	}
-	snapshots, err := batchApplyCostDeltas(ctx, tx, admitted)
+	snapshots, err := batchApplyCostDeltas(ctx, tx, admitted, hasAggregates)
 	if err != nil {
 		return batchPersistResult{}, err
 	}
@@ -250,11 +305,7 @@ func accumulateOwnerDelta(groups map[ownerDeltaKey]*aggregatedOwnerDelta, kind l
 	return nil
 }
 
-func batchApplyCostDeltas(ctx context.Context, tx pgx.Tx, admitted []admittedBatchItem) ([]limits.Snapshot, error) {
-	var hasAggregates bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.aggregate_budget_accounts)").Scan(&hasAggregates); err != nil {
-		return nil, fmt.Errorf("check aggregate budget accounts: %w", err)
-	}
+func batchApplyCostDeltas(ctx context.Context, tx pgx.Tx, admitted []admittedBatchItem, hasAggregates bool) ([]limits.Snapshot, error) {
 	groups := make(map[ownerDeltaKey]*aggregatedOwnerDelta)
 	var snapshots []limits.Snapshot
 	for _, item := range admitted {
@@ -268,12 +319,15 @@ func batchApplyCostDeltas(ctx context.Context, tx pgx.Tx, admitted []admittedBat
 		}
 		snapshots = append(snapshots, endUsers...)
 		if hasAggregates {
-			agg, err := ledger.AddAggregateDeltas(ctx, tx, ledger.AggregateEvent{
+			agg, initializedAny, err := ledger.AddAggregateDeltasChecked(ctx, tx, ledger.AggregateEvent{
 				EventID: ev.EventID, KeyID: ev.APIKeyID, ProviderID: ev.ProviderID,
 				Route: ev.RouteSlug, Labels: ev.Attribution, At: ev.ObservedAt,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("apply aggregate cost delta: %w", err)
+			}
+			if initializedAny && len(admitted) > 1 {
+				return nil, errBatchRequiresIndividualInit
 			}
 			snapshots = append(snapshots, named(agg, ev.RequestID)...)
 		}

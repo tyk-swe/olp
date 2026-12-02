@@ -293,18 +293,6 @@ func (s *Server) begin(r *http.Request) (pgx.Tx, error) {
 	return tx, nil
 }
 
-func (s *Server) beginShared(r *http.Request) (pgx.Tx, error) {
-	tx, err := s.Pool.Begin(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	if _, err = tx.Exec(r.Context(), "SELECT id FROM olp.installation WHERE singleton FOR KEY SHARE"); err != nil {
-		_ = tx.Rollback(context.WithoutCancel(r.Context()))
-		return nil, err
-	}
-	return tx, nil
-}
-
 // clientIPKey carries the client address guard resolved for a request.
 type clientIPKey struct{}
 

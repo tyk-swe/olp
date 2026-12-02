@@ -204,7 +204,7 @@ func (s *Server) reauthorize(r *http.Request, tx pgx.Tx) (authz.Principal, error
 }
 
 func (s *Server) beginMutation(r *http.Request) (pgx.Tx, authz.Principal, error) {
-	tx, err := s.beginShared(r)
+	tx, err := s.begin(r)
 	if err != nil {
 		return nil, authz.Principal{}, err
 	}

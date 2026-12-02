@@ -146,3 +146,33 @@ func TestPinnedCacheKeyRequiresFullyPinnedInputsWithoutCommitment(t *testing.T) 
 		t.Fatal("unpinned rate card must not be cached")
 	}
 }
+
+func TestPinnedCacheMissesBeforeEffectiveAt(t *testing.T) {
+	t.Parallel()
+	rev := "rev-effective-check"
+	prev := "prev-effective-check"
+	key, ok := pinnedCacheKey("prov-effective", "gpt-5", "chat", routingPin{
+		pinned:             true,
+		pricingRevisionID:  &rev,
+		providerRevisionID: &prev,
+		discountPinned:     true,
+		rateCardPinned:     true,
+		commitmentPinned:   true,
+	})
+	if !ok {
+		t.Fatal("expected cacheable key")
+	}
+	effectiveAt := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	if _, err := storePinnedPricing(key, pricingInputs{pricingRevisionID: &rev}, effectiveAt); err != nil {
+		t.Fatalf("storePinnedPricing: %v", err)
+	}
+	if _, hit := loadPinnedPricing(key, effectiveAt.Add(-time.Second)); hit {
+		t.Fatal("cache hit for observedAt before revision effective_at")
+	}
+	if _, hit := loadPinnedPricing(key, effectiveAt); !hit {
+		t.Fatal("cache missed for observedAt equal to revision effective_at")
+	}
+	if _, hit := loadPinnedPricing(key, effectiveAt.Add(time.Minute)); !hit {
+		t.Fatal("cache missed for observedAt after revision effective_at")
+	}
+}

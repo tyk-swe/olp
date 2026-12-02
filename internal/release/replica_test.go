@@ -35,3 +35,24 @@ func TestReplicaLagConsumesTheAuthorityAgeBudget(t *testing.T) {
 		t.Fatalf("stalled replay remained fresh: %v", err)
 	}
 }
+
+func TestFidelityCacheGenerationRejectsStaleFillAfterInvalidate(t *testing.T) {
+	t.Parallel()
+	var cache fidelityCache
+	key := fidelityKey{id: "route-1", slug: "strict-route"}
+	now := time.Now()
+	hit, gen := cache.check(key, now)
+	if hit {
+		t.Fatal("empty cache reported a hit")
+	}
+	cache.invalidate()
+	cache.allow(key, gen, now.Add(fidelityCacheTTL))
+	if hitAfter, _ := cache.check(key, now); hitAfter {
+		t.Fatal("stale allow populated cache after invalidate")
+	}
+	_, currentGen := cache.check(key, now)
+	cache.allow(key, currentGen, now.Add(fidelityCacheTTL))
+	if hitCurrent, _ := cache.check(key, now); !hitCurrent {
+		t.Fatal("current-generation allow did not populate cache")
+	}
+}
