@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/tyk-swe/olp/internal/domain/priority"
 	"github.com/tyk-swe/olp/internal/platform/metric"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 )
 
 type Class int
@@ -88,7 +90,7 @@ func (p *Pool) tryAcquire() bool {
 
 // await waits in class's line until a released slot is handed over, the
 // queue timeout or deadline passes, or ctx ends.
-func (p *Pool) await(ctx context.Context, class Class, deadline time.Time) bool {
+func (p *Pool) await(ctx context.Context, class Class, deadline time.Time) (admitted bool) {
 	q := p.queue
 	started := time.Now()
 	limit := started.Add(q.timeout)
@@ -127,6 +129,8 @@ func (p *Pool) await(ctx context.Context, class Class, deadline time.Time) bool 
 		}
 		return accept()
 	}
+	span := telemetry.AdmissionQueue.Start(ctx)
+	defer func() { span.EndQueue(priority.Classes()[class].Name, admitted, ctx.Err() == context.Canceled) }()
 	timer := time.NewTimer(time.Until(limit))
 	defer timer.Stop()
 	select {

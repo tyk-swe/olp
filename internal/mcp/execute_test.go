@@ -11,6 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
@@ -465,4 +469,24 @@ func (l *executionLedger) MarkUnknown(ctx context.Context, reservation *accounti
 	l.unknown <- evidence
 	l.prior = &accounting.RetainedCall{AttemptID: "attempt", DispatchID: "dispatch", Status: accounting.StatusOutcomeUnknown}
 	return nil
+}
+
+func TestExecuteToolSpanOnlyForDispatchedCalls(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tracer := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer("mcp")
+	ctx, root := tracer.Start(t.Context(), "request")
+	defer root.End()
+	fixture := newExecutionFixture(t, executionScenario{})
+	for range 2 {
+		fixture.executor.Execute(ctx, fixture.request)
+	}
+	spans := exporter.GetSpans()
+	if len(spans) != 1 || spans[0].Name != "execute_tool" || spans[0].Parent.SpanID() != root.SpanContext().SpanID() {
+		t.Fatalf("dispatch followed by replay exported %+v", spans)
+	}
+	got := attribute.NewSet(spans[0].Attributes...)
+	want := attribute.NewSet(attribute.String("olp.toolset_id", fixture.request.ToolsetID), attribute.String("gen_ai.tool.name", fixture.request.Tool.Alias), attribute.String("gen_ai.operation.name", "execute_tool"))
+	if !got.Equals(&want) {
+		t.Fatalf("tool span attributes %v, want %v", got.ToSlice(), want.ToSlice())
+	}
 }

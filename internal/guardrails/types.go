@@ -43,6 +43,7 @@ type Kind string
 // Revision is an immutable, fully resolved definition in a serving release.
 // Credential fields in Configuration are references, never secret values.
 type Revision struct {
+	Revision      int64                   `json:"revision,omitempty"`
 	ID            string                  `json:"id"`
 	GuardrailID   string                  `json:"guardrail_id"`
 	ProjectID     string                  `json:"project_id"`

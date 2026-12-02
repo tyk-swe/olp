@@ -48,6 +48,17 @@ type responseCacheCall struct {
 	parallelEngine           *guardrails.Engine
 	parallelInput            []guardrails.Segment
 }
+
+func (c *responseCacheCall) lookupResult() string {
+	if c.entry == nil {
+		return c.result
+	}
+	if c.similarity != nil {
+		return "semantic-hit"
+	}
+	return "hit"
+}
+
 type cacheMetadata struct {
 	Usage              *wire.Usage `json:"usage"`
 	ProviderID         string      `json:"provider_id"`
@@ -222,10 +233,7 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 	x.lease, e = s.deps.Admission.ReserveKeyCosted(ctx, &remainder, x.clientSurface(), estimate, ttl, hold, x.limitRoute())
 	if e == nil && x.cache.entry != nil {
 		x.cache.admitted = true
-		x.cache.result = "hit"
-		if x.cache.similarity != nil {
-			x.cache.result = "semantic-hit"
-		}
+		x.cache.result = x.cache.lookupResult()
 	}
 	return e
 }

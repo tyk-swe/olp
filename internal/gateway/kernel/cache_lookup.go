@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -77,6 +78,8 @@ func (s *Server) lookupCache(ctx context.Context, x *Call) *fault.Error {
 		c.parallelEngine = x.guard.engine
 		c.parallelInput = slices.Clone(x.guard.input)
 	}
+	span := telemetry.CacheLookup.Start(ctx)
+	defer func() { span.EndLookup(c.lookupResult(), string(c.lookupReason)) }()
 	found := s.searchCache(ctx, x, address)
 	c.ticket, c.vector, c.similarity = found.ticket, found.vector, found.similarity
 	if found.reason != "" {
