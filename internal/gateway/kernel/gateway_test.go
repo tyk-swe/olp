@@ -739,7 +739,33 @@ func TestRealtimeCallAdmissionHonorsRequestedPriority(t *testing.T) {
 }
 
 func BenchmarkUnaryRequest(b *testing.B) {
-	h := newHarness(b, Config{}, Dependencies{Business: telemetry.NewBusinessMetrics(20000, nil)})
+	runUnaryRequest(b, func(next http.Handler) http.Handler { return next })
+}
+
+func BenchmarkUnaryTraceRetention(b *testing.B) {
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		keep     bool
+	}{{"tracing_off", "", false}, {"ratio_only", "http://127.0.0.1:1/v1/traces", false}, {"retain_errors", "http://127.0.0.1:1/v1/traces", true}} {
+		b.Run(tc.name, func(b *testing.B) {
+			cfg := telemetry.Config{Endpoint: tc.endpoint, SampleRatio: 0, Retention: telemetry.Retention{KeepErrors: tc.keep}}
+			traces, err := telemetry.Install(cfg, func(string) (string, bool) { return "", false })
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(func() {
+				if err := traces.Shutdown(context.Background()); err != nil {
+					b.Error(err)
+				}
+			})
+			runUnaryRequest(b, traces.Middleware("benchmark"))
+		})
+	}
+}
+
+func runUnaryRequest(b *testing.B, wrap func(http.Handler) http.Handler) {
+	h := newHarnessWrapped(b, Config{}, wrap, Dependencies{Business: telemetry.NewBusinessMetrics(20000, nil)})
 	b.ReportAllocs()
 	body := []byte(`{"model":"team-chat","messages":[{"role":"user","content":"hi"}]}`)
 	for b.Loop() {

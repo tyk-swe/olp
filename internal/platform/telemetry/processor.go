@@ -65,6 +65,10 @@ func (p *boundedSpanProcessor) OnEnd(span sdktrace.ReadOnlySpan) {
 	if !span.SpanContext().IsSampled() {
 		return
 	}
+	p.enqueue(span)
+}
+
+func (p *boundedSpanProcessor) enqueue(span sdktrace.ReadOnlySpan) {
 	select {
 	case p.spans <- span:
 	default:

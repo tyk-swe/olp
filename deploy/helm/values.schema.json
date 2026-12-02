@@ -161,6 +161,8 @@
         "headersSecretName",
         "headersSecretKey",
         "sampleRatio",
+        "keepErrors",
+        "keepSlowerThan",
         "propagateUpstream",
         "acceptInbound"
       ],
@@ -172,6 +174,8 @@
         },
         "headersSecretName": { "type": "string" },
         "headersSecretKey": { "type": "string", "minLength": 1 },
+        "keepErrors": { "type": "boolean" },
+        "keepSlowerThan": { "type": "string", "minLength": 1 },
         "sampleRatio": { "type": "number", "minimum": 0, "maximum": 1 },
         "propagateUpstream": { "type": "boolean" },
         "acceptInbound": { "type": "boolean" }

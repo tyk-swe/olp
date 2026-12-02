@@ -66,6 +66,8 @@ func registerConfigFlags(f *flag.FlagSet, c *Config) *configFlagValues {
 	f.IntVar(&c.MaxInFlightShadow, "http-max-in-flight-shadow-requests", 16, "mirrored shadow attempts in flight; excess mirrors are dropped")
 	f.StringVar(&c.OTLPTracesEndpoint, "otlp-traces-endpoint", "", "OTLP/HTTP trace export URL")
 	f.StringVar(&c.OTLPHeadersFile, "otlp-headers-file", "", "mounted JSON object of OTLP exporter headers")
+	f.BoolVar(&c.TraceKeepErrors, "trace-keep-errors", false, "retain locally rooted failed traces")
+	f.DurationVar(&c.TraceKeepSlowerThan, "trace-keep-slower-than", 0, "retain locally rooted traces exceeding this duration")
 	f.Float64Var(&c.TraceSampleRatio, "trace-sample-ratio", 1.0, "trace sampling ratio")
 	f.BoolVar(&c.TracePropagateUpstream, "trace-propagate-upstream", true, "inject W3C trace context into provider requests")
 	f.BoolVar(&c.TraceAcceptInbound, "trace-accept-inbound", true, "accept inbound W3C trace context")

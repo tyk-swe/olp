@@ -141,6 +141,7 @@ func installTracing(c Config) (*telemetry.Handle, error) {
 		Endpoint:    c.OTLPTracesEndpoint,
 		HeadersFile: c.OTLPHeadersFile,
 		SampleRatio: c.TraceSampleRatio,
+		Retention:   telemetry.Retention{KeepErrors: c.TraceKeepErrors, SlowerThan: c.TraceKeepSlowerThan},
 		Propagation: telemetry.Propagation{Upstream: c.TracePropagateUpstream, AcceptInbound: c.TraceAcceptInbound},
 		Mode:        string(c.Mode),
 		Version:     Version,
