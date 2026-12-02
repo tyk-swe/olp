@@ -247,6 +247,9 @@ func geminiUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 	}
 	u := &wire.Usage{InputTokens: i, OutputTokens: o, TotalTokens: i + o}
 	if n, ok := valueCount(field(usageVal, "cachedContentTokenCount")); ok {
+		if n > i {
+			return nil, protocolError("cachedContentTokenCount exceeds promptTokenCount")
+		}
 		u.CachedInputTokens = &n
 	}
 	if n, ok := valueCount(field(usageVal, "thoughtsTokenCount")); ok {

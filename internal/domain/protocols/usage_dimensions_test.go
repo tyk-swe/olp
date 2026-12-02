@@ -142,6 +142,7 @@ func TestGeminiUsageAccounting(t *testing.T) {
 		{"total not reported", `{"promptTokenCount":10,"candidatesTokenCount":5,"thoughtsTokenCount":3}`, `{"input_tokens":10,"output_tokens":8,"total_tokens":18,"reasoning_tokens":3}`},
 		{"blocked prompt has no candidates count", `{"promptTokenCount":10,"totalTokenCount":10}`, `{"input_tokens":10,"output_tokens":0,"total_tokens":10}`},
 		{"prompt not reported", `{"candidatesTokenCount":5}`, `null`},
+		{"cache reads exceed input", `{"promptTokenCount":2,"candidatesTokenCount":1,"cachedContentTokenCount":3}`, ""},
 		{"negative candidates", `{"promptTokenCount":10,"candidatesTokenCount":-1}`, ""},
 		{"text total", `{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":"15"}`, ""},
 		{"negative modality count", `{"promptTokenCount":10,"candidatesTokenCount":5,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":-1}]}`, ""},

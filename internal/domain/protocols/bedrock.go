@@ -90,6 +90,7 @@ type (
 		Image bedrockImg `json:"image"`
 	}
 	bedrockToolRes struct {
+		Status    string `json:"status,omitempty"`
 		Content   []any  `json:"content"`
 		ToolUseID string `json:"toolUseId"`
 	}
@@ -173,7 +174,11 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 			if m.ToolID == "" || len(m.Calls) > 0 || len(parts) == 0 {
 				return nil, nil, unsupported("tool result")
 			}
-			parts = []any{bedrockToolResPart{ToolResult: bedrockToolRes{Content: parts, ToolUseID: m.ToolID}}}
+			result := bedrockToolRes{Content: parts, ToolUseID: m.ToolID}
+			if m.ToolError {
+				result.Status = "error"
+			}
+			parts = []any{bedrockToolResPart{ToolResult: result}}
 			role = "user"
 		}
 		for _, call := range m.Calls {

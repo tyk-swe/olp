@@ -12,6 +12,7 @@ import (
 
 type Message struct {
 	Role, Name, ToolID string
+	ToolError          bool
 	Parts              []Part
 	Calls              []wire.ToolCall
 }

@@ -70,6 +70,9 @@ func mimePartKind(mimeType string) PartKind {
 }
 
 func decodePartReader(r *reader, family string) (Part, error) {
+	if family == "anthropic" {
+		r.take("cache_control")
+	}
 	if family == "gemini" {
 		return decodeGeminiMedia(r)
 	}

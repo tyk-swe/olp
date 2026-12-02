@@ -335,7 +335,7 @@ func (t *streamTranslator) finishAnthropic(summary *wire.Completion) error {
 	}
 	f := Object{"type": raw("message_delta"), "delta": raw(map[string]any{"stop_reason": reason, "stop_sequence": nil})}
 	if summary.Usage != nil {
-		f["usage"] = raw(map[string]int64{"input_tokens": summary.Usage.InputTokens, "output_tokens": summary.Usage.OutputTokens})
+		f["usage"] = raw(buildRenderAnthUsage(summary.Usage))
 	}
 	if e := t.send("message_delta", f); e != nil {
 		return e

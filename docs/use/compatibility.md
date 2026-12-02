@@ -837,6 +837,24 @@ Unknown vendor fields are preserved as source extensions and replayed for native
 providers. Cross-protocol requests carrying unsupported extensions are refused,
 and unsupported response and stream extensions are dropped.
 
+Translation drops Anthropic `cache_control` on the request, system and message
+content blocks, tool definitions, tool calls and tool results. The target can
+cache the prompt itself or follow the route's [prompt caching policy](caching.md).
+It also drops the tool delivery hint `eager_input_streaming` and `metadata`
+containing only a string `user_id`. Use `X-OLP-End-User` or the key's native
+identity mode for end-user attribution. Other metadata is refused.
+
+An Anthropic `tool_result` with `is_error: true` keeps its result text.
+Gemini receives it under `functionResponse.response.error`, and Bedrock
+Converse receives `toolResult.status` set to `error`. Bedrock documents support
+for that status on Nova and Claude models. Other families can reject it.
+[Bedrock tool result reference](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ToolResultBlock.html).
+Chat Completions and Responses receive the original text and drop the flag.
+
+Translated Anthropic replies and terminal stream usage report uncached input
+under `input_tokens`. Provider-reported cache reads and writes appear separately
+as `cache_read_input_tokens` and `cache_creation_input_tokens`.
+
 A system message between turns, which Claude Code sends, is kept in place where
 the target can place it and refused where it cannot. Anthropic, Gemini, and
 Bedrock Converse each have one system field ahead of the conversation, so a
