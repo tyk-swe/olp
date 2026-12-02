@@ -46,7 +46,7 @@ func (s *Server) EnterGuardrails(w http.ResponseWriter, r *http.Request) (*Call,
 
 func (s *Server) RefuseGuardrails(x *Call, w http.ResponseWriter, failure *fault.Error) {
 	fault.WriteError(w, failure)
-	s.deps.Business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.keyID, EndUser: x.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.request.startedAt))
+	s.deps.Business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.keyID, EndUser: x.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.request.startedAt), x.request.trace.SpanContext())
 }
 
 func (s *Server) guardrailCaller(r *http.Request) (callIdentity, *fault.Error) {

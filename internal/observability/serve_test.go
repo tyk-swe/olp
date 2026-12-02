@@ -12,7 +12,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/tyk-swe/olp/internal/media/jobs"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 )
 
 type timedOutMetricsSource struct{}
@@ -157,4 +160,44 @@ func TestReadyHandlerDistinguishesFailureFromStaleAndUncollected(t *testing.T) {
 			t.Fatalf("got status=%d fresh=%q", recorder.Code, recorder.Header().Get(headerSnapshotFresh))
 		}
 	})
+}
+
+func TestDurationTraceExemplars(t *testing.T) {
+	t.Parallel()
+	business := telemetry.NewBusinessMetrics(200, nil)
+	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}, TraceFlags: trace.FlagsSampled})
+	for _, sample := range []struct {
+		route string
+		sc    trace.SpanContext
+	}{{"sampled", sc}, {"unsampled", sc.WithTraceFlags(0)}} {
+		labels := telemetry.BusinessLabels{Route: sample.route, ProviderKind: "stub"}
+		business.Request(labels, "generation", 200, "", time.Second, sample.sc)
+		business.Attempt(labels, "success", 200, time.Second, sample.sc)
+	}
+	handler, err := NewHandler(NewCache(), business)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []struct {
+		mime  string
+		count int
+	}{{"text/plain", 0}, {"application/openmetrics-text", 2}} {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		req.Header.Set("Accept", format.mime)
+		handler.ServeMux().ServeHTTP(recorder, req)
+		count := 0
+		for line := range strings.SplitSeq(recorder.Body.String(), "\n") {
+			if !strings.Contains(line, `# {trace_id="`+sc.TraceID().String()+`"}`) {
+				continue
+			}
+			count++
+			if !(strings.HasPrefix(line, "olp_request_duration_seconds_bucket{") || strings.HasPrefix(line, "olp_attempt_duration_seconds_bucket{")) || !strings.Contains(line, `route="sampled"`) {
+				t.Fatalf("unexpected trace exemplar: %s", line)
+			}
+		}
+		if count != format.count {
+			t.Errorf("%s had %d exemplars, want %d", format.mime, count, format.count)
+		}
+	}
 }

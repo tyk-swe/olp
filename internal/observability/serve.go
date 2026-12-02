@@ -37,7 +37,7 @@ func NewHandler(cache *Cache, live ...prometheus.Collector) (*Handler, error) {
 			return nil, err
 		}
 	}
-	return &Handler{cache: cache, metrics: promhttp.HandlerFor(registry, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError})}, nil
+	return &Handler{cache: cache, metrics: promhttp.HandlerFor(registry, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError, EnableOpenMetrics: true})}, nil
 }
 
 func (h *Handler) ServeMux() *http.ServeMux {

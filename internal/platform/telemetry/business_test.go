@@ -11,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type closingExporter struct {
@@ -163,7 +164,7 @@ func TestRequestSeriesAtCapKeepCountingAndShareHistogramsAcrossKeys(t *testing.T
 	t.Parallel()
 	metrics := NewBusinessMetrics(17, []string{"key"})
 	for _, key := range []string{"a", "b", "c", "a"} {
-		metrics.Request(BusinessLabels{Route: "chat", Key: key}, "generation", 200, "", time.Second)
+		metrics.Request(BusinessLabels{Route: "chat", Key: key}, "generation", 200, "", time.Second, trace.SpanContext{})
 	}
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(metrics)

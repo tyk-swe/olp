@@ -289,7 +289,7 @@ func (r *running) rejectOverload(w http.ResponseWriter, req *http.Request, surfa
 	start := time.Now()
 	rejectPublic(w, req, surfaceName)
 	if r.config.Mode.Inference() && surface.Of(req.URL.Path).Inference {
-		r.core.business.Request(telemetry.BusinessLabels{}, "", fault.Overloaded.Status, problem.Kind(fault.Overloaded.Code), time.Since(start))
+		r.core.business.Request(telemetry.BusinessLabels{}, "", fault.Overloaded.Status, problem.Kind(fault.Overloaded.Code), time.Since(start), telemetry.RequestFromContext(req.Context()).SpanContext())
 	}
 }
 
