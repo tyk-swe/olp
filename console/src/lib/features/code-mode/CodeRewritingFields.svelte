@@ -22,12 +22,14 @@
   } = $props();
 
   let nextId = $state(1);
-  const publicNames = $derived([
-    ...models,
-    ...aliases
-      .map((row) => row.alias.trim())
-      .filter((name) => name && !models.includes(name))
-  ]);
+  const publicNames = $derived(
+    Array.from(
+      new Set([
+        ...models,
+        ...aliases.map((row) => row.alias.trim()).filter(Boolean)
+      ])
+    )
+  );
 
   function primaryFor(publicName: string): string {
     if (models.includes(publicName)) return publicName;
@@ -48,6 +50,16 @@
 
   function removeAlias(id: string) {
     aliases = aliases.filter((row) => row.id !== id);
+    onchange?.();
+  }
+
+  function updateAlias(
+    id: string,
+    patch: Partial<Pick<AliasRow, 'alias' | 'target'>>
+  ) {
+    aliases = aliases.map((row) =>
+      row.id === id ? { ...row, ...patch } : row
+    );
     onchange?.();
   }
 
@@ -196,10 +208,17 @@
             type="text"
             aria-label="Alias name"
             placeholder="team-code"
-            bind:value={row.alias}
+            value={row.alias}
+            oninput={(event) =>
+              updateAlias(row.id, { alias: event.currentTarget.value })}
           />
           <span class="arrow">-></span>
-          <select aria-label="Target native model" bind:value={row.target}>
+          <select
+            aria-label="Target native model"
+            value={row.target}
+            onchange={(event) =>
+              updateAlias(row.id, { target: event.currentTarget.value })}
+          >
             <option value="">Choose native model</option>
             {#each models as model (model)}
               <option value={model}>{model}</option>

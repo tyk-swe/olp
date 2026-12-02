@@ -91,7 +91,7 @@
     </div>
   {/if}
 
-  {#if poolMode === 'existing'}
+  {#if poolMode === 'existing' && canReusePool}
     <FormField label="Account pool" error={undefined} full>
       {#snippet control(attributes)}
         <select {...attributes} bind:value={selectedPoolId}>

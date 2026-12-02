@@ -12,6 +12,8 @@ import {
 import type { CodeAccount, CodePool, CodeRoute } from './api';
 import ClientConfiguration from './ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
+import CodeRewritingFields from './CodeRewritingFields.svelte';
+import CodeSetupWizard from './CodeSetupWizard.svelte';
 import RouteEditor from './RouteEditor.svelte';
 import { runWizardProvision, validateWizardStep2 } from './setupWizard';
 
@@ -551,4 +553,160 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
     'key-1',
     'key-2'
   ]);
+});
+
+it('filters reusable pools by selected account and prevents dismissal while provisioning', async () => {
+  const heldRoute = Promise.withResolvers<Response>();
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/api/v1/code/accounts') {
+        return json({
+          items: [
+            {
+              id: 'acc-1',
+              project_id: 'atlas',
+              name: 'Codex One',
+              adapter: 'codex',
+              models: ['gpt-5.4'],
+              enabled: true
+            }
+          ]
+        });
+      }
+      if (pathname === '/api/v1/code/pools') {
+        return json({
+          items: [
+            {
+              id: 'pool-matching',
+              project_id: 'atlas',
+              name: 'Matching Pool',
+              kind: 'personal',
+              account_ids: ['acc-1'],
+              api_key_ids: []
+            },
+            {
+              id: 'pool-other',
+              project_id: 'atlas',
+              name: 'Unrelated Pool',
+              kind: 'shared',
+              account_ids: ['acc-other'],
+              api_key_ids: []
+            }
+          ]
+        });
+      }
+      if (pathname === '/api/v1/code/routes' && request.method === 'POST') {
+        return heldRoute.promise;
+      }
+      if (pathname === '/api/v1/code/routes/route-1/publish') {
+        return json({
+          id: 'route-1',
+          slug: 'codex-coding',
+          revision: 1,
+          revision_id: 'rev-1',
+          published_at: '2026-12-02T00:00:00Z',
+          etag: 'r-2'
+        });
+      }
+      if (pathname === '/api/v1/code/routes/route-1/client-config') {
+        return json({
+          route_slug: 'codex-coding',
+          revision_id: 'rev-1',
+          revision: 1,
+          base_url: 'https://olp.example/code/codex-coding',
+          native_models: ['gpt-5.4'],
+          models: [],
+          adapters: ['codex'],
+          client: 'codex',
+          platform: 'linux',
+          file: '~/.codex/config.toml',
+          instructions: 'Merge into config.toml.',
+          supported_clients: ['codex'],
+          client_version: '0.171.0',
+          model: 'gpt-5.4',
+          plan_model: null,
+          small_model: null,
+          format: 'toml',
+          configuration: 'model = "gpt-5.4"',
+          qualification_gaps: []
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'configure']
+  );
+
+  const onClose = vi.fn();
+  const { target } = mountWithState(
+    CodeSetupWizard,
+    {
+      projectId: 'atlas',
+      gatewayURL: 'https://olp.example',
+      onGatewayURLChange: vi.fn(),
+      onClose
+    },
+    { attach: true }
+  );
+
+  await eventually(() =>
+    expect(findButton(target, 'Use existing account (1)')).toBeDefined()
+  );
+  clickButton(target, 'Use existing account (1)');
+  await eventually(() => expect(target.textContent).toContain('Codex One'));
+  clickButton(target, 'Continue');
+
+  await eventually(() =>
+    expect(findButton(target, 'Use existing pool')).toBeDefined()
+  );
+  clickButton(target, 'Use existing pool');
+  await eventually(() => expect(target.textContent).toContain('Matching Pool'));
+  expect(target.textContent).not.toContain('Unrelated Pool');
+
+  clickButton(target, 'Create & publish route');
+  await eventually(() =>
+    expect(findButton(target, 'Publishing…')?.disabled).toBe(true)
+  );
+
+  const dialog = target.querySelector<HTMLDialogElement>('dialog');
+  assert.instanceOf(dialog, HTMLDialogElement);
+  const cancelEvent = new Event('cancel', { cancelable: true });
+  dialog.dispatchEvent(cancelEvent);
+  expect(cancelEvent.defaultPrevented).toBe(true);
+  dialog.click();
+  expect(onClose).not.toHaveBeenCalled();
+
+  heldRoute.resolve(json({ id: 'route-1', slug: 'codex-coding', etag: 'r-1' }));
+  await eventually(() =>
+    expect(target.textContent).toContain('/code/codex-coding is ready')
+  );
+});
+
+it('deduplicates duplicate alias names in recovery pool model options', () => {
+  const { target } = mountWithState(
+    CodeRewritingFields,
+    {
+      modelRewriting: true,
+      aliases: [
+        { id: 'a1', alias: 'team-code', target: 'gpt-5.4' },
+        { id: 'a2', alias: 'team-code', target: 'gpt-5.4-mini' }
+      ],
+      modelPools: [
+        {
+          id: 'p1',
+          publicModel: 'team-code',
+          targets: ['gpt-5.4', 'gpt-5.4-mini']
+        }
+      ],
+      recoveryAttempts: 1,
+      models: ['gpt-5.4', 'gpt-5.4-mini']
+    },
+    { attach: true }
+  );
+  const select = target.querySelector<HTMLSelectElement>(
+    'select[aria-label="Public model"]'
+  );
+  assert.instanceOf(select, HTMLSelectElement);
+  const values = Array.from(select.options).map((option) => option.value);
+  expect(values.filter((value) => value === 'team-code')).toHaveLength(1);
 });

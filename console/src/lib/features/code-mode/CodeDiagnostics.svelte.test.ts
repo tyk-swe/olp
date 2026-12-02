@@ -143,3 +143,34 @@ it('keeps trees on screen but unretirable while the next page loads', async () =
   expect(target.textContent).not.toContain('conversation-first');
   expect(findButton(target, 'Retire tree')?.disabled).toBe(false);
 });
+
+it('loads account filter choices even when displayed attempts are paid-only', async () => {
+  serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/v1/code/attempts') {
+      return json({
+        items: [
+          {
+            ...attempt('paid-only'),
+            account_id: null,
+            paid_provider_id: 'paid-provider-1'
+          }
+        ]
+      });
+    }
+    if (url.pathname === '/api/v1/code/accounts') {
+      return json({
+        items: [{ id: 'acc-1', name: 'Personal Codex' }]
+      });
+    }
+    if (url.pathname === '/api/v1/code/routes') return json({ items: [] });
+    return json({ items: [] });
+  });
+  const target = render();
+  await eventually(() => {
+    const options = Array.from(
+      target.querySelectorAll<HTMLOptionElement>('#code-filter-account option')
+    ).map((option) => option.textContent?.trim());
+    expect(options).toContain('Personal Codex');
+  });
+});

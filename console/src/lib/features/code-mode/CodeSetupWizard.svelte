@@ -108,6 +108,13 @@
   const eligibleAccounts = $derived(
     (existingAccounts.data ?? []).filter((account) => account.enabled)
   );
+  const reusablePools = $derived(
+    accountMode === 'existing' && selectedAccountId
+      ? (existingPools.data ?? []).filter((pool) =>
+          pool.account_ids.includes(selectedAccountId)
+        )
+      : []
+  );
   const requiresAntigravityOptIn = $derived(
     accountMode === 'existing'
       ? eligibleAccounts.find((item) => item.id === selectedAccountId)
@@ -130,6 +137,16 @@
   $effect(() => {
     if (providerId && !credentialId && enrolledCredentials.length > 0) {
       credentialId = enrolledCredentials[0].id;
+    }
+  });
+
+  $effect(() => {
+    if (poolMode !== 'existing') return;
+    if (reusablePools.length === 0) {
+      poolMode = 'new';
+      selectedPoolId = '';
+    } else if (!reusablePools.some((pool) => pool.id === selectedPoolId)) {
+      selectedPoolId = reusablePools[0].id;
     }
   });
 
@@ -228,6 +245,7 @@
   placement="side"
   size="wide"
   busy={publishAction.busy || enrolling}
+  canClose={() => !publishAction.busy && !enrolling}
   {onClose}
 >
   {#snippet children(close)}
@@ -270,8 +288,10 @@
         {requiresAntigravityOptIn}
         poolKindLocked={!!progress.pool}
         slugLocked={!!progress.route}
-        existingPools={existingPools.data ?? []}
-        canReusePool={accountMode === 'existing' && !progress.pool}
+        existingPools={reusablePools}
+        canReusePool={accountMode === 'existing' &&
+          !progress.pool &&
+          reusablePools.length > 0}
         {projectKeys}
         busy={publishAction.busy}
         error={step2Error}

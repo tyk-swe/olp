@@ -46,7 +46,7 @@
   const defaultPlatform = detectClientPlatform();
   let chosen = $state<{ revisionId: string; selection: CodeClientSelection }>();
   const selection = $derived<CodeClientSelection>(
-    chosen?.revisionId === route.revision_id
+    chosen && chosen.revisionId === route.revision_id
       ? chosen.selection
       : { platform: defaultPlatform }
   );

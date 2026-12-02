@@ -107,7 +107,7 @@
     placeholderData: keepPreviousData
   }));
   const accounts = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, 'attempt-eligibility'),
+    queryKey: codeKeys.inventory(projectId, 'activity-accounts'),
     queryFn: ({ signal }) =>
       collectCursorPages((cursor) =>
         listCodeAccounts(
@@ -115,10 +115,7 @@
           signal
         )
       ),
-    enabled:
-      kind === 'attempts' &&
-      attempts.data?.items.some((attempt) => attempt.account_id !== null) ===
-        true
+    enabled: section.filters.account
   }));
   const refRoutes = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'activity-routes'),
@@ -130,17 +127,6 @@
         )
       ),
     enabled: section.filters.route
-  }));
-  const refAccounts = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, 'activity-accounts'),
-    queryFn: ({ signal }) =>
-      collectCursorPages((cursor) =>
-        listCodeAccounts(
-          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-          signal
-        )
-      ),
-    enabled: section.filters.account && kind !== 'attempts'
   }));
   const refKeys = createQuery(() => ({
     ...apiKeyQueries.all(),
@@ -199,7 +185,7 @@
 
   const directory = $derived(
     buildCodeDirectory({
-      accounts: accounts.data ?? refAccounts.data,
+      accounts: accounts.data,
       routes: refRoutes.data,
       keys: (refKeys.data ?? []).filter((key) => key.project_id === projectId)
     })
@@ -263,10 +249,7 @@
       ...(kind === 'attempts' && decisionAttemptIds.length
         ? [decisions.refetch()]
         : []),
-      ...(kind === 'attempts' &&
-      attempts.data?.items.some((attempt) => attempt.account_id !== null)
-        ? [accounts.refetch()]
-        : [])
+      ...(section.filters.account ? [accounts.refetch()] : [])
     ]);
   }
 
@@ -340,7 +323,7 @@
     {section}
     {kind}
     routes={refRoutes.data ?? []}
-    accounts={accounts.data ?? refAccounts.data ?? []}
+    accounts={accounts.data ?? []}
     keys={(refKeys.data ?? []).filter((key) => key.project_id === projectId)}
     onApply={apply}
     onClear={clearFilters}
