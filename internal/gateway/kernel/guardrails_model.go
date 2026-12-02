@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -20,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -29,17 +31,22 @@ import (
 func (s *Server) EnterGuardrails(w http.ResponseWriter, r *http.Request) (*Call, bool) {
 	x := newCall(s.begin(w, r), wire.Chat, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", operationOverride: "guardrail"})
 	if !s.Gate.Admit(r.Context()) {
-		s.Refuse(x, w, fault.Overloaded)
+		s.RefuseGuardrails(x, w, fault.Overloaded)
 		return x, false
 	}
 	caller, e := s.guardrailCaller(r)
 	if e != nil {
 		s.Gate.Release(r.Context())
-		s.Refuse(x, w, e)
+		s.RefuseGuardrails(x, w, e)
 		return x, false
 	}
 	x.callIdentity = caller
 	return x, true
+}
+
+func (s *Server) RefuseGuardrails(x *Call, w http.ResponseWriter, failure *fault.Error) {
+	fault.WriteError(w, failure)
+	s.deps.Business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.keyID, EndUser: x.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.request.startedAt))
 }
 
 func (s *Server) guardrailCaller(r *http.Request) (callIdentity, *fault.Error) {

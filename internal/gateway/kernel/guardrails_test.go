@@ -720,7 +720,7 @@ func TestStandaloneGuardrailsCountRequestsWithoutUpstreamTime(t *testing.T) {
 			t.Fatalf("guardrail response = %d, want %d", resp.StatusCode, tc.status)
 		}
 	}
-	h.sink.await(t, 3)
+	h.sink.await(t, 1)
 	families := gatherBusiness(t, metrics)
 	for _, kind := range []string{"auth", "client"} {
 		sample := businessSample(t, families, "olp_requests_total", prometheus.Labels{"operation": "guardrail", "route": "", "status_class": "4xx", "error_kind": kind})
