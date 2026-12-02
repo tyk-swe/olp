@@ -118,6 +118,10 @@ spec:
             {{- if $tracingEnabled }}
             - name: OLP_OTLP_TRACES_ENDPOINT
               value: {{ $tracingEndpoint | quote }}
+            - name: OLP_TRACE_KEEP_ERRORS
+              value: {{ $root.Values.tracing.keepErrors | quote }}
+            - name: OLP_TRACE_KEEP_SLOWER_THAN
+              value: {{ $root.Values.tracing.keepSlowerThan | quote }}
             - name: OLP_TRACE_SAMPLE_RATIO
               value: {{ $root.Values.tracing.sampleRatio | quote }}
             - name: OLP_TRACE_PROPAGATE_UPSTREAM

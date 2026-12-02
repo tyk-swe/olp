@@ -117,6 +117,12 @@ Service-level capture behavior has no automated test coverage. Publication isola
 
 Configure outbound tracing through the [runtime tracing variables](configuration.md#runtime-variables) using a full OTLP/HTTP `/v1/traces` endpoint and a private JSON headers file. Start production sampling low (such as `0.01`), remembering that inbound trace acceptance and upstream context propagation are independent toggles. Watch `olp_trace_export_dropped_total` because bounded asynchronous export never delays provider calls. Spans carry only allowlisted content-free attributes, including OpenTelemetry `gen_ai.*` schema `1.41.0` metadata.
 
+Set `OLP_TRACE_KEEP_ERRORS=true` to retain locally rooted requests ending in an error, including HTTP refusals. Set `OLP_TRACE_KEEP_SLOWER_THAN` to a duration such as `2s` to retain requests exceeding that wall time. Either setting makes the gateway record locally rooted requests that miss the sampling ratio and decide at completion. The upstream sampled flag stays clear for these requests, so a provider that honors it omits its side of the trace. The gateway honors an inbound parent’s sampling decision.
+
+Held traces can use up to 64 spans each, including the request span. Held spans and spans queued for export share the 2,048-slot queue budget. Monitor `olp_trace_export_dropped_total` by `reason`: `trace_limit` counts spans beyond the per-trace bound, `queue_full` counts drops at the shared capacity, and `export_error` counts spans lost during export. Fast successes discarded by the retention policy do not count as export drops.
+
+On a Linux amd64 Intel Xeon with Go 1.27.4, five 5,000-request runs of `BenchmarkUnaryTraceRetention` against a local unary provider measured 458 allocations per request with tracing disabled, both before and after adding retention. With tracing enabled and the ratio set to zero, enabling error retention on the same successful request raised allocations from 473 to 488 and allocated bytes from about 56,805 to 65,990 per request. Both retention settings default to off. Cost varies with the number of spans recorded for a request.
+
 For local development with Jaeger, start the tracing Compose overlay.
 
 ```console

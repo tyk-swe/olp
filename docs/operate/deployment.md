@@ -120,7 +120,7 @@ tracing:
   acceptInbound: true
 ```
 
-The chart mounts the selected key at `/run/secrets/otlp-headers/headers` and configures both gateway and control pods. `propagateUpstream` and `acceptInbound` set `OLP_TRACE_PROPAGATE_UPSTREAM` and `OLP_TRACE_ACCEPT_INBOUND` and apply only when `endpoint` is set. Worker and migration pods do not receive tracing configuration. Keep the Secret value out of Helm values and use TLS for production collectors. The tracing exporter sends no OpenTelemetry metrics or logs. Because the collector is an operator-controlled endpoint that may be private or in-cluster, it is exempt from OLP's public-HTTPS provider egress policy. That exemption does not widen `config.providerEgressAllowCidrs` or `config.providerEgressAllowHttpHosts`, and provider endpoint checks remain unchanged.
+The chart mounts the selected key at `/run/secrets/otlp-headers/headers` and configures both gateway and control pods. `propagateUpstream` and `acceptInbound` set `OLP_TRACE_PROPAGATE_UPSTREAM` and `OLP_TRACE_ACCEPT_INBOUND` and apply only when `endpoint` is set. Set `tracing.keepErrors` or `tracing.keepSlowerThan` to retain locally rooted requests by outcome. Worker and migration pods do not receive tracing configuration. Keep the Secret value out of Helm values and use TLS for production collectors. The tracing exporter sends no OpenTelemetry metrics or logs. Because the collector is an operator-controlled endpoint that may be private or in-cluster, it is exempt from OLP's public-HTTPS provider egress policy. That exemption does not widen `config.providerEgressAllowCidrs` or `config.providerEgressAllowHttpHosts`, and provider endpoint checks remain unchanged.
 
 ## Network policy
 

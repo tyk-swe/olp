@@ -40,6 +40,7 @@ type Config struct {
 	Endpoint    string
 	HeadersFile string
 	SampleRatio float64
+	Retention   Retention
 	Propagation Propagation
 	Mode        string
 	Version     string
@@ -48,14 +49,16 @@ type Config struct {
 type Handle struct {
 	provider    *sdktrace.TracerProvider
 	propagation Propagation
-	dropped     prometheus.Counter
+	dropped     *prometheus.CounterVec
 }
 
 func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error) {
-	dropped := prometheus.NewCounter(prometheus.CounterOpts{
+	dropped := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "olp_trace_export_dropped_total",
 		Help: "Spans dropped before successful OTLP export.",
-	})
+	}, []string{"reason"})
+	exportFailed := dropped.WithLabelValues("export_error")
+	queueFull := dropped.WithLabelValues("queue_full")
 	if cfg.Endpoint == "" {
 		return &Handle{dropped: dropped}, nil
 	}
@@ -81,9 +84,16 @@ func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error)
 	if version == "" {
 		version = "dev"
 	}
+	queue := newBoundedSpanProcessor(&countingExporter{inner: exporter, dropped: exportFailed}, queueFull)
+	sampler := sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.SampleRatio))
+	var processor sdktrace.SpanProcessor = queue
+	if cfg.Retention.KeepErrors || cfg.Retention.SlowerThan > 0 {
+		sampler = retentionSampler{sampler}
+		processor = newRetainingProcessor(queue, cfg.Retention, dropped.WithLabelValues("trace_limit"))
+	}
 	provider := sdktrace.NewTracerProvider(
-		sdktrace.WithSpanProcessor(newBoundedSpanProcessor(&countingExporter{inner: exporter, dropped: dropped}, dropped)),
-		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.SampleRatio))),
+		sdktrace.WithSpanProcessor(processor),
+		sdktrace.WithSampler(sampler),
 		sdktrace.WithResource(resource.NewSchemaless(
 			attribute.String("service.name", "openllmproxy"),
 			attribute.String("service.version", version),

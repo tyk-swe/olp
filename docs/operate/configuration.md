@@ -30,6 +30,8 @@ Credential secrets use mounted files. Database and Valkey URLs can be supplied i
 | `OLP_OTLP_TRACES_ENDPOINT` | unset | Complete HTTP or HTTPS OTLP traces endpoint. Leaving it unset disables tracing. |
 | `OLP_OTLP_HEADERS_FILE` | unset | Mounted JSON object of additional OTLP exporter headers, read only when tracing is enabled. |
 | `OLP_TRACE_SAMPLE_RATIO` | `1.0` | Sampling ratio from `0.0` through `1.0` for locally rooted traces. |
+| `OLP_TRACE_KEEP_ERRORS` | `false` | Retain locally rooted traces ending in a request error even when ratio sampling skips them. |
+| `OLP_TRACE_KEEP_SLOWER_THAN` | `0s` | Retain locally rooted traces exceeding this duration. Zero disables the duration check. |
 | `OLP_TRACE_PROPAGATE_UPSTREAM` | `true` | Injects the current W3C trace context into provider attempts. |
 | `OLP_TRACE_ACCEPT_INBOUND` | `true` | Accepts a valid inbound W3C trace context as the request parent. |
 | `OLP_HTTP_MAX_CONNECTIONS` | `1024` | Admitted TCP connections per listener from 1 to 100000. |
@@ -127,7 +129,7 @@ Compose generates these files on first start as described in [Getting Started](.
 
 ## Compose-only variables
 
-Compose reads `OLP_IMAGE`, defaulting to the versioned release image used by the quick start, and `OLP_HOST_PORT`, which also determines the default `OLP_PUBLIC_ORIGIN`. These settings configure the Compose wrapper rather than the OLP binary. Compose supplies the generated password for its bundled database URL, while a custom `OLP_DATABASE_URL` provides its own credentials such as a `passfile` query parameter referencing a mounted PostgreSQL password file. The tracing overlay `deploy/compose.tracing.yaml` reads `OLP_TRACE_SAMPLE_RATIO`, `OLP_TRACE_PROPAGATE_UPSTREAM`, and `OLP_TRACE_ACCEPT_INBOUND` from `.env`, and leaving them empty preserves the binary defaults.
+Compose reads `OLP_IMAGE`, defaulting to the versioned release image used by the quick start, and `OLP_HOST_PORT`, which also determines the default `OLP_PUBLIC_ORIGIN`. These settings configure the Compose wrapper rather than the OLP binary. Compose supplies the generated password for its bundled database URL, while a custom `OLP_DATABASE_URL` provides its own credentials such as a `passfile` query parameter referencing a mounted PostgreSQL password file. The tracing overlay `deploy/compose.tracing.yaml` reads `OLP_TRACE_SAMPLE_RATIO`, `OLP_TRACE_KEEP_ERRORS`, `OLP_TRACE_KEEP_SLOWER_THAN`, `OLP_TRACE_PROPAGATE_UPSTREAM`, and `OLP_TRACE_ACCEPT_INBOUND` from `.env`, and leaving them empty preserves the binary defaults.
 
 ## OpenAI-compatible provider presets
 
