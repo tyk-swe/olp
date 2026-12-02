@@ -5,7 +5,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import { CODE_RESEARCH_SERVICES } from '#lib/management/enums.js';
   import {
-    publishCodeRoute,
+    publishCodeRouteWithRecovery,
     saveCodeRoute,
     type CodeAccount,
     type CodePool,
@@ -52,6 +52,7 @@
 
   const initial = untrack(() => current);
   let persisted = $state<CodeRoute | undefined>(initial);
+  let pendingPublishRequestId = $state<string | null>(null);
   let slug = $state(initial?.slug ?? '');
   let poolId = $state(initial?.pool_id ?? '');
   let maxBodyBytes = $state(initial?.max_body_bytes?.toString() ?? '');
@@ -156,7 +157,12 @@
     input: CodeRouteWrite,
     mode: 'primary' | 'secondary'
   ): Promise<boolean> {
-    if (mode !== 'primary' || !input.codex_cli_identity) return true;
+    if (
+      mode !== 'primary' ||
+      !input.codex_cli_identity ||
+      pendingPublishRequestId
+    )
+      return true;
     return confirmAction({
       title: `Publish ${input.slug} with Codex CLI identity?`,
       body: 'Codex CLI identity compatibility normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
@@ -175,15 +181,25 @@
   }
 
   async function saveAndPublish(input: CodeRouteWrite, requestId: string) {
+    if (persisted && pendingPublishRequestId) {
+      const published = await publishCodeRouteWithRecovery(
+        persisted,
+        pendingPublishRequestId,
+        (next) => (pendingPublishRequestId = next)
+      );
+      persisted = published;
+      return published;
+    }
     const saved = await saveCodeRoute(
       persisted
         ? { kind: 'update', body: input, current: persisted }
         : { kind: 'create', body: input, requestId: `${requestId}-save` }
     );
     persisted = saved;
-    const published = await publishCodeRoute(
-      { id: saved.id, etag: saved.etag },
-      `${requestId}-publish`
+    const published = await publishCodeRouteWithRecovery(
+      saved,
+      `${requestId}-publish`,
+      (next) => (pendingPublishRequestId = next)
     );
     persisted = published;
     return published;
@@ -203,9 +219,10 @@
   {validate}
   persist={saveAndPublish}
   confirmSubmit={confirmPublish}
-  submitLabel="Save & publish"
+  lockFields={!!pendingPublishRequestId}
+  submitLabel={pendingPublishRequestId ? 'Retry publish' : 'Save & publish'}
   submittingLabel="Publishing…"
-  secondarySubmitLabel="Save draft"
+  secondarySubmitLabel={pendingPublishRequestId ? undefined : 'Save draft'}
   persistSecondary={saveDraft}
   {onDraftChange}
   {onSaved}

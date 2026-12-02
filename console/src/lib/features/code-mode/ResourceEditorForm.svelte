@@ -25,6 +25,7 @@
     referenceError = null,
     enrolling = false,
     saveBlocked = false,
+    lockFields = false,
     submitLabel = 'Save',
     submittingLabel = 'Saving…',
     secondarySubmitLabel,
@@ -43,6 +44,7 @@
     referenceError?: unknown;
     enrolling?: boolean;
     saveBlocked?: boolean;
+    lockFields?: boolean;
     submitLabel?: string;
     submittingLabel?: string;
     secondarySubmitLabel?: string;
@@ -75,7 +77,9 @@
     locked = undefined;
   });
 
-  $effect(() => onDraftChange(dirty || submitted || blocked || mutation.busy));
+  $effect(() =>
+    onDraftChange(dirty || submitted || blocked || lockFields || mutation.busy)
+  );
   onDestroy(() => onDraftChange(false));
 
   function markDirty() {
@@ -83,7 +87,8 @@
   }
 
   function cancel() {
-    if (confirmDiscardChanges(dirty || submitted || blocked)) onCancel();
+    if (confirmDiscardChanges(dirty || submitted || blocked || lockFields))
+      onCancel();
   }
 
   async function editRequest() {
@@ -168,10 +173,10 @@
     oninput={markDirty}
     onchange={markDirty}
   >
-    <fieldset disabled={mutation.busy || submitted || !allowed}>
+    <fieldset disabled={mutation.busy || submitted || lockFields || !allowed}>
       {@render children({
         fieldErrors: mutation.fieldErrors,
-        locked: mutation.busy || submitted,
+        locked: mutation.busy || submitted || lockFields,
         markDirty
       })}
     </fieldset>

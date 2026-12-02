@@ -2,7 +2,9 @@ import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import {
+  ApiProblem,
   ensureOk,
+  unanswered,
   unwrap,
   unwrapPage,
   createHeaders,
@@ -310,6 +312,24 @@ export async function publishCodeRoute(
       }
     })
   );
+}
+
+export async function publishCodeRouteWithRecovery(
+  route: Pick<CodeRoute, 'id' | 'etag'>,
+  requestId: string,
+  onPending: (requestId: string | null) => void
+): Promise<CodeRoute> {
+  onPending(requestId);
+  try {
+    const published = await publishCodeRoute(route, requestId);
+    onPending(null);
+    return published;
+  } catch (cause) {
+    if (!(unanswered(cause) || !(cause instanceof ApiProblem))) {
+      onPending(null);
+    }
+    throw cause;
+  }
 }
 
 export async function listCodeRevisions(

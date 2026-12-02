@@ -1,6 +1,5 @@
-import { ApiProblem, unanswered } from '#lib/management/http.js';
 import {
-  publishCodeRoute,
+  publishCodeRouteWithRecovery,
   saveCodeAccount,
   saveCodePool,
   saveCodeRoute,
@@ -154,20 +153,14 @@ async function finishWizardPublish(
   publishRequestId: string,
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
-  onProgress({ ...state, route, pendingPublishRequestId: publishRequestId });
-  try {
-    const published = await publishCodeRoute(
-      { id: route.id, etag: route.etag },
-      publishRequestId
-    );
-    onProgress({ ...state, route: published, pendingPublishRequestId: null });
-    return published;
-  } catch (cause) {
-    if (!(unanswered(cause) || !(cause instanceof ApiProblem))) {
-      onProgress({ ...state, route, pendingPublishRequestId: null });
-    }
-    throw cause;
-  }
+  const published = await publishCodeRouteWithRecovery(
+    route,
+    publishRequestId,
+    (pending) =>
+      onProgress({ ...state, route, pendingPublishRequestId: pending })
+  );
+  onProgress({ ...state, route: published, pendingPublishRequestId: null });
+  return published;
 }
 
 export async function runWizardProvision(

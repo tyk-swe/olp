@@ -834,3 +834,106 @@ it('resumes pending wizard publication without rewriting the route after an unce
   ]);
   expect(publishKeys).toEqual(['req-1-publish', 'req-1-publish']);
 });
+
+it('retries pending RouteEditor publication with the same idempotency key without resaving draft', async () => {
+  const calls: string[] = [];
+  const publishKeys: string[] = [];
+  let publishAttempts = 0;
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      calls.push(`${request.method} ${pathname}`);
+      if (
+        pathname === '/api/v1/code/routes/route-1' &&
+        request.method === 'PUT'
+      ) {
+        return json({
+          id: 'route-1',
+          project_id: 'atlas',
+          slug: 'team-coding',
+          pool_id: 'pool-1',
+          models: ['gpt-5.4'],
+          enabled: true,
+          etag: 'etag-2'
+        });
+      }
+      if (pathname === '/api/v1/code/routes/route-1/publish') {
+        publishAttempts += 1;
+        publishKeys.push(request.headers.get('Idempotency-Key') ?? '');
+        if (publishAttempts === 1) {
+          return json({ title: 'Gateway timeout', status: 504 }, 504);
+        }
+        return json({
+          id: 'route-1',
+          slug: 'team-coding',
+          revision: 2,
+          revision_id: 'rev-2',
+          published_at: '2026-12-02T00:00:00Z',
+          etag: 'etag-3'
+        });
+      }
+      return json({ title: 'Precondition failed', status: 412 }, 412);
+    },
+    ['read', 'configure']
+  );
+
+  const codexAccount = {
+    id: 'acc-1',
+    project_id: 'atlas',
+    name: 'Codex',
+    adapter: 'codex',
+    models: ['gpt-5.4'],
+    enabled: true,
+    eligible: true
+  } as unknown as CodeAccount;
+  const pool = {
+    id: 'pool-1',
+    project_id: 'atlas',
+    name: 'Pool',
+    kind: 'personal',
+    account_ids: ['acc-1'],
+    api_key_ids: []
+  } as unknown as CodePool;
+  const current = {
+    id: 'route-1',
+    project_id: 'atlas',
+    slug: 'team-coding',
+    pool_id: 'pool-1',
+    models: ['gpt-5.4'],
+    enabled: true,
+    etag: 'etag-1'
+  } as unknown as CodeRoute;
+  const onSaved = vi.fn(async () => undefined);
+
+  const { target } = mountWithState(
+    RouteEditor,
+    {
+      current,
+      projectId: 'atlas',
+      pools: [pool],
+      accounts: [codexAccount],
+      allowed: true,
+      onDraftChange: vi.fn(),
+      onSaved,
+      onCancel: vi.fn()
+    },
+    { attach: true }
+  );
+
+  clickButton(target, 'Save & publish');
+  await eventually(() =>
+    expect(findButton(target, 'Retry publish')).toBeDefined()
+  );
+  expect(findButton(target, 'Save draft')).toBeUndefined();
+
+  clickButton(target, 'Retry publish');
+  await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(calls).toEqual([
+    'PUT /api/v1/code/routes/route-1',
+    'POST /api/v1/code/routes/route-1/publish',
+    'POST /api/v1/code/routes/route-1/publish'
+  ]);
+  expect(publishKeys).toHaveLength(2);
+  expect(publishKeys[0]).not.toBe('');
+  expect(publishKeys[1]).toBe(publishKeys[0]);
+});
