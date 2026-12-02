@@ -51,19 +51,38 @@ func (s *State) Cooldown(ctx context.Context, scope string, d time.Duration) err
 func (s *State) PublishCooldown(ctx context.Context, scope string, until time.Time) error {
 	key := s.healthKey("cooldowns")
 	if until.IsZero() {
-		_, err := s.scripts.Do(ctx, "HDEL", key, scope)
+		_, err := s.scripts.Do(ctx, "ZREM", key, scope)
 		return err
 	}
-	return s.store(ctx, key, scope, strconv.FormatInt(until.UnixMilli(), 10))
+	if _, err := s.scripts.Do(ctx, "ZADD", key, strconv.FormatInt(until.UnixMilli(), 10), scope); err != nil {
+		return err
+	}
+	_, err := s.scripts.Do(ctx, "PEXPIRE", key, strconv.FormatInt(healthRetention.Milliseconds(), 10))
+	return err
 }
 
 func (s *State) Cooldowns(ctx context.Context, now time.Time) (map[string]time.Time, error) {
-	fields, err := s.hash(ctx, s.healthKey("cooldowns"))
+	key := s.healthKey("cooldowns")
+	nowMS := strconv.FormatInt(now.UnixMilli(), 10)
+	_, _ = s.scripts.Do(ctx, "ZREMRANGEBYSCORE", key, "-inf", nowMS)
+	value, err := s.scripts.Do(ctx, "ZRANGEBYSCORE", key, "("+nowMS, "+inf", "WITHSCORES")
 	if err != nil {
 		return nil, err
 	}
-	active := make(map[string]time.Time, len(fields))
-	for scope, raw := range fields {
+	if value == nil {
+		return map[string]time.Time{}, nil
+	}
+	items, ok := value.([]any)
+	if !ok || len(items)%2 != 0 {
+		return nil, limits.ErrUnexpectedResponse
+	}
+	active := make(map[string]time.Time, len(items)/2)
+	for i := 0; i < len(items); i += 2 {
+		scope, sok := items[i].(string)
+		raw, rok := items[i+1].(string)
+		if !sok || !rok {
+			return nil, limits.ErrUnexpectedResponse
+		}
 		ms, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
 			return nil, limits.ErrUnexpectedResponse

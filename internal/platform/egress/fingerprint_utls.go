@@ -226,15 +226,13 @@ func (t *chromeAutoRoundTripper) roundTripConn(req *http.Request, addr string, u
 		}
 		holder := &preDialedConn{}
 		holder.conn.Store(uconn)
-		reqWithConn := req.WithContext(context.WithValue(req.Context(), preDialedConnKey{}, holder))
-		resp, err := t.h1.RoundTrip(reqWithConn)
-		if err != nil {
+		defer func() {
 			if unused := holder.conn.Swap(nil); unused != nil {
 				_ = unused.Close()
 			}
-			return nil, err
-		}
-		return resp, nil
+		}()
+		reqWithConn := req.WithContext(context.WithValue(req.Context(), preDialedConnKey{}, holder))
+		return t.h1.RoundTrip(reqWithConn)
 	default:
 		_ = uconn.Close()
 		return nil, fmt.Errorf("egress: unsupported negotiated protocol %q", proto)

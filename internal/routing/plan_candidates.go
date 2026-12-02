@@ -164,11 +164,31 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 		}
 	}
 	if reason == "" && e.policy.MaxCost != nil && e.options.WorstCost != nil && provider.CommitmentAt(e.now) == nil {
-		if row.bound == nil || !lessOrEqualRat(strptr(row.bound.Cost.String()), e.policy.maxCostRat) {
+		if row.bound == nil {
 			reason = "cost_limit_exceeded"
+		} else {
+			costStr := row.bound.Cost.String()
+			ok := lessOrEqual(&costStr, e.policy.MaxCost)
+			if e.policy.maxCostRat.set {
+				ok = lessOrEqualRat(&costStr, e.policy.maxCostRat)
+			}
+			if !ok {
+				reason = "cost_limit_exceeded"
+			}
 		}
 	}
 	return reason
+}
+
+func CheckPrepared(policy EffectivePolicy, provider Provider, model string, price *rates.RoutingPrice, prepared *CandidatePreparation) string {
+	if prepared == nil {
+		return ""
+	}
+	metadata, _ := provider.lookupMetadata(model)
+	if reason := capacityReason(metadata, prepared.Demand); reason != "" {
+		return reason
+	}
+	return constraintReason(policy, provider, metadata, price, prepared.Parameters)
 }
 
 func prepareRankedCandidates(rows []rankedCandidate, policy EffectivePolicy, options Options) bool {
@@ -459,13 +479,12 @@ func constraintReason(policy EffectivePolicy, p Provider, m ModelMetadata, price
 		}
 		if i < len(policy.ceilings) && policy.ceilings[i].active {
 			ceiling := policy.ceilings[i]
-			if price == nil || !lessOrEqualRat(price.InputPerMillion, ceiling.input) || !lessOrEqualRat(price.OutputPerMillion, ceiling.output) || !lessOrEqualRat(price.UnitPrice, ceiling.unit) {
+			if ceiling.invalid || price == nil || !lessOrEqualRat(price.InputPerMillion, ceiling.input) || !lessOrEqualRat(price.OutputPerMillion, ceiling.output) || !lessOrEqualRat(price.UnitPrice, ceiling.unit) {
 				return "price_ceiling_exceeded_or_unknown"
 			}
 		} else if len(c.MaxPrice) > 0 && string(c.MaxPrice) != "null" {
 			var ceiling PriceCeiling
-			_ = json.Unmarshal(c.MaxPrice, &ceiling)
-			if price == nil || !lessOrEqual(price.InputPerMillion, ceiling.Input) || !lessOrEqual(price.OutputPerMillion, ceiling.Output) || !lessOrEqual(price.UnitPrice, ceiling.Unit) {
+			if json.Unmarshal(c.MaxPrice, &ceiling) != nil || price == nil || !lessOrEqual(price.InputPerMillion, ceiling.Input) || !lessOrEqual(price.OutputPerMillion, ceiling.Output) || !lessOrEqual(price.UnitPrice, ceiling.Unit) {
 				return "price_ceiling_exceeded_or_unknown"
 			}
 		}

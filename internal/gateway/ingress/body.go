@@ -75,7 +75,7 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 }
 
 func readJSONBody(reader io.Reader, encoding string, length, limit int64) ([]byte, error) {
-	if encoding == "gzip" || length <= 0 || length > min(4<<20, limit) {
+	if encoding == "gzip" || length <= 0 || length > min(64<<10, limit) {
 		return io.ReadAll(reader)
 	}
 	var body bytes.Buffer

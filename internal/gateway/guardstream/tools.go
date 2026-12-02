@@ -103,13 +103,16 @@ func extractFrameData(family wire.Format, frame []byte) ([]byte, error) {
 }
 
 func mayContainToolData(family wire.Format, data []byte) bool {
+	if bytes.Contains(data, []byte(`\u`)) {
+		return true
+	}
 	switch family {
 	case wire.Chat:
 		return bytes.Contains(data, []byte(`"tool_calls"`)) || bytes.Contains(data, []byte(`"function_call"`))
 	case wire.Anthropic:
 		return bytes.Contains(data, []byte(`"tool_use"`)) || bytes.Contains(data, []byte(`"partial_json"`))
 	case wire.Responses:
-		return bytes.Contains(data, []byte(`"function_call"`))
+		return bytes.Contains(data, []byte(`"function_call`)) || bytes.Contains(data, []byte(`"response.function_call_arguments.`))
 	case wire.Gemini, wire.GeminiStream:
 		return bytes.Contains(data, []byte(`"functionCall"`))
 	case wire.Bedrock:
@@ -122,6 +125,9 @@ func (g *Stream) collectTools(frame []byte) (bool, []byte, error) {
 	data, err := extractFrameData(g.config.Family, frame)
 	if err != nil || empty(data) {
 		return false, data, err
+	}
+	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
+		return false, nil, guardrails.ErrSurface
 	}
 	if len(g.calls) == 0 && !mayContainToolData(g.config.Family, data) {
 		return false, data, nil

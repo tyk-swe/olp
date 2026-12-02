@@ -48,11 +48,18 @@ func (p *Provider) Supports(model, operation, surface, mode string) bool {
 	return false
 }
 
+type parsedRat struct {
+	value *big.Rat
+	set   bool
+	valid bool
+}
+
 type parsedPriceCeiling struct {
-	active bool
-	input  *big.Rat
-	output *big.Rat
-	unit   *big.Rat
+	active  bool
+	invalid bool
+	input   parsedRat
+	output  parsedRat
+	unit    parsedRat
 }
 
 func parsePriceCeiling(raw json.RawMessage) parsedPriceCeiling {
@@ -60,7 +67,9 @@ func parsePriceCeiling(raw json.RawMessage) parsedPriceCeiling {
 		return parsedPriceCeiling{}
 	}
 	var ceiling PriceCeiling
-	_ = json.Unmarshal(raw, &ceiling)
+	if json.Unmarshal(raw, &ceiling) != nil {
+		return parsedPriceCeiling{active: true, invalid: true}
+	}
 	return parsedPriceCeiling{
 		active: true,
 		input:  parseRat(ceiling.Input),
@@ -69,26 +78,23 @@ func parsePriceCeiling(raw json.RawMessage) parsedPriceCeiling {
 	}
 }
 
-func parseRat(s *string) *big.Rat {
+func parseRat(s *string) parsedRat {
 	if s == nil {
-		return nil
+		return parsedRat{}
 	}
 	r, ok := new(big.Rat).SetString(*s)
-	if !ok {
-		return nil
-	}
-	return r
+	return parsedRat{value: r, set: true, valid: ok}
 }
 
-func lessOrEqualRat(value *string, ceiling *big.Rat) bool {
-	if ceiling == nil {
+func lessOrEqualRat(value *string, ceiling parsedRat) bool {
+	if !ceiling.set {
 		return true
 	}
-	if value == nil {
+	if !ceiling.valid || value == nil {
 		return false
 	}
 	a, ok := new(big.Rat).SetString(*value)
-	return ok && a.Cmp(ceiling) <= 0
+	return ok && a.Cmp(ceiling.value) <= 0
 }
 
 func (e *EffectivePolicy) compileCeilings() {

@@ -110,7 +110,8 @@ func runRoute[Result any](ctx context.Context, s *Server, x *Call, adapter attem
 			continue
 		}
 		if x.lazyPrepare != nil && !x.prepared.hasAttempt(attempt) {
-			if _, err := x.lazyPrepare(provider, routing.Target{ID: attempt.TargetID, ProviderID: attempt.ProviderID, ProviderModel: attempt.UpstreamModel}); err != nil {
+			prepared, err := x.lazyPrepare(provider, routing.Target{ID: attempt.TargetID, ProviderID: attempt.ProviderID, ProviderModel: attempt.UpstreamModel})
+			if err != nil || routing.CheckPrepared(x.policy, provider, attempt.UpstreamModel, attempt.Price, prepared) != "" {
 				continue
 			}
 		}

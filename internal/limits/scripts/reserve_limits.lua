@@ -65,10 +65,16 @@ local member_generation = nil
 local members_key = nil
 local class_concurrency_key = nil
 for i = 3, #KEYS do
-  if string.sub(KEYS[i], -8) == ":members" then
-    members_key = KEYS[i]
-  elseif string.find(KEYS[i], ":concurrency:", 1, true) ~= nil then
+  if string.find(KEYS[i], ":concurrency:", 1, true) ~= nil then
+    if class_concurrency_key ~= nil then
+      return failure("invalid_arguments")
+    end
     class_concurrency_key = KEYS[i]
+  elseif string.sub(KEYS[i], -9) == "}:members" then
+    if members_key ~= nil then
+      return failure("invalid_arguments")
+    end
+    members_key = KEYS[i]
   else
     return failure("invalid_arguments")
   end
@@ -367,6 +373,12 @@ if track_concurrency then
   local kind = redis.call("TYPE", KEYS[2]).ok
   if kind ~= "none" and kind ~= "zset" then
     return failure("malformed_concurrency_state", window_id)
+  end
+  if class_concurrency_key ~= nil then
+    local class_kind = redis.call("TYPE", class_concurrency_key).ok
+    if class_kind ~= "none" and class_kind ~= "zset" then
+      return failure("malformed_concurrency_state", window_id)
+    end
   end
   redis.call("ZREMRANGEBYSCORE", KEYS[2], "-inf", now_ms)
   concurrency = tonumber(redis.call("ZCARD", KEYS[2]))

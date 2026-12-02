@@ -181,7 +181,7 @@ type EffectivePolicy struct {
 	Digest      string
 	// MaxCost is the narrowest cost ceiling every scope set, or nil.
 	MaxCost    *string
-	maxCostRat *big.Rat
+	maxCostRat parsedRat
 	ceilings   []parsedPriceCeiling
 }
 

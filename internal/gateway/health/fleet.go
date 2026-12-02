@@ -3,6 +3,8 @@ package health
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -32,6 +34,7 @@ type cooldownChange struct {
 
 type Fleet struct {
 	open            atomic.Pointer[map[string]time.Time]
+	cooldownMu      sync.Mutex
 	cooldowns       atomic.Pointer[map[string]time.Time]
 	cooldownChanges chan cooldownChange
 	synced          atomic.Bool
@@ -84,6 +87,21 @@ func (f *Fleet) PublishCooldown(scope string, until time.Time) {
 	if f == nil || !f.synced.Load() {
 		return
 	}
+	f.cooldownMu.Lock()
+	prev := f.cooldowns.Load()
+	var next map[string]time.Time
+	if prev != nil {
+		next = maps.Clone(*prev)
+	} else {
+		next = map[string]time.Time{}
+	}
+	if until.IsZero() {
+		delete(next, scope)
+	} else if existing, ok := next[scope]; !ok || until.After(existing) {
+		next[scope] = until
+	}
+	f.cooldowns.Store(&next)
+	f.cooldownMu.Unlock()
 	select {
 	case f.cooldownChanges <- cooldownChange{scope: scope, until: until}:
 	default:
@@ -136,10 +154,14 @@ func (f *Fleet) poll(ctx context.Context, shared *fleet.State, timeout time.Dura
 	f.open.Store(&open)
 	cooldowns, err := shared.Cooldowns(call, now)
 	if err != nil {
+		f.cooldownMu.Lock()
 		f.cooldowns.Store(nil)
 		f.synced.Store(false)
+		f.cooldownMu.Unlock()
 		return
 	}
+	f.cooldownMu.Lock()
 	f.cooldowns.Store(&cooldowns)
 	f.synced.Store(true)
+	f.cooldownMu.Unlock()
 }
