@@ -11,4 +11,10 @@ export {
   lifecycleNotice
 } from './provider-models/lifecycle.js';
 export { parseManualModelNames } from './modelNames.js';
+export { type PluginOptionField, pluginOptionFields } from './profiles.js';
+export {
+  type ProviderProfile,
+  listProviderProfiles
+} from './providerProfiles.js';
+export { type CreateProviderInput, createProvider } from './providers.js';
 export { requiresGrant } from './providerKindSpec.js';

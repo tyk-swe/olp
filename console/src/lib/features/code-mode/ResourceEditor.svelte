@@ -4,11 +4,11 @@
     CodePool,
     CodeRoute
   } from '#lib/features/code-mode/api.js';
-  import type { PaidTargetOption, CodeEditing } from './presentation';
+  import type { CodeEditing, PaidTargetOption } from './presentation';
   import AccountEditor from './AccountEditor.svelte';
+  import BudgetEditor from './BudgetEditor.svelte';
   import PoolEditor from './PoolEditor.svelte';
   import RouteEditor from './RouteEditor.svelte';
-  import BudgetEditor from './BudgetEditor.svelte';
 
   let {
     editing,
@@ -19,6 +19,7 @@
     routes,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   }: {
@@ -30,6 +31,7 @@
     routes: CodeRoute[];
     allowed: boolean;
     onDraftChange: (dirty: boolean) => void;
+    onBusyChange?: (busy: boolean) => void;
     onSaved: () => Promise<void>;
     onCancel: () => void;
   } = $props();
@@ -38,13 +40,14 @@
     projectId,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   });
 </script>
 
 {#if editing.kind === 'accounts'}
-  <AccountEditor current={editing.current} {...shared} />
+  <AccountEditor current={editing.current} {accounts} {...shared} />
 {:else if editing.kind === 'pools'}
   <PoolEditor current={editing.current} {accounts} {...shared} />
 {:else if editing.kind === 'routes'}

@@ -1,32 +1,37 @@
 <script lang="ts">
-  import { useAction } from '#lib/editing/action.svelte.js';
-  import { parseJson } from '#lib/editing/json.js';
+  import { onDestroy } from 'svelte';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { onDestroy } from 'svelte';
-  import {
-    importSubscriptionCredentials,
-    requiresGrant,
-    GrantEnrollmentState,
-    GrantEnrollmentPanel
-  } from '#lib/features/providers/index.js';
   import { getProvider } from '#lib/domain/providers/api.js';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { useRole } from '#lib/session/useRole.svelte.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { useAction } from '#lib/editing/action.svelte.js';
+  import { parseJson } from '#lib/editing/json.js';
+  import {
+    GrantEnrollmentPanel,
+    GrantEnrollmentState,
+    importSubscriptionCredentials,
+    requiresGrant
+  } from '#lib/features/providers/index.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import { readTextFile } from './inventory';
 
   let {
     providerId,
     allowed,
+    compact = false,
     onComplete,
     onBusyChange
   }: {
     providerId: string;
     allowed: boolean;
+    compact?: boolean;
     onComplete: (credentialId: string) => void;
     onBusyChange: (busy: boolean) => void;
   } = $props();
+
   const client = useQueryClient();
   const provider = createQuery(() => ({
     queryKey: providerKeys.detail(providerId),
@@ -47,22 +52,26 @@
       ? ({
           id: 'codex-subscription',
           name: 'Codex',
-          file: 'Codex auth.json'
+          file: 'auth.json',
+          pathHint: '~/.codex/auth.json'
         } as const)
       : provider.data?.configuration.profile_id === 'claude-subscription'
         ? ({
             id: 'claude-subscription',
             name: 'Claude',
-            file: 'Claude .credentials.json'
+            file: '.credentials.json',
+            pathHint: '~/.claude/.credentials.json'
           } as const)
         : provider.data?.configuration.profile_id === 'antigravity-subscription'
           ? ({
               id: 'antigravity-subscription',
               name: 'Antigravity',
-              file: 'Antigravity migration JSON'
+              file: 'migration JSON',
+              pathHint: 'Antigravity migration JSON'
             } as const)
           : null
   );
+
   const access = useRole();
   const principal = access.user?.id;
   const importAction = useAction();
@@ -73,24 +82,23 @@
   let importActive = true;
   onDestroy(() => {
     importActive = false;
+    onBusyChange(false);
   });
+
   const grant = new GrantEnrollmentState({
     reportTransientErrors: true,
     allowed: () => allowed && access.user?.id === principal,
     error: (message) => (error = message),
     completed: async (result, { secret }) => {
-      // The credential write succeeded independently of subsequent refresh.
       onComplete(result.credential_id);
       notice =
         secret &&
         provider.data?.configuration.profile_id !== 'antigravity-subscription'
-          ? 'Key enrolled. Save the account to associate this credential. Enrollment did not test the key or inference.'
-          : 'Grant enrolled. Save the account to associate this credential. Enrollment did not test inference.';
+          ? 'Subscription key enrolled and selected.'
+          : 'Subscription grant enrolled and selected.';
       await Promise.all([
         client.invalidateQueries(
-          {
-            queryKey: providerKeys.credentials(providerId)
-          },
+          { queryKey: providerKeys.credentials(providerId) },
           { throwOnError: true }
         ),
         client.invalidateQueries(
@@ -100,6 +108,7 @@
       ]);
     }
   });
+
   const enrollmentAllowed = $derived(allowed && access.user?.id === principal);
   $effect(() =>
     onBusyChange(!!grant.busy || !!grant.enrollment || importAction.busy)
@@ -107,6 +116,20 @@
   $effect(() => {
     if (!enrollmentAllowed) importInput = '';
   });
+
+  async function loadFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    error = '';
+    const result = await readTextFile(file);
+    if (!result.ok) {
+      error = result.error;
+      return;
+    }
+    importInput = result.text;
+  }
 
   async function importCredentials() {
     const selectedImport = importProfile;
@@ -124,7 +147,7 @@
     notice = '';
     const parsed = parseJson(credentials);
     if (!parsed.ok) {
-      error = `Paste valid ${selectedImport.file} JSON.`;
+      error = `Provide valid ${selectedImport.file} JSON.`;
       return;
     }
     await importAction.run(
@@ -138,7 +161,7 @@
         if (!importActive || !enrollmentAllowed || !current()) return;
         onComplete(completion.credential_id);
         notice =
-          'Credentials imported. OLP owns refresh. Stop using the original local credentials. Inference has not been tested.';
+          'Credentials imported and selected. Stop using the original local file because OLP now owns token refresh.';
         await Promise.all([
           client.invalidateQueries({
             queryKey: providerKeys.credentials(providerId)
@@ -151,7 +174,7 @@
       {
         failure: () =>
           importActive && enrollmentAllowed
-            ? `Could not import ${selectedImport.name} credentials. Check the supported format and account, then sign in again before retrying.`
+            ? `Could not import ${selectedImport.name} credentials. Check the JSON format and account, or sign in directly above.`
             : ''
       }
     );
@@ -159,126 +182,190 @@
   }
 </script>
 
-<div class="enrollment">
-  <p class="section-help">
-    Sign in with a device code for Codex or the browser for Claude, or paste an
-    API key for OpenCode Go and the coding plans. Upstream credentials stay in
-    OLP and developers get only an OLP key.
-  </p>
-  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
-  {#if provider.isPending || kinds.isPending}
-    <Skeleton label="Loading grant capabilities…" rows={2} />
-  {:else if provider.isError || kinds.isError}
-    <Callout tone="danger">
-      Could not load grant capabilities.
-      {#snippet actions()}
+{#snippet controls()}
+  <div class="enrollment">
+    {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+    {#if notice}<Callout tone="success">{notice}</Callout>{/if}
+    {#if provider.isPending || kinds.isPending}
+      <Skeleton label="Loading sign-in options…" rows={2} />
+    {:else if provider.isError || kinds.isError}
+      <Callout tone="danger">
+        Could not load sign-in options.
+        {#snippet actions()}
+          <button
+            class="button button-secondary button-sm"
+            type="button"
+            onclick={() => {
+              void provider.refetch();
+              void kinds.refetch();
+            }}
+          >
+            Retry
+          </button>
+        {/snippet}
+      </Callout>
+    {:else if grant.enrollment}
+      <GrantEnrollmentPanel
+        profileId={provider.data?.configuration.profile_id}
+        enrollment={grant.enrollment}
+        bind:input={grant.input}
+        busy={grant.busy}
+        onContinue={() => grant.continue()}
+        onPoll={() => grant.poll()}
+        onCancel={() => grant.cancel()}
+      />
+      {#if error}
         <button
           class="button button-secondary button-sm"
           type="button"
+          disabled={!!grant.busy || !allowed}
+          onclick={() => grant.poll()}
+        >
+          Check authorization again
+        </button>
+      {/if}
+    {:else}
+      <div class="primary-enroll">
+        <button
+          class="button button-secondary"
+          type="button"
+          disabled={!enrollmentAllowed ||
+            !supported ||
+            !!grant.busy ||
+            importAction.busy}
           onclick={() => {
-            void provider.refetch();
-            void kinds.refetch();
+            if (provider.data) {
+              notice = '';
+              void grant.start(provider.data);
+            }
           }}
         >
-          Retry
+          {grant.busy ? 'Starting…' : 'Sign in / enroll subscription'}
         </button>
-      {/snippet}
-    </Callout>
-  {:else if grant.enrollment}
-    <GrantEnrollmentPanel
-      profileId={provider.data?.configuration.profile_id}
-      enrollment={grant.enrollment}
-      bind:input={grant.input}
-      busy={grant.busy}
-      onContinue={() => grant.continue()}
-      onPoll={() => grant.poll()}
-      onCancel={() => grant.cancel()}
-    />
-    {#if error}<button
-        class="button button-secondary"
-        type="button"
-        disabled={!!grant.busy || !allowed}
-        onclick={() => grant.poll()}
-      >
-        Check authorization again
-      </button>{/if}
-  {:else}
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={!enrollmentAllowed ||
-        !supported ||
-        !!grant.busy ||
-        importAction.busy}
-      onclick={() => {
-        if (provider.data) {
-          notice = '';
-          void grant.start(provider.data);
-        }
-      }}
-    >
-      {grant.busy ? 'Starting…' : 'Enroll subscription account'}
-    </button>
-    {#if supported && importProfile}
-      <div class="form-field">
-        <label for="subscription-credential-import">
-          Import {importProfile.name} credentials once
-        </label>
-        <input
-          type="password"
-          id="subscription-credential-import"
-          aria-label={importProfile.file}
-          autocomplete="off"
-          spellcheck="false"
-          bind:value={importInput}
-          disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}
-        />
-        <small>
-          {#if importProfile.id === 'antigravity-subscription'}
-            Paste migration JSON with type "antigravity", access_token,
-            refresh_token, client_id and client_secret for the original OAuth
-            client. The client_id must match this provider. Raw IDE stores and
-            credentials missing the original client authorization are
-            unsupported.
-          {:else}
-            Paste the contents of {importProfile.file} with subscription tokens.
-          {/if}
-          OLP owns refresh after import. This does not synchronize local files.
+        <small class="muted">
+          Upstream credentials stay encrypted in OLP. Developers only receive an
+          OLP key.
         </small>
       </div>
-      <button
-        class="button button-secondary"
-        type="button"
-        aria-busy={importAction.busy}
-        disabled={!enrollmentAllowed ||
-          !!grant.busy ||
-          importAction.busy ||
-          !importInput.trim()}
-        onclick={() => void importCredentials()}
-      >
-        {importAction.busy
-          ? 'Importing…'
-          : `Import ${importProfile.name} credentials`}
-      </button>
+      {#if supported && importProfile}
+        <Advanced label={`Or import ${importProfile.file} once`}>
+          <div class="import-box">
+            <div class="file-row">
+              <label
+                class="button button-secondary button-sm"
+                for="subscription-credential-file"
+              >
+                Load {importProfile.file}
+              </label>
+              <input
+                id="subscription-credential-file"
+                class="sr-only"
+                type="file"
+                accept=".json,application/json"
+                disabled={!enrollmentAllowed ||
+                  !!grant.busy ||
+                  importAction.busy}
+                onchange={(event) => void loadFile(event)}
+              />
+              <small class="muted">
+                Usually at <code>{importProfile.pathHint}</code>
+              </small>
+            </div>
+            <div class="form-field">
+              <label for="subscription-credential-import">
+                {importProfile.file} contents
+              </label>
+              <textarea
+                id="subscription-credential-import"
+                aria-label={`${importProfile.name} ${importProfile.file}`}
+                autocomplete="off"
+                spellcheck="false"
+                rows="4"
+                placeholder={`Paste ${importProfile.file} JSON here, or load the file above`}
+                bind:value={importInput}
+                disabled={!enrollmentAllowed ||
+                  !!grant.busy ||
+                  importAction.busy}></textarea>
+              <small>
+                One-time migration: OLP encrypts the tokens and owns refresh
+                afterward. Stop using the local file after import.
+              </small>
+            </div>
+            <button
+              class="button button-secondary button-sm"
+              type="button"
+              aria-busy={importAction.busy}
+              disabled={!enrollmentAllowed ||
+                !!grant.busy ||
+                importAction.busy ||
+                !importInput.trim()}
+              onclick={() => void importCredentials()}
+            >
+              {importAction.busy
+                ? 'Importing…'
+                : `Import ${importProfile.name} credentials`}
+            </button>
+          </div>
+        </Advanced>
+      {/if}
+      {#if provider.data && !supported && !kinds.isPending}
+        <p class="section-help">
+          This provider does not support subscription grant enrollment. Choose a
+          code-mode plugin provider.
+        </p>
+      {/if}
     {/if}
-    {#if provider.data && !supported && !kinds.isPending}<p
-        class="section-help"
-      >
-        A supported grant authentication mode must be configured on this
-        provider first.
-      </p>{/if}
-  {/if}
-</div>
+  </div>
+{/snippet}
+
+{#if compact && !grant.enrollment && !notice && !error}
+  <Advanced label="Enroll or import a different credential">
+    {@render controls()}
+  </Advanced>
+{:else}
+  {@render controls()}
+{/if}
 
 <style>
   .enrollment {
     display: grid;
-    gap: var(--space);
-    padding-top: var(--space);
-    border-top: 1px solid var(--border-hairline);
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
   }
-  .enrollment > .button {
-    justify-self: start;
+
+  .primary-enroll {
+    display: grid;
+    gap: 0.35rem;
+    justify-items: start;
+  }
+
+  .import-box {
+    display: grid;
+    gap: 0.75rem;
+    justify-items: start;
+  }
+
+  .import-box .form-field {
+    width: 100%;
+  }
+
+  .file-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem;
+  }
+
+  .muted {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+
+  textarea {
+    font-family: var(--font-mono);
+    font-size: var(--text-control-sm);
   }
 </style>

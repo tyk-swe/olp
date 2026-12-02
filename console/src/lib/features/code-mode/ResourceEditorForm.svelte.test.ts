@@ -86,8 +86,16 @@ describe('code-mode resource editor submissions', () => {
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/providers')
         return json({
-          items: [{ id: 'provider', project_id: 'project', name: 'Fixture' }]
+          items: [
+            {
+              id: 'provider',
+              project_id: 'project',
+              name: 'Fixture',
+              kind: 'plugin'
+            }
+          ]
         });
+      if (path === '/api/v1/provider-profiles') return json({ items: [] });
       if (path === '/api/v1/providers/provider') return lookup.promise;
       if (path === '/api/v1/providers/provider/credentials')
         return json({ items: [] });
@@ -113,7 +121,14 @@ describe('code-mode resource editor submissions', () => {
           client.setDefaultOptions({ queries: { retry: false } })
       }
     );
-    const provider = target.querySelector<HTMLSelectElement>('#code-provider');
+    const providerLabel = Array.from(target.querySelectorAll('label')).find(
+      (label) => label.textContent?.trim() === 'Subscription connection'
+    );
+    const provider = providerLabel?.htmlFor
+      ? target.querySelector<HTMLSelectElement>(
+          `#${CSS.escape(providerLabel.htmlFor)}`
+        )
+      : null;
     await eventually(() => expect(provider?.options.length).toBe(2));
     if (!provider) throw new Error('Provider selection is missing');
     setFieldValue(provider, 'provider', 'change');
@@ -121,7 +136,7 @@ describe('code-mode resource editor submissions', () => {
 
     lookup.resolve(json({ title: 'Provider lookup failed', status: 503 }, 503));
     await eventually(() =>
-      expect(target.textContent).toMatch(/Cancel\s+and reopen to retry\./)
+      expect(target.textContent).toMatch(/Close and\s+reopen to retry\./)
     );
     expect(submitButton(target)?.disabled).toBe(true);
     const cancel = findButton(target, 'Cancel');

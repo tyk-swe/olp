@@ -39,16 +39,20 @@ func (s *Server) registerCodeMode(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/code/routes/{id}/client-config", s.CodeClientConfiguration)
 }
 
+const codeRouteDraftDiffSQL = `(v.id IS NULL OR (x.draft - ARRAY['etag','revision','revision_id','published_at']) IS DISTINCT FROM (v.document - ARRAY['etag','revision','revision_id','published_at']))`
+
 // codeRoute is a route as management returns it: with the adapters its latest
 // published revision serves, derived from the connections it froze.
 type codeRoute struct {
 	codemode.Route
-	Adapters []codemode.Adapter `json:"adapters"`
+	Adapters              []codemode.Adapter `json:"adapters"`
+	HasUnpublishedChanges bool               `json:"has_unpublished_changes"`
 }
 
 func (s *Server) codeRoutes(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	return codeadmin.List(s.Access, r, p, `SELECT x.draft||jsonb_build_object('etag',x.etag,
-		'revision_id',coalesce(v.id::text,''),'revision',coalesce(v.revision,0),'published_at',v.published_at)
+		'revision_id',coalesce(v.id::text,''),'revision',coalesce(v.revision,0),'published_at',v.published_at,
+		'has_unpublished_changes',`+codeRouteDraftDiffSQL+`)
 		||jsonb_build_object('adapters',`+codeadapter.SQLAdapters("v.connections")+`)
 		FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id`)
 }
@@ -122,7 +126,7 @@ func (s *Server) publishCodeRoute(r *http.Request, _ authz.Principal) (httpkit.R
 			return httpkit.Reply{}, access.Event{}, err
 		}
 
-		out := httpkit.Detail(codeRoute{Route: route, Adapters: adapters}, route.ETag)
+		out := httpkit.Detail(codeRoute{Route: route, Adapters: adapters, HasUnpublishedChanges: false}, route.ETag)
 		return out, access.Event{Action: "code_route.publish", Resource: "code_route", ID: id}, nil
 	})
 }
@@ -217,10 +221,13 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 			return nil, err
 		}
 	}
+	hasUnpublishedChanges := true
+	draftDoc, _ := json.Marshal(out)
 	if existing {
 		var slug string
-		if err := tx.QueryRow(ctx, `SELECT x.slug,coalesce(v.id::text,''),coalesce(v.revision,0),v.published_at,`+codeadapter.SQLAdapters("v.connections")+`
-				FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id WHERE x.id=$1`, id).Scan(&slug, &out.RevisionID, &out.Revision, &out.PublishedAt, &adapters); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT x.slug,coalesce(v.id::text,''),coalesce(v.revision,0),v.published_at,`+codeadapter.SQLAdapters("v.connections")+`,
+				(v.id IS NULL OR ($2::jsonb - ARRAY['etag','revision','revision_id','published_at']) IS DISTINCT FROM (v.document - ARRAY['etag','revision','revision_id','published_at']))
+				FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id WHERE x.id=$1`, id, draftDoc).Scan(&slug, &out.RevisionID, &out.Revision, &out.PublishedAt, &adapters, &hasUnpublishedChanges); err != nil {
 			return nil, err
 		}
 		if slug != in.Slug {
@@ -236,7 +243,7 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 	document, _ := json.Marshal(out)
 	_, err := tx.Exec(ctx, `INSERT INTO olp.code_routes(id,project_id,slug,draft,etag,created_by) VALUES($1,$2,$3,$4,$5,$6)
 			ON CONFLICT(id) DO UPDATE SET draft=excluded.draft,etag=excluded.etag`, id, in.ProjectID, in.Slug, document, etag, p.UserID())
-	return &codeRoute{Route: out, Adapters: adapters}, err
+	return &codeRoute{Route: out, Adapters: adapters, HasUnpublishedChanges: hasUnpublishedChanges}, err
 }
 
 func (in CodeRouteInput) validate() error {

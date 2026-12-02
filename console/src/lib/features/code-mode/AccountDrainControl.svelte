@@ -30,11 +30,11 @@
 </script>
 
 <button
-  class="button button-secondary"
+  class="button button-secondary button-sm"
   type="button"
   disabled={disabled || action.busy}
   onclick={toggleDrain}
 >
-  {account.draining ? 'Resume routing' : 'Start drain'}
+  {account.draining ? 'Resume' : 'Drain'}
 </button>
 {#if action.error}<p role="alert" class="inline-problem">{action.error}</p>{/if}

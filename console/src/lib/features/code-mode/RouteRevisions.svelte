@@ -1,15 +1,25 @@
 <script lang="ts">
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import { listCodeRevisions } from '#lib/features/code-mode/api.js';
-  import {
-    emptyCursorHistory,
-    cursorPaginationProps
-  } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate } from '#lib/format.js';
+  import { listCodeRevisions } from '#lib/features/code-mode/api.js';
+  import {
+    cursorPaginationProps,
+    emptyCursorHistory
+  } from '#lib/listing/pagination.js';
   import { codeKeys } from './codeKeys';
-  let { id }: { id: string } = $props();
+  import { shortId, type CodeDirectory } from './inventory';
+
+  let {
+    id,
+    directory
+  }: {
+    id: string;
+    directory?: CodeDirectory;
+  } = $props();
+
   const paging = $state(emptyCursorHistory());
   const revisions = createQuery(() => ({
     queryKey: codeKeys.revisions(id, paging.cursor),
@@ -18,11 +28,10 @@
   }));
 </script>
 
-<section aria-label="Published route revisions">
-  <h3>Published route revisions</h3>
+<section class="revisions" aria-label="Published route revisions">
   <p class="section-help">
-    Provider connections are frozen at publication. Connection edits require a
-    new publication, while account and key permissions remain live.
+    Provider connections are frozen at each publication. Account and API key
+    permissions remain live.
   </p>
   <QueryView
     query={revisions}
@@ -30,20 +39,29 @@
     updating={revisions.isPlaceholderData}
   >
     <ul>
-      {#each revisions.data?.items ?? [] as revision (revision.id)}<li>
-          <strong>Revision {revision.route.revision}</strong> · {formatDate(
-            revision.route.published_at
-          )} · {revision.route.enabled ? 'Enabled' : 'Disabled'}
-          <p class="section-help">
-            Pool {revision.route.pool_id} · {revision.route.models.join(', ')}
+      {#each revisions.data?.items ?? [] as revision (revision.id)}
+        {@const pool = directory?.pools.get(revision.route.pool_id)}
+        <li>
+          <div class="rev-head">
+            <strong>Revision {revision.route.revision}</strong>
+            <StatusBadge
+              label={revision.route.enabled ? 'Enabled' : 'Disabled'}
+              tone={revision.route.enabled ? 'success' : 'neutral'}
+            />
+            {#if revision.route.codex_cli_identity}
+              <StatusBadge label="Codex identity enabled" tone="warning" />
+            {/if}
+          </div>
+          <p class="muted">
+            Published {formatDate(revision.route.published_at)} · Pool
+            {pool ? pool.name : shortId(revision.route.pool_id)}
           </p>
-          <p class="section-help">
-            Codex CLI identity compatibility {revision.route.codex_cli_identity
-              ? 'enabled. Native Codex subscription requests use the Codex compatibility profile, which normalizes client identity headers and recognized request structure. This may violate provider terms and risk account suspension.'
-              : 'disabled for native traffic. Codex translation policies can still apply Codex compatibility shaping.'}
-          </p>
-          <code>{revision.id}</code>
-        </li>{:else}<li class="section-help">No published revisions.</li>{/each}
+          <p class="models">{revision.route.models.join(', ')}</p>
+          <code class="rev-id">{revision.id}</code>
+        </li>
+      {:else}
+        <li class="muted">No published revisions yet.</li>
+      {/each}
     </ul>
     <CursorPagination
       {...cursorPaginationProps(
@@ -56,23 +74,40 @@
 </section>
 
 <style>
-  section {
+  .revisions {
     display: grid;
-    gap: var(--space-tight);
-    padding-top: var(--space);
-    border-top: 1px solid var(--border-hairline);
+    gap: 0.75rem;
   }
-  h3,
-  strong {
-    font-weight: 600;
+
+  .rev-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
   }
+
   li {
+    display: grid;
+    gap: 0.25rem;
     padding: 0.75rem 0;
   }
+
   li + li {
     border-top: 1px solid var(--border-hairline);
   }
-  code {
+
+  .models {
+    font-size: var(--text-body-sm);
+  }
+
+  .muted {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+
+  .rev-id {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
     overflow-wrap: anywhere;
   }
 </style>

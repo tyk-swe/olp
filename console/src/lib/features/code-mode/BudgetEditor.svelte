@@ -1,16 +1,17 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
+  import FormField from '#lib/components/FormField.svelte';
+  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     saveCodeBudget,
     type CodeBudget,
-    type CodeRoute,
-    type CodeBudgetWrite
+    type CodeBudgetWrite,
+    type CodeRoute
   } from '#lib/features/code-mode/api.js';
   import { validateBudget, type ResourceEditorProps } from './drafts';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
   let {
     current,
@@ -18,9 +19,11 @@
     routes,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   }: ResourceEditorProps<CodeBudget> & { routes: CodeRoute[] } = $props();
+
   const access = useRole();
   const initial = untrack(() => current);
   let routeId = $state(initial?.route_id ?? '');
@@ -34,7 +37,10 @@
     enabled: access.can('api_keys.read')
   }));
   const projectKeysList = $derived(
-    (keys.data ?? []).filter((key) => key.project_id === projectId)
+    (keys.data ?? []).filter(
+      (key) =>
+        key.project_id === projectId && (!key.revoked_at || key.id === keyId)
+    )
   );
 
   function validate() {
@@ -64,60 +70,72 @@
   {validate}
   {persist}
   {onDraftChange}
+  {onBusyChange}
   {onSaved}
   {onCancel}
   referenceError={keys.error}
 >
-  <p class="section-help">
-    Budgets are optional. Every enabled matching budget reserves a proven safe
-    bound before each generation, without injecting an output limit. Operations
-    with no proven bound are refused only when an enabled budget matches.
-    Earlier and unknown consumption count, disabling a budget keeps its
-    reservations, scope cannot change and all matching budgets apply together.
-  </p>
-  <div class="form-field">
-    <label for="code-budget-route">Route scope</label>
-    <select id="code-budget-route" bind:value={routeId} disabled={!!current}>
-      <option value="">All project routes</option>
-      {#each routes as route (route.id)}<option value={route.id}>
-          {route.slug}
-        </option>{/each}
-      {#if routeId && !routes.some((r) => r.id === routeId)}
-        <option value={routeId}>{routeId} · current selection</option>
-      {/if}
-    </select>
-  </div>
-  <div class="form-field">
-    <label for="code-budget-key">Key scope</label>
-    <select id="code-budget-key" bind:value={keyId} disabled={!!current}>
-      <option value="">All project keys</option>
-      {#each projectKeysList as key (key.id)}<option value={key.id}>
-          {key.name}
-        </option>{/each}
-      {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
-        <option value={keyId}>{keyId} · current selection</option>
-      {/if}
-    </select>
-  </div>
-  <div class="form-field">
-    <label for="code-daily">Daily hard token limit (UTC)</label>
-    <input
-      id="code-daily"
-      inputmode="numeric"
-      bind:value={daily}
-      placeholder="No daily cap"
-    />
-  </div>
-  <div class="form-field">
-    <label for="code-monthly">Monthly hard token limit (UTC)</label>
-    <input
-      id="code-monthly"
-      inputmode="numeric"
-      bind:value={monthly}
-      placeholder="No monthly cap"
-    />
-  </div>
-  <label class="check-field">
-    <input type="checkbox" bind:checked={enabled} />Enabled
-  </label>
+  {#snippet children({ fieldErrors })}
+    <p class="section-help">
+      Optional hard UTC token caps. All matching enabled budgets apply together,
+      and scope cannot change after creation.
+    </p>
+    <FormField label="Route scope" error={undefined} full>
+      {#snippet control(attributes)}
+        <select {...attributes} bind:value={routeId} disabled={!!current}>
+          <option value="">All project routes</option>
+          {#each routes as route (route.id)}
+            <option value={route.id}>/code/{route.slug}</option>
+          {/each}
+          {#if routeId && !routes.some((r) => r.id === routeId)}
+            <option value={routeId}>{routeId} · current selection</option>
+          {/if}
+        </select>
+      {/snippet}
+    </FormField>
+    <FormField label="API key scope" error={undefined} full>
+      {#snippet control(attributes)}
+        <select {...attributes} bind:value={keyId} disabled={!!current}>
+          <option value="">All project keys</option>
+          {#each projectKeysList as key (key.id)}
+            <option value={key.id}>{key.name}</option>
+          {/each}
+          {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
+            <option value={keyId}>{keyId} · current selection</option>
+          {/if}
+        </select>
+      {/snippet}
+    </FormField>
+    <FormField
+      label="Daily hard token limit (UTC)"
+      error={fieldErrors.daily}
+      full
+    >
+      {#snippet control(attributes)}
+        <input
+          {...attributes}
+          inputmode="numeric"
+          bind:value={daily}
+          placeholder="No daily cap"
+        />
+      {/snippet}
+    </FormField>
+    <FormField
+      label="Monthly hard token limit (UTC)"
+      error={fieldErrors.monthly}
+      full
+    >
+      {#snippet control(attributes)}
+        <input
+          {...attributes}
+          inputmode="numeric"
+          bind:value={monthly}
+          placeholder="No monthly cap"
+        />
+      {/snippet}
+    </FormField>
+    <label class="check-field">
+      <input type="checkbox" bind:checked={enabled} />Enabled
+    </label>
+  {/snippet}
 </ResourceEditorForm>

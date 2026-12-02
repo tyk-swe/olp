@@ -253,6 +253,70 @@ func TestCodexSetupRefusesSymlink(t *testing.T) {
 	}
 }
 
+func TestCodexSetupResolvesRouteSlug(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir, token := filepath.Join(root, "codex"), filepath.Join(root, "token")
+	if err := os.WriteFile(token, []byte("management-test-token\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	projectA, projectB := uuid.NewString(), uuid.NewString()
+	routeA, routeB := uuid.NewString(), uuid.NewString()
+	route := codemode.Route{Enabled: true, RevisionID: uuid.NewString(), Revision: 1, Slug: "team-coding", Models: []string{testModel}}
+	published, err := codeclient.Generate(route, codeclient.Offers{{Adapter: codemode.AdapterCodex, Models: route.Models}}, codeclient.Request{GatewayURL: testGateway, Client: "codex", Model: testModel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/code/routes":
+			items := []map[string]string{
+				{"id": routeA, "slug": "team-coding", "project_id": projectA},
+				{"id": routeB, "slug": "team-coding", "project_id": projectB},
+				{"id": uuid.NewString(), "slug": "solo-coding", "project_id": projectA},
+			}
+			if project := r.URL.Query().Get("project_id"); project != "" {
+				var filtered []map[string]string
+				for _, item := range items {
+					if item["project_id"] == project {
+						filtered = append(filtered, item)
+					}
+				}
+				items = filtered
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case "/api/v1/code/routes/" + routeA + "/client-config":
+			_ = json.NewEncoder(w).Encode(published)
+		default:
+			http.Error(w, "unexpected request", http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	run := func(extra ...string) (string, error) {
+		var out bytes.Buffer
+		env := map[string]string{"CODEX_HOME": dir, "OLP_MANAGEMENT_URL": server.URL, "OLP_MANAGEMENT_TOKEN_FILE": token}
+		runner := operatorcli.Runner{Getenv: func(key string) string { return env[key] }, Out: &out, Err: &out}
+		err := runner.Run(t.Context(), append([]string{"code-setup", "preview", "--gateway-url", testGateway, "--model", testModel}, extra...))
+		return out.String(), err
+	}
+
+	if _, err := run("--route", "missing-slug"); err == nil || !strings.Contains(err.Error(), "no code route found") {
+		t.Fatalf("expected missing slug error, got %v", err)
+	}
+	if _, err := run("--route", "team-coding"); err == nil || !strings.Contains(err.Error(), "multiple code routes match") {
+		t.Fatalf("expected ambiguous slug error, got %v", err)
+	}
+	output, err := run("--route", "team-coding", "--project", projectA)
+	if err != nil {
+		t.Fatalf("expected slug with --project to succeed: %v", err)
+	}
+	if !strings.Contains(output, "Would configure") {
+		t.Fatalf("unexpected preview output: %q", output)
+	}
+}
+
 func writeConfig(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

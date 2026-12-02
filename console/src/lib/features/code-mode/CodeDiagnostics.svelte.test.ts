@@ -134,12 +134,108 @@ it('keeps trees on screen but unretirable while the next page loads', async () =
     expect(findButton(target, 'Next')?.disabled).toBe(true)
   );
   expect(target.textContent).toContain('conversation-first');
-  expect(findButton(target, 'Retire entire tree')?.disabled).toBe(true);
+  expect(findButton(target, 'Retire tree')?.disabled).toBe(true);
 
   held.resolve(json({ items: [binding('second')] }));
   await eventually(() =>
     expect(target.textContent).toContain('conversation-second')
   );
   expect(target.textContent).not.toContain('conversation-first');
-  expect(findButton(target, 'Retire entire tree')?.disabled).toBe(false);
+  expect(findButton(target, 'Retire tree')?.disabled).toBe(false);
+});
+
+it('loads account filter choices even when displayed attempts are paid-only', async () => {
+  serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/v1/code/attempts') {
+      return json({
+        items: [
+          {
+            ...attempt('paid-only'),
+            account_id: null,
+            paid_provider_id: 'paid-provider-1'
+          }
+        ]
+      });
+    }
+    if (url.pathname === '/api/v1/code/accounts') {
+      return json({
+        items: [{ id: 'acc-1', name: 'Personal Codex' }]
+      });
+    }
+    if (url.pathname === '/api/v1/code/routes') return json({ items: [] });
+    return json({ items: [] });
+  });
+  const target = render();
+  await eventually(() => {
+    const options = Array.from(
+      target.querySelectorAll<HTMLOptionElement>('#code-filter-account option')
+    ).map((option) => option.textContent?.trim());
+    expect(options).toContain('Personal Codex');
+  });
+});
+
+it('opens attempts filtered by full binding ID from a binding card', async () => {
+  const fullId = '11111111-2222-3333-4444-555555555555';
+  const requestedBindings: string[] = [];
+  serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/v1/code/bindings') {
+      return json({ items: [binding(fullId)] });
+    }
+    if (url.pathname === '/api/v1/code/attempts') {
+      requestedBindings.push(url.searchParams.get('binding_id') ?? '');
+      return json({ items: [attempt('att-1')] });
+    }
+    return json({ items: [] });
+  });
+  const { target } = mountWithState(CodeDiagnostics, {
+    projectId: 'project',
+    kind: 'bindings',
+    allowed: false
+  });
+  await eventually(() =>
+    expect(findButton(target, 'View attempts')).toBeDefined()
+  );
+  expect(
+    target.querySelector('button[aria-label="Copy binding ID"]')
+  ).not.toBeNull();
+  findButton(target, 'View attempts')?.click();
+  await eventually(() => expect(requestedBindings).toEqual([fullId]));
+});
+
+it('exposes full end-user digest copy and filter actions on refusal cards', async () => {
+  const fullDigest = 'a'.repeat(64);
+  const requestedDigests: (string | null)[] = [];
+  serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/v1/code/refusals') {
+      requestedDigests.push(url.searchParams.get('end_user_digest'));
+      return json({
+        items: [
+          {
+            id: 'ref-1',
+            code: 'code_budget_exceeded',
+            occurred_at: '2026-01-01T00:00:00Z',
+            route_id: 'route-1',
+            api_key_id: 'key-1',
+            end_user_digest: fullDigest
+          }
+        ]
+      });
+    }
+    return json({ items: [] });
+  });
+  const { target } = mountWithState(CodeDiagnostics, {
+    projectId: 'project',
+    kind: 'refusals',
+    allowed: false
+  });
+  await eventually(() =>
+    expect(
+      target.querySelector('button[aria-label="Copy end-user digest"]')
+    ).not.toBeNull()
+  );
+  findButton(target, 'Filter')?.click();
+  await eventually(() => expect(requestedDigests).toContain(fullDigest));
 });

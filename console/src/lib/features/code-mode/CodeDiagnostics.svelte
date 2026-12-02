@@ -1,50 +1,49 @@
 <script lang="ts">
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import { notify } from '#lib/components/toasts.svelte.js';
-  import { confirmAction } from '#lib/components/confirm.js';
-  import { useMutation } from '#lib/editing/action.svelte.js';
   import {
     createQuery,
     keepPreviousData,
     useQueryClient
   } from '@tanstack/svelte-query';
+  import { confirmAction } from '#lib/components/confirm.js';
+  import CursorPagination from '#lib/components/CursorPagination.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import {
-    listCodeBindings,
-    listCodeAttempts,
-    listCodeAccounts,
-    listCodeDecisions,
-    listCodeRefusals,
-    listCodeTokenWindows,
-    retireCodeBinding,
-    type CodeBinding,
-    type CodeDecisionsQuery,
-    type CodeRefusalsQuery,
-    type CodeBindingsQuery,
-    type CodeAttemptsQuery,
-    type CodeTokenWindowsQuery
-  } from '#lib/features/code-mode/api.js';
+    cursorPaginationProps,
+    emptyCursorHistory,
+    resetCursor
+  } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
   import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
   import { collectCursorPages } from '#lib/management/pagination.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import {
-    emptyCursorHistory,
-    cursorPaginationProps,
-    resetCursor
-  } from '#lib/listing/pagination.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
+    listCodeAccounts,
+    listCodeAttempts,
+    listCodeBindings,
+    listCodeDecisions,
+    listCodeRefusals,
+    listCodeRoutes,
+    listCodeTokenWindows,
+    retireCodeBinding,
+    type CodeAttemptsQuery,
+    type CodeBinding,
+    type CodeBindingsQuery,
+    type CodeDecisionsQuery,
+    type CodeRefusalsQuery,
+    type CodeTokenWindowsQuery
+  } from '#lib/features/code-mode/api.js';
+  import CodeActivityPanels from './CodeActivityPanels.svelte';
   import CodeAttemptList from './CodeAttemptList.svelte';
   import CodeBindingList from './CodeBindingList.svelte';
   import CodeDiagnosticFilters from './CodeDiagnosticFilters.svelte';
-  import ResourceCard from './ResourceCard.svelte';
-  import { formatDate, stateTitle } from '#lib/format.js';
   import { codeKeys } from './codeKeys';
-  import {
-    mutationError,
-    refusalAdvice,
-    tokenCount,
-    utcWindowStart
-  } from './presentation';
+  import { buildCodeDirectory, shortId } from './inventory';
+  import { mutationError } from './presentation';
   import {
     diagnosticSections,
     emptyFilterForm,
@@ -52,16 +51,30 @@
   } from './sections';
 
   const retireMutation = useMutation();
+  const access = useRole();
 
   let {
     projectId,
-    kind,
+    kind: initialKind = 'attempts',
     allowed
   }: {
     projectId: string;
-    kind: CodeDiagnosticsKind;
+    kind?: CodeDiagnosticsKind;
     allowed: boolean;
   } = $props();
+
+  let kind = $derived<CodeDiagnosticsKind>(initialKind);
+
+  const viewItems: { value: CodeDiagnosticsKind; label: string }[] = [
+    { value: 'attempts', label: diagnosticSections.attempts.label },
+    { value: 'bindings', label: diagnosticSections.bindings.label },
+    { value: 'refusals', label: diagnosticSections.refusals.label },
+    {
+      value: 'token-windows',
+      label: diagnosticSections['token-windows'].label
+    }
+  ];
+
   const section = $derived(diagnosticSections[kind]);
   let filterForm = $state({ ...emptyFilterForm });
   let applied = $state<
@@ -72,14 +85,15 @@
       CodeTokenWindowsQuery
   >({});
   let paging = $state(emptyCursorHistory());
-
   let error = $state('');
   const client = useQueryClient();
+
   const filters = $derived({
     ...applied,
     project_id: projectId,
     cursor: paging.cursor
   });
+
   const bindings = createQuery(() => ({
     queryKey: codeKeys.collection('bindings', filters),
     queryFn: ({ signal }) => listCodeBindings(filters, signal),
@@ -93,7 +107,7 @@
     placeholderData: keepPreviousData
   }));
   const accounts = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, 'attempt-eligibility'),
+    queryKey: codeKeys.inventory(projectId, 'activity-accounts'),
     queryFn: ({ signal }) =>
       collectCursorPages((cursor) =>
         listCodeAccounts(
@@ -101,11 +115,24 @@
           signal
         )
       ),
-    enabled:
-      kind === 'attempts' &&
-      attempts.data?.items.some((attempt) => attempt.account_id !== null) ===
-        true
+    enabled: section.filters.account
   }));
+  const refRoutes = createQuery(() => ({
+    queryKey: codeKeys.inventory(projectId, 'activity-routes'),
+    queryFn: ({ signal }) =>
+      collectCursorPages((cursor) =>
+        listCodeRoutes(
+          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
+          signal
+        )
+      ),
+    enabled: section.filters.route
+  }));
+  const refKeys = createQuery(() => ({
+    ...apiKeyQueries.all(),
+    enabled: section.filters.key && access.can('api_keys.read')
+  }));
+
   const decisionAttemptIds = $derived(
     (attempts.data?.items ?? [])
       .filter((attempt) => !attempt.paid_provider_id)
@@ -146,6 +173,7 @@
     enabled: kind === 'token-windows',
     placeholderData: keepPreviousData
   }));
+
   const selected = $derived(
     {
       bindings,
@@ -154,6 +182,23 @@
       'token-windows': windows
     }[kind]
   );
+
+  const directory = $derived(
+    buildCodeDirectory({
+      accounts: accounts.data,
+      routes: refRoutes.data,
+      keys: (refKeys.data ?? []).filter((key) => key.project_id === projectId)
+    })
+  );
+
+  function switchKind(value: string) {
+    const next = value as CodeDiagnosticsKind;
+    if (next === kind) return;
+    kind = next;
+    filterForm = { ...emptyFilterForm };
+    applied = {};
+    paging = emptyCursorHistory();
+  }
 
   function apply(event: SubmitEvent) {
     event.preventDefault();
@@ -179,6 +224,7 @@
     };
     resetCursor(paging);
   }
+
   function clearFilters() {
     filterForm = { ...emptyFilterForm };
     applied = {};
@@ -186,6 +232,7 @@
   }
 
   function showConversation(bindingId: string) {
+    kind = 'attempts';
     filterForm = { ...emptyFilterForm, binding: bindingId };
     applied = { binding_id: bindingId };
     paging = emptyCursorHistory();
@@ -197,25 +244,29 @@
     paging = emptyCursorHistory();
   }
 
+  function filterEndUser(digest: string) {
+    filterForm = { ...emptyFilterForm, endUser: digest };
+    applied = { end_user_digest: digest };
+    paging = emptyCursorHistory();
+  }
+
   async function refresh() {
     await Promise.all([
       selected.refetch(),
       ...(kind === 'attempts' && decisionAttemptIds.length
         ? [decisions.refetch()]
         : []),
-      ...(kind === 'attempts' &&
-      attempts.data?.items.some((attempt) => attempt.account_id !== null)
-        ? [accounts.refetch()]
-        : [])
+      ...(section.filters.account ? [accounts.refetch()] : [])
     ]);
   }
+
   async function retire(item: CodeBinding) {
     if (
       !allowed ||
       retireMutation.key ||
       !(await confirmAction({
-        title: `Retire tree ${item.root_id}?`,
-        body: 'Every child and resume is refused from now on, and the tree can’t be moved to another account. You can’t undo this.',
+        title: `Retire conversation tree ${shortId(item.root_id)}?`,
+        body: 'Every child and resume will be refused from now on, and the tree cannot be moved to another account. You cannot undo this.',
         confirmLabel: 'Retire tree',
         danger: true
       }))
@@ -227,7 +278,7 @@
       (input, requestId) => retireCodeBinding(input, requestId),
       async (_, current) => {
         notify(
-          'Tree permanently retired. Start a fresh independent conversation to use another eligible account.'
+          'Tree permanently retired. Start a fresh conversation to use another eligible account.'
         );
         await client.invalidateQueries(
           { queryKey: codeKeys.root },
@@ -237,19 +288,25 @@
       },
       {
         key: item.id,
-        failure: (e, stage) =>
+        failure: (cause, stage) =>
           stage === 'accept'
-            ? `Binding retired, but refreshing failed. ${errorMessage(e)}`
-            : mutationError(e)
+            ? `Binding retired, but refreshing failed. ${errorMessage(cause)}`
+            : mutationError(cause)
       }
     );
     error = retireMutation.error;
   }
 </script>
 
-<section class="section diagnostics" aria-label="Code-mode diagnostics">
-  <div class="section-heading">
-    <h2>{section.title}</h2>
+<section class="section diagnostics" aria-label="Code-mode activity">
+  <div class="activity-bar">
+    <SegmentedRadioGroup
+      label="Activity view"
+      name="code-activity-view"
+      value={kind}
+      items={viewItems}
+      onChange={switchKind}
+    />
     <button
       type="button"
       class="button button-secondary button-sm"
@@ -262,44 +319,55 @@
       Refresh
     </button>
   </div>
+
   <p class="section-help">
-    Only metadata is shown, never prompts, outputs, tool payloads, raw headers
-    or credentials. Recovery needs proven nonexecution and a safe continuation,
-    so accepted work and uncertain consumption are never replayed.
+    Shows routing and accounting metadata only, never prompts, outputs, or
+    credentials.
   </p>
+
   <CodeDiagnosticFilters
     bind:filterForm
     {section}
     {kind}
+    routes={refRoutes.data ?? []}
+    accounts={accounts.data ?? []}
+    keys={(refKeys.data ?? []).filter((key) => key.project_id === projectId)}
     onApply={apply}
     onClear={clearFilters}
   />
+
   {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+
   <QueryView
     query={selected}
-    loading="Loading diagnostics…"
+    loading="Loading activity…"
     updating={selected.isPlaceholderData}
     emptyWhen={!selected.isPlaceholderData && !selected.data?.items.length}
   >
     {#snippet empty()}
       <EmptyState title={`No matching ${section.empty}`}>
         {#if kind === 'attempts' && applied.attempt_id}
-          The source may be unavailable under your current project access.
+          The source attempt may be unavailable under your current project
+          access.
         {/if}
       </EmptyState>
     {/snippet}
+
     {#if kind === 'bindings'}
       <CodeBindingList
         items={bindings.data?.items ?? []}
+        {directory}
         {allowed}
         retiringKey={retireMutation.key}
         stale={bindings.isPlaceholderData}
+        onShowAttempts={showConversation}
         onRetire={retire}
       />
     {:else if kind === 'attempts'}
       <CodeAttemptList
         items={attempts.data?.items ?? []}
         accounts={accounts.data ?? []}
+        {directory}
         accountsPending={accounts.isPending}
         {decisionByAttempt}
         decisionsPending={decisions.isPending}
@@ -308,53 +376,23 @@
         onShowSource={showSource}
         onShowConversation={showConversation}
       />
-    {:else if kind === 'refusals'}
-      {#each refusals.data?.items ?? [] as refusal (refusal.id)}
-        <ResourceCard title={refusal.code}>
-          <dl class="detail-list">
-            <dt>When</dt>
-            <dd>{formatDate(refusal.occurred_at)}</dd>
-            <dt>Route / key</dt>
-            <dd>{refusal.route_id} / {refusal.api_key_id}</dd>
-            <dt>End user</dt>
-            <dd>{refusal.end_user_digest || 'Unidentified'}</dd>
-            <dt>Refusal ID</dt>
-            <dd>{refusal.id}</dd>
-          </dl>
-          <p class="section-help">{refusalAdvice(refusal.code)}</p>
-        </ResourceCard>
-      {/each}
     {:else}
-      <p class="section-help">
-        Reserved tokens include pending and uncertain reservations, so check
-        attempts to tell them apart. Admission also counts matching use from
-        before a budget was enabled, so these numbers are not remaining capacity
-        and overlapping budgets must not be added up.
-      </p>
-      {#each windows.data?.items ?? [] as budget (budget.id)}
-        <ResourceCard title={`Budget ${budget.id}`}>
-          {#each budget.windows as window (`${window.period}:${window.starts_at}`)}
-            <dl class="detail-list">
-              <dt>Window</dt>
-              <dd>
-                {stateTitle(window.period)} · {utcWindowStart(window.starts_at)}
-              </dd>
-              <dt>Pending + uncertain reserved tokens</dt>
-              <dd>{tokenCount(window.reserved)}</dd>
-              <dt>Measured tokens</dt>
-              <dd>{tokenCount(window.measured)}</dd>
-            </dl>
-          {:else}<p class="section-help">No recorded budget windows.</p>{/each}
-        </ResourceCard>
-      {/each}
+      <CodeActivityPanels
+        {kind}
+        refusals={refusals.data?.items ?? []}
+        windows={windows.data?.items ?? []}
+        {directory}
+        onFilterEndUser={filterEndUser}
+      />
     {/if}
   </QueryView>
+
   <CursorPagination
     {...cursorPaginationProps(
       paging,
       selected.isPlaceholderData ? undefined : selected.data?.nextCursor
     )}
-    label="Diagnostic pages"
+    label="Activity pages"
   />
 </section>
 
@@ -363,5 +401,13 @@
     display: grid;
     gap: 1rem;
     margin-top: 0;
+  }
+
+  .activity-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
   }
 </style>

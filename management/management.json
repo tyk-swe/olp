@@ -48515,6 +48515,10 @@
           "chat_to_codex": {
             "type": "boolean",
             "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
+          },
+          "has_unpublished_changes": {
+            "type": "boolean",
+            "description": "Whether the saved draft differs from the latest published revision, or the route has not been published yet."
           }
         },
         "required": [
