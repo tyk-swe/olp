@@ -40,8 +40,20 @@ func (c ResponseCodec) Project(body []byte) (*wire.Completion, error) {
 }
 
 func (c ResponseCodec) ProjectDecoded(body []byte, native *wire.Completion) (*wire.Completion, error) {
-	if c.native.Family == c.caller.Family && native != nil {
+	if native == nil {
+		return c.Project(body)
+	}
+	if c.native.Family == c.caller.Family {
 		return native, nil
+	}
+	if c.caller.Family.Operation() == "generation" && native.Native.Source().Valid() {
+		if c.native.Family == wire.Responses && (c.caller.Family == wire.Anthropic || c.caller.Family == wire.Chat) {
+			if err := validateResponsesOutputValue(native.Native.Source().Root()); err != nil {
+				return nil, err
+			}
+		}
+		out := *native
+		return projectDecodedCompletion(c.native.Family, c.caller.Family, native.Native.Source(), body, c.route, &out)
 	}
 	return c.Project(body)
 }

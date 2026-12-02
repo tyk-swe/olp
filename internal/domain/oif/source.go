@@ -5,6 +5,7 @@ package oif
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,8 +37,6 @@ func (l Limits) effective() Limits {
 		l.MaxDepth = 128
 	}
 	if l.MaxNodes <= 0 {
-		// The index includes per-value metadata and container indexes. Bound
-		// its default memory independently of compact scalar input sizes.
 		l.MaxNodes = 1 << 16
 	}
 	return l
@@ -54,19 +53,23 @@ func (e *SourceError) Error() string {
 }
 
 type member struct {
-	name  string
-	index int
+	name     string
+	keyStart int32
+	keyEnd   int32
+	index    int32
 }
 type node struct {
-	start, end int
+	start, end int32
+	childStart int32
+	childLen   int32
 	kind       Kind
-	members    []member
-	elements   []int
 }
 type document struct {
-	raw    string
-	nodes  []node
-	limits Limits
+	raw      string
+	nodes    []node
+	members  []member
+	elements []int32
+	limits   Limits
 }
 
 // Document and Value expose no writable aliases to their single source.
@@ -85,10 +88,7 @@ func ParseJSON(data []byte, limits Limits) (Document, error) {
 	if len(data) > limits.MaxBytes {
 		return Document{}, &SourceError{Code: "byte_limit"}
 	}
-	if !utf8.Valid(data) {
-		return Document{}, &SourceError{Code: "invalid_utf8"}
-	}
-	return parseJSON(string(data), limits)
+	return parseJSON(string(data), limits, true)
 }
 
 func ParseJSONString(data string, limits Limits) (Document, error) {
@@ -96,23 +96,40 @@ func ParseJSONString(data string, limits Limits) (Document, error) {
 	if len(data) > limits.MaxBytes {
 		return Document{}, &SourceError{Code: "byte_limit"}
 	}
-	if !utf8.ValidString(data) {
-		return Document{}, &SourceError{Code: "invalid_utf8"}
-	}
-	return parseJSON(data, limits)
+	return parseJSON(data, limits, true)
 }
 
-func parseJSON(data string, limits Limits) (Document, error) {
+// ParseValidJSONString parses a JSON string whose bytes are already proven valid UTF-8.
+func ParseValidJSONString(data string, limits Limits) (Document, error) {
+	limits = limits.effective()
+	if len(data) > limits.MaxBytes {
+		return Document{}, &SourceError{Code: "byte_limit"}
+	}
+	return parseJSON(data, limits, false)
+}
+
+func parseJSON(data string, limits Limits, validateUTF8 bool) (Document, error) {
+	if len(data) > math.MaxInt32 {
+		return Document{}, &SourceError{Code: "byte_limit"}
+	}
 	d := &document{raw: data, limits: limits}
-	p := parser{d: d}
+	p := parser{d: d, validateUTF8: validateUTF8}
 	if _, err := p.value(0); err != nil {
+		if validateUTF8 && !utf8.ValidString(data) {
+			return Document{}, &SourceError{Code: "invalid_utf8"}
+		}
 		return Document{}, err
 	}
 	p.space()
 	if p.at != len(d.raw) {
+		if validateUTF8 && !utf8.ValidString(data[p.at:]) {
+			return Document{}, &SourceError{Code: "invalid_utf8"}
+		}
 		return Document{}, p.fail("trailing_data")
 	}
 	d.nodes = p.nodes()
+	d.members = p.finalizeMembers()
+	d.elements = p.finalizeElements()
 	return Document{d}, nil
 }
 
@@ -152,7 +169,8 @@ func (v Value) Bounds() (int, int) {
 	if v.data == nil {
 		return 0, 0
 	}
-	return v.data.nodes[v.index].start, v.data.nodes[v.index].end
+	n := v.data.nodes[v.index]
+	return int(n.start), int(n.end)
 }
 
 func (v Value) Raw() string {
@@ -178,19 +196,12 @@ func (v Value) Text() (string, bool) {
 	return text, ok
 }
 
-// Chars is the decoded text of a string value, which for a string with no
-// escape in it is the document's own bytes, read without a copy. It holds the
-// whole document up for as long as it is kept, so it is for reading, and Text is
-// for keeping.
+// Chars is the decoded text of a string value, without copying unescaped strings.
 func (v Value) Chars() (string, bool) {
 	text, _, ok := v.text()
 	return text, ok
 }
 
-// text decodes a string value of a document that ParseJSON accepted, whose
-// strings hold only the escapes JSON has and only surrogates that are paired,
-// so decoding it takes one pass and cannot fail. A string with no escape is its
-// own bytes, and shared says the text is part of the document.
 func (v Value) text() (text string, shared, ok bool) {
 	if v.Kind() != String {
 		return "", false, false
@@ -222,13 +233,11 @@ func (v Value) text() (text string, shared, ok bool) {
 			r := hexRune(body[:4])
 			body = body[4:]
 			if utf16.IsSurrogate(r) {
-				// The second half of a pair, which the parser required.
 				r = utf16.DecodeRune(r, hexRune(body[2:6]))
 				body = body[6:]
 			}
 			out.WriteRune(r)
 		default:
-			// A quotation mark, a backslash or a solidus stands for itself.
 			out.WriteByte(c)
 		}
 		i = strings.IndexByte(body, '\\')
@@ -237,41 +246,121 @@ func (v Value) text() (text string, shared, ok bool) {
 	return out.String(), false, true
 }
 
-// hexRune is the value of four hexadecimal digits that the parser checked.
 func hexRune(digits string) rune {
 	n, _ := strconv.ParseUint(digits, 16, 16)
 	return rune(n)
 }
+
+func (v Value) Len() int {
+	if v.data == nil {
+		return 0
+	}
+	n := v.data.nodes[v.index]
+	if n.kind != Array && n.kind != Object {
+		return 0
+	}
+	return int(n.childLen)
+}
+
+func (v Value) Elem(i int) Value {
+	if v.data == nil {
+		return Value{}
+	}
+	n := v.data.nodes[v.index]
+	if n.kind != Array || i < 0 || i >= int(n.childLen) {
+		return Value{}
+	}
+	return Value{v.data, int(v.data.elements[int(n.childStart)+i])}
+}
+
+func (v Value) MemberAt(i int) Member {
+	if v.data == nil {
+		return Member{}
+	}
+	n := v.data.nodes[v.index]
+	if n.kind != Object || i < 0 || i >= int(n.childLen) {
+		return Member{}
+	}
+	m := v.data.members[int(n.childStart)+i]
+	return Member{Name: m.name, Value: Value{v.data, int(m.index)}}
+}
+
+func (v Value) MemberEntry(i int) (name string, keyStart, keyEnd, valStart, valEnd int, val Value) {
+	if v.data == nil {
+		return "", 0, 0, 0, 0, Value{}
+	}
+	n := v.data.nodes[v.index]
+	if n.kind != Object || i < 0 || i >= int(n.childLen) {
+		return "", 0, 0, 0, 0, Value{}
+	}
+	m := v.data.members[int(n.childStart)+i]
+	child := v.data.nodes[m.index]
+	return m.name, int(m.keyStart), int(m.keyEnd), int(child.start), int(child.end), Value{v.data, int(m.index)}
+}
+
+func (v Value) MemberBounds(name string) (keyStart, keyEnd, valStart, valEnd int, ok bool) {
+	if v.data == nil {
+		return 0, 0, 0, 0, false
+	}
+	n := v.data.nodes[v.index]
+	if n.kind != Object {
+		return 0, 0, 0, 0, false
+	}
+	entries := v.data.members[n.childStart : n.childStart+n.childLen]
+	for i := range entries {
+		if entries[i].name == name {
+			child := v.data.nodes[entries[i].index]
+			return int(entries[i].keyStart), int(entries[i].keyEnd), int(child.start), int(child.end), true
+		}
+	}
+	return 0, 0, 0, 0, false
+}
+
 func (v Value) Lookup(name string) (Value, bool) {
-	if v.Kind() != Object {
+	if v.data == nil {
 		return Value{}, false
 	}
-	for _, m := range v.data.nodes[v.index].members {
-		if m.name == name {
-			return Value{v.data, m.index}, true
+	n := v.data.nodes[v.index]
+	if n.kind != Object {
+		return Value{}, false
+	}
+	entries := v.data.members[n.childStart : n.childStart+n.childLen]
+	for i := range entries {
+		if entries[i].name == name {
+			return Value{v.data, int(entries[i].index)}, true
 		}
 	}
 	return Value{}, false
 }
+
 func (v Value) Elements() []Value {
-	if v.Kind() != Array {
+	if v.data == nil {
 		return nil
 	}
-	indices := v.data.nodes[v.index].elements
+	n := v.data.nodes[v.index]
+	if n.kind != Array {
+		return nil
+	}
+	indices := v.data.elements[n.childStart : n.childStart+n.childLen]
 	out := make([]Value, len(indices))
 	for i, index := range indices {
-		out[i] = Value{v.data, index}
+		out[i] = Value{v.data, int(index)}
 	}
 	return out
 }
+
 func (v Value) Members() []Member {
-	if v.Kind() != Object {
+	if v.data == nil {
 		return nil
 	}
-	entries := v.data.nodes[v.index].members
+	n := v.data.nodes[v.index]
+	if n.kind != Object {
+		return nil
+	}
+	entries := v.data.members[n.childStart : n.childStart+n.childLen]
 	out := make([]Member, len(entries))
 	for i, m := range entries {
-		out[i] = Member{m.name, Value{v.data, m.index}}
+		out[i] = Member{m.name, Value{v.data, int(m.index)}}
 	}
 	return out
 }
@@ -279,72 +368,105 @@ func (v Value) Members() []Member {
 // Fields is a compatibility copy. Codecs may rewrite it without changing source.
 func (d Document) Fields() map[string]json.RawMessage { return d.FieldsWithout() }
 
-// FieldsWithout is Fields without the named members, for a reader that reads
-// them from the document and would otherwise copy them, a prompt of 400 KB
-// among them, for nothing.
 func (d Document) FieldsWithout(names ...string) map[string]json.RawMessage {
 	if d.Root().Kind() != Object {
 		return nil
 	}
-	out := make(map[string]json.RawMessage, len(d.data.nodes[0].members))
-	for _, m := range d.data.nodes[0].members {
+	root := d.data.nodes[0]
+	entries := d.data.members[root.childStart : root.childStart+root.childLen]
+	out := make(map[string]json.RawMessage, len(entries))
+	for _, m := range entries {
 		if !slices.Contains(names, m.name) {
-			out[m.name] = Value{d.data, m.index}.Bytes()
+			out[m.name] = Value{d.data, int(m.index)}.Bytes()
 		}
 	}
 	return out
 }
+
 func Pointer(parent, name string) string {
+	if strings.IndexByte(name, '~') < 0 && strings.IndexByte(name, '/') < 0 {
+		return parent + "/" + name
+	}
 	return parent + "/" + strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), "/", "~1")
 }
+
 func (d Document) Lookup(pointer string) (Value, bool) {
 	v := d.Root()
 	if pointer == "" {
 		return v, d.Valid()
 	}
-	if !strings.HasPrefix(pointer, "/") {
+	if !d.Valid() || pointer[0] != '/' {
 		return Value{}, false
 	}
-	for _, part := range strings.Split(pointer[1:], "/") {
-		var b strings.Builder
-		for i := 0; i < len(part); i++ {
-			if part[i] != '~' {
-				b.WriteByte(part[i])
-				continue
-			}
-			i++
-			if i >= len(part) || part[i] != '0' && part[i] != '1' {
+	rest := pointer[1:]
+	for {
+		part := rest
+		more := false
+		if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+			part = rest[:slash]
+			rest = rest[slash+1:]
+			more = true
+		}
+		name, ok := unescapeSegment(part)
+		if !ok {
+			return Value{}, false
+		}
+		if v.Kind() == Array {
+			next, valid := arrayLookup(v, name)
+			if !valid {
 				return Value{}, false
 			}
-			if part[i] == '0' {
-				b.WriteByte('~')
-			} else {
-				b.WriteByte('/')
+			v = next
+		} else {
+			var found bool
+			v, found = v.Lookup(name)
+			if !found {
+				return Value{}, false
 			}
 		}
-		name := b.String()
-		if v.Kind() == Array {
-			if name == "" || len(name) > 1 && name[0] == '0' {
-				return Value{}, false
-			}
-			for i := 0; i < len(name); i++ {
-				if name[i] < '0' || name[i] > '9' {
-					return Value{}, false
-				}
-			}
-			i, err := strconv.Atoi(name)
-			indices := v.data.nodes[v.index].elements
-			if err != nil || i < 0 || i >= len(indices) {
-				return Value{}, false
-			}
-			v = Value{v.data, indices[i]}
-		} else {
-			var ok bool
-			v, ok = v.Lookup(name)
-			if !ok {
-				return Value{}, false
-			}
+		if !more {
+			return v, true
 		}
 	}
-	return v, true
+}
+
+func unescapeSegment(part string) (string, bool) {
+	if strings.IndexByte(part, '~') < 0 {
+		return part, true
+	}
+	var b strings.Builder
+	b.Grow(len(part))
+	for i := 0; i < len(part); i++ {
+		if part[i] != '~' {
+			b.WriteByte(part[i])
+			continue
+		}
+		i++
+		if i >= len(part) || part[i] != '0' && part[i] != '1' {
+			return "", false
+		}
+		if part[i] == '0' {
+			b.WriteByte('~')
+		} else {
+			b.WriteByte('/')
+		}
+	}
+	return b.String(), true
+}
+
+func arrayLookup(v Value, name string) (Value, bool) {
+	if name == "" || len(name) > 1 && name[0] == '0' {
+		return Value{}, false
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] < '0' || name[i] > '9' {
+			return Value{}, false
+		}
+	}
+	i, err := strconv.Atoi(name)
+	n := v.data.nodes[v.index]
+	if err != nil || i < 0 || i >= int(n.childLen) {
+		return Value{}, false
+	}
+	return Value{v.data, int(v.data.elements[int(n.childStart)+i])}, true
 }

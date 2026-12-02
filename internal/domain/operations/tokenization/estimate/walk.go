@@ -477,21 +477,26 @@ func (w walker) tools(n node) {
 	}
 }
 
-// schema adds a JSON document as the text it is, with whatever formatting the
-// caller happened to send removed.
 func (w walker) schema(n node) {
+	if raw, ok := n.compactDocumentRaw(); ok {
+		if raw != "" {
+			w.in.addText(raw, true, w.category)
+			w.in.approx = true
+		}
+		return
+	}
 	if text := SchemaText(n.bytes()); text != "" {
 		w.in.addText(text, false, w.category)
 		w.in.approx = true
 	}
 }
 
-// SchemaText is a JSON document as the text a model reads, with whatever
-// formatting the caller happened to send removed. It is empty for no document
-// and for one that is not JSON.
 func SchemaText(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
+	}
+	if isCompactJSONBytes(raw) && json.Valid(raw) {
+		return string(raw)
 	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, raw); err != nil {

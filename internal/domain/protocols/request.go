@@ -28,8 +28,27 @@ func object(data []byte) (Object, error) {
 	}
 	return fields, nil
 }
-func raw(v any) json.RawMessage    { b, _ := json.Marshal(v); return b }
-func str(v json.RawMessage) string { var s string; _ = json.Unmarshal(v, &s); return s }
+func raw(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+func str(v json.RawMessage) string {
+	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+		inner := v[1 : len(v)-1]
+		if bytes.IndexByte(inner, '\\') < 0 {
+			plain := true
+			for i := range len(inner) {
+				if inner[i] < 0x20 || inner[i] == '"' {
+					plain = false
+					break
+				}
+			}
+			if plain {
+				return string(inner)
+			}
+		}
+	}
+	var s string
+	_ = json.Unmarshal(v, &s)
+	return s
+}
 func arr(v json.RawMessage) []json.RawMessage {
 	var a []json.RawMessage
 	_ = json.Unmarshal(v, &a)
@@ -107,8 +126,8 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 				return nil, requestError("stream", "stream must be a boolean")
 			}
 		}
-		messages := member(root, "messages").Elements()
-		if len(messages) == 0 {
+		messages := member(root, "messages")
+		if messages.Kind() != oif.Array || messages.Len() == 0 {
 			return nil, requestError("messages", "messages must be a non-empty array")
 		}
 		if family.Operation() == "generation" {
@@ -120,11 +139,11 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 		if err := validateNativeControls(f, false); err != nil {
 			return nil, err
 		}
-		for _, msg := range messages {
+		for i := range messages.Len() {
+			msg := messages.Elem(i)
 			if msg.Kind() != oif.Object {
 				return nil, requestError("", "expected a JSON object")
 			}
-			// A system message between turns needs no beta; it is generally available.
 			if role := chars(member(msg, "role")); role != "user" && role != "assistant" && role != "system" {
 				return nil, requestError("messages.role", "Anthropic messages require user, assistant or system roles")
 			}
@@ -158,15 +177,17 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 		if err := validateNativeControls(controls, true); err != nil {
 			return nil, err
 		}
-		contents := member(content, "contents").Elements()
-		if len(contents) == 0 {
+		contents := member(content, "contents")
+		if contents.Kind() != oif.Array || contents.Len() == 0 {
 			return nil, requestError("contents", "contents must be a non-empty array")
 		}
-		for _, msg := range contents {
+		for i := range contents.Len() {
+			msg := contents.Elem(i)
 			if msg.Kind() != oif.Object {
 				return nil, requestError("", "expected a JSON object")
 			}
-			if len(member(msg, "parts").Elements()) == 0 {
+			parts := member(msg, "parts")
+			if parts.Kind() != oif.Array || parts.Len() == 0 {
 				return nil, requestError("contents.parts", "content parts must be a non-empty array")
 			}
 		}

@@ -58,7 +58,10 @@ func (r *reader) ignoreDefault(k, value string) {
 	if !ok {
 		return
 	}
-	// Compare the JSON, not its spelling: `[ ]` is as empty as `[]`.
+	if bytes.Equal(bytes.TrimSpace(v), []byte(value)) {
+		delete(r.f, k)
+		return
+	}
 	var compact bytes.Buffer
 	if json.Compact(&compact, v) == nil && compact.String() == value {
 		delete(r.f, k)
@@ -109,78 +112,90 @@ func decodeParts(v json.RawMessage, family, path string, c *Generation) ([]Part,
 	if values == nil {
 		return nil, unsupported(path)
 	}
-	parts := []Part{}
+	parts := make([]Part, 0, len(values))
 	for i, v := range values {
 		p := fmt.Sprintf("%s/%d", path, i)
 		r, e := read(v, p, c)
 		if e != nil {
 			return nil, e
 		}
-		kind := str(r.take("type"))
-		part := Part{}
-		if family == "gemini" {
-			if text := r.take("text"); present(text) {
-				part.Text = str(text)
-			} else if data := r.take("inlineData"); present(data) {
-				s, e := read(data, p+"/inlineData", c)
-				if e != nil {
-					return nil, e
-				}
-				part.MIME = str(s.take("mimeType"))
-				part.URL = "data:" + part.MIME + ";base64," + str(s.take("data"))
-				s.finish()
-			} else if data := r.take("fileData"); present(data) {
-				s, e := read(data, p+"/fileData", c)
-				if e != nil {
-					return nil, e
-				}
-				part.MIME = str(s.take("mimeType"))
-				part.URL = str(s.take("fileUri"))
-				s.finish()
-			} else {
-				c.Extensions = append(c.Extensions, p)
-			}
-		} else {
-			switch kind {
-			case "text", "input_text", "output_text":
-				part.Text = str(r.take("text"))
-			case "image_url":
-				s, e := read(r.take("image_url"), p+"/image_url", c)
-				if e != nil {
-					return nil, e
-				}
-				part.URL = str(s.take("url"))
-				part.Detail = str(s.take("detail"))
-				s.finish()
-			case "input_image":
-				part.URL = str(r.take("image_url"))
-				part.Detail = str(r.take("detail"))
-			case "image":
-				s, e := read(r.take("source"), p+"/source", c)
-				if e != nil {
-					return nil, e
-				}
-				switch str(s.take("type")) {
-				case "base64":
-					part.MIME = str(s.take("media_type"))
-					part.URL = "data:" + part.MIME + ";base64," + str(s.take("data"))
-				case "url":
-					part.URL = str(s.take("url"))
-				default:
-					c.Extensions = append(c.Extensions, p+"/source/type")
-				}
-				s.finish()
-			default:
-				c.Extensions = append(c.Extensions, p+"/type")
-			}
-		}
-		if part.MIME == "" && strings.HasPrefix(part.URL, "data:") {
-			part.MIME, _, _ = strings.Cut(strings.TrimPrefix(part.URL, "data:"), ";")
+		part, err := decodePartReader(r, family, p, c)
+		if err != nil {
+			return nil, err
 		}
 		parts = append(parts, part)
 		r.finish()
 	}
 	return parts, nil
+}
+
+func decodePartReader(r *reader, family, p string, c *Generation) (Part, error) {
+	kind := str(r.take("type"))
+	return decodePartReaderWithKind(r, kind, family, p, c)
+}
+
+func decodePartReaderWithKind(r *reader, kind, family, p string, c *Generation) (Part, error) {
+	part := Part{}
+	if family == "gemini" {
+		if text := r.take("text"); present(text) {
+			part.Text = str(text)
+		} else if data := r.take("inlineData"); present(data) {
+			s, e := read(data, p+"/inlineData", c)
+			if e != nil {
+				return Part{}, e
+			}
+			part.MIME = str(s.take("mimeType"))
+			part.URL = "data:" + part.MIME + ";base64," + str(s.take("data"))
+			s.finish()
+		} else if data := r.take("fileData"); present(data) {
+			s, e := read(data, p+"/fileData", c)
+			if e != nil {
+				return Part{}, e
+			}
+			part.MIME = str(s.take("mimeType"))
+			part.URL = str(s.take("fileUri"))
+			s.finish()
+		} else {
+			c.Extensions = append(c.Extensions, p)
+		}
+	} else {
+		switch kind {
+		case "text", "input_text", "output_text":
+			part.Text = str(r.take("text"))
+		case "image_url":
+			s, e := read(r.take("image_url"), p+"/image_url", c)
+			if e != nil {
+				return Part{}, e
+			}
+			part.URL = str(s.take("url"))
+			part.Detail = str(s.take("detail"))
+			s.finish()
+		case "input_image":
+			part.URL = str(r.take("image_url"))
+			part.Detail = str(r.take("detail"))
+		case "image":
+			s, e := read(r.take("source"), p+"/source", c)
+			if e != nil {
+				return Part{}, e
+			}
+			switch str(s.take("type")) {
+			case "base64":
+				part.MIME = str(s.take("media_type"))
+				part.URL = "data:" + part.MIME + ";base64," + str(s.take("data"))
+			case "url":
+				part.URL = str(s.take("url"))
+			default:
+				c.Extensions = append(c.Extensions, p+"/source/type")
+			}
+			s.finish()
+		default:
+			c.Extensions = append(c.Extensions, p+"/type")
+		}
+	}
+	if part.MIME == "" && strings.HasPrefix(part.URL, "data:") {
+		part.MIME, _, _ = strings.Cut(strings.TrimPrefix(part.URL, "data:"), ";")
+	}
+	return part, nil
 }
 
 func encodeCanonical(c *Generation, family wire.Format, model, operation string) (Object, error) {
@@ -235,34 +250,71 @@ func joinText(parts []Part) string {
 	}
 	return b.String()
 }
-func encodeParts(parts []Part, family string) ([]Object, error) {
-	out := []Object{}
+
+type (
+	anthTextPart struct {
+		Text string `json:"text"`
+		Type string `json:"type"`
+	}
+	anthImgURLSource struct {
+		Type string `json:"type"`
+		URL  string `json:"url"`
+	}
+	anthImgB64Source struct {
+		Data      string `json:"data"`
+		MediaType string `json:"media_type"`
+		Type      string `json:"type"`
+	}
+	anthImgPart struct {
+		Source any    `json:"source"`
+		Type   string `json:"type"`
+	}
+	gemTextPart struct {
+		Text string `json:"text"`
+	}
+	gemInlineData struct {
+		Data     string `json:"data"`
+		MIMEType string `json:"mimeType"`
+	}
+	gemInlinePart struct {
+		InlineData gemInlineData `json:"inlineData"`
+	}
+	gemFileData struct {
+		FileURI  string `json:"fileUri"`
+		MIMEType string `json:"mimeType"`
+	}
+	gemFilePart struct {
+		FileData gemFileData `json:"fileData"`
+	}
+)
+
+func encodeParts(parts []Part, family string) ([]any, error) {
+	out := make([]any, 0, len(parts))
 	for _, p := range parts {
 		if p.Detail != "" {
 			return nil, unsupported("image detail")
 		}
 		if p.URL == "" {
 			if p.Text == "" {
-				// Anthropic and Gemini both reject empty text blocks.
 				continue
 			}
-			v := Object{"text": raw(p.Text)}
 			if family == "anthropic" {
-				v["type"] = raw("text")
+				out = append(out, anthTextPart{Text: p.Text, Type: "text"})
+			} else {
+				out = append(out, gemTextPart{Text: p.Text})
 			}
-			out = append(out, v)
 			continue
 		}
 		if family == "anthropic" {
-			source := Object{"type": raw("url"), "url": raw(p.URL)}
+			var source any = anthImgURLSource{Type: "url", URL: p.URL}
 			if strings.HasPrefix(p.URL, "data:") {
 				_, data, ok := strings.Cut(p.URL, ";base64,")
 				if !ok || p.MIME == "" {
 					return nil, unsupported("image data")
 				}
-				source = Object{"type": raw("base64"), "media_type": raw(p.MIME), "data": raw(data)}
+				source = anthImgB64Source{Data: data, MediaType: p.MIME, Type: "base64"}
 			}
-			out = append(out, Object{"type": raw("image"), "source": raw(source)})
+			out = append(out, anthImgPart{Source: source, Type: "image"})
 		} else {
 			if p.MIME == "" {
 				return nil, unsupported("image MIME type")
@@ -272,9 +324,9 @@ func encodeParts(parts []Part, family string) ([]Object, error) {
 				if !ok {
 					return nil, unsupported("image data")
 				}
-				out = append(out, Object{"inlineData": raw(map[string]string{"mimeType": p.MIME, "data": data})})
+				out = append(out, gemInlinePart{InlineData: gemInlineData{Data: data, MIMEType: p.MIME}})
 			} else {
-				out = append(out, Object{"fileData": raw(map[string]string{"mimeType": p.MIME, "fileUri": p.URL})})
+				out = append(out, gemFilePart{FileData: gemFileData{FileURI: p.URL, MIMEType: p.MIME}})
 			}
 		}
 	}

@@ -107,55 +107,64 @@ func (t *Template) Bind(request *wire.Request, context Context) (*Plan, error) {
 }
 
 func (t *Template) prepareNative(request *wire.Request, receipt *oif.Receipt) (oif.Prepared, error) {
-	for _, entry := range request.OIF().Provenance() {
+	srcProvenance := request.OIF().Provenance()
+	for _, entry := range srcProvenance {
 		if entry.Origin == oif.ExplicitTransform || entry.Origin == oif.TransformedMapping {
 			return oif.Prepared{}, incompatible("policy_conflict", "/request", "semantic_preservation", "Strict execution cannot consume a semantically transformed source.")
 		}
 	}
-	prepared, err := protocols.PrepareIdentity(request, t.serving.Model)
-	if err != nil {
-		return oif.Prepared{}, incompatible("resource_affinity", "/request", "authorized_identity_overlays", "The source contains changes outside its registered native identity contract.")
+	root := request.OIF().Document().Root()
+	var changes []oif.Change
+	var defaultDispositions []oif.Disposition
+	if len(t.defaults) > 0 {
+		for _, name := range slices.Sorted(maps.Keys(t.defaults)) {
+			if _, present := root.Lookup(name); present {
+				continue
+			}
+			raw := t.defaults[name]
+			origin := oif.ProviderDefault
+			rule := "provider_default"
+			for _, entry := range t.origins {
+				if entry.Pointer == oif.Pointer("", name) {
+					rule = entry.Source
+					if strings.HasPrefix(rule, "binding_default") {
+						origin = oif.ModelDefault
+					}
+					break
+				}
+			}
+			changes = append(changes, oif.Change{Pointer: oif.Pointer("", name), Value: string(raw), Origin: origin, Reason: "declared absent-only native operation default"})
+			defaultDispositions = append(defaultDispositions, oif.Disposition{Field: safeField(name), Disposition: "introduced", Rule: rule, Evidence: evidenceNative})
+		}
 	}
-	for _, member := range request.OIF().Document().Root().Members() {
+	var prepared oif.Prepared
+	if len(changes) == 0 || len(srcProvenance) > 0 {
+		var err error
+		prepared, err = protocols.PrepareIdentity(request, t.serving.Model)
+		if err != nil {
+			return oif.Prepared{}, incompatible("resource_affinity", "/request", "authorized_identity_overlays", "The source contains changes outside its registered native identity contract.")
+		}
+	}
+	for i := range root.Len() {
+		name := root.MemberAt(i).Name
 		disposition, rule := "preserved", "native_source_identity"
-		if member.Name == "model" {
+		if name == "model" {
 			disposition, rule = "bound", "published_model_binding"
 		}
-		if member.Name == "stream_options" && request.Stream && request.Family == wire.Chat {
+		if name == "stream_options" && request.Stream && request.Family == wire.Chat {
 			disposition, rule = "transport_bound", "native_usage_observation"
 		}
-		receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: safeField(member.Name), Disposition: disposition, Rule: rule, Evidence: evidenceNative})
+		receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: safeField(name), Disposition: disposition, Rule: rule, Evidence: evidenceNative})
 	}
-	for _, entry := range prepared.Provenance() {
-		receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: entry.Pointer, Disposition: "bound", Rule: string(entry.Origin), Evidence: evidenceNative})
-	}
-	changes := []oif.Change{}
-	for _, name := range slices.Sorted(maps.Keys(t.defaults)) {
-		if _, present := request.OIF().Document().Root().Lookup(name); present {
-			continue
+	if len(changes) == 0 {
+		for _, entry := range prepared.Provenance() {
+			receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: entry.Pointer, Disposition: "bound", Rule: string(entry.Origin), Evidence: evidenceNative})
 		}
-		raw := t.defaults[name]
-		origin := oif.ProviderDefault
-		rule := "provider_default"
-		for _, entry := range t.origins {
-			if entry.Pointer == oif.Pointer("", name) {
-				rule = entry.Source
-				if strings.HasPrefix(rule, "binding_default") {
-					origin = oif.ModelDefault
-				}
-				break
-			}
-		}
-		changes = append(changes, oif.Change{Pointer: oif.Pointer("", name), Value: string(raw), Origin: origin, Reason: "declared absent-only native operation default"})
-		receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: safeField(name), Disposition: "introduced", Rule: rule, Evidence: evidenceNative})
-	}
-	if len(changes) > 0 {
+	} else {
 		document, err := oif.Apply(request.OIF().Document(), changes)
 		if err != nil {
 			return oif.Prepared{}, incompatible("target_capability", "/defaults", "native_default_overlay", "Native defaults exceed the source bounds or conflict with its structure.")
 		}
-		// Defaults are resolved against caller presence before transport usage
-		// overlays, so an added stream_options object cannot hide a default.
 		native, err := wire.NewRequest(request.Family, request.Route, request.Stream, document)
 		if err != nil {
 			return oif.Prepared{}, err
@@ -164,7 +173,17 @@ func (t *Template) prepareNative(request *wire.Request, receipt *oif.Receipt) (o
 		if err != nil {
 			return oif.Prepared{}, incompatible("target_capability", "/defaults", "native_default_overlay", "The declared default cannot satisfy native identity and transport obligations.")
 		}
-		next, err := oif.PrepareDestination(request.OIF(), prepared.Descriptor(), bound.Document(), oif.ProviderDefault, "qualified native omission defaults; source members remain authoritative")
+		if len(srcProvenance) > 0 {
+			for _, entry := range prepared.Provenance() {
+				receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: entry.Pointer, Disposition: "bound", Rule: string(entry.Origin), Evidence: evidenceNative})
+			}
+		} else {
+			for _, entry := range bound.Provenance() {
+				receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: entry.Pointer, Disposition: "bound", Rule: string(entry.Origin), Evidence: evidenceNative})
+			}
+		}
+		receipt.Dispositions = append(receipt.Dispositions, defaultDispositions...)
+		next, err := oif.PrepareDestination(request.OIF(), bound.Descriptor(), bound.Document(), oif.ProviderDefault, "qualified native omission defaults; source members remain authoritative")
 		if err != nil {
 			return oif.Prepared{}, err
 		}
@@ -181,8 +200,6 @@ func (t *Template) prepareNative(request *wire.Request, receipt *oif.Receipt) (o
 			return oif.Prepared{}, incompatible("reasoning_budget", "/max_completion_tokens", "conflicting_budget_scopes", "The effective request combines token controls with distinct scopes; no precedence or equivalence is qualified.")
 		}
 	}
-	// The bound stream mode is request-owned, including controls introduced by
-	// a future/default extension; defaults may never select another execution path.
 	if prepared.Document().Len() > t.config.MaxBodyBytes {
 		return oif.Prepared{}, incompatible("target_capability", "/defaults", "bounded_buffering", "The effective request exceeds the compiled body limit.")
 	}
@@ -360,16 +377,18 @@ func declaredClientTools(root oif.Value, encodedWire wire.Format, context Contex
 		if tools.Kind() != oif.Array {
 			return reject()
 		}
-		for index, tool := range tools.Elements() {
+		for index := range tools.Len() {
+			tool := tools.Elem(index)
 			kind := valueText(member(tool, "type"))
 			switch encodedWire {
 			case wire.Chat, wire.Responses:
 				if encodedWire == wire.Responses && kind == "file_search" && context.AllowProviderState && context.RequiredServing != nil {
 					ids := member(tool, "vector_store_ids")
-					if ids.Kind() != oif.Array || len(ids.Elements()) == 0 {
+					if ids.Kind() != oif.Array || ids.Len() == 0 {
 						return reject()
 					}
-					for i, id := range ids.Elements() {
+					for i := range ids.Len() {
+						id := ids.Elem(i)
 						pointer := "/tools/" + strconv.Itoa(index) + "/vector_store_ids/" + strconv.Itoa(i)
 						text, valid := id.Text()
 						if !valid || text == "" || context.ResolvedResources[pointer] != text {
@@ -401,7 +420,8 @@ func declaredClientTools(root oif.Value, encodedWire wire.Format, context Contex
 				if tools.Kind() != oif.Array {
 					return reject()
 				}
-				for _, tool := range tools.Elements() {
+				for i := range tools.Len() {
+					tool := tools.Elem(i)
 					if !onlyMembers(tool, "toolSpec") || member(tool, "toolSpec").Kind() != oif.Object {
 						return reject()
 					}
@@ -410,39 +430,57 @@ func declaredClientTools(root oif.Value, encodedWire wire.Format, context Contex
 			}
 		}
 	}
-	var history func(oif.Value) bool
-	history = func(value oif.Value) bool {
-		for _, field := range value.Members() {
-			if slices.Contains([]string{"tool_calls", "function_call", "functionCall", "functionResponse", "toolUse", "toolResult"}, field.Name) {
-				return true
-			}
-			if field.Name == "type" && slices.Contains([]string{"tool_use", "tool_result", "function_call", "function_call_output"}, valueText(field.Value)) {
-				return true
-			}
-			if history(field.Value) {
-				return true
-			}
-		}
-		for _, element := range value.Elements() {
-			if history(element) {
-				return true
-			}
-		}
-		return false
+	if client {
+		return true, nil
 	}
-	for _, name := range []string{"messages", "contents", "input"} {
-		if history(member(root, name)) {
-			client = true
+	for _, name := range [...]string{"messages", "contents", "input"} {
+		if hasToolHistory(member(root, name)) {
+			return true, nil
 		}
 	}
-	return client, nil
+	return false, nil
 }
 
-// Only schema-owned names are observable receipt fields. Arbitrary native
-// extension names may themselves contain sensitive caller data.
+func hasToolHistory(value oif.Value) bool {
+	switch value.Kind() {
+	case oif.Object:
+		for i := range value.Len() {
+			m := value.MemberAt(i)
+			switch m.Name {
+			case "tool_calls", "function_call", "functionCall", "functionResponse", "toolUse", "toolResult":
+				return true
+			case "type":
+				switch valueText(m.Value) {
+				case "tool_use", "tool_result", "function_call", "function_call_output":
+					return true
+				}
+			}
+			if hasToolHistory(m.Value) {
+				return true
+			}
+		}
+	case oif.Array:
+		for i := range value.Len() {
+			if hasToolHistory(value.Elem(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var safeFieldPointers = func() map[string]string {
+	names := strings.Fields("model messages input contents system systemInstruction instructions tools toolConfig tool_choice max_tokens max_completion_tokens max_output_tokens temperature top_p top_k n stream stream_options response_format text reasoning reasoning_effort thinking output_config generationConfig inferenceConfig additionalModelRequestFields additionalModelResponseFieldPaths safetySettings stop stop_sequences seed logprobs top_logprobs presence_penalty frequency_penalty user metadata store previous_response_id conversation cachedContent background")
+	m := make(map[string]string, len(names))
+	for _, n := range names {
+		m[n] = oif.Pointer("", n)
+	}
+	return m
+}()
+
 func safeField(name string) string {
-	if slices.Contains(strings.Fields("model messages input contents system systemInstruction instructions tools toolConfig tool_choice max_tokens max_completion_tokens max_output_tokens temperature top_p top_k n stream stream_options response_format text reasoning reasoning_effort thinking output_config generationConfig inferenceConfig additionalModelRequestFields additionalModelResponseFieldPaths safetySettings stop stop_sequences seed logprobs top_logprobs presence_penalty frequency_penalty user metadata store previous_response_id conversation cachedContent background"), name) {
-		return oif.Pointer("", name)
+	if p, ok := safeFieldPointers[name]; ok {
+		return p
 	}
 	return "/$native"
 }

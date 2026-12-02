@@ -112,13 +112,12 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 			}
 			c.Messages = append(c.Messages, result)
 		default:
-			f.f["type"] = raw(kind)
-			parts, e := decodeParts(raw([]Object{f.f}), "anthropic", path, c)
+			f.path = path + "/0"
+			part, e := decodePartReaderWithKind(f, kind, "anthropic", f.path, c)
 			if e != nil {
 				return e
 			}
-			base.Parts = append(base.Parts, parts...)
-			f.f = nil
+			base.Parts = append(base.Parts, part)
 		}
 		f.finish()
 	}
@@ -160,12 +159,44 @@ func decodeAnthropicToolChoice(v json.RawMessage, c *Generation) error {
 	return nil
 }
 
+var anthropicEncodeParams = [...]struct {
+	from, to string
+}{
+	{"temperature", "temperature"},
+	{"top_p", "top_p"},
+	{"max_output_tokens", "max_tokens"},
+	{"stop", "stop_sequences"},
+}
+
+type (
+	anthToolDef struct {
+		Description string          `json:"description"`
+		InputSchema json.RawMessage `json:"input_schema"`
+		Name        string          `json:"name"`
+	}
+	anthToolResult struct {
+		Content   []any  `json:"content,omitempty"`
+		ToolUseID string `json:"tool_use_id"`
+		Type      string `json:"type"`
+	}
+	anthToolUse struct {
+		ID    string          `json:"id"`
+		Input json.RawMessage `json:"input"`
+		Name  string          `json:"name"`
+		Type  string          `json:"type"`
+	}
+	anthMsg struct {
+		Content []any  `json:"content"`
+		Role    string `json:"role"`
+	}
+)
+
+var emptyObjectSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
 func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object, error) {
 	f := Object{"model": raw(model)}
-	for _, k := range []string{"seed"} {
-		if present(c.Parameters[k]) {
-			return nil, unsupported(k)
-		}
+	if present(c.Parameters["seed"]) {
+		return nil, unsupported("seed")
 	}
 	if v := c.Parameters["response_format"]; present(v) {
 		spec, e := jsonSchemaFormat(v)
@@ -190,31 +221,29 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 	if len(system) > 0 {
 		f["system"] = raw(system)
 	}
-	for from, to := range map[string]string{"temperature": "temperature", "top_p": "top_p", "max_output_tokens": "max_tokens", "stop": "stop_sequences"} {
-		if v := c.Parameters[from]; present(v) {
-			if from == "stop" && str(v) != "" {
-				v = raw([]string{str(v)})
+	if !count {
+		for _, pair := range anthropicEncodeParams {
+			if v := c.Parameters[pair.from]; present(v) {
+				if pair.from == "stop" && str(v) != "" {
+					v = raw([1]string{str(v)})
+				}
+				f[pair.to] = v
 			}
-			f[to] = v
+		}
+		if c.Stream {
+			f["stream"] = json.RawMessage("true")
+		} else {
+			f["stream"] = json.RawMessage("false")
 		}
 	}
-	if count {
-		delete(f, "max_tokens")
-		delete(f, "temperature")
-		delete(f, "top_p")
-		delete(f, "stop_sequences")
-	} else {
-		f["stream"] = raw(c.Stream)
-	}
 	if len(c.Tools) > 0 {
-		tools := []Object{}
-		for _, t := range c.Tools {
+		tools := make([]anthToolDef, len(c.Tools))
+		for i, t := range c.Tools {
 			schema := t.Schema
 			if !present(schema) {
-				// Anthropic requires an object schema, even for zero-argument tools.
-				schema = json.RawMessage(`{"type":"object","properties":{}}`)
+				schema = emptyObjectSchema
 			}
-			tools = append(tools, Object{"name": raw(t.Name), "description": raw(t.Description), "input_schema": schema})
+			tools[i] = anthToolDef{Description: t.Description, InputSchema: schema, Name: t.Name}
 		}
 		f["tools"] = raw(tools)
 	}
@@ -228,9 +257,9 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 	return f, nil
 }
 
-func encodeAnthropicMessages(input []Message) ([]Object, []Object, error) {
-	messages := []Object{}
-	system := []Object{}
+func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
+	messages := make([]anthMsg, 0, len(input))
+	system := []any{}
 	started := false
 	for _, m := range input {
 		if m.Name != "" {
@@ -254,19 +283,19 @@ func encodeAnthropicMessages(input []Message) ([]Object, []Object, error) {
 				return nil, nil, unsupported("tool result")
 			}
 			role = "user"
-			result := Object{"type": raw("tool_result"), "tool_use_id": raw(m.ToolID)}
+			result := anthToolResult{ToolUseID: m.ToolID, Type: "tool_result"}
 			if len(parts) > 0 {
-				result["content"] = raw(parts)
+				result.Content = parts
 			}
-			parts = []Object{result}
+			parts = []any{result}
 		}
 		for _, t := range m.Calls {
 			if !json.Valid([]byte(t.Arguments)) {
 				return nil, nil, unsupported("tool arguments")
 			}
-			parts = append(parts, Object{"type": raw("tool_use"), "id": raw(t.ID), "name": raw(t.Name), "input": json.RawMessage(t.Arguments)})
+			parts = append(parts, anthToolUse{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
 		}
-		messages = append(messages, Object{"role": raw(role), "content": raw(parts)})
+		messages = append(messages, anthMsg{Content: parts, Role: role})
 	}
 	return messages, system, nil
 }

@@ -63,14 +63,12 @@ func parseFields(family wire.Format, fields map[string]json.RawMessage) (*wire.R
 	return parseDocument(family, doc, "")
 }
 func parseDocument(family wire.Format, doc oif.Document, expectedModel string) (*wire.Request, error) {
-	// The members that carry the conversation are read from the document, so
-	// they are not copied into the fields.
 	var read []string
 	switch family {
 	case wire.Chat:
-		read = []string{"messages"}
+		read = []string{"messages", "tools", "stream_options", "response_format"}
 	case wire.Responses, wire.InputTokens:
-		read = []string{"input"}
+		read = []string{"input", "tools"}
 	}
 	fields := doc.FieldsWithout(read...)
 	if fields == nil {
@@ -180,6 +178,32 @@ func validateChat(r *wire.Request, fields map[string]json.RawMessage, doc oif.Va
 			return err
 		}
 	}
+	if doc.Kind() == oif.Object {
+		if opts, present := doc.Lookup("stream_options"); present && opts.Kind() != oif.Null {
+			if opts.Kind() != oif.Object {
+				return invalid("stream_options", "stream_options must be an object.")
+			}
+			if inc, present := opts.Lookup("include_usage"); present && inc.Kind() != oif.Null {
+				switch inc.Raw() {
+				case "true":
+					r.IncludeUsage = true
+				case "false":
+					r.IncludeUsage = false
+				default:
+					return invalid("stream_options.include_usage", "include_usage must be a boolean.")
+				}
+			}
+		}
+		if err := toolsField(fields, doc); err != nil {
+			return err
+		}
+		if rf, present := doc.Lookup("response_format"); present && rf.Kind() != oif.Null {
+			if rf.Kind() != oif.Object {
+				return invalid("response_format", "response_format must be an object.")
+			}
+		}
+		return nil
+	}
 	if raw, present := fields["stream_options"]; present && !isNull(raw) {
 		options, err := object(raw)
 		if err != nil {
@@ -191,7 +215,7 @@ func validateChat(r *wire.Request, fields map[string]json.RawMessage, doc oif.Va
 			}
 		}
 	}
-	if err := toolsField(fields); err != nil {
+	if err := toolsField(fields, doc); err != nil {
 		return err
 	}
 	if raw, present := fields["response_format"]; present && !isNull(raw) {
@@ -202,16 +226,14 @@ func validateChat(r *wire.Request, fields map[string]json.RawMessage, doc oif.Va
 	return nil
 }
 
-// validateChatMessages checks that messages is a non-empty array of objects that
-// each have a role.
 func validateChatMessages(fields map[string]json.RawMessage, doc oif.Value) error {
 	if doc.Kind() == oif.Object {
 		messages, _ := doc.Lookup("messages")
-		elements := messages.Elements()
-		if len(elements) == 0 {
+		if messages.Kind() != oif.Array || messages.Len() == 0 {
 			return &wire.RequestError{Code: "missing_required_parameter", Message: "messages must be a non-empty array.", Param: "messages"}
 		}
-		for i, message := range elements {
+		for i := range messages.Len() {
+			message := messages.Elem(i)
 			if message.Kind() != oif.Object {
 				return invalid(fmt.Sprintf("messages[%d]", i), "Each message must be an object.")
 			}
@@ -238,7 +260,22 @@ func validateChatMessages(fields map[string]json.RawMessage, doc oif.Value) erro
 	return nil
 }
 
-func toolsField(fields map[string]json.RawMessage) error {
+func toolsField(fields map[string]json.RawMessage, doc oif.Value) error {
+	if doc.Kind() == oif.Object {
+		tools, present := doc.Lookup("tools")
+		if !present || tools.Kind() == oif.Null {
+			return nil
+		}
+		if tools.Kind() != oif.Array {
+			return invalid("tools", "tools must be an array.")
+		}
+		for i := range tools.Len() {
+			if tools.Elem(i).Kind() != oif.Object {
+				return invalid(fmt.Sprintf("tools[%d]", i), "Each tool must be an object.")
+			}
+		}
+		return nil
+	}
 	raw, present := fields["tools"]
 	if !present || isNull(raw) {
 		return nil

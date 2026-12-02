@@ -2,26 +2,18 @@ package openai
 
 import (
 	"encoding/json"
-	"math"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-// ResponseUsageObservation describes one native Responses accounting snapshot.
-// Complete requires valid usage on an explicitly terminal response; a missing
-// usage object remains unknown, including when the response itself is terminal.
 type ResponseUsageObservation struct {
 	Status   string
 	Usage    *wire.Usage
 	Complete bool
 }
 
-// ObserveResponseUsage validates Responses usage without projecting its output
-// or rewriting native bytes. The operation owning an event or result decides
-// whether this snapshot can replace previously observed accounting evidence.
 func ObserveResponseUsage(body []byte) (ResponseUsageObservation, error) {
 	source, err := liftResult(wire.Responses, body)
 	if err != nil {
@@ -30,44 +22,32 @@ func ObserveResponseUsage(body []byte) (ResponseUsageObservation, error) {
 	return ObserveResponseDocumentUsage(source.Source())
 }
 
-// ObserveResponseDocumentUsage observes a validated immutable native document
-// without parsing it again. It has the same nullable/provisional status and
-// exact counter semantics as ObserveResponseUsage.
 func ObserveResponseDocumentUsage(source oif.Document) (ResponseUsageObservation, error) {
-	if source.Root().Kind() != oif.Object {
+	root := source.Root()
+	if root.Kind() != oif.Object {
 		return ResponseUsageObservation{}, &wire.ProtocolError{Detail: "response is not a JSON object"}
 	}
-	// Accounting owns these fields alone. Do not copy generated output or
-	// opaque provider extensions merely to observe a small usage snapshot.
-	fields := make(map[string]json.RawMessage, 2)
-	for _, name := range []string{"status", "usage"} {
-		if value, present := source.Root().Lookup(name); present {
-			fields[name] = json.RawMessage(value.Raw())
-		}
-	}
-	observation, err := observeResponseUsage(fields)
-	if err == nil && observation.Usage != nil {
-		if output, present := source.Root().Lookup("output"); present {
-			observation.Usage.ToolCalls = responseToolCallsDocument(output)
-		}
-	}
-	return observation, err
+	return observeResponseValueUsage(root)
 }
 
-func observeResponseUsage(fields map[string]json.RawMessage) (ResponseUsageObservation, error) {
+func observeResponseValueUsage(root oif.Value) (ResponseUsageObservation, error) {
 	observation := ResponseUsageObservation{}
-	if raw, present := fields["status"]; present && !isNull(raw) {
-		var ok bool
-		if observation.Status, ok = stringField(fields, "status"); !ok || observation.Status == "" {
+	if statusVal, present := root.Lookup("status"); present && statusVal.Kind() != oif.Null {
+		status, ok := statusVal.Text()
+		if !ok || status == "" {
 			return ResponseUsageObservation{}, &wire.ProtocolError{Detail: "response status is not a nonempty string"}
 		}
+		observation.Status = status
 	}
+	usageVal, _ := root.Lookup("usage")
 	var err error
-	if observation.Usage, err = responseUsage(fields); err != nil {
+	if observation.Usage, err = responseUsageValue(usageVal); err != nil {
 		return ResponseUsageObservation{}, err
 	}
 	if observation.Usage != nil {
-		observation.Usage.ToolCalls = responseToolCalls(fields["output"])
+		if output, present := root.Lookup("output"); present {
+			observation.Usage.ToolCalls = responseToolCallsDocument(output)
+		}
 	}
 	if wire.ResponseStatusFinished(observation.Status) {
 		observation.Complete = observation.Usage != nil
@@ -75,36 +55,33 @@ func observeResponseUsage(fields map[string]json.RawMessage) (ResponseUsageObser
 	return observation, nil
 }
 
-// ObserveResponseEventUsage recognizes native Responses lifecycle events and
-// validates their accounting before an observer may change retained state.
-// Unknown events remain opaque. A terminal event owns completeness even when a
-// compatible response omits status; nonterminal events never own completeness.
 func ObserveResponseEventUsage(event oif.Event) (ResponseUsageObservation, bool, error) {
-	fields := event.Source().Fields()
-	kind, _ := stringField(fields, "type")
-	observed, err := observeResponseEventUsage(event, fields, kind)
+	root := event.Source().Root()
+	kind, _ := valueString(root, "type")
+	observed, err := observeResponseEventValue(event.Name(), root, kind)
 	if err != nil {
 		return ResponseUsageObservation{}, observed.lifecycle, err
 	}
-	return observed.usage, observed.lifecycle, err
+	return observed.usage, observed.lifecycle, nil
 }
 
-type responseEventUsage struct {
+type responseEventValue struct {
 	lifecycle bool
-	response  map[string]json.RawMessage
+	response  oif.Value
 	usage     ResponseUsageObservation
 }
 
-func observeResponseEventUsage(event oif.Event, fields map[string]json.RawMessage, kind string) (responseEventUsage, error) {
-	observed := responseEventUsage{}
+func observeResponseEventValue(eventName string, root oif.Value, kind string) (responseEventValue, error) {
+	observed := responseEventValue{}
 	if !wire.IsResponseLifecycleEvent(kind) {
 		return observed, nil
 	}
 	observed.lifecycle = true
-	if event.Name() != "" && event.Name() != kind {
+	if eventName != "" && eventName != kind {
 		return observed, &wire.ProtocolError{Detail: "event name disagrees with type"}
 	}
-	if raw, present := fields["response"]; !present || isNull(raw) {
+	respVal, present := root.Lookup("response")
+	if !present || respVal.Kind() == oif.Null {
 		if wire.IsTerminalResponseEvent(kind) {
 			return observed, &wire.ProtocolError{Detail: "terminal event has no response object"}
 		}
@@ -116,16 +93,17 @@ func observeResponseEventUsage(event oif.Event, fields map[string]json.RawMessag
 		}
 		return observed, nil
 	}
-	var err error
-	if observed.response, err = object(fields["response"]); err != nil {
+	if respVal.Kind() != oif.Object {
 		return observed, &wire.ProtocolError{Detail: "lifecycle event has no response object"}
 	}
+	observed.response = respVal
 	if wire.IsTerminalResponseEvent(kind) {
-		if raw, present := observed.response["status"]; present && isNull(raw) {
+		if stVal, present := respVal.Lookup("status"); present && stVal.Kind() == oif.Null {
 			return observed, &wire.ProtocolError{Detail: "terminal response has an invalid status"}
 		}
 	}
-	if observed.usage, err = observeResponseUsage(observed.response); err != nil {
+	var err error
+	if observed.usage, err = observeResponseValueUsage(respVal); err != nil {
 		return observed, err
 	}
 	status := observed.usage.Status
@@ -134,8 +112,6 @@ func observeResponseEventUsage(event oif.Event, fields map[string]json.RawMessag
 	}
 	switch kind {
 	case "response.created":
-		// SDKs use a generic Response snapshot, including replayed terminal
-		// snapshots. Creation itself supplies only a nonterminal phase.
 		if status != "queued" {
 			status = "in_progress"
 		}
@@ -155,10 +131,6 @@ func observeResponseEventUsage(event oif.Event, fields map[string]json.RawMessag
 	return observed, nil
 }
 
-// ParseErrorBody extracts an OpenAI error envelope, tolerating other shapes.
-// Google APIs, including Vertex's OpenAI-compatible endpoint, may wrap the
-// envelope in a one-element array, and IBM's list errors, of which the first
-// states the failure.
 func ParseErrorBody(body []byte) *wire.UpstreamError {
 	type envelope struct {
 		Error  json.RawMessage `json:"error"`
@@ -176,7 +148,6 @@ func ParseErrorBody(body []byte) *wire.UpstreamError {
 	var listed []json.RawMessage
 	if len(single.Error) == 0 && json.Unmarshal(single.Errors, &listed) == nil && len(listed) > 0 {
 		stated := errorObject(listed[0])
-		// Stability names the failure beside its list of messages.
 		if stated != nil && stated.Type == "" && single.Name != "" {
 			stated.Type = single.Name
 		}
@@ -197,11 +168,8 @@ func errorObject(raw json.RawMessage) *wire.UpstreamError {
 		Type    string          `json:"type"`
 		Code    json.RawMessage `json:"code"`
 		Message string          `json:"message"`
-		// Status is Google's canonical error name, such as RESOURCE_EXHAUSTED,
-		// and Name Stability's, such as content_moderation; either stands in
-		// for the type.
-		Status string `json:"status"`
-		Name   string `json:"name"`
+		Status  string          `json:"status"`
+		Name    string          `json:"name"`
 	}
 	if json.Unmarshal(raw, &detail) != nil {
 		return nil
@@ -220,182 +188,135 @@ func errorObject(raw json.RawMessage) *wire.UpstreamError {
 }
 
 // DecodeChat validates a unary chat completion and rewrites its model to the route.
-// The target selects whether legacy completion usage totals must balance.
 func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion, error) {
 	source, err := liftResult(wire.Chat, body)
 	if err != nil {
 		return nil, err
 	}
-	fields := source.Source().Fields()
-	if fields == nil {
+	doc := source.Source()
+	root := doc.Root()
+	if root.Kind() != oif.Object {
 		return nil, &wire.ProtocolError{Detail: "chat completion is not a JSON object"}
 	}
-	if raw, present := fields["error"]; present && !isNull(raw) {
-		if upstream := errorObject(raw); upstream != nil {
+	if errVal, present := root.Lookup("error"); present && errVal.Kind() != oif.Null {
+		if upstream := errorObjectValue(errVal); upstream != nil {
 			return nil, upstream
 		}
 	}
-	if kind, ok := stringField(fields, "object"); ok && kind != "chat.completion" {
+	if kind, ok := valueString(root, "object"); ok && kind != "chat.completion" {
 		return nil, &wire.ProtocolError{Detail: "unexpected object " + kind}
 	}
-	choices, ok := arrayField(fields, "choices")
-	if !ok || len(choices) == 0 {
+	choices, _ := root.Lookup("choices")
+	if choices.Kind() != oif.Array || choices.Len() == 0 {
 		return nil, &wire.ProtocolError{Detail: "chat completion has no choices"}
 	}
 	c := &wire.Completion{Native: source}
-	c.UpstreamID, _ = stringField(fields, "id")
-	c.ProviderModel, _ = stringField(fields, "model")
-	seen := make(map[int64]bool, len(choices))
-	for i, raw := range choices {
-		choice, err := object(raw)
-		if err != nil {
-			return nil, &wire.ProtocolError{Detail: "choice is not an object"}
-		}
-		index, ok := int64Field(choice, "index")
-		if !ok || seen[index] {
-			return nil, &wire.ProtocolError{Detail: "choice index must be a unique non-negative integer"}
-		}
-		seen[index] = true
-		finish, ok := stringField(choice, "finish_reason")
-		if !ok || finish == "" {
-			return nil, &wire.ProtocolError{Detail: "choice has no terminal finish reason"}
-		}
-		message, err := object(choice["message"])
-		if err != nil {
-			return nil, &wire.ProtocolError{Detail: "choice message is not an object"}
-		}
-		if role, _ := stringField(message, "role"); role != "assistant" {
-			return nil, &wire.ProtocolError{Detail: "choice message role is not assistant"}
-		}
-		for _, field := range []string{"content", "refusal"} {
-			if value, present := message[field]; present && !isNull(value) {
-				if _, ok := stringField(message, field); !ok {
-					return nil, &wire.ProtocolError{Detail: "message " + field + " is not a string or null"}
-				}
-			}
-		}
-		if i == 0 {
-			c.FinishReason = finish
-			c.OutputText, _ = stringField(message, "content")
-			c.Refusal, _ = stringField(message, "refusal")
-		}
-		if value, present := message["tool_calls"]; present && !isNull(value) {
-			calls, ok := arrayField(message, "tool_calls")
-			if !ok {
-				return nil, &wire.ProtocolError{Detail: "message tool_calls is not an array"}
-			}
-			for _, raw := range calls {
-				call, err := object(raw)
-				if err != nil {
-					return nil, &wire.ProtocolError{Detail: "tool call is not an object"}
-				}
-				if i == 0 {
-					c.ToolCalls = append(c.ToolCalls, chatToolCall(call))
-				}
-			}
-		}
+	if id, ok := valueString(root, "id"); ok {
+		c.UpstreamID = strings.Clone(id)
 	}
-	if c.Usage, err = chatUsage(fields, target == wire.Completions); err != nil {
+	if model, ok := valueString(root, "model"); ok {
+		c.ProviderModel = strings.Clone(model)
+	}
+	if err := decodeChatChoices(c, choices); err != nil {
 		return nil, err
 	}
-	if fields["model"], err = json.Marshal(route); err != nil {
+	usageVal, _ := root.Lookup("usage")
+	if c.Usage, err = chatUsageValue(usageVal, target == wire.Completions); err != nil {
 		return nil, err
 	}
-	if c.Body, err = json.Marshal(fields); err != nil {
-		return nil, err
-	}
+	c.Body = spliceModelBody(doc.Raw(), root, quoteJSON(route), true)
 	return c, nil
 }
 
-func chatToolCall(call map[string]json.RawMessage) wire.ToolCall {
+func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
+	count := choices.Len()
+	var seen map[int64]bool
+	firstIndex := int64(-1)
+	for i := range count {
+		choice := choices.Elem(i)
+		if choice.Kind() != oif.Object {
+			return &wire.ProtocolError{Detail: "choice is not an object"}
+		}
+		index, ok := fieldInt64(choice, "index")
+		if !ok {
+			return &wire.ProtocolError{Detail: "choice index must be a unique non-negative integer"}
+		}
+		if count == 1 {
+			firstIndex = index
+		} else {
+			if seen == nil {
+				seen = make(map[int64]bool, count)
+				if firstIndex >= 0 {
+					seen[firstIndex] = true
+				}
+			}
+			if seen[index] {
+				return &wire.ProtocolError{Detail: "choice index must be a unique non-negative integer"}
+			}
+			seen[index] = true
+		}
+		finish, ok := valueString(choice, "finish_reason")
+		if !ok || finish == "" {
+			return &wire.ProtocolError{Detail: "choice has no terminal finish reason"}
+		}
+		message, ok := choice.Lookup("message")
+		if !ok || message.Kind() != oif.Object {
+			return &wire.ProtocolError{Detail: "choice message is not an object"}
+		}
+		if role, _ := valueString(message, "role"); role != "assistant" {
+			return &wire.ProtocolError{Detail: "choice message role is not assistant"}
+		}
+		contentVal, hasContent := message.Lookup("content")
+		var content string
+		if hasContent && contentVal.Kind() != oif.Null {
+			var valid bool
+			if content, valid = contentVal.Text(); !valid {
+				return &wire.ProtocolError{Detail: "message content is not a string or null"}
+			}
+		}
+		refusalVal, hasRefusal := message.Lookup("refusal")
+		var refusal string
+		if hasRefusal && refusalVal.Kind() != oif.Null {
+			var valid bool
+			if refusal, valid = refusalVal.Text(); !valid {
+				return &wire.ProtocolError{Detail: "message refusal is not a string or null"}
+			}
+		}
+		if i == 0 {
+			c.FinishReason = strings.Clone(finish)
+			c.OutputText = content
+			c.Refusal = refusal
+		}
+		if calls, present := message.Lookup("tool_calls"); present && calls.Kind() != oif.Null {
+			if calls.Kind() != oif.Array {
+				return &wire.ProtocolError{Detail: "message tool_calls is not an array"}
+			}
+			for j := range calls.Len() {
+				call := calls.Elem(j)
+				if call.Kind() != oif.Object {
+					return &wire.ProtocolError{Detail: "tool call is not an object"}
+				}
+				if i == 0 {
+					c.ToolCalls = append(c.ToolCalls, chatToolCallValue(call))
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func chatToolCallValue(call oif.Value) wire.ToolCall {
 	var tc wire.ToolCall
-	tc.ID, _ = stringField(call, "id")
-	if raw, present := call["function"]; present {
-		if function, err := object(raw); err == nil {
-			tc.Name, _ = stringField(function, "name")
-			tc.Arguments, _ = stringField(function, "arguments")
+	if id, ok := valueString(call, "id"); ok {
+		tc.ID = strings.Clone(id)
+	}
+	if function, present := call.Lookup("function"); present && function.Kind() == oif.Object {
+		if name, ok := valueString(function, "name"); ok {
+			tc.Name = strings.Clone(name)
+		}
+		if args, ok := valueString(function, "arguments"); ok {
+			tc.Arguments = strings.Clone(args)
 		}
 	}
 	return tc
-}
-
-func chatUsage(fields map[string]json.RawMessage, exactTotal bool) (*wire.Usage, error) {
-	raw, present := fields["usage"]
-	if !present || isNull(raw) {
-		return nil, nil
-	}
-	usage, err := object(raw)
-	if err != nil {
-		return nil, &wire.ProtocolError{Detail: "usage is not an object"}
-	}
-	u := &wire.Usage{}
-	var ok bool
-	if u.InputTokens, ok = int64Field(usage, "prompt_tokens"); !ok {
-		return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens is not a non-negative integer"}
-	}
-	if u.OutputTokens, ok = int64Field(usage, "completion_tokens"); !ok {
-		return nil, &wire.ProtocolError{Detail: "usage.completion_tokens is not a non-negative integer"}
-	}
-	if exactTotal {
-		if u.OutputTokens > math.MaxInt64-u.InputTokens {
-			return nil, &wire.ProtocolError{Detail: "usage token total overflows"}
-		}
-		u.TotalTokens = u.InputTokens + u.OutputTokens
-		if total, present := usage["total_tokens"]; present && !isNull(total) {
-			value, ok := int64Field(usage, "total_tokens")
-			if !ok || value != u.TotalTokens {
-				return nil, &wire.ProtocolError{Detail: "usage.total_tokens is inconsistent"}
-			}
-		}
-	} else if u.TotalTokens, ok = int64Field(usage, "total_tokens"); !ok {
-		if u.OutputTokens > math.MaxInt64-u.InputTokens {
-			return nil, &wire.ProtocolError{Detail: "usage token total overflows"}
-		}
-		u.TotalTokens = u.InputTokens + u.OutputTokens
-	}
-	u.CachedInputTokens = nestedCount(usage, "prompt_tokens_details", "cached_tokens")
-	if raw, present := usage["prompt_tokens_details"]; present && !isNull(raw) {
-		details, err := object(raw)
-		if err != nil {
-			return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details is not an object"}
-		}
-		if raw, present := details["cache_write_tokens"]; present && !isNull(raw) {
-			count, ok := int64Field(details, "cache_write_tokens")
-			if !ok || count > u.InputTokens || u.CachedInputTokens != nil && *u.CachedInputTokens > u.InputTokens-count {
-				return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details.cache_write_tokens is inconsistent"}
-			}
-			u.CacheWriteInputTokens = &count
-		}
-	}
-	u.AudioInputTokens = nestedCount(usage, "prompt_tokens_details", "audio_tokens")
-	u.AudioOutputTokens = nestedCount(usage, "completion_tokens_details", "audio_tokens")
-	u.ReasoningTokens = nestedCount(usage, "completion_tokens_details", "reasoning_tokens")
-	return u, nil
-}
-
-func nestedCount(fields map[string]json.RawMessage, parent, name string) *int64 {
-	raw, present := fields[parent]
-	if !present || isNull(raw) {
-		return nil
-	}
-	details, err := object(raw)
-	if err != nil {
-		return nil
-	}
-	if n, ok := int64Field(details, name); ok {
-		return &n
-	}
-	return nil
-}
-
-func rewriteModel(fields map[string]json.RawMessage, route string) error {
-	if _, present := fields["model"]; !present {
-		return nil
-	}
-	raw, err := json.Marshal(route)
-	if err != nil {
-		return err
-	}
-	fields["model"] = raw
-	return nil
 }

@@ -2,14 +2,11 @@ package protocols
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
-	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
-	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 func candidateField(family wire.Format) string {
@@ -80,73 +77,61 @@ func (m *candidateStream) child(index int) *streamTranslator {
 	if t := m.children[index]; t != nil {
 		return t
 	}
-	t := &streamTranslator{source: m.source, target: m.target, route: m.route, limit: m.limit, retained: &m.retained, calls: map[int]*streamCall{}, responseTexts: map[int]*strings.Builder{}, responseRefusals: map[int]*strings.Builder{}, blocks: map[int]int{}}
-	t.emit = func(frame []byte) error {
-		if strings.TrimSpace(string(frame)) == "data: [DONE]" {
-			return nil
-		}
-		return sse.Decode(strings.NewReader(string(frame)), max(m.limit, len(frame)), func(event sse.Frame) error {
-			f, err := object([]byte(event.Data))
-			if err != nil {
-				return err
-			}
-			field := candidateField(m.target)
-			values := arr(f[field])
-			for i, value := range values {
-				v, _ := object(value)
-				v["index"] = raw(index)
-				values[i] = raw(v)
-			}
-			if values != nil {
-				f[field] = raw(values)
-			}
-			return m.emit(eventFrame("", f))
-		})
-	}
+	t := newStreamTranslator(m.source, m.target, m.route, m.limit, false, m.emit)
+	t.candidateIndex = index
+	t.suppressDone = true
+	t.retained = &m.retained
 	m.children[index] = t
 	m.retained += 128
 	return t
 }
-func (m *candidateStream) frame(frame []byte) error {
-	return sse.Decode(strings.NewReader(string(frame)), max(m.limit, len(frame)), func(event sse.Frame) error {
-		if event.Data == "[DONE]" {
-			return nil
+
+func (m *candidateStream) frameDoc(doc oif.Document, _ string) error {
+	if !doc.Valid() {
+		return nil
+	}
+	root := doc.Root()
+	if root.Kind() != oif.Object {
+		return protocolError("invalid translated event")
+	}
+	items := field(root, candidateField(m.source))
+	id := valueStr(field(root, "id"))
+	if m.source == wire.Gemini {
+		id = valueStr(field(root, "responseId"))
+	}
+	for i := range items.Len() {
+		item := items.Elem(i)
+		index, ok := valuePosition(field(item, "index"))
+		if !ok {
+			index = i
 		}
-		f, err := object([]byte(event.Data))
-		if err != nil {
+		child := m.child(index)
+		if m.retained > m.limit {
+			return wire.ErrEventTooLarge
+		}
+		reason := valueStr(field(item, "finish_reason"))
+		if m.source == wire.Gemini {
+			if r := valueStr(field(item, "finishReason")); r != "" {
+				reason = geminiFinish(r)
+			}
+		}
+		if reason != "" {
+			m.finishes[index] = reason
+		}
+		if err := child.start(id); err != nil {
 			return err
 		}
-		field := candidateField(m.source)
-		for i, value := range arr(f[field]) {
-			item, _ := object(value)
-			index, ok := position(item["index"])
-			if !ok {
-				index = i
-			}
-			child := m.child(index)
-			if m.retained > m.limit {
-				return wire.ErrEventTooLarge
-			}
-			reason := str(item["finish_reason"])
-			if m.source == wire.Gemini {
-				if r := str(item["finishReason"]); r != "" {
-					reason = geminiFinish(r)
-				}
-			}
-			if reason != "" {
-				m.finishes[index] = reason
-			}
-			item["index"] = raw(0)
-			single := Object{}
-			maps.Copy(single, f)
-			single[field] = raw([]Object{item})
-			if err := child.frame(eventFrame("", single)); err != nil {
+		if m.source == wire.Chat {
+			if err := child.chatChoiceVal(item); err != nil {
 				return err
 			}
+		} else if err := child.geminiCandidateVal(item); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }
+
 func (m *candidateStream) finish(c *wire.Completion) error {
 	if len(m.children) == 0 {
 		m.child(0)
@@ -179,6 +164,7 @@ func (m *candidateStream) finish(c *wire.Completion) error {
 	}
 	return nil
 }
+
 func geminiFinish(reason string) string {
 	switch reason {
 	case "MAX_TOKENS":

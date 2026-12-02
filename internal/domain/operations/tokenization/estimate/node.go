@@ -85,10 +85,10 @@ func (n node) array() ([]node, bool) {
 		case oif.Null:
 			return nil, true
 		case oif.Array:
-			values := n.value.Elements()
-			items := make([]node, len(values))
-			for i, v := range values {
-				items[i] = valueNode(v)
+			nElems := n.value.Len()
+			items := make([]node, nElems)
+			for i := range nElems {
+				items[i] = valueNode(n.value.Elem(i))
 			}
 			return items, true
 		}
@@ -138,4 +138,64 @@ func (o object) get(name string) node {
 		return valueNode(v)
 	}
 	return rawNode(o.members[name])
+}
+
+func (n node) compactDocumentRaw() (string, bool) {
+	if n.value.Kind() == oif.Absent {
+		return "", false
+	}
+	raw := n.value.Raw()
+	if !isCompactJSONString(raw) {
+		return "", false
+	}
+	return raw, true
+}
+
+func isCompactJSONString(s string) bool {
+	inStr := false
+	escaped := false
+	for i := range len(s) {
+		c := s[i]
+		if inStr {
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case ' ', '\t', '\r', '\n':
+			return false
+		}
+	}
+	return true
+}
+
+func isCompactJSONBytes(b []byte) bool {
+	inStr := false
+	escaped := false
+	for _, c := range b {
+		if inStr {
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case ' ', '\t', '\r', '\n':
+			return false
+		}
+	}
+	return true
 }

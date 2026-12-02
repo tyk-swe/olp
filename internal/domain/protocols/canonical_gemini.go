@@ -48,6 +48,28 @@ func decodeGeminiGeneration(r *reader) error {
 	return decodeGeminiToolChoice(r.take("toolConfig"), c)
 }
 
+var geminiDecodeParams = [...]struct {
+	from, to string
+}{
+	{"temperature", "temperature"},
+	{"topP", "top_p"},
+	{"maxOutputTokens", "max_output_tokens"},
+	{"stopSequences", "stop"},
+	{"candidateCount", "n"},
+	{"seed", "seed"},
+}
+
+var geminiEncodeParams = [...]struct {
+	from, to string
+}{
+	{"temperature", "temperature"},
+	{"top_p", "topP"},
+	{"max_output_tokens", "maxOutputTokens"},
+	{"stop", "stopSequences"},
+	{"n", "candidateCount"},
+	{"seed", "seed"},
+}
+
 func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	if !present(v) {
 		return nil
@@ -56,8 +78,8 @@ func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	if e != nil {
 		return e
 	}
-	for from, to := range map[string]string{"temperature": "temperature", "topP": "top_p", "maxOutputTokens": "max_output_tokens", "stopSequences": "stop", "candidateCount": "n", "seed": "seed"} {
-		g.parameter(from, to)
+	for _, pair := range geminiDecodeParams {
+		g.parameter(pair.from, pair.to)
 	}
 	mime := str(g.take("responseMimeType"))
 	schema := jsonSchemaTypes(g.take("responseSchema"))
@@ -156,12 +178,12 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 		c.Messages = append(c.Messages, Message{Role: "tool", ToolID: id, Parts: []Part{{Text: string(f.take("response"))}}})
 		f.finish()
 	} else {
-		parts, e := decodeParts(raw([]Object{part.f}), "gemini", path, c)
+		part.path = path + "/0"
+		decoded, e := decodePartReader(part, "gemini", part.path, c)
 		if e != nil {
 			return e
 		}
-		base.Parts = append(base.Parts, parts...)
-		part.f = nil
+		base.Parts = append(base.Parts, decoded)
 	}
 	part.finish()
 	return nil
@@ -231,6 +253,38 @@ func decodeGeminiToolChoice(v json.RawMessage, c *Generation) error {
 	return nil
 }
 
+type (
+	gemToolDecl struct {
+		Description          string          `json:"description"`
+		Name                 string          `json:"name"`
+		Parameters           json.RawMessage `json:"parameters,omitempty"`
+		ParametersJsonSchema json.RawMessage `json:"parametersJsonSchema,omitempty"`
+	}
+	gemToolsWrap struct {
+		FunctionDeclarations []gemToolDecl `json:"functionDeclarations"`
+	}
+	gemContentMsg struct {
+		Parts []any  `json:"parts"`
+		Role  string `json:"role"`
+	}
+	gemFnCallVal struct {
+		Args json.RawMessage `json:"args"`
+		ID   string          `json:"id"`
+		Name string          `json:"name"`
+	}
+	gemFnCallPart struct {
+		FunctionCall gemFnCallVal `json:"functionCall"`
+	}
+	gemFnRespVal struct {
+		Name     string            `json:"name"`
+		ID       string            `json:"id,omitempty"`
+		Response map[string]string `json:"response"`
+	}
+	gemFnRespPart struct {
+		FunctionResponse gemFnRespVal `json:"functionResponse"`
+	}
+)
+
 func encodeGeminiGeneration(c *Generation, model string, count bool) (Object, error) {
 	if present(c.Parameters["parallel_tool_calls"]) {
 		return nil, unsupported("parallel_tool_calls")
@@ -241,7 +295,9 @@ func encodeGeminiGeneration(c *Generation, model string, count bool) (Object, er
 	}
 	f := Object{"contents": raw(contents)}
 	if len(system) > 0 {
-		f["systemInstruction"] = raw(Object{"parts": raw(system)})
+		f["systemInstruction"] = raw(struct {
+			Parts []any `json:"parts"`
+		}{Parts: system})
 	}
 	config, err := encodeGeminiConfig(c.Parameters)
 	if err != nil {
@@ -251,15 +307,19 @@ func encodeGeminiGeneration(c *Generation, model string, count bool) (Object, er
 		f["generationConfig"] = raw(config)
 	}
 	if len(c.Tools) > 0 {
-		tools := []Object{}
-		for _, t := range c.Tools {
-			tool := Object{"name": raw(t.Name), "description": raw(t.Description)}
+		tools := make([]gemToolDecl, len(c.Tools))
+		for i, t := range c.Tools {
+			decl := gemToolDecl{Description: t.Description, Name: t.Name}
 			if present(t.Schema) {
-				tool[geminiSchemaField(t.Schema, "parameters", "parametersJsonSchema")] = t.Schema
+				if geminiSchemaField(t.Schema, "parameters", "parametersJsonSchema") == "parameters" {
+					decl.Parameters = t.Schema
+				} else {
+					decl.ParametersJsonSchema = t.Schema
+				}
 			}
-			tools = append(tools, tool)
+			tools[i] = decl
 		}
-		f["tools"] = raw([]Object{{"functionDeclarations": raw(tools)}})
+		f["tools"] = raw([1]gemToolsWrap{{FunctionDeclarations: tools}})
 	}
 	if v := c.Parameters["tool_choice"]; present(v) {
 		choice, err := encodeGeminiToolChoice(v)
@@ -276,16 +336,14 @@ func encodeGeminiGeneration(c *Generation, model string, count bool) (Object, er
 	return f, nil
 }
 
-func encodeGeminiContents(messages []Message) ([]Object, []Object, error) {
-	// Gemini requires every functionResponse answering one function-call turn
-	// in a single content, so adjacent tool results share one user turn.
+func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
 	type geminiTurn struct {
 		role  string
-		parts []Object
+		parts []any
 		tool  bool
 	}
-	turns := []geminiTurn{}
-	system := []Object{}
+	turns := make([]geminiTurn, 0, len(messages))
+	system := []any{}
 	started := false
 	names := map[string]string{}
 	for _, m := range messages {
@@ -317,39 +375,39 @@ func encodeGeminiContents(messages []Message) ([]Object, []Object, error) {
 					return nil, nil, unsupported("non-text tool result")
 				}
 			}
-			response := geminiFunctionResponse(names[m.ToolID], m.ToolID, joinText(m.Parts))
+			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: names[m.ToolID], ID: m.ToolID, Response: map[string]string{"output": joinText(m.Parts)}}}
 			if len(m.Calls) == 0 && len(turns) > 0 && turns[len(turns)-1].tool {
 				last := &turns[len(turns)-1]
 				last.parts = append(last.parts, response)
 				continue
 			}
 			role = "user"
-			parts = []Object{response}
+			parts = []any{response}
 		}
 		for _, t := range m.Calls {
 			if _, err := object([]byte(t.Arguments)); err != nil {
 				return nil, nil, unsupported("tool arguments")
 			}
 			names[t.ID] = t.Name
-			parts = append(parts, Object{"functionCall": raw(map[string]any{"name": t.Name, "id": t.ID, "args": json.RawMessage(t.Arguments)})})
+			parts = append(parts, gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
 		}
 		turns = append(turns, geminiTurn{role: role, parts: parts, tool: m.Role == "tool" && len(m.Calls) == 0})
 	}
-	contents := make([]Object, 0, len(turns))
-	for _, t := range turns {
-		contents = append(contents, Object{"role": raw(t.role), "parts": raw(t.parts)})
+	contents := make([]gemContentMsg, len(turns))
+	for i, t := range turns {
+		contents[i] = gemContentMsg{Parts: t.parts, Role: t.role}
 	}
 	return contents, system, nil
 }
 
 func encodeGeminiConfig(params Object) (Object, error) {
 	config := Object{}
-	for from, to := range map[string]string{"temperature": "temperature", "top_p": "topP", "max_output_tokens": "maxOutputTokens", "stop": "stopSequences", "n": "candidateCount", "seed": "seed"} {
-		if v := params[from]; present(v) {
-			if from == "stop" && str(v) != "" {
-				v = raw([]string{str(v)})
+	for _, pair := range geminiEncodeParams {
+		if v := params[pair.from]; present(v) {
+			if pair.from == "stop" && str(v) != "" {
+				v = raw([1]string{str(v)})
 			}
-			config[to] = v
+			config[pair.to] = v
 		}
 	}
 	if v := params["response_format"]; present(v) {
@@ -400,11 +458,7 @@ func encodeGeminiToolChoice(v json.RawMessage) (Object, error) {
 }
 
 func geminiFunctionResponse(name, id, output string) Object {
-	response := struct {
-		Name     string            `json:"name"`
-		ID       string            `json:"id,omitempty"`
-		Response map[string]string `json:"response"`
-	}{Name: name, ID: id, Response: map[string]string{"output": output}}
+	response := gemFnRespVal{Name: name, ID: id, Response: map[string]string{"output": output}}
 	return Object{"functionResponse": raw(response)}
 }
 

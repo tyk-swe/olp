@@ -17,34 +17,39 @@ import (
 // ReadBedrockEvent checks the advertised length before the maintained AWS
 // decoder allocates headers or payload, and lets that decoder verify both CRCs.
 func ReadBedrockEvent(r io.Reader, limit int) (eventstream.Message, error) {
+	msg, _, err := readBedrockEventWith(eventstream.NewDecoder(), r, limit)
+	return msg, err
+}
+
+func readBedrockEventWith(decoder *eventstream.Decoder, r io.Reader, limit int) (eventstream.Message, []byte, error) {
 	var prelude [12]byte
 	if _, e := io.ReadFull(r, prelude[:]); e != nil {
-		return eventstream.Message{}, e
+		return eventstream.Message{}, nil, e
 	}
 	size := binary.BigEndian.Uint32(prelude[:4])
 	if size > uint32(limit) {
-		return eventstream.Message{}, wire.ErrEventTooLarge
+		return eventstream.Message{}, nil, wire.ErrEventTooLarge
 	}
 	if size < 16 {
-		return eventstream.Message{}, protocolError("invalid AWS event length")
+		return eventstream.Message{}, nil, protocolError("invalid AWS event length")
 	}
 	headerBytes := binary.BigEndian.Uint32(prelude[4:8])
 	if headerBytes > size-16 {
-		return eventstream.Message{}, protocolError("invalid AWS header length")
+		return eventstream.Message{}, nil, protocolError("invalid AWS header length")
 	}
 	frame := make([]byte, int(size))
 	copy(frame, prelude[:])
 	if _, err := io.ReadFull(r, frame[12:]); err != nil {
-		// A stream that ends after a whole prelude is truncated, not finished.
 		if errors.Is(err, io.EOF) {
 			err = io.ErrUnexpectedEOF
 		}
-		return eventstream.Message{}, err
+		return eventstream.Message{}, nil, err
 	}
 	if err := awsframe.ValidateHeaders(frame[12 : 12+headerBytes]); err != nil {
-		return eventstream.Message{}, err
+		return eventstream.Message{}, nil, err
 	}
-	return eventstream.NewDecoder().Decode(bytes.NewReader(frame), nil)
+	msg, err := decoder.Decode(bytes.NewReader(frame), nil)
+	return msg, frame, err
 }
 
 type bedrockStreamParser struct {
@@ -56,23 +61,23 @@ type bedrockStreamParser struct {
 	retained int
 }
 
-func (p *bedrockStreamParser) apply(kind string, f Object) error {
+func (p *bedrockStreamParser) apply(kind string, root oif.Value) error {
 	switch kind {
 	case "messageStart":
-		if p.started || str(f["role"]) != "assistant" {
+		if p.started || valueStr(field(root, "role")) != "assistant" {
 			return protocolError("invalid Converse start")
 		}
 		p.started = true
 	case "contentBlockStart":
-		index, ok := count(f["contentBlockIndex"])
+		index, ok := valueCount(field(root, "contentBlockIndex"))
 		if !p.started || p.stopped || !ok || p.blocks[index] != nil || len(p.blocks) >= max(1, p.limit/32) {
 			return protocolError("invalid Converse block start")
 		}
 		p.blocks[index] = &contentBlock{}
 	case "contentBlockDelta":
-		return p.applyDelta(f)
+		return p.applyDelta(root)
 	case "contentBlockStop":
-		index, ok := count(f["contentBlockIndex"])
+		index, ok := valueCount(field(root, "contentBlockIndex"))
 		block := p.blocks[index]
 		if !ok || block == nil || p.stopped {
 			return protocolError("invalid Converse block stop")
@@ -85,11 +90,12 @@ func (p *bedrockStreamParser) apply(kind string, f Object) error {
 		p.retained -= block.args.Len()
 		delete(p.blocks, index)
 	case "messageStop":
-		if !p.started || p.stopped || len(p.blocks) > 0 || str(f["stopReason"]) == "" {
+		stopReason := valueStr(field(root, "stopReason"))
+		if !p.started || p.stopped || len(p.blocks) > 0 || stopReason == "" {
 			return protocolError("invalid Converse stop")
 		}
 		p.stopped = true
-		p.c.FinishReason = bedrockFinish(str(f["stopReason"]))
+		p.c.FinishReason = bedrockFinish(stopReason)
 	case "metadata":
 		if !p.stopped {
 			return protocolError("Converse metadata before stop")
@@ -102,8 +108,8 @@ func (p *bedrockStreamParser) apply(kind string, f Object) error {
 	return nil
 }
 
-func (p *bedrockStreamParser) applyDelta(f Object) error {
-	index, ok := count(f["contentBlockIndex"])
+func (p *bedrockStreamParser) applyDelta(root oif.Value) error {
+	index, ok := valueCount(field(root, "contentBlockIndex"))
 	if !p.started || p.stopped || !ok {
 		return protocolError("invalid Converse delta")
 	}
@@ -115,19 +121,23 @@ func (p *bedrockStreamParser) applyDelta(f Object) error {
 		block = &contentBlock{}
 		p.blocks[index] = block
 	}
-	delta, _ := optionalObject(f["delta"])
-	call, e := optionalObject(delta["toolUse"])
-	if e != nil {
-		return e
+	delta := field(root, "delta")
+	if delta.Kind() != oif.Object {
+		return nil
 	}
-	if call != nil {
-		part := str(call["input"])
-		if p.retained+len(part) > p.limit {
-			return wire.ErrEventTooLarge
-		}
-		p.retained += len(part)
-		block.args.WriteString(part)
+	call := field(delta, "toolUse")
+	if !presentValue(call) {
+		return nil
 	}
+	if call.Kind() != oif.Object {
+		return protocolError("expected response object")
+	}
+	part := valueStr(field(call, "input"))
+	if p.retained+len(part) > p.limit {
+		return wire.ErrEventTooLarge
+	}
+	p.retained += len(part)
+	block.args.WriteString(part)
 	return nil
 }
 
@@ -138,23 +148,14 @@ func bedrockHeader(message eventstream.Message, name string) string {
 	return ""
 }
 
-func encodeBedrockStreamFrame(native bool, message eventstream.Message, kind string, f Object) ([]byte, error) {
-	if native {
-		var encoded bytes.Buffer
-		if err := eventstream.NewEncoder().Encode(&encoded, message); err != nil {
-			return nil, err
-		}
-		return encoded.Bytes(), nil
-	}
-	f["type"] = raw(kind)
-	return eventFrame(kind, f), nil
-}
-
-func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, observe func(oif.Event) error, native bool) (*wire.Completion, error) {
+func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, emitDoc docEmitter, observe func(oif.Event) error, native bool) (*wire.Completion, error) {
 	p := &bedrockStreamParser{c: &wire.Completion{ProviderModel: route}, limit: limit, blocks: map[int64]*contentBlock{}}
+	decoder := eventstream.NewDecoder()
+	var scratch oif.Parser
+	needEvent := observe != nil
 	sequence := uint64(0)
 	for {
-		message, e := ReadBedrockEvent(r, limit)
+		message, rawFrame, e := readBedrockEventWith(decoder, r, limit)
 		if errors.Is(e, io.EOF) {
 			if p.stopped {
 				return p.c, nil
@@ -174,16 +175,26 @@ func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, o
 			return p.c, &wire.UpstreamError{Code: bedrockHeader(message, ":exception-type"), Message: "Bedrock stream failed"}
 		}
 		kind := bedrockHeader(message, ":event-type")
-		event, e := openai.LiftEvent(wire.Bedrock, string(message.Payload), kind, sequence, limit)
-		if e != nil {
-			return p.c, e
+		var doc oif.Document
+		var event oif.Event
+		if needEvent {
+			event, e = openai.LiftEvent(wire.Bedrock, string(message.Payload), kind, sequence, limit)
+			if e != nil {
+				return p.c, e
+			}
+			doc = event.Source()
+		} else {
+			doc, e = scratch.ParseBytesView(message.Payload, oif.Limits{MaxBytes: limit}, false)
+			if e != nil {
+				return p.c, &wire.ProtocolError{Detail: e.Error()}
+			}
 		}
 		sequence++
-		f := event.Source().Fields()
+		root := doc.Root()
 		var accountingErr error
-		if kind == "metadata" && p.stopped && f != nil {
+		if kind == "metadata" && p.stopped && root.Kind() == oif.Object {
 			var observed *wire.Usage
-			observed, accountingErr = bedrockUsage(f["usage"])
+			observed, accountingErr = bedrockUsageValue(field(root, "usage"))
 			if accountingErr == nil {
 				p.c.Usage = observed
 				p.c.UsageComplete = observed != nil
@@ -197,42 +208,26 @@ func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, o
 		if accountingErr != nil {
 			return p.c, accountingErr
 		}
-		if f == nil {
+		if root.Kind() != oif.Object {
 			return p.c, protocolError("invalid AWS event payload")
 		}
-		if err := p.apply(kind, f); err != nil {
+		if err := p.apply(kind, root); err != nil {
 			return p.c, err
 		}
-		frame, err := encodeBedrockStreamFrame(native, message, kind, f)
-		if err != nil {
-			return p.c, err
-		}
-		if e := emit(frame); e != nil {
-			return p.c, e
-		}
-	}
-}
-
-func (t *streamTranslator) bedrockFrame(f Object) error {
-	index, _ := position(f["contentBlockIndex"])
-	switch str(f["type"]) {
-	case "messageStart":
-		return t.start("")
-	case "contentBlockStart":
-		start, _ := optionalObject(f["start"])
-		call, _ := optionalObject(start["toolUse"])
-		if call != nil {
-			return t.toolDelta(index, str(call["toolUseId"]), str(call["name"]), "")
-		}
-	case "contentBlockDelta":
-		delta, _ := optionalObject(f["delta"])
-		if e := t.textDelta(str(delta["text"])); e != nil {
-			return e
-		}
-		call, _ := optionalObject(delta["toolUse"])
-		if call != nil {
-			return t.toolDelta(index, "", "", str(call["input"]))
+		if emitDoc != nil {
+			if e := emitDoc(doc, kind); e != nil {
+				return p.c, e
+			}
+		} else if native {
+			if e := emit(rawFrame); e != nil {
+				return p.c, e
+			}
+		} else {
+			f := doc.Fields()
+			f["type"] = raw(kind)
+			if e := emit(eventFrame(kind, f)); e != nil {
+				return p.c, e
+			}
 		}
 	}
-	return nil
 }

@@ -3,14 +3,11 @@ package protocols
 import (
 	"maps"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
-// validateProfile refuses a request outside the vendor's reviewed contract:
-// an operation the vendor does not serve, a field it cannot represent, or
-// non-text input where it requires text.
 func validateProfile(vendor string, family wire.Format, f Object) error {
 	operation := family.Operation()
 	if !vendors.Serves(vendor, operation) {
@@ -30,29 +27,77 @@ func validateProfile(vendor string, family wire.Format, f Object) error {
 	return nil
 }
 
-// refuseRewriteConflicts refuses a request that sets both names of a field
-// the vendor renames, which would otherwise silently lose one value.
+func validateProfileValue(vendor string, family wire.Format, root oif.Value, defaults Object) error {
+	operation := family.Operation()
+	if !vendors.Serves(vendor, operation) {
+		return requestError("operation", "Operation is outside the configured vendor contract")
+	}
+	name, shape, _ := vendors.Shape(vendor, operation)
+	for _, f := range shape.Unsupported {
+		if v, ok := root.Lookup(f); ok {
+			if presentValue(v) {
+				return requestError(f, name+" cannot represent "+f)
+			}
+			continue
+		}
+		if present(defaults[f]) {
+			return requestError(f, name+" cannot represent "+f)
+		}
+	}
+	if shape.TextInput {
+		in, ok := root.Lookup("input")
+		if !ok {
+			if !textInput(defaults["input"]) {
+				return requestError("input", name+" requires text input")
+			}
+		} else if !textInputValue(in) {
+			return requestError("input", name+" requires text input")
+		}
+	}
+	return nil
+}
+
+func textInputValue(v oif.Value) bool {
+	if v.Kind() == oif.String {
+		return true
+	}
+	if v.Kind() != oif.Array || v.Len() == 0 {
+		return false
+	}
+	for i := range v.Len() {
+		if v.Elem(i).Kind() != oif.String {
+			return false
+		}
+	}
+	return true
+}
+
 func refuseRewriteConflicts(shape vendors.RequestShape, r *wire.Request) error {
+	if len(shape.Rewrites) == 0 {
+		return nil
+	}
+	root := r.OIF().Document().Root()
 	for _, rewrite := range shape.Rewrites {
-		if present(r.Field(rewrite.From)) && present(r.Field(rewrite.To)) {
+		from, _ := root.Lookup(rewrite.From)
+		to, _ := root.Lookup(rewrite.To)
+		if presentValue(from) && presentValue(to) {
 			return requestError(rewrite.From, "Use only one of "+rewrite.From+" and "+rewrite.To)
 		}
 	}
 	return nil
 }
 
-// yieldDefaults drops a provider default whose renamed counterpart the request
-// sets, so the caller's value survives the rewrite.
 func yieldDefaults(shape vendors.RequestShape, r *wire.Request, defaults Object) Object {
 	if len(shape.Rewrites) == 0 || len(defaults) == 0 {
 		return defaults
 	}
+	root := r.OIF().Document().Root()
 	out := maps.Clone(defaults)
 	for _, rewrite := range shape.Rewrites {
-		if len(r.Field(rewrite.From)) > 0 {
+		if _, ok := root.Lookup(rewrite.From); ok {
 			delete(out, rewrite.To)
 		}
-		if len(r.Field(rewrite.To)) > 0 {
+		if _, ok := root.Lookup(rewrite.To); ok {
 			delete(out, rewrite.From)
 		}
 	}

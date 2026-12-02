@@ -1,22 +1,16 @@
 package openai
 
 import (
-	"bytes"
-	"encoding/json"
-	"math"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-// DecodeResponse validates a unary Responses API document and rewrites its model.
 func DecodeResponse(body []byte, route string) (*wire.Completion, error) {
 	return decodeResponse(body, route, false)
 }
 
-// DecodeBackgroundResponse also accepts the queued and in-progress objects
-// returned by a provider after accepting an explicitly background request.
 func DecodeBackgroundResponse(body []byte, route string) (*wire.Completion, error) {
 	return decodeResponse(body, route, true)
 }
@@ -26,51 +20,49 @@ func decodeResponse(body []byte, route string, background bool) (*wire.Completio
 	if err != nil {
 		return nil, err
 	}
-	fields := source.Source().Fields()
-	if fields == nil {
+	doc := source.Source()
+	root := doc.Root()
+	if root.Kind() != oif.Object {
 		return nil, &wire.ProtocolError{Detail: "response is not a JSON object"}
 	}
-	status, _ := stringField(fields, "status")
+	status, _ := valueString(root, "status")
 	pending := background && (status == "queued" || status == "in_progress")
 	if !pending {
-		if err := terminalResponseError(fields); err != nil {
+		if err := terminalResponseErrorValue(root); err != nil {
 			return nil, err
 		}
-	} else if raw, present := fields["error"]; present && !isNull(raw) {
+	} else if errVal, present := root.Lookup("error"); present && errVal.Kind() != oif.Null {
 		return nil, &wire.ProtocolError{Detail: "pending response contains an error"}
 	}
-	c, err := responseSummary(fields)
+	usageVal, _ := root.Lookup("usage")
+	usage, err := responseUsageValue(usageVal)
+	if err != nil {
+		return nil, err
+	}
+	c, err := responseSummaryValue(root, usage, true)
 	if err != nil {
 		return nil, err
 	}
 	c.UsageComplete = !pending && c.Usage != nil
 	c.Native = source
 	if pending {
-		c.Native, _ = oif.NewResult(source.Descriptor(), source.Source(), oif.Pending)
+		c.Native, _ = oif.NewResult(source.Descriptor(), doc, oif.Pending)
 	}
-	if fields["model"], err = json.Marshal(route); err != nil {
-		return nil, err
-	}
-	if c.Body, err = json.Marshal(fields); err != nil {
-		return nil, err
-	}
+	c.Body = spliceModelBody(doc.Raw(), root, quoteJSON(route), true)
 	return c, nil
 }
 
-// terminalResponseError rejects failures and stateful, non-terminal responses
-// even when an upstream omits its error object. Sparse compatible responses may
-// omit status, but an explicitly supplied status must describe a terminal result.
-func terminalResponseError(fields map[string]json.RawMessage) error {
-	if raw, present := fields["error"]; present && !isNull(raw) {
-		if upstream := errorObject(raw); upstream != nil {
+func terminalResponseErrorValue(root oif.Value) error {
+	if errVal, present := root.Lookup("error"); present && errVal.Kind() != oif.Null {
+		if upstream := errorObjectValue(errVal); upstream != nil {
 			return upstream
 		}
 		return &wire.ProtocolError{Detail: "response has an invalid error object"}
 	}
-	if _, present := fields["status"]; !present {
+	if _, present := root.Lookup("status"); !present {
 		return nil
 	}
-	status, _ := stringField(fields, "status")
+	status, _ := valueString(root, "status")
 	switch status {
 	case "completed", "incomplete":
 		return nil
@@ -81,89 +73,97 @@ func terminalResponseError(fields map[string]json.RawMessage) error {
 	}
 }
 
-func responseSummary(fields map[string]json.RawMessage) (*wire.Completion, error) {
-	usage, err := responseUsage(fields)
-	if err != nil {
-		return nil, err
-	}
-	return responseSummaryWithUsage(fields, usage)
-}
-
-func responseSummaryWithUsage(fields map[string]json.RawMessage, usage *wire.Usage) (*wire.Completion, error) {
-	if kind, ok := stringField(fields, "object"); ok && kind != "response" {
+func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wire.Completion, error) {
+	if kind, ok := valueString(root, "object"); ok && kind != "response" {
 		return nil, &wire.ProtocolError{Detail: "unexpected object " + kind}
 	}
-	output, ok := arrayField(fields, "output")
-	if !ok {
+	output, present := root.Lookup("output")
+	if !present || output.Kind() != oif.Array {
 		return nil, &wire.ProtocolError{Detail: "response has no output array"}
 	}
 	c := &wire.Completion{Usage: usage}
-	c.UpstreamID, _ = stringField(fields, "id")
-	c.ProviderModel, _ = stringField(fields, "model")
+	if id, ok := valueString(root, "id"); ok {
+		c.UpstreamID = strings.Clone(id)
+	}
+	if model, ok := valueString(root, "model"); ok {
+		c.ProviderModel = strings.Clone(model)
+	}
 	var text strings.Builder
-	for _, raw := range output {
-		item, err := object(raw)
-		if err != nil {
+	hasToolCalls := false
+	for i := range output.Len() {
+		item := output.Elem(i)
+		if item.Kind() != oif.Object {
 			return nil, &wire.ProtocolError{Detail: "output item is not an object"}
 		}
-		kind, _ := stringField(item, "type")
+		kind, _ := valueString(item, "type")
 		switch kind {
 		case "message":
-			parts, _ := arrayField(item, "content")
-			for _, raw := range parts {
-				part, err := object(raw)
-				if err != nil {
+			if !collect {
+				continue
+			}
+			parts, _ := item.Lookup("content")
+			for j := range parts.Len() {
+				part := parts.Elem(j)
+				if part.Kind() != oif.Object {
 					continue
 				}
-				switch partKind, _ := stringField(part, "type"); partKind {
+				switch partKind, _ := valueString(part, "type"); partKind {
 				case "output_text":
-					value, _ := stringField(part, "text")
+					value, _ := valueString(part, "text")
 					text.WriteString(value)
 				case "refusal":
-					c.Refusal, _ = stringField(part, "refusal")
+					if refusal, ok := valueString(part, "refusal"); ok {
+						c.Refusal = strings.Clone(refusal)
+					}
 				}
 			}
 		case "function_call":
+			hasToolCalls = true
+			if !collect {
+				continue
+			}
 			var tc wire.ToolCall
-			tc.ID, _ = stringField(item, "call_id")
-			tc.Name, _ = stringField(item, "name")
-			tc.Arguments, _ = stringField(item, "arguments")
+			if v, ok := valueString(item, "call_id"); ok {
+				tc.ID = strings.Clone(v)
+			}
+			if v, ok := valueString(item, "name"); ok {
+				tc.Name = strings.Clone(v)
+			}
+			if v, ok := valueString(item, "arguments"); ok {
+				tc.Arguments = strings.Clone(v)
+			}
 			c.ToolCalls = append(c.ToolCalls, tc)
 		}
 	}
 	if usage != nil {
-		usage.ToolCalls = responseToolCalls(fields["output"])
+		usage.ToolCalls = responseToolCallsDocument(output)
 	}
-	c.OutputText = text.String()
-	status, _ := stringField(fields, "status")
+	if collect {
+		c.OutputText = text.String()
+	}
+	status, _ := valueString(root, "status")
 	switch {
 	case status == "incomplete":
 		c.FinishReason = "length"
-		if raw, present := fields["incomplete_details"]; present {
-			if details, err := object(raw); err == nil {
-				if reason, ok := stringField(details, "reason"); ok && reason == "content_filter" {
-					c.FinishReason = "content_filter"
-				}
+		if details, present := root.Lookup("incomplete_details"); present && details.Kind() == oif.Object {
+			if reason, ok := valueString(details, "reason"); ok && reason == "content_filter" {
+				c.FinishReason = "content_filter"
 			}
 		}
-	case len(c.ToolCalls) > 0:
+	case hasToolCalls:
 		c.FinishReason = "tool_calls"
 	case status == "completed" || status == "":
 		c.FinishReason = "stop"
 	default:
-		c.FinishReason = status
+		c.FinishReason = strings.Clone(status)
 	}
 	return c, nil
 }
 
-// responseToolCalls counts the server-side tools a Responses reply billed:
-// only completed web_search_call and file_search_call items are invocations.
-// responseToolCallsDocument counts the same invocations on an already parsed
-// output array, touching only the fields that name a call — the generated
-// text itself is never copied.
 func responseToolCallsDocument(output oif.Value) map[string]int64 {
 	var calls map[string]int64
-	for _, item := range output.Elements() {
+	for i := range output.Len() {
+		item := output.Elem(i)
 		kind, ok := item.Lookup("type")
 		if !ok || kind.Kind() != oif.String {
 			continue
@@ -191,99 +191,4 @@ func responseToolCallsDocument(output oif.Value) map[string]int64 {
 		}
 	}
 	return calls
-}
-
-func responseToolCalls(raw json.RawMessage) map[string]int64 {
-	if raw == nil || isNull(raw) ||
-		!bytes.Contains(raw, []byte("web_search_call")) && !bytes.Contains(raw, []byte("file_search_call")) {
-		return nil
-	}
-	var items []struct {
-		Type   string `json:"type"`
-		Status string `json:"status"`
-	}
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil
-	}
-	var calls map[string]int64
-	for _, item := range items {
-		var tool string
-		switch item.Type {
-		case "web_search_call":
-			tool = "web_search"
-		case "file_search_call":
-			tool = "file_search"
-		default:
-			continue
-		}
-		if item.Status != "completed" {
-			continue
-		}
-		if calls == nil {
-			calls = map[string]int64{}
-		}
-		calls[tool]++
-	}
-	return calls
-}
-
-func responseUsage(fields map[string]json.RawMessage) (*wire.Usage, error) {
-	raw, present := fields["usage"]
-	if !present || isNull(raw) {
-		return nil, nil
-	}
-	usage, err := object(raw)
-	if err != nil {
-		return nil, &wire.ProtocolError{Detail: "usage is not an object"}
-	}
-	u := &wire.Usage{}
-	var ok bool
-	if u.InputTokens, ok = int64Field(usage, "input_tokens"); !ok {
-		return nil, &wire.ProtocolError{Detail: "usage.input_tokens is not a non-negative integer"}
-	}
-	if u.OutputTokens, ok = int64Field(usage, "output_tokens"); !ok {
-		return nil, &wire.ProtocolError{Detail: "usage.output_tokens is not a non-negative integer"}
-	}
-	if raw, present := usage["total_tokens"]; present && !isNull(raw) {
-		if u.TotalTokens, ok = int64Field(usage, "total_tokens"); !ok {
-			return nil, &wire.ProtocolError{Detail: "usage.total_tokens is not a non-negative integer"}
-		}
-	} else {
-		if u.InputTokens > math.MaxInt64-u.OutputTokens {
-			return nil, &wire.ProtocolError{Detail: "usage token total is out of range"}
-		}
-		u.TotalTokens = u.InputTokens + u.OutputTokens
-	}
-	if u.CachedInputTokens, err = responseDetailCount(usage, "input_tokens_details", "cached_tokens"); err != nil {
-		return nil, err
-	}
-	if u.CachedInputTokens != nil && *u.CachedInputTokens > u.InputTokens {
-		return nil, &wire.ProtocolError{Detail: "usage cached input exceeds input tokens"}
-	}
-	if u.ReasoningTokens, err = responseDetailCount(usage, "output_tokens_details", "reasoning_tokens"); err != nil {
-		return nil, err
-	}
-	if u.ReasoningTokens != nil && *u.ReasoningTokens > u.OutputTokens {
-		return nil, &wire.ProtocolError{Detail: "usage reasoning tokens exceed output tokens"}
-	}
-	return u, nil
-}
-
-func responseDetailCount(usage map[string]json.RawMessage, parent, name string) (*int64, error) {
-	raw, present := usage[parent]
-	if !present || isNull(raw) {
-		return nil, nil
-	}
-	details, err := object(raw)
-	if err != nil {
-		return nil, &wire.ProtocolError{Detail: "usage." + parent + " is not an object"}
-	}
-	if raw, present := details[name]; !present || isNull(raw) {
-		return nil, nil
-	}
-	n, ok := int64Field(details, name)
-	if !ok {
-		return nil, &wire.ProtocolError{Detail: "usage." + parent + "." + name + " is not a non-negative integer"}
-	}
-	return &n, nil
 }
