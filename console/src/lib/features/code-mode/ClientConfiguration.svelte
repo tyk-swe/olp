@@ -291,24 +291,6 @@
         : 'Source these variables in your shell before starting the client.'}
     </p>
 
-    {#if onGatewayURLChange}
-      <Advanced label="Gateway address">
-        <div class="form-field">
-          <label for={ids.gateway}>Public gateway URL</label>
-          <input
-            id={ids.gateway}
-            type="url"
-            value={gatewayURL}
-            onchange={(event) => onGatewayURLChange(event.currentTarget.value)}
-          />
-          <small>
-            Override when clients reach the gateway at a different origin than
-            this console.
-          </small>
-        </div>
-      </Advanced>
-    {/if}
-
     {#if config.instructions || config.qualification_gaps.length}
       <Advanced label="Compatibility & qualification notes">
         {#if config.instructions}
@@ -323,6 +305,24 @@
         {/if}
       </Advanced>
     {/if}
+  {/if}
+
+  {#if onGatewayURLChange}
+    <Advanced label="Gateway address" open={configuration.isError}>
+      <div class="form-field">
+        <label for={ids.gateway}>Public gateway URL</label>
+        <input
+          id={ids.gateway}
+          type="url"
+          value={gatewayURL}
+          onchange={(event) => onGatewayURLChange(event.currentTarget.value)}
+        />
+        <small>
+          Override when clients reach the gateway at a different origin than
+          this console.
+        </small>
+      </div>
+    </Advanced>
   {/if}
 </section>
 

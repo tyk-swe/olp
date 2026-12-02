@@ -1,4 +1,6 @@
+import { flushSync } from 'svelte';
 import { assert, expect, it, vi } from 'vitest';
+import { confirmAction } from '#lib/components/confirm.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
@@ -11,6 +13,9 @@ import type { CodeAccount, CodePool, CodeRoute } from './api';
 import ClientConfiguration from './ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
 import RouteEditor from './RouteEditor.svelte';
+import { runWizardProvision, validateWizardStep2 } from './setupWizard';
+
+vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
 it('resolves pool names and exposes Connect client and Publish changes on routes', async () => {
   serve(
@@ -291,4 +296,259 @@ it('renders the olp code-setup CLI command with the route slug for Codex', async
       'olp code-setup apply --route team-coding --gateway-url https://olp.example --model gpt-5.4'
     )
   );
+});
+
+it('keeps gateway address editable when client config generation fails', async () => {
+  serve(() =>
+    json(
+      {
+        title: 'Use HTTPS, or HTTP on loopback for local development.',
+        status: 400
+      },
+      400
+    )
+  );
+  const route = {
+    id: 'route-1',
+    slug: 'team-coding',
+    revision: 1,
+    revision_id: 'rev-1',
+    published_at: '2026-12-01T00:00:00Z'
+  } as unknown as CodeRoute;
+  const onGatewayURLChange = vi.fn();
+  const { target } = mountWithState(
+    ClientConfiguration,
+    { route, gatewayURL: 'http://bad.example', onGatewayURLChange },
+    {
+      attach: true,
+      configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  const gatewayInput = await eventually(() => {
+    const input = target.querySelector<HTMLInputElement>(
+      '#code-gateway-url-route-1'
+    );
+    assert.instanceOf(input, HTMLInputElement);
+    return input;
+  });
+  setFieldValue(gatewayInput, 'https://olp.example', 'change');
+  expect(onGatewayURLChange).toHaveBeenCalledWith('https://olp.example');
+});
+
+it('retains updated ETag after save succeeds and publish fails, and keeps dirty state when confirm is declined', async () => {
+  const ifMatchHeaders: string[] = [];
+  let publishAttempts = 0;
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (
+        pathname === '/api/v1/code/routes/route-1' &&
+        request.method === 'PUT'
+      ) {
+        ifMatchHeaders.push(request.headers.get('If-Match') ?? '');
+        return json({
+          id: 'route-1',
+          project_id: 'atlas',
+          slug: 'team-coding',
+          pool_id: 'pool-1',
+          models: ['gpt-5.4'],
+          enabled: true,
+          adapters: ['codex'],
+          revision: 1,
+          revision_id: 'rev-1',
+          published_at: '2026-12-01T00:00:00Z',
+          codex_cli_identity: true,
+          etag: `etag-${ifMatchHeaders.length + 1}`
+        });
+      }
+      if (pathname === '/api/v1/code/routes/route-1/publish') {
+        publishAttempts += 1;
+        if (publishAttempts === 1) {
+          return json({ title: 'Model unavailable in pool', status: 400 }, 400);
+        }
+        return json({
+          id: 'route-1',
+          slug: 'team-coding',
+          revision: 2,
+          revision_id: 'rev-2',
+          published_at: '2026-12-02T00:00:00Z',
+          etag: 'etag-final'
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'configure']
+  );
+
+  const codexAccount = {
+    id: 'acc-1',
+    project_id: 'atlas',
+    name: 'Codex',
+    adapter: 'codex',
+    models: ['gpt-5.4'],
+    enabled: true,
+    eligible: true
+  } as unknown as CodeAccount;
+  const pool = {
+    id: 'pool-1',
+    project_id: 'atlas',
+    name: 'Pool',
+    kind: 'personal',
+    account_ids: ['acc-1'],
+    api_key_ids: []
+  } as unknown as CodePool;
+  const current = {
+    id: 'route-1',
+    project_id: 'atlas',
+    slug: 'team-coding',
+    pool_id: 'pool-1',
+    models: ['gpt-5.4'],
+    enabled: true,
+    codex_cli_identity: true,
+    etag: 'etag-1'
+  } as unknown as CodeRoute;
+
+  const onDraftChange = vi.fn();
+  const onSaved = vi.fn(async () => undefined);
+  vi.mocked(confirmAction)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(true);
+
+  const { target } = mountWithState(
+    RouteEditor,
+    {
+      current,
+      projectId: 'atlas',
+      pools: [pool],
+      accounts: [codexAccount],
+      allowed: true,
+      onDraftChange,
+      onSaved,
+      onCancel: vi.fn()
+    },
+    { attach: true }
+  );
+
+  const enabledCheckbox = target.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]'
+  );
+  assert.instanceOf(enabledCheckbox, HTMLInputElement);
+  enabledCheckbox.click();
+  flushSync();
+  expect(onDraftChange).toHaveBeenLastCalledWith(true);
+
+  clickButton(target, 'Save & publish');
+  await eventually(() => expect(confirmAction).toHaveBeenCalledTimes(1));
+  expect(ifMatchHeaders).toEqual([]);
+  expect(onDraftChange).toHaveBeenLastCalledWith(true);
+
+  clickButton(target, 'Save & publish');
+  await eventually(() =>
+    expect(target.textContent).toContain('Model unavailable in pool')
+  );
+  expect(ifMatchHeaders).toEqual(['"etag-1"']);
+
+  clickButton(target, 'Save & publish');
+  await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(ifMatchHeaders).toEqual(['"etag-1"', '"etag-2"']);
+});
+
+it('reconciles pool edits on wizard retry and requires Antigravity opt-in', async () => {
+  const baseSubmission = {
+    projectId: 'atlas',
+    userId: 'user-1',
+    accountMode: 'existing' as const,
+    selectedAccountId: 'acc-1',
+    providerId: '',
+    credentialId: '',
+    accountName: '',
+    models: ['gemini-2.5-pro'],
+    poolMode: 'new' as const,
+    selectedPoolId: '',
+    poolName: 'My Pool',
+    poolKind: 'personal' as const,
+    keyIds: ['key-1'],
+    routeSlug: 'ag-coding',
+    requiresAntigravityOptIn: true,
+    chatToAntigravity: false
+  };
+  expect(validateWizardStep2(baseSubmission)).toContain('Antigravity');
+  expect(
+    validateWizardStep2({ ...baseSubmission, chatToAntigravity: true })
+  ).toBeNull();
+
+  const poolBodies: unknown[] = [];
+  let routeCreates = 0;
+  serve(async (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/api/v1/code/pools' && request.method === 'POST') {
+      const body = await request.json();
+      poolBodies.push(body);
+      return json({
+        id: 'pool-created',
+        kind: 'personal',
+        owner_user_id: 'user-1',
+        etag: 'pool-etag-1'
+      });
+    }
+    if (
+      pathname === '/api/v1/code/pools/pool-created' &&
+      request.method === 'PUT'
+    ) {
+      const body = await request.json();
+      poolBodies.push(body);
+      return json({
+        id: 'pool-created',
+        kind: 'personal',
+        owner_user_id: 'user-1',
+        etag: 'pool-etag-2'
+      });
+    }
+    if (pathname === '/api/v1/code/routes' && request.method === 'POST') {
+      routeCreates += 1;
+      if (routeCreates === 1) {
+        return json({ title: 'Slug already exists', status: 409 }, 409);
+      }
+      const body = (await request.json()) as { chat_to_antigravity?: boolean };
+      expect(body.chat_to_antigravity).toBe(true);
+      return json({ id: 'route-created', slug: 'ag-coding-2', etag: 'r-1' });
+    }
+    if (pathname === '/api/v1/code/routes/route-created/publish') {
+      return json({
+        id: 'route-created',
+        slug: 'ag-coding-2',
+        revision: 1,
+        etag: 'r-2'
+      });
+    }
+    return json({ title: 'Not Found', status: 404 }, 404);
+  });
+
+  let progress = { account: null, pool: null, route: null };
+  await expect(
+    runWizardProvision(
+      { ...baseSubmission, chatToAntigravity: true },
+      'req-1',
+      progress,
+      (next) => (progress = next as typeof progress)
+    )
+  ).rejects.toThrow();
+
+  await runWizardProvision(
+    {
+      ...baseSubmission,
+      chatToAntigravity: true,
+      keyIds: ['key-1', 'key-2'],
+      routeSlug: 'ag-coding-2'
+    },
+    'req-2',
+    progress,
+    (next) => (progress = next as typeof progress)
+  );
+  expect(poolBodies).toHaveLength(2);
+  expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual([
+    'key-1',
+    'key-2'
+  ]);
 });

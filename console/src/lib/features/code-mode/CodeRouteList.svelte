@@ -106,7 +106,7 @@
           </td>
           <td>
             <div class="row-actions">
-              {#if route.published_at && route.enabled}
+              {#if route.published_at && (route.enabled || route.has_unpublished_changes)}
                 <button
                   class="button button-sm"
                   class:button-primary={!needsPublish}

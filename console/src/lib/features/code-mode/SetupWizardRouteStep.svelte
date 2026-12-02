@@ -13,6 +13,10 @@
     poolName = $bindable(),
     poolKind = $bindable<CodePool['kind']>(),
     keyIds = $bindable<string[]>(),
+    chatToAntigravity = $bindable(false),
+    requiresAntigravityOptIn = false,
+    poolKindLocked = false,
+    slugLocked = false,
     existingPools,
     canReusePool,
     projectKeys,
@@ -27,6 +31,10 @@
     poolName: string;
     poolKind: CodePool['kind'];
     keyIds: string[];
+    chatToAntigravity?: boolean;
+    requiresAntigravityOptIn?: boolean;
+    poolKindLocked?: boolean;
+    slugLocked?: boolean;
     existingPools: readonly CodePool[];
     canReusePool: boolean;
     projectKeys: readonly ApiKey[];
@@ -50,7 +58,7 @@
         type="text"
         bind:value={routeSlug}
         maxlength="100"
-        disabled={busy}
+        disabled={busy || slugLocked}
       />
     {/snippet}
   </FormField>
@@ -113,7 +121,7 @@
           <select
             {...attributes}
             bind:value={poolKind}
-            disabled={busy}
+            disabled={busy || poolKindLocked}
             onchange={() => (keyIds = [])}
           >
             <option value="personal">Personal (your keys)</option>
@@ -153,6 +161,24 @@
         </Callout>
       {/if}
     </fieldset>
+  {/if}
+
+  {#if requiresAntigravityOptIn}
+    <div class="form-field">
+      <label class="check-field">
+        <input
+          type="checkbox"
+          bind:checked={chatToAntigravity}
+          disabled={busy}
+        />
+        Enable Chat Completions translation through Antigravity
+      </label>
+      <small>
+        Required for Antigravity Gemini models over Chat Completions. Applies
+        the Antigravity compatibility profile; media and signed reasoning are
+        refused.
+      </small>
+    </div>
   {/if}
 
   {#if error}

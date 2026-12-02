@@ -356,13 +356,23 @@ export function accountStatusBadge(account: CodeAccount): StatusBadgeSummary {
 }
 
 export function routeStatusBadge(route: CodeRoute): StatusBadgeSummary {
-  if (!route.enabled) return { label: 'Disabled', tone: 'neutral' };
-  if (!route.published_at) return { label: 'Draft', tone: 'neutral' };
-  if (route.has_unpublished_changes)
+  if (!route.published_at) {
     return {
-      label: `Unpublished changes · Rev ${route.revision}`,
+      label: route.enabled ? 'Draft' : 'Draft (disabled)',
+      tone: 'neutral'
+    };
+  }
+  if (route.has_unpublished_changes) {
+    return {
+      label: route.enabled
+        ? `Unpublished changes · Rev ${route.revision}`
+        : `Pending disable · Rev ${route.revision}`,
       tone: 'warning'
     };
+  }
+  if (!route.enabled) {
+    return { label: `Disabled · Rev ${route.revision}`, tone: 'neutral' };
+  }
   return { label: `Published · Rev ${route.revision}`, tone: 'success' };
 }
 

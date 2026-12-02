@@ -188,6 +188,26 @@ describe('code-mode draft validation', () => {
       label: 'Unpublished changes · Rev 2',
       tone: 'warning'
     });
+    expect(
+      routeStatusBadge({
+        ...route,
+        enabled: false,
+        has_unpublished_changes: true
+      })
+    ).toEqual({
+      label: 'Pending disable · Rev 2',
+      tone: 'warning'
+    });
+    expect(
+      routeStatusBadge({
+        ...route,
+        enabled: false,
+        has_unpublished_changes: false
+      })
+    ).toEqual({
+      label: 'Disabled · Rev 2',
+      tone: 'neutral'
+    });
     const dir = buildCodeDirectory({
       accounts: [account],
       pools: [pool],

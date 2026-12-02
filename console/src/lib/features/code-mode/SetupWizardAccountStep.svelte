@@ -17,6 +17,7 @@
     accountName = $bindable(),
     accountModels = $bindable<string[]>(),
     enrolling = $bindable(),
+    providerLocked = false,
     eligibleAccounts,
     enrolledCredentials,
     error,
@@ -31,6 +32,7 @@
     accountName: string;
     accountModels: string[];
     enrolling: boolean;
+    providerLocked?: boolean;
     eligibleAccounts: readonly CodeAccount[];
     enrolledCredentials: readonly ProviderCredential[];
     error: string;
@@ -87,7 +89,7 @@
     <SubscriptionProviderPicker
       {projectId}
       bind:providerId
-      disabled={enrolling}
+      disabled={enrolling || providerLocked}
       onSelected={({ profileId, suggestedName }) => {
         credentialId = '';
         if (suggestedName && !accountName) accountName = suggestedName;

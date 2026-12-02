@@ -4,6 +4,8 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
+  import { getProvider } from '#lib/domain/providers/api.js';
+  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
@@ -58,10 +60,15 @@
   let poolKind = $state<CodePool['kind']>('personal');
   let keyIds = $state<string[]>([]);
   let routeSlug = $state('team-coding');
+  let chatToAntigravity = $state(false);
   let step1Error = $state('');
   let step2Error = $state('');
 
-  let progress = $state<WizardProgress>({ account: null, pool: null });
+  let progress = $state<WizardProgress>({
+    account: null,
+    pool: null,
+    route: null
+  });
   let publishedRoute = $state<CodeRoute | null>(null);
 
   const existingAccounts = createQuery(() => ({
@@ -92,9 +99,21 @@
     ...providerQueries.credentials(providerId),
     enabled: !!providerId
   }));
+  const selectedProvider = createQuery(() => ({
+    queryKey: providerKeys.detail(providerId),
+    queryFn: ({ signal }) => getProvider(providerId, signal),
+    enabled: accountMode === 'new' && !!providerId
+  }));
 
   const eligibleAccounts = $derived(
     (existingAccounts.data ?? []).filter((account) => account.enabled)
+  );
+  const requiresAntigravityOptIn = $derived(
+    accountMode === 'existing'
+      ? eligibleAccounts.find((item) => item.id === selectedAccountId)
+          ?.adapter === 'antigravity'
+      : selectedProvider.data?.configuration.profile_id ===
+          'antigravity-subscription'
   );
   const projectKeys = $derived(
     (keys.data ?? []).filter(
@@ -176,7 +195,9 @@
       poolName: poolName.trim(),
       poolKind,
       keyIds: [...keyIds],
-      routeSlug: routeSlug.trim()
+      routeSlug: routeSlug.trim(),
+      requiresAntigravityOptIn,
+      chatToAntigravity: requiresAntigravityOptIn ? chatToAntigravity : false
     };
     const issue = validateWizardStep2(submission);
     if (issue) {
@@ -230,6 +251,7 @@
         bind:accountName
         bind:accountModels
         bind:enrolling
+        providerLocked={!!progress.account}
         {eligibleAccounts}
         {enrolledCredentials}
         error={step1Error}
@@ -244,8 +266,12 @@
         bind:poolName
         bind:poolKind
         bind:keyIds
+        bind:chatToAntigravity
+        {requiresAntigravityOptIn}
+        poolKindLocked={!!progress.pool}
+        slugLocked={!!progress.route}
         existingPools={existingPools.data ?? []}
-        canReusePool={accountMode === 'existing'}
+        canReusePool={accountMode === 'existing' && !progress.pool}
         {projectKeys}
         busy={publishAction.busy}
         error={step2Error}

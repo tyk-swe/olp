@@ -152,6 +152,30 @@
     Enable model aliases & fallback model pools
   </label>
 
+  {#if !modelRewriting && (aliasError || poolError || aliases.length || modelPools.length)}
+    {#if aliasError}<p class="field-error">{aliasError}</p>{/if}
+    {#if poolError}<p class="field-error">{poolError}</p>{/if}
+    {#if aliases.length || modelPools.length}
+      <div class="clear-row">
+        <small class="muted">
+          Existing aliases or fallback pools must be cleared while rewriting is
+          disabled.
+        </small>
+        <button
+          type="button"
+          class="button button-secondary button-sm"
+          onclick={() => {
+            aliases = [];
+            modelPools = [];
+            onchange?.();
+          }}
+        >
+          Clear mappings
+        </button>
+      </div>
+    {/if}
+  {/if}
+
   {#if modelRewriting}
     <div class="subblock">
       <div class="subhead">
@@ -296,8 +320,10 @@
   }
 
   .subhead,
-  .pool-head {
+  .pool-head,
+  .clear-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;

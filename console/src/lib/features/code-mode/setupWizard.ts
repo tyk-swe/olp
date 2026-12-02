@@ -24,14 +24,20 @@ export type WizardSubmission = {
   poolKind: CodePool['kind'];
   keyIds: string[];
   routeSlug: string;
+  requiresAntigravityOptIn: boolean;
+  chatToAntigravity: boolean;
 };
 
 export type WizardProgress = {
   account: CodeAccount | null;
   pool: CodePool | null;
+  route: CodeRoute | null;
 };
 
 export function validateWizardStep2(input: WizardSubmission): string | null {
+  if (input.requiresAntigravityOptIn && !input.chatToAntigravity) {
+    return 'Enable Chat Completions translation through Antigravity so clients can use this Antigravity route.';
+  }
   const routeCheck = validateRoute({
     projectId: input.projectId,
     slug: input.routeSlug.trim(),
@@ -49,7 +55,7 @@ export function validateWizardStep2(input: WizardSubmission): string | null {
     chatToCodex: false,
     messagesToCodex: false,
     codexCLIIdentity: false,
-    chatToAntigravity: false,
+    chatToAntigravity: input.chatToAntigravity,
     research: false,
     researchAccount: '',
     researchAccounts: [],
@@ -83,85 +89,110 @@ export function validateWizardStep2(input: WizardSubmission): string | null {
   return null;
 }
 
+async function ensureWizardAccount(
+  input: WizardSubmission,
+  requestId: string,
+  progress: WizardProgress
+): Promise<{ accountId: string; account: CodeAccount | null }> {
+  if (input.accountMode === 'existing') {
+    return { accountId: input.selectedAccountId, account: progress.account };
+  }
+  const body = {
+    project_id: input.projectId,
+    name: input.accountName,
+    provider_id: input.providerId,
+    credential_id: input.credentialId,
+    models: input.models,
+    cycle_anchor: null,
+    max_concurrency: null,
+    enabled: true,
+    extra_usage_enabled: null
+  };
+  const saved = await saveCodeAccount(
+    progress.account
+      ? { kind: 'update', current: progress.account, body }
+      : { kind: 'create', requestId: `${requestId}-account`, body }
+  );
+  return { accountId: saved.id, account: saved };
+}
+
+async function ensureWizardPool(
+  input: WizardSubmission,
+  accountId: string,
+  requestId: string,
+  progress: WizardProgress
+): Promise<{ poolId: string; pool: CodePool | null }> {
+  if (input.poolMode === 'existing') {
+    return { poolId: input.selectedPoolId, pool: progress.pool };
+  }
+  const kind = progress.pool?.kind ?? input.poolKind;
+  const body = {
+    project_id: input.projectId,
+    name: input.poolName,
+    kind,
+    owner_user_id:
+      kind === 'personal'
+        ? (progress.pool?.owner_user_id ?? (input.userId || null))
+        : null,
+    account_ids: [accountId],
+    account_weights: { [accountId]: 1 },
+    api_key_ids: input.keyIds
+  };
+  const saved = await saveCodePool(
+    progress.pool
+      ? { kind: 'update', current: progress.pool, body }
+      : { kind: 'create', requestId: `${requestId}-pool`, body }
+  );
+  return { poolId: saved.id, pool: saved };
+}
+
 export async function runWizardProvision(
   input: WizardSubmission,
   requestId: string,
   progress: WizardProgress,
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
-  let accountId =
-    input.accountMode === 'existing'
-      ? input.selectedAccountId
-      : (progress.account?.id ?? '');
-  if (input.accountMode === 'new' && !accountId) {
-    const saved = await saveCodeAccount({
-      kind: 'create',
-      requestId: `${requestId}-account`,
-      body: {
-        project_id: input.projectId,
-        name: input.accountName,
-        provider_id: input.providerId,
-        credential_id: input.credentialId,
-        models: input.models,
-        cycle_anchor: null,
-        max_concurrency: null,
-        enabled: true,
-        extra_usage_enabled: null
-      }
-    });
-    onProgress({ ...progress, account: saved });
-    accountId = saved.id;
-  }
+  let state = progress;
+  const acct = await ensureWizardAccount(input, requestId, state);
+  state = { ...state, account: acct.account };
+  onProgress(state);
 
-  let poolId =
-    input.poolMode === 'existing'
-      ? input.selectedPoolId
-      : (progress.pool?.id ?? '');
-  if (input.poolMode === 'new' && !poolId) {
-    const savedPool = await saveCodePool({
-      kind: 'create',
-      requestId: `${requestId}-pool`,
-      body: {
-        project_id: input.projectId,
-        name: input.poolName,
-        kind: input.poolKind,
-        owner_user_id:
-          input.poolKind === 'personal' ? input.userId || null : null,
-        account_ids: [accountId],
-        account_weights: { [accountId]: 1 },
-        api_key_ids: input.keyIds
-      }
-    });
-    onProgress({ account: progress.account, pool: savedPool });
-    poolId = savedPool.id;
-  }
+  const pool = await ensureWizardPool(input, acct.accountId, requestId, state);
+  state = { ...state, pool: pool.pool };
+  onProgress(state);
 
-  const savedRoute = await saveCodeRoute({
-    kind: 'create',
-    requestId: `${requestId}-route`,
-    body: {
-      project_id: input.projectId,
-      slug: input.routeSlug,
-      pool_id: poolId,
-      models: input.models,
-      enabled: true,
-      paid_participation: false,
-      paid_targets: {},
-      paid_fallback_targets: {},
-      aliases: {},
-      model_rewriting: false,
-      model_pools: {},
-      chat_to_codex: false,
-      messages_to_codex: false,
-      codex_cli_identity: false,
-      chat_to_antigravity: false,
-      initial_recovery_attempts: 0,
-      tools: null,
-      max_body_bytes: null
-    }
-  });
-  return publishCodeRoute(
+  const routeBody = {
+    project_id: input.projectId,
+    slug: state.route?.slug ?? input.routeSlug,
+    pool_id: pool.poolId,
+    models: input.models,
+    enabled: true,
+    paid_participation: false,
+    paid_targets: {},
+    paid_fallback_targets: {},
+    aliases: {},
+    model_rewriting: false,
+    model_pools: {},
+    chat_to_codex: false,
+    messages_to_codex: false,
+    codex_cli_identity: false,
+    chat_to_antigravity: input.chatToAntigravity,
+    initial_recovery_attempts: 0,
+    tools: null,
+    max_body_bytes: null
+  };
+  const savedRoute = await saveCodeRoute(
+    state.route
+      ? { kind: 'update', current: state.route, body: routeBody }
+      : { kind: 'create', requestId: `${requestId}-route`, body: routeBody }
+  );
+  state = { ...state, route: savedRoute };
+  onProgress(state);
+
+  const published = await publishCodeRoute(
     { id: savedRoute.id, etag: savedRoute.etag },
     `${requestId}-publish`
   );
+  onProgress({ ...state, route: published });
+  return published;
 }

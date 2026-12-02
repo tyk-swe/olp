@@ -51,6 +51,7 @@
   } = $props();
 
   const initial = untrack(() => current);
+  let persisted = $state<CodeRoute | undefined>(initial);
   let slug = $state(initial?.slug ?? '');
   let poolId = $state(initial?.pool_id ?? '');
   let maxBodyBytes = $state(initial?.max_body_bytes?.toString() ?? '');
@@ -151,36 +152,41 @@
     });
   }
 
+  async function confirmPublish(
+    input: CodeRouteWrite,
+    mode: 'primary' | 'secondary'
+  ): Promise<boolean> {
+    if (mode !== 'primary' || !input.codex_cli_identity) return true;
+    return confirmAction({
+      title: `Publish ${input.slug} with Codex CLI identity?`,
+      body: 'Codex CLI identity compatibility normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
+      confirmLabel: 'Publish'
+    });
+  }
+
   async function saveDraft(input: CodeRouteWrite, requestId: string) {
     const saved = await saveCodeRoute(
-      current
-        ? { kind: 'update', body: input, current }
+      persisted
+        ? { kind: 'update', body: input, current: persisted }
         : { kind: 'create', body: input, requestId }
     );
-    return { route: saved, published: false };
+    persisted = saved;
+    return saved;
   }
 
   async function saveAndPublish(input: CodeRouteWrite, requestId: string) {
-    if (
-      input.codex_cli_identity &&
-      !(await confirmAction({
-        title: `Publish ${input.slug} with Codex CLI identity?`,
-        body: 'Codex CLI identity compatibility normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
-        confirmLabel: 'Publish'
-      }))
-    ) {
-      return { route: null, published: false, cancelled: true };
-    }
     const saved = await saveCodeRoute(
-      current
-        ? { kind: 'update', body: input, current }
+      persisted
+        ? { kind: 'update', body: input, current: persisted }
         : { kind: 'create', body: input, requestId: `${requestId}-save` }
     );
+    persisted = saved;
     const published = await publishCodeRoute(
       { id: saved.id, etag: saved.etag },
       `${requestId}-publish`
     );
-    return { route: published, published: true };
+    persisted = published;
+    return published;
   }
 
   function poolOptionLabel(pool: CodePool): string {
@@ -192,20 +198,17 @@
 
 <ResourceEditorForm
   title="route"
-  creating={!current}
+  creating={!persisted}
   {allowed}
   {validate}
   persist={saveAndPublish}
+  confirmSubmit={confirmPublish}
   submitLabel="Save & publish"
   submittingLabel="Publishing…"
   secondarySubmitLabel="Save draft"
   persistSecondary={saveDraft}
   {onDraftChange}
-  onSaved={async (result) => {
-    const outcome = result as { cancelled?: boolean } | undefined;
-    if (outcome?.cancelled) return;
-    await onSaved();
-  }}
+  {onSaved}
   {onCancel}
 >
   {#snippet children({ fieldErrors, markDirty })}
@@ -220,7 +223,7 @@
           {...attributes}
           id="code-slug"
           bind:value={slug}
-          disabled={!!current}
+          disabled={!!persisted}
           placeholder="team-coding"
         />
       {/snippet}

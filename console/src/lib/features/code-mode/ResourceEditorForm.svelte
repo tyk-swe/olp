@@ -29,6 +29,7 @@
     submittingLabel = 'Saving…',
     secondarySubmitLabel,
     persistSecondary,
+    confirmSubmit,
     children
   }: {
     title: string;
@@ -46,6 +47,10 @@
     submittingLabel?: string;
     secondarySubmitLabel?: string;
     persistSecondary?: (input: Input, requestId: string) => Promise<unknown>;
+    confirmSubmit?: (
+      input: Input,
+      mode: 'primary' | 'secondary'
+    ) => Promise<boolean>;
     children: Snippet<
       [
         {
@@ -109,6 +114,7 @@
     const input = resolveInput();
     if (input === undefined) return;
     const activeMode = submitted ? lockedMode : mode;
+    if (confirmSubmit && !(await confirmSubmit(input, activeMode))) return;
     const runner =
       activeMode === 'secondary' && persistSecondary
         ? persistSecondary
