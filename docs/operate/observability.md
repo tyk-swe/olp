@@ -125,6 +125,10 @@ docker compose -f deploy/compose.yaml -f deploy/compose.tracing.yaml up -d
 
 Open `http://127.0.0.1:16686` to inspect memory-only local traces collected at full sampling, and tear down the stack with the same Compose files and `down`. Never place prompts, tool payloads, raw headers, provider error bodies, or secrets into production traces or incident bundles.
 
+With tracing enabled, request details and the `requests` and `attempts` export streams include the lowercase hex `trace_id`, even for unsampled requests. Contextual JSON logs include the active `trace_id` and `span_id`. The request span and contextual logs use the durable request ID from request history. On the terminal `inference request` log, `request_id` is the ID returned to the caller and `accounting_id` identifies the request row. These IDs differ when the gateway echoes a caller-supplied request ID.
+
+Set **Trace URL template** in Settings to an HTTPS URL such as `https://traces.example.org/trace/{trace_id}`. The request detail includes the resulting URL, which opens the trace viewer in a new tab. Leave the template empty to display the ID as text. Your trace backend can only display traces it received.
+
 ## Inbound OTLP trace ingestion
 
 The inference gateway exposes `POST /v1/traces` (`internal/gateway/traceingest`) so agent runtimes and instrumented applications can send content-free OTLP trace batches directly into OLP for correlation with agent runs and downstream export.
@@ -151,6 +155,8 @@ Accepted spans insert idempotently into `olp.trace_spans` deduplicated by `(proj
 Outbound trace spans carry the OpenTelemetry GenAI attributes for operation, provider, requested model (the route slug), response model, token usage, and finish reasons at the schema version documented in the [configuration reference](configuration.md#runtime-variables). Content stays out of trace spans, while payload-capture policies targeting OTLP send captured data as separate OTLP log records.
 
 Prometheus scrapes on private port 9090 expose bounded process-local business series (`internal/platform/telemetry/business.go`). Opt in to `project`, `key`, or `end_user` tenant labels through `OLP_METRICS_TENANT_LABELS`. Active sample series stay bounded by `OLP_METRICS_SERIES_CAP` (default 20,000, where each histogram counts its buckets plus three series), refusing new series once full and incrementing `olp_metrics_series_overflow_total`. Cost series approximate the exact-decimal ledger stored in PostgreSQL and must not replace accounting totals.
+
+Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace exemplars on `olp_request_duration_seconds` and `olp_attempt_duration_seconds`. A sampled observation supplies a `trace_id` for opening that trace from a latency panel. Unsampled requests contribute to the histogram without attaching a trace ID. Classic text and protobuf scrapes carry the same duration samples without exemplars.
 
 | Metric | Type | Labels | Purpose |
 | --- | --- | --- | --- |

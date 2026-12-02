@@ -40,6 +40,7 @@ func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, statu
 
 func (x *Call) envelope(out *Outcome, status int, completedAt time.Time) events.Envelope {
 	env := events.Envelope{
+		SpanContext:          x.request.trace.SpanContext(),
 		RequestID:            x.request.id,
 		AccountingID:         x.request.accountingID(),
 		ClientIP:             x.request.clientIP,
@@ -213,7 +214,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 	caller := env.Origin == "" || env.Origin == usage.OriginCaller
 	if caller {
 		status, kind := requestMetricOutcome(env)
-		s.deps.Business.Request(requestLabels, env.Operation, status, kind, env.Duration)
+		s.deps.Business.Request(requestLabels, env.Operation, status, kind, env.Duration, x.request.trace.SpanContext())
 	}
 	if x.cache != nil {
 		s.deps.Business.Cache(env.Route, x.cache.result, x.cache.storedBytes, x.cache.backendIssue)
@@ -237,7 +238,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 			}
 		}
 		if fact.Cache == nil && !fact.AdmissionRefused {
-			s.deps.Business.Attempt(labels, fact.Class, fact.Status, fact.Duration)
+			s.deps.Business.Attempt(labels, fact.Class, fact.Status, fact.Duration, x.request.trace.SpanContext())
 			attemptsDuration += fact.Duration
 			hasAttempt = true
 		}

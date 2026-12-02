@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/identity"
@@ -19,6 +21,7 @@ import (
 
 var defaultInstallationSettings = []struct{ key, value string }{
 	{"retention.requests_days", "30"},
+	{"trace_url_template", ""},
 	{"retention.usage_days", "90"},
 	{"retention.audit_days", "365"},
 	{"limits.valkey_unavailable", "fail_closed"},
@@ -77,6 +80,10 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	}
 	key := r.PathValue("key")
 	switch key {
+	case "trace_url_template":
+		if !validTraceURLTemplate(input.Value) {
+			return httpkit.Reply{}, problem.Invalid("value", "Use an HTTPS URL with {trace_id}, or leave it empty.")
+		}
 	case "retention.requests_days", "retention.usage_days", "retention.audit_days":
 		n, err := strconv.Atoi(input.Value)
 		if err != nil || n < 1 || n > 3650 {
@@ -147,4 +154,24 @@ func (a *API) store(r *http.Request, tx pgx.Tx, p authz.Principal, key, value st
 	var data []byte
 	err := tx.QueryRow(r.Context(), "SELECT "+settingJSON+" FROM olp.settings s WHERE key=$1", key).Scan(&data)
 	return httpkit.Detail(json.RawMessage(data), etag), err
+}
+
+func validTraceURLTemplate(value string) bool {
+	if value == "" {
+		return true
+	}
+	const placeholder = "{trace_id}"
+	if !strings.Contains(value, placeholder) {
+		return false
+	}
+	resolved := strings.ReplaceAll(value, placeholder, "0123456789abcdef0123456789abcdef")
+	parsed, err := url.Parse(resolved)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || strings.ContainsAny(resolved, "{}\\ \t\r\n") {
+		return false
+	}
+	if parsed.Port() == "" {
+		return true
+	}
+	_, portErr := strconv.ParseUint(parsed.Port(), 10, 16)
+	return portErr == nil
 }

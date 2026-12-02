@@ -8,9 +8,14 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -738,4 +743,51 @@ func TestStandaloneGuardrailsCountRequestsWithoutUpstreamTime(t *testing.T) {
 			t.Fatalf("local guardrail recorded upstream work: %s", family.GetName())
 		}
 	}
+}
+
+func TestGuardrailBatchCorrelatesEachRequestWithTheManagementTrace(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	installModelGuardrailScenario(t, h, "decision_model", `{"route":"judge","rule":{"pointer":"/blocked","equals":true,"category":"policy.decision"}}`, func(*routing.Snapshot, *routing.Provider, *routing.Route) {})
+	h.mock.set("b", completion(modelB, `{"blocked":false}`))
+	reg := h.rt.release.Snapshot().Clone().Guardrails
+	item := guardrails.PinnedApplication{Pinned: guardrails.Pinned{Policy: reg.Policies["eval-pol"], Definitions: reg.Definitions}, Application: guardrails.Application{
+		PolicyRevisionID: "eval-pol", Phase: guardrailpolicy.Input, Segments: []guardrails.Segment{{ID: "s0", Text: "safe"}},
+	}}
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer collector.Close()
+	tracing, err := telemetry.Install(telemetry.Config{Endpoint: collector.URL + "/v1/traces", SampleRatio: 1}, func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := tracing.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	handler := tracing.Middleware("installation")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, err := h.gateway.EvaluateGuardrailsBatch(r, Member{UserID: "member-1"}, []guardrails.PinnedApplication{item, item})
+		if err != nil {
+			t.Fatal(err)
+		}
+		span, ok := trace.SpanFromContext(r.Context()).(sdktrace.ReadOnlySpan)
+		if !ok {
+			t.Fatal("expected recording management span")
+		}
+		unique := map[string]bool{}
+		for _, row := range h.sink.await(t, 4) {
+			if unique[row.AccountingID] || row.AccountingID == "" || row.SpanContext.TraceID() != span.SpanContext().TraceID() {
+				t.Fatalf("guardrail row %q trace %v, management trace %v", row.AccountingID, row.SpanContext.TraceID(), span.SpanContext().TraceID())
+			}
+			unique[row.AccountingID] = true
+		}
+		attrs := attribute.NewSet(span.Attributes()...)
+		op, _ := attrs.Value("olp.operation")
+		status, _ := attrs.Value("olp.status")
+		if op.AsString() != "management" || status.AsInt64() != http.StatusAccepted {
+			t.Fatalf("guardrail evaluation changed management span: %v", attrs.ToSlice())
+		}
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/guardrails/test", nil))
 }

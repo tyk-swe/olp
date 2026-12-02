@@ -140,6 +140,8 @@ type AttemptDetail struct {
 
 // RequestDetail is one request with its attempt timeline.
 type RequestDetail struct {
+	TraceID  *string `json:"trace_id,omitempty"`
+	TraceURL *string `json:"trace_url,omitempty"`
 	RequestSummary
 	CacheLookupReason *usage.CacheLookupReason `json:"cache_lookup_reason,omitempty"`
 	Attempts          []AttemptDetail          `json:"attempts"`
@@ -344,8 +346,9 @@ const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider
 // a 404.
 func GetRequest(ctx context.Context, q database.Queryer, id string) (RequestDetail, error) {
 	var detail RequestDetail
-	err := q.QueryRow(ctx, "SELECT r.cache_lookup_reason, "+requestProjection+" WHERE r.id = $1 ORDER BY r.started_at DESC LIMIT 1", id).
-		Scan(append([]any{&detail.CacheLookupReason}, detail.RequestSummary.scanTargets()...)...)
+	err := q.QueryRow(ctx, `SELECT encode(r.trace_id,'hex'), replace((SELECT NULLIF(value,'') FROM olp.settings WHERE key='trace_url_template'),
+ '{trace_id}',encode(r.trace_id,'hex')), r.cache_lookup_reason, `+requestProjection+" WHERE r.id = $1 ORDER BY r.started_at DESC LIMIT 1", id).
+		Scan(append([]any{&detail.TraceID, &detail.TraceURL, &detail.CacheLookupReason}, detail.RequestSummary.scanTargets()...)...)
 	if err != nil {
 		return RequestDetail{}, err
 	}

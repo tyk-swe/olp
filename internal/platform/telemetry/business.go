@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -77,11 +79,12 @@ func newBusinessFamilies(tenants []string) businessFamilies {
 }
 
 type businessSeries struct {
-	desc    *prometheus.Desc
-	labels  []string
-	value   atomic.Uint64
-	buckets []float64
-	counts  []atomic.Uint64
+	desc     *prometheus.Desc
+	labels   []string
+	value    atomic.Uint64
+	buckets  []float64
+	counts   []atomic.Uint64
+	exemplar atomic.Pointer[prometheus.Exemplar]
 }
 
 func (s *businessSeries) addFloat(delta float64) {
@@ -101,6 +104,13 @@ func (s *businessSeries) observe(value float64) {
 	}
 	idx := sort.SearchFloat64s(s.buckets, value)
 	s.counts[idx].Add(1)
+}
+
+func (s *businessSeries) recordExemplar(sc trace.SpanContext, value float64) {
+	if s == nil || !sc.IsSampled() || !sc.IsValid() {
+		return
+	}
+	s.exemplar.Store(&prometheus.Exemplar{Labels: prometheus.Labels{"trace_id": sc.TraceID().String()}, Value: value, Timestamp: time.Now()})
 }
 
 type BusinessMetrics struct {
@@ -188,9 +198,9 @@ func appendSeriesKey(dst []byte, tenants []string, family businessFamily, l Busi
 	return dst
 }
 
-func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l BusinessLabels, value float64, buckets []float64, extra ...string) {
+func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l BusinessLabels, value float64, buckets []float64, extra ...string) *businessSeries {
 	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-		return
+		return nil
 	}
 	var keyBuf [192]byte
 	tenants := m.tenantLabels(family)
@@ -200,7 +210,7 @@ func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l Bu
 	m.mu.RUnlock()
 	if series != nil {
 		series.observe(value)
-		return
+		return series
 	}
 	key := string(keyBytes)
 	m.mu.Lock()
@@ -213,7 +223,7 @@ func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l Bu
 		if m.used+weight > m.cap {
 			m.mu.Unlock()
 			m.overflow.Add(1)
-			return
+			return nil
 		}
 		var counts []atomic.Uint64
 		if buckets != nil {
@@ -225,9 +235,10 @@ func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l Bu
 	}
 	m.mu.Unlock()
 	series.observe(value)
+	return series
 }
 
-func (m *BusinessMetrics) Request(l BusinessLabels, operation string, status int, kind problem.ErrorKind, duration time.Duration) {
+func (m *BusinessMetrics) Request(l BusinessLabels, operation string, status int, kind problem.ErrorKind, duration time.Duration, sc trace.SpanContext) {
 	if m == nil {
 		return
 	}
@@ -236,10 +247,10 @@ func (m *BusinessMetrics) Request(l BusinessLabels, operation string, status int
 		outcome = "error"
 	}
 	m.add(familyRequests, m.families.requests, l, 1, nil, operation, statusClass(status), string(kind))
-	m.add(familyRequestDuration, m.families.requestDuration, l, duration.Seconds(), durationBuckets, outcome)
+	m.add(familyRequestDuration, m.families.requestDuration, l, duration.Seconds(), durationBuckets, outcome).recordExemplar(sc, duration.Seconds())
 }
 
-func (m *BusinessMetrics) Attempt(l BusinessLabels, outcome string, status int, duration time.Duration) {
+func (m *BusinessMetrics) Attempt(l BusinessLabels, outcome string, status int, duration time.Duration, sc trace.SpanContext) {
 	if m == nil {
 		return
 	}
@@ -248,7 +259,7 @@ func (m *BusinessMetrics) Attempt(l BusinessLabels, outcome string, status int, 
 		upstreamClass = statusClass(status)
 	}
 	m.add(familyAttempts, m.families.attempts, l, 1, nil, l.ProviderKind, outcome, upstreamClass)
-	m.add(familyAttemptDuration, m.families.attemptDuration, l, duration.Seconds(), durationBuckets, l.ProviderKind, outcome)
+	m.add(familyAttemptDuration, m.families.attemptDuration, l, duration.Seconds(), durationBuckets, l.ProviderKind, outcome).recordExemplar(sc, duration.Seconds())
 }
 
 func (m *BusinessMetrics) Overhead(l BusinessLabels, elapsed time.Duration) {
@@ -342,6 +353,7 @@ func (s *businessSeries) metric() prometheus.Metric {
 }
 
 func (s *businessSeries) build() (prometheus.Metric, error) {
+	exemplar := s.exemplar.Load()
 	val := math.Float64frombits(s.value.Load())
 	if s.buckets == nil {
 		return prometheus.NewConstMetric(s.desc, prometheus.CounterValue, val, s.labels...)
@@ -353,5 +365,9 @@ func (s *businessSeries) build() (prometheus.Metric, error) {
 		buckets[bound] = running
 	}
 	total := running + s.counts[len(s.buckets)].Load()
-	return prometheus.NewConstHistogram(s.desc, total, val, buckets, s.labels...)
+	histogram, err := prometheus.NewConstHistogram(s.desc, total, val, buckets, s.labels...)
+	if err != nil || exemplar == nil {
+		return histogram, err
+	}
+	return prometheus.NewMetricWithExemplars(histogram, *exemplar)
 }

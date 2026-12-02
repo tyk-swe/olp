@@ -18,7 +18,8 @@ func (s *Server) settleWorkflowModelAttempt(ctx context.Context, x *Call, fact e
 	}
 	completedAt := s.Now()
 	envelope := events.Envelope{
-		RequestID: x.request.id, AccountingID: x.request.accountingID(), ClientIP: x.request.clientIP,
+		SpanContext: x.request.trace.SpanContext(),
+		RequestID:   x.request.id, AccountingID: x.request.accountingID(), ClientIP: x.request.clientIP,
 		Actor: x.actor, KeyID: x.keyID, EndUserDigest: x.endUserDigest, BudgetGroupID: x.budgetGroupID,
 		AgentPrincipalID: x.authority.DelegationAgentID, MemberPrincipalID: x.authority.DelegationMemberID, DelegationPairDigest: x.authority.DelegationPairDigest,
 		Attribution: x.attribution, UserID: x.userID, Family: string(x.family), Mode: x.mode,

@@ -31,6 +31,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -99,6 +100,29 @@ func TestAProviderFailureFallsBackOnATransformedRouteAndIsFinalWithNoRetryHintOn
 type messagesTransport func(*http.Request) (*http.Response, error)
 
 func (f messagesTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAccountingKeepsTheUnsampledRequestTrace(t *testing.T) {
+	traces, err := telemetry.Install(telemetry.Config{Endpoint: "http://localhost:4318/v1/traces", Propagation: telemetry.Propagation{AcceptInbound: true}}, func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := traces.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	h := newHarnessWrapped(t, Config{}, traces.Middleware("installation"))
+	h.mock.set("a", completion("served-model", "ok"))
+	const id = "13579bdf02468ace13579bdf02468ace"
+	reply := enter(t, h, map[string]string{"traceparent": "00-" + id + "-13579bdf02468ace-00"}, entryChat)
+	if reply.status != http.StatusOK {
+		t.Fatal(reply)
+	}
+	event, err := events.UsageEvent(h.sink.await(t, 1)[0])
+	if err != nil || event == nil || event.TraceID != id {
+		t.Fatalf("accounting lost the unsampled trace: event=%+v error=%v", event, err)
+	}
+}
 
 func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 	const (

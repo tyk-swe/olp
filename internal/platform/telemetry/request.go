@@ -3,7 +3,6 @@ package telemetry
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -11,10 +10,26 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/surface"
 )
 
-var canonicalRequestID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+type requestIDKey struct{}
+
+func RequestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey{}).(string)
+	if id == "" {
+		return ids.New()
+	}
+	return id
+}
+
+func withRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), requestIDKey{}, ids.New())
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 type contextKey struct{}
 
@@ -34,6 +49,15 @@ func RequestFromContext(ctx context.Context) *RequestTrace {
 		return t
 	}
 	return &RequestTrace{span: trace.SpanFromContext(ctx)}
+}
+
+func LinkedRequest(ctx context.Context) *RequestTrace {
+	span := trace.SpanFromContext(ctx)
+	if !span.SpanContext().IsValid() {
+		return nil
+	}
+	parent, _ := ctx.Value(contextKey{}).(*RequestTrace)
+	return &RequestTrace{span: span, propagateUpstream: parent != nil && parent.propagateUpstream}
 }
 
 func (t *RequestTrace) SpanContext() trace.SpanContext {
@@ -109,14 +133,12 @@ func admittedRequest(tracer trace.Tracer, installationID string, propagation Pro
 		classified := surface.Of(r.URL.Path)
 		attrs := []attribute.KeyValue{
 			gatewayObserved,
+			attribute.String("olp.request_id", RequestID(parent)),
 			attribute.String("olp.installation_id", installationID),
 			attribute.String("olp.surface", classified.Name),
 		}
 		if !classified.Inference {
 			attrs = append(attrs, attribute.String("olp.operation", "management"))
-		}
-		if id := r.Header.Get("X-Request-Id"); canonicalRequestID.MatchString(id) {
-			attrs = append(attrs, attribute.String("olp.request_id", id))
 		}
 		ctx, span := tracer.Start(parent, "request", trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(attrs...))
 		defer span.End()

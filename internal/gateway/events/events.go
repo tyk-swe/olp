@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -16,6 +18,7 @@ import (
 // Envelope is the single terminal, metadata-only record of one inference
 // request. It never carries prompts, outputs, tool data, headers, or secrets.
 type Envelope struct {
+	SpanContext       trace.SpanContext
 	CacheLookupReason usage.CacheLookupReason
 	CacheResult       string
 	ClientIP          string
@@ -291,5 +294,10 @@ func (l LogSink) Terminal(e Envelope) {
 	if e.Usage != nil {
 		args = append(args, slog.Int64("input_tokens", e.Usage.InputTokens), slog.Int64("output_tokens", e.Usage.OutputTokens))
 	}
-	l.Log.Info("inference request", args...)
+	ctx := context.Background()
+	if e.SpanContext.IsValid() {
+		l.Log.InfoContext(trace.ContextWithSpanContext(ctx, e.SpanContext), "inference request", args...)
+		return
+	}
+	l.Log.InfoContext(ctx, "inference request", args...)
 }

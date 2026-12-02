@@ -252,7 +252,8 @@ func (s *Server) settlementTemplate(x *Call, p *Pin, surface, lineOperation stri
 	fact.CardPinned = true
 	accountingID := x.request.accountingID()
 	event, err := events.UsageEvent(events.Envelope{
-		RequestID: accountingID, AccountingID: accountingID, KeyID: x.keyID,
+		SpanContext: x.request.trace.SpanContext(),
+		RequestID:   accountingID, AccountingID: accountingID, KeyID: x.keyID,
 		EndUserDigest: x.endUserDigest, Origin: usage.OriginBatchSettlement, ParentRequestID: accountingID,
 		BudgetGroupID: x.budgetGroupID, Attribution: x.attribution,
 		EvaluatorGuardrailID: x.evaluatorGuardrailID, GuardrailDecisions: x.guard.evidence(),

@@ -15949,9 +15949,15 @@ type RequestDetailResponse struct {
 	StorageByteSeconds nullable.Nullable[string] `json:"storage_byte_seconds,omitempty"`
 	Surface            string                    `json:"surface"`
 	TotalLatencyMs     nullable.Nullable[int64]  `json:"total_latency_ms,omitempty"`
-	TrainingTokens     nullable.Nullable[int64]  `json:"training_tokens,omitempty"`
-	Unpriced           nullable.Nullable[bool]   `json:"unpriced,omitempty"`
-	UsageComplete      nullable.Nullable[bool]   `json:"usage_complete,omitempty"`
+
+	// TraceId The W3C trace ID when gateway tracing was enabled.
+	TraceId *string `json:"trace_id,omitempty"`
+
+	// TraceUrl HTTPS link to this trace when the installation has configured a trace URL template.
+	TraceUrl       *string                  `json:"trace_url,omitempty"`
+	TrainingTokens nullable.Nullable[int64] `json:"training_tokens,omitempty"`
+	Unpriced       nullable.Nullable[bool]  `json:"unpriced,omitempty"`
+	UsageComplete  nullable.Nullable[bool]  `json:"usage_complete,omitempty"`
 }
 
 // RequestDetailResponseBudgetBoundary Present for a cost-budget refusal: identifies the exhausted hierarchy level without retaining labels, digests or owner IDs.

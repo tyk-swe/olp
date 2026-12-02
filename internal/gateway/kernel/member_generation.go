@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/consumerauth"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -41,7 +40,7 @@ type MemberTrail struct {
 
 func (s *Server) MemberGeneration(r *http.Request, member Member) *MemberGeneration {
 	x := newCall(
-		request{id: ids.New(), minted: true, clientIP: consumerauth.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.deps.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())},
+		request{id: telemetry.RequestID(r.Context()), minted: true, clientIP: consumerauth.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.deps.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())},
 		noFamily,
 		callIdentity{actor: "playground", userID: member.UserID},
 		callLineage{origin: usage.OriginPlayground},

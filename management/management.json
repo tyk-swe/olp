@@ -67037,6 +67037,16 @@
           },
           {
             "properties": {
+              "trace_id": {
+                "description": "The W3C trace ID when gateway tracing was enabled.",
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$"
+              },
+              "trace_url": {
+                "description": "HTTPS link to this trace when the installation has configured a trace URL template.",
+                "type": "string",
+                "format": "uri"
+              },
               "cache_lookup_reason": {
                 "description": "Reason observed when deciding whether to look up an exact response cache entry. Absent for ordinary misses, hits, and bypasses without a recorded reason.",
                 "type": "string",

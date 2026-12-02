@@ -90,6 +90,9 @@ func UsageEvent(e Envelope) (*usage.Event, error) {
 		PayloadCaptured:      e.PayloadCaptured,
 		Attempts:             make([]usage.Attempt, 0, len(e.Attempts)),
 	}
+	if e.SpanContext.IsValid() {
+		event.TraceID = e.SpanContext.TraceID().String()
+	}
 	for index := range e.Attempts {
 		attempt, err := UsageAttempt(e, index)
 		if err != nil {

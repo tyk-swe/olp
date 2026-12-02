@@ -2,6 +2,7 @@ package observability
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -9,6 +10,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
 
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -37,7 +40,46 @@ func NewHandler(cache *Cache, live ...prometheus.Collector) (*Handler, error) {
 			return nil, err
 		}
 	}
-	return &Handler{cache: cache, metrics: promhttp.HandlerFor(registry, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError})}, nil
+	return &Handler{cache: cache, metrics: scrapeHandler(registry)}, nil
+}
+
+func scrapeHandler(registry *prometheus.Registry) http.Handler {
+	formats := expfmt.DefaultOpenMetricsAcceptedFormats()
+	opts := promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError, AcceptedFormats: formats}
+	metrics := promhttp.HandlerFor(registry, opts)
+	protobuf := promhttp.HandlerFor(prometheus.GathererFunc(func() ([]*dto.MetricFamily, error) {
+		families, err := registry.Gather()
+		for _, family := range families {
+			switch family.GetName() {
+			case "olp_request_duration_seconds", "olp_attempt_duration_seconds":
+				for _, m := range family.Metric {
+					removeDurationExemplar(m.GetHistogram())
+				}
+			}
+		}
+		return families, err
+	}), opts)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch expfmt.NegotiateAccept(r.Header, formats...).FormatType() {
+		case expfmt.TypeProtoDelim, expfmt.TypeProtoText, expfmt.TypeProtoCompact:
+			protobuf.ServeHTTP(w, r)
+		default:
+			metrics.ServeHTTP(w, r)
+		}
+	})
+}
+
+func removeDurationExemplar(histogram *dto.Histogram) {
+	for i, bucket := range histogram.GetBucket() {
+		if bucket.Exemplar == nil {
+			continue
+		}
+		if math.IsInf(bucket.GetUpperBound(), 1) {
+			histogram.Bucket = histogram.Bucket[:i]
+			return
+		}
+		bucket.Exemplar = nil
+	}
 }
 
 func (h *Handler) ServeMux() *http.ServeMux {

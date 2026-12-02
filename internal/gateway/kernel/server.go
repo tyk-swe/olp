@@ -298,10 +298,11 @@ func (s *Server) mintedRequest(clientIP string, release *release.Release) reques
 // begin assigns the request identity, pins the release, and sets the
 // headers every inference response carries.
 func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
+	durableID := telemetry.RequestID(r.Context())
 	id := r.Header.Get("X-Request-Id")
 	minted := !requestIDPattern.MatchString(id)
 	if minted {
-		id = ids.New()
+		id = durableID
 	}
 	h := w.Header()
 	h.Set("X-Request-Id", id)
@@ -317,7 +318,7 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
 		measured = &ingress.MeasuredBody{ReadCloser: r.Body, Declared: r.ContentLength}
 		r.Body = measured
 	}
-	return request{permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")), cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true", callerCredential: readCallerCredential(r.Header), body: measured, id: id, minted: minted, clientIP: consumerauth.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted}
+	return request{permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")), cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true", callerCredential: readCallerCredential(r.Header), body: measured, id: id, durableID: durableID, minted: minted, clientIP: consumerauth.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted}
 }
 
 func (s *Server) BrowserOriginAllowed(r *http.Request) bool {
