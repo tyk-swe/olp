@@ -54,12 +54,13 @@ type detail struct {
 }
 
 var detailQuery = "SELECT " + recordColumns + ",pr.name,u.email," +
-	"(SELECT count(*) FROM olp.provider_models m WHERE m.provider_id=p.id)," +
-	"(SELECT count(*) FROM olp.provider_models m WHERE m.provider_id=p.id AND m.enabled)," +
-	"(SELECT coalesce(sum(jsonb_array_length(m.capabilities)),0) FROM olp.provider_models m WHERE m.provider_id=p.id)," +
-	"(SELECT count(*) FROM olp.provider_models m,jsonb_array_elements(m.capabilities) c WHERE m.provider_id=p.id AND c->>'source'='certified')," +
+	"COALESCE(pm.model_count,0),COALESCE(pm.enabled_model_count,0),COALESCE(pm.capability_count,0),COALESCE(pm.certified_capability_count,0)," +
 	"d.credential_id::text,dc.version,EXISTS(SELECT 1 FROM olp.provider_slots available JOIN olp.provider_credentials secret ON secret.id=available.credential_id WHERE available.provider_id=p.id AND available.enabled AND secret.revoked_at IS NULL),rc.id::text,rc.version" +
 	" FROM olp.providers p JOIN olp.users u ON u.id=p.created_by LEFT JOIN olp.projects pr ON pr.id=p.project_id" +
+	" LEFT JOIN LATERAL (SELECT count(*) AS model_count,count(*) FILTER (WHERE m.enabled) AS enabled_model_count," +
+	"COALESCE(sum(jsonb_array_length(m.capabilities)),0)::bigint AS capability_count," +
+	"COALESCE(sum((SELECT count(*) FROM jsonb_array_elements(m.capabilities) c WHERE c->>'source'='certified')),0)::bigint AS certified_capability_count" +
+	" FROM olp.provider_models m WHERE m.provider_id=p.id) pm ON true" +
 	" LEFT JOIN olp.provider_slots d ON d.provider_id=p.id AND d.is_default" +
 	" LEFT JOIN olp.provider_credentials dc ON dc.id=d.credential_id" +
 	" LEFT JOIN olp.provider_revisions r ON r.id=p.active_revision_id" +

@@ -73,15 +73,14 @@ func (m *Manager) AuthorizeAgentResource(a keyauthority.Authority, scope, id, re
 	if !a.AllowsResource(scope, id, project, now) {
 		return problem.Forbidden()
 	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if !m.authority.loaded || now.Sub(m.authority.readAt) > AuthorityStaleAfter {
+	auth := m.currentAuthority()
+	if !auth.loaded || now.Sub(auth.readAt) > AuthorityStaleAfter {
 		return ErrStaleAuthority
 	}
-	if !m.authority.currentAgentPrincipal(a, scope, id, project, now, newAgentWork) {
+	if !auth.currentAgentPrincipal(a, scope, id, project, now, newAgentWork) {
 		return problem.Forbidden()
 	}
-	resource, ok := m.authority.agentResources[id]
+	resource, ok := auth.agentResources[id]
 	if !ok || resource.ProjectID != project || !resource.Revisions[revision] || (scope == "tools" && resource.Kind != "toolset") || (scope == "agents" && resource.Kind != "agent") {
 		return problem.Forbidden()
 	}
@@ -165,15 +164,14 @@ func (m *Manager) AuthorizeMCPTool(a keyauthority.Authority, id, revision, proje
 	if !a.AllowsResource("tools", id, project, now) {
 		return problem.Forbidden()
 	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if !m.authority.loaded || now.Sub(m.authority.readAt) > AuthorityStaleAfter {
+	auth := m.currentAuthority()
+	if !auth.loaded || now.Sub(auth.readAt) > AuthorityStaleAfter {
 		return ErrStaleAuthority
 	}
-	if !m.authority.currentAgentPrincipal(a, "tools", id, project, now, newAgentWork) {
+	if !auth.currentAgentPrincipal(a, "tools", id, project, now, newAgentWork) {
 		return problem.Forbidden()
 	}
-	toolset, ok := m.authority.mcpTools[revision]
+	toolset, ok := auth.mcpTools[revision]
 	if !ok || toolset.PublicationID != id || toolset.ProjectID != project {
 		return problem.Forbidden()
 	}

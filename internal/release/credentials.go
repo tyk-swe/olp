@@ -40,13 +40,11 @@ type Credentials interface {
 // Eligibility reports whether a credential version may serve as of the last
 // authority read.
 func (m *Manager) Eligibility(credentialID string) routing.Eligibility {
-	m.mu.RLock()
-	if !m.authority.loaded || time.Since(m.authority.readAt) > AuthorityStaleAfter {
-		m.mu.RUnlock()
+	a := m.currentAuthority()
+	if !a.loaded || time.Since(a.readAt) > AuthorityStaleAfter {
 		return routing.StaleAuthority
 	}
-	eligibility := m.authority.ineligible[credentialID]
-	m.mu.RUnlock()
+	eligibility := a.ineligible[credentialID]
 	if eligibility != routing.Eligible {
 		return eligibility
 	}

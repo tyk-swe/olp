@@ -34,9 +34,7 @@ func (m *Manager) authenticateTaskCapability(ctx context.Context, digest []byte)
 	if err := m.authorizeAgentTask(record.KeyID, record.ProjectID, record.PublicationID, record.RevisionID, record.WorkloadRevision, record.CallerExpires, newAgentWork); err != nil {
 		return nil, err
 	}
-	m.mu.RLock()
-	policy, principal, snapshot, principalExpires, ok := m.authority.taskCapabilityPrincipal(record.KeyID, record.WorkloadRevision, record.CallerExpires)
-	m.mu.RUnlock()
+	policy, principal, snapshot, principalExpires, ok := m.currentAuthority().taskCapabilityPrincipal(record.KeyID, record.WorkloadRevision, record.CallerExpires)
 	if !ok {
 		return nil, ErrInvalidKey
 	}

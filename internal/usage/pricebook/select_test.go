@@ -118,3 +118,31 @@ func TestMediaQuoteAndSettlementUseTheirOwnAmountLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestPinnedCacheKeyRequiresFullyPinnedInputsWithoutCommitment(t *testing.T) {
+	t.Parallel()
+	rev := "rev-1"
+	prev := "prev-1"
+	commit := "commit-1"
+	full := routingPin{
+		pinned:             true,
+		pricingRevisionID:  &rev,
+		providerRevisionID: &prev,
+		discountPinned:     true,
+		rateCardPinned:     true,
+		commitmentPinned:   true,
+	}
+	if _, ok := pinnedCacheKey("prov", "gpt-5", "chat", full); !ok {
+		t.Fatal("fully pinned attempt without commitment should be cacheable")
+	}
+	withCommit := full
+	withCommit.commitmentID = &commit
+	if _, ok := pinnedCacheKey("prov", "gpt-5", "chat", withCommit); ok {
+		t.Fatal("attempt with active commitment must not be cached")
+	}
+	unpinned := full
+	unpinned.rateCardPinned = false
+	if _, ok := pinnedCacheKey("prov", "gpt-5", "chat", unpinned); ok {
+		t.Fatal("unpinned rate card must not be cached")
+	}
+}

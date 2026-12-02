@@ -74,33 +74,45 @@ func New(cfg Config) *Server {
 }
 
 func PrepareInstallation(ctx context.Context, pool *pgxpool.Pool, installation string, auth *secrets.AuthKey, keys *secrets.KeyRing) error {
+	expected := auth.Digest(secrets.InstallationDigest, "identity")
+	var fingerprint []byte
+	var active *int
+	if err := pool.QueryRow(ctx, "SELECT auth_fingerprint,active_key_version FROM olp.installation WHERE singleton").Scan(&fingerprint, &active); err != nil {
+		return err
+	}
+	if err := checkInstallationKeys(fingerprint, expected, active, keys.Active); err != nil {
+		return err
+	}
+	if fingerprint != nil && active != nil {
+		_, err := keys.VerifyAll(ctx, pool, installation)
+		return err
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
-	var fingerprint []byte
-	var active *int
 	if err = tx.QueryRow(ctx, "SELECT auth_fingerprint,active_key_version FROM olp.installation WHERE singleton FOR UPDATE").Scan(&fingerprint, &active); err != nil {
 		return err
 	}
-	expected := auth.Digest(secrets.InstallationDigest, "identity")
-	if fingerprint != nil && !hmac.Equal(fingerprint, expected) {
-		return errors.New("authentication key does not match the installation")
+	if err = checkInstallationKeys(fingerprint, expected, active, keys.Active); err != nil {
+		return err
 	}
-	if active != nil && *active != keys.Active {
-		return errors.New("master key active version differs; run master-key reencrypt or reload the current ring")
-	}
-	// Authenticate every record, including expired replays and old key versions,
-	// before admitting writes.
 	if _, err = keys.VerifyAll(ctx, tx, installation); err != nil {
 		return err
 	}
 	if err = database.BindInstallationKeys(ctx, tx, expected, keys.Active); err != nil {
 		return err
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return err
+	return tx.Commit(ctx)
+}
+
+func checkInstallationKeys(fingerprint, expected []byte, active *int, wantActive int) error {
+	if fingerprint != nil && !hmac.Equal(fingerprint, expected) {
+		return errors.New("authentication key does not match the installation")
+	}
+	if active != nil && *active != wantActive {
+		return errors.New("master key active version differs; run master-key reencrypt or reload the current ring")
 	}
 	return nil
 }
@@ -276,6 +288,18 @@ func (s *Server) begin(r *http.Request) (pgx.Tx, error) {
 	}
 	if _, err = tx.Exec(r.Context(), "SELECT id FROM olp.installation WHERE singleton FOR UPDATE"); err != nil {
 		tx.Rollback(context.WithoutCancel(r.Context()))
+		return nil, err
+	}
+	return tx, nil
+}
+
+func (s *Server) beginShared(r *http.Request) (pgx.Tx, error) {
+	tx, err := s.Pool.Begin(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(r.Context(), "SELECT id FROM olp.installation WHERE singleton FOR KEY SHARE"); err != nil {
+		_ = tx.Rollback(context.WithoutCancel(r.Context()))
 		return nil, err
 	}
 	return tx, nil

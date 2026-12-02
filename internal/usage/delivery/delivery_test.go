@@ -238,3 +238,32 @@ func TestRunWriterPipelinesReadyEventsUpToBatchLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestDeliveryCheckCachesHealthyVerdictAndFailsClosedOnLoss(t *testing.T) {
+	t.Parallel()
+	d := NewDelivery(nil, "test", "", 4, &completeness.LossCounters{}, slog.New(slog.DiscardHandler))
+	d.started.Store(true)
+	var calls int
+	var fail error
+	d.checkHealth = func(context.Context) error {
+		calls++
+		return fail
+	}
+	if err := d.Check(t.Context()); err != nil {
+		t.Fatalf("first Check: %v", err)
+	}
+	if err := d.Check(t.Context()); err != nil {
+		t.Fatalf("cached Check: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1 (cached healthy check)", calls)
+	}
+	fail = completeness.ErrIncompleteBudgetAccounting
+	d.countLoss(&d.dropped, 1)
+	if err := d.Check(t.Context()); !errors.Is(err, completeness.ErrIncompleteBudgetAccounting) {
+		t.Fatalf("Check after local loss = %v, want ErrIncompleteBudgetAccounting", err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls after loss = %d, want 2", calls)
+	}
+}

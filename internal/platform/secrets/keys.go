@@ -15,8 +15,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/secretstore"
@@ -80,7 +82,7 @@ func DecodeKey(raw string) ([]byte, error) {
 
 type KeyRing struct {
 	Active int
-	keys   map[int][]byte
+	aeads  map[int]cipher.AEAD
 }
 
 func (k *KeyRing) String() string { return "KeyRing([REDACTED])" }
@@ -110,16 +112,9 @@ func ParseRingWithUnwrapper(ctx context.Context, data []byte, unwrapper KeyUnwra
 	if oif.DecodeStrict(data, &doc) != nil || doc.Active < 1 || len(doc.Keys) < 1 || len(doc.Keys) > 32 {
 		return nil, errors.New("invalid master key ring")
 	}
-	ring := &KeyRing{Active: doc.Active, keys: map[int][]byte{}}
-	defer func() {
-		if resultErr != nil {
-			for _, key := range ring.keys {
-				clear(key)
-			}
-		}
-	}()
+	ring := &KeyRing{Active: doc.Active, aeads: make(map[int]cipher.AEAD, len(doc.Keys))}
 	for _, entry := range doc.Keys {
-		if ctx.Err() != nil || entry.Version < 1 || ring.keys[entry.Version] != nil || (entry.Key == nil) == (entry.Wrapped == nil) {
+		if ctx.Err() != nil || entry.Version < 1 || ring.aeads[entry.Version] != nil || (entry.Key == nil) == (entry.Wrapped == nil) {
 			return nil, errors.New("invalid master key entry")
 		}
 		var key []byte
@@ -138,49 +133,77 @@ func ParseRingWithUnwrapper(ctx context.Context, data []byte, unwrapper KeyUnwra
 			clear(key)
 			return nil, errors.New("invalid master key entry")
 		}
-		ring.keys[entry.Version] = key
+		block, cipherErr := aes.NewCipher(key)
+		clear(key)
+		if cipherErr != nil {
+			return nil, errors.New("invalid master key entry")
+		}
+		gcm, gcmErr := cipher.NewGCM(block)
+		if gcmErr != nil {
+			return nil, errors.New("invalid master key entry")
+		}
+		ring.aeads[entry.Version] = gcm
 	}
-	if ring.keys[ring.Active] == nil {
+	if ring.aeads[ring.Active] == nil {
 		return nil, errors.New("missing active master key")
 	}
 	return ring, nil
 }
-func (k *KeyRing) Has(version int) bool { return k.keys[version] != nil }
+func (k *KeyRing) Has(version int) bool { return k.aeads[version] != nil }
 func (k *KeyRing) aead(version int) (cipher.AEAD, error) {
-	b := k.keys[version]
-	if b == nil {
+	a := k.aeads[version]
+	if a == nil {
 		return nil, errors.New("required master key is missing")
 	}
-	block, err := aes.NewCipher(b)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
+	return a, nil
 }
-func aad(installation string, purpose SealPurpose, id string) []byte {
-	b, _ := json.Marshal([]string{"olp-secret-v1", installation, purpose.name, id})
-	return b
+func appendJSONString(dst []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < 0x20 || b >= 0x80 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
+			encoded, _ := json.Marshal(s)
+			return append(dst, encoded...)
+		}
+	}
+	dst = append(dst, '"')
+	dst = append(dst, s...)
+	return append(dst, '"')
+}
+func appendJSONTuple4(dst []byte, a, b, c, d string) []byte {
+	dst = append(dst, '[')
+	dst = appendJSONString(dst, a)
+	dst = append(dst, ',')
+	dst = appendJSONString(dst, b)
+	dst = append(dst, ',')
+	dst = appendJSONString(dst, c)
+	dst = append(dst, ',')
+	dst = appendJSONString(dst, d)
+	return append(dst, ']')
 }
 func (k *KeyRing) Seal(installation string, purpose SealPurpose, id string, data []byte) ([]byte, error) {
 	a, err := k.aead(k.Active)
 	if err != nil {
 		return nil, err
 	}
-	nonce := make([]byte, a.NonceSize())
-	if _, err = rand.Read(nonce); err != nil {
+	nonceSize := a.NonceSize()
+	out := make([]byte, nonceSize, nonceSize+len(data)+a.Overhead())
+	if _, err = rand.Read(out); err != nil {
 		return nil, err
 	}
-	return a.Seal(nonce, nonce, data, aad(installation, purpose, id)), nil
+	var aadBuf [192]byte
+	return a.Seal(out, out, data, appendJSONTuple4(aadBuf[:0], "olp-secret-v1", installation, purpose.name, id)), nil
 }
 func (k *KeyRing) Open(installation string, purpose SealPurpose, id string, version int, data []byte) ([]byte, error) {
 	a, err := k.aead(version)
 	if err != nil {
 		return nil, err
 	}
-	if len(data) < a.NonceSize()+a.Overhead() {
+	nonceSize := a.NonceSize()
+	if len(data) < nonceSize+a.Overhead() {
 		return nil, errors.New("invalid encrypted secret")
 	}
-	out, err := a.Open(nil, data[:a.NonceSize()], data[a.NonceSize():], aad(installation, purpose, id))
+	var aadBuf [192]byte
+	out, err := a.Open(nil, data[:nonceSize], data[nonceSize:], appendJSONTuple4(aadBuf[:0], "olp-secret-v1", installation, purpose.name, id))
 	if err != nil {
 		return nil, errors.New("encrypted secret authentication failed")
 	}
@@ -190,16 +213,33 @@ func (k *KeyRing) Open(installation string, purpose SealPurpose, id string, vers
 type AuthKey struct {
 	key          []byte
 	installation string
+	pool         sync.Pool
 }
 
 func (a *AuthKey) String() string { return "AuthKey([REDACTED])" }
 func NewAuthKey(key []byte, installation string) *AuthKey {
-	return &AuthKey{key: append([]byte(nil), key...), installation: installation}
+	copied := append([]byte(nil), key...)
+	auth := &AuthKey{key: copied, installation: installation}
+	auth.pool.New = func() any {
+		return hmac.New(sha256.New, copied)
+	}
+	return auth
 }
 func (a *AuthKey) Digest(purpose DigestPurpose, value string) []byte {
-	h := hmac.New(sha256.New, a.key)
-	b, _ := json.Marshal([]string{"olp-auth-v1", a.installation, purpose.name, value})
-	h.Write(b)
-	return h.Sum(nil)
+	var h hash.Hash
+	if a.pool.New != nil {
+		if pooled, ok := a.pool.Get().(hash.Hash); ok {
+			h = pooled
+			h.Reset()
+			defer a.pool.Put(h)
+		}
+	}
+	if h == nil {
+		h = hmac.New(sha256.New, a.key)
+	}
+	var buf [256]byte
+	payload := appendJSONTuple4(buf[:0], "olp-auth-v1", a.installation, purpose.name, value)
+	_, _ = h.Write(payload)
+	return h.Sum(make([]byte, 0, sha256.Size))
 }
 func Token() string { return rand.Text() }

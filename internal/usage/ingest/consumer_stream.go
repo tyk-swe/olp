@@ -105,9 +105,19 @@ func (r *consumerRun) autoClaim(ctx context.Context, start string) (*autoClaimPa
 // a context that outlives shutdown: the work is already durable, and leaving
 // the entry pending would only earn a duplicate delivery later.
 func (r *consumerRun) acknowledge(ctx context.Context, id string) error {
+	return r.acknowledgeBatch(ctx, []string{id})
+}
+
+func (r *consumerRun) acknowledgeBatch(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	command, cancel := context.WithTimeout(context.WithoutCancel(ctx), consumerCommandTimeout)
 	defer cancel()
-	reply, err := r.evalScript(command, ackDeleteScript, "1", r.stream, consumerGroup, id)
+	args := make([]string, 0, len(ids)+2)
+	args = append(args, r.stream, consumerGroup)
+	args = append(args, ids...)
+	reply, err := r.evalScript(command, ackDeleteScript, "1", args...)
 	if err != nil {
 		return fmt.Errorf("acknowledge request metadata delivery: %w", err)
 	}
@@ -115,9 +125,10 @@ func (r *consumerRun) acknowledge(ctx context.Context, id string) error {
 	if !ok || len(counts) != 2 {
 		return protocolError("invalid stream acknowledgement reply")
 	}
+	limit := int64(len(ids))
 	for _, count := range counts {
 		value, ok := count.(int64)
-		if !ok || value < 0 || value > 1 {
+		if !ok || value < 0 || value > limit {
 			return protocolError("invalid stream acknowledgement reply")
 		}
 	}

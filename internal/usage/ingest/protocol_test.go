@@ -340,3 +340,39 @@ func TestSingleAttemptMarkersMatchWindowSemantics(t *testing.T) {
 		})
 	}
 }
+
+func TestAcknowledgeBatchSendsSingleEvalSHAWithAllIDs(t *testing.T) {
+	t.Parallel()
+	client := &fakeStreamClient{handler: func(args []string) (any, error) {
+		return []any{int64(3), int64(3)}, nil
+	}}
+	run := &consumerRun{client: client, stream: "olp:stream", consumer: "c1", policy: defaultConsumerPolicy()}
+	if err := run.acknowledgeBatch(t.Context(), []string{"1-0", "2-0", "3-0"}); err != nil {
+		t.Fatalf("acknowledgeBatch: %v", err)
+	}
+	if len(client.commands) != 1 {
+		t.Fatalf("command count = %d, want 1", len(client.commands))
+	}
+	want := []string{"EVALSHA", ackDeleteScript.digest, "1", "olp:stream", consumerGroup, "1-0", "2-0", "3-0"}
+	if !slices.Equal(client.commands[0], want) {
+		t.Fatalf("command = %v, want %v", client.commands[0], want)
+	}
+}
+
+func TestSumFactChargesMatchesExactDecimalTotals(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	c1, c2 := "0.0000015", "0.0000025"
+	b1 := "0.000004"
+	delta, err := sumFactCharges(now, []factCharge{
+		{billable: true, cost: &c1, charge: &b1},
+		{billable: true, cost: &c2, cacheBudgetCost: "0.000001", uncharged: true},
+		{billable: true, unpriced: true, uncharged: true, budgetExempt: true},
+	})
+	if err != nil {
+		t.Fatalf("sumFactCharges: %v", err)
+	}
+	if delta.Cost != "0.000005" || delta.Charge != "0.000004" || delta.Unpriced != 0 || delta.Uncharged != 1 {
+		t.Fatalf("delta = %+v, want cost=0.000005 charge=0.000004 unpriced=0 uncharged=1", delta)
+	}
+}

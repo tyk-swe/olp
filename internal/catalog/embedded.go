@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/signing"
@@ -49,6 +50,24 @@ func Load(document, signature []byte, keys signing.Keyring) (*Signed, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reference catalog signature: %w", err)
 	}
+	return decodeVerifiedCatalog(document, keyID)
+}
+
+var embeddedLoaded atomic.Pointer[Signed]
+
+var verifiedEmbedded = sync.OnceValues(func() (string, error) {
+	keys, err := signing.Trusted()
+	if err != nil {
+		return "", err
+	}
+	keyID, err := keys.Verify(document, signature)
+	if err != nil {
+		return "", fmt.Errorf("reference catalog signature: %w", err)
+	}
+	return keyID, nil
+})
+
+func decodeVerifiedCatalog(document []byte, keyID string) (*Signed, error) {
 	c, err := Decode(document)
 	if err != nil {
 		return nil, err
@@ -80,11 +99,16 @@ func Load(document, signature []byte, keys signing.Keyring) (*Signed, error) {
 // Embedded is the catalog this release ships, verified against the keys this
 // build trusts. A process refuses to start when it does not verify.
 var Embedded = sync.OnceValues(func() (*Signed, error) {
-	keys, err := signing.Trusted()
+	keyID, err := verifiedEmbedded()
 	if err != nil {
 		return nil, err
 	}
-	return Load(document, signature, keys)
+	signed, err := decodeVerifiedCatalog(document, keyID)
+	if err != nil {
+		return nil, err
+	}
+	embeddedLoaded.Store(signed)
+	return signed, nil
 })
 
 // EmbeddedEstimation is the estimation factors of the catalog this release
@@ -92,12 +116,11 @@ var Embedded = sync.OnceValues(func() (*Signed, error) {
 // only these, so the rest of the catalog is not kept: holding every model in
 // each process that estimates would cost its allocation-heavy work.
 var EmbeddedEstimation = sync.OnceValues(func() ([]Estimation, error) {
-	keys, err := signing.Trusted()
-	if err != nil {
-		return nil, err
+	if loaded := embeddedLoaded.Load(); loaded != nil {
+		return loaded.Catalog.Estimation, nil
 	}
-	if _, err := keys.Verify(document, signature); err != nil {
-		return nil, fmt.Errorf("reference catalog signature: %w", err)
+	if _, err := verifiedEmbedded(); err != nil {
+		return nil, err
 	}
 	var section struct {
 		Estimation []Estimation `json:"estimation"`

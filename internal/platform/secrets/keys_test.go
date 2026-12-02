@@ -6,10 +6,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"os"
@@ -192,5 +195,37 @@ func TestRingOpensCiphertextFromRetiredKeyVersion(t *testing.T) {
 	}
 	if _, err := rotated.Open("install-a", ProviderCredential, "record-1", 1, []byte("short")); err == nil {
 		t.Fatal("truncated ciphertext opened")
+	}
+}
+
+func TestDigestAndAADMatchJSONMarshalByteForByte(t *testing.T) {
+	key := bytes.Repeat([]byte{0x42}, 32)
+	inputs := []string{
+		"",
+		"olp_abc123_secretXYZ",
+		`quote"and\slash`,
+		"<tag>&value",
+		"ctrl\x00\n\t\x1f",
+		"unicode-日本語-\u2028-\u2029",
+		string([]byte{0xff, 0xfe}),
+	}
+	for _, installation := range []string{"install-1", "inst<1>&\"x"} {
+		auth := NewAuthKey(key, installation)
+		for _, value := range inputs {
+			h := hmac.New(sha256.New, key)
+			expectedPayload, _ := json.Marshal([]string{"olp-auth-v1", installation, APIKeyDigest.name, value})
+			h.Write(expectedPayload)
+			want := h.Sum(nil)
+			got := auth.Digest(APIKeyDigest, value)
+			if !bytes.Equal(got, want) {
+				t.Fatalf("Digest(%q, %q) mismatch", installation, value)
+			}
+			var aadBuf [192]byte
+			gotAAD := appendJSONTuple4(aadBuf[:0], "olp-secret-v1", installation, ProviderCredential.name, value)
+			wantAAD, _ := json.Marshal([]string{"olp-secret-v1", installation, ProviderCredential.name, value})
+			if !bytes.Equal(gotAAD, wantAAD) {
+				t.Fatalf("AAD(%q, %q) = %q, want %q", installation, value, gotAAD, wantAAD)
+			}
+		}
 	}
 }

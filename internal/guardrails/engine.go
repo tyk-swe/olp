@@ -297,7 +297,13 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 			continue
 		}
 		started := time.Now()
-		bounded, cancel := context.WithTimeout(ctx, time.Duration(r.definition.TimeoutMS)*time.Millisecond)
+		timeout := time.Duration(r.definition.TimeoutMS) * time.Millisecond
+		_, isExternal := r.detector.(externalDetector)
+		bounded := ctx
+		var cancel context.CancelFunc
+		if isExternal {
+			bounded, cancel = context.WithTimeout(ctx, timeout)
+		}
 		evaluation := request
 		evaluation.Segments = result.Segments
 		if r.kind.compresses && len(request.CompressionExemptIDs) > 0 {
@@ -309,7 +315,9 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 				}
 			})
 			if len(evaluation.Segments) == 0 {
-				cancel()
+				if cancel != nil {
+					cancel()
+				}
 				ev.Outcome = guardrailpolicy.Skipped
 				result.Decisions = append(result.Decisions, ev)
 				continue
@@ -319,8 +327,14 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 		if err == nil {
 			err = bounded.Err()
 		}
-		cancel()
-		ev.LatencyMS = time.Since(started).Milliseconds()
+		if cancel != nil {
+			cancel()
+		}
+		elapsed := time.Since(started)
+		if !isExternal && err == nil && timeout > 0 && elapsed > timeout {
+			err = context.DeadlineExceeded
+		}
+		ev.LatencyMS = elapsed.Milliseconds()
 		if err == nil {
 			err = validateVerdict(verdict, evaluation.Segments)
 		}

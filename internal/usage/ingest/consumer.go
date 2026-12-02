@@ -116,7 +116,9 @@ type consumerRun struct {
 	policy   consumerPolicy
 	// groupLost records that a stream command found no consumer group, which
 	// no amount of retrying repairs. Only the loop that owns it reads it.
-	groupLost bool
+	groupLost       bool
+	pendingActivity Activity
+	activityDue     time.Time
 }
 
 func (c Consumer) Run(ctx context.Context) error {
@@ -126,6 +128,11 @@ func (c Consumer) Run(ctx context.Context) error {
 	}
 	run := &consumerRun{pool: c.Pool, client: c.Client, stream: c.Stream, consumer: c.Name, region: c.Region,
 		limiter: c.Limiter, log: c.Log, policy: policy}
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), consumerCommandTimeout)
+		defer cancel()
+		run.flushActivity(flushCtx)
+	}()
 
 	ownPendingStart, staleStart := "0-0", "0-0"
 	now := time.Now()
@@ -238,7 +245,7 @@ func (r *consumerRun) drainOwnPending(ctx context.Context, start string) recover
 		return recoveryPass{cursor: start, due: time.Now().Add(r.policy.ownPendingInterval), retry: true}
 	}
 	summary := r.processEntries(ctx, entries)
-	r.reportActivity(ctx, summary, true)
+	r.reportActivity(ctx, summary, true, len(entries) < r.policy.batchSize)
 	if len(entries) == r.policy.batchSize {
 		return recoveryPass{cursor: entries[len(entries)-1].ID, due: time.Now(), more: true, retry: summary.retry}
 	}
@@ -261,12 +268,10 @@ func (r *consumerRun) reclaimStale(ctx context.Context, start string) recoveryPa
 		return recoveryPass{cursor: start, due: time.Now().Add(r.policy.recoveryInterval), retry: true}
 	}
 	if len(page.Entries) > 0 {
-		if err := ReportConsumerActivity(ctx, r.pool, r.region, Activity{Reclaimed: int64(len(page.Entries))}); err != nil {
-			r.log.Warn("reclaimed request metadata counter was not recorded", "error", err)
-		}
+		r.pendingActivity.Reclaimed += int64(len(page.Entries))
 	}
 	summary := r.processEntries(ctx, page.Entries)
-	r.reportActivity(ctx, summary, true)
+	r.reportActivity(ctx, summary, true, page.NextStart == "0-0")
 	if page.NextStart != "0-0" {
 		return recoveryPass{cursor: page.NextStart, due: time.Now(), more: true, retry: summary.retry}
 	}
@@ -288,7 +293,7 @@ func (r *consumerRun) settleNew(ctx context.Context, ownPendingStart *string,
 		return false
 	}
 	summary := r.processEntries(ctx, entries)
-	r.reportActivity(ctx, summary, false)
+	r.reportActivity(ctx, summary, false, len(entries) < r.policy.batchSize)
 	if summary.stopped {
 		return true
 	}

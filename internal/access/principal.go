@@ -1,7 +1,6 @@
 package access
 
 import (
-	"context"
 	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
@@ -36,7 +35,8 @@ func (s *Server) Authenticate(r *http.Request, q database.Queryer) (authz.Princi
 	var p authz.Principal
 	p.Kind = "user"
 	p.Token = CookieValue(r, SessionCookie)
-	err := q.QueryRow(r.Context(), "SELECT "+UserColumns+",s.id::text FROM olp.sessions s JOIN olp.users u ON u.id=s.user_id WHERE s.digest=$1 AND s.expires_at>now() AND u.active AND u.oidc_authorized AND (s.auth_method<>'local' OR s.mfa_verified OR (NOT EXISTS(SELECT 1 FROM olp.mfa_factors f WHERE f.user_id=u.id) AND NOT COALESCE((SELECT value<>'false' FROM olp.settings WHERE key='auth.mfa_required'),false)))", s.Auth.Digest(secrets.SessionDigest, p.Token)).Scan(&p.ID, &p.Email, &p.DisplayName, &p.Role, &p.Active, &p.AccessScope, &p.ETag, &p.CreatedAt, &p.UpdatedAt, &p.SessionID)
+	var projectData, orgData []byte
+	err := q.QueryRow(r.Context(), "SELECT "+UserColumns+",s.id::text,COALESCE((SELECT jsonb_object_agg(m.project_id,m.role) FROM olp.effective_project_members m WHERE m.user_id=u.id),'{}'::jsonb),COALESCE((SELECT jsonb_object_agg(o.organization_id,o.role) FROM olp.organization_members o WHERE o.user_id=u.id),'{}'::jsonb) FROM olp.sessions s JOIN olp.users u ON u.id=s.user_id WHERE s.digest=$1 AND s.expires_at>now() AND u.active AND u.oidc_authorized AND (s.auth_method<>'local' OR s.mfa_verified OR (NOT EXISTS(SELECT 1 FROM olp.mfa_factors f WHERE f.user_id=u.id) AND NOT COALESCE((SELECT value<>'false' FROM olp.settings WHERE key='auth.mfa_required'),false)))", s.Auth.Digest(secrets.SessionDigest, p.Token)).Scan(&p.ID, &p.Email, &p.DisplayName, &p.Role, &p.Active, &p.AccessScope, &p.ETag, &p.CreatedAt, &p.UpdatedAt, &p.SessionID, &projectData, &orgData)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, problem.Fail(401, "authentication_required", "Sign in to continue.")
 	}
@@ -44,36 +44,20 @@ func (s *Server) Authenticate(r *http.Request, q database.Queryer) (authz.Princi
 		return p, err
 	}
 	p.AllProjects = p.AccessScope == "global"
-	if err = loadProjects(r.Context(), q, &p); err != nil {
+	var projects map[string]string
+	if err = json.Unmarshal(projectData, &projects); err != nil {
+		return p, err
+	}
+	if len(projects) > 0 {
+		p.Projects = projects
+	}
+	if err = decodeOrganizations(orgData, &p); err != nil {
 		return p, err
 	}
 	if r.Method != "GET" && r.Method != "HEAD" && !hmac.Equal([]byte(r.Header.Get(csrfHeader)), []byte(s.CSRF(p.Token))) {
 		return p, problem.Fail(403, "csrf_invalid", "Reload the console before trying again.")
 	}
 	return p, nil
-}
-
-func loadProjects(ctx context.Context, q database.Queryer, p *authz.Principal) error {
-	rows, err := q.Query(ctx, "SELECT project_id::text,role FROM olp.effective_project_members WHERE user_id=$1", p.ID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, role string
-		if err = rows.Scan(&id, &role); err != nil {
-			return err
-		}
-		if p.Projects == nil {
-			p.Projects = map[string]string{}
-		}
-		p.Projects[id] = role
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
-	return loadOrganizations(ctx, q, p, p.ID)
 }
 func managementBearer(r *http.Request) (string, bool) {
 	const prefix = "Bearer olpm_"
@@ -96,14 +80,15 @@ func (s *Server) machinePrincipal(r *http.Request, q database.Queryer, secret st
 	if len(parts) != 3 {
 		return p, problem.Fail(401, "authentication_required", "Sign in to continue.")
 	}
-	var digest, data, projectData, memberData []byte
+	var digest, data, projectData, memberData, orgData []byte
 	var live, allProjects bool
 	var creatorScope, creatorRole string
 	err := q.QueryRow(r.Context(), `SELECT t.id::text,t.name,t.scopes,t.digest,t.created_by::text,
 		t.expires_at>now() AND t.revoked_at IS NULL AND u.active AND u.oidc_authorized,
 		t.all_projects,t.project_ids,u.role,u.access_scope,
-		COALESCE((SELECT jsonb_object_agg(m.project_id,m.role) FROM olp.effective_project_members m WHERE m.user_id=u.id),'{}'::jsonb)
-		FROM olp.management_tokens t JOIN olp.users u ON u.id=t.created_by WHERE t.lookup_id=$1`, parts[1]).Scan(&p.ID, &p.DisplayName, &data, &digest, &p.Creator, &live, &allProjects, &projectData, &creatorRole, &creatorScope, &memberData)
+		COALESCE((SELECT jsonb_object_agg(m.project_id,m.role) FROM olp.effective_project_members m WHERE m.user_id=u.id),'{}'::jsonb),
+		CASE WHEN t.all_projects THEN COALESCE((SELECT jsonb_object_agg(o.organization_id,o.role) FROM olp.organization_members o WHERE o.user_id=u.id),'{}'::jsonb) ELSE '{}'::jsonb END
+		FROM olp.management_tokens t JOIN olp.users u ON u.id=t.created_by WHERE t.lookup_id=$1`, parts[1]).Scan(&p.ID, &p.DisplayName, &data, &digest, &p.Creator, &live, &allProjects, &projectData, &creatorRole, &creatorScope, &memberData, &orgData)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && (!live || !hmac.Equal(digest, s.Auth.Digest(secrets.ManagementTokenDigest, secret))) {
 		return p, problem.Fail(401, "authentication_required", "Sign in to continue.")
 	}
@@ -122,7 +107,7 @@ func (s *Server) machinePrincipal(r *http.Request, q database.Queryer, secret st
 	}
 	p = p.Delegated(scopes, creatorRole)
 	if allProjects {
-		if err = loadOrganizations(r.Context(), q, &p, p.Creator); err != nil {
+		if err = decodeOrganizations(orgData, &p); err != nil {
 			return p, err
 		}
 	}

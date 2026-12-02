@@ -61,30 +61,107 @@ func validGitLab(value string) bool {
 }
 
 type entityTemplate struct {
-	re    *regexp.Regexp
-	check func(string) bool
+	re        *regexp.Regexp
+	check     func(string) bool
+	prefilter func(string) bool
+}
+
+func containsASCIIFold(s, lowerNeedle string) bool {
+	n := len(lowerNeedle)
+	if n == 0 || len(s) < n {
+		return false
+	}
+	firstLower := lowerNeedle[0]
+	firstUpper := firstLower
+	if firstLower >= 'a' && firstLower <= 'z' {
+		firstUpper = firstLower - 'a' + 'A'
+	}
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		if s[i] != firstLower && s[i] != firstUpper {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 var piiPatterns = map[string]entityTemplate{
-	"pii.email":        {regexp.MustCompile(`[\p{L}\p{N}.!#$%&'*+/=?^_` + "`" + `{|}~-]{1,64}@[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?){1,10}`), nil},
-	"pii.phone":        {regexp.MustCompile(`\+?[0-9(][0-9() .-]{5,28}[0-9]`), validPhone},
-	"pii.payment_card": {regexp.MustCompile(`[0-9](?:[ -]?[0-9]){12,18}`), validLuhn},
-	"pii.iban":         {regexp.MustCompile(`[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}`), validIBAN},
-	"pii.us_ssn":       {regexp.MustCompile(`[0-9]{3}[- ]?[0-9]{2}[- ]?[0-9]{4}`), validSSN},
-	"pii.ip_address":   {regexp.MustCompile(`(?:[0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]{1,40}`), func(v string) bool { _, err := netip.ParseAddr(v); return err == nil }},
+	"pii.email":        {re: regexp.MustCompile(`[\p{L}\p{N}.!#$%&'*+/=?^_` + "`" + `{|}~-]{1,64}@[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?){1,10}`)},
+	"pii.phone":        {re: regexp.MustCompile(`\+?[0-9(][0-9() .-]{5,28}[0-9]`), check: validPhone},
+	"pii.payment_card": {re: regexp.MustCompile(`[0-9](?:[ -]?[0-9]){12,18}`), check: validLuhn},
+	"pii.iban":         {re: regexp.MustCompile(`[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}`), check: validIBAN},
+	"pii.us_ssn":       {re: regexp.MustCompile(`[0-9]{3}[- ]?[0-9]{2}[- ]?[0-9]{4}`), check: validSSN},
+	"pii.ip_address":   {re: regexp.MustCompile(`(?:[0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]{1,40}`), check: func(v string) bool { _, err := netip.ParseAddr(v); return err == nil }},
 }
 var secretPatterns = map[string]entityTemplate{
-	"secret.private_key":    {regexp.MustCompile(`-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----`), nil},
-	"secret.jwt":            {regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`), validJWT},
-	"secret.aws_access_key": {regexp.MustCompile(`(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}`), nil},
-	"secret.google_cloud":   {regexp.MustCompile(`AIza[0-9A-Za-z_-]{35}`), nil},
-	"secret.azure":          {regexp.MustCompile(`(?i)(?:AccountKey=[A-Za-z0-9+/]{86}==|SharedAccessSignature[ =][^\r\n]+|[?&]sig=[A-Za-z0-9%+/=_-]{20,256})`), nil},
-	"secret.github":         {regexp.MustCompile(`(?:ghs_[0-9]+_eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})`), validGitHub},
-	"secret.gitlab":         {regexp.MustCompile(`glpat-[A-Za-z0-9_-]{20,300}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?`), validGitLab},
-	"secret.slack":          {regexp.MustCompile(`(?:xox[baprs]-[A-Za-z0-9-]{10,200}|xapp-[A-Za-z0-9-]{10,200})`), nil},
-	"secret.stripe":         {regexp.MustCompile(`(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,128}`), nil},
-	"secret.openai":         {regexp.MustCompile(`sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,200}`), func(v string) bool { return !strings.HasPrefix(v, "sk-ant-") }},
-	"secret.anthropic":      {regexp.MustCompile(`sk-ant-(?:api[0-9]{2}-)?[A-Za-z0-9_-]{20,200}`), nil},
+	"secret.private_key": {
+		re:        regexp.MustCompile(`-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----`),
+		prefilter: func(s string) bool { return strings.Contains(s, "PRIVATE KEY-----") },
+	},
+	"secret.jwt": {
+		re:        regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`),
+		check:     validJWT,
+		prefilter: func(s string) bool { return strings.Contains(s, "eyJ") },
+	},
+	"secret.aws_access_key": {
+		re: regexp.MustCompile(`(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}`),
+		prefilter: func(s string) bool {
+			return strings.Contains(s, "AKIA") || strings.Contains(s, "ASIA") || strings.Contains(s, "AIDA") || strings.Contains(s, "AROA")
+		},
+	},
+	"secret.google_cloud": {
+		re:        regexp.MustCompile(`AIza[0-9A-Za-z_-]{35}`),
+		prefilter: func(s string) bool { return strings.Contains(s, "AIza") },
+	},
+	"secret.azure": {
+		re: regexp.MustCompile(`(?i)(?:AccountKey=[A-Za-z0-9+/]{86}==|SharedAccessSignature[ =][^\r\n]+|[?&]sig=[A-Za-z0-9%+/=_-]{20,256})`),
+		prefilter: func(s string) bool {
+			return containsASCIIFold(s, "accountkey=") || containsASCIIFold(s, "sharedaccesssignature") || containsASCIIFold(s, "sig=")
+		},
+	},
+	"secret.github": {
+		re:    regexp.MustCompile(`(?:ghs_[0-9]+_eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})`),
+		check: validGitHub,
+		prefilter: func(s string) bool {
+			return strings.Contains(s, "_") && (strings.Contains(s, "gh") || strings.Contains(s, "github_pat_"))
+		},
+	},
+	"secret.gitlab": {
+		re:        regexp.MustCompile(`glpat-[A-Za-z0-9_-]{20,300}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?`),
+		check:     validGitLab,
+		prefilter: func(s string) bool { return strings.Contains(s, "glpat-") },
+	},
+	"secret.slack": {
+		re:        regexp.MustCompile(`(?:xox[baprs]-[A-Za-z0-9-]{10,200}|xapp-[A-Za-z0-9-]{10,200})`),
+		prefilter: func(s string) bool { return strings.Contains(s, "xox") || strings.Contains(s, "xapp-") },
+	},
+	"secret.stripe": {
+		re:        regexp.MustCompile(`(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,128}`),
+		prefilter: func(s string) bool { return strings.Contains(s, "_live_") || strings.Contains(s, "_test_") },
+	},
+	"secret.openai": {
+		re:        regexp.MustCompile(`sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,200}`),
+		check:     func(v string) bool { return !strings.HasPrefix(v, "sk-ant-") },
+		prefilter: func(s string) bool { return strings.Contains(s, "sk-") },
+	},
+	"secret.anthropic": {
+		re:        regexp.MustCompile(`sk-ant-(?:api[0-9]{2}-)?[A-Za-z0-9_-]{20,200}`),
+		prefilter: func(s string) bool { return strings.Contains(s, "sk-ant-") },
+	},
 }
 
 func digits(v string) string {

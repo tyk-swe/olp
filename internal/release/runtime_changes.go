@@ -35,10 +35,16 @@ func (m *Manager) listenRuntimeChanges(ctx context.Context) error {
 	if _, err := conn.Exec(ctx, "LISTEN "+database.RuntimeChangeChannel); err != nil {
 		return err
 	}
+	m.listenerActive.Store(true)
+	defer func() {
+		m.listenerActive.Store(false)
+		m.fidelity.invalidate()
+	}()
 	for {
 		if _, err := conn.WaitForNotification(ctx); err != nil {
 			return err
 		}
+		m.fidelity.invalidate()
 		select {
 		case m.runtimeChanged <- struct{}{}:
 		default:

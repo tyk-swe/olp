@@ -266,6 +266,12 @@ func priceUsage(ctx context.Context, tx pgx.Tx, event *usage.Event, u usage.Atte
 
 func priceUsageQuoted(ctx context.Context, tx pgx.Tx, event *usage.Event, u usage.AttemptUsage,
 	startedAt time.Time, successful bool, providerID, model string, pin routingPin, consumer quoteConsumer) (AttemptPricing, error) {
+	cacheKey, cacheable := pinnedCacheKey(providerID, model, event.Operation, pin)
+	if cacheable && !consumer.set {
+		if cached, ok := loadPinnedPricing(cacheKey); ok {
+			return evaluateDecodedPricingInputs(cached.inputs, cached.price, cached.explicit, u, startedAt, successful, true)
+		}
+	}
 	var in pricingInputs
 	err := tx.QueryRow(ctx, selectPricingInputsSQL,
 		providerID, model, event.Operation, event.ObservedAt, startedAt,
@@ -281,10 +287,36 @@ func priceUsageQuoted(ctx context.Context, tx pgx.Tx, event *usage.Event, u usag
 	if err != nil {
 		return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 	}
+	if cacheable && !consumer.set && in.pricingRevisionID != nil {
+		cached, err := storePinnedPricing(cacheKey, in)
+		if err != nil {
+			return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
+		}
+		return evaluateDecodedPricingInputs(cached.inputs, cached.price, cached.explicit, u, startedAt, successful, true)
+	}
 	return evaluatePricingInputs(in, u, startedAt, successful, !consumer.set)
 }
 
 func evaluatePricingInputs(in pricingInputs, u usage.AttemptUsage, startedAt time.Time, successful, forStorage bool) (AttemptPricing, error) {
+	var price, explicit *rates.Price
+	if len(in.priceDoc) > 0 {
+		decoded, err := rates.DecodePriceRowJSON(in.priceDoc)
+		if err != nil {
+			return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
+		}
+		price = &decoded
+	}
+	if len(in.explicitDoc) > 0 {
+		decoded, err := rates.DecodePriceRowJSON(in.explicitDoc)
+		if err != nil {
+			return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
+		}
+		explicit = &decoded
+	}
+	return evaluateDecodedPricingInputs(in, price, explicit, u, startedAt, successful, forStorage)
+}
+
+func evaluateDecodedPricingInputs(in pricingInputs, price, explicit *rates.Price, u usage.AttemptUsage, startedAt time.Time, successful, forStorage bool) (AttemptPricing, error) {
 	pricing := AttemptPricing{
 		PricingRevisionID:    in.pricingRevisionID,
 		Currency:             trimOptional(in.currency),
@@ -295,12 +327,8 @@ func evaluatePricingInputs(in pricingInputs, u usage.AttemptUsage, startedAt tim
 	committed := in.commitmentID != nil
 
 	var priced rates.UsagePricing
-	if len(in.priceDoc) > 0 {
-		price, err := rates.DecodePriceRowJSON(in.priceDoc)
-		if err != nil {
-			return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
-		}
-		priced = rates.EvaluatePrice(&price, u, startedAt, successful, in.discountMultiplier)
+	if price != nil {
+		priced = rates.EvaluatePrice(price, u, startedAt, successful, in.discountMultiplier)
 	}
 	pricing.Complete = priced.Complete
 
@@ -332,7 +360,7 @@ func evaluatePricingInputs(in pricingInputs, u usage.AttemptUsage, startedAt tim
 		pricing.CostLines = costLinesKept(costLines, pricing.ListCost, pricing.ContractedCost)
 	}
 
-	charge, chargeLines, err := evaluateChargeLeg(in, u, startedAt, successful, committed, priced)
+	charge, chargeLines, err := evaluateChargeLeg(in, explicit, u, startedAt, successful, committed, priced)
 	if err != nil {
 		return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 	}
@@ -355,13 +383,9 @@ func pricingAmount(cost rates.Cost, forStorage bool) string {
 	return cost.String()
 }
 
-func evaluateChargeLeg(in pricingInputs, u usage.AttemptUsage, startedAt time.Time, successful, committed bool, priced rates.UsagePricing) (*rates.Cost, []byte, error) {
-	if len(in.explicitDoc) > 0 {
-		explicitPrice, err := rates.DecodePriceRowJSON(in.explicitDoc)
-		if err != nil {
-			return nil, nil, err
-		}
-		explicit := rates.EvaluatePrice(&explicitPrice, u, startedAt, successful, nil)
+func evaluateChargeLeg(in pricingInputs, explicitPrice *rates.Price, u usage.AttemptUsage, startedAt time.Time, successful, committed bool, priced rates.UsagePricing) (*rates.Cost, []byte, error) {
+	if explicitPrice != nil {
+		explicit := rates.EvaluatePrice(explicitPrice, u, startedAt, successful, nil)
 		if !explicit.Complete {
 			return nil, nil, nil
 		}

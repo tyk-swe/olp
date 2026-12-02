@@ -184,10 +184,10 @@ type Manager struct {
 
 	mu        sync.RWMutex
 	taskStore taskCapabilityDatabase
-	authority authorityState
-	release   *Release
+	authority atomic.Pointer[authorityState]
+	release   atomic.Pointer[Release]
 	failed    int64
-	inputs    *routinginputs.Inputs
+	inputs    atomic.Pointer[routinginputs.Inputs]
 	desired   atomic.Int64
 	// grants holds what the manager serves for the installed release's
 	// credential versions with grants, and refreshRequested the generation
@@ -199,6 +199,8 @@ type Manager struct {
 	// it is non-nil while the notifier runs.
 	refreshedGrants map[string]string
 
+	listenerActive atomic.Bool
+	fidelity       fidelityCache
 	stop           chan struct{}
 	runtimeChanged chan struct{}
 	wg             sync.WaitGroup
@@ -213,18 +215,28 @@ type Manager struct {
 
 func NewManager(config ManagerConfig) *Manager {
 	tasks, cancel := context.WithCancel(context.Background())
-	return &Manager{
+	m := &Manager{
 		workloadKeys: workload.NewCache(cmp.Or(config.IdentityClient, egress.IdentityHTTPClient())),
 		pool:         config.Pool, readPool: config.ReadPool, installation: config.Installation,
 		auth: config.Auth, keys: config.Keys, log: config.Log, region: config.Region,
 		externalSecrets: config.ExternalSecrets, mounted: cloneMounted(config.Mounted),
 		prepareGuardrailPlugin: config.PrepareGuardrailPlugin, syncSharedQuotas: config.SyncSharedQuotas,
 		requestGrantRefresh: config.RequestGrantRefresh,
-		release:             emptyRelease(), stop: make(chan struct{}), runtimeChanged: make(chan struct{}, 1), taskCtx: tasks,
+		stop:                make(chan struct{}), runtimeChanged: make(chan struct{}, 1), taskCtx: tasks,
 		cancelTask: cancel, stopped: make(chan struct{}), countTaskCallback: config.CountTaskCallback,
 		instanceID:       completeness.GatewayInstance(config.Hostname),
 		refreshRequested: map[string]int64{},
 	}
+	m.release.Store(emptyRelease())
+	m.authority.Store(&authorityState{})
+	return m
+}
+
+func (m *Manager) currentAuthority() *authorityState {
+	if a := m.authority.Load(); a != nil {
+		return a
+	}
+	return &authorityState{}
 }
 
 func (m *Manager) Region() string { return m.region }
@@ -336,10 +348,7 @@ func refreshObligations(ctx context.Context, budget time.Duration, obligations .
 }
 
 func (m *Manager) Release() *Release {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	release := *m.release
-	return &release
+	return m.release.Load()
 }
 
 // EndUserDigest derives a project-scoped identity without retaining the identifier.
@@ -355,12 +364,8 @@ func (m *Manager) Digest(purpose secrets.DigestPurpose, value string) []byte {
 // authority it returns is shared with the installed key records: callers read
 // it and copy it before changing it.
 func (m *Manager) Authenticate(secret string) (*keyauthority.Authority, error) {
-	// An API key needs only the key records, and copying the whole authority
-	// would cost every request more than the lookup.
-	m.mu.RLock()
-	loaded, readAt, keys := m.authority.loaded, m.authority.readAt, m.authority.keys
-	m.mu.RUnlock()
-	if !loaded || time.Since(readAt) > AuthorityStaleAfter {
+	a := m.currentAuthority()
+	if !a.loaded || time.Since(a.readAt) > AuthorityStaleAfter {
 		return nil, ErrStaleAuthority
 	}
 	if !strings.HasPrefix(secret, "olp_") {
@@ -371,7 +376,7 @@ func (m *Manager) Authenticate(secret string) (*keyauthority.Authority, error) {
 	if separator < 0 {
 		return nil, ErrInvalidKey
 	}
-	record, ok := keys[presented[:separator]]
+	record, ok := a.keys[presented[:separator]]
 	if !ok {
 		return nil, ErrInvalidKey
 	}
@@ -384,9 +389,7 @@ func (m *Manager) Authenticate(secret string) (*keyauthority.Authority, error) {
 
 // Authority reports the last authority read for health output.
 func (m *Manager) Authority() AuthorityStatus {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	a := m.authority
+	a := m.currentAuthority()
 	return AuthorityStatus{Loaded: a.loaded, ID: a.id, Sequence: a.sequence, ReadAt: a.readAt, Stale: !a.loaded || time.Since(a.readAt) > AuthorityStaleAfter}
 }
 
@@ -398,37 +401,36 @@ func (m *Manager) DesiredGeneration() int64 { return m.desired.Load() }
 // limit the distributed limiter enforces. A limiter outage only degrades
 // traffic when such a key exists.
 func (m *Manager) HasHardLimits() bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	for _, issuer := range m.authority.workloadIssuers {
+	a := m.currentAuthority()
+	for _, issuer := range a.workloadIssuers {
 		if !issuer.Config.Enabled {
 			continue
 		}
-		for _, a := range issuer.bindings {
-			if a.Policy.AdmissionLimits().Limited() || a.ProjectEndUserPolicy != nil {
+		for _, auth := range issuer.bindings {
+			if auth.Policy.AdmissionLimits().Limited() || auth.ProjectEndUserPolicy != nil {
 				return true
 			}
 		}
 	}
-	if m.authority.installationBudget.Limited() {
+	if a.installationBudget.Limited() {
 		return true
 	}
-	for _, p := range m.authority.projectAttributionBudgets {
+	for _, p := range a.projectAttributionBudgets {
 		if len(p) > 0 {
 			return true
 		}
 	}
-	for _, p := range m.authority.organizationBudgets {
+	for _, p := range a.organizationBudgets {
 		if p.Limited() {
 			return true
 		}
 	}
-	for _, p := range m.authority.projectBudgets {
+	for _, p := range a.projectBudgets {
 		if p.Limited() {
 			return true
 		}
 	}
-	for _, record := range m.authority.keys {
+	for _, record := range a.keys {
 		if record.authority.Policy.RouteLimits.Limited() {
 			return true
 		}
@@ -443,9 +445,7 @@ func (m *Manager) HasHardLimits() bool {
 }
 
 func (m *Manager) RoutingInputs() *routinginputs.Inputs {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.inputs
+	return m.inputs.Load()
 }
 func (m *Manager) refreshInputs(ctx context.Context) error {
 	now := time.Now()
@@ -453,13 +453,13 @@ func (m *Manager) refreshInputs(ctx context.Context) error {
 	if current != nil && now.Sub(current.RefreshedAt) < routinginputs.RefreshInterval {
 		return nil
 	}
-	inputs, err := routinginputs.Load(ctx, m.pool, now)
+	inputs, err := routinginputs.LoadIncremental(ctx, m.pool, now, current)
 	if err != nil {
 		return fmt.Errorf("routing measurements: %w", err)
 	}
 	m.mu.Lock()
-	if m.inputs == nil || inputs.RefreshedAt.After(m.inputs.RefreshedAt) {
-		m.inputs = inputs
+	if prev := m.inputs.Load(); prev == nil || inputs.RefreshedAt.After(prev.RefreshedAt) {
+		m.inputs.Store(inputs)
 	}
 	m.mu.Unlock()
 	return nil
@@ -468,19 +468,18 @@ func (m *Manager) refreshInputs(ctx context.Context) error {
 // BudgetAuthority gives system-origin work the same aggregate caps and freshness
 // bound as caller work, without creating an API-key or end-user identity.
 func (m *Manager) BudgetAuthority(project *string) (keyauthority.Authority, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if !m.authority.loaded || time.Since(m.authority.readAt) > AuthorityStaleAfter {
+	auth := m.currentAuthority()
+	if !auth.loaded || time.Since(auth.readAt) > AuthorityStaleAfter {
 		return keyauthority.Authority{}, ErrStaleAuthority
 	}
-	a := keyauthority.Authority{BudgetIncreases: m.authority.budgetIncreases, InstallationID: m.installation, ProjectID: project, InstallationBudget: m.authority.installationBudget}
+	a := keyauthority.Authority{BudgetIncreases: auth.budgetIncreases, InstallationID: m.installation, ProjectID: project, InstallationBudget: auth.installationBudget}
 	if project != nil {
-		if org, ok := m.authority.projectOrganizations[*project]; ok {
+		if org, ok := auth.projectOrganizations[*project]; ok {
 			a.OrganizationID = &org
-			a.OrganizationBudget = m.authority.organizationBudgets[org]
+			a.OrganizationBudget = auth.organizationBudgets[org]
 		}
-		a.ProjectBudget = m.authority.projectBudgets[*project]
-		a.ProjectAttributionBudgets = m.authority.projectAttributionBudgets[*project]
+		a.ProjectBudget = auth.projectBudgets[*project]
+		a.ProjectAttributionBudgets = auth.projectAttributionBudgets[*project]
 	}
 	return a, nil
 }

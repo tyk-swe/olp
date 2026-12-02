@@ -34,13 +34,16 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 		return errors.New("runtime read database belongs to another installation")
 	}
 	m.mu.Lock()
-	if m.authority.loaded && m.authority.id == id && sequence < m.authority.sequence {
+	prev := m.currentAuthority()
+	if prev.loaded && prev.id == id && sequence < prev.sequence {
 		m.mu.Unlock()
 		return ErrStaleAuthority
 	}
-	unchanged := m.authority.loaded && m.authority.id == id && m.authority.sequence == sequence
+	unchanged := prev.loaded && prev.id == id && prev.sequence == sequence
 	if unchanged {
-		m.authority.readAt = start
+		updated := *prev
+		updated.readAt = start
+		m.authority.Store(&updated)
 	}
 	m.mu.Unlock()
 	if unchanged {
@@ -83,7 +86,7 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 		return err
 	}
 	m.mu.Lock()
-	m.authority = state
+	m.authority.Store(&state)
 	m.mu.Unlock()
 	m.log.Info("authority refreshed", "sequence", sequence, "keys", len(state.keys), "ineligible_credentials", len(state.ineligible))
 	return nil

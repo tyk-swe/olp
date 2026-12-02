@@ -119,6 +119,7 @@ func (d *Delivery) write(ctx context.Context, client StreamWriter, stream string
 			return true
 		}
 		d.retrying.Store(true)
+		d.healthyUntil.Store(0)
 		log.Warn("request metadata stream write failed; retrying", "error", err)
 		select {
 		case <-ctx.Done():
@@ -161,6 +162,7 @@ func (d *Delivery) writeBatch(ctx context.Context, client pipelineStreamWriter, 
 			err = firstErr
 		}
 		d.retrying.Store(true)
+		d.healthyUntil.Store(0)
 		log.Warn("request metadata stream write failed; retrying", "error", err)
 		select {
 		case <-ctx.Done():
