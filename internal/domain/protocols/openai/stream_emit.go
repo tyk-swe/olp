@@ -105,6 +105,9 @@ func chatUsageValue(usageVal oif.Value, exactTotal bool) (*wire.Usage, error) {
 			return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details is not an object"}
 		}
 		if n, ok := fieldInt64(details, "cached_tokens"); ok {
+			if n > u.InputTokens {
+				return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details.cached_tokens exceeds prompt_tokens"}
+			}
 			u.CachedInputTokens = &n
 		}
 		if cw, present := details.Lookup("cache_write_tokens"); present && cw.Kind() != oif.Null {

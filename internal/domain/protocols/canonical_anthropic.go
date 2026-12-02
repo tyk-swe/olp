@@ -9,6 +9,14 @@ import (
 
 func decodeAnthropicGeneration(r *reader) error {
 	c := r.c
+	r.take("cache_control")
+	if v := r.f["metadata"]; present(v) {
+		fields, err := object(v)
+		var id string
+		if err == nil && len(fields) == 1 && present(fields["user_id"]) && json.Unmarshal(fields["user_id"], &id) == nil {
+			r.take("metadata")
+		}
+	}
 	for _, k := range []string{"temperature", "top_p"} {
 		r.parameter(k, k)
 	}
@@ -39,6 +47,7 @@ func decodeAnthropicGeneration(r *reader) error {
 		// call as soon as they are generated, like stream_options a transport
 		// option with no meaning to any other provider.
 		t.take("eager_input_streaming")
+		t.take("cache_control")
 		t.finish()
 	}
 	return decodeAnthropicToolChoice(r.take("tool_choice"), c)
@@ -93,19 +102,20 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 		if e != nil {
 			return e
 		}
+		f.take("cache_control")
 		kind := str(f.take("type"))
 		switch kind {
 		case "tool_use":
 			base.Calls = append(base.Calls, wire.ToolCall{ID: str(f.take("id")), Name: str(f.take("name")), Arguments: string(f.take("input"))})
 		case "tool_result":
-			if value, present := f.f["is_error"]; present && string(value) == "false" {
-				f.take("is_error")
-			}
 			if len(base.Parts) > 0 || len(base.Calls) > 0 {
 				c.Messages = append(c.Messages, base)
 				base = Message{Role: role}
 			}
 			result := Message{Role: "tool", ToolID: str(f.take("tool_use_id"))}
+			if v := f.take("is_error"); present(v) && json.Unmarshal(v, &result.ToolError) != nil {
+				return unsupported(path + "/is_error")
+			}
 			result.Parts, e = decodeParts(f.take("content"), "anthropic", path+"/content", c)
 			if e != nil {
 				return e
@@ -175,6 +185,7 @@ type (
 	}
 	anthToolResult struct {
 		Content   []any  `json:"content,omitempty"`
+		IsError   bool   `json:"is_error,omitempty"`
 		ToolUseID string `json:"tool_use_id"`
 		Type      string `json:"type"`
 	}
@@ -282,7 +293,7 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 				return nil, nil, unsupported("tool result")
 			}
 			role = "user"
-			result := anthToolResult{ToolUseID: m.ToolID, Type: "tool_result"}
+			result := anthToolResult{ToolUseID: m.ToolID, Type: "tool_result", IsError: m.ToolError}
 			if len(parts) > 0 {
 				result.Content = parts
 			}

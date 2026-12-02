@@ -60,6 +60,9 @@ func nativeUsage(f Object, family string) (*wire.Usage, error) {
 	}
 	u := &wire.Usage{InputTokens: i, OutputTokens: o, TotalTokens: i + o}
 	if n, ok := count(f[cached]); ok {
+		if family == "gemini" && n > i {
+			return nil, protocolError("cachedContentTokenCount exceeds promptTokenCount")
+		}
 		u.CachedInputTokens = &n
 		if family == "anthropic" {
 			if n > math.MaxInt64-u.InputTokens-u.OutputTokens {

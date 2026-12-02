@@ -1,15 +1,19 @@
 package protocols
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
+	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -633,6 +637,7 @@ func TestTranslatedDocumentEstimateSkipsBase64(t *testing.T) {
 }
 
 func TestTranslatedToolResultKeepsMedia(t *testing.T) {
+	const failedSnapshot = `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"snapshot","is_error":true,"content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}]}]}]}`
 	for _, tc := range []struct {
 		name             string
 		source, target   wire.Format
@@ -640,6 +645,10 @@ func TestTranslatedToolResultKeepsMedia(t *testing.T) {
 	}{
 		{"image to responses", wire.Anthropic, wire.Responses,
 			`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"snapshot","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}]}]}]}`,
+			"/input/0", `{"type":"function_call_output","call_id":"snapshot","output":[{"type":"input_image","image_url":"data:image/png;base64,eA=="}]}`},
+		{"failed image to bedrock", wire.Anthropic, wire.Bedrock, failedSnapshot,
+			"/messages/0/content/0", `{"toolResult":{"toolUseId":"snapshot","status":"error","content":[{"image":{"format":"png","source":{"bytes":"eA=="}}}]}}`},
+		{"failed image to responses", wire.Anthropic, wire.Responses, failedSnapshot,
 			"/input/0", `{"type":"function_call_output","call_id":"snapshot","output":[{"type":"input_image","image_url":"data:image/png;base64,eA=="}]}`},
 		{"document to responses", wire.Anthropic, wire.Responses,
 			`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"scan","content":[{"type":"text","text":"found"},{"type":"document","title":"sample.pdf","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}]}]}]}`,
@@ -740,5 +749,164 @@ func TestNativeFileModalityUsesAvailableMediaType(t *testing.T) {
 		if modalities := RequestFeatures(request).Modalities; !slices.Equal(modalities, []string{tc.modality}) {
 			t.Fatalf("modalities for %s = %v", tc.part, modalities)
 		}
+	}
+}
+
+func TestAnthropicAdvisoryFieldsStayOnNativeRequests(t *testing.T) {
+	const body = `{"model":"route","max_tokens":32,"metadata":{"user_id":"source-identity"},
+		"system":[{"type":"text","text":"instructions"}],
+		"tools":[{"name":"clock","input_schema":{"type":"object"}}],
+		"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"clock","id":"call","input":{}}]},
+			{"role":"user","content":[{"type":"tool_result","tool_use_id":"call","content":[{"type":"text","text":"noon"}]},{"type":"text","text":"continue"}]}]}`
+	for _, marker := range []string{`"model":`, `"text":"instructions"`, `"input_schema":`, `"type":"tool_use"`, `"type":"tool_result"`, `"text":"noon"`, `"text":"continue"`} {
+		t.Run(marker, func(t *testing.T) {
+			source := strings.Replace(body, marker, `"cache_control":{"type":"ephemeral"},`+marker, 1)
+			request, err := Parse(wire.Anthropic, []byte(source), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			translated, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, field := range []string{"cache_control", "source-identity", "user_id", "metadata"} {
+				if bytes.Contains(translated, []byte(field)) {
+					t.Errorf("forwarded %s in %s", field, translated)
+				}
+			}
+			native, _, err := EncodeTarget(request, wire.Anthropic, "anthropic", "anthropic", "target", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(native, []byte(`"cache_control"`)) || !bytes.Contains(native, []byte(`"source-identity"`)) {
+				t.Errorf("native hints or identity lost: %s", native)
+			}
+		})
+	}
+	for _, metadata := range []string{`{"user_id":"id","custom":null}`, `{"custom":"value"}`, `{"user_id":{}}`} {
+		request, err := Parse(wire.Anthropic, []byte(strings.Replace(body, `{"user_id":"source-identity"}`, metadata, 1)), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil); err == nil || !strings.Contains(err.Error(), "/metadata") {
+			t.Errorf("metadata %s gave %v", metadata, err)
+		}
+	}
+}
+
+func TestTranslatedToolErrorsPreserveResultText(t *testing.T) {
+	const body = `{"model":"route","max_tokens":32,"messages":[
+		{"role":"assistant","content":[{"type":"tool_use","name":"clock","id":"call","input":{}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"call","is_error":true,"content":"clock unavailable"}]}]}`
+	request, err := Parse(wire.Anthropic, []byte(body), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		target                                     wire.Format
+		kind, vendor, textPath, statusPath, status string
+	}{
+		{wire.Chat, "openai_compatible", "custom", "/messages/1/content", "", ""},
+		{wire.Responses, "openai", "openai", "/input/1/output", "", ""},
+		{wire.Gemini, "gemini", "gemini", "/contents/1/parts/0/functionResponse/response/error", "", ""},
+		{wire.Bedrock, "bedrock", "amazon-bedrock", "/messages/1/content/0/toolResult/content/0/text", "/messages/1/content/0/toolResult/status", `"error"`},
+	} {
+		t.Run(string(tc.target), func(t *testing.T) {
+			encoded, _, err := EncodeTarget(request, tc.target, tc.kind, tc.vendor, "target", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := oif.ParseJSON(encoded, oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text, _ := doc.Lookup(tc.textPath); text.Raw() != `"clock unavailable"` {
+				t.Errorf("lost result text: %s", doc.Raw())
+			}
+			if tc.statusPath != "" {
+				if status, _ := doc.Lookup(tc.statusPath); status.Raw() != tc.status {
+					t.Errorf("lost failure status: %s", doc.Raw())
+				}
+			}
+		})
+	}
+
+	t.Run("Anthropic round trip", func(t *testing.T) {
+		generation, err := decodeCanonical(wire.Anthropic, request.Document())
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := encodeCanonical(generation, wire.Anthropic, "target", "generation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := oif.ParseJSON(raw(encoded), oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, _ := doc.Lookup("/messages/1/content/0")
+		if field(result, "is_error").Raw() != "true" || valueStr(field(field(result, "content").Elem(0), "text")) != "clock unavailable" {
+			t.Errorf("lost failed tool result: %s", doc.Raw())
+		}
+	})
+}
+
+func TestAnthropicReplyAndStreamSplitCachedInput(t *testing.T) {
+	for _, tc := range []struct {
+		details string
+		want    map[string]int64
+	}{
+		{`{"cached_tokens":8,"cache_write_tokens":5}`, map[string]int64{"input_tokens": 7, "output_tokens": 3, "cache_read_input_tokens": 8, "cache_creation_input_tokens": 5}},
+		{`{"cached_tokens":0}`, map[string]int64{"input_tokens": 20, "output_tokens": 3, "cache_read_input_tokens": 0}},
+		{`{}`, map[string]int64{"input_tokens": 20, "output_tokens": 3}},
+		{`{"cached_tokens":21}`, nil},
+	} {
+		t.Run(tc.details, func(t *testing.T) {
+			usage := `{"prompt_tokens":20,"completion_tokens":3,"total_tokens":23,"prompt_tokens_details":` + tc.details + `}`
+			check := func(t *testing.T, data []byte) {
+				t.Helper()
+				var event struct{ Usage map[string]int64 }
+				if err := json.Unmarshal(data, &event); err != nil {
+					t.Fatal(err)
+				}
+				if !maps.Equal(event.Usage, tc.want) {
+					t.Errorf("usage = %v, want %v", event.Usage, tc.want)
+				}
+			}
+			response := `{"id":"reply","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":` + usage + `}`
+			reply, err := Decode(wire.Chat, wire.Anthropic, []byte(response), "route", "")
+			if tc.want == nil {
+				if err == nil {
+					t.Fatal("accepted cache reads exceeding total input")
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				check(t, reply.Body)
+			}
+			stream := "data: " + `{"id":"reply","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}]}` + "\n\ndata: " + `{"choices":[],"usage":` + usage + `}` + "\n\ndata: [DONE]\n\n"
+			var frames bytes.Buffer
+			_, err = Stream(wire.Chat, wire.Anthropic, strings.NewReader(stream), 8192, "route", func(frame []byte) error { _, err := frames.Write(frame); return err })
+			if tc.want == nil {
+				if err == nil {
+					t.Fatal("accepted stream cache reads exceeding total input")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var delta []byte
+			if err := sse.Decode(&frames, 8192, func(frame sse.Frame) error {
+				if frame.Event != nil && *frame.Event == "message_delta" {
+					delta = []byte(frame.Data)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			check(t, delta)
+		})
 	}
 }

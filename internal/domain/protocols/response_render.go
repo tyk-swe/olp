@@ -110,8 +110,10 @@ type (
 		Type  string          `json:"type"`
 	}
 	renderAnthUsage struct {
-		InputTokens  int64 `json:"input_tokens"`
-		OutputTokens int64 `json:"output_tokens"`
+		CacheReadInputTokens     *int64 `json:"cache_read_input_tokens,omitempty"`
+		CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens,omitempty"`
+		InputTokens              int64  `json:"input_tokens"`
+		OutputTokens             int64  `json:"output_tokens"`
 	}
 	renderAnthOut struct {
 		Content      []any            `json:"content"`
@@ -271,10 +273,6 @@ func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 			reason = "refusal"
 		}
 	}
-	var usage *renderAnthUsage
-	if c.Usage != nil {
-		usage = &renderAnthUsage{InputTokens: c.Usage.InputTokens, OutputTokens: c.Usage.OutputTokens}
-	}
 	out := renderAnthOut{
 		Content:    content,
 		ID:         id,
@@ -282,7 +280,7 @@ func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 		Role:       "assistant",
 		StopReason: reason,
 		Type:       "message",
-		Usage:      usage,
+		Usage:      buildRenderAnthUsage(c.Usage),
 	}
 	b, _ := json.Marshal(out)
 	return b
@@ -311,6 +309,25 @@ func renderGeminiCompletion(c *wire.Completion, id, route string) []byte {
 	}
 	b, _ := json.Marshal(out)
 	return b
+}
+
+func buildRenderAnthUsage(u *wire.Usage) *renderAnthUsage {
+	if u == nil {
+		return nil
+	}
+	input := u.InputTokens
+	if u.CachedInputTokens != nil {
+		input -= *u.CachedInputTokens
+	}
+	if u.CacheWriteInputTokens != nil {
+		input -= *u.CacheWriteInputTokens
+	}
+	return &renderAnthUsage{
+		CacheCreationInputTokens: u.CacheWriteInputTokens,
+		CacheReadInputTokens:     u.CachedInputTokens,
+		InputTokens:              input,
+		OutputTokens:             u.OutputTokens,
+	}
 }
 
 func buildRenderChatUsage(u *wire.Usage) *renderChatUsage {

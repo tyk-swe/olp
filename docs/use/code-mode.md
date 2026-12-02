@@ -189,8 +189,9 @@ generation length. Native Messages accounts continue to use their native
 protocol path with their own adapter compatibility shaping.
 
 The documented Claude `?beta=true` transport flag is accepted and removed before
-the Codex request is sent. Signed thinking, opaque reasoning state, numeric
-reasoning budgets, error-marked tool results, media, beta headers, unknown query
+the Codex request is sent. A failed tool call sends its original result text to
+Codex and drops the Messages `is_error` flag. Signed thinking, opaque reasoning
+state, numeric reasoning budgets, media, beta headers, unknown query
 fields, stop sequences and other unsupported required semantics are refused.
 Cancellation and partial upstream failures end the attempt without replay or a
 successful Messages terminal event. Missing terminal usage remains unknown in

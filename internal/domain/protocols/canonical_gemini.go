@@ -369,7 +369,11 @@ func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
 			if m.ToolID == "" || names[m.ToolID] == "" {
 				return nil, nil, unsupported("tool result ID")
 			}
-			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: names[m.ToolID], ID: m.ToolID, Response: map[string]string{"output": joinText(m.Parts)}}}
+			key := "output"
+			if m.ToolError {
+				key = "error"
+			}
+			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: names[m.ToolID], ID: m.ToolID, Response: map[string]string{key: joinText(m.Parts)}}}
 			if len(m.Calls) == 0 && len(turns) > 0 && turns[len(turns)-1].tool {
 				last := &turns[len(turns)-1]
 				last.parts = append(last.parts, response)
