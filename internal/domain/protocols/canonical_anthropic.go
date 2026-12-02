@@ -112,7 +112,7 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 			}
 			c.Messages = append(c.Messages, result)
 		default:
-			part, e := decodeTypedPart(f, kind)
+			part, e := decodeTypedPart(f, kind, "anthropic")
 			if e != nil {
 				return e
 			}
@@ -260,11 +260,11 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 	messages := make([]anthMsg, 0, len(input))
 	system := []any{}
 	started := false
-	for _, m := range input {
+	for i, m := range input {
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
 		}
-		parts, e := encodeParts(m, wire.Anthropic)
+		parts, e := encodeParts(m, i, wire.Anthropic)
 		if e != nil {
 			return nil, nil, e
 		}

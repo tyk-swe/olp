@@ -28,7 +28,7 @@ type Invocation struct {
 // native default, plugin profile rewrite, forced upstream streaming and
 // hosting wrapper in the prepared document. A plugin profile's envelope stays
 // outside it: see connectors.Config.WrapRequest.
-func Prepare(request *wire.Request, config connectors.Config, model string, parameterDefaults protocols.Object) (Invocation, error) {
+func Prepare(request *wire.Request, config connectors.Config, model string, parameterDefaults protocols.Object, providerFetchedDocuments bool) (Invocation, error) {
 	defaults := parameterDefaults
 	var origins []connectors.DefaultProvenance
 	var encodedWire wire.Format
@@ -60,7 +60,7 @@ func Prepare(request *wire.Request, config connectors.Config, model string, para
 		// Bedrock Rerank names its model by ARN in the request body.
 		target = config.BedrockModelARN(target)
 	}
-	prepared, encodedWire, err := protocols.PrepareTarget(request, encodedWire, string(config.Kind), config.VendorID, target, defaults)
+	prepared, encodedWire, err := protocols.PrepareTarget(request, encodedWire, string(config.Kind), config.VendorID, target, defaults, providerFetchedDocuments)
 	if err != nil {
 		return Invocation{}, err
 	}

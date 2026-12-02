@@ -61,7 +61,7 @@ func buildContracts() *oif.Registry {
 // PrepareTarget is the translation path for transformed routes. The
 // destination source and transformed provenance make its changes explicit;
 // strict planners use PrepareIdentity or an independently qualified lowering.
-func PrepareTarget(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object) (oif.Prepared, wire.Format, error) {
+func PrepareTarget(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, providerFetchedDocuments bool) (oif.Prepared, wire.Format, error) {
 	destination := wire.Descriptor(encodedWire, r.Stream)
 	if destination.Operation != r.OIF().Descriptor().Operation {
 		return oif.Prepared{}, encodedWire, unsupported("operation")
@@ -79,7 +79,7 @@ func PrepareTarget(r *wire.Request, encodedWire wire.Format, kind, vendor, model
 		p = p.WithProvenance(applied...)
 		return p, encodedWire, err
 	}
-	body, encodedWire, err := encodeTransformed(r, encodedWire, kind, vendor, model, defaults, &applied)
+	body, encodedWire, err := encodeTransformed(r, encodedWire, kind, vendor, model, defaults, &applied, providerFetchedDocuments)
 	if err != nil {
 		return oif.Prepared{}, encodedWire, err
 	}

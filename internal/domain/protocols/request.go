@@ -262,7 +262,7 @@ func Encode(r *wire.Request, kind, vendor, model string, defaults Object) ([]byt
 // EncodeTarget honors an explicitly linked destination dialect. Unlike the
 // kind-based family selector it cannot silently fall back from Responses to Chat.
 func EncodeTarget(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object) ([]byte, wire.Format, error) {
-	prepared, family, err := PrepareTarget(r, encodedWire, kind, vendor, model, defaults)
+	prepared, family, err := PrepareTarget(r, encodedWire, kind, vendor, model, defaults, false)
 	if err != nil {
 		return nil, family, err
 	}
@@ -292,7 +292,7 @@ func countDefaults(encodedWire wire.Format, defaults Object) Object {
 	return out
 }
 
-func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) (string, wire.Format, error) {
+func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool) (string, wire.Format, error) {
 	if r.Family == wire.Completions && encodedWire != wire.Completions {
 		return encodeCompletionChat(r, encodedWire, kind, vendor, model, defaults, applied)
 	}
@@ -320,7 +320,7 @@ func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, m
 		encoded, err := encodeBedrockRerank(f, model)
 		return string(encoded), encodedWire, err
 	}
-	return encodeCanonicalTarget(r, encodedWire, vendor, model, shape, f, defaults, applied)
+	return encodeCanonicalTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments)
 }
 func textInput(v json.RawMessage) bool {
 	var s string

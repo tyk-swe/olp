@@ -22,7 +22,7 @@ func preparedPromptCache(t testing.TB, format wire.Format, kind connectors.Kind,
 		t.Fatal(err)
 	}
 	config := connectors.Config{Kind: kind}
-	inv, err := Prepare(request, config, "model-a", nil)
+	inv, err := Prepare(request, config, "model-a", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

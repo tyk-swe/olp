@@ -345,11 +345,11 @@ func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
 	system := []any{}
 	started := false
 	names := map[string]string{}
-	for _, m := range messages {
+	for i, m := range messages {
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
 		}
-		parts, err := encodeParts(m, wire.Gemini)
+		parts, err := encodeParts(m, i, wire.Gemini)
 		if err != nil {
 			return nil, nil, err
 		}

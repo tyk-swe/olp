@@ -3,10 +3,13 @@ package protocols
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -68,12 +71,10 @@ func TestTranslationRefusesUnsupportedMediaAtSourcePart(t *testing.T) {
 		body, kind, path string
 	}{
 		{wire.Gemini, wire.Anthropic, geminiStart + `{"inlineData":{"mimeType":"audio/wav","data":"eA=="}}` + geminiEnd, "audio", "/contents/0/parts/0"},
-		{wire.Gemini, wire.Chat, geminiStart + `{"inlineData":{"mimeType":"application/pdf","data":"eA=="}}` + geminiEnd, "document", "/contents/0/parts/0"},
 		{wire.Gemini, wire.Chat, geminiStart + `{"fileData":{"mimeType":"video/mp4","fileUri":"https://generativelanguage.googleapis.com/v1beta/files/private"}}` + geminiEnd, "video", "/contents/0/parts/0"},
+		{wire.Anthropic, wire.Gemini, toolImage, "image", "/messages/0/content/0/content/1"},
 		{wire.Anthropic, wire.Chat, toolImage, "image", "/messages/0/content/0/content/1"},
-		{wire.Anthropic, wire.Responses, toolImage, "image", "/messages/0/content/0/content/1"},
 		{wire.Chat, wire.Anthropic, systemImage, "image", "/messages/0/content/0"},
-		{wire.Anthropic, wire.Chat, `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}]}]}`, "document", "/messages/0/content/0"},
 	} {
 		t.Run(string(tc.source)+"_"+tc.kind+"_to_"+string(tc.target), func(t *testing.T) {
 			request, err := Parse(tc.source, []byte(tc.body), "route")
@@ -81,11 +82,8 @@ func TestTranslationRefusesUnsupportedMediaAtSourcePart(t *testing.T) {
 				t.Fatal(err)
 			}
 			vendor := tc.target.Surface()
-			encoded, _, err := EncodeTarget(request, tc.target, vendor, vendor, "model", nil)
-			var refusal *wire.RequestError
-			if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != tc.path || !strings.Contains(refusal.Message, tc.kind) {
-				t.Fatalf("want refusal for %s at %s, got %s %#v", tc.kind, tc.path, encoded, err)
-			}
+			_, _, err = EncodeTarget(request, tc.target, vendor, vendor, "model", nil)
+			requireMediaRefusal(t, err, tc.path, tc.kind)
 		})
 	}
 }
@@ -497,6 +495,250 @@ func TestGeminiCountRefusalPointsInsideWrappedRequest(t *testing.T) {
 		refusal, ok := errors.AsType[*wire.RequestError](err)
 		if !ok || refusal.Param != tc.path {
 			t.Fatalf("expected refusal at %s, got %v", tc.path, err)
+		}
+	}
+}
+
+func requireMediaRefusal(t *testing.T, err error, path, kind string) {
+	t.Helper()
+	var refusal *wire.RequestError
+	if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != path || !strings.Contains(refusal.Message, kind) {
+		t.Fatalf("want refusal for %s at %s, got %#v", kind, path, err)
+	}
+}
+
+type mediaDialect struct {
+	format        wire.Format
+	message, path string
+}
+
+var translatedMediaDialects = []mediaDialect{
+	{wire.Chat, `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"describe"},%s]}]}`, "/messages/0/content/1"},
+	{wire.Responses, `{"model":"route","max_output_tokens":16,"input":[{"role":"user","content":[{"type":"input_text","text":"describe"},%s]}]}`, "/input/0/content/1"},
+	{wire.Anthropic, `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"describe"},%s]}]}`, "/messages/0/content/1"},
+	{wire.Gemini, `{"generationConfig":{"maxOutputTokens":16},"contents":[{"role":"user","parts":[{"text":"describe"},%s]}]}`, "/contents/0/parts/1"},
+	{wire.Bedrock, "", "/messages/0/content/1"},
+}
+
+func TestTranslateUserMedia(t *testing.T) {
+	const pdfURL = "data:application/pdf;base64,eA=="
+	const remote = "https://example.test/attach/report.pdf"
+	const fileName = "quarterly report.pdf"
+	for _, row := range []struct {
+		kind, form string
+		parts      map[wire.Format]string
+	}{
+		{"image", "inline", map[wire.Format]string{
+			wire.Chat:      `{"type":"image_url","image_url":{"url":"data:image/png;base64,eA=="}}`,
+			wire.Responses: `{"type":"input_image","image_url":"data:image/png;base64,eA=="}`,
+			wire.Anthropic: `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}`,
+			wire.Gemini:    `{"inlineData":{"mimeType":"image/png","data":"eA=="}}`,
+			wire.Bedrock:   `{"image":{"format":"png","source":{"bytes":"eA=="}}}`,
+		}},
+		{"document", "inline", map[wire.Format]string{
+			wire.Chat:      `{"type":"file","file":{"filename":"` + fileName + `","file_data":"` + pdfURL + `"}}`,
+			wire.Responses: `{"type":"input_file","filename":"` + fileName + `","file_data":"` + pdfURL + `"}`,
+			wire.Anthropic: `{"type":"document","title":"` + fileName + `","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}`,
+			wire.Gemini:    `{"inlineData":{"displayName":"` + fileName + `","mimeType":"application/pdf","data":"eA=="}}`,
+			wire.Bedrock:   `{"document":{"format":"pdf","name":"document-1-2","source":{"bytes":"eA=="}}}`,
+		}},
+		{"document", "url", map[wire.Format]string{
+			wire.Chat:      "",
+			wire.Responses: `{"type":"input_file","filename":"` + fileName + `","file_url":"` + remote + `"}`,
+			wire.Anthropic: `{"type":"document","title":"` + fileName + `","source":{"type":"url","url":"` + remote + `"}}`,
+			wire.Gemini:    `{"fileData":{"displayName":"` + fileName + `","mimeType":"application/pdf","fileUri":"` + remote + `"}}`,
+			wire.Bedrock:   "",
+		}},
+	} {
+		for _, source := range translatedMediaDialects {
+			sourcePart := row.parts[source.format]
+			if source.message == "" || sourcePart == "" {
+				continue
+			}
+			for _, target := range translatedMediaDialects {
+				if source.format == target.format {
+					continue
+				}
+				t.Run(row.kind+"/"+row.form+"/"+string(source.format)+"_to_"+string(target.format), func(t *testing.T) {
+					sourceRequest, err := Parse(source.format, []byte(fmt.Sprintf(source.message, sourcePart)), "route")
+					if err != nil {
+						t.Fatal(err)
+					}
+					if row.form == "url" && source.format == wire.Responses {
+						_, _, err := PrepareTarget(sourceRequest, target.format, "", "", "model", nil, true)
+						requireMediaRefusal(t, err, source.path, "MIME")
+						return
+					}
+					if row.kind == "document" && row.form == "url" {
+						_, _, err := PrepareTarget(sourceRequest, target.format, "", "", "model", nil, false)
+						requireMediaRefusal(t, err, source.path, row.kind)
+					}
+					prepared, _, err := PrepareTarget(sourceRequest, target.format, "", "", "model", nil, true)
+					wantPart, mapped := row.parts[target.format]
+					if !mapped {
+						t.Fatalf("missing expectation for %s", target.format)
+					}
+					if wantPart == "" {
+						requireMediaRefusal(t, err, source.path, row.kind)
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, ok := prepared.Document().Lookup(target.path)
+					if !ok {
+						t.Fatalf("missing part at %s in %s", target.path, prepared.Document().Raw())
+					}
+					requireMediaPart(t, got.Bytes(), wantPart)
+				})
+			}
+		}
+	}
+}
+
+func requireMediaPart(t *testing.T, part []byte, want string) {
+	t.Helper()
+	var gotPart, wantPart any
+	if err := json.Unmarshal(part, &gotPart); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(want), &wantPart); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotPart, wantPart) {
+		t.Fatalf("translated part %s, want %s", part, want)
+	}
+}
+
+func TestTranslatedDocumentEstimateSkipsBase64(t *testing.T) {
+	estimatePDF := func(bytes string) int64 {
+		t.Helper()
+		request, err := Parse(wire.Gemini, []byte(`{"contents":[{"parts":[{"inlineData":{"mimeType":"application/pdf","data":"`+bytes+`"}}]}]}`), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, family, err := EncodeTarget(request, wire.Chat, "openai", "openai", "model", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := Parse(family, encoded, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return estimate.Walk(target).Input(estimate.ForModel("model", nil)).Tokens
+	}
+	if small, large := estimatePDF("eA=="), estimatePDF(strings.Repeat("eHl6", 65536)); small != large {
+		t.Fatalf("changing document byte length changed estimated tokens from %d to %d", small, large)
+	}
+}
+
+func TestTranslatedToolResultKeepsMedia(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		source, target   wire.Format
+		body, path, want string
+	}{
+		{"image to responses", wire.Anthropic, wire.Responses,
+			`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"snapshot","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}]}]}]}`,
+			"/input/0", `{"type":"function_call_output","call_id":"snapshot","output":[{"type":"input_image","image_url":"data:image/png;base64,eA=="}]}`},
+		{"document to responses", wire.Anthropic, wire.Responses,
+			`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"scan","content":[{"type":"text","text":"found"},{"type":"document","title":"sample.pdf","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}]}]}]}`,
+			"/input/0", `{"type":"function_call_output","call_id":"scan","output":[{"type":"input_text","text":"found"},{"type":"input_file","filename":"sample.pdf","file_data":"data:application/pdf;base64,eA=="}]}`},
+		{"text document to anthropic", wire.Responses, wire.Anthropic,
+			`{"model":"route","max_output_tokens":16,"input":[{"type":"function_call_output","call_id":"read","output":[{"type":"input_file","filename":"note.txt","file_data":"data:text/plain;base64,YQpi4pyT"}]}]}`,
+			"/messages/0/content/0", `{"type":"tool_result","tool_use_id":"read","content":[{"type":"document","title":"note.txt","source":{"type":"text","media_type":"text/plain","data":"a\nb✓"}}]}`},
+		{"document to anthropic", wire.Responses, wire.Anthropic,
+			`{"model":"route","max_output_tokens":16,"input":[{"type":"function_call_output","call_id":"scan","output":[{"type":"input_file","filename":"sample.pdf","file_data":"data:application/pdf;base64,eA=="}]}]}`,
+			"/messages/0/content/0", `{"type":"tool_result","tool_use_id":"scan","content":[{"type":"document","title":"sample.pdf","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}]}`},
+		{"document to bedrock", wire.Responses, wire.Bedrock,
+			`{"model":"route","input":[{"type":"function_call_output","call_id":"scan","output":[{"type":"input_file","filename":"sample.pdf","file_data":"data:application/pdf;base64,eA=="}]}]}`,
+			"/messages/0/content/0", `{"toolResult":{"toolUseId":"scan","content":[{"document":{"format":"pdf","name":"document-1-1","source":{"bytes":"eA=="}}}]}}`},
+		{"image to bedrock", wire.Responses, wire.Bedrock,
+			`{"model":"route","input":[{"type":"function_call_output","call_id":"snapshot","output":[{"type":"input_image","image_url":"data:image/png;base64,eA=="}]}]}`,
+			"/messages/0/content/0", `{"toolResult":{"toolUseId":"snapshot","content":[{"image":{"format":"png","source":{"bytes":"eA=="}}}]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request, err := Parse(tc.source, []byte(tc.body), "route")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, _, err := PrepareTarget(request, tc.target, "", "", "model", nil, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			part, ok := out.Document().Lookup(tc.path)
+			if !ok {
+				t.Fatalf("missing tool result in %s", out.Document().Raw())
+			}
+			requireMediaPart(t, part.Bytes(), tc.want)
+		})
+	}
+}
+
+func TestDocumentTranslationRefusesPrivateAndUnrepresentedSources(t *testing.T) {
+	const chat = `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[%s]}]}`
+	const anthropic = `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[%s]}]}`
+	const responses = `{"model":"route","input":[{"role":"user","content":[%s]}]}`
+	const gemini = `{"contents":[{"parts":[%s]}]}`
+	for _, tc := range []struct {
+		source                    wire.Format
+		body, part, param, detail string
+	}{
+		{wire.Chat, chat, `{"type":"file","file":{"file_id":"file-abc"}}`, "/messages/0/content/0", "provider"},
+		{wire.Responses, responses, `{"type":"input_file","file_id":"file-abc"}`, "/input/0/content/0", "provider"},
+		{wire.Anthropic, anthropic, `{"type":"document","source":{"type":"file","file_id":"file-abc"}}`, "/messages/0/content/0", "provider"},
+		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"gs://bucket/file"}}`, "/contents/0/parts/0", "provider"},
+		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"s3://bucket/file"}}`, "/contents/0/parts/0", "provider"},
+		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"http://example.test/file.pdf"}}`, "/contents/0/parts/0", "HTTPS"},
+		{wire.Gemini, gemini, `{"inlineData":{"data":"eA=="}}`, "/contents/0/parts/0", "MIME"},
+		{wire.Anthropic, anthropic, `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="},"citations":{"enabled":true}}`, "/messages/0/content/0/citations", "citations"},
+		{wire.Anthropic, anthropic, `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="},"context":"extract totals"}`, "/messages/0/content/0/context", "context"},
+	} {
+		t.Run(string(tc.source)+"/"+tc.detail, func(t *testing.T) {
+			request, err := Parse(tc.source, []byte(fmt.Sprintf(tc.body, tc.part)), "route")
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := wire.Chat
+			if tc.source == wire.Chat {
+				target = wire.Anthropic
+			}
+			_, _, err = PrepareTarget(request, target, "", "", "model", nil, true)
+			requireMediaRefusal(t, err, tc.param, tc.detail)
+		})
+	}
+}
+
+func TestAnthropicPlainTextDocumentTranslatesAsFile(t *testing.T) {
+	request, err := Parse(wire.Anthropic, []byte(`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","title":"note.txt","source":{"type":"text","media_type":"text/plain","data":"a\nb✓"}}]}]}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = PrepareTarget(request, wire.Chat, "", "", "model", nil, false)
+	requireMediaRefusal(t, err, "/messages/0/content/0", "text/plain")
+	out, _, err := PrepareTarget(request, wire.Responses, "", "", "model", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, ok := out.Document().Lookup("/input/0/content/0")
+	if !ok {
+		t.Fatalf("missing file in %s", out.Document().Raw())
+	}
+	requireMediaPart(t, part.Bytes(), `{"type":"input_file","filename":"note.txt","file_data":"data:text/plain;base64,YQpi4pyT"}`)
+}
+
+func TestNativeFileModalityUsesAvailableMediaType(t *testing.T) {
+	for _, tc := range []struct{ part, modality string }{
+		{`{"type":"input_file","file_url":"https://example.test/file","filename":"photo.png"}`, "file"},
+		{`{"type":"input_file","file_data":"data:image/png;base64,eA=="}`, "image"},
+		{`{"type":"input_file","file_data":"data:audio/wav;base64,eA=="}`, "audio"},
+	} {
+		request, err := Parse(wire.Responses, []byte(`{"model":"route","input":[{"role":"user","content":[`+tc.part+`]}]}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if modalities := RequestFeatures(request).Modalities; !slices.Equal(modalities, []string{tc.modality}) {
+			t.Fatalf("modalities for %s = %v", tc.part, modalities)
 		}
 	}
 }

@@ -33,7 +33,8 @@ func RequestFeatures(r *wire.Request) Features {
 	f.Tools = len(arr(fields["tools"])) > 0 || len(arr(fields["functions"])) > 0
 	f.StructuredOutput = structured(fields["response_format"])
 	seen := make([]bool, len(modalities))
-	if c, err := decodeCanonical(r.Family, fields); err == nil {
+	c, err := decodeCanonical(r.Family, fields)
+	if err == nil {
 		f.Tools = f.Tools || len(c.Tools) > 0
 		f.StructuredOutput = f.StructuredOutput || structured(c.Parameters["response_format"])
 		for _, message := range c.Messages {
@@ -53,7 +54,9 @@ func RequestFeatures(r *wire.Request) Features {
 		case "input_audio", "audio":
 			modality = "audio"
 		case "file", "input_file", "document":
-			modality = "file"
+			if err != nil {
+				modality = "file"
+			}
 		}
 		if i := slices.Index(modalities, modality); i >= 0 {
 			seen[i] = true

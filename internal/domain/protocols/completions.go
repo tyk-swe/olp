@@ -54,7 +54,7 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 	if err != nil {
 		return "", target, err
 	}
-	return encodeTransformed(parsed, target, kind, vendor, model, defaults, applied)
+	return encodeTransformed(parsed, target, kind, vendor, model, defaults, applied, false)
 }
 
 // Project every candidate in place. A refusal or tool result has no text-

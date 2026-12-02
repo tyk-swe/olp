@@ -259,7 +259,7 @@ func inspectTransformedCandidate(route routing.Route, parsed *wire.Request, cont
 		return &inspectionDiagnostic{"target_capability", "/", "semantic_context", "Inspect caller semantic context on an explicit strict route."}
 	}
 	config := provider.Connector()
-	invocation, err := providerinvoke.Prepare(parsed, config, target.ProviderModel, provider.ParameterDefaults)
+	invocation, err := providerinvoke.Prepare(parsed, config, target.ProviderModel, provider.ParameterDefaults, route.ProviderFetchedDocuments)
 	if err == nil && route.PromptCache != nil {
 		invocation, err = providerinvoke.ApplyPromptCache(invocation, config, route.PromptCache, "olp-preview-key")
 	}
