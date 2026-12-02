@@ -1,9 +1,12 @@
 package observability
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tyk-swe/olp/internal/media/jobs"
@@ -172,11 +177,28 @@ func TestDurationTraceExemplars(t *testing.T) {
 	}{{"sampled", sc}, {"unsampled", sc.WithTraceFlags(0)}} {
 		labels := telemetry.BusinessLabels{Route: sample.route, ProviderKind: "stub"}
 		business.Request(labels, "generation", 200, "", time.Second, sample.sc)
-		business.Attempt(labels, "success", 200, time.Second, sample.sc)
+		business.Attempt(labels, "success", 200, time.Hour, sample.sc)
 	}
 	handler, err := NewHandler(NewCache(), business)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, format := range []expfmt.Format{expfmt.FmtProtoDelim, expfmt.FmtProtoText, expfmt.FmtProtoCompact} {
+		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		req.Header.Set("Accept", string(format)+", application/openmetrics-text;q=0.1")
+		recorder := httptest.NewRecorder()
+		handler.ServeMux().ServeHTTP(recorder, req)
+		encoding := expfmt.Format(recorder.Header().Get("Content-Type")).FormatType()
+		if recorder.Code != http.StatusOK || encoding != format.FormatType() {
+			t.Fatalf("negotiating %s: %d %s", format, recorder.Code, recorder.Header().Get("Content-Type"))
+		}
+		if format == expfmt.FmtProtoDelim {
+			verifyDurationSamples(t, recorder.Body.Bytes())
+		}
+		body := recorder.Body.String()
+		if !strings.Contains(body, "olp_request_duration_seconds") || !strings.Contains(body, "olp_attempt_duration_seconds") || strings.Contains(body, "trace_id") {
+			t.Errorf("%s did not serve both duration histograms without trace exemplars", format)
+		}
 	}
 	for _, format := range []struct {
 		mime  string
@@ -199,5 +221,38 @@ func TestDurationTraceExemplars(t *testing.T) {
 		if count != format.count {
 			t.Errorf("%s had %d exemplars, want %d", format.mime, count, format.count)
 		}
+	}
+}
+
+func verifyDurationSamples(t *testing.T, data []byte) {
+	t.Helper()
+	decoder := expfmt.NewDecoder(bytes.NewReader(data), expfmt.FmtProtoDelim)
+	var samples int
+	for {
+		var family dto.MetricFamily
+		err := decoder.Decode(&family)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if family.GetName() != "olp_attempt_duration_seconds" && family.GetName() != "olp_request_duration_seconds" {
+			continue
+		}
+		expectedSum := time.Second.Seconds()
+		if family.GetName() == "olp_attempt_duration_seconds" {
+			expectedSum = time.Hour.Seconds()
+		}
+		for _, sample := range family.GetMetric() {
+			histogram := sample.GetHistogram()
+			if histogram.GetSampleCount() != 1 || histogram.GetSampleSum() != expectedSum || len(histogram.GetBucket()) == 0 || math.IsInf(histogram.Bucket[len(histogram.Bucket)-1].GetUpperBound(), 1) {
+				t.Fatalf("duration sample changed in protobuf: %v", sample)
+			}
+			samples++
+		}
+	}
+	if samples != 4 {
+		t.Fatalf("got %d protobuf duration samples, want two per route", samples)
 	}
 }

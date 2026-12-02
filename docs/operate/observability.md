@@ -156,6 +156,8 @@ Outbound trace spans carry the OpenTelemetry GenAI attributes for operation, pro
 
 Prometheus scrapes on private port 9090 expose bounded process-local business series (`internal/platform/telemetry/business.go`). Opt in to `project`, `key`, or `end_user` tenant labels through `OLP_METRICS_TENANT_LABELS`. Active sample series stay bounded by `OLP_METRICS_SERIES_CAP` (default 20,000, where each histogram counts its buckets plus three series), refusing new series once full and incrementing `olp_metrics_series_overflow_total`. Cost series approximate the exact-decimal ledger stored in PostgreSQL and must not replace accounting totals.
 
+Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace exemplars on `olp_request_duration_seconds` and `olp_attempt_duration_seconds`. A sampled observation supplies a `trace_id` for opening that trace from a latency panel. Unsampled requests contribute to the histogram without attaching a trace ID. Classic text and protobuf scrapes carry the same duration samples without exemplars.
+
 | Metric | Type | Labels | Purpose |
 | --- | --- | --- | --- |
 | `olp_requests_total` | Counter | `route`, `operation`, `status_class`, `error_kind` (plus opt-in tenant labels) | Completed requests, including refusals before dispatch |
