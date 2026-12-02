@@ -9,13 +9,15 @@
     researchAccount = $bindable(),
     researchServices = $bindable(),
     researchAccounts,
-    services
+    services,
+    error
   }: {
     research: boolean;
     researchAccount: string;
     researchServices: CodeResearchService[];
     researchAccounts: CodeAccount[];
     services: readonly { id: string; label: string }[];
+    error?: string;
   } = $props();
 </script>
 
@@ -24,12 +26,13 @@
     id="code-research-enabled"
     type="checkbox"
     bind:checked={research}
-  />Research tools
+  />Enable Z.ai research MCP tools
 </label>
+{#if error}<p class="field-error">{error}</p>{/if}
 {#if research}
   <div class="form-field">
     <label for="code-research-account">Research account</label>
-    <select id="code-research-account" bind:value={researchAccount} required>
+    <select id="code-research-account" bind:value={researchAccount}>
       <option value="">Choose a Z.ai account</option>
       {#each researchAccounts as account (account.id)}
         <option value={account.id}>{account.name}</option>
@@ -39,8 +42,8 @@
       {/if}
     </select>
     <small>
-      Uses an enrolled Z.ai global account in this pool, independently of the
-      route's models.
+      Uses an enrolled Z.ai global account in this pool independently of the
+      route’s coding models.
     </small>
     {#if !researchAccounts.length}
       <small>
@@ -61,8 +64,4 @@
       </label>
     {/each}
   </fieldset>
-  <p class="section-help">
-    Publish, then copy the client configuration. Your existing OLP key
-    authorizes these tools.
-  </p>
 {/if}

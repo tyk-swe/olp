@@ -812,12 +812,13 @@ on Windows or macOS, or live subscription qualification on any platform.
 
 Use the OLP CLI to set up one published route in the user configuration
 without merging TOML by hand. Set `OLP_MANAGEMENT_URL` and
-`OLP_MANAGEMENT_TOKEN_FILE` as for other management commands. Use the route
-ID from the console and pass the public gateway URL:
+`OLP_MANAGEMENT_TOKEN_FILE` as for other management commands. Pass the route
+slug (or route ID) and the public gateway URL (add `--project ID` if the same
+slug exists in multiple projects):
 
 ```sh
-olp code-setup preview --route "$ROUTE_ID" --gateway-url "$GATEWAY_URL"
-olp code-setup apply --route "$ROUTE_ID" --gateway-url "$GATEWAY_URL" --revision "$REVISION_ID"
+olp code-setup preview --route "$ROUTE_SLUG" --gateway-url "$GATEWAY_URL"
+olp code-setup apply --route "$ROUTE_SLUG" --gateway-url "$GATEWAY_URL" --revision "$REVISION_ID"
 olp code-setup status
 olp code-setup detach
 ```
@@ -1242,7 +1243,7 @@ blocking the client on it.
 
 ### Drain a subscription account
 
-In **Code mode -> Accounts**, select the project and choose **Start drain** on
+In **Code mode -> Accounts**, select the project and choose **Drain** on
 the account you want to rotate or remove. New conversation roots, new model
 pins and automatic recovery skip that account. A new conversation can use
 another eligible account or receive a typed refusal if none can take it.

@@ -1,6 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import { confirmAction } from '#lib/components/confirm.js';
+  import FormField from '#lib/components/FormField.svelte';
+  import { CODE_RESEARCH_SERVICES } from '#lib/management/enums.js';
   import {
+    publishCodeRoute,
     saveCodeRoute,
     type CodeAccount,
     type CodePool,
@@ -8,15 +13,26 @@
     type CodeRoute,
     type CodeRouteWrite
   } from '#lib/features/code-mode/api.js';
-  import { poolKindLabels, type PaidTargetOption } from './presentation';
-
-  import { validateRoute, type ResourceEditorProps } from './drafts';
-  import ResourceEditorForm from './ResourceEditorForm.svelte';
   import CodePaidRoutingFields from './CodePaidRoutingFields.svelte';
   import CodePublicationOptIns from './CodePublicationOptIns.svelte';
   import CodeResearchFields from './CodeResearchFields.svelte';
-  import { CODE_RESEARCH_SERVICES } from '#lib/management/enums.js';
   import CodeRewritingFields from './CodeRewritingFields.svelte';
+  import {
+    aliasesToRows,
+    modelPoolsToRows,
+    validateRoute,
+    type AliasRow,
+    type ModelPoolRow,
+    type ResourceEditorProps
+  } from './drafts';
+  import { poolAdapters, poolModels } from './inventory';
+  import ModelTagInput from './ModelTagInput.svelte';
+  import {
+    adapterLabel,
+    poolKindLabels,
+    type PaidTargetOption
+  } from './presentation';
+  import ResourceEditorForm from './ResourceEditorForm.svelte';
 
   let {
     current,
@@ -33,33 +49,20 @@
     providers?: PaidTargetOption[];
     accounts: CodeAccount[];
   } = $props();
+
   const initial = untrack(() => current);
   let slug = $state(initial?.slug ?? '');
   let poolId = $state(initial?.pool_id ?? '');
   let maxBodyBytes = $state(initial?.max_body_bytes?.toString() ?? '');
-  let models = $state(initial?.models.join('\n') ?? '');
-  const draftModels = $derived(
-    models
-      .split(/[\s,]+/)
-      .filter(
-        (model, index, values) =>
-          model !== '' && values.indexOf(model) === index
-      )
-  );
+  let models = $state<string[]>([...(initial?.models ?? [])]);
   let paidParticipation = $state(initial?.paid_participation ?? false);
   let paidTargets = $state(initial?.paid_targets ?? {});
   let paidFallbackTargets = $state(initial?.paid_fallback_targets ?? {});
   let enabled = $state(initial?.enabled ?? true);
   let modelRewriting = $state(initial?.model_rewriting ?? false);
-  let aliases = $state(
-    Object.entries(initial?.aliases ?? {})
-      .map(([alias, target]) => `${alias}=${target}`)
-      .join('\n')
-  );
-  let modelPools = $state(
-    Object.entries(initial?.model_pools ?? {})
-      .map(([publicName, targets]) => `${publicName}=${targets.join(',')}`)
-      .join('\n')
+  let aliases = $state<AliasRow[]>(aliasesToRows(initial?.aliases));
+  let modelPools = $state<ModelPoolRow[]>(
+    modelPoolsToRows(initial?.model_pools)
   );
   let recoveryAttempts = $state(initial?.initial_recovery_attempts ?? 0);
   let chatToCodex = $state(initial?.chat_to_codex ?? false);
@@ -71,6 +74,7 @@
   let researchServices = $state<CodeResearchService[]>(
     initial?.tools?.services ?? [...CODE_RESEARCH_SERVICES]
   );
+
   const serviceLabels: Record<CodeResearchService, string> = {
     search: 'Search',
     reader: 'Web reader',
@@ -80,21 +84,46 @@
     id,
     label
   }));
+
+  const selectedPool = $derived(pools.find((pool) => pool.id === poolId));
+  const poolModelSuggestions = $derived(poolModels(selectedPool, accounts));
+  const selectedAdapters = $derived(poolAdapters(selectedPool, accounts));
+  const hasCodex = $derived(selectedAdapters.includes('codex'));
+  const hasAntigravity = $derived(selectedAdapters.includes('antigravity'));
+  const showTranslationSection = $derived(
+    hasCodex ||
+      hasAntigravity ||
+      chatToCodex ||
+      messagesToCodex ||
+      codexCLIIdentity ||
+      chatToAntigravity
+  );
   const researchAccounts = $derived(
     accounts.filter(
       (account) =>
         account.project_id === projectId &&
         account.research_eligible &&
         account.research_services?.length &&
-        pools
-          .find((pool) => pool.id === poolId)
-          ?.account_ids.includes(account.id)
+        selectedPool?.account_ids.includes(account.id)
     )
   );
+  const showResearchSection = $derived(research || researchAccounts.length > 0);
+
   $effect(() => {
-    if (research && !researchAccount && researchAccounts.length === 1)
+    if (research && !researchAccount && researchAccounts.length === 1) {
       researchAccount = researchAccounts[0].id;
+    }
   });
+
+  function handlePoolChange(nextPoolId: string) {
+    poolId = nextPoolId;
+    researchAccount = '';
+    if (!initial && models.length === 0) {
+      const nextPool = pools.find((pool) => pool.id === nextPoolId);
+      const suggested = poolModels(nextPool, accounts);
+      if (suggested.length) models = suggested;
+    }
+  }
 
   function validate() {
     return validateRoute({
@@ -122,104 +151,204 @@
     });
   }
 
-  function persist(input: CodeRouteWrite, requestId: string) {
-    return saveCodeRoute(
+  async function saveDraft(input: CodeRouteWrite, requestId: string) {
+    const saved = await saveCodeRoute(
       current
         ? { kind: 'update', body: input, current }
         : { kind: 'create', body: input, requestId }
     );
+    return { route: saved, published: false };
+  }
+
+  async function saveAndPublish(input: CodeRouteWrite, requestId: string) {
+    if (
+      input.codex_cli_identity &&
+      !(await confirmAction({
+        title: `Publish ${input.slug} with Codex CLI identity?`,
+        body: 'Codex CLI identity compatibility normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
+        confirmLabel: 'Publish'
+      }))
+    ) {
+      return { route: null, published: false, cancelled: true };
+    }
+    const saved = await saveCodeRoute(
+      current
+        ? { kind: 'update', body: input, current }
+        : { kind: 'create', body: input, requestId: `${requestId}-save` }
+    );
+    const published = await publishCodeRoute(
+      { id: saved.id, etag: saved.etag },
+      `${requestId}-publish`
+    );
+    return { route: published, published: true };
+  }
+
+  function poolOptionLabel(pool: CodePool): string {
+    const adapters = poolAdapters(pool, accounts).map(adapterLabel);
+    const suffix = adapters.length ? ` · ${adapters.join(', ')}` : '';
+    return `${pool.name} (${poolKindLabels[pool.kind]}${suffix})`;
   }
 </script>
 
 <ResourceEditorForm
-  title="route draft"
+  title="route"
   creating={!current}
   {allowed}
   {validate}
-  {persist}
+  persist={saveAndPublish}
+  submitLabel="Save & publish"
+  submittingLabel="Publishing…"
+  secondarySubmitLabel="Save draft"
+  persistSecondary={saveDraft}
   {onDraftChange}
-  {onSaved}
+  onSaved={async (result) => {
+    const outcome = result as { cancelled?: boolean } | undefined;
+    if (outcome?.cancelled) return;
+    await onSaved();
+  }}
   {onCancel}
 >
-  <p class="section-help">
-    Saving changes only the draft. Publish to update the immutable route and its
-    frozen provider connections, including after connection changes or adding an
-    account from a new provider.
-  </p>
-  <div class="form-field">
-    <label for="code-slug">Route slug</label>
-    <input id="code-slug" bind:value={slug} required disabled={!!current} />
-  </div>
-  <div class="form-field">
-    <label for="code-pool">Pool</label>
-    <select
-      id="code-pool"
-      bind:value={poolId}
-      onchange={() => (researchAccount = '')}
-      required
+  {#snippet children({ fieldErrors, markDirty })}
+    <FormField
+      label="Route slug"
+      hint={`Clients connect to /code/${slug.trim() || 'your-slug'}`}
+      error={fieldErrors.slug}
+      full
     >
-      <option value="">Choose a pool</option>
-      {#each pools as pool (pool.id)}<option value={pool.id}>
-          {pool.name} · {poolKindLabels[pool.kind]}
-        </option>{/each}
-      {#if poolId && !pools.some((p) => p.id === poolId)}
-        <option value={poolId}>{poolId} · current selection</option>
-      {/if}
-    </select>
-  </div>
-  <div class="form-field">
-    <label for="code-max-body">Maximum request body (bytes)</label>
-    <input
-      id="code-max-body"
-      inputmode="numeric"
-      bind:value={maxBodyBytes}
-      placeholder="Installation limit"
+      {#snippet control(attributes)}
+        <input
+          {...attributes}
+          id="code-slug"
+          bind:value={slug}
+          disabled={!!current}
+          placeholder="team-coding"
+        />
+      {/snippet}
+    </FormField>
+
+    <FormField label="Account pool" error={fieldErrors.poolId} full>
+      {#snippet control(attributes)}
+        <select
+          {...attributes}
+          id="code-pool"
+          value={poolId}
+          onchange={(event) => {
+            handlePoolChange(event.currentTarget.value);
+            markDirty();
+          }}
+        >
+          <option value="">Choose a pool</option>
+          {#each pools as pool (pool.id)}
+            <option value={pool.id}>{poolOptionLabel(pool)}</option>
+          {/each}
+          {#if poolId && !pools.some((p) => p.id === poolId)}
+            <option value={poolId}>{poolId} · current selection</option>
+          {/if}
+        </select>
+      {/snippet}
+    </FormField>
+
+    <ModelTagInput
+      label="Exposed models"
+      bind:models
+      suggestions={poolModelSuggestions}
+      suggestionLabel="Available from selected pool"
+      hint="Models served on this route. Pick from your pool or add custom IDs for paid API targets."
+      error={fieldErrors.models}
+      onchange={markDirty}
     />
-    <small>
-      Limits encoded and decoded requests and client WebSocket messages, and
-      cannot raise installation limits.
-    </small>
-  </div>
-  <CodePaidRoutingFields
-    bind:paidParticipation
-    bind:paidTargets
-    bind:paidFallbackTargets
-    models={draftModels}
-    {providers}
-  />
-  <div class="form-field">
-    <label for="code-models">Native models</label>
-    <textarea
-      id="code-models"
-      bind:value={models}
-      required
-      rows="3"
-      placeholder="One native model identifier per line"></textarea>
-    <small>
-      Model names pass through unchanged. An allowed model is not proof of
-      client or inference qualification.
-    </small>
-  </div>
-  <CodeRewritingFields
-    bind:modelRewriting
-    bind:aliases
-    bind:modelPools
-    bind:recoveryAttempts
-  />
-  <CodePublicationOptIns
-    bind:chatToCodex
-    bind:messagesToCodex
-    bind:chatToAntigravity
-    bind:codexCLIIdentity
-  />
-  <CodeResearchFields
-    bind:research
-    bind:researchAccount
-    bind:researchServices
-    {researchAccounts}
-    {services}
-  />
-  <label class="check-field">
-    <input type="checkbox" bind:checked={enabled} />Enabled in next publication
-  </label>
+
+    <label class="check-field">
+      <input type="checkbox" bind:checked={enabled} />Enabled in next
+      publication
+    </label>
+
+    {#if showTranslationSection}
+      <Advanced
+        label="Protocol translation & compatibility"
+        open={chatToCodex ||
+          messagesToCodex ||
+          codexCLIIdentity ||
+          chatToAntigravity}
+      >
+        <CodePublicationOptIns
+          bind:chatToCodex
+          bind:messagesToCodex
+          bind:chatToAntigravity
+          bind:codexCLIIdentity
+          {hasCodex}
+          {hasAntigravity}
+        />
+      </Advanced>
+    {/if}
+
+    {#if showResearchSection}
+      <Advanced label="Research tools (Z.ai MCP)" open={research}>
+        <CodeResearchFields
+          bind:research
+          bind:researchAccount
+          bind:researchServices
+          {researchAccounts}
+          {services}
+          error={fieldErrors.researchAccount}
+        />
+      </Advanced>
+    {/if}
+
+    <Advanced
+      label="Aliases & recovery"
+      open={modelRewriting ||
+        recoveryAttempts > 0 ||
+        !!fieldErrors.aliases ||
+        !!fieldErrors.modelPools}
+    >
+      <CodeRewritingFields
+        bind:modelRewriting
+        bind:aliases
+        bind:modelPools
+        bind:recoveryAttempts
+        {models}
+        aliasError={fieldErrors.aliases}
+        poolError={fieldErrors.modelPools}
+        onchange={markDirty}
+      />
+    </Advanced>
+
+    <Advanced
+      label="Paid API targets & fallback"
+      open={paidParticipation || !!fieldErrors.paidTargets}
+    >
+      <CodePaidRoutingFields
+        bind:paidParticipation
+        bind:paidTargets
+        bind:paidFallbackTargets
+        {models}
+        {providers}
+        {recoveryAttempts}
+        error={fieldErrors.paidTargets}
+      />
+    </Advanced>
+
+    <Advanced
+      label="Request limits"
+      open={!!maxBodyBytes || !!fieldErrors.maxBodyBytes}
+    >
+      <FormField
+        label="Maximum request body (bytes)"
+        hint="Optional override that can only lower the installation limit."
+        error={fieldErrors.maxBodyBytes}
+        full
+      >
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            id="code-max-body"
+            inputmode="numeric"
+            bind:value={maxBodyBytes}
+            placeholder="Installation limit"
+          />
+        {/snippet}
+      </FormField>
+    </Advanced>
+  {/snippet}
 </ResourceEditorForm>

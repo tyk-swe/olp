@@ -20,7 +20,8 @@ import {
   fieldIssues,
   isEtagMismatch
 } from '#lib/management/http.js';
-import { formatInteger, formatUTCDate } from '#lib/format.js';
+import type { StatusTone } from '#lib/components/StatusBadge.svelte';
+import { formatDate, formatInteger, formatUTCDate } from '#lib/format.js';
 
 export const poolKindLabels: Record<CodePool['kind'], string> = {
   personal: 'Personal',
@@ -35,6 +36,7 @@ export type CodeEditing =
 
 const adapterLabels: Record<string, string> = {
   codex: 'Codex',
+  claude: 'Claude',
   antigravity: 'Antigravity',
   opencode_go: 'OpenCode Go',
   zai_coding: 'GLM Coding Plan',
@@ -335,4 +337,76 @@ export function refusalAdvice(code: string): string {
   )
     return 'Check the qualified client, operation and native model permissions.';
   return 'Check current project, route, pool and key permissions. A stored pin never overrides revoked access.';
+}
+
+export type StatusBadgeSummary = {
+  readonly label: string;
+  readonly tone: StatusTone;
+};
+
+export function accountStatusBadge(account: CodeAccount): StatusBadgeSummary {
+  if (!account.enabled) return { label: 'Disabled', tone: 'neutral' };
+  if (account.grant_state === 'lapsed')
+    return { label: 'Grant lapsed', tone: 'danger' };
+  if (account.draining) return { label: 'Draining', tone: 'warning' };
+  if (account.unavailable_until || account.cooldowns?.length)
+    return { label: 'Cooldown', tone: 'warning' };
+  if (account.eligible) return { label: 'Eligible', tone: 'success' };
+  return { label: 'Ineligible', tone: 'warning' };
+}
+
+export function routeStatusBadge(route: CodeRoute): StatusBadgeSummary {
+  if (!route.enabled) return { label: 'Disabled', tone: 'neutral' };
+  if (!route.published_at) return { label: 'Draft', tone: 'neutral' };
+  if (route.has_unpublished_changes)
+    return {
+      label: `Unpublished changes · Rev ${route.revision}`,
+      tone: 'warning'
+    };
+  return { label: `Published · Rev ${route.revision}`, tone: 'success' };
+}
+
+export function allowanceShortSummary(account: CodeAccount): string {
+  if (account.unavailable_until) {
+    return `Retry ${formatDate(account.unavailable_until)}`;
+  }
+  const allowance = account.allowance;
+  if (allowance) {
+    if (allowance.windows?.length) {
+      const first = allowance.windows[0];
+      if (first.unit === 'percent' && first.remaining_percent != null) {
+        return `${first.remaining_percent}% remaining`;
+      }
+    }
+    if (allowance.remaining_percent != null) {
+      return `${allowance.remaining_percent}% remaining`;
+    }
+    if (allowance.remaining_tokens != null) {
+      return `${formatInteger(allowance.remaining_tokens)} tokens left`;
+    }
+    if (allowance.remaining_requests != null) {
+      return `${formatInteger(allowance.remaining_requests)} requests left`;
+    }
+  }
+  if (account.health === 'healthy') return 'Healthy';
+  if (account.health !== 'unknown') return servingHealthLabel(account.health);
+  return 'Not observed yet';
+}
+
+export function detectClientPlatform(): CodeClientConfiguration['platform'] {
+  const agent = globalThis.navigator?.userAgent ?? '';
+  if (/Mac/i.test(agent)) return 'macos';
+  if (/Win/i.test(agent)) return 'windows';
+  return 'linux';
+}
+
+export function suggestRouteSlug(seed: string): string {
+  const cleaned = seed
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^[^a-z0-9]+/, '')
+    .replace(/-+/g, '-')
+    .replace(/-$/, '')
+    .slice(0, 64);
+  return cleaned || 'team-coding';
 }

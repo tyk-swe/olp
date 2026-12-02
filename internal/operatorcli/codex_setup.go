@@ -10,12 +10,13 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/management"
 )
 
 func (runner Runner) codeSetup(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
-		_, err := fmt.Fprintln(runner.Out, "usage: olp code-setup preview --route ID --gateway-url URL [--model MODEL]\n       olp code-setup apply --route ID --gateway-url URL [--model MODEL] [--revision ID]\n       olp code-setup status\n       olp code-setup detach")
+		_, err := fmt.Fprintln(runner.Out, "usage: olp code-setup preview --route SLUG_OR_ID --gateway-url URL [--project ID] [--model MODEL]\n       olp code-setup apply --route SLUG_OR_ID --gateway-url URL [--project ID] [--model MODEL] [--revision ID]\n       olp code-setup status\n       olp code-setup detach")
 		return err
 	}
 	action := args[0]
@@ -73,9 +74,9 @@ func checkCodeSetupOptions(action string, opts options) error {
 			return errors.New("--route and --gateway-url are required")
 		}
 		if action == "apply" {
-			return checkOptions(opts, "route", "gateway-url", "model", "revision")
+			return checkOptions(opts, "route", "gateway-url", "project", "model", "revision")
 		}
-		return checkOptions(opts, "route", "gateway-url", "model")
+		return checkOptions(opts, "route", "gateway-url", "project", "model")
 	default:
 		return errors.New("unknown code-setup command; use olp code-setup help")
 	}
@@ -124,6 +125,10 @@ func (runner Runner) codexFragment(ctx context.Context, opts options) (codexPubl
 	if err != nil {
 		return codexPublication{}, codexDocument{}, err
 	}
+	routeID, err := resolveCodeRouteID(ctx, client, opts.one("route"), opts.one("project"))
+	if err != nil {
+		return codexPublication{}, codexDocument{}, err
+	}
 	op, ok := management.Lookup("get_code_client_configuration")
 	if !ok {
 		return codexPublication{}, codexDocument{}, errors.New("Code Mode configuration operation is unavailable")
@@ -135,7 +140,7 @@ func (runner Runner) codexFragment(ctx context.Context, opts options) (codexPubl
 	case "windows", "linux":
 		query["platform"] = runtime.GOOS
 	}
-	response, err := client.Call(ctx, op, management.Arguments{Path: map[string]string{"id": opts.one("route")}, Query: query})
+	response, err := client.Call(ctx, op, management.Arguments{Path: map[string]string{"id": routeID}, Query: query})
 	if err != nil {
 		return codexPublication{}, codexDocument{}, err
 	}
@@ -171,4 +176,45 @@ func (doc codexDocument) matchesPublication(pub codexPublication) bool {
 		doc.providerErr == nil && provider.endpoint == pub.Endpoint && provider.envKey == "OLP_API_KEY" &&
 		provider.wireAPI == "responses" && provider.explicitlyNoOpenAIAuth &&
 		provider.hasWebsockets && provider.modelHeader == pub.Model
+}
+
+func resolveCodeRouteID(ctx context.Context, client *management.Client, routeRef, projectID string) (string, error) {
+	if ids.Canonical(routeRef) {
+		return routeRef, nil
+	}
+	op, ok := management.Lookup("list_code_routes")
+	if !ok {
+		return "", errors.New("Code Mode route listing operation is unavailable")
+	}
+	query := map[string]any{"limit": 200}
+	if projectID != "" {
+		query["project_id"] = projectID
+	}
+	response, failure := collectPages(ctx, client, op, management.Arguments{Query: query})
+	if failure != nil {
+		return "", failure
+	}
+	var page struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Slug string `json:"slug"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(response.Body, &page); err != nil {
+		return "", errors.New("invalid code routes response")
+	}
+	var matches []string
+	for _, item := range page.Items {
+		if item.Slug == routeRef {
+			matches = append(matches, item.ID)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("no code route found with slug %q", routeRef)
+	case 1:
+		return matches[0], nil
+	default:
+		return "", fmt.Errorf("multiple code routes match slug %q; pass --project ID or the route UUID", routeRef)
+	}
 }

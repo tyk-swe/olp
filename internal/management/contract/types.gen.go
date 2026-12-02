@@ -10098,7 +10098,10 @@ type CodeRoute struct {
 	CodexCliIdentity *bool              `json:"codex_cli_identity,omitempty"`
 	Enabled          bool               `json:"enabled"`
 	Etag             openapi_types.UUID `json:"etag"`
-	Id               openapi_types.UUID `json:"id"`
+
+	// HasUnpublishedChanges Whether the saved draft differs from the latest published revision, or the route has not been published yet.
+	HasUnpublishedChanges *bool              `json:"has_unpublished_changes,omitempty"`
+	Id                    openapi_types.UUID `json:"id"`
 
 	// InitialRecoveryAttempts Maximum additional attempts per request for a new or established single-pin root conversation after an adapter proves nonexecution and the complete input is portable. Zero disables recovery. Published revisions pin this policy. Existing children, socket ownership and unresolved attempts prevent migration. Exact models remain the default. Only explicit model_pools authorize model changes. Live authority remains required. Producing-account reference ownership is preserved. Accepted, partial, ambiguous and opaque work never replays.
 	InitialRecoveryAttempts *int `json:"initial_recovery_attempts,omitempty"`

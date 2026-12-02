@@ -1,6 +1,4 @@
-import { flushSync } from 'svelte';
 import { assert, expect, it, vi } from 'vitest';
-import { projectKeys } from '#lib/domain/projects/projectKeys.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
@@ -9,88 +7,99 @@ import {
   mountWithState,
   setFieldValue
 } from '#test/mount.js';
-import CodeModePage from './CodeModePage.svelte';
+import type { CodeAccount, CodePool, CodeRoute } from './api';
+import ClientConfiguration from './ClientConfiguration.svelte';
+import CodeManagement from './CodeManagement.svelte';
+import RouteEditor from './RouteEditor.svelte';
 
-it('keeps an unsaved account when a later membership refresh fails', async () => {
-  let reachable = true;
+it('resolves pool names and exposes Connect client and Publish changes on routes', async () => {
   serve(
     (request) => {
       const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/project-memberships')
-        return reachable
-          ? json({ items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }] })
-          : json({ title: 'Service Unavailable', status: 503 }, 503);
-      if (pathname === '/api/v1/code/accounts') return json({ items: [] });
-      return json({ title: 'Not Found', status: 404 }, 404);
-    },
-    ['read', 'configure']
-  );
-  const { target, client } = mountWithState(
-    CodeModePage,
-    {},
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { retry: false } })
-    }
-  );
-  await eventually(() =>
-    assert.isDefined(findButton(target, 'Create account'))
-  );
-  clickButton(target, 'Create account');
-  const nameField = () => target.querySelector('#code-name');
-  await eventually(() => assert.instanceOf(nameField(), HTMLInputElement));
-  const name = nameField() as HTMLInputElement;
-  setFieldValue(name, 'Team subscription');
-
-  reachable = false;
-  await client.refetchQueries({ queryKey: projectKeys.memberships });
-  await new Promise((resolve) => setTimeout(resolve));
-  flushSync();
-
-  expect(client.getQueryState(projectKeys.memberships)?.status).toBe('error');
-  expect(name.isConnected).toBe(true);
-  expect(name.value).toBe('Team subscription');
-});
-
-it('keeps the current section selected when discarding a draft is refused', async () => {
-  const confirm = vi.fn(() => false);
-  vi.stubGlobal('confirm', confirm);
-  serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/project-memberships')
+      if (pathname === '/api/v1/code/routes') {
         return json({
-          items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }]
+          items: [
+            {
+              id: 'route-1',
+              project_id: 'atlas',
+              slug: 'team-coding',
+              pool_id: 'pool-1',
+              models: ['gpt-5.4'],
+              enabled: true,
+              adapters: ['codex'],
+              revision: 2,
+              revision_id: 'rev-2',
+              published_at: '2026-12-01T10:00:00Z',
+              has_unpublished_changes: true,
+              etag: 'etag-1'
+            }
+          ]
         });
-      if (pathname === '/api/v1/code/accounts') return json({ items: [] });
-      return json({ title: 'Not Found', status: 404 }, 404);
+      }
+      if (pathname === '/api/v1/code/pools') {
+        return json({
+          items: [
+            {
+              id: 'pool-1',
+              project_id: 'atlas',
+              name: 'Engineering Subscriptions',
+              kind: 'personal',
+              account_ids: ['acc-1'],
+              api_key_ids: ['key-1'],
+              etag: 'etag-pool'
+            }
+          ]
+        });
+      }
+      if (pathname === '/api/v1/code/accounts') {
+        return json({
+          items: [
+            {
+              id: 'acc-1',
+              project_id: 'atlas',
+              name: 'Primary Codex',
+              adapter: 'codex',
+              models: ['gpt-5.4'],
+              enabled: true,
+              eligible: true,
+              draining: false,
+              grant_state: 'active',
+              health: 'healthy',
+              remaining_pins: 0,
+              provider_id: 'prov-1',
+              credential_id: 'cred-1',
+              principal: 'acct_1',
+              etag: 'etag-acc'
+            }
+          ]
+        });
+      }
+      return json({ items: [] });
     },
     ['read', 'configure']
   );
-  const { target } = mountWithState(CodeModePage, {}, { attach: true });
-  await eventually(() =>
-    assert.isDefined(findButton(target, 'Create account'))
+
+  const { target } = mountWithState(
+    CodeManagement,
+    {
+      projectId: 'atlas',
+      kind: 'routes',
+      allowed: true,
+      gatewayURL: 'https://olp.example',
+      onGatewayURLChange: vi.fn(),
+      onDraftChange: vi.fn(),
+      onQuickSetup: vi.fn()
+    },
+    { attach: true }
   );
-  clickButton(target, 'Create account');
-  const name = await eventually(() => {
-    const field = target.querySelector('#code-name');
-    assert.instanceOf(field, HTMLInputElement);
-    return field as HTMLInputElement;
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Engineering Subscriptions');
+    expect(target.textContent).toContain('Unpublished changes · Rev 2');
   });
-  setFieldValue(name, 'Team subscription');
-  const section = (value: string) =>
-    target.querySelector<HTMLInputElement>(
-      `input[name="code-section"][value="${value}"]`
-    );
-
-  section('pools')?.click();
-  flushSync();
-
-  expect(confirm).toHaveBeenCalledOnce();
-  expect(section('accounts')?.checked).toBe(true);
-  expect(section('pools')?.checked).toBe(false);
-  expect(name.value).toBe('Team subscription');
+  expect(target.textContent).not.toContain('pool-1');
+  expect(findButton(target, 'Connect client')).toBeDefined();
+  expect(findButton(target, 'Publish changes')).toBeDefined();
 });
 
 it('keeps an unsaved pool when refreshing its account choices fails', async () => {
@@ -98,34 +107,28 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
   serve(
     (request) => {
       const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/project-memberships')
-        return json({
-          items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }]
-        });
-      if (pathname === '/api/v1/code/accounts' && accountReadFails)
+      if (pathname === '/api/v1/code/accounts' && accountReadFails) {
         return json({ title: 'Accounts unavailable', status: 503 }, 503);
+      }
       return json({ items: [] });
     },
     ['read', 'configure']
   );
   const { target, client } = mountWithState(
-    CodeModePage,
-    {},
+    CodeManagement,
+    {
+      projectId: 'atlas',
+      kind: 'pools',
+      allowed: true,
+      gatewayURL: 'https://olp.example',
+      onGatewayURLChange: vi.fn(),
+      onDraftChange: vi.fn()
+    },
     {
       attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { retry: false } })
+      configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
     }
   );
-  const pools = await eventually(() => {
-    const control = target.querySelector(
-      'input[name="code-section"][value="pools"]'
-    );
-    assert.instanceOf(control, HTMLInputElement);
-    return control as HTMLInputElement;
-  });
-  pools.click();
-  flushSync();
   await eventually(() => assert.isDefined(findButton(target, 'Create pool')));
   clickButton(target, 'Create pool');
   const name = await eventually(() => {
@@ -134,6 +137,7 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
     return field as HTMLInputElement;
   });
   setFieldValue(name, 'On-call pool');
+
   accountReadFails = true;
   await client.refetchQueries();
   await eventually(() =>
@@ -153,34 +157,138 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
   );
 });
 
-it('requests route editor choices while providers are still loading', async () => {
-  const providers = Promise.withResolvers<Response>();
-  const requested: string[] = [];
-  serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      requested.push(pathname);
-      if (pathname === '/api/v1/project-memberships')
-        return json({
-          items: [{ id: 'atlas', name: 'Atlas', role: 'manager' }]
-        });
-      if (pathname === '/api/v1/providers') return providers.promise;
-      return json({ items: [] });
+it('offers Quick setup in the empty routes state', async () => {
+  const onQuickSetup = vi.fn();
+  serve(() => json({ items: [] }), ['read', 'configure']);
+  const { target } = mountWithState(
+    CodeManagement,
+    {
+      projectId: 'atlas',
+      kind: 'routes',
+      allowed: true,
+      gatewayURL: 'https://olp.example',
+      onGatewayURLChange: vi.fn(),
+      onDraftChange: vi.fn(),
+      onQuickSetup
     },
-    ['read', 'configure']
+    { attach: true }
   );
-  const { target } = mountWithState(CodeModePage, {}, { attach: true });
-  const routes = await eventually(() => {
-    const control = target.querySelector(
-      'input[name="code-section"][value="routes"]'
-    );
-    assert.instanceOf(control, HTMLInputElement);
-    return control as HTMLInputElement;
+  await eventually(() => assert.isDefined(findButton(target, 'Quick setup')));
+  clickButton(target, 'Quick setup');
+  expect(onQuickSetup).toHaveBeenCalledOnce();
+});
+
+it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex pools', async () => {
+  const glmAccount = {
+    id: 'acc-glm',
+    project_id: 'atlas',
+    name: 'Team GLM',
+    adapter: 'zai_coding',
+    models: ['glm-5.4'],
+    enabled: true,
+    eligible: true,
+    research_eligible: false
+  } as unknown as CodeAccount;
+  const codexAccount = {
+    id: 'acc-codex',
+    project_id: 'atlas',
+    name: 'Team Codex',
+    adapter: 'codex',
+    models: ['gpt-5.4'],
+    enabled: true,
+    eligible: true,
+    research_eligible: false
+  } as unknown as CodeAccount;
+  const glmPool = {
+    id: 'pool-glm',
+    project_id: 'atlas',
+    name: 'GLM Pool',
+    kind: 'shared',
+    account_ids: ['acc-glm'],
+    api_key_ids: []
+  } as unknown as CodePool;
+  const codexPool = {
+    id: 'pool-codex',
+    project_id: 'atlas',
+    name: 'Codex Pool',
+    kind: 'personal',
+    account_ids: ['acc-codex'],
+    api_key_ids: []
+  } as unknown as CodePool;
+
+  const { target } = mountWithState(
+    RouteEditor,
+    {
+      projectId: 'atlas',
+      pools: [glmPool, codexPool],
+      accounts: [glmAccount, codexAccount],
+      allowed: true,
+      onDraftChange: vi.fn(),
+      onSaved: vi.fn(async () => undefined),
+      onCancel: vi.fn()
+    },
+    { attach: true }
+  );
+
+  const poolSelect = target.querySelector<HTMLSelectElement>('#code-pool');
+  assert.instanceOf(poolSelect, HTMLSelectElement);
+  setFieldValue(poolSelect, 'pool-glm', 'change');
+
+  await eventually(() => expect(target.textContent).toContain('glm-5.4'));
+  expect(target.querySelector('#code-codex-cli-identity')).toBeNull();
+
+  setFieldValue(poolSelect, 'pool-codex', 'change');
+  await eventually(() =>
+    expect(target.querySelector('#code-codex-cli-identity')).not.toBeNull()
+  );
+});
+
+it('renders the olp code-setup CLI command with the route slug for Codex', async () => {
+  serve((request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/api/v1/code/routes/route-1/client-config') {
+      return json({
+        route_slug: 'team-coding',
+        revision_id: 'rev-1',
+        revision: 1,
+        base_url: 'https://olp.example/code/team-coding',
+        native_models: ['gpt-5.4'],
+        models: [],
+        adapters: ['codex'],
+        client: 'codex',
+        platform: 'linux',
+        file: '~/.codex/config.toml',
+        instructions: 'Merge into config.toml.',
+        supported_clients: ['codex'],
+        client_version: '0.171.0',
+        model: 'gpt-5.4',
+        plan_model: null,
+        small_model: null,
+        format: 'toml',
+        configuration: 'model = "gpt-5.4"',
+        qualification_gaps: ['Fixture coverage only.']
+      });
+    }
+    return json({ title: 'Not Found', status: 404 }, 404);
   });
-  routes.click();
-  flushSync();
-  await eventually(() => assert.isDefined(findButton(target, 'Create route')));
-  clickButton(target, 'Create route');
-  await eventually(() => expect(requested).toContain('/api/v1/code/pools'));
-  providers.resolve(json({ items: [] }));
+
+  const route = {
+    id: 'route-1',
+    slug: 'team-coding',
+    revision: 1,
+    revision_id: 'rev-1',
+    published_at: '2026-12-01T00:00:00Z'
+  } as unknown as CodeRoute;
+
+  const { target } = mountWithState(
+    ClientConfiguration,
+    { route, gatewayURL: 'https://olp.example' },
+    { attach: true }
+  );
+
+  await eventually(() =>
+    expect(target.textContent).toContain(
+      'olp code-setup apply --route team-coding --gateway-url https://olp.example --model gpt-5.4'
+    )
+  );
 });

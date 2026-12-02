@@ -1,33 +1,41 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
   import { untrack } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { createQuery } from '@tanstack/svelte-query';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
-  import Skeleton from '#lib/components/Skeleton.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import {
     getCodeClientConfiguration,
     type CodeClient,
-    type CodeClientPlatform,
     type CodeClientConfiguration,
+    type CodeClientPlatform,
     type CodeClientSelection,
     type CodeRoute
   } from '#lib/features/code-mode/api.js';
   import { codeKeys } from './codeKeys';
-  import { adapterLabel, clientLabel } from './presentation';
+  import {
+    adapterLabel,
+    clientLabel,
+    detectClientPlatform
+  } from './presentation';
 
   let {
     route,
-    gatewayURL
+    gatewayURL,
+    onGatewayURLChange
   }: {
     route: CodeRoute;
     gatewayURL: string;
+    onGatewayURLChange?: (value: string) => void;
   } = $props();
 
   const platformLabels: Record<CodeClientPlatform, string> = {
-    linux: 'Linux',
     macos: 'macOS',
+    linux: 'Linux',
     windows: 'Windows (PowerShell)'
   };
   const platforms = Object.entries(platformLabels).map(([value, label]) => ({
@@ -35,9 +43,12 @@
     label
   }));
 
+  const defaultPlatform = detectClientPlatform();
   let chosen = $state<{ revisionId: string; selection: CodeClientSelection }>();
   const selection = $derived<CodeClientSelection>(
-    chosen?.revisionId === route.revision_id ? chosen.selection : {}
+    chosen?.revisionId === route.revision_id
+      ? chosen.selection
+      : { platform: defaultPlatform }
   );
 
   let shown = $state<{
@@ -50,8 +61,9 @@
     model: `code-client-model-${route.id}`,
     planModel: `code-client-plan-model-${route.id}`,
     smallModel: `code-client-small-model-${route.id}`,
-    configuration: `code-client-configuration-${route.id}`
+    gateway: `code-gateway-url-${route.id}`
   });
+
   const configuration = createQuery(() => {
     const selectedRoute = route;
     const selected = selection;
@@ -81,9 +93,14 @@
     config ??
       (shown?.revisionId === route.revision_id ? shown.config : undefined)
   );
+  const codexCliCommand = $derived(
+    config?.client === 'codex'
+      ? `olp code-setup apply --route ${route.slug} --gateway-url ${gatewayURL}${config.model ? ` --model ${config.model}` : ''}`
+      : ''
+  );
 
-  function choose(selection: CodeClientSelection) {
-    chosen = { revisionId: route.revision_id, selection };
+  function choose(next: CodeClientSelection) {
+    chosen = { revisionId: route.revision_id, selection: next };
   }
 
   function select(change: CodeClientSelection) {
@@ -91,97 +108,96 @@
   }
 
   function selectClient(client: CodeClient) {
-    choose({ client, platform: selection.platform ?? pickerConfig?.platform });
+    choose({
+      client,
+      platform: selection.platform ?? pickerConfig?.platform ?? defaultPlatform
+    });
   }
 </script>
 
-<section aria-label="Client configuration">
-  <h3>Client configuration</h3>
+<section class="client-config" aria-label="Client configuration">
   {#if pickerConfig}
     <div class="selection" aria-busy={configuration.isFetching}>
-      <SegmentedRadioGroup
-        label="Platform"
-        name={ids.platform}
-        value={pickerConfig.platform}
-        items={platforms}
-        onChange={(platform) =>
-          select({ platform: platform as CodeClientPlatform })}
-      />
-      {#if pickerConfig.supported_clients.length > 1}
+      <div class="picker-row">
+        {#if pickerConfig.supported_clients.length > 1}
+          <SegmentedRadioGroup
+            label="Coding client"
+            name={ids.client}
+            value={pickerConfig.client}
+            items={pickerConfig.supported_clients.map((client) => ({
+              value: client,
+              label: clientLabel(client)
+            }))}
+            onChange={(client) => selectClient(client as CodeClient)}
+          />
+        {:else}
+          <div class="single-client">
+            <span class="label">Coding client</span>
+            <span class="badge">{clientLabel(pickerConfig.client)}</span>
+          </div>
+        {/if}
+
         <SegmentedRadioGroup
-          label="Client"
-          name={ids.client}
-          value={pickerConfig.client}
-          items={pickerConfig.supported_clients.map((client) => ({
-            value: client,
-            label: clientLabel(client)
-          }))}
-          onChange={(client) => selectClient(client as CodeClient)}
+          label="Operating system"
+          name={ids.platform}
+          value={pickerConfig.platform}
+          items={platforms}
+          onChange={(platform) =>
+            select({ platform: platform as CodeClientPlatform })}
         />
-      {/if}
-      <div class="form-field">
-        <label for={ids.model}>Client model</label>
-        <select
-          id={ids.model}
-          value={pickerConfig.model}
-          onchange={(event) => select({ model: event.currentTarget.value })}
-        >
-          {#each pickerConfig.native_models as model (model)}<option
-              value={model}
-            >
-              {model}
-            </option>{/each}
-        </select>
       </div>
-      {#if pickerConfig.plan_model != null}
+
+      <div class="model-grid">
         <div class="form-field">
-          <label for={ids.planModel}>Planning model</label>
+          <label for={ids.model}>Model</label>
           <select
-            id={ids.planModel}
-            aria-describedby="{ids.planModel}-help"
-            value={pickerConfig.plan_model}
-            onchange={(event) =>
-              select({ plan_model: event.currentTarget.value })}
+            id={ids.model}
+            value={pickerConfig.model}
+            onchange={(event) => select({ model: event.currentTarget.value })}
           >
-            {#each pickerConfig.native_models as model (model)}<option
-                value={model}
-              >
-                {model}
-              </option>{/each}
+            {#each pickerConfig.native_models as model (model)}
+              <option value={model}>{model}</option>
+            {/each}
           </select>
-          <small id="{ids.planModel}-help">
-            {pickerConfig.client === 'claude-code'
-              ? 'Plan mode, through opusplan; other requests use the selected model.'
-              : 'The plan agent; the build agent uses the selected model.'}
-          </small>
         </div>
-      {/if}
-      {#if pickerConfig.small_model != null}
-        <div class="form-field">
-          <label for={ids.smallModel}>Background model</label>
-          <select
-            id={ids.smallModel}
-            aria-describedby="{ids.smallModel}-help"
-            value={pickerConfig.small_model}
-            onchange={(event) =>
-              select({ small_model: event.currentTarget.value })}
-          >
-            {#each pickerConfig.native_models as model (model)}<option
-                value={model}
-              >
-                {model}
-              </option>{/each}
-          </select>
-          <small id="{ids.smallModel}-help">
-            {pickerConfig.client === 'claude-code'
-              ? 'Haiku-class and other background requests.'
-              : 'Session titles and other small tasks.'}
-          </small>
-        </div>
-      {/if}
+
+        {#if pickerConfig.plan_model != null && pickerConfig.native_models.length > 1}
+          <div class="form-field">
+            <label for={ids.planModel}>Planning model</label>
+            <select
+              id={ids.planModel}
+              value={pickerConfig.plan_model}
+              onchange={(event) =>
+                select({ plan_model: event.currentTarget.value })}
+            >
+              {#each pickerConfig.native_models as model (model)}
+                <option value={model}>{model}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+
+        {#if pickerConfig.small_model != null && pickerConfig.native_models.length > 1}
+          <div class="form-field">
+            <label for={ids.smallModel}>Background model</label>
+            <select
+              id={ids.smallModel}
+              value={pickerConfig.small_model}
+              onchange={(event) =>
+                select({ small_model: event.currentTarget.value })}
+            >
+              {#each pickerConfig.native_models as model (model)}
+                <option value={model}>{model}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+      </div>
     </div>
   {/if}
-  {#if configuration.isError}<Callout tone="danger">
+
+  {#if configuration.isError}
+    <Callout tone="danger">
       {errorMessage(configuration.error)}
       {#snippet actions()}
         <button
@@ -191,127 +207,221 @@
         >
           Retry
         </button>
-        {#if Object.keys(selection).length}<button
+        {#if chosen}
+          <button
             type="button"
             class="button button-quiet button-sm"
             onclick={() => (chosen = undefined)}
           >
-            Use defaults
-          </button>{/if}
+            Reset choices
+          </button>
+        {/if}
       {/snippet}
     </Callout>
-  {:else if !config}<Skeleton
-      label="Loading supported configuration…"
-      rows={4}
-    />
+  {:else if !config}
+    <Skeleton label="Generating client setup…" rows={4} />
   {:else}
-    <dl class="detail-list">
-      <dt>{config.adapters.length > 1 ? 'Subscriptions' : 'Subscription'}</dt>
-      <dd class="badges">
+    <div class="meta-bar">
+      <div class="badges">
         {#each config.adapters as adapter (adapter)}
           <span class="badge">{adapterLabel(adapter)}</span>
         {/each}
-      </dd>
-      <dt>Client channel</dt>
-      <dd>
-        {clientLabel(config.client)}
-        {config.client_version || 'Unqualified'}
-      </dd>
-      <dt>Route base URL</dt>
-      <dd><code>{config.base_url}</code></dd>
-      <dt>Published models</dt>
-      <dd>{config.native_models.join(', ')}</dd>
-    </dl>
-    <p class="section-help">
-      Use your authorized OLP key, never an upstream subscription credential.
-      Merge the generated entries into your existing files so other tools and
-      settings are preserved.
-    </p>
-    <p class="section-help">{config.instructions}</p>
-    {#if config.qualification_gaps.length}<h4>Qualification gaps</h4>
-      <ul class="section-help">
-        {#each config.qualification_gaps as gap (gap)}<li>{gap}</li>{/each}
-      </ul>{/if}
-    <div class="form-field">
-      <label for={ids.configuration}>
-        Generated configuration · {config.format.toUpperCase()}
-      </label>
-      <textarea
-        id={ids.configuration}
-        aria-describedby="{ids.configuration}-help"
-        readonly
-        value={config.configuration}
-        rows="12"></textarea>
-      <small id="{ids.configuration}-help">
-        {config.file
-          ? `Destination: ${config.file}. Follow the merge instructions above.`
-          : 'Source this file in your shell before starting the client.'}
-      </small>
-    </div>
-    <div>
-      <CopyButton
-        value={config.configuration}
-        label="Copy configuration"
-        copiedLabel="Configuration copied"
-      />
-    </div>
-    {#each config.additional_files ?? [] as file, index (file.file)}
-      <div class="form-field">
-        <label for="{ids.configuration}-additional-{index}">
-          {file.file} · {file.format.toUpperCase()}
-        </label>
-        <textarea
-          id="{ids.configuration}-additional-{index}"
-          readonly
-          value={file.configuration}
-          rows="10"></textarea>
-        <small>
-          Merge these entries into {file.file}. Keep OLP_API_KEY in your
-          environment.
-        </small>
+        {#if config.paid_models?.length}
+          <span class="badge">Paid API</span>
+        {/if}
       </div>
-      <div>
+      <code class="base-url">{config.base_url}</code>
+    </div>
+
+    <div class="key-note">
+      <span>
+        Set <code>OLP_API_KEY</code> in your shell to an authorized project key
+        (<a href={resolve('keys')}>Manage API keys</a>). Never use an upstream
+        subscription token.
+      </span>
+    </div>
+
+    {#if codexCliCommand}
+      <div class="code-panel">
+        <div class="code-header">
+          <span>Quick apply with OLP CLI</span>
+          <CopyButton
+            value={codexCliCommand}
+            label="Copy command"
+            copiedLabel="Copied"
+          />
+        </div>
+        <pre><code>{codexCliCommand}</code></pre>
+      </div>
+    {/if}
+
+    <div class="code-panel">
+      <div class="code-header">
+        <span>
+          {config.file
+            ? `${config.file} (${config.format.toUpperCase()})`
+            : `Shell environment (${config.format.toUpperCase()})`}
+        </span>
         <CopyButton
-          value={file.configuration}
-          label={`Copy ${file.file}`}
-          copiedLabel={`${file.file} copied`}
+          value={config.configuration}
+          label="Copy"
+          copiedLabel="Copied"
         />
       </div>
+      <pre><code>{config.configuration}</code></pre>
+    </div>
+
+    {#each config.additional_files ?? [] as file (file.file)}
+      <div class="code-panel">
+        <div class="code-header">
+          <span>{file.file} ({file.format.toUpperCase()})</span>
+          <CopyButton
+            value={file.configuration}
+            label={`Copy ${file.file}`}
+            copiedLabel="Copied"
+          />
+        </div>
+        <pre><code>{file.configuration}</code></pre>
+      </div>
     {/each}
+
+    <p class="section-help">
+      {config.file
+        ? `Merge into ${config.file} to preserve existing tools and settings.`
+        : 'Source these variables in your shell before starting the client.'}
+    </p>
+
+    {#if onGatewayURLChange}
+      <Advanced label="Gateway address">
+        <div class="form-field">
+          <label for={ids.gateway}>Public gateway URL</label>
+          <input
+            id={ids.gateway}
+            type="url"
+            value={gatewayURL}
+            onchange={(event) => onGatewayURLChange(event.currentTarget.value)}
+          />
+          <small>
+            Override when clients reach the gateway at a different origin than
+            this console.
+          </small>
+        </div>
+      </Advanced>
+    {/if}
+
+    {#if config.instructions || config.qualification_gaps.length}
+      <Advanced label="Compatibility & qualification notes">
+        {#if config.instructions}
+          <p class="section-help">{config.instructions}</p>
+        {/if}
+        {#if config.qualification_gaps.length}
+          <ul class="notes-list">
+            {#each config.qualification_gaps as gap (gap)}
+              <li>{gap}</li>
+            {/each}
+          </ul>
+        {/if}
+      </Advanced>
+    {/if}
   {/if}
 </section>
 
 <style>
-  section {
-    display: grid;
-    gap: var(--space);
-    padding-top: var(--space);
-    border-top: 1px solid var(--border-hairline);
-  }
-  h3,
-  h4 {
-    font-weight: 600;
-  }
+  .client-config,
   .selection {
     display: grid;
-    gap: var(--space);
+    gap: 1rem;
   }
-  .detail-list {
-    margin-top: 0;
+
+  .picker-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 1rem 1.5rem;
   }
+
+  .single-client {
+    display: grid;
+    gap: 0.35rem;
+    justify-items: start;
+  }
+
+  .single-client .label {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    font-weight: 500;
+  }
+
+  .model-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.75rem;
+  }
+
+  .meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+  }
+
   .badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.35rem;
   }
-  ul {
-    list-style: disc;
-    padding-left: 1.25rem;
+
+  .base-url {
+    font-size: var(--text-caption);
+    color: var(--foreground-muted);
+    overflow-wrap: anywhere;
   }
-  textarea {
-    max-height: 30rem;
+
+  .key-note {
+    font-size: var(--text-body-sm);
+    color: var(--foreground-muted);
+  }
+
+  .code-panel {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
     background: var(--code-bg);
+  }
+
+  .code-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border-hairline);
+    background: var(--surface);
+    font-size: var(--text-caption);
+    font-weight: 500;
+  }
+
+  pre {
+    margin: 0;
+    padding: 0.875rem;
+    max-height: 24rem;
+    overflow: auto;
     font-family: var(--font-mono);
     font-size: var(--text-control-sm);
+    line-height: 1.5;
+  }
+
+  .notes-list {
+    display: grid;
+    gap: 0.35rem;
+    padding-left: 1.25rem;
+    list-style: disc;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
   }
 </style>

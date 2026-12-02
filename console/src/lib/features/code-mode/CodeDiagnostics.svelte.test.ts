@@ -134,12 +134,12 @@ it('keeps trees on screen but unretirable while the next page loads', async () =
     expect(findButton(target, 'Next')?.disabled).toBe(true)
   );
   expect(target.textContent).toContain('conversation-first');
-  expect(findButton(target, 'Retire entire tree')?.disabled).toBe(true);
+  expect(findButton(target, 'Retire tree')?.disabled).toBe(true);
 
   held.resolve(json({ items: [binding('second')] }));
   await eventually(() =>
     expect(target.textContent).toContain('conversation-second')
   );
   expect(target.textContent).not.toContain('conversation-first');
-  expect(findButton(target, 'Retire entire tree')?.disabled).toBe(false);
+  expect(findButton(target, 'Retire tree')?.disabled).toBe(false);
 });

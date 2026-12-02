@@ -91,8 +91,35 @@ export const BUILD_SECTION: NavigationSection = {
       label: 'Code mode',
       href: resolve('code-mode'),
       icon: 'code',
-      route: 'GET /api/v1/code/routes',
-      description: 'Coding assistants that sign in through this gateway'
+      description:
+        'Connect coding assistants like Codex, Claude Code, and OpenCode to subscription accounts or metered targets',
+      tabs: [
+        {
+          label: 'Routes',
+          href: resolve('code-mode'),
+          route: 'GET /api/v1/code/routes'
+        },
+        {
+          label: 'Accounts',
+          href: resolve('code-mode/accounts'),
+          route: 'GET /api/v1/code/accounts'
+        },
+        {
+          label: 'Pools',
+          href: resolve('code-mode/pools'),
+          route: 'GET /api/v1/code/pools'
+        },
+        {
+          label: 'Budgets',
+          href: resolve('code-mode/budgets'),
+          route: 'GET /api/v1/code/budgets'
+        },
+        {
+          label: 'Activity',
+          href: resolve('code-mode/activity'),
+          route: 'GET /api/v1/code/attempts'
+        }
+      ]
     },
     {
       label: 'Plugins',

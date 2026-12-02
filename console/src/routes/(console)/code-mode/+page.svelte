@@ -1,5 +1,5 @@
 <script lang="ts">
-  import CodeModePage from '#lib/features/code-mode/CodeModePage.svelte';
+  import CodeSectionView from '#lib/features/code-mode/CodeSectionView.svelte';
 </script>
 
-<CodeModePage />
+<CodeSectionView view="routes" />

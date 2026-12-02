@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aliasesToRows,
+  modelPoolsToRows,
+  parseModelTokens,
   validateAccount,
   validateBudget,
   validatePool,
   validateRoute
 } from './drafts';
+import { buildCodeDirectory, poolAdapters, poolModels } from './inventory';
+import {
+  accountStatusBadge,
+  adapterLabel,
+  routeStatusBadge,
+  suggestRouteSlug
+} from './presentation';
+import type { CodeAccount, CodePool, CodeRoute } from './api';
 
 describe('code-mode draft validation', () => {
   it('rejects a budget with neither daily nor monthly token cap', () => {
@@ -17,8 +28,11 @@ describe('code-mode draft validation', () => {
       enabled: true
     });
     expect(checked.ok).toBe(false);
-    if (!checked.ok)
+    if (!checked.ok) {
       expect(checked.formError).toContain('daily or monthly token limit');
+      expect(checked.fieldErrors.daily).toBeDefined();
+      expect(checked.fieldErrors.monthly).toBeDefined();
+    }
   });
 
   it('rejects pools exceeding 100 accounts or explicit keys', () => {
@@ -33,7 +47,8 @@ describe('code-mode draft validation', () => {
       keyIds: []
     });
     expect(checked.ok).toBe(false);
-    if (!checked.ok) expect(checked.formError).toContain('at most 100');
+    if (!checked.ok)
+      expect(checked.fieldErrors.accountIds).toContain('at most 100');
   });
 
   it('validates account models without throwing', () => {
@@ -42,7 +57,7 @@ describe('code-mode draft validation', () => {
       name: 'Team',
       providerId: 'provider',
       credentialId: 'cred',
-      models: 'invalid*',
+      models: ['invalid*'],
       qwenTokenPlan: false,
       cycleAnchor: '',
       maxConcurrency: undefined,
@@ -53,23 +68,23 @@ describe('code-mode draft validation', () => {
     });
     expect(checked.ok).toBe(false);
     if (!checked.ok)
-      expect(checked.formError).toContain('native model identifiers');
+      expect(checked.fieldErrors.models).toContain('native model identifiers');
   });
 
-  it('validates route slug, aliases, model pools and paid fallback rules', () => {
+  it('validates route slug, structured aliases, model pools and paid fallback rules', () => {
     const base = {
       projectId: 'project',
       slug: 'team-route',
       poolId: 'pool',
       maxBodyBytes: '',
-      models: 'model-a\nmodel-b',
+      models: ['model-a', 'model-b'],
       paidParticipation: false,
       paidTargets: {},
       paidFallbackTargets: {},
       enabled: true,
       modelRewriting: false,
-      aliases: '',
-      modelPools: '',
+      aliases: aliasesToRows({}),
+      modelPools: modelPoolsToRows({}),
       recoveryAttempts: 0,
       chatToCodex: false,
       messagesToCodex: false,
@@ -81,15 +96,27 @@ describe('code-mode draft validation', () => {
       researchServices: []
     };
 
-    expect(validateRoute({ ...base, slug: 'BAD SLUG' }).ok).toBe(false);
-    expect(validateRoute({ ...base, maxBodyBytes: '0' }).ok).toBe(false);
-    expect(validateRoute({ ...base, aliases: 'fast=model-a' }).ok).toBe(false);
+    const badSlug = validateRoute({ ...base, slug: 'BAD SLUG' });
+    expect(badSlug.ok).toBe(false);
+    if (!badSlug.ok) expect(badSlug.fieldErrors.slug).toBeDefined();
+
+    const badBody = validateRoute({ ...base, maxBodyBytes: '0' });
+    expect(badBody.ok).toBe(false);
+    if (!badBody.ok) expect(badBody.fieldErrors.maxBodyBytes).toBeDefined();
+
+    const aliasesDisabled = validateRoute({
+      ...base,
+      aliases: aliasesToRows({ fast: 'model-a' })
+    });
+    expect(aliasesDisabled.ok).toBe(false);
+    if (!aliasesDisabled.ok)
+      expect(aliasesDisabled.fieldErrors.aliases).toContain('rewriting');
 
     const withRewriting = validateRoute({
       ...base,
       modelRewriting: true,
-      aliases: 'fast=model-a',
-      modelPools: 'fast=model-a,model-b'
+      aliases: aliasesToRows({ fast: 'model-a' }),
+      modelPools: modelPoolsToRows({ fast: ['model-a', 'model-b'] })
     });
     expect(withRewriting.ok).toBe(true);
     if (withRewriting.ok) {
@@ -112,6 +139,60 @@ describe('code-mode draft validation', () => {
     });
     expect(overlappingPaid.ok).toBe(false);
     if (!overlappingPaid.ok)
-      expect(overlappingPaid.formError).toContain('direct paid selection');
+      expect(overlappingPaid.fieldErrors.paidTargets).toContain(
+        'direct paid selection'
+      );
+  });
+
+  it('derives pool models, adapters, status badges, and directory names', () => {
+    expect(parseModelTokens('gpt-5.4, gpt-5.4-mini\ngpt-5.4')).toEqual([
+      'gpt-5.4',
+      'gpt-5.4-mini'
+    ]);
+    expect(adapterLabel('claude')).toBe('Claude');
+    expect(suggestRouteSlug('Team Codex Pro!')).toBe('team-codex-pro');
+
+    const account = {
+      id: 'acc-1',
+      name: 'Primary Codex',
+      adapter: 'codex',
+      models: ['gpt-5.4', 'gpt-5.4-mini'],
+      enabled: true,
+      eligible: true,
+      draining: false,
+      grant_state: 'active'
+    } as unknown as CodeAccount;
+    const pool = {
+      id: 'pool-1',
+      name: 'Eng Pool',
+      kind: 'personal',
+      account_ids: ['acc-1'],
+      api_key_ids: []
+    } as unknown as CodePool;
+    const route = {
+      id: 'route-1',
+      slug: 'team-coding',
+      enabled: true,
+      revision: 2,
+      published_at: '2026-12-01T00:00:00Z',
+      has_unpublished_changes: true
+    } as unknown as CodeRoute;
+
+    expect(poolModels(pool, [account])).toEqual(['gpt-5.4', 'gpt-5.4-mini']);
+    expect(poolAdapters(pool, [account])).toEqual(['codex']);
+    expect(accountStatusBadge(account)).toEqual({
+      label: 'Eligible',
+      tone: 'success'
+    });
+    expect(routeStatusBadge(route)).toEqual({
+      label: 'Unpublished changes · Rev 2',
+      tone: 'warning'
+    });
+    const dir = buildCodeDirectory({
+      accounts: [account],
+      pools: [pool],
+      routes: [route]
+    });
+    expect(dir.pools.get('pool-1')?.name).toBe('Eng Pool');
   });
 });

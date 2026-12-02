@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import PaidTargetSelectors from './PaidTargetSelectors.svelte';
   import type { CodeRouteWrite } from '#lib/features/code-mode/api.js';
   import type { PaidTargetOption } from './presentation';
@@ -10,14 +11,22 @@
     paidTargets = $bindable(),
     paidFallbackTargets = $bindable(),
     models,
-    providers
+    providers,
+    recoveryAttempts = 0,
+    error
   }: {
     paidParticipation: boolean;
     paidTargets: PaidTargets;
     paidFallbackTargets: PaidTargets;
     models: string[];
     providers: PaidTargetOption[];
+    recoveryAttempts?: number;
+    error?: string;
   } = $props();
+
+  const hasFallbackSelected = $derived(
+    models.some((model) => !!paidFallbackTargets[model]?.provider_id)
+  );
 </script>
 
 <div class="form-field">
@@ -29,38 +38,45 @@
     />Permit paid API targets
   </label>
   <small>
-    Mapped models go straight to the metered target even if a subscription
-    supports them, while fallback targets try subscriptions first. Each paid
-    attempt needs known pricing and every applicable spend limit.
+    Route specific models directly to a metered API provider, or use one as a
+    fallback when subscriptions cannot serve. Requires pricing and spend limits.
   </small>
 </div>
+{#if error}<p class="field-error">{error}</p>{/if}
 {#if paidParticipation}
-  <PaidTargetSelectors
-    targets={paidTargets}
-    prefix="paid"
-    label="Paid API"
-    emptyLabel="Use the subscription pool"
-    onchange={(targets) => (paidTargets = targets)}
-    {models}
-    {providers}
-  />
-  <p class="section-help">
-    Paid fallback needs bounded recovery, proven nonexecution and complete
-    portable input, and prefers the exact model. A different model also needs
-    model rewriting and an explicit model pool.
-  </p>
-  <PaidTargetSelectors
-    targets={paidFallbackTargets}
-    prefix="fallback"
-    label="Paid fallback"
-    emptyLabel="No paid fallback"
-    onchange={(targets) => (paidFallbackTargets = targets)}
-    {models}
-    {providers}
-  />
-  <p class="section-help">
-    Paid targets use their native HTTP protocol. Publish after changing a
-    provider or slot. Targets with request defaults, caller credentials or
-    subscription adapters are unsupported.
-  </p>
+  {#if !models.length}
+    <p class="section-help">
+      Add at least one model above before assigning paid API targets.
+    </p>
+  {:else if !providers.length}
+    <p class="section-help">
+      No active metered API providers with enabled credentials exist in this
+      project yet.
+    </p>
+  {:else}
+    <PaidTargetSelectors
+      targets={paidTargets}
+      prefix="paid"
+      label="Direct paid API"
+      emptyLabel="Use subscription pool"
+      onchange={(targets) => (paidTargets = targets)}
+      {models}
+      {providers}
+    />
+    <PaidTargetSelectors
+      targets={paidFallbackTargets}
+      prefix="fallback"
+      label="Paid fallback"
+      emptyLabel="No paid fallback"
+      onchange={(targets) => (paidFallbackTargets = targets)}
+      {models}
+      {providers}
+    />
+    {#if hasFallbackSelected && recoveryAttempts < 1}
+      <Callout tone="warning">
+        Set Automatic recovery attempts to 1 or 2 under Aliases & recovery so
+        paid fallback can activate.
+      </Callout>
+    {/if}
+  {/if}
 {/if}
