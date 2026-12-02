@@ -237,7 +237,10 @@ func decodeGeminiDoc(doc oif.Document, route string, target wire.Format, partial
 		return nil, err
 	}
 	if !partial && c.Usage != nil {
-		queries := geminiGroundingQueriesValue(candidates)
+		queries, err := geminiGroundingQueriesValue(candidates)
+		if err != nil {
+			return nil, err
+		}
 		c.Usage.ToolCalls = geminilifecycle.SearchToolCalls(queries)
 	}
 	if target == wire.Gemini || target == wire.GeminiStream || target.Operation() != "generation" {

@@ -144,6 +144,10 @@ func (s *CaptureStream) tool(id, name, args string, snapshot, done bool) {
 			p.name.WriteString(name)
 			s.toolSize += len(name)
 		}
+		if s.toolSize > s.limit {
+			s.invalid = true
+			return
+		}
 	}
 	s.add(id, args, true, snapshot)
 	p.done = p.done || done

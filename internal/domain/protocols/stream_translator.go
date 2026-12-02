@@ -311,10 +311,18 @@ func (t *streamTranslator) toolDelta(index int, id, name, args string) error {
 		t.calls[index] = call
 	}
 	if id != "" {
-		call.id += id
+		if call.id == "" {
+			call.id = strings.Clone(id)
+		} else {
+			call.id += id
+		}
 	}
 	if name != "" {
-		call.name += name
+		if call.name == "" {
+			call.name = strings.Clone(name)
+		} else {
+			call.name += name
+		}
 	}
 	if e := t.reserve(len(args) + len(id) + len(name)); e != nil {
 		return e

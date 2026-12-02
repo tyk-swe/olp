@@ -50,6 +50,9 @@ func applyChangesMode(source Document, changes []Change, sortRoot bool) (Documen
 			return Document{}, err
 		}
 		if root, ok := byPath[""]; ok {
+			if sortRoot && root.doc.Root().Kind() == Object {
+				return applyChangesMode(root.doc, nil, true)
+			}
 			return root.doc, nil
 		}
 	}
@@ -448,7 +451,7 @@ func (p *patcher) patchObjectSorted(v Value, path string, depth int) (int, error
 }
 
 func appendJSONKey(out *strings.Builder, s string) {
-	if plainEnd(s, 0) == len(s) {
+	if plainEndASCII(s, 0) == len(s) {
 		out.WriteByte('"')
 		out.WriteString(s)
 		out.WriteByte('"')

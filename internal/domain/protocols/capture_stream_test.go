@@ -386,3 +386,15 @@ func TestCaptureMalformedNativeFieldTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptureStreamToolNameExceedsLimitWithoutArgs(t *testing.T) {
+	t.Parallel()
+	s := NewCaptureStream(wire.Chat, 8, false, true)
+	frame := []byte("data: " + `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"oversized_tool_name"}}]}}],"model":"m"}` + "\n\n")
+	if err := s.Push(frame); err == nil {
+		t.Fatal("expected oversized tool name with empty arguments to fail Push immediately")
+	}
+	if _, _, err := s.Finish(); err == nil {
+		t.Fatal("expected capture over tool limit to fail Finish")
+	}
+}

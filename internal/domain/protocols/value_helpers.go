@@ -302,7 +302,11 @@ func geminiUsageDetailsValue(u *wire.Usage, usageVal oif.Value) error {
 				}
 				tokenCount = n
 			}
-			switch valueStr(field(entry, "modality")) {
+			modVal := field(entry, "modality")
+			if presentValue(modVal) && modVal.Kind() != oif.String {
+				return protocolError("invalid usage modality detail")
+			}
+			switch valueStr(modVal) {
 			case "AUDIO":
 				if tokenCount > math.MaxInt64-audio {
 					return protocolError("usage count overflow")
@@ -327,22 +331,36 @@ func geminiUsageDetailsValue(u *wire.Usage, usageVal oif.Value) error {
 	return nil
 }
 
-func geminiGroundingQueriesValue(candidates oif.Value) int64 {
+func geminiGroundingQueriesValue(candidates oif.Value) (int64, error) {
+	if !presentValue(candidates) {
+		return 0, nil
+	}
 	if candidates.Kind() != oif.Array {
-		return 0
+		return 0, protocolError("invalid candidates")
 	}
 	var queries int64
 	for i := range candidates.Len() {
-		gm := field(candidates.Elem(i), "groundingMetadata")
-		if gm.Kind() != oif.Object {
+		cand := candidates.Elem(i)
+		if cand.Kind() != oif.Object {
+			return 0, protocolError("invalid candidates")
+		}
+		gm := field(cand, "groundingMetadata")
+		if !presentValue(gm) {
 			continue
 		}
-		q := field(gm, "webSearchQueries")
-		if q.Kind() == oif.Array {
-			queries += int64(q.Len())
+		if gm.Kind() != oif.Object {
+			return 0, protocolError("invalid candidates")
 		}
+		q := field(gm, "webSearchQueries")
+		if !presentValue(q) {
+			continue
+		}
+		if q.Kind() != oif.Array {
+			return 0, protocolError("invalid candidates")
+		}
+		queries += int64(q.Len())
 	}
-	return queries
+	return queries, nil
 }
 
 func bedrockUsageValue(u oif.Value) (*wire.Usage, error) {

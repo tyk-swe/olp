@@ -21,6 +21,10 @@ func LiftEvent(family wire.Format, data, name string, sequence uint64, maxBytes 
 }
 
 func LiftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int) (oif.Event, error) {
+	return liftSSE(family, frame, sequence, maxBytes, false)
+}
+
+func liftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int, validUTF8 bool) (oif.Event, error) {
 	name := ""
 	if frame.Event != nil {
 		name = *frame.Event
@@ -30,14 +34,19 @@ func LiftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int)
 	if frame.Data == "[DONE]" {
 		event = oif.ControlEvent(d, name, frame.Data, sequence)
 	} else {
-		source, err := oif.ParseValidJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+		var source oif.Document
+		var err error
+		if validUTF8 {
+			source, err = oif.ParseValidJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+		} else {
+			source, err = oif.ParseJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+		}
 		if err != nil {
 			return oif.Event{}, &wire.ProtocolError{Detail: err.Error()}
 		}
-		var err2 error
-		event, err2 = oif.NewEvent(d, source, name, sequence)
-		if err2 != nil {
-			return oif.Event{}, err2
+		event, err = oif.NewEvent(d, source, name, sequence)
+		if err != nil {
+			return oif.Event{}, err
 		}
 	}
 	framing := oif.Framing{}
@@ -52,11 +61,9 @@ func LiftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int)
 	return event.WithFraming(framing), nil
 }
 
-// ParseStreamFrame parses one UTF-8-validated SSE frame into a Document.
-// When needEvent is false, it reuses parser buffers with zero AST allocations.
 func ParseStreamFrame(p *oif.Parser, family wire.Format, frame sse.Frame, sequence uint64, maxBytes int, needEvent bool) (oif.Document, oif.Event, error) {
 	if needEvent {
-		event, err := LiftSSE(family, frame, sequence, maxBytes)
+		event, err := liftSSE(family, frame, sequence, maxBytes, true)
 		if err != nil {
 			return oif.Document{}, oif.Event{}, err
 		}

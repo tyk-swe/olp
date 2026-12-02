@@ -46,6 +46,12 @@ func (c ResponseCodec) ProjectDecoded(body []byte, native *wire.Completion) (*wi
 	if c.native.Family == c.caller.Family {
 		return native, nil
 	}
+	if c.native.Family == wire.Chat && c.caller.Family == wire.Completions {
+		return c.Project(body)
+	}
+	if native.Native.Outcome() == oif.Pending {
+		return c.Project(body)
+	}
 	if c.caller.Family.Operation() == "generation" && native.Native.Source().Valid() {
 		if c.native.Family == wire.Responses && (c.caller.Family == wire.Anthropic || c.caller.Family == wire.Chat) {
 			if err := validateResponsesOutputValue(native.Native.Source().Root()); err != nil {

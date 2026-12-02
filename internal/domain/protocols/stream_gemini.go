@@ -45,7 +45,11 @@ func (st *geminiStreamState) apply(root oif.Value) error {
 	if err != nil {
 		return err
 	}
-	st.groundedQueries += geminiGroundingQueriesValue(candidates)
+	grounded, err := geminiGroundingQueriesValue(candidates)
+	if err != nil {
+		return err
+	}
+	st.groundedQueries += grounded
 	if candidates.Len() == 0 && presentValue(field(root, "promptFeedback")) {
 		chunkFinish = "content_filter"
 		st.seen = true

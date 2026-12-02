@@ -50,11 +50,14 @@ func prepareNativeOverlay(r *wire.Request, encodedWire wire.Format, vendor, mode
 	if err := validateProfileValue(vendor, r.Family, root, defaults); err != nil {
 		return oif.Document{}, true, err
 	}
-	changes, ok := buildNativeOverlayChanges(r, root, model, shape, defaults, applied)
+	changes, overlayApplied, ok := buildNativeOverlayChanges(r, root, model, shape, defaults)
 	if !ok {
 		return oif.Document{}, false, nil
 	}
 	patched, err := oif.ApplySorted(doc, changes)
+	if err == nil && applied != nil && len(overlayApplied) > 0 {
+		*applied = append(*applied, overlayApplied...)
+	}
 	return patched, true, err
 }
 
@@ -87,8 +90,19 @@ func isCompactAndHTMLSafe(s string) bool {
 	return true
 }
 
-func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, shape vendors.RequestShape, defaults Object, applied *[]oif.Provenance) ([]oif.Change, bool) {
+func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, shape vendors.RequestShape, defaults Object) ([]oif.Change, []oif.Provenance, bool) {
+	for _, rw := range shape.Rewrites {
+		switch rw.From {
+		case "model", "input", "stream_options":
+			return nil, nil, false
+		}
+		switch rw.To {
+		case "model", "input", "stream_options":
+			return nil, nil, false
+		}
+	}
 	changes := make([]oif.Change, 0, len(defaults)+len(shape.Drop)+len(shape.Rewrites)+3)
+	var overlayApplied []oif.Provenance
 	touched := make([]string, 0, 4)
 	addChange := func(c oif.Change) bool {
 		if slices.Contains(touched, c.Pointer) {
@@ -102,7 +116,7 @@ func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, sh
 		quoted, _ := json.Marshal(model)
 		addChange(oif.Change{Pointer: "/model", Value: string(quoted), Origin: oif.TransformedMapping, Reason: "transformed route codec"})
 	}
-	if r.Family == wire.Responses || r.Family == wire.InputTokens {
+	if (r.Family == wire.Responses || r.Family == wire.InputTokens) && !slices.Contains(shape.Drop, "input") {
 		if in, ok := root.Lookup("input"); ok && in.Kind() == oif.String {
 			var b strings.Builder
 			b.Grow(len(in.Raw()) + 64)
@@ -112,15 +126,15 @@ func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, sh
 			addChange(oif.Change{Pointer: "/input", Value: b.String(), Origin: oif.TransformedMapping, Reason: "transformed route codec"})
 		}
 	}
-	if r.Stream && (r.Family == wire.Chat || r.Family == wire.Completions) {
+	if r.Stream && (r.Family == wire.Chat || r.Family == wire.Completions) && !slices.Contains(shape.Drop, "stream_options") {
 		if opts, ok := root.Lookup("stream_options"); ok && opts.Kind() == oif.Object {
 			if opts.Len() > 1 {
-				return nil, false
+				return nil, nil, false
 			}
 			if opts.Len() == 0 {
 				addChange(oif.Change{Pointer: "/stream_options", Value: `{"include_usage":true}`, Origin: oif.TransformedMapping, Reason: "transformed route codec"})
 			} else if _, has := opts.Lookup("include_usage"); !has {
-				return nil, false
+				return nil, nil, false
 			} else {
 				addChange(oif.Change{Pointer: "/stream_options/include_usage", Value: "true", Origin: oif.TransformedMapping, Reason: "transformed route codec"})
 			}
@@ -131,17 +145,15 @@ func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, sh
 	for key, val := range defaults {
 		if _, exists := root.Lookup(key); !exists {
 			if !addChange(oif.Change{Pointer: oif.Pointer("", key), Value: string(val), Origin: oif.ProviderDefault, Reason: "absent caller field inherited provider default"}) {
-				return nil, false
+				return nil, nil, false
 			}
-			if applied != nil {
-				*applied = append(*applied, oif.Provenance{Pointer: oif.Pointer("", key), Origin: oif.ProviderDefault, Reason: "absent caller field inherited provider default"})
-			}
+			overlayApplied = append(overlayApplied, oif.Provenance{Pointer: oif.Pointer("", key), Origin: oif.ProviderDefault, Reason: "absent caller field inherited provider default"})
 		}
 	}
 	for _, drop := range shape.Drop {
 		if _, exists := root.Lookup(drop); exists {
 			if !addChange(oif.Change{Pointer: oif.Pointer("", drop), Remove: true, Origin: oif.TransformedMapping, Reason: "transformed route codec"}) {
-				return nil, false
+				return nil, nil, false
 			}
 		}
 	}
@@ -158,13 +170,13 @@ func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, sh
 			val = string(rw.Value)
 		}
 		if !addChange(oif.Change{Pointer: oif.Pointer("", rw.To), Value: val, Origin: oif.TransformedMapping, Reason: "transformed route codec"}) {
-			return nil, false
+			return nil, nil, false
 		}
 		if !addChange(oif.Change{Pointer: oif.Pointer("", rw.From), Remove: true, Origin: oif.TransformedMapping, Reason: "transformed route codec"}) {
-			return nil, false
+			return nil, nil, false
 		}
 	}
-	return changes, true
+	return changes, overlayApplied, true
 }
 
 func prepareSourceFields(r *wire.Request, vendor, model string, shape vendors.RequestShape, defaults Object, native bool, applied *[]oif.Provenance) (Object, error) {

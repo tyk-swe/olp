@@ -3,6 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
@@ -116,7 +117,7 @@ func (m *candidateStream) frameDoc(doc oif.Document, _ string) error {
 			}
 		}
 		if reason != "" {
-			m.finishes[index] = reason
+			m.finishes[index] = strings.Clone(reason)
 		}
 		if err := child.start(id); err != nil {
 			return err

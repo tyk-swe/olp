@@ -162,3 +162,35 @@ func TestGeminiUsageAccounting(t *testing.T) {
 		})
 	}
 }
+
+func TestGeminiUsageAndGroundingRejectMalformedTypes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{
+			"non-object-grounding-metadata",
+			`{"candidates":[{"index":0,"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP","groundingMetadata":123}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"totalTokenCount":7}}`,
+		},
+		{
+			"non-array-web-search-queries",
+			`{"candidates":[{"index":0,"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP","groundingMetadata":{"webSearchQueries":"oops"}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"totalTokenCount":7}}`,
+		},
+		{
+			"non-string-modality",
+			`{"candidates":[{"index":0,"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"totalTokenCount":7,"promptTokensDetails":[{"modality":123,"tokenCount":5}]}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := Decode(wire.Gemini, wire.Gemini, []byte(tc.body), "route", ""); err == nil {
+				t.Fatalf("unary Decode accepted malformed %s", tc.name)
+			}
+			streamBody := "data: " + tc.body + "\n\n"
+			if _, err := Stream(wire.Gemini, wire.GeminiStream, strings.NewReader(streamBody), 4096, "route", func([]byte) error { return nil }); err == nil {
+				t.Fatalf("Stream accepted malformed %s", tc.name)
+			}
+		})
+	}
+}

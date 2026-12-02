@@ -1,10 +1,13 @@
 package protocols
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
 const geminiRequestContents = `"contents":[{"role":"user","parts":[{"text":"hello"}]}]`
@@ -114,4 +117,108 @@ func TestParseNativeRequestRejectsInvalidEnvelopes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildNativeOverlayChangesDropAndRewriteInteractions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"absent-stream-options", `{"model":"route","stream":true,"messages":[{"role":"user","content":"hi"}]}`},
+		{"false-stream-options", `{"model":"route","stream":true,"stream_options":{"include_usage":false},"messages":[{"role":"user","content":"hi"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req, err := Parse(wire.Chat, []byte(tc.body), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			shape := vendors.RequestShape{Drop: []string{"stream_options"}}
+			changes, _, ok := buildNativeOverlayChanges(req, req.OIF().Document().Root(), "upstream", shape, nil)
+			if !ok {
+				t.Fatal("expected overlay to handle dropped stream_options")
+			}
+			patched, err := oif.ApplySorted(req.OIF().Document(), changes)
+			if err != nil {
+				t.Fatalf("ApplySorted failed: %v", err)
+			}
+			if _, exists := patched.Root().Lookup("stream_options"); exists {
+				t.Fatalf("stream_options survived drop: %s", patched.Raw())
+			}
+		})
+	}
+
+	req, err := Parse(wire.Chat, []byte(`{"model":"route","stream":true,"messages":[{"role":"user","content":"hi"}]}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rwShape := vendors.RequestShape{Rewrites: []vendors.Rewrite{{From: "stream_options", To: "custom_opts"}}}
+	if _, _, ok := buildNativeOverlayChanges(req, req.OIF().Document().Root(), "upstream", rwShape, nil); ok {
+		t.Fatal("expected overlay to bail out when shape rewrites stream_options")
+	}
+
+	anthReq, err := Parse(wire.Anthropic, []byte(`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var applied []oif.Provenance
+	defaults := Object{"temperature": json.RawMessage("0.5")}
+	_, handled, err := prepareNativeOverlay(anthReq, wire.Anthropic, "anthropic", "claude", defaults, &applied)
+	if err != nil || !handled {
+		t.Fatalf("handled=%v err=%v", handled, err)
+	}
+	if len(applied) != 1 || applied[0].Pointer != "/temperature" {
+		t.Fatalf("unexpected provenance: %+v", applied)
+	}
+}
+
+func TestProjectDecodedParityWithProject(t *testing.T) {
+	t.Parallel()
+	t.Run("chat-to-completions-inconsistent-total", func(t *testing.T) {
+		t.Parallel()
+		caller, err := Parse(wire.Completions, []byte(`{"model":"route","prompt":"hi"}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		nativeReq, err := Parse(wire.Chat, []byte(`{"model":"route","messages":[{"role":"user","content":"hi"}]}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := []byte(`{"id":"chatcmpl_1","object":"chat.completion","model":"upstream","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":999}}`)
+		codec := PrepareResponse(nativeReq, caller, "route", "")
+		nativeComp, err := codec.Native(body)
+		if err != nil {
+			t.Fatalf("native decode failed: %v", err)
+		}
+		_, projErr := codec.Project(body)
+		_, decErr := codec.ProjectDecoded(body, nativeComp)
+		if (projErr == nil) != (decErr == nil) {
+			t.Fatalf("Project err=%v, ProjectDecoded err=%v", projErr, decErr)
+		}
+		if decErr == nil {
+			t.Fatal("expected inconsistent total_tokens error for Chat->Completions")
+		}
+	})
+
+	t.Run("pending-responses-to-chat", func(t *testing.T) {
+		t.Parallel()
+		caller, err := Parse(wire.Chat, []byte(`{"model":"route","messages":[{"role":"user","content":"hi"}]}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		nativeReq, err := Parse(wire.Responses, []byte(`{"model":"route","input":"hi","background":true}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := []byte(`{"id":"resp_1","object":"response","status":"queued","model":"upstream","output":[]}`)
+		codec := PrepareResponse(nativeReq, caller, "route", "")
+		nativeComp, err := codec.Native(body)
+		if err != nil {
+			t.Fatalf("native background decode failed: %v", err)
+		}
+		if _, err := codec.ProjectDecoded(body, nativeComp); err == nil {
+			t.Fatal("expected pending Responses to fail projection to Chat")
+		}
+	})
 }
