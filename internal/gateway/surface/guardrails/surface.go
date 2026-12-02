@@ -27,9 +27,9 @@ func (s surface) apply(w http.ResponseWriter, r *http.Request) {
 		s.kernel.RefuseGuardrails(x, w, fault.InvalidRequest("invalid_request", "Supply a policy revision, phase and bounded text segments.", nil))
 		return
 	}
+	defer s.kernel.SettleAdmission(context.WithoutCancel(r.Context()), x)
 	applied, e := s.kernel.ApplyGuardrails(r.Context(), w.Header(), x, in)
 	s.reply(w, applied, e)
-	s.kernel.SettleAdmission(context.WithoutCancel(r.Context()), x)
 	s.kernel.Finish(x, &kernel.Outcome{Err: e}, status(e))
 }
 
