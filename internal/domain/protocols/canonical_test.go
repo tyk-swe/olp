@@ -528,10 +528,25 @@ func TestTranslateUserMedia(t *testing.T) {
 	const pdfURL = "data:application/pdf;base64,eA=="
 	const remote = "https://example.test/attach/report.pdf"
 	const fileName = "quarterly report.pdf"
-	for _, row := range []struct {
+	type mediaCase struct {
 		kind, form string
 		parts      map[wire.Format]string
-	}{
+	}
+	cases := []mediaCase{
+		{"text", "inline", map[wire.Format]string{
+			wire.Chat:      `{"type":"text","text":"content"}`,
+			wire.Responses: `{"type":"input_text","text":"content"}`,
+			wire.Anthropic: `{"type":"text","text":"content"}`,
+			wire.Gemini:    `{"text":"content"}`,
+			wire.Bedrock:   `{"text":"content"}`,
+		}},
+		{"image", "url", map[wire.Format]string{
+			wire.Chat:      `{"type":"image_url","image_url":{"url":"https://example.test/pic.png"}}`,
+			wire.Responses: `{"type":"input_image","image_url":"https://example.test/pic.png"}`,
+			wire.Anthropic: `{"type":"image","source":{"type":"url","url":"https://example.test/pic.png"}}`,
+			wire.Gemini:    `{"fileData":{"mimeType":"image/png","fileUri":"https://example.test/pic.png"}}`,
+			wire.Bedrock:   "",
+		}},
 		{"image", "inline", map[wire.Format]string{
 			wire.Chat:      `{"type":"image_url","image_url":{"url":"data:image/png;base64,eA=="}}`,
 			wire.Responses: `{"type":"input_image","image_url":"data:image/png;base64,eA=="}`,
@@ -553,7 +568,38 @@ func TestTranslateUserMedia(t *testing.T) {
 			wire.Gemini:    `{"fileData":{"displayName":"` + fileName + `","mimeType":"application/pdf","fileUri":"` + remote + `"}}`,
 			wire.Bedrock:   "",
 		}},
-	} {
+		{"audio", "inline", map[wire.Format]string{
+			wire.Chat:      `{"type":"input_audio","input_audio":{"format":"wav","data":"eA=="}}`,
+			wire.Responses: "", wire.Anthropic: "",
+			wire.Gemini:  `{"inlineData":{"mimeType":"audio/wav","data":"eA=="}}`,
+			wire.Bedrock: `{"audio":{"format":"wav","source":{"bytes":"eA=="}}}`,
+		}},
+		{"audio", "mp3", map[wire.Format]string{
+			wire.Chat:      `{"type":"input_audio","input_audio":{"format":"mp3","data":"eA=="}}`,
+			wire.Responses: "", wire.Anthropic: "",
+			wire.Gemini:  `{"inlineData":{"mimeType":"audio/mp3","data":"eA=="}}`,
+			wire.Bedrock: `{"audio":{"format":"mp3","source":{"bytes":"eA=="}}}`,
+		}},
+		{"video", "inline", map[wire.Format]string{
+			wire.Chat: "", wire.Responses: "", wire.Anthropic: "",
+			wire.Gemini:  `{"inlineData":{"mimeType":"video/mp4","data":"eA=="}}`,
+			wire.Bedrock: `{"video":{"format":"mp4","source":{"bytes":"eA=="}}}`,
+		}},
+		{"audio", "url", map[wire.Format]string{
+			wire.Chat: "", wire.Responses: "", wire.Anthropic: "", wire.Bedrock: "",
+			wire.Gemini: `{"fileData":{"mimeType":"audio/wav","fileUri":"https://example.test/sound.wav"}}`,
+		}},
+		{"video", "url", map[wire.Format]string{
+			wire.Chat: "", wire.Responses: "", wire.Anthropic: "", wire.Bedrock: "",
+			wire.Gemini: `{"fileData":{"mimeType":"video/mp4","fileUri":"https://example.test/clip.mp4"}}`,
+		}},
+	}
+	for _, modality := range RequestModalities() {
+		if !slices.ContainsFunc(cases, func(tc mediaCase) bool { return tc.kind == modality || (tc.kind == "document" && modality == "file") }) {
+			t.Fatalf("missing translation expectations for %s", modality)
+		}
+	}
+	for _, row := range cases {
 		for _, source := range translatedMediaDialects {
 			sourcePart := row.parts[source.format]
 			if source.message == "" || sourcePart == "" {
@@ -568,21 +614,21 @@ func TestTranslateUserMedia(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if row.form == "url" && source.format == wire.Responses {
+					if row.kind == "document" && row.form == "url" && source.format == wire.Responses {
 						_, _, err := PrepareTarget(sourceRequest, target.format, "", "", "model", nil, true)
 						requireMediaRefusal(t, err, source.path, "MIME")
 						return
 					}
-					if row.kind == "document" && row.form == "url" {
+					if row.kind != "image" && row.form == "url" {
 						_, _, err := PrepareTarget(sourceRequest, target.format, "", "", "model", nil, false)
 						requireMediaRefusal(t, err, source.path, row.kind)
 					}
-					prepared, _, err := PrepareTarget(sourceRequest, target.format, "", "", "model", nil, true)
+					prepared, _, err := PrepareTarget(sourceRequest, target.format, "", "", "model", nil, row.kind != "image")
 					wantPart, mapped := row.parts[target.format]
 					if !mapped {
 						t.Fatalf("missing expectation for %s", target.format)
 					}
-					if wantPart == "" {
+					if wantPart == "" || (row.kind == "image" && row.form == "url" && target.format == wire.Gemini) {
 						requireMediaRefusal(t, err, source.path, row.kind)
 						return
 					}
@@ -662,6 +708,9 @@ func TestTranslatedToolResultKeepsMedia(t *testing.T) {
 		{"document to bedrock", wire.Responses, wire.Bedrock,
 			`{"model":"route","input":[{"type":"function_call_output","call_id":"scan","output":[{"type":"input_file","filename":"sample.pdf","file_data":"data:application/pdf;base64,eA=="}]}]}`,
 			"/messages/0/content/0", `{"toolResult":{"toolUseId":"scan","content":[{"document":{"format":"pdf","name":"document-1-1","source":{"bytes":"eA=="}}}]}}`},
+		{"video to bedrock", wire.Responses, wire.Bedrock,
+			`{"model":"route","input":[{"type":"function_call_output","call_id":"camera","output":[{"type":"input_file","file_data":"data:video/mp4;base64,eA=="}]}]}`,
+			"/messages/0/content/0", `{"toolResult":{"toolUseId":"camera","content":[{"video":{"format":"mp4","source":{"bytes":"eA=="}}}]}}`},
 		{"image to bedrock", wire.Responses, wire.Bedrock,
 			`{"model":"route","input":[{"type":"function_call_output","call_id":"snapshot","output":[{"type":"input_image","image_url":"data:image/png;base64,eA=="}]}]}`,
 			"/messages/0/content/0", `{"toolResult":{"toolUseId":"snapshot","content":[{"image":{"format":"png","source":{"bytes":"eA=="}}}]}}`},
@@ -907,6 +956,63 @@ func TestAnthropicReplyAndStreamSplitCachedInput(t *testing.T) {
 				t.Fatal(err)
 			}
 			check(t, delta)
+		})
+	}
+}
+
+func TestAudioAndVideoFileInputsAgreeWithRouteSelectors(t *testing.T) {
+	for _, tc := range []struct {
+		mime, modality string
+	}{
+		{"audio/mpeg", "audio"}, {"video/mp4", "video"},
+	} {
+		t.Run(tc.modality, func(t *testing.T) {
+			for _, source := range translatedMediaDialects {
+				if source.format != wire.Chat && source.format != wire.Responses {
+					continue
+				}
+				data := "data:" + tc.mime + ";base64,eA=="
+				part := `{"type":"input_file","file_data":"` + data + `"}`
+				if source.format == wire.Chat {
+					part = `{"type":"file","file":{"file_data":"` + data + `"}}`
+				}
+				request, err := Parse(source.format, []byte(fmt.Sprintf(source.message, part)), "route")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := RequestFeatures(request).Modalities; !slices.Equal(got, []string{"text", tc.modality}) {
+					t.Fatalf("%s file routed as %v", tc.mime, got)
+				}
+				out, _, err := PrepareTarget(request, wire.Gemini, "", "", "model", nil, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, _ := out.Document().Lookup("/contents/0/parts/1")
+				requireMediaPart(t, got.Bytes(), `{"inlineData":{"mimeType":"`+tc.mime+`","data":"eA=="}}`)
+			}
+		})
+	}
+}
+
+func TestTranslatedMediaPreservesSourceFormatAndMetadataOrRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		source, target     wire.Format
+		body, path, detail string
+	}{
+		{wire.Responses, wire.Gemini, `{"model":"route","input":[{"role":"user","content":[{"type":"input_file","file_data":"data:video/unknown;base64,eA=="}]}]}`, "/input/0/content/0", "video/unknown"},
+		{wire.Gemini, wire.Chat, `{"contents":[{"parts":[{"inlineData":{"mimeType":"audio/ogg","data":"eA=="}}]}]}`, "/contents/0/parts/0", "audio/ogg"},
+		{wire.Gemini, wire.Bedrock, `{"contents":[{"parts":[{"inlineData":{"mimeType":"video/unknown","data":"eA=="}}]}]}`, "/contents/0/parts/0", "video/unknown"},
+		{wire.Gemini, wire.Bedrock, `{"contents":[{"parts":[{"inlineData":{"mimeType":"video/mp4","data":"eA=="},"videoMetadata":{"startOffset":"1s"}}]}]}`, "/contents/0/parts/0/videoMetadata", "videoMetadata"},
+		{wire.Responses, wire.Bedrock, `{"model":"route","input":[{"type":"function_call_output","call_id":"sound","output":[{"type":"input_file","file_data":"data:audio/wav;base64,eA=="}]}]}`, "/input/0/output/0", "audio"},
+		{wire.Chat, wire.Gemini, `{"model":"route","messages":[{"role":"developer","content":[{"type":"input_audio","input_audio":{"format":"mp3","data":"eA=="}}]}]}`, "/messages/0/content/0", "audio"},
+	} {
+		t.Run(tc.detail, func(t *testing.T) {
+			req, err := Parse(tc.source, []byte(tc.body), "route")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = EncodeTarget(req, tc.target, "", "", "model", nil)
+			requireMediaRefusal(t, err, tc.path, tc.detail)
 		})
 	}
 }

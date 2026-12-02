@@ -865,15 +865,15 @@ On cross-protocol routes, the following mappings apply to user input. The
 gateway forwards the supplied bytes or URL without fetching or uploading a
 file. A model can still decline a format its protocol can carry.
 
-| Target | Image | Document | Media in a tool result |
-| --- | --- | --- | --- |
-| Chat Completions | `image_url` | Inline PDF in `file.file_data` | Text only |
-| Responses | `input_image` | `input_file` with `file_data` or `file_url` | `input_image` and `input_file` |
-| Anthropic Messages | `image` | `document` with inline or remote PDF, or inline plain text | `image` and `document` |
-| Gemini | `inlineData` or `fileData` | `inlineData` or `fileData` | Text only |
-| Bedrock Converse | Inline `image` | Inline `document` with a text block in the same user turn | Inline `image` and `document` |
+| Target | Image | Document | Audio | Video | Media in a tool result |
+| --- | --- | --- | --- | --- | --- |
+| Chat Completions | `image_url` | Inline PDF in `file.file_data` | Inline WAV or MP3 in `input_audio` | Refused | Text only |
+| Responses | `input_image` | `input_file` with `file_data` or `file_url` | Refused | Refused | `input_image` and `input_file` |
+| Anthropic Messages | `image` | `document` with inline or remote PDF, or inline plain text | Refused | Refused | `image` and `document` |
+| Gemini | `inlineData` or `fileData` | `inlineData` or `fileData` | `inlineData` or `fileData` | `inlineData` or `fileData` | Text only |
+| Bedrock Converse | Inline `image` | Inline `document` with a text block in the same user turn | Inline `audio` | Inline `video` | Inline `image`, `document`, and `video` |
 
-A remote document requires an HTTPS URL and a route revision with
+A remote audio clip, video, or document requires an HTTPS URL and a route revision with
 `provider_fetched_documents` enabled. Inline OpenAI file data needs a base64
 data URL with a MIME type. A Responses file URL carries no MIME type and can
 only be emitted as the destination of a typed document mapping. A provider file ID, Gemini Files API URI, or cloud
@@ -884,8 +884,9 @@ The [OpenAI file input guide](https://developers.openai.com/api/docs/guides/file
 lists the document formats accepted by Responses. Chat accepts PDFs only.
 File names carry through to targets with a name field. Bedrock always
 receives a neutral positional name. Translation refuses document metadata it
-cannot preserve, such as Anthropic citations and context. Audio and video
-still refuse translation.
+cannot preserve, such as Anthropic citations and context or Gemini video metadata. The gateway
+never transcodes audio or video. A format the target part cannot represent
+refuses translation.
 
 Keep these rules aligned with the
 [protocol suites](../../internal/domain/protocols/canonical_test.go) when
@@ -918,8 +919,7 @@ counting unary and bind the selected transport mode.
 Gemini holds the shared contract with no exemptions. Translation refuses
 parallel tool-call selection, a participant `name`, a system message that
 appears after the conversation has started, a tool result whose content is not
-text, and, as with Anthropic, audio, video, and refusal parts, or an
-image with an explicit detail level. An image without a MIME type is refused
+text, a refusal part, or an image with an explicit detail level. An image without a MIME type is refused
 rather than guessed. These checks live in the
 [Gemini encoder](../../internal/domain/protocols/canonical_gemini.go), while the
 [connector capability rules](../../internal/connectors/capability.go) enforce
@@ -971,7 +971,7 @@ event-stream decoding allocates the advertised body.
 Generation and token-count inputs accept inline base64 PNG, JPEG, GIF, and WebP
 images. Remote image URLs, explicit image-detail controls, unsupported formats,
 invalid base64, and images in system instructions are refused.
-The shared inline-media admission limits also apply. Images and documents inside
+The shared inline-media admission limits also apply. Media parts inside
 generation inputs do not grant separate media capabilities.
 
 Bedrock also serves several qualified operations beyond Converse:
