@@ -637,6 +637,7 @@ func TestTranslatedDocumentEstimateSkipsBase64(t *testing.T) {
 }
 
 func TestTranslatedToolResultKeepsMedia(t *testing.T) {
+	const failedSnapshot = `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"snapshot","is_error":true,"content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}]}]}]}`
 	for _, tc := range []struct {
 		name             string
 		source, target   wire.Format
@@ -644,6 +645,10 @@ func TestTranslatedToolResultKeepsMedia(t *testing.T) {
 	}{
 		{"image to responses", wire.Anthropic, wire.Responses,
 			`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"snapshot","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}]}]}]}`,
+			"/input/0", `{"type":"function_call_output","call_id":"snapshot","output":[{"type":"input_image","image_url":"data:image/png;base64,eA=="}]}`},
+		{"failed image to bedrock", wire.Anthropic, wire.Bedrock, failedSnapshot,
+			"/messages/0/content/0", `{"toolResult":{"toolUseId":"snapshot","status":"error","content":[{"image":{"format":"png","source":{"bytes":"eA=="}}}]}}`},
+		{"failed image to responses", wire.Anthropic, wire.Responses, failedSnapshot,
 			"/input/0", `{"type":"function_call_output","call_id":"snapshot","output":[{"type":"input_image","image_url":"data:image/png;base64,eA=="}]}`},
 		{"document to responses", wire.Anthropic, wire.Responses,
 			`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"scan","content":[{"type":"text","text":"found"},{"type":"document","title":"sample.pdf","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}]}]}]}`,
