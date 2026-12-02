@@ -107,6 +107,8 @@ func encodePart(p Part, role string, target wire.Format, messageIndex, partIndex
 		}
 	case PartImage:
 		return encodeImagePart(p, target)
+	case PartAudio, PartVideo:
+		return encodeAudioVideoPart(p, role, target)
 	case PartDocument:
 		return encodeDocumentPart(p, target, fmt.Sprintf("document-%d-%d", messageIndex+1, partIndex+1))
 	}
@@ -150,7 +152,7 @@ func encodeImagePart(p Part, target wire.Format) (any, error) {
 			if _, err := base64.StdEncoding.DecodeString(p.Data); err != nil {
 				return nil, p.refusal("invalid base64 image data")
 			}
-			return bedrockImgPart{Image: bedrockImg{Format: strings.TrimPrefix(p.MIME, "image/"), Source: bedrockImgSource{Bytes: p.Data}}}, nil
+			return bedrockImgPart{Image: bedrockMedia{Format: strings.TrimPrefix(p.MIME, "image/"), Source: bedrockByteSource{Bytes: p.Data}}}, nil
 		}
 	}
 	return nil, p.refusal(fmt.Sprintf("%s cannot represent format %s", target, p.MIME))
@@ -178,9 +180,9 @@ type bedrockDocumentPart struct {
 }
 
 type bedrockDocument struct {
-	Format string           `json:"format"`
-	Name   string           `json:"name"`
-	Source bedrockImgSource `json:"source"`
+	Format string            `json:"format"`
+	Name   string            `json:"name"`
+	Source bedrockByteSource `json:"source"`
 }
 
 func encodeDocumentPart(p Part, target wire.Format, name string) (any, error) {
@@ -226,7 +228,7 @@ func encodeDocumentPart(p Part, target wire.Format, name string) (any, error) {
 			return nil, p.refusal("Bedrock cannot represent format " + p.MIME)
 		}
 		return bedrockDocumentPart{
-			Document: bedrockDocument{Format: format, Name: name, Source: bedrockImgSource{Bytes: p.Data}},
+			Document: bedrockDocument{Format: format, Name: name, Source: bedrockByteSource{Bytes: p.Data}},
 			path:     p.Path,
 		}, nil
 	}
@@ -306,4 +308,100 @@ func validateBedrockDocumentTurn(parts []any) error {
 		return Part{Kind: PartDocument, Path: document.path}.refusal("Bedrock requires accompanying text in the user message")
 	}
 	return nil
+}
+
+// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_AudioBlock.html (2026-12-02)
+// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_VideoBlock.html (2026-12-02)
+func encodeAudioVideoPart(p Part, role string, target wire.Format) (any, error) {
+	switch target {
+	case wire.Gemini:
+		// https://aistudio.google.com/docs/audio#supported-formats and
+		// https://aistudio.google.com/docs/video-understanding#supported-formats (2026-12-02).
+		switch p.MIME {
+		case "audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac",
+			"audio/mpeg", "audio/m4a", "audio/l16", "audio/opus", "audio/alaw", "audio/mulaw", "audio/webm",
+			"video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg", "video/webm", "video/wmv", "video/3gpp":
+			return encodeGeminiMedia(p)
+		}
+		return nil, p.refusal("Gemini cannot represent format " + p.MIME)
+	case wire.Chat:
+		if p.Kind != PartAudio {
+			break
+		}
+		if p.URL != "" {
+			return nil, p.refusal("Chat requires inline audio bytes")
+		}
+		format := chatAudioFormat(p.MIME)
+		if format == "" {
+			return nil, p.refusal("Chat cannot represent format " + p.MIME)
+		}
+		return struct {
+			Type       string         `json:"type"`
+			InputAudio chatInputAudio `json:"input_audio"`
+		}{"input_audio", chatInputAudio{Data: p.Data, Format: format}}, nil
+	case wire.Bedrock:
+		if p.Kind == PartAudio && role == "tool" {
+			return nil, p.refusal("Bedrock tool results cannot include audio")
+		}
+		if p.URL != "" {
+			return nil, p.refusal("Bedrock requires inline bytes")
+		}
+		format := bedrockMediaFormat(p.MIME)
+		if format == "" {
+			return nil, p.refusal("Bedrock cannot represent format " + p.MIME)
+		}
+		media := bedrockMedia{Format: format, Source: bedrockByteSource{Bytes: p.Data}}
+		if p.Kind == PartAudio {
+			return struct {
+				Audio bedrockMedia `json:"audio"`
+			}{media}, nil
+		}
+		return struct {
+			Video bedrockMedia `json:"video"`
+		}{media}, nil
+	}
+	return nil, p.refusal(fmt.Sprintf("%s has no mapping for this part", target))
+}
+
+type chatInputAudio struct {
+	Data   string `json:"data"`
+	Format string `json:"format"`
+}
+
+func chatAudioFormat(mimeType string) string {
+	switch mimeType {
+	case "audio/wav", "audio/wave", "audio/x-wav", "audio/vnd.wave":
+		return "wav"
+	case "audio/mpeg", "audio/mp3":
+		return "mp3"
+	}
+	return ""
+}
+
+func bedrockMediaFormat(mimeType string) string {
+	switch mimeType {
+	case "audio/wav", "audio/wave", "audio/x-wav", "audio/vnd.wave":
+		return "wav"
+	case "audio/x-m4a":
+		return "m4a"
+	case "audio/x-matroska":
+		return "mka"
+	case "audio/x-flac":
+		return "flac"
+	case "video/x-matroska":
+		return "mkv"
+	case "video/quicktime":
+		return "mov"
+	case "video/x-flv":
+		return "flv"
+	case "video/x-ms-wmv":
+		return "wmv"
+	case "video/3gpp":
+		return "three_gp"
+	case "audio/mp3", "audio/opus", "audio/aac", "audio/flac", "audio/mp4", "audio/ogg", "audio/mkv", "audio/mka", "audio/x-aac", "audio/m4a", "audio/mpeg", "audio/mpga", "audio/pcm", "audio/webm",
+		"video/mkv", "video/mov", "video/mp4", "video/webm", "video/flv", "video/mpeg", "video/mpg", "video/wmv":
+		_, format, _ := strings.Cut(mimeType, "/")
+		return format
+	}
+	return ""
 }

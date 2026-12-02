@@ -77,6 +77,23 @@ func decodePartReader(r *reader, family string) (Part, error) {
 		return decodeGeminiMedia(r)
 	}
 	kind := str(r.take("type"))
+	if family == "chat" && kind == "input_audio" {
+		audio, err := read(r.take("input_audio"), r.path+"/input_audio", r.c)
+		if err != nil {
+			return Part{}, err
+		}
+		defer audio.finish()
+		part := Part{Kind: PartAudio, Path: r.path, Data: str(audio.take("data"))}
+		switch format := str(audio.take("format")); format {
+		case "wav":
+			part.MIME = "audio/wav"
+		case "mp3":
+			part.MIME = "audio/mp3"
+		default:
+			return Part{}, part.refusal("unsupported Chat audio format " + format)
+		}
+		return part, nil
+	}
 	if family == "chat" && kind == "file" {
 		file, err := read(r.take("file"), r.path+"/file", r.c)
 		if err != nil {

@@ -79,15 +79,15 @@ type (
 	bedrockTextPart struct {
 		Text string `json:"text"`
 	}
-	bedrockImgSource struct {
+	bedrockByteSource struct {
 		Bytes string `json:"bytes"`
 	}
-	bedrockImg struct {
-		Format string           `json:"format"`
-		Source bedrockImgSource `json:"source"`
+	bedrockMedia struct {
+		Format string            `json:"format"`
+		Source bedrockByteSource `json:"source"`
 	}
 	bedrockImgPart struct {
-		Image bedrockImg `json:"image"`
+		Image bedrockMedia `json:"image"`
 	}
 	bedrockToolRes struct {
 		Status    string `json:"status,omitempty"`
