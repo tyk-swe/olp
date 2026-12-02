@@ -536,6 +536,10 @@ Claude context and safeguards controls, Codex retained, reasoning, and
 Wider support for thinking controls and Gemini tool-result replay is tracked
 in [issue #1287](https://github.com/tyk-swe/olp/issues/1287).
 
+Translated function-call history carries Gemini's validator bypass signature
+on the first call of each current tool-call step, while Gemini thinking
+controls remain untranslated.
+
 Ordinary-route Codex continuation relies on history replay. Database-backed
 retained continuation and key-limit typed `429` behavior were covered only by
 the deleted service suites. [Code mode](code-mode.md) continuation was qualified

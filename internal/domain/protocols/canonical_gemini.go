@@ -3,6 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -272,7 +273,8 @@ type (
 		Name string          `json:"name"`
 	}
 	gemFnCallPart struct {
-		FunctionCall gemFnCallVal `json:"functionCall"`
+		FunctionCall     gemFnCallVal `json:"functionCall"`
+		ThoughtSignature string       `json:"thoughtSignature,omitempty"`
 	}
 	gemFnRespVal struct {
 		Name     string            `json:"name"`
@@ -284,11 +286,11 @@ type (
 	}
 )
 
-func encodeGeminiGeneration(c *Generation, model string, count bool) (Object, error) {
+func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFrom int) (Object, error) {
 	if present(c.Parameters["parallel_tool_calls"]) {
 		return nil, unsupported("parallel_tool_calls")
 	}
-	contents, system, err := encodeGeminiContents(c.Messages)
+	contents, system, err := encodeGeminiContents(c.Messages, signatureFrom)
 	if err != nil {
 		return nil, err
 	}
@@ -335,11 +337,21 @@ func encodeGeminiGeneration(c *Generation, model string, count bool) (Object, er
 	return f, nil
 }
 
-func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
+func currentGeminiTurn(messages []Message) int {
+	for i, m := range slices.Backward(messages) {
+		if m.Role == "user" && len(m.Parts) != 0 {
+			return i
+		}
+	}
+	return 0
+}
+
+func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMsg, []any, error) {
 	type geminiTurn struct {
 		role  string
 		parts []any
 		tool  bool
+		calls bool
 	}
 	turns := make([]geminiTurn, 0, len(messages))
 	system := []any{}
@@ -382,14 +394,26 @@ func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
 			role = "user"
 			parts = []any{response}
 		}
-		for _, t := range m.Calls {
+		continuing := role == "model" && len(parts) == 0 && len(m.Calls) != 0 && len(turns) != 0 && turns[len(turns)-1].calls
+		for j, t := range m.Calls {
 			if _, err := object([]byte(t.Arguments)); err != nil {
 				return nil, nil, unsupported("tool arguments")
 			}
 			names[t.ID] = t.Name
-			parts = append(parts, gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
+			part := gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}}
+			if role == "model" && i >= signatureFrom && j == 0 && !continuing {
+				// Required sentinel and placement contract:
+				// https://ai.google.dev/gemini-api/docs/thought-signatures?generate-content=true, verified 2026-12-02.
+				part.ThoughtSignature = "skip_thought_signature_validator"
+			}
+			parts = append(parts, part)
 		}
-		turns = append(turns, geminiTurn{role: role, parts: parts, tool: m.Role == "tool" && len(m.Calls) == 0})
+		if continuing {
+			last := &turns[len(turns)-1]
+			last.parts = append(last.parts, parts...)
+			continue
+		}
+		turns = append(turns, geminiTurn{role: role, parts: parts, tool: m.Role == "tool" && len(m.Calls) == 0, calls: role == "model" && len(m.Calls) > 0})
 	}
 	contents := make([]gemContentMsg, len(turns))
 	for i, t := range turns {

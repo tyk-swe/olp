@@ -950,6 +950,15 @@ function calls. The gateway corrects that to a tool-call finish reason so agent
 loops keyed on tool calls do not stop early. This is a deliberate rewrite rather
 than pass-through behavior.
 
+Translated foreign function-call history puts
+`thoughtSignature: "skip_thought_signature_validator"` on the first
+`functionCall` part of each model step after the latest user message with
+standard content. Parallel sibling calls, previous-turn calls, text parts, and
+function responses carry no marker, while native Gemini requests keep existing
+signatures unchanged. The marker follows
+[Google's thought-signature contract](https://ai.google.dev/gemini-api/docs/thought-signatures?generate-content=true),
+verified 2026-12-02.
+
 Gemini also serves embeddings natively, turning a single string input into
 `embedContent` and an array of strings into `batchEmbedContents`, with
 `dimensions` mapped to `outputDimensionality`. Token-array input, more than 100
