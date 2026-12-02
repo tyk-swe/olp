@@ -7,10 +7,11 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-const revisionColumns = "v.id::text,g.id::text,COALESCE(g.project_id::text,'installation'),g.name,g.type,v.configuration,v.timeout_ms,v.on_error"
+const revisionColumns = "v.id::text,g.id::text,COALESCE(g.project_id::text,'installation'),g.name,g.type,v.configuration,v.timeout_ms,v.on_error,v.revision"
 
 type NamedPolicyRevision struct {
 	ID     string
@@ -19,7 +20,7 @@ type NamedPolicyRevision struct {
 }
 
 func (d *Revision) columns() []any {
-	return []any{&d.ID, &d.GuardrailID, &d.ProjectID, &d.Name, &d.Type, &d.Configuration, &d.TimeoutMS, &d.OnError}
+	return []any{&d.ID, &d.GuardrailID, &d.ProjectID, &d.Name, &d.Type, &d.Configuration, &d.TimeoutMS, &d.OnError, &d.Revision}
 }
 
 func scanRevision(row pgx.CollectableRow) (Revision, error) {

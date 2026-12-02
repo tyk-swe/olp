@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -212,7 +213,9 @@ func (s *Executor) dispatchToolCall(ctx context.Context, in CallRequest, credent
 		s.release(reservation)
 		return dispatchResult{certification: sessions.Certified}, failureLedger
 	}
+	span := telemetry.ExecuteTool.Start(ctx)
 	result, callErr := transport.CallTool(ctx, tool.Name, arguments)
+	span.EndTool(in.ToolsetID, tool.Alias)
 	return dispatchResult{result: result, started: started, completed: s.now(), listChanged: transport.ListChanged(), callErr: callErr, certification: sessions.Certified}, nil
 }
 

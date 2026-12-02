@@ -6,13 +6,15 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 )
 
 // Evaluator is also the shared webhook, model and confined-plugin contract.
@@ -315,6 +317,7 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 				continue
 			}
 		}
+		span := telemetry.Guardrail.Start(ctx)
 		verdict, err := r.detector.detect(bounded, evaluation)
 		if err == nil {
 			err = bounded.Err()
@@ -329,18 +332,15 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 			if r.definition.OnError == guardrailpolicy.FailClosed && !r.entry.Monitor {
 				ev.Outcome = guardrailpolicy.FailedClosed
 			}
-			result.Decisions = append(result.Decisions, ev)
-			if blocks(ev.Outcome) {
-				return result, ErrBlocked
+		} else {
+			if categories := verdict.Categories(); len(categories) > 0 {
+				ev.Categories = slices.Compact(slices.Sorted(slices.Values(categories)))
 			}
-			continue
+			if verdict.Flagged() {
+				result, ev.Outcome = r.applyFlagged(result, request, verdict, masks)
+			}
 		}
-		if categories := verdict.Categories(); len(categories) > 0 {
-			ev.Categories = slices.Compact(slices.Sorted(slices.Values(categories)))
-		}
-		if verdict.Flagged() {
-			result, ev.Outcome = r.applyFlagged(result, request, verdict, masks)
-		}
+		span.EndGuardrail(ev, r.definition.Revision)
 		result.Decisions = append(result.Decisions, ev)
 		if blocks(ev.Outcome) {
 			return result, ErrBlocked

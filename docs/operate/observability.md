@@ -123,6 +123,8 @@ For local development with Jaeger, start the tracing Compose overlay.
 docker compose -f deploy/compose.yaml -f deploy/compose.tracing.yaml up -d
 ```
 
+A recorded request shows each provider `attempt` as a child. Look at `admission.queue` for time spent waiting for a slot, including the priority class and whether the wait ended in admission, timeout or cancellation. A `cache.lookup` span records the lookup result and reason. Each evaluated guardrail has a `guardrail` span with its definition ID, revision number when known, phase, action and outcome. Each gateway-dispatched MCP tool call has an `execute_tool` span with the toolset ID and published tool alias.
+
 Open `http://127.0.0.1:16686` to inspect memory-only local traces collected at full sampling, and tear down the stack with the same Compose files and `down`. Never place prompts, tool payloads, raw headers, provider error bodies, or secrets into production traces or incident bundles.
 
 With tracing enabled, request details and the `requests` and `attempts` export streams include the lowercase hex `trace_id`, even for unsampled requests. Contextual JSON logs include the active `trace_id` and `span_id`. The request span and contextual logs use the durable request ID from request history. On the terminal `inference request` log, `request_id` is the ID returned to the caller and `accounting_id` identifies the request row. These IDs differ when the gateway echoes a caller-supplied request ID.

@@ -19,9 +19,14 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/keyauthority"
@@ -755,5 +760,61 @@ func TestACacheHitReportsTheSpendItAvoidedAndCountsAgainstBudgetsOnlyWhenTheRout
 	counted := hit(cachepolicy.Policy{Mode: "exact", CountHitsAgainst: []string{"requests", "budgets"}})
 	if counted.AvoidedCost != "8" || counted.BudgetCost != "8" || counted.BudgetCharge != "8" {
 		t.Fatalf("a hit that counts against budgets recorded %#v", counted)
+	}
+}
+
+func TestRequestSpansForCacheLookupAndGuardrailBlock(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tracer := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer("gateway")
+	ended := make(chan struct{}, 1)
+	h, _ := enableTestCache(t, newHarnessWrapped(t, Config{}, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, root := tracer.Start(r.Context(), "request")
+			next.ServeHTTP(w, r.WithContext(ctx))
+			root.End()
+			ended <- struct{}{}
+		})
+	}))
+	for _, result := range []string{"miss", "hit"} {
+		resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"hello"}]`)
+		<-ended
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("response status %d", resp.StatusCode)
+		}
+		spans := exporter.GetSpans()
+		root := spans[len(spans)-1]
+		var lookups int
+		for _, s := range spans {
+			if s.Name != "cache.lookup" {
+				continue
+			}
+			lookups++
+			attrs := attribute.NewSet(s.Attributes...)
+			got, _ := attrs.Value("olp.cache_result")
+			if root.Name != "request" || s.Parent.SpanID() != root.SpanContext.SpanID() || got.AsString() != result {
+				t.Fatalf("lookup %q, parent %v, root %v", got.AsString(), s.Parent, root.SpanContext)
+			}
+		}
+		if lookups != 1 {
+			t.Fatalf("found %d cache lookups for %s", lookups, result)
+		}
+		exporter.Reset()
+	}
+	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+		route := s.Routes[routeSlug]
+		route.Targets = route.Targets[:1]
+		s.Routes[routeSlug] = route
+	})
+	installTestGuardrail(t, h, guardrailpolicy.Input, guardrailpolicy.Block, "builtin.keywords", `{"words":["forbidden"]}`)
+	resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"forbidden"}]`)
+	<-ended
+	spans := exporter.GetSpans()
+	if resp.StatusCode < 400 || len(spans) != 2 || spans[0].Name != "guardrail" || spans[1].Name != "request" || spans[0].Parent.SpanID() != spans[1].SpanContext.SpanID() {
+		t.Fatalf("blocked response %d, spans %+v", resp.StatusCode, spans)
+	}
+	want := attribute.NewSet(attribute.String("olp.guardrail_id", "guard"), attribute.String("olp.guardrail_phase", "input"), attribute.String("olp.guardrail_action", "block"), attribute.String("olp.guardrail_outcome", "blocked"), attribute.Int64("olp.guardrail_revision", 7))
+	got := attribute.NewSet(spans[0].Attributes...)
+	if !got.Equals(&want) {
+		t.Errorf("guardrail attributes %v, want %v", got.ToSlice(), want.ToSlice())
 	}
 }
