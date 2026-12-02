@@ -914,6 +914,12 @@ one. These checks live in the
 [connector capability rules](../../internal/connectors/capability.go) keep token
 counting unary and bind the selected transport mode.
 
+For Gemini requests translated to Chat Completions, `generationConfig.topK`,
+`generationConfig.thinkingConfig`, and history parts with a `thoughtSignature`
+are refused. Gemini CLI adds a synthetic `thoughtSignature` when replaying a
+function call even when thinking is off. Reasoning controls and history
+translation are tracked in [issue #1287](https://github.com/tyk-swe/olp/issues/1287).
+
 ### Gemini and Vertex AI providers
 
 Gemini holds the shared contract with no exemptions. Translation refuses

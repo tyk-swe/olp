@@ -1,0 +1,85 @@
+{
+  "model": "compatible-fixture",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "fixture read: note.txt and missing-note.txt",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  ],
+  "system": [
+    {
+      "type": "text",
+      "text": "Fixture service."
+    },
+    {
+      "type": "text",
+      "text": "You are a reading assistant.",
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Read the fixture files.",
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    }
+  ],
+  "tools": [
+    {
+      "name": "Read",
+      "description": "Read a file.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "description": "Fixture tool parameter.",
+            "type": "string"
+          },
+          "offset": {
+            "description": "Fixture tool parameter.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "description": "Fixture tool parameter.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "pages": {
+            "description": "Fixture tool parameter.",
+            "type": "string"
+          },
+          "allow_large": {
+            "description": "Fixture tool parameter.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "metadata": {
+    "user_id": "{\"device_id\":\"fixture-device_id\",\"account_uuid\":\"\",\"session_id\":\"fixture-session_id\"}"
+  },
+  "max_tokens": 32000,
+  "output_config": {
+    "effort": "high"
+  },
+  "stream": true
+}

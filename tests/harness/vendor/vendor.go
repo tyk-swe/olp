@@ -32,8 +32,10 @@ func Handler() http.Handler {
 			return
 		}
 		var request struct {
-			Model  string `json:"model"`
-			Stream bool   `json:"stream"`
+			Model    string        `json:"model"`
+			Stream   bool          `json:"stream"`
+			Messages []chatMessage `json:"messages"`
+			Tools    []chatTool    `json:"tools"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Model != Model {
 			http.Error(w, `{"error":{"message":"unknown model","type":"invalid_request_error","code":"model_not_found"}}`, http.StatusNotFound)
@@ -45,9 +47,10 @@ func Handler() http.Handler {
 			_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":%s}`, Model, Answer, usage)
 			return
 		}
+		delta, reason := streamTurn(request.Messages, request.Tools)
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q},\"finish_reason\":null}]}\n\n", Model, Answer)
-		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":%s}\n\n", Model, usage)
+		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":null}]}\n\n", Model, delta)
+		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":%q}],\"usage\":%s}\n\n", Model, reason, usage)
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	})
 	mux.HandleFunc("POST /v1/responses", func(w http.ResponseWriter, r *http.Request) {
