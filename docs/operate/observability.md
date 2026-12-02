@@ -123,7 +123,7 @@ For local development with Jaeger, start the tracing Compose overlay.
 docker compose -f deploy/compose.yaml -f deploy/compose.tracing.yaml up -d
 ```
 
-A recorded request shows each provider `attempt` as a child. Look at `admission.queue` for time spent waiting for a slot, including the priority class and whether the wait ended in admission, timeout or cancellation. A `cache.lookup` span records the lookup result and reason. Each evaluated guardrail has a `guardrail` span with its definition ID, revision number when known, phase, action and outcome. Each gateway-dispatched MCP tool call has an `execute_tool` span with the toolset ID and published tool alias.
+A recorded request shows each provider `attempt` as a child. Look at `admission.queue` for time spent waiting for a slot, including the priority class and whether the wait ended in admission, timeout or cancellation. A `cache.lookup` span records the lookup result and reason. Each evaluated guardrail has a `guardrail` span with its definition ID, revision number, phase, action and outcome. Republish releases created before stage tracing was added to include their guardrail revision numbers in new spans. Each gateway-dispatched MCP tool call has an `execute_tool` span with the toolset ID and published tool alias.
 
 Open `http://127.0.0.1:16686` to inspect memory-only local traces collected at full sampling, and tear down the stack with the same Compose files and `down`. Never place prompts, tool payloads, raw headers, provider error bodies, or secrets into production traces or incident bundles.
 
