@@ -43,7 +43,7 @@ func TestRecordedClientRequestsAgainstCompatibleChat(t *testing.T) {
 				t.Fatal(err)
 			}
 			target, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom-endpoint", vendor.Model, nil)
-			if err != nil && tc.refusedField != "" {
+			if tc.refusedField != "" {
 				refusal, ok := errors.AsType[*wire.RequestError](err)
 				if !ok || refusal.Code != "unsupported_parameter" || refusal.Param != tc.refusedField {
 					t.Fatalf("want refusal for %s, got %v", tc.refusedField, err)
@@ -52,6 +52,9 @@ func TestRecordedClientRequestsAgainstCompatibleChat(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.file == "claude-results" {
+				checkRecordedReadResults(t, body, target)
 			}
 			call := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewReader(target))
 			call.Header.Set("Authorization", "Bearer "+vendor.Secret)
@@ -69,6 +72,55 @@ func TestRecordedClientRequestsAgainstCompatibleChat(t *testing.T) {
 				t.Fatalf("reply %q, calls %v, error %v", output, calls, err)
 			}
 		})
+	}
+}
+
+func checkRecordedReadResults(t *testing.T, source, target []byte) {
+	t.Helper()
+	var recorded struct {
+		Messages []struct{ Content json.RawMessage }
+	}
+	if err := json.Unmarshal(source, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	var results []struct {
+		ID      string `json:"tool_use_id"`
+		Content string
+	}
+	if err := json.Unmarshal(recorded.Messages[len(recorded.Messages)-1].Content, &results); err != nil {
+		t.Fatal(err)
+	}
+	var chat struct {
+		Messages []struct {
+			Role    string
+			ID      string `json:"tool_call_id"`
+			Content json.RawMessage
+			Calls   []struct{ ID string } `json:"tool_calls"`
+		}
+	}
+	if err := json.Unmarshal(target, &chat); err != nil {
+		t.Fatal(err)
+	}
+	var callIDs []string
+	actual := map[string]string{}
+	for _, m := range chat.Messages {
+		for _, call := range m.Calls {
+			callIDs = append(callIDs, call.ID)
+		}
+		if m.Role == "tool" {
+			if _, duplicate := actual[m.ID]; duplicate {
+				t.Fatalf("duplicate tool result for %q", m.ID)
+			}
+			actual[m.ID] = str(m.Content)
+		}
+	}
+	if len(results) != 2 || len(callIDs) != len(results) || len(actual) != len(results) {
+		t.Fatalf("recorded %d results, translated calls %v, results %v", len(results), callIDs, actual)
+	}
+	for _, result := range results {
+		if !slices.Contains(callIDs, result.ID) || actual[result.ID] != result.Content {
+			t.Errorf("result for %q = %q, want %q linked to a call", result.ID, actual[result.ID], result.Content)
+		}
 	}
 }
 
