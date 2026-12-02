@@ -44,6 +44,8 @@ func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 		"openai has no native generation":               {openAI, "generation", "native", "unary", false},
 		"openai has no anthropic batches":               {openAI, "batch", "anthropic", "unary", false},
 		"compatible reranks":                            {compatible, "rerank", "openai", "unary", true},
+		"responses profile refuses Messages":            {direct(KindOpenAICompatible, "compatible-responses", ""), "generation", "anthropic", "unary", false},
+		"completions profile refuses Gemini":            {direct(KindOpenAICompatible, "tgi-completions", ""), "generation", "gemini", "unary", false},
 		"compatible has no batches":                     {compatible, "batch", "openai", "unary", false},
 		"compatible has no realtime":                    {compatible, "realtime", "openai", "realtime", false},
 		"compatible retains no conversations":           {compatible, "conversation", "openai", "unary", false},
@@ -95,6 +97,37 @@ func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 				t.Errorf("Supports(%q, %q, %q) = %t, want %t", tc.operation, tc.surface, tc.mode, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCompatibleTranslatedCapabilitiesFollowVendorAndProfile(t *testing.T) {
+	t.Parallel()
+	for _, vendor := range []string{"openai_compatible", "groq", "vllm", "jina", "cohere-native-v2"} {
+		for _, profile := range []string{"", "compatible-chat"} {
+			config := Config{Kind: KindOpenAICompatible, VendorID: vendor, ProfileID: profile, ProfileRevision: ProfileRevision}
+			for _, surface := range []string{"anthropic", "gemini", "bedrock"} {
+				t.Run(vendor+"/"+profile+"/"+surface, func(t *testing.T) {
+					t.Parallel()
+					chat := surface != "bedrock" && vendors.Speaks(vendor, "openai-chat") && vendors.Serves(vendor, "generation")
+					counts := surface != "bedrock" && vendors.Serves(vendor, "token_count")
+					for _, tc := range []struct {
+						operation, mode string
+						want            bool
+					}{
+						{"generation", "unary", chat},
+						{"generation", "streaming", chat},
+						{"generation", "async", false},
+						{"token_count", "unary", counts},
+						{"token_count", "streaming", false},
+						{"embeddings", "unary", false},
+					} {
+						if got := config.Supports(tc.operation, surface, tc.mode); got != tc.want {
+							t.Errorf("Supports(%q, %q, %q) = %t, want %t", tc.operation, surface, tc.mode, got, tc.want)
+						}
+					}
+				})
+			}
+		}
 	}
 }
 

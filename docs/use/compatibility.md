@@ -669,8 +669,8 @@ history unchanged, debit records included.
 
 | Endpoint | Operation | openai | anthropic | gemini | vertex_ai | bedrock | azure_openai | openai_compatible |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `POST /anthropic/v1/messages` | generation | translated | native | translated | translated / native | translated / native | translated | refused |
-| `POST /anthropic/v1/messages/count_tokens` | token_count | translated | native | translated | translated | translated | translated | refused |
+| `POST /anthropic/v1/messages` | generation | translated | native | translated | translated / native | translated / native | translated | translated |
+| `POST /anthropic/v1/messages/count_tokens` | token_count | translated | native | translated | translated | translated | translated | translated |
 | `POST /anthropic/v1/files`, `GET /anthropic/v1/files`, `GET /anthropic/v1/files/{id}`, `DELETE /anthropic/v1/files/{id}`, `GET /anthropic/v1/files/{id}/content` | batch / native file | refused | qualified | refused | refused | refused | refused | refused |
 | `POST /anthropic/v1/messages/batches`, `GET /anthropic/v1/messages/batches`, `GET /anthropic/v1/messages/batches/{id}`, `DELETE /anthropic/v1/messages/batches/{id}`, `POST /anthropic/v1/messages/batches/{id}/cancel`, `GET /anthropic/v1/messages/batches/{id}/results` | batch | refused | qualified | refused | refused | refused | refused | refused |
 | `/anthropic/v1/skills*` and `/anthropic/v1/skills/{skill_id}/versions*` (create, list, get, delete) | skill | refused | qualified | refused | refused | refused | refused | refused |
@@ -716,9 +716,9 @@ files use `v1beta`.
 | Endpoint | Operation | openai | anthropic | gemini | vertex_ai | bedrock | azure_openai | openai_compatible |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `GET /gemini/{version}/models`, `GET /gemini/{version}/models/{model}` | model_list, model_get | gateway | gateway | gateway | gateway | gateway | gateway | gateway |
-| `POST /gemini/{version}/models/{model}:generateContent` | generation | translated | translated | native | native | translated | translated | refused |
-| `POST /gemini/{version}/models/{model}:streamGenerateContent` | generation | translated | translated | native | native | translated | translated | refused |
-| `POST /gemini/{version}/models/{model}:countTokens` | token_count | translated | translated | native | native | translated | translated | refused |
+| `POST /gemini/{version}/models/{model}:generateContent` | generation | translated | translated | native | native | translated | translated | translated |
+| `POST /gemini/{version}/models/{model}:streamGenerateContent` | generation | translated | translated | native | native | translated | translated | translated |
+| `POST /gemini/{version}/models/{model}:countTokens` | token_count | translated | translated | native | native | translated | translated | translated |
 | `POST /gemini/{version}/models/{model}:embedContent` | embeddings | refused | refused | qualified | refused | refused | refused | refused |
 | `POST /gemini/{version}/models/{model}:batchEmbedContents` | embeddings | refused | refused | qualified | refused | refused | refused | refused |
 | `POST /gemini/{version}/models/{model}:batchGenerateContent` | batch | refused | refused | qualified | refused | refused | refused | refused |
@@ -979,8 +979,15 @@ generation, embeddings, token counting, and moderation on the OpenAI surface,
 plus rerank for the reviewed rerank vendors, OCR and Search for the reviewed
 operation vendors, OpenAI-shaped files and batches for Groq, Mistral, and
 Together, native duplex realtime for xAI, and the media operations of the
-[reviewed media vendors](providers/media.md), while the Anthropic, Gemini, and
-Bedrock surfaces are refused. Cohere rerank resolves to the official
+[reviewed media vendors](providers/media.md).
+
+On transformed routes, Anthropic and Gemini clients can use compatible providers
+that speak Chat Completions for unary and streaming generation. This includes
+custom endpoints and self-hosted presets. Token counting requires a vendor
+contract that serves `token_count` and a successful unary probe. The gateway
+returns the provider's count. The Bedrock surface requires a Bedrock provider.
+
+Cohere rerank resolves to the official
 `/v2/rerank` endpoint for the reviewed preset, whereas Voyage, Jina, Together,
 and Infinity rerank post to the configured base plus `/rerank` and refuse
 `truncation` except at Voyage. Jina receives the OpenAI `encoding_format` as its

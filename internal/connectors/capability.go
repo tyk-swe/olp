@@ -163,13 +163,14 @@ func supportsReviewedOffer(kind Kind, vendor, operation, surface, mode string) b
 }
 
 func supportsOpenAICompatible(vendor, operation, surface string) bool {
-	if surface != "openai" {
+	switch surface {
+	case "openai":
+		return operation != "generation" || vendors.Speaks(vendor, "openai-chat") || vendors.Speaks(vendor, "openai-responses")
+	case "anthropic", "gemini":
+		return operation == "token_count" || operation == "generation" && vendors.Speaks(vendor, "openai-chat")
+	default:
 		return false
 	}
-	if operation != "generation" {
-		return true
-	}
-	return vendors.Speaks(vendor, "openai-chat") || vendors.Speaks(vendor, "openai-responses")
 }
 
 var (
@@ -227,6 +228,9 @@ func (c Config) servesBatches(surface string) bool {
 func (c Config) servesThrough(p Profile, operation, surface, mode string) bool {
 	if family, ok := generationFamily(p.OperationDialect("generation")); ok && family.Surface() == "native" && operation == "generation" {
 		return surface == "native" && (mode == "unary" || mode == "streaming") && vendors.Serves(c.VendorID, operation)
+	}
+	if c.Kind == KindOpenAICompatible && operation == "generation" && surface != "openai" && p.OperationDialect(operation) != "openai-chat" {
+		return false
 	}
 	switch p.Dialect {
 	case "gemini-interactions":
