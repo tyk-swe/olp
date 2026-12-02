@@ -112,22 +112,10 @@ func structured(format json.RawMessage) bool {
 }
 
 func partModality(p Part) string {
-	switch {
-	case p.Text != "":
-		return "text"
-	case strings.HasPrefix(p.MIME, "image/"):
-		return "image"
-	case strings.HasPrefix(p.MIME, "audio/"):
-		return "audio"
-	case strings.HasPrefix(p.MIME, "video/"):
-		return "video"
-	case p.MIME != "":
+	if p.Kind == PartDocument {
 		return "file"
-	case p.URL != "":
-		// Image parts may name a URL without a media type.
-		return "image"
 	}
-	return ""
+	return string(p.Kind)
 }
 
 // reasoningEffort is the effort a request names in its dialect: OpenAI Chat's

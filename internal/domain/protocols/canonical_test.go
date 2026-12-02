@@ -2,6 +2,8 @@ package protocols
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +53,38 @@ func TestChatImageDetailSurvivesResponsesTranslation(t *testing.T) {
 			}
 			if str(part.Detail) != detail {
 				t.Fatalf("image detail %q lost in %s", detail, encoded)
+			}
+		})
+	}
+}
+
+func TestTranslationRefusesUnsupportedMediaAtSourcePart(t *testing.T) {
+	const geminiStart = `{"generationConfig":{"maxOutputTokens":16},"contents":[{"parts":[`
+	const geminiEnd = `]}]}`
+	const toolImage = `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"call","content":[{"type":"text","text":"preview"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"eA=="}}]}]}]}`
+	const systemImage = `{"model":"route","max_tokens":16,"messages":[{"role":"system","content":[{"type":"image_url","image_url":{"url":"https://example.test/image.png"}}]},{"role":"user","content":"hello"}]}`
+	for _, tc := range []struct {
+		source, target   wire.Format
+		body, kind, path string
+	}{
+		{wire.Gemini, wire.Anthropic, geminiStart + `{"inlineData":{"mimeType":"audio/wav","data":"eA=="}}` + geminiEnd, "audio", "/contents/0/parts/0"},
+		{wire.Gemini, wire.Chat, geminiStart + `{"inlineData":{"mimeType":"application/pdf","data":"eA=="}}` + geminiEnd, "document", "/contents/0/parts/0"},
+		{wire.Gemini, wire.Chat, geminiStart + `{"fileData":{"mimeType":"video/mp4","fileUri":"https://generativelanguage.googleapis.com/v1beta/files/private"}}` + geminiEnd, "video", "/contents/0/parts/0"},
+		{wire.Anthropic, wire.Chat, toolImage, "image", "/messages/0/content/0/content/1"},
+		{wire.Anthropic, wire.Responses, toolImage, "image", "/messages/0/content/0/content/1"},
+		{wire.Chat, wire.Anthropic, systemImage, "image", "/messages/0/content/0"},
+		{wire.Anthropic, wire.Chat, `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}]}]}`, "document", "/messages/0/content/0"},
+	} {
+		t.Run(string(tc.source)+"_"+tc.kind+"_to_"+string(tc.target), func(t *testing.T) {
+			request, err := Parse(tc.source, []byte(tc.body), "route")
+			if err != nil {
+				t.Fatal(err)
+			}
+			vendor := tc.target.Surface()
+			encoded, _, err := EncodeTarget(request, tc.target, vendor, vendor, "model", nil)
+			var refusal *wire.RequestError
+			if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != tc.path || !strings.Contains(refusal.Message, tc.kind) {
+				t.Fatalf("want refusal for %s at %s, got %s %#v", tc.kind, tc.path, encoded, err)
 			}
 		})
 	}
@@ -398,6 +432,71 @@ func TestGeminiArgumentlessCallHistoryUsesEmptyArguments(t *testing.T) {
 		call := target.Messages[0].ToolCalls[0]
 		if call.Function.Arguments != "{}" || call.Function.Name != "clock" || call.ID != "call-clock" || target.Messages[1].ToolCallID != call.ID {
 			t.Fatalf("argumentless history changed %s", encoded)
+		}
+	}
+}
+
+func TestTranslationRefusesProviderFilesWithoutHidingNativeText(t *testing.T) {
+	for _, tc := range []struct {
+		source        wire.Format
+		body, pointer string
+	}{
+		{wire.Responses, `{"model":"route","input":[{"role":"user","content":[{"type":"input_text","text":"inspect"},{"type":"input_image","file_id":"file-123","detail":"auto"}]}],"temperature":0.5}`, "/input/0/content/1"},
+		{wire.Anthropic, `{"model":"route","messages":[{"role":"user","content":[{"type":"text","text":"inspect"},{"type":"image","source":{"type":"file","file_id":"file-123"}}]}],"max_tokens":16,"temperature":0.5}`, "/messages/0/content/1"},
+	} {
+		t.Run(string(tc.source), func(t *testing.T) {
+			request, err := Parse(tc.source, []byte(tc.body), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if RequestText(request, 100) != "inspect" || !slices.Equal(RequestFeatures(request).Modalities, []string{"text", "image"}) || !slices.Contains(ParameterNames(request), "temperature") {
+				t.Fatal("provider-held image hid native request features")
+			}
+			_, _, err = EncodeTarget(request, wire.Chat, "openai", "openai", "model", nil)
+			refusal, ok := errors.AsType[*wire.RequestError](err)
+			if !ok || refusal.Param != tc.pointer || !strings.Contains(refusal.Message, "provider-held") {
+				t.Fatalf("unexpected refusal %v", err)
+			}
+		})
+	}
+}
+
+func TestRemoteImageSourceCannotCarryInlineDocument(t *testing.T) {
+	for _, tc := range []struct {
+		source        wire.Format
+		body, pointer string
+	}{
+		{wire.Gemini, `{"contents":[{"parts":[{"fileData":{"mimeType":"image/png","fileUri":"data:application/pdf;base64,eA=="}}]}]}`, "/contents/0/parts/0"},
+		{wire.Anthropic, `{"model":"route","messages":[{"role":"user","content":[{"type":"image","source":{"type":"url","url":"data:application/pdf;base64,eA=="}}]}],"max_tokens":16}`, "/messages/0/content/0"},
+	} {
+		t.Run(string(tc.source), func(t *testing.T) {
+			request, err := Parse(tc.source, []byte(tc.body), "route")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = EncodeTarget(request, wire.Chat, "openai", "openai", "model", nil)
+			refusal, ok := errors.AsType[*wire.RequestError](err)
+			if !ok || refusal.Param != tc.pointer || !strings.Contains(refusal.Message, "image") {
+				t.Fatalf("expected an image refusal at %s, got %v", tc.pointer, err)
+			}
+		})
+	}
+}
+
+func TestGeminiCountRefusalPointsInsideWrappedRequest(t *testing.T) {
+	const media = `{"parts":[{"inlineData":{"mimeType":"audio/wav","data":"eA=="}}]}`
+	for _, tc := range []struct{ request, path string }{
+		{`"contents":[` + media + `]`, "/generateContentRequest/contents/0/parts/0"},
+		{`"systemInstruction":` + media + `,"contents":[{"parts":[{"text":"hello"}]}]`, "/generateContentRequest/systemInstruction/parts/0"},
+	} {
+		request, err := Parse(wire.GeminiCount, []byte(`{"generateContentRequest":{`+tc.request+`}}`), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = EncodeTarget(request, wire.AnthropicCount, "anthropic", "anthropic", "model", nil)
+		refusal, ok := errors.AsType[*wire.RequestError](err)
+		if !ok || refusal.Param != tc.path {
+			t.Fatalf("expected refusal at %s, got %v", tc.path, err)
 		}
 	}
 }

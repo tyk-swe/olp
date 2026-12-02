@@ -82,7 +82,7 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 	content := m.take("content")
 	var text string
 	if json.Unmarshal(content, &text) == nil {
-		c.Messages = append(c.Messages, Message{Role: role, Parts: []Part{{Text: text}}})
+		c.Messages = append(c.Messages, Message{Role: role, Parts: []Part{{Kind: PartText, Text: text}}})
 		m.finish()
 		return nil
 	}
@@ -112,8 +112,7 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 			}
 			c.Messages = append(c.Messages, result)
 		default:
-			f.path = path + "/0"
-			part, e := decodePartReaderWithKind(f, kind, "anthropic", f.path, c)
+			part, e := decodeTypedPart(f, kind)
 			if e != nil {
 				return e
 			}
@@ -265,7 +264,7 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
 		}
-		parts, e := encodeParts(m.Parts, "anthropic")
+		parts, e := encodeParts(m, wire.Anthropic)
 		if e != nil {
 			return nil, nil, e
 		}

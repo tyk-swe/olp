@@ -73,7 +73,7 @@ func decodeChatToolChoice(value json.RawMessage, c *Generation) error {
 func decodeCompletionsPrompt(prompt json.RawMessage, c *Generation) {
 	var text string
 	if json.Unmarshal(prompt, &text) == nil {
-		c.Messages = append(c.Messages, Message{Role: "user", Parts: []Part{{Text: text}}})
+		c.Messages = append(c.Messages, Message{Role: "user", Parts: []Part{{Kind: PartText, Text: text}}})
 		return
 	}
 	c.Extensions = append(c.Extensions, "/prompt")
@@ -82,12 +82,12 @@ func decodeCompletionsPrompt(prompt json.RawMessage, c *Generation) {
 func decodeResponsesBody(r *reader, c *Generation) error {
 	r.ignoreDefault("include", "[]")
 	if instructions := r.take("instructions"); present(instructions) {
-		c.Messages = append(c.Messages, Message{Role: "system", Parts: []Part{{Text: str(instructions)}}})
+		c.Messages = append(c.Messages, Message{Role: "system", Parts: []Part{{Kind: PartText, Text: str(instructions)}}})
 	}
 	input := r.take("input")
 	var text string
 	if json.Unmarshal(input, &text) == nil {
-		c.Messages = append(c.Messages, Message{Role: "user", Parts: []Part{{Text: text}}})
+		c.Messages = append(c.Messages, Message{Role: "user", Parts: []Part{{Kind: PartText, Text: text}}})
 	} else {
 		for i, v := range arr(input) {
 			if err := decodeResponsesInputItem(v, fmt.Sprintf("/input/%d", i), c); err != nil {
@@ -264,7 +264,11 @@ func encodeOpenAIGeneration(c *Generation, model string, count bool) (Object, er
 	if count {
 		return encodeOpenAICountPayload(c, f)
 	}
-	f["messages"] = raw(encodeOpenAIChatMessages(c.Messages))
+	messages, err := encodeOpenAIChatMessages(c.Messages)
+	if err != nil {
+		return nil, err
+	}
+	f["messages"] = raw(messages)
 	if len(c.Tools) > 0 {
 		tools := make([]oaiChatTool, len(c.Tools))
 		for i, t := range c.Tools {
@@ -285,7 +289,7 @@ func encodeOpenAIGeneration(c *Generation, model string, count bool) (Object, er
 	return f, nil
 }
 
-func encodeOpenAIChatMessages(input []Message) []oaiChatMsg {
+func encodeOpenAIChatMessages(input []Message) ([]oaiChatMsg, error) {
 	messages := make([]oaiChatMsg, len(input))
 	for i, m := range input {
 		msg := oaiChatMsg{
@@ -294,20 +298,16 @@ func encodeOpenAIChatMessages(input []Message) []oaiChatMsg {
 			ToolCallID: m.ToolID,
 		}
 		switch {
-		case len(m.Parts) == 1 && m.Parts[0].URL == "":
+		case len(m.Parts) == 1 && m.Parts[0].Kind == PartText:
 			msg.Content = m.Parts[0].Text
 		case len(m.Parts) == 0 && len(m.Calls) > 0:
 			msg.Content = nil
 		case len(m.Parts) == 0:
 			msg.Content = ""
 		default:
-			content := make([]any, len(m.Parts))
-			for j, p := range m.Parts {
-				if p.URL != "" {
-					content[j] = oaiChatImgPart{ImageURL: oaiChatImgURL{Detail: p.Detail, URL: p.URL}, Type: "image_url"}
-				} else {
-					content[j] = oaiChatTextPart{Text: p.Text, Type: "text"}
-				}
+			content, err := encodeParts(m, wire.Chat)
+			if err != nil {
+				return nil, err
 			}
 			msg.Content = content
 		}
@@ -320,7 +320,7 @@ func encodeOpenAIChatMessages(input []Message) []oaiChatMsg {
 		}
 		messages[i] = msg
 	}
-	return messages
+	return messages, nil
 }
 
 func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
@@ -335,21 +335,16 @@ func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
 		for _, call := range m.Calls {
 			input = append(input, oaiRespFnCall{Arguments: call.Arguments, CallID: call.ID, Name: call.Name, Type: "function_call"})
 		}
+		if len(m.Parts) == 0 && m.Role != "tool" {
+			continue
+		}
+		parts, err := encodeParts(m, wire.Responses)
+		if err != nil {
+			return nil, err
+		}
 		if m.Role == "tool" {
 			input = append(input, oaiRespFnOut{CallID: m.ToolID, Output: joinText(m.Parts), Type: "function_call_output"})
-		} else if len(m.Parts) > 0 {
-			textType := "input_text"
-			if m.Role == "assistant" {
-				textType = "output_text"
-			}
-			parts := make([]any, len(m.Parts))
-			for j, p := range m.Parts {
-				if p.URL != "" {
-					parts[j] = oaiRespImgPart{Detail: p.Detail, ImageURL: p.URL, Type: "input_image"}
-				} else {
-					parts[j] = oaiRespTextPart{Text: p.Text, Type: textType}
-				}
-			}
+		} else {
 			input = append(input, oaiRespMsg{Content: parts, Role: m.Role})
 		}
 	}

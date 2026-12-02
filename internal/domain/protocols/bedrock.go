@@ -2,11 +2,9 @@ package protocols
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"math"
 	"regexp"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -142,34 +140,6 @@ func encodeBedrockInference(params Object) (Object, error) {
 	return inference, nil
 }
 
-func encodeBedrockParts(rawParts []Part) ([]any, error) {
-	parts := make([]any, 0, len(rawParts))
-	for _, p := range rawParts {
-		if p.Detail != "" {
-			return nil, unsupported("image detail")
-		}
-		if p.URL == "" {
-			if p.Text != "" {
-				parts = append(parts, bedrockTextPart{Text: p.Text})
-			}
-			continue
-		}
-		if !strings.HasPrefix(p.URL, "data:") {
-			return nil, unsupported("Bedrock image URL")
-		}
-		_, data, ok := strings.Cut(p.URL, ";base64,")
-		format := strings.TrimPrefix(p.MIME, "image/")
-		if !ok || !strings.Contains("|png|jpeg|gif|webp|", "|"+format+"|") {
-			return nil, unsupported("Bedrock image format")
-		}
-		if _, e := base64.StdEncoding.DecodeString(data); e != nil {
-			return nil, unsupported("image data")
-		}
-		parts = append(parts, bedrockImgPart{Image: bedrockImg{Format: format, Source: bedrockImgSource{Bytes: data}}})
-	}
-	return parts, nil
-}
-
 func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 	type turn struct {
 		role    string
@@ -184,7 +154,7 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 		if m.Role != "tool" && m.ToolID != "" {
 			return nil, nil, unsupported("tool result ID on non-tool message")
 		}
-		parts, err := encodeBedrockParts(m.Parts)
+		parts, err := encodeParts(m, wire.Bedrock)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -195,11 +165,6 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 			if m.ToolID != "" || len(m.Calls) > 0 {
 				return nil, nil, unsupported("system tool metadata")
 			}
-			for _, p := range m.Parts {
-				if p.URL != "" {
-					return nil, nil, unsupported("system image")
-				}
-			}
 			system = append(system, parts...)
 			continue
 		}
@@ -207,11 +172,6 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 		if role == "tool" {
 			if m.ToolID == "" || len(m.Calls) > 0 || joinText(m.Parts) == "" {
 				return nil, nil, unsupported("tool result")
-			}
-			for _, p := range m.Parts {
-				if p.URL != "" {
-					return nil, nil, unsupported("non-text tool result")
-				}
 			}
 			parts = []any{bedrockToolResPart{ToolResult: bedrockToolRes{Content: parts, ToolUseID: m.ToolID}}}
 			role = "user"

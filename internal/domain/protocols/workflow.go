@@ -330,11 +330,11 @@ func WorkflowTurns(family wire.Format, completion *wire.Completion, results []Wo
 		return workflowGeminiTurns(completion, results)
 	}
 	messages := slices.Collect(func(yield func(Message) bool) {
-		if !yield(Message{Role: "assistant", Parts: []Part{{Text: completion.OutputText}}, Calls: completion.ToolCalls}) {
+		if !yield(Message{Role: "assistant", Parts: []Part{{Kind: PartText, Text: completion.OutputText}}, Calls: completion.ToolCalls}) {
 			return
 		}
 		for _, result := range results {
-			if !yield(Message{Role: "tool", ToolID: result.CallID, Parts: []Part{{Text: result.Content}}}) {
+			if !yield(Message{Role: "tool", ToolID: result.CallID, Parts: []Part{{Kind: PartText, Text: result.Content}}}) {
 				return
 			}
 		}
