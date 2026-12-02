@@ -19,6 +19,7 @@
     routes,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   }: ResourceEditorProps<CodeBudget> & { routes: CodeRoute[] } = $props();
@@ -69,6 +70,7 @@
   {validate}
   {persist}
   {onDraftChange}
+  {onBusyChange}
   {onSaved}
   {onCancel}
   referenceError={keys.error}

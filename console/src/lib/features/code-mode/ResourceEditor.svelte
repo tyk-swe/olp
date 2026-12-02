@@ -19,6 +19,7 @@
     routes,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   }: {
@@ -30,6 +31,7 @@
     routes: CodeRoute[];
     allowed: boolean;
     onDraftChange: (dirty: boolean) => void;
+    onBusyChange?: (busy: boolean) => void;
     onSaved: () => Promise<void>;
     onCancel: () => void;
   } = $props();
@@ -38,6 +40,7 @@
     projectId,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   });

@@ -20,6 +20,7 @@ export type ResourceEditorProps<Current> = {
   projectId: string;
   allowed: boolean;
   onDraftChange: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   onSaved: () => Promise<void>;
   onCancel: () => void;
 };

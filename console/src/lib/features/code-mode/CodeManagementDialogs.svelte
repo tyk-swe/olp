@@ -63,6 +63,8 @@
     onCloseRevisions: () => void;
     onCloseInspect: () => void;
   } = $props();
+
+  let editorBusy = $state(false);
 </script>
 
 {#if editing}
@@ -70,8 +72,12 @@
     title={editorTitle}
     placement="side"
     size={editing.kind === 'routes' ? 'wide' : 'normal'}
-    canClose={() => confirmDiscardChanges(editorDirty)}
-    onClose={onCloseEditor}
+    busy={editorBusy}
+    canClose={() => !editorBusy && confirmDiscardChanges(editorDirty)}
+    onClose={() => {
+      editorBusy = false;
+      onCloseEditor();
+    }}
   >
     {#if refsError}
       <Callout tone="danger">
@@ -94,6 +100,7 @@
           {projectId}
           {allowed}
           {onDraftChange}
+          onBusyChange={(busy) => (editorBusy = busy)}
           accounts={refsData.accounts}
           pools={refsData.pools}
           routes={refsData.routes}

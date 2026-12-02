@@ -42,6 +42,7 @@
     accounts,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   }: ResourceEditorProps<CodeRoute> & {
@@ -225,6 +226,7 @@
   secondarySubmitLabel={pendingPublishRequestId ? undefined : 'Save draft'}
   persistSecondary={saveDraft}
   {onDraftChange}
+  {onBusyChange}
   {onSaved}
   {onCancel}
 >

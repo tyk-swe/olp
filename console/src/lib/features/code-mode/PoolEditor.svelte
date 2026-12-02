@@ -28,6 +28,7 @@
     accounts,
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   }: ResourceEditorProps<CodePool> & { accounts: CodeAccount[] } = $props();
@@ -100,6 +101,7 @@
   {validate}
   {persist}
   {onDraftChange}
+  {onBusyChange}
   {onSaved}
   {onCancel}
   referenceError={keys.error || members.error}

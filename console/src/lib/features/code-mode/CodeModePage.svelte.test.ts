@@ -12,8 +12,11 @@ import {
 import type { CodeAccount, CodePool, CodeRoute } from './api';
 import ClientConfiguration from './ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
+import CodeManagementDialogs from './CodeManagementDialogs.svelte';
 import CodeRewritingFields from './CodeRewritingFields.svelte';
+import CodeRouteList from './CodeRouteList.svelte';
 import CodeSetupWizard from './CodeSetupWizard.svelte';
+import { buildCodeDirectory } from './inventory';
 import RouteEditor from './RouteEditor.svelte';
 import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
 import { runWizardProvision, validateWizardStep2 } from './setupWizard';
@@ -936,4 +939,138 @@ it('retries pending RouteEditor publication with the same idempotency key withou
   expect(publishKeys).toHaveLength(2);
   expect(publishKeys[0]).not.toBe('');
   expect(publishKeys[1]).toBe(publishKeys[0]);
+});
+
+it('keeps Republish available for published routes with unchanged drafts', () => {
+  const onPublish = vi.fn();
+  const route = {
+    id: 'route-1',
+    project_id: 'atlas',
+    slug: 'team-coding',
+    pool_id: 'pool-1',
+    models: ['gpt-5.4'],
+    enabled: true,
+    adapters: ['codex'],
+    revision: 2,
+    revision_id: 'rev-2',
+    published_at: '2026-12-01T00:00:00Z',
+    has_unpublished_changes: false,
+    etag: 'etag-1'
+  } as unknown as CodeRoute;
+  const { target } = mountWithState(
+    CodeRouteList,
+    {
+      items: [route],
+      directory: buildCodeDirectory({}),
+      allowed: true,
+      busy: false,
+      onConnect: vi.fn(),
+      onEdit: vi.fn(),
+      onPublish,
+      onRevisions: vi.fn()
+    },
+    { attach: true }
+  );
+  clickButton(target, 'Republish');
+  expect(onPublish).toHaveBeenCalledWith(route);
+});
+
+it('blocks resource editor dialog dismissal while a write is in flight', async () => {
+  const heldSave = Promise.withResolvers<Response>();
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (
+        pathname === '/api/v1/code/routes/route-1' &&
+        request.method === 'PUT'
+      ) {
+        return heldSave.promise;
+      }
+      if (pathname === '/api/v1/code/routes/route-1/publish') {
+        return json({
+          id: 'route-1',
+          slug: 'team-coding',
+          revision: 2,
+          revision_id: 'rev-2',
+          published_at: '2026-12-02T00:00:00Z',
+          etag: 'etag-3'
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'configure']
+  );
+
+  const account = {
+    id: 'acc-1',
+    project_id: 'atlas',
+    name: 'Codex',
+    adapter: 'codex',
+    models: ['gpt-5.4'],
+    enabled: true,
+    eligible: true
+  } as unknown as CodeAccount;
+  const pool = {
+    id: 'pool-1',
+    project_id: 'atlas',
+    name: 'Pool',
+    kind: 'personal',
+    account_ids: ['acc-1'],
+    api_key_ids: []
+  } as unknown as CodePool;
+  const route = {
+    id: 'route-1',
+    project_id: 'atlas',
+    slug: 'team-coding',
+    pool_id: 'pool-1',
+    models: ['gpt-5.4'],
+    enabled: true,
+    etag: 'etag-1'
+  } as unknown as CodeRoute;
+  const onCloseEditor = vi.fn();
+  const onSaved = vi.fn(async () => undefined);
+
+  const { target } = mountWithState(
+    CodeManagementDialogs,
+    {
+      editing: { kind: 'routes', current: route },
+      editorTitle: 'Edit route',
+      editorDirty: true,
+      projectId: 'atlas',
+      allowed: true,
+      refsData: { accounts: [account], pools: [pool], routes: [route] },
+      refsError: null,
+      providers: [],
+      directory: buildCodeDirectory({ accounts: [account], pools: [pool] }),
+      connectRoute: null,
+      revisionsRoute: null,
+      inspectedAccount: null,
+      gatewayURL: 'https://olp.example',
+      onGatewayURLChange: vi.fn(),
+      onDraftChange: vi.fn(),
+      onRetryRefs: vi.fn(),
+      onSaved,
+      onCloseEditor,
+      onCloseConnect: vi.fn(),
+      onCloseRevisions: vi.fn(),
+      onCloseInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  clickButton(target, 'Save & publish');
+  await eventually(() =>
+    expect(findButton(target, 'Publishing…')?.disabled).toBe(true)
+  );
+
+  const dialog = target.querySelector<HTMLDialogElement>('dialog');
+  assert.instanceOf(dialog, HTMLDialogElement);
+  const cancelEvent = new Event('cancel', { cancelable: true });
+  dialog.dispatchEvent(cancelEvent);
+  expect(cancelEvent.defaultPrevented).toBe(true);
+  dialog.click();
+  expect(onCloseEditor).not.toHaveBeenCalled();
+
+  heldSave.resolve(json({ ...route, etag: 'etag-2' }));
+  await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
 });

@@ -29,6 +29,7 @@
     accounts = [],
     allowed,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel
   }: ResourceEditorProps<CodeAccount> & {
@@ -128,6 +129,7 @@
   {validate}
   {persist}
   {onDraftChange}
+  {onBusyChange}
   {onSaved}
   {onCancel}
   referenceError={credentials.error || provider.error}

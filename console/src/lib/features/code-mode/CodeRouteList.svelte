@@ -137,6 +137,16 @@
                   Edit
                 </button>
               {/if}
+              {#if allowed && !needsPublish && route.published_at}
+                <button
+                  class="button button-quiet button-sm"
+                  type="button"
+                  disabled={busy}
+                  onclick={() => onPublish(route)}
+                >
+                  Republish
+                </button>
+              {/if}
               {#if route.published_at}
                 <button
                   class="button button-quiet button-sm"

@@ -20,6 +20,7 @@
     validate,
     persist,
     onDraftChange,
+    onBusyChange,
     onSaved,
     onCancel,
     referenceError = null,
@@ -39,6 +40,7 @@
     validate: () => Validation<Input, Field>;
     persist: (input: Input, requestId: string) => Promise<unknown>;
     onDraftChange: (dirty: boolean) => void;
+    onBusyChange?: (busy: boolean) => void;
     onSaved: (result?: unknown) => Promise<void>;
     onCancel: () => void;
     referenceError?: unknown;
@@ -80,7 +82,11 @@
   $effect(() =>
     onDraftChange(dirty || submitted || blocked || lockFields || mutation.busy)
   );
-  onDestroy(() => onDraftChange(false));
+  $effect(() => onBusyChange?.(mutation.busy || enrolling));
+  onDestroy(() => {
+    onDraftChange(false);
+    onBusyChange?.(false);
+  });
 
   function markDirty() {
     dirty = true;
