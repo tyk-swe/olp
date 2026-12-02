@@ -157,7 +157,11 @@ func TestKeepHTTPRefusalAtZeroSampleRatio(t *testing.T) {
 			for _, scope := range resource.ScopeSpans {
 				for _, span := range scope.Spans {
 					if span.Name == "request" && len(span.TraceId) == 16 {
-						exported <- trace.TraceID(span.TraceId)
+						select {
+						case exported <- trace.TraceID(span.TraceId):
+						default:
+							t.Error("duplicate request span")
+						}
 					}
 				}
 			}
