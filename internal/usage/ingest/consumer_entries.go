@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
@@ -18,82 +17,6 @@ type entrySummary struct {
 }
 
 func (r *consumerRun) processEntries(ctx context.Context, entries []StreamEntry) entrySummary {
-	if len(entries) <= 1 {
-		return r.processEntriesIndividually(ctx, entries)
-	}
-	var summary entrySummary
-	var eligible []batchItem
-	var individual []StreamEntry
-	for _, entry := range entries {
-		if ctx.Err() != nil {
-			summary.stopped = true
-			return summary
-		}
-		if entry.DeletedPendingID != "" || entry.Payload == nil {
-			individual = append(individual, entry)
-			continue
-		}
-		accepted, err := usage.DecodeAccountingEvent(entry.Payload)
-		if err != nil || !batchEligible(accepted.Event()) {
-			individual = append(individual, entry)
-			continue
-		}
-		eligible = append(eligible, batchItem{entry: entry, accepted: accepted})
-	}
-	if len(eligible) > 1 {
-		result, err := persistBatch(ctx, r.pool, eligible)
-		if err != nil {
-			if ctx.Err() != nil {
-				summary.stopped = true
-				return summary
-			}
-			for _, item := range eligible {
-				individual = append(individual, item.entry)
-			}
-		} else {
-			r.settleBatch(ctx, result.committed, result.snapshots, &summary)
-			individual = append(individual, result.fallback...)
-		}
-	} else if len(eligible) == 1 {
-		individual = append(individual, eligible[0].entry)
-	}
-	rest := r.processEntriesIndividually(ctx, individual)
-	summary.completed += rest.completed
-	summary.duplicates += rest.duplicates
-	summary.retry = summary.retry || rest.retry
-	summary.stopped = summary.stopped || rest.stopped
-	return summary
-}
-
-func (r *consumerRun) settleBatch(ctx context.Context, committed []StreamEntry, snapshots []limits.Snapshot, summary *entrySummary) {
-	if len(committed) == 0 {
-		return
-	}
-	if r.limiter != nil && len(snapshots) > 0 {
-		if err := r.limiter.InstallSnapshots(ctx, snapshots); err != nil {
-			r.log.Warn("cost snapshot batch application failed; reconciliation will repair it", "count", len(snapshots), "error", err)
-		}
-	}
-	ids := make([]string, len(committed))
-	for i, entry := range committed {
-		ids[i] = entry.ID
-	}
-	if err := r.acknowledgeBatch(ctx, ids); err != nil {
-		r.log.Warn("request metadata batch acknowledgement failed; falling back to per-entry ack", "count", len(ids), "error", err)
-		for _, id := range ids {
-			if ackErr := r.acknowledge(ctx, id); ackErr != nil {
-				r.log.Warn("request metadata delivery was not acknowledged", "stream_id", id, "error", ackErr)
-				summary.retry = true
-			} else {
-				summary.completed++
-			}
-		}
-		return
-	}
-	summary.completed += int64(len(ids))
-}
-
-func (r *consumerRun) processEntriesIndividually(ctx context.Context, entries []StreamEntry) entrySummary {
 	var summary entrySummary
 	for _, entry := range entries {
 		if ctx.Err() != nil {

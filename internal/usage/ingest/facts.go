@@ -292,27 +292,6 @@ func formatDecimal(d decimal.Decimal) string {
 	return s
 }
 
-func addDecimalStrings(a, b string) (string, error) {
-	if a == "" || a == "0" {
-		if b == "" {
-			return "0", nil
-		}
-		return b, nil
-	}
-	if b == "" || b == "0" {
-		return a, nil
-	}
-	da, err := decimal.NewFromString(a)
-	if err != nil {
-		return "", err
-	}
-	db, err := decimal.NewFromString(b)
-	if err != nil {
-		return "", err
-	}
-	return formatDecimal(da.Add(db)), nil
-}
-
 // chargeSupply folds an attempt's cost into the spend windows of every capped
 // or durably recorded owner it was dispatched against, keeping
 // each owner's latest balance. The balances name the request, so installing

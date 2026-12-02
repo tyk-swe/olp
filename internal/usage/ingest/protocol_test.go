@@ -341,24 +341,6 @@ func TestSingleAttemptMarkersMatchWindowSemantics(t *testing.T) {
 	}
 }
 
-func TestAcknowledgeBatchSendsSingleEvalSHAWithAllIDs(t *testing.T) {
-	t.Parallel()
-	client := &fakeStreamClient{handler: func(args []string) (any, error) {
-		return []any{int64(3), int64(3)}, nil
-	}}
-	run := &consumerRun{client: client, stream: "olp:stream", consumer: "c1", policy: defaultConsumerPolicy()}
-	if err := run.acknowledgeBatch(t.Context(), []string{"1-0", "2-0", "3-0"}); err != nil {
-		t.Fatalf("acknowledgeBatch: %v", err)
-	}
-	if len(client.commands) != 1 {
-		t.Fatalf("command count = %d, want 1", len(client.commands))
-	}
-	want := []string{"EVALSHA", ackDeleteScript.digest, "1", "olp:stream", consumerGroup, "1-0", "2-0", "3-0"}
-	if !slices.Equal(client.commands[0], want) {
-		t.Fatalf("command = %v, want %v", client.commands[0], want)
-	}
-}
-
 func TestSumFactChargesMatchesExactDecimalTotals(t *testing.T) {
 	t.Parallel()
 	now := time.Now().UTC()

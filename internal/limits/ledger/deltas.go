@@ -101,14 +101,9 @@ type aggregateDelta struct {
 }
 
 func AddAggregateDeltas(ctx context.Context, tx pgx.Tx, e AggregateEvent) ([]limits.Snapshot, error) {
-	snapshots, _, err := AddAggregateDeltasChecked(ctx, tx, e)
-	return snapshots, err
-}
-
-func AddAggregateDeltasChecked(ctx context.Context, tx pgx.Tx, e AggregateEvent) ([]limits.Snapshot, bool, error) {
 	rows, err := tx.Query(ctx, aggregateEventDeltasSQL, e.KeyID, e.ProviderID, e.Route, attribution.JSON(e.Labels), e.EventID, e.AttemptID)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	deltas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (aggregateDelta, error) {
 		owed := aggregateDelta{delta: Delta{ObservedAt: e.At}}
@@ -116,30 +111,26 @@ func AddAggregateDeltasChecked(ctx context.Context, tx pgx.Tx, e AggregateEvent)
 		return owed, err
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	snapshots := make([]limits.Snapshot, 0, 2*len(deltas))
-	initializedAny := false
 	for _, owed := range deltas {
-		applied, initialized, err := addAggregateDelta(ctx, tx, owed)
+		applied, err := addAggregateDelta(ctx, tx, owed)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		initializedAny = initializedAny || initialized
 		snapshots = append(snapshots, applied...)
 	}
-	return snapshots, initializedAny, nil
+	return snapshots, nil
 }
 
-func addAggregateDelta(ctx context.Context, tx pgx.Tx, owed aggregateDelta) ([]limits.Snapshot, bool, error) {
+func addAggregateDelta(ctx context.Context, tx pgx.Tx, owed aggregateDelta) ([]limits.Snapshot, error) {
 	tag, err := tx.Exec(ctx, `UPDATE olp.aggregate_budget_accounts SET initialized=true WHERE id=$1 AND NOT initialized`, owed.id)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if tag.RowsAffected() > 0 {
-		snapshots, err := scanPair(tx.QueryRow(ctx, aggregateSnapshotsSQL, owed.delta.ObservedAt, owed.id))
-		return snapshots, true, err
+		return scanPair(tx.QueryRow(ctx, aggregateSnapshotsSQL, owed.delta.ObservedAt, owed.id))
 	}
-	snapshots, err := AddDelta(ctx, tx, limits.OwnerAggregate, owed.id, owed.delta)
-	return snapshots, false, err
+	return AddDelta(ctx, tx, limits.OwnerAggregate, owed.id, owed.delta)
 }
