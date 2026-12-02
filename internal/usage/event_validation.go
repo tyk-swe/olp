@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/operationregistry"
@@ -40,6 +42,11 @@ type ValidatedAttempt struct {
 }
 
 func Validate(e *Event) (*Validated, error) {
+	if e.TraceID != "" {
+		if _, err := trace.TraceIDFromHex(e.TraceID); err != nil {
+			return nil, fmt.Errorf("%w: invalid trace id", ErrInvalidEvent)
+		}
+	}
 	if !validCacheLookupReason(e.CacheLookupReason, e.CacheResult) {
 		return nil, fmt.Errorf("%w: invalid cache lookup reason for result", ErrInvalidEvent)
 	}

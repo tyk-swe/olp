@@ -74,6 +74,22 @@
   <h2 id="decision-title">Route decision</h2>
   <dl>
     <div>
+      <dt>Request ID</dt>
+      <dd class="mono">{data.id}</dd>
+    </div>
+    {#if data.trace_id}
+      <div>
+        <dt>Trace ID</dt>
+        <dd class="mono">
+          {#if data.trace_url}
+            <a href={data.trace_url} target="_blank" rel="noreferrer">
+              {data.trace_id}
+            </a>
+          {:else}{data.trace_id}{/if}
+        </dd>
+      </div>
+    {/if}
+    <div>
       <dt>Route</dt>
       <dd>{data.route}</dd>
     </div>
@@ -238,6 +254,10 @@
   dd {
     overflow-wrap: anywhere;
     margin-top: 0.25rem;
+  }
+  dd a {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
   }
   dd small {
     display: block;

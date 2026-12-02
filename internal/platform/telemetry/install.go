@@ -95,10 +95,10 @@ func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error)
 
 func (h *Handle) Middleware(installationID string) func(http.Handler) http.Handler {
 	if h.provider == nil {
-		return func(next http.Handler) http.Handler { return next }
+		return withRequestID
 	}
 	return func(next http.Handler) http.Handler {
-		return admittedRequest(tracerFrom(h.provider), installationID, h.propagation, next)
+		return withRequestID(admittedRequest(tracerFrom(h.provider), installationID, h.propagation, next))
 	}
 }
 

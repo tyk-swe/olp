@@ -63,6 +63,7 @@ func (s *Server) pendingGenerationUsage(x *Call, fact *events.AttemptFact, metad
 	}
 	now := s.Now()
 	ev, err := events.UsageEvent(events.Envelope{
+		SpanContext:  x.request.trace.SpanContext(),
 		AccountingID: x.request.accountingID(), KeyID: x.keyID,
 		BudgetGroupID: x.budgetGroupID, Attribution: x.attribution, EndUserDigest: x.endUserDigest,
 		EvaluatorGuardrailID: x.evaluatorGuardrailID, GuardrailDecisions: x.guard.evidence(), Route: x.named().Slug,

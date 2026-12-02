@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/tyk-swe/olp/internal/operatorcli"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 )
 
 const cliUsage = "usage: olp <all|gateway|control|worker|migrate|doctor|health-probe> [flags]\n" +
@@ -141,7 +142,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.LogLevel}))
+	log := slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.LogLevel})))
 	return Run(ctx, c, log)
 }
 

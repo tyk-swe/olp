@@ -40,6 +40,7 @@ func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, statu
 
 func (x *Call) envelope(out *Outcome, status int, completedAt time.Time) events.Envelope {
 	env := events.Envelope{
+		SpanContext:          x.request.trace.SpanContext(),
 		RequestID:            x.request.id,
 		AccountingID:         x.request.accountingID(),
 		ClientIP:             x.request.clientIP,

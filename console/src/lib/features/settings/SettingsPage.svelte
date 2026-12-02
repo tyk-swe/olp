@@ -21,6 +21,7 @@
     LIMITS_OUTAGE_POLICIES,
     RETENTION_MAX_DAYS,
     RETENTION_MIN_DAYS,
+    validateTraceURLTemplate,
     isLimitsOutagePolicy,
     isRetentionKey
   } from '#lib/features/settings/validation.js';
@@ -52,7 +53,7 @@
 
   const drafts = $state<Record<string, { value: string; etag: string }>>({});
   const fieldErrors = $state<Record<string, string>>({});
-  const saveAction = useAction();
+  const saveAction = useAction<'value'>();
   const savingKey = $derived(saveAction.key);
   let conflictKey = $state('');
   let problem = $state('');
@@ -74,6 +75,8 @@
 
   function label(key: string) {
     switch (key) {
+      case 'trace_url_template':
+        return 'Trace URL template';
       case 'auth.local_login_enabled':
         return 'Email and password sign-in';
       case 'auth.mfa_required':
@@ -96,6 +99,8 @@
 
   function help(key: string) {
     switch (key) {
+      case 'trace_url_template':
+        return 'Use {trace_id} in the HTTPS link to your trace viewer. Leave this empty to show the ID as text.';
       case 'auth.local_login_enabled':
         return 'Members can sign in with a password set in this console. Keep at least one owner able to sign in before turning this off. Only owners can change it.';
       case 'auth.mfa_required':
@@ -139,6 +144,13 @@
     if (!draft || !editable(setting) || savingKey) return;
     problem = '';
     delete fieldErrors[setting.key];
+    if (
+      setting.key === 'trace_url_template' &&
+      !saveAction.check(validateTraceURLTemplate(draft.value))
+    ) {
+      fieldErrors[setting.key] = saveAction.fieldErrors.value ?? '';
+      return;
+    }
     await saveAction.run(
       () => updateSetting({ ...setting, etag: draft.etag }, draft.value),
       async (updated, current) => {

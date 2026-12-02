@@ -87,6 +87,7 @@ type Event struct {
 	CacheTokenSeconds  *string          `json:"cache_token_seconds,omitempty"`
 	ContainerSessions  map[string]int64 `json:"container_sessions,omitempty"`
 
+	TraceID              string            `json:"trace_id,omitempty"`
 	CacheLookupReason    CacheLookupReason `json:"cache_lookup_reason,omitempty"`
 	CacheResult          string            `json:"cache_result,omitempty"`
 	EvaluatorGuardrailID *string           `json:"evaluator_guardrail_id,omitempty"`

@@ -125,6 +125,10 @@ docker compose -f deploy/compose.yaml -f deploy/compose.tracing.yaml up -d
 
 Open `http://127.0.0.1:16686` to inspect memory-only local traces collected at full sampling, and tear down the stack with the same Compose files and `down`. Never place prompts, tool payloads, raw headers, provider error bodies, or secrets into production traces or incident bundles.
 
+With tracing enabled, request details and the `requests` and `attempts` export streams include the lowercase hex `trace_id`, even for unsampled requests. Contextual JSON logs include the active `trace_id` and `span_id`. The gateway assigns the durable request ID used by request history to the request span and request-scoped logs.
+
+Set **Trace URL template** in Settings to an HTTPS URL such as `https://traces.example.org/trace/{trace_id}`. The request detail includes the resulting URL, which opens the trace viewer in a new tab. Leave the template empty to display the ID as text. Your trace backend can only display traces it received.
+
 ## Inbound OTLP trace ingestion
 
 The inference gateway exposes `POST /v1/traces` (`internal/gateway/traceingest`) so agent runtimes and instrumented applications can send content-free OTLP trace batches directly into OLP for correlation with agent runs and downstream export.
