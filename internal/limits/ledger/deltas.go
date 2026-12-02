@@ -42,7 +42,7 @@ var deltaSQL = map[limits.OwnerKind]string{
 
 func AddDelta(ctx context.Context, tx pgx.Tx, kind limits.OwnerKind, ownerID string, d Delta) ([]limits.Snapshot, error) {
 	if _, err := uuid.Parse(ownerID); err != nil {
-		return nil, fmt.Errorf("%s budget owner ID %q is not a UUID", kind, ownerID)
+		return nil, fmt.Errorf("%s budget owner ID is not a UUID", kind)
 	}
 	if err := d.validate(); err != nil {
 		return nil, err

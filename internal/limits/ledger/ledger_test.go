@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,15 @@ import (
 )
 
 const testID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
+
+func TestAddDeltaDoesNotEchoInvalidOwnerID(t *testing.T) {
+	t.Parallel()
+	const ownerID = "private-owner-value"
+	_, err := AddDelta(t.Context(), nil, limits.OwnerKey, ownerID, Delta{Cost: "0", Charge: "0"})
+	if err == nil || strings.Contains(err.Error(), ownerID) {
+		t.Fatal("expected an invalid owner ID error without the original value")
+	}
+}
 
 type unavailable struct {
 	pgx.Tx

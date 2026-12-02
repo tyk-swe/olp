@@ -19,6 +19,9 @@ func (r *Resolver) vaultToken(ctx context.Context, resource *url.URL) (string, e
 		resource == nil || resource.Scheme != origin.Scheme || !strings.EqualFold(resource.Host, origin.Host) {
 		return "", ErrUnavailable
 	}
+	if origin.Scheme == "http" && !r.policy.PermitsPlainHTTP(origin.Hostname()) {
+		return "", ErrUnavailable
+	}
 	role, mount := r.getenv("OLP_VAULT_ROLE"), r.getenv("OLP_VAULT_AUTH_MOUNT")
 	if mount == "" {
 		mount = "jwt"

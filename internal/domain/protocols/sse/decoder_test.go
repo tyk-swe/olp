@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -60,6 +61,19 @@ func TestEventLimitCountsWireBytesAcrossFragmentation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDecodersAcceptSmallEventsWithLargeLimit(t *testing.T) {
+	t.Parallel()
+	const wire = "data: sample\n\n"
+	frame, err := NewDecoder(strings.NewReader(wire), math.MaxInt).Next()
+	if err != nil || frame.Data != "sample" {
+		t.Fatalf("decoded event data = %q, error = %v", frame.Data, err)
+	}
+	raw, err := NewRawDecoder(strings.NewReader(wire), math.MaxInt).Next()
+	if err != nil || string(raw.Bytes) != wire || string(raw.Data) != "sample" {
+		t.Fatalf("raw event = %+v, error = %v", raw, err)
 	}
 }
 

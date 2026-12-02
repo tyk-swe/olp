@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -64,11 +65,16 @@ func NewDecoder(r io.Reader, maxEventBytes int) *Decoder {
 	if maxEventBytes < 1 {
 		return &Decoder{err: errors.New("SSE event limit must be positive")}
 	}
-	scanner := bufio.NewScanner(r)
-	// Allow a leading BOM and one byte of lookahead at the event limit.
-	scanner.Buffer(make([]byte, min(4096, maxEventBytes+4)), maxEventBytes+4)
+	scanner := newScanner(r, maxEventBytes)
 	scanner.Split(lines(maxEventBytes, bytes.IndexAny))
 	return &Decoder{scanner: scanner}
+}
+
+func newScanner(r io.Reader, maxEventBytes int) *bufio.Scanner {
+	const bomAndLookahead = len("\uFEFF") + 1
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(nil, min(maxEventBytes, math.MaxInt-bomAndLookahead)+bomAndLookahead)
+	return scanner
 }
 
 // Next returns the next event, or io.EOF once the stream ends. An event's ID

@@ -141,6 +141,21 @@ func TestVaultIdentityGoesOnlyToTheOperatorsVault(t *testing.T) {
 	}
 }
 
+func TestVaultPlainHTTPRequiresHostException(t *testing.T) {
+	t.Parallel()
+	v := newVault(t, answers{secret: liveSecret})
+	environment := map[string]string{
+		"OLP_VAULT_ADDR":     v.server.URL,
+		"OLP_VAULT_ROLE":     vaultRole,
+		"OLP_VAULT_JWT_FILE": jwtFile(t, vaultJWT, 0600),
+	}
+	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	r := New(policy, func(name string) string { return environment[name] })
+	if _, err := r.Resolve(t.Context(), v.reference("api_key")); !errors.Is(err, ErrUnavailable) || v.requests.Load() != 0 {
+		t.Fatalf("unlisted plain HTTP Vault returned %v after %d requests", err, v.requests.Load())
+	}
+}
+
 func TestVaultRefusalsCarryNoServiceResponse(t *testing.T) {
 	v := newVault(t, answers{secret: liveSecret})
 	_, err := resolver(v.server.URL, jwtFile(t, "another.jwt", 0600)).Resolve(t.Context(), v.reference("api_key"))
