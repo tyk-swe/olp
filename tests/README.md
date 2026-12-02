@@ -12,8 +12,7 @@ belongs in the cheapest tier that can catch the failure it guards against.
 | `make test-e2e-browser` | `console/tests/e2e` | Docker, Go with a C compiler, `pnpm` and Node.js, Chromium, Python 3, `jq`, `curl` |
 
 `make test-unit` runs both unit suites side by side, `make test-e2e` runs both
-end-to-end suites, and `make test` runs all five suites concurrently. If a suite
-fails, the others that can still run finish before the command reports failure.
+end-to-end suites, and `make test` runs every tier with the cheapest first.
 `make check` runs contract freshness, documentation, Helm, migration numbering,
 Go formatting, vet and lint, console formatting, types and lint, then the unit
 tier. CI runs each suite as its own job, named after its make target.
@@ -38,12 +37,6 @@ console all run before `scripts/lib/test.sh` records `began=$SECONDS`, so they
 stay outside the printed timing. Go suites run with `-count=1`, so cached
 results never hide failures, and with `-shuffle=on`, so a test that leans on
 another test's leftovers fails early.
-
-`make test` keeps compiled Go executables in the checkout's
-`.local/test-cache`. Go validates their build IDs against the current inputs
-and runs the tests on every invocation. The cache takes about 3 GiB and can be
-deleted to reclaim that space. The two end-to-end suites use the same freshly
-validated `olp` binary in each run, with separate service containers.
 
 Test runners (`go test -timeout`, Vitest `testTimeout` and `hookTimeout`,
 Playwright `timeout`) and CI jobs (`timeout-minutes`) carry generous timeouts
@@ -125,8 +118,9 @@ belong in `management_writes_test.go`, and secured read and cross-project
 isolation sweeps belong in `sweep_test.go`. Restricted runtime role grants and
 Valkey-less epoch recovery are in `runtime_role_test.go`.
 
-`make test-e2e-browser` builds the console, starts one `olp all` that serves
-it, and runs the Playwright journeys in `console/tests/e2e` in Chromium. The
+`make test-e2e-browser` generates the console API types, builds the console,
+starts one `olp all` that serves it, and runs the Playwright journeys in
+`console/tests/e2e` in Chromium. The
 `setup` project is the first journey. It creates the owner through first-run
 setup, connects and activates a provider, publishes a route, and saves the
 signed-in session. It lives in `setup.ts`, and every other journey goes in a
