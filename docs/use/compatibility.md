@@ -843,6 +843,14 @@ Bedrock Converse each have one system field ahead of the conversation, so a
 request translated to them with a late system message fails with
 `unsupported_parameter` instead of moving the message to the front.
 
+On cross-protocol routes, images belong in user turns or in a tool result when
+the target supports that mapping. Media in a system or developer message is
+refused. Chat and Gemini tool results accept text only in translation. An image
+in a tool result also refuses translation to Responses. Gemini audio, video,
+and documents retain their kind and refuse translation until the target has a
+mapping. A Gemini Files API URI or a cloud storage reference cannot be passed
+to another provider.
+
 Keep these rules aligned with the
 [protocol suites](../../internal/domain/protocols/canonical_test.go) when
 semantics change.

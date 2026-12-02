@@ -16,7 +16,7 @@ func decodeGeminiGeneration(r *reader) error {
 		if e != nil {
 			return e
 		}
-		nestedC, e := decodeCanonical(wire.Gemini, nested)
+		nestedC, e := decodeCanonicalAt(wire.Gemini, nested, r.path+"/generateContentRequest")
 		if e != nil {
 			return e
 		}
@@ -27,19 +27,19 @@ func decodeGeminiGeneration(r *reader) error {
 		return err
 	}
 	if v := r.take("systemInstruction"); present(v) {
-		s, e := read(v, "/systemInstruction", c)
+		s, e := read(v, r.path+"/systemInstruction", c)
 		if e != nil {
 			return e
 		}
 		s.take("role")
-		parts, e := decodeParts(s.take("parts"), "gemini", "/systemInstruction/parts", c)
+		parts, e := decodeParts(s.take("parts"), "gemini", s.path+"/parts", c)
 		if e != nil {
 			return e
 		}
 		c.Messages = append(c.Messages, Message{Role: "system", Parts: parts})
 		s.finish()
 	}
-	if err := decodeGeminiContents(arr(r.take("contents")), c); err != nil {
+	if err := decodeGeminiContents(arr(r.take("contents")), r.path+"/contents", c); err != nil {
 		return err
 	}
 	if err := decodeGeminiTools(arr(r.take("tools")), c); err != nil {
@@ -110,10 +110,10 @@ func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	return nil
 }
 
-func decodeGeminiContents(contents []json.RawMessage, c *Generation) error {
+func decodeGeminiContents(contents []json.RawMessage, path string, c *Generation) error {
 	calls := map[string][]string{}
 	for i, v := range contents {
-		p := fmt.Sprintf("/contents/%d", i)
+		p := fmt.Sprintf("%s/%d", path, i)
 		m, e := read(v, p, c)
 		if e != nil {
 			return e
@@ -175,11 +175,10 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 		if id == "" {
 			return unsupported(path + "/functionResponse/id")
 		}
-		c.Messages = append(c.Messages, Message{Role: "tool", ToolID: id, Parts: []Part{{Text: string(f.take("response"))}}})
+		c.Messages = append(c.Messages, Message{Role: "tool", ToolID: id, Parts: []Part{{Kind: PartText, Text: string(f.take("response"))}}})
 		f.finish()
 	} else {
-		part.path = path + "/0"
-		decoded, e := decodePartReader(part, "gemini", part.path, c)
+		decoded, e := decodePartReader(part, "gemini")
 		if e != nil {
 			return e
 		}
@@ -350,7 +349,7 @@ func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
 		}
-		parts, err := encodeParts(m.Parts, "gemini")
+		parts, err := encodeParts(m, wire.Gemini)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -369,11 +368,6 @@ func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
 		if role == "tool" {
 			if m.ToolID == "" || names[m.ToolID] == "" {
 				return nil, nil, unsupported("tool result ID")
-			}
-			for _, p := range m.Parts {
-				if p.URL != "" {
-					return nil, nil, unsupported("non-text tool result")
-				}
 			}
 			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: names[m.ToolID], ID: m.ToolID, Response: map[string]string{"output": joinText(m.Parts)}}}
 			if len(m.Calls) == 0 && len(turns) > 0 && turns[len(turns)-1].tool {
