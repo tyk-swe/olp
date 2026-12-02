@@ -69,6 +69,8 @@ func codeRefusalMessage(code string) string {
 		return "No thread with that identity exists for this key on this route"
 	case "code_translation_unsupported_semantics":
 		return "This route supports text, tools and explicit reasoning effort. Use a native Messages account for required semantics this route cannot represent."
+	case "code_output_limit_unavailable":
+		return "Configure the selected model's maximum output tokens on the provider connection and republish this code route to use token rate limits."
 	}
 	return code
 }

@@ -181,7 +181,7 @@ func (m *Module) checkABI(ctx context.Context) error {
 			return err
 		}
 		if version := int32(results[0]); version != abi.Version {
-			return refuse(CodeABIUnsupported, fmt.Sprintf("The module was built for plugin ABI %d; this OLP runs ABI %d.", version, abi.Version))
+			return unsupportedABI(version)
 		}
 		if !hasSignature(exports[abi.ExportAlloc], []api.ValueType{i32}, []api.ValueType{i32}) ||
 			!hasSignature(exports[abi.ExportCall], []api.ValueType{i32, i32}, []api.ValueType{i64}) ||

@@ -94,7 +94,7 @@ and header behavior depends on the adapter.
 | Adapter | Current upstream compatibility behavior |
 | --- | --- |
 | Claude subscription | Normalizes Claude Code session, device, account, beta, metadata, billing and system-prompt markers. Non-native clients can have tool names aliased upstream and restored in responses, and OAuth requests can have signed client-metadata state added or repaired. |
-| Codex | When `codex_cli_identity` or a Codex translation policy applies, normalizes Codex CLI headers, session and turn state, routing hints, request item shapes, cache keys, system roles and instruction placement. Translated requests additionally receive Responses transport normalization such as forced streaming, disabled storage and a default instruction when none was supplied. Without either policy, a native Codex request is not compatibility-shaped. |
+| Codex | When `codex_cli_identity` or a Codex translation policy applies, normalizes Codex CLI headers, session and turn state, routing hints, request item shapes, cache keys, system roles and instruction placement. Translated requests force streaming, disable storage, omit output-token caps, `temperature`, `top_p` and `user`, and add a default instruction when none was supplied. Without either policy, a native Codex request is not compatibility-shaped. |
 | Antigravity | Builds the Cloud Code Assist envelope with project, model, request, cascade and trajectory identity. It sets Antigravity client headers and rewrites recognized phrases in prompt text that identify another coding client. |
 | OpenCode Go | Sets OpenCode CLI user-agent, project, session, affinity and tracing headers, deriving a valid session when needed. It strips Claude billing metadata from request bodies. |
 | Kimi Code | Sets Kimi CLI device and client headers on Chat Completions. Messages traffic uses the narrower coding-plan handling below. |
@@ -183,10 +183,10 @@ preserved across turns, including fragmented argument streams. Explicit
 those explicit effort values. This mapping follows the
 [pinned translator](https://github.com/router-for-me/CLIProxyAPI/blob/90c447d3a8727d115aa7552ec93ce023736ed492/internal/translator/codex/claude/codex_claude_request.go#L407-L453)
 reviewed on 2026-10-30. Both unary Messages replies and Messages event streams are supported.
-System text is preserved in developer input, and the caller's output-token cap
-is preserved. Admission, selected-account authorization and usage settlement use
-the existing code-mode ledger. Native Messages accounts continue to use their
-native protocol path with their own adapter compatibility shaping.
+System text is preserved in developer input. The Codex subscription transport
+omits the Messages `max_tokens` field, and the subscription model controls
+generation length. Native Messages accounts continue to use their native
+protocol path with their own adapter compatibility shaping.
 
 The documented Claude `?beta=true` transport flag is accepted and removed before
 the Codex request is sent. Signed thinking, opaque reasoning state, numeric
@@ -198,7 +198,7 @@ the ledger. Translation applies the Codex compatibility shaping described
 above. This translated path does not establish complete Claude Code qualification. CLI
 context and beta requirements and durable opaque state need separate
 qualification.
-Live Codex acceptance, including output-token caps, remains unqualified.
+Live Codex acceptance remains unqualified.
 
 ### OpenCode Chat through Codex
 
@@ -213,7 +213,8 @@ remain the public selection, including planning and small models.
 
 HTTP `v1/chat/completions` text and function tools translate through the Codex
 Responses transport. System and developer text, function names, call IDs, JSON
-arguments, text results and output-token caps are preserved. Explicit
+arguments and text results are preserved. The Codex subscription transport omits
+Chat's `max_completion_tokens` and `max_tokens`. Explicit
 `reasoning_effort` values `low`, `medium` and `high` map to the same Responses
 effort. Unary and SSE replies share the existing Responses codec and native
 Codex usage accounting. OpenCode session and parent headers retain code-mode
@@ -231,6 +232,15 @@ applies Codex compatibility shaping independently of the `codex_cli_identity`
 policy. Controlled codec and SDK fixtures do not establish current OpenCode
 client acceptance or live Codex subscription acceptance. Both remain
 unqualified.
+
+For both translations, caller and provider token rates reserve against the
+selected model's `max_output_tokens` in the published provider configuration.
+The model's `context_length` serves as a fallback. If neither value is available
+and a caller total, provider total or provider output tokens-per-minute limit
+applies, the gateway refuses the request with `code_output_limit_unavailable`.
+Set the model metadata on the provider connection and republish the code route
+to use those limits. The reservation estimates rate usage while the request runs.
+See [Codex subscription request requirements](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
 ### Codex CLI identity compatibility
 

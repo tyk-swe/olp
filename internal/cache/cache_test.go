@@ -298,7 +298,8 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 		t.Fatalf("ftCreateCalls=%d after cached Put+Nearest, want 1", client.ftCreateCalls)
 	}
 
-	client.searchErrOnce = &coordination.CommandError{Cause: errors.New("Unknown index name")}
+	// Observed from FT.SEARCH on the cache image in deploy/compose.yaml on 2026-12-01.
+	client.searchErrOnce = &coordination.CommandError{Cause: errors.New("Index with name 'olp:installation:cache:vectors:2' not found in database 0")}
 	got, _, err := store.Nearest(t.Context(), ticket, vector, policy, cachepolicy.Controls{})
 	if err != nil || got == nil || string(got.Body) != "answer-2" {
 		t.Fatalf("Nearest after missing index: entry=%v err=%v", got, err)

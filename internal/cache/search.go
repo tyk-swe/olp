@@ -67,7 +67,8 @@ func isMissingIndex(err error) bool {
 	msg := strings.ToLower(cause.Error())
 	return strings.Contains(msg, "no such index") ||
 		strings.Contains(msg, "index not found") ||
-		strings.Contains(msg, "unknown index")
+		strings.Contains(msg, "unknown index") ||
+		(strings.HasPrefix(msg, "index with name '") && strings.Contains(msg, "' not found in database "))
 }
 
 func (s *Store) vectorBucket(ticket Ticket) string {

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -29,8 +30,10 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -449,6 +452,7 @@ func TestTranslatedRejectionRecordsModelCooldown(t *testing.T) {
 }
 
 type fakeCodeLedger struct {
+	admitPermit      codesessions.Permit
 	connectionPermit codesessions.Permit
 	health           []codemode.HealthObservation
 	cooldowns        []recordedCooldown
@@ -567,7 +571,7 @@ func (f *fakeCodeLedger) ThreadStatus(_ context.Context, _ codemode.Route, key s
 	return f.threadStatus, f.threadErr
 }
 func (f *fakeCodeLedger) Admit(context.Context, codesessions.Admission) (codesessions.Permit, error) {
-	return codesessions.Permit{}, nil
+	return f.admitPermit, nil
 }
 func (f *fakeCodeLedger) BindConnection(context.Context, codemode.Route, string, codemode.Identity, string, []string) (codesessions.Permit, error) {
 	return f.connectionPermit, nil
@@ -913,6 +917,86 @@ func TestCodeProviderDemandHoldsTheReplyBoundAsOutput(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTranslatedCodexAdmissionUsesPublishedModelLimit(t *testing.T) {
+	t.Parallel()
+	const (
+		prompt   = `"messages":[{"role":"user","content":"fixture"}]`
+		model    = "gpt-model"
+		project  = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
+		keyID    = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50602"
+		provider = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50603"
+	)
+	for _, tc := range []struct {
+		name, path, body, metadata, refusal string
+		callerTPM, providerOutputTPM        *int64
+		status                              int
+	}{
+		{"Messages caller limit uses model bound", "v1/messages", `{"model":"gpt-model","max_tokens":16,` + prompt + `}`, `{"max_output_tokens":512}`, "code_rate_limited", new(int64(128)), nil, 400},
+		{"Chat refuses an unknown bound on a limited connection", "v1/chat/completions", `{"model":"gpt-model","max_completion_tokens":16,` + prompt + `}`, `{}`, "code_output_limit_unavailable", nil, new(int64(128)), 503},
+		{"Messages caller cap does not prevent a request that fits", "v1/messages", `{"model":"gpt-model","max_tokens":4096,` + prompt + `}`, `{"max_output_tokens":64}`, "", new(int64(128)), nil, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, readErr := io.ReadAll(r.Body)
+				body, err := codewire.Decode(raw, r.Header.Get("Content-Encoding"), codewire.MaxBody)
+				var request struct {
+					Model string `json:"model"`
+					Cap   *int64 `json:"max_output_tokens"`
+				}
+				if readErr != nil || err != nil || json.Unmarshal(body, &request) != nil || request.Model != model || request.Cap != nil {
+					t.Errorf("unexpected upstream request %s, error = %v %v", body, readErr, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"id":"resp_1","model":"gpt-model","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10,"output_tokens":1,"total_tokens":11}}`)
+			}))
+			defer upstream.Close()
+			route := codemode.Route{ID: "route", RevisionID: "revision", Revision: 1, PublishedAt: new(time.Now()), ProjectID: project, PoolID: "pool", Slug: "code", Models: []string{model}, MessagesToCodex: true, ChatToCodex: true}
+			config := routing.Configuration{
+				Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID, Endpoint: upstream.URL},
+				Options:  routing.ConfigurationOptions{Limits: &routing.Limits{OutputTokensPerMinute: tc.providerOutputTPM}, Models: map[string]json.RawMessage{model: json.RawMessage(tc.metadata)}},
+			}
+			rel, err := release.NewRelease("", 0, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, CodeRoutes: map[string]codemode.Route{"code": route}, CodeConnections: map[string]routing.Configuration{"revision:" + provider: config}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := codeKeyFixture{authority: keyauthority.Authority{ID: keyID, LookupID: "lookup_code_key", ProjectID: &route.ProjectID, Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, TokensPerMinute: tc.callerTPM}}}
+			ledger := &fakeCodeLedger{admitPermit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt"}, Account: codemode.Account{ID: "account", ProviderID: provider, Principal: "principal"}, Pin: codemode.Pin{AccountID: "account", Principal: "principal"}, Authority: key.authority}}
+			log := slog.New(slog.DiscardHandler)
+			runner, err := scripts.NewRunner(translatedCodeRateCommander{}, "olp:test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := newTestForwarder(ledger, &fakeRuntime{}, time.Now())
+			f.authorizer = fakeCodeAuthorizer{}
+			f.gate = ingress.NewGate(key, nil, nil, 0, time.Now)
+			f.admission = quota.NewAdmission(admission.NewDurable(runner, nil), nil, nil, log)
+			r := httptest.NewRequest(http.MethodPost, "/code/code/"+tc.path, strings.NewReader(tc.body))
+			r.Header.Set("Authorization", "Bearer fixture")
+			inbound, _ := codeIngressFor(tc.path)
+			observation, err := classifyCode(inbound, []byte(tc.body), r.Header, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			f.forwardCode(w, codeRequest{r: r, release: rel, route: route, observation: observation, inbound: inbound, transport: codeadapter.HTTP, raw: []byte(tc.body), body: []byte(tc.body)}, nil, func(err error) { codeWriteError(w, r, err) })
+			if w.Code != tc.status || tc.refusal != "" && !strings.Contains(w.Body.String(), tc.refusal) {
+				t.Fatalf("response = %d %s, want %d %s", w.Code, w.Body, tc.status, tc.refusal)
+			}
+		})
+	}
+}
+
+type translatedCodeRateCommander struct{}
+
+func (translatedCodeRateCommander) Do(context.Context, ...string) (any, error) {
+	return []any{int64(2), int64(1), "ok", int64(0), int64(5), int64(0)}, nil
+}
+
+func (translatedCodeRateCommander) Pipeline(_ context.Context, commands ...[]string) ([]any, error) {
+	return slices.Repeat([]any{int64(1)}, len(commands)), nil
 }
 
 func TestSettledCodeUsageChargesEachTokenDimension(t *testing.T) {

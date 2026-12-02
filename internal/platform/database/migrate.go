@@ -33,6 +33,14 @@ type querier interface {
 // both DDL and history on failure; rerunning the same migration is the recovery
 // path.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return migrate(ctx, pool, nil)
+}
+
+func MigrateWithReleasePublisher(ctx context.Context, pool *pgxpool.Pool, publish func(context.Context, pgx.Tx, string) error) error {
+	return migrate(ctx, pool, publish)
+}
+
+func migrate(ctx context.Context, pool *pgxpool.Pool, publish func(context.Context, pgx.Tx, string) error) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -85,6 +93,18 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	if _, err = tx.Exec(ctx, "INSERT INTO olp.installation(singleton,id,authority_id) VALUES(true,$1,$2) ON CONFLICT DO NOTHING", uuid.NewString(), uuid.NewString()); err != nil {
 		return err
+	}
+	var actor *string
+	if err := tx.QueryRow(ctx, "SELECT NULLIF(current_setting('olp.plugin_upgrade_publish_actor', true), '')").Scan(&actor); err != nil {
+		return err
+	}
+	if actor != nil {
+		if publish == nil {
+			return errors.New("plugin bindings changed during migration; run olp migrate to publish the updated release")
+		}
+		if err := publish(ctx, tx, *actor); err != nil {
+			return fmt.Errorf("publish release after plugin upgrade, transaction rolled back: %w", err)
+		}
 	}
 	return tx.Commit(ctx)
 }

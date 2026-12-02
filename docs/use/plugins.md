@@ -22,13 +22,19 @@ OLP stores the module by the SHA-256 digest of its bytes, which identifies the p
 | `plugin_dialect_unknown` | A declared profile names a dialect plugin profiles cannot serve, such as `manifest.profiles[0].dialect`. |
 | `plugin_timed_out`, `plugin_failed` | The module exceeded its time limit, or trapped, exited or exhausted its memory while starting or reporting its manifest. |
 
-Uploading a digest that is already installed changes nothing and returns it. Several digests of the same plugin (the manifest `name`) may be installed side by side, so a new build can be installed and reviewed before anything moves to it.
+Uploading a compatible digest that is already installed changes nothing and returns it. An incompatible build returns `plugin_abi_unsupported` even if it is already installed. Several digests of the same plugin (the manifest `name`) may be installed side by side, so a new build can be installed and reviewed before anything moves to it.
 
 ## Reviewing and approving
 
 `GET /api/v1/plugins` and the **Plugins** page show each installed digest together with what its manifest declares. A manifest declares up to 16 canonical `scheme://host[:port]` **origins** (the only origins the plugin may ever reach), optional **capabilities** (`capabilities.guardrail` and `capabilities.route_predicate`), and up to 16 **profiles** (a plugin must declare at least one profile or at least one capability). Each profile names the built-in dialect it serves, whether providers using it authenticate with a static credential or a [grant](#grant-enrollment), the options its providers set, and its hosting adaptation. Hosting covers the upstream address at one of the plugin's origins, declared headers and query parameters, model listing and failure classification, body envelopes and rewrites, and whether its upstream serves only streaming requests. A profile whose manifest entry has `signing: true` also runs the plugin's signing hook on every request.
 
 An installed plugin cannot be used until an owner approves its origins. Approval covers exactly the declared origins. `POST /api/v1/plugins/{plugin_digest}/approve` takes the plugin's current ETag in `If-Match` and lists the origins being approved, and OLP refuses the approval with `plugin_origins_mismatch` unless the list matches the declaration. A digest's manifest never changes, so an approval never widens and a new digest of the same plugin needs its own approval.
+
+### Upgrading from ABI 1
+
+Before migrating to ABI 2, replace any guardrail that uses an older plugin in an active policy or attachment. The migration stops and names the guardrails that still need attention, so it cannot bypass their enforcement.
+
+The upgrade returns incompatible providers to draft, retires routes targeting them or using incompatible selector plugins, and unpublishes code routes pinned to incompatible builds. It publishes the updated routing configuration and preserves revision history. Grants enrolled through an incompatible build lapse, including pasted-key grants, and the upgrade deletes their refresh tokens. Install and approve a compatible build before reconfiguring the affected providers, enrolling replacement grants, and publishing their routes again. Incompatible WASM builds lose approval and can be uninstalled even when a historical revision names the digest.
 
 ## Reviewed plugin index
 

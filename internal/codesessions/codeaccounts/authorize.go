@@ -82,7 +82,7 @@ func codeConfiguration(c routing.Configuration, vendor codeadapter.Vendor) bool 
 	return ok && c.Kind == connectors.KindPlugin && c.AuthMode == connectors.AuthGrant && c.ProfileRevision != "" &&
 		(c.Endpoint == "" || c.Endpoint == address) && c.CloudRegion == "" && c.CloudProject == "" && c.Deployment == "" && c.APIVersion == "" &&
 		len(o.SemanticHeaders) == 0 && len(o.QuerySettings) == 0 && len(o.OperationDefaults) == 0 && len(o.Bindings) == 0 &&
-		len(o.Models) == 0 && len(o.ParameterDefaults) == 0 && len(o.CredentialHeaders) == 0
+		(len(o.Models) == 0 || vendor.Adapter == codemode.AdapterCodex) && len(o.ParameterDefaults) == 0 && len(o.CredentialHeaders) == 0
 }
 
 func ValidateConnection(ctx context.Context, host *plugins.Host, cfg routing.Configuration, vendor codeadapter.Vendor) error {
