@@ -108,13 +108,13 @@ func (f billingFixture) retainUsage(t *testing.T, days int) {
 	}
 }
 
-func (f billingFixture) importDue(t *testing.T, s3Endpoint string) {
+func (f billingFixture) importDue(t *testing.T, today time.Time, s3Endpoint string) {
 	t.Helper()
 	if _, err := f.pool.Exec(t.Context(), `UPDATE olp.provider_billing_imports SET next_import_at=now() WHERE provider_id=$1::uuid`, f.providerID); err != nil {
 		t.Fatal(err)
 	}
 	importer := imports.NewWorker(imports.Deps{
-		Pool: f.pool, Keys: f.keys, Installation: f.installation, Log: slog.New(slog.DiscardHandler), Now: time.Now,
+		Pool: f.pool, Keys: f.keys, Installation: f.installation, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return today },
 		Egress:     egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}},
 		Getenv:     func(string) string { return "" },
 		S3Endpoint: s3Endpoint,
@@ -170,6 +170,8 @@ func wantBillingStatus(t *testing.T, got billingImportStatus, errorCode string, 
 
 func day(at time.Time) string { return at.Format(time.DateOnly) }
 
+func billingImportDate() time.Time { return time.Date(2026, time.January, 15, 0, 0, 0, 0, time.UTC) }
+
 func TestReplacingAndRemovingABillingImportDiscardTheStoredCredential(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -210,7 +212,7 @@ func TestReplacingAndRemovingABillingImportDiscardTheStoredCredential(t *testing
 func TestBillingImportStoresEachInvoicedDayAndRefreshesTheLastWeek(t *testing.T) {
 	t.Parallel()
 	const key = "sk-admin-billing-fixture-0123456789"
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := billingImportDate()
 	first, second := today.AddDate(0, 0, -2), today.AddDate(0, 0, -1)
 	var mu sync.Mutex
 	var queries []url.Values
@@ -235,7 +237,7 @@ func TestBillingImportStoresEachInvoicedDayAndRefreshesTheLastWeek(t *testing.T)
 	f := newBillingFixture(t, "openai", fmt.Sprintf(`{"kind":"openai","endpoint":%q}`, server.URL+"/v1"))
 	f.enable(t, "openai_costs", `{"project_ids":["proj_abc123"]}`, "{\n  \"source\": \"openai_costs\",\n  \"api_key\": \""+key+"\"\n}")
 
-	f.importDue(t, "")
+	f.importDue(t, today, "")
 	status := f.status(t)
 	wantBillingStatus(t, status, "", 0, 55*time.Minute, 65*time.Minute)
 	if !status.succeeded || status.from != day(first) || status.through != day(second) {
@@ -252,7 +254,7 @@ func TestBillingImportStoresEachInvoicedDayAndRefreshesTheLastWeek(t *testing.T)
 	secondAmount = "3"
 	mu.Unlock()
 
-	f.importDue(t, "")
+	f.importDue(t, today, "")
 	if got, want := f.invoiced(t), []string{day(first) + " / gpt-5, input / USD / 1.75", day(second) + " / gpt-5, output / USD / 3"}; !slices.Equal(got, want) {
 		t.Fatalf("invoiced costs after a restatement:\n%q\nwant\n%q", got, want)
 	}
@@ -265,7 +267,7 @@ func TestBillingImportStoresEachInvoicedDayAndRefreshesTheLastWeek(t *testing.T)
 
 func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing.T) {
 	t.Parallel()
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := billingImportDate()
 	watermark := today.AddDate(0, 0, -1)
 	proxy, roots, key := googleBillingProxy(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -312,7 +314,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 		}
 	}
 
-	f.importDue(t, "")
+	f.importDue(t, today, "")
 	wantBillingStatus(t, f.status(t), "", 0, 55*time.Minute, 65*time.Minute)
 	want := []string{day(watermark) + " / fixture / USD / 1"}
 	if got := f.invoiced(t); !slices.Equal(got, want) {
@@ -388,7 +390,7 @@ func TestBillingImportBacksOffWhenTheVendorRejectsALegacyRawKey(t *testing.T) {
 	f := newBillingFixture(t, "anthropic", fmt.Sprintf(`{"kind":"anthropic","endpoint":%q}`, server.URL))
 	f.enable(t, "anthropic_cost_report", `{}`, rawKey)
 
-	f.importDue(t, "")
+	f.importDue(t, billingImportDate(), "")
 	wantBillingStatus(t, f.status(t), "credential", 1, 4*time.Minute, 6*time.Minute)
 	if _, ok := sent.Load(rawKey); !ok {
 		t.Fatal("the importer did not send the stored legacy key to the vendor")
@@ -401,7 +403,7 @@ func TestBillingImportBacksOffWhenTheVendorRejectsALegacyRawKey(t *testing.T) {
 func TestBillingImportReadsBedrockLinesFromAnAWSCostReport(t *testing.T) {
 	t.Parallel()
 	const payer, bucket, prefix = "123456789012", "olp-cur", "cur/olp"
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := billingImportDate()
 	earliest := today.AddDate(0, 0, -15)
 	bucketHandler, _ := fakeCostReportBucket(t, bucket, prefix, payer, earliest, today)
 	server := httptest.NewServer(bucketHandler)
@@ -409,7 +411,7 @@ func TestBillingImportReadsBedrockLinesFromAnAWSCostReport(t *testing.T) {
 	f := newBillingFixture(t, "bedrock", `{"kind":"bedrock"}`)
 	f.enable(t, "aws_cur", fmt.Sprintf(`{"payer_account_id":%q,"bucket":%q,"report_prefix":%q,"region":"us-east-1"}`, payer, bucket, prefix), staticAWSCredential)
 
-	f.importDue(t, server.URL)
+	f.importDue(t, today, server.URL)
 	status := f.status(t)
 	wantBillingStatus(t, status, "", 0, 0, 65*time.Minute)
 	if !status.succeeded || status.from != day(earliest) || status.through != day(today.AddDate(0, 0, -1)) {
@@ -427,7 +429,7 @@ func TestBillingImportReadsBedrockLinesFromAnAWSCostReport(t *testing.T) {
 func TestBillingImportRereadsOnlyTheOpenMonthsOnceOlderMonthsAreCovered(t *testing.T) {
 	t.Parallel()
 	const payer, bucket, prefix = "123456789012", "olp-cur", "cur/olp"
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := billingImportDate()
 	earliest := today.AddDate(0, 0, -100)
 	bucketHandler, listed := fakeCostReportBucket(t, bucket, prefix, payer, earliest, today)
 	server := httptest.NewServer(bucketHandler)
@@ -436,9 +438,9 @@ func TestBillingImportRereadsOnlyTheOpenMonthsOnceOlderMonthsAreCovered(t *testi
 	f.retainUsage(t, 100)
 	f.enable(t, "aws_cur", fmt.Sprintf(`{"payer_account_id":%q,"bucket":%q,"report_prefix":%q,"region":"us-east-1"}`, payer, bucket, prefix), staticAWSCredential)
 
-	f.importDue(t, server.URL)
+	f.importDue(t, today, server.URL)
 	backfilled := listed()
-	f.importDue(t, server.URL)
+	f.importDue(t, today, server.URL)
 	reread := slices.Sorted(slices.Values(listed()[len(backfilled):]))
 
 	current := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -465,7 +467,6 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 		return slices.Clone(listed)
 	}
 	const manifestTime = "20060102T150405.000Z"
-	delivered := time.Now().UTC().Add(-time.Minute)
 	month := func(period string) (time.Time, time.Time) {
 		start, err := time.Parse("20060102", period[:8])
 		if err != nil {
@@ -501,7 +502,7 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/xml")
 			fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>%s</Name><Prefix>%s</Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>%s</Key><LastModified>%s</LastModified><Size>1</Size></Contents></ListBucketResult>`,
-				bucket, listPrefix, listPrefix+"assembly-"+period+"/olp-Manifest.json", delivered.Format("2006-01-02T15:04:05.000Z"))
+				bucket, listPrefix, listPrefix+"assembly-"+period+"/olp-Manifest.json", today.Format("2006-01-02T15:04:05.000Z"))
 		case ok && strings.HasSuffix(key, "-Manifest.json"):
 			period := strings.Split(strings.TrimPrefix(key, prefix+"/"), "/")[0]
 			start, end := month(period)
