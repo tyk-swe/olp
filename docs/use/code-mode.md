@@ -178,11 +178,13 @@ model identifiers. Codex remains the default client for those accounts.
 The policy translates HTTP `v1/messages` text and tool requests into the Codex
 Responses transport. Tool names, call IDs, JSON arguments and text results are
 preserved across turns, including fragmented argument streams. Explicit
-`output_config.effort` values `low`, `medium` and `high` map to the same
-`reasoning.effort` values. `thinking.type: adaptive` is accepted with one of
-those explicit effort values. This mapping follows the
-[pinned translator](https://github.com/router-for-me/CLIProxyAPI/blob/90c447d3a8727d115aa7552ec93ce023736ed492/internal/translator/codex/claude/codex_claude_request.go#L407-L453)
-reviewed on 2026-10-30. Both unary Messages replies and Messages event streams are supported.
+`output_config.effort` values `low`, `medium`, `high`, `xhigh` and `max` map
+to the same `reasoning.effort` values. `thinking.type` values `adaptive` and
+`disabled` are consumed as default states. `enabled` carries a numeric budget,
+but Responses has no exact budget field, so the budget does not create one.
+This is the shared reasoning mapping described in
+[compatibility](compatibility.md#what-translation-drops-or-refuses). Both unary
+Messages replies and Messages event streams are supported.
 System text is preserved in developer input. The Codex subscription transport
 omits the Messages `max_tokens` field, and the subscription model controls
 generation length. Native Messages accounts continue to use their native
@@ -191,7 +193,7 @@ protocol path with their own adapter compatibility shaping.
 The documented Claude `?beta=true` transport flag is accepted and removed before
 the Codex request is sent. A failed tool call sends its original result text to
 Codex and drops the Messages `is_error` flag. Signed thinking, opaque reasoning
-state, numeric reasoning budgets, media, beta headers, unknown query
+state, media, beta headers, unknown query
 fields, stop sequences and other unsupported required semantics are refused.
 Cancellation and partial upstream failures end the attempt without replay or a
 successful Messages terminal event. Missing terminal usage remains unknown in
@@ -216,8 +218,8 @@ HTTP `v1/chat/completions` text and function tools translate through the Codex
 Responses transport. System and developer text, function names, call IDs, JSON
 arguments and text results are preserved. The Codex subscription transport omits
 Chat's `max_completion_tokens` and `max_tokens`. Explicit
-`reasoning_effort` values `low`, `medium` and `high` map to the same Responses
-effort. Unary and SSE replies share the existing Responses codec and native
+`reasoning_effort` values `none`, `minimal`, `low`, `medium`, `high`, `xhigh`
+and `max` map to the same Responses effort. Unary and SSE replies share the existing Responses codec and native
 Codex usage accounting. OpenCode session and parent headers retain code-mode
 conversation ownership across tool results, child sessions and cold resumes.
 Portable initial requests can use the existing bounded recovery policy after

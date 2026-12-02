@@ -22,16 +22,16 @@ import (
 
 func TestRecordedClientRequestsAgainstCompatibleChat(t *testing.T) {
 	for _, tc := range []struct {
-		file                string
-		source              wire.Format
-		calls               int
-		reply, refusedField string
+		file   string
+		source wire.Format
+		calls  int
+		reply  string
 	}{
-		{"claude-initial", wire.Anthropic, 2, "", ""},
-		{"claude-results", wire.Anthropic, 0, vendor.Answer, ""},
-		{"gemini-text", wire.GeminiStream, 0, vendor.Answer, ""},
-		{"gemini-initial", wire.GeminiStream, 1, "", ""},
-		{"gemini-result", wire.GeminiStream, 0, vendor.Answer, "/contents/1/parts/0/thoughtSignature"},
+		{"claude-initial", wire.Anthropic, 2, ""},
+		{"claude-results", wire.Anthropic, 0, vendor.Answer},
+		{"gemini-text", wire.GeminiStream, 0, vendor.Answer},
+		{"gemini-initial", wire.GeminiStream, 1, ""},
+		{"gemini-result", wire.GeminiStream, 0, vendor.Answer},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			body, err := fixtures.Files.ReadFile("clients/" + tc.file + ".json")
@@ -43,18 +43,16 @@ func TestRecordedClientRequestsAgainstCompatibleChat(t *testing.T) {
 				t.Fatal(err)
 			}
 			target, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom-endpoint", vendor.Model, nil)
-			if tc.refusedField != "" {
-				refusal, ok := errors.AsType[*wire.RequestError](err)
-				if !ok || refusal.Code != "unsupported_parameter" || refusal.Param != tc.refusedField {
-					t.Fatalf("want refusal for %s, got %v", tc.refusedField, err)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.file == "claude-results" {
 				checkRecordedReadResults(t, body, target)
+			}
+			if tc.file == "gemini-result" {
+				if bytes.Contains(target, []byte("thoughtSignature")) || bytes.Count(target, []byte("call_fixture_read_0")) != 2 || !bytes.Contains(target, []byte("the sample is indigo")) {
+					t.Fatalf("Gemini result target did not keep the paired call and result without signature: %s", target)
+				}
 			}
 			call := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewReader(target))
 			call.Header.Set("Authorization", "Bearer "+vendor.Secret)
@@ -372,58 +370,6 @@ func TestParseForModelPreservesExactOpenAIIdentity(t *testing.T) {
 	}
 	if _, err := ParseDocument(wire.Chat, doc, ""); err == nil {
 		t.Fatal("document slug validation bypassed")
-	}
-}
-
-func TestMessagesReasoningControlsArePreservedOrRefusedAcrossTargets(t *testing.T) {
-	request, err := Parse(wire.Anthropic, []byte(`{"model":"team-model","messages":[{"role":"user","content":"Think carefully"}],"max_tokens":64,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}}`), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, test := range []struct {
-		family           wire.Format
-		provider, vendor string
-		supported        bool
-	}{
-		{wire.Chat, "openai", "openai", true},
-		{wire.Responses, "openai", "openai", true},
-		{wire.Anthropic, "anthropic", "anthropic", true},
-		{wire.Gemini, "gemini", "gemini", false},
-		{"bedrock", "bedrock", "amazon-bedrock", false},
-	} {
-		t.Run(string(test.family), func(t *testing.T) {
-			encoded, _, err := EncodeTarget(request, test.family, test.provider, test.vendor, "wire-model", nil)
-			if !test.supported {
-				if err == nil {
-					t.Fatalf("reasoning control silently dropped %s", encoded)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			var target struct {
-				ReasoningEffort string `json:"reasoning_effort"`
-				Reasoning       struct{ Effort string }
-				OutputConfig    struct{ Effort string } `json:"output_config"`
-			}
-			if err := json.Unmarshal(encoded, &target); err != nil {
-				t.Fatal(err)
-			}
-			effort := func() string {
-				switch test.family {
-				case wire.Chat:
-					return target.ReasoningEffort
-				case wire.Responses:
-					return target.Reasoning.Effort
-				default:
-					return target.OutputConfig.Effort
-				}
-			}()
-			if effort != "high" {
-				t.Fatalf("reasoning control lost %s", encoded)
-			}
-		})
 	}
 }
 

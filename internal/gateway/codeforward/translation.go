@@ -75,16 +75,16 @@ func codeTranslateChat(body []byte, r *http.Request, model string) (codePayload,
 			}
 		}
 	}
-	effort, _ := root.Lookup("reasoning_effort")
-	if effort.Kind() != oif.Absent && effort.Kind() != oif.Null && !slices.Contains([]string{"low", "medium", "high"}, stringValue(effort)) {
-		return codePayload{}, refused
-	}
 	messages, _ := root.Lookup("messages")
 	for _, message := range messages.Elements() {
 		role, _ := message.Lookup("role")
 		name, _ := message.Lookup("name")
 		content, _ := message.Lookup("content")
+		reasoning, _ := message.Lookup("reasoning_content")
 		if !slices.Contains([]string{"system", "developer", "user", "assistant", "tool"}, stringValue(role)) || name.Kind() != oif.Absent && name.Kind() != oif.Null || content.Kind() != oif.Null && !codeTextContent(message, "content") {
+			return codePayload{}, refused
+		}
+		if stringValue(role) == "assistant" && reasoning.Kind() != oif.Absent && reasoning.Kind() != oif.Null {
 			return codePayload{}, refused
 		}
 	}
