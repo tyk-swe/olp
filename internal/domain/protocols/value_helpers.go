@@ -80,22 +80,13 @@ func valuePosition(v oif.Value) (int, bool) {
 }
 
 func sseFrameBytes(event, payload string) []byte {
-	const maxPrealloc = 16 << 20
-	payloadCap := len(payload)
-	if payloadCap > maxPrealloc {
-		payloadCap = maxPrealloc
-	}
-	eventCap := len(event)
-	if eventCap > maxPrealloc {
-		eventCap = maxPrealloc
-	}
 	hasNewline := strings.IndexByte(payload, '\n') >= 0 || strings.IndexByte(payload, '\r') >= 0
 	if !hasNewline {
 		extra := 8
 		if event != "" {
-			extra += eventCap + 8
+			extra += len(event) + 8
 		}
-		out := make([]byte, 0, payloadCap+extra)
+		out := make([]byte, 0, len(payload)+extra)
 		if event != "" {
 			out = append(out, "event: "...)
 			out = append(out, event...)
@@ -106,7 +97,7 @@ func sseFrameBytes(event, payload string) []byte {
 		return append(out, '\n', '\n')
 	}
 	var compact bytes.Buffer
-	compact.Grow(payloadCap + eventCap + 16)
+	compact.Grow(len(payload) + len(event) + 16)
 	if event != "" {
 		compact.WriteString("event: ")
 		compact.WriteString(event)
