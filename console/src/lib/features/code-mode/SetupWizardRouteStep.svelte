@@ -17,6 +17,7 @@
     requiresAntigravityOptIn = false,
     poolKindLocked = false,
     slugLocked = false,
+    publishPending = false,
     existingPools,
     canReusePool,
     projectKeys,
@@ -35,6 +36,7 @@
     requiresAntigravityOptIn?: boolean;
     poolKindLocked?: boolean;
     slugLocked?: boolean;
+    publishPending?: boolean;
     existingPools: readonly CodePool[];
     canReusePool: boolean;
     projectKeys: readonly ApiKey[];
@@ -70,6 +72,7 @@
         class="button button-sm"
         class:button-primary={poolMode === 'new'}
         class:button-secondary={poolMode !== 'new'}
+        disabled={busy || publishPending}
         onclick={() => (poolMode = 'new')}
       >
         Create new pool
@@ -79,6 +82,7 @@
         class="button button-sm"
         class:button-primary={poolMode === 'existing'}
         class:button-secondary={poolMode !== 'existing'}
+        disabled={busy || publishPending}
         onclick={() => {
           poolMode = 'existing';
           if (!selectedPoolId && existingPools[0]) {
@@ -94,7 +98,11 @@
   {#if poolMode === 'existing' && canReusePool}
     <FormField label="Account pool" error={undefined} full>
       {#snippet control(attributes)}
-        <select {...attributes} bind:value={selectedPoolId}>
+        <select
+          {...attributes}
+          bind:value={selectedPoolId}
+          disabled={busy || publishPending}
+        >
           {#each existingPools as pool (pool.id)}
             <option value={pool.id}>
               {pool.name} · {poolKindLabels[pool.kind]}
@@ -112,7 +120,7 @@
             type="text"
             bind:value={poolName}
             maxlength="100"
-            disabled={busy}
+            disabled={busy || publishPending}
           />
         {/snippet}
       </FormField>
@@ -121,7 +129,7 @@
           <select
             {...attributes}
             bind:value={poolKind}
-            disabled={busy || poolKindLocked}
+            disabled={busy || poolKindLocked || publishPending}
             onchange={() => (keyIds = [])}
           >
             <option value="personal">Personal (your keys)</option>
@@ -140,7 +148,7 @@
               type="checkbox"
               bind:group={keyIds}
               value={key.id}
-              disabled={busy}
+              disabled={busy || publishPending}
             />
             <span>{key.name}</span>
             <small class="muted">{key.created_by_email}</small>
@@ -169,7 +177,7 @@
         <input
           type="checkbox"
           bind:checked={chatToAntigravity}
-          disabled={busy}
+          disabled={busy || publishPending}
         />
         Enable Chat Completions translation through Antigravity
       </label>
@@ -193,12 +201,16 @@
       aria-busy={busy}
       onclick={onSubmit}
     >
-      {busy ? 'Publishing…' : 'Create & publish route'}
+      {busy
+        ? 'Publishing…'
+        : publishPending
+          ? 'Retry publish'
+          : 'Create & publish route'}
     </button>
     <button
       type="button"
       class="button button-secondary"
-      disabled={busy}
+      disabled={busy || publishPending}
       onclick={onBack}
     >
       Back

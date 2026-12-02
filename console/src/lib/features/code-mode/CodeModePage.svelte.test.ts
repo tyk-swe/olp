@@ -755,3 +755,82 @@ it('disables account-mode switching while enrollment is active', () => {
   expect(findButton(target, 'Connect new subscription')?.disabled).toBe(true);
   expect(findButton(target, 'Use existing account (1)')?.disabled).toBe(true);
 });
+
+it('resumes pending wizard publication without rewriting the route after an uncertain failure', async () => {
+  const calls: string[] = [];
+  const publishKeys: string[] = [];
+  let publishAttempts = 0;
+  serve((request) => {
+    const { pathname } = new URL(request.url);
+    calls.push(`${request.method} ${pathname}`);
+    if (pathname === '/api/v1/code/routes' && request.method === 'POST') {
+      return json({ id: 'route-1', slug: 'codex-coding', etag: 'r-1' });
+    }
+    if (pathname === '/api/v1/code/routes/route-1/publish') {
+      publishAttempts += 1;
+      publishKeys.push(request.headers.get('Idempotency-Key') ?? '');
+      if (publishAttempts === 1) {
+        return json({ title: 'Gateway timeout', status: 504 }, 504);
+      }
+      return json({
+        id: 'route-1',
+        slug: 'codex-coding',
+        revision: 1,
+        revision_id: 'rev-1',
+        published_at: '2026-12-02T00:00:00Z',
+        etag: 'r-2'
+      });
+    }
+    return json({ title: 'Unexpected', status: 412 }, 412);
+  });
+
+  const submission = {
+    projectId: 'atlas',
+    userId: 'user-1',
+    accountMode: 'existing' as const,
+    selectedAccountId: 'acc-1',
+    providerId: '',
+    credentialId: '',
+    accountName: '',
+    models: ['gpt-5.4'],
+    poolMode: 'existing' as const,
+    selectedPoolId: 'pool-1',
+    poolName: '',
+    poolKind: 'personal' as const,
+    keyIds: [],
+    routeSlug: 'codex-coding',
+    requiresAntigravityOptIn: false,
+    chatToAntigravity: false
+  };
+
+  let progress: {
+    account: null;
+    pool: null;
+    route: CodeRoute | null;
+    pendingPublishRequestId?: string | null;
+  } = { account: null, pool: null, route: null };
+
+  await expect(
+    runWizardProvision(submission, 'req-1', progress, (next) => {
+      progress = next as typeof progress;
+    })
+  ).rejects.toThrow();
+  expect(progress.pendingPublishRequestId).toBe('req-1-publish');
+
+  const published = await runWizardProvision(
+    submission,
+    'req-2',
+    progress,
+    (next) => {
+      progress = next as typeof progress;
+    }
+  );
+  expect(published.revision).toBe(1);
+  expect(progress.pendingPublishRequestId).toBeNull();
+  expect(calls).toEqual([
+    'POST /api/v1/code/routes',
+    'POST /api/v1/code/routes/route-1/publish',
+    'POST /api/v1/code/routes/route-1/publish'
+  ]);
+  expect(publishKeys).toEqual(['req-1-publish', 'req-1-publish']);
+});

@@ -288,6 +288,7 @@
         {requiresAntigravityOptIn}
         poolKindLocked={!!progress.pool}
         slugLocked={!!progress.route}
+        publishPending={!!progress.pendingPublishRequestId}
         existingPools={reusablePools}
         canReusePool={accountMode === 'existing' &&
           !progress.pool &&

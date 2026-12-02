@@ -244,6 +244,12 @@
     paging = emptyCursorHistory();
   }
 
+  function filterEndUser(digest: string) {
+    filterForm = { ...emptyFilterForm, endUser: digest };
+    applied = { end_user_digest: digest };
+    paging = emptyCursorHistory();
+  }
+
   async function refresh() {
     await Promise.all([
       selected.refetch(),
@@ -376,6 +382,7 @@
         refusals={refusals.data?.items ?? []}
         windows={windows.data?.items ?? []}
         {directory}
+        onFilterEndUser={filterEndUser}
       />
     {/if}
   </QueryView>

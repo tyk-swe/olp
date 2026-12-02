@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import { shortId, type CodeDirectory } from './inventory';
@@ -12,12 +13,14 @@
     kind,
     refusals = [],
     windows = [],
-    directory
+    directory,
+    onFilterEndUser
   }: {
     kind: 'refusals' | 'token-windows';
     refusals?: readonly CodeRefusal[];
     windows?: readonly CodeTokenWindow[];
     directory: CodeDirectory;
+    onFilterEndUser?: (digest: string) => void;
   } = $props();
 </script>
 
@@ -35,7 +38,26 @@
         <dd>{keyName ?? shortId(refusal.api_key_id)}</dd>
         {#if refusal.end_user_digest}
           <dt>End user</dt>
-          <dd><code>{shortId(refusal.end_user_digest)}</code></dd>
+          <dd class="id-cell">
+            <code title={refusal.end_user_digest}>
+              {shortId(refusal.end_user_digest)}
+            </code>
+            <CopyButton
+              value={refusal.end_user_digest}
+              label="Copy"
+              ariaLabel="Copy end-user digest"
+              class="button button-quiet button-sm"
+            />
+            {#if onFilterEndUser}
+              <button
+                type="button"
+                class="button button-quiet button-sm"
+                onclick={() => onFilterEndUser(refusal.end_user_digest!)}
+              >
+                Filter
+              </button>
+            {/if}
+          </dd>
         {/if}
       </dl>
       <p class="section-help">{refusalAdvice(refusal.code)}</p>
@@ -65,3 +87,12 @@
     </ResourceCard>
   {/each}
 {/if}
+
+<style>
+  .id-cell {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+</style>

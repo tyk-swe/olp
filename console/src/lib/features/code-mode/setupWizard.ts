@@ -1,3 +1,4 @@
+import { ApiProblem, unanswered } from '#lib/management/http.js';
 import {
   publishCodeRoute,
   saveCodeAccount,
@@ -32,6 +33,7 @@ export type WizardProgress = {
   account: CodeAccount | null;
   pool: CodePool | null;
   route: CodeRoute | null;
+  pendingPublishRequestId?: string | null;
 };
 
 export function validateWizardStep2(input: WizardSubmission): string | null {
@@ -146,12 +148,42 @@ async function ensureWizardPool(
   return { poolId: saved.id, pool: saved };
 }
 
+async function finishWizardPublish(
+  state: WizardProgress,
+  route: CodeRoute,
+  publishRequestId: string,
+  onProgress: (next: WizardProgress) => void
+): Promise<CodeRoute> {
+  onProgress({ ...state, route, pendingPublishRequestId: publishRequestId });
+  try {
+    const published = await publishCodeRoute(
+      { id: route.id, etag: route.etag },
+      publishRequestId
+    );
+    onProgress({ ...state, route: published, pendingPublishRequestId: null });
+    return published;
+  } catch (cause) {
+    if (!(unanswered(cause) || !(cause instanceof ApiProblem))) {
+      onProgress({ ...state, route, pendingPublishRequestId: null });
+    }
+    throw cause;
+  }
+}
+
 export async function runWizardProvision(
   input: WizardSubmission,
   requestId: string,
   progress: WizardProgress,
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
+  if (progress.route && progress.pendingPublishRequestId) {
+    return finishWizardPublish(
+      progress,
+      progress.route,
+      progress.pendingPublishRequestId,
+      onProgress
+    );
+  }
   let state = progress;
   const acct = await ensureWizardAccount(input, requestId, state);
   state = { ...state, account: acct.account };
@@ -187,12 +219,10 @@ export async function runWizardProvision(
       : { kind: 'create', requestId: `${requestId}-route`, body: routeBody }
   );
   state = { ...state, route: savedRoute };
-  onProgress(state);
-
-  const published = await publishCodeRoute(
-    { id: savedRoute.id, etag: savedRoute.etag },
-    `${requestId}-publish`
+  return finishWizardPublish(
+    state,
+    savedRoute,
+    `${requestId}-publish`,
+    onProgress
   );
-  onProgress({ ...state, route: published });
-  return published;
 }

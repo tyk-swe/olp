@@ -203,3 +203,39 @@ it('opens attempts filtered by full binding ID from a binding card', async () =>
   findButton(target, 'View attempts')?.click();
   await eventually(() => expect(requestedBindings).toEqual([fullId]));
 });
+
+it('exposes full end-user digest copy and filter actions on refusal cards', async () => {
+  const fullDigest = 'a'.repeat(64);
+  const requestedDigests: (string | null)[] = [];
+  serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/v1/code/refusals') {
+      requestedDigests.push(url.searchParams.get('end_user_digest'));
+      return json({
+        items: [
+          {
+            id: 'ref-1',
+            code: 'code_budget_exceeded',
+            occurred_at: '2026-01-01T00:00:00Z',
+            route_id: 'route-1',
+            api_key_id: 'key-1',
+            end_user_digest: fullDigest
+          }
+        ]
+      });
+    }
+    return json({ items: [] });
+  });
+  const { target } = mountWithState(CodeDiagnostics, {
+    projectId: 'project',
+    kind: 'refusals',
+    allowed: false
+  });
+  await eventually(() =>
+    expect(
+      target.querySelector('button[aria-label="Copy end-user digest"]')
+    ).not.toBeNull()
+  );
+  findButton(target, 'Filter')?.click();
+  await eventually(() => expect(requestedDigests).toContain(fullDigest));
+});
