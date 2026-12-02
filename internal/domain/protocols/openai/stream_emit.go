@@ -234,11 +234,19 @@ func emitSortedObject(raw string, root oif.Value, replaceKey, replacement string
 	const maxPrealloc = 16 << 20
 	var stack [16]int
 	order := sortedMemberOrder(root, stack[:])
-	extra := min(len(replacement), maxPrealloc) + 16
+	rawCap := len(raw)
+	if rawCap > maxPrealloc {
+		rawCap = maxPrealloc
+	}
+	repCap := len(replacement)
+	if repCap > maxPrealloc {
+		repCap = maxPrealloc
+	}
+	extra := repCap + 16
 	if sseWrap {
 		extra += 8
 	}
-	out := make([]byte, 0, min(len(raw), maxPrealloc)+extra)
+	out := make([]byte, 0, rawCap+extra)
 	if sseWrap {
 		out = append(out, "data: "...)
 	}
