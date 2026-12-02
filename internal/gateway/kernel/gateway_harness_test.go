@@ -225,7 +225,7 @@ func status(code int, body string) http.HandlerFunc {
 var RegisterGateway func(*Server, Dependencies, *http.ServeMux)
 
 type harness struct {
-	t        *testing.T
+	t        testing.TB
 	rt       *fakeRuntime
 	mock     *mock
 	sink     *envelopes
@@ -237,11 +237,11 @@ type harness struct {
 	upstream *httptest.Server
 }
 
-func newHarness(t *testing.T, cfg Config, extra ...Dependencies) *harness {
+func newHarness(t testing.TB, cfg Config, extra ...Dependencies) *harness {
 	return newHarnessWrapped(t, cfg, func(h http.Handler) http.Handler { return h }, extra...)
 }
 
-func newHarnessWrapped(t *testing.T, cfg Config, wrap func(http.Handler) http.Handler, extra ...Dependencies) *harness {
+func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, extra ...Dependencies) *harness {
 	t.Helper()
 	m := &mock{handlers: map[string]http.HandlerFunc{}, calls: map[string]int{}}
 	m.set("a", completion(modelA, answerText))
@@ -353,7 +353,7 @@ func strictHarnessCfg(t *testing.T, cfg Config, configure func(*routing.Snapshot
 	return strictRelease(t, newHarness(t, cfg), configure)
 }
 
-func strictRelease(t *testing.T, h *harness, configure func(*routing.Snapshot)) *harness {
+func strictRelease(t testing.TB, h *harness, configure func(*routing.Snapshot)) *harness {
 	t.Helper()
 	current := h.rt.release
 	snapshot := current.Snapshot().Clone()

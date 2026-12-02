@@ -150,9 +150,10 @@ type AttemptFact struct {
 	BillingUncertain bool
 	// TokenlessUsage records a control call's absence of token consumption,
 	// including file controls authorized through a generation route.
-	TokenlessUsage  bool
-	usageIncomplete bool // native stream counters observed before terminal proof
-	LocalRefusal    bool // valid native work could not be projected or persisted locally
+	TokenlessUsage   bool
+	usageIncomplete  bool // native stream counters observed before terminal proof
+	AdmissionRefused bool
+	LocalRefusal     bool // valid native work could not be projected or persisted locally
 	// EstimateProvenance says how the admission estimate of this attempt's
 	// input was produced: usage.EstimateTokenizer, usage.EstimateCalibrated or
 	// usage.EstimateHeuristic. It is empty when no estimate was made, as for a

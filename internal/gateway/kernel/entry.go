@@ -93,6 +93,6 @@ func (s *Server) Refuse(x *Call, w http.ResponseWriter, e *fault.Error) {
 
 func (s *Server) RefuseOn(x *Call, w http.ResponseWriter, e *fault.Error, surface string) {
 	x.Failure = e
-	s.Finish(x, nil, e.Status)
+	defer s.Finish(x, nil, e.Status)
 	fault.WriteSurfaceError(w, e, surface)
 }

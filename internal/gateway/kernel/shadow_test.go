@@ -8,7 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -46,7 +48,8 @@ func TestShadowPanicLeavesThePrimaryResponseIntact(t *testing.T) {
 
 func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, Config{})
+	metrics := telemetry.NewBusinessMetrics(1000, nil)
+	h := newHarness(t, Config{}, Dependencies{Business: metrics})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		route := s.Routes[routeSlug]
 		route.Targets = slices.Clone(route.Targets)
@@ -73,5 +76,13 @@ func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 	}
 	if h.mock.count("a") != 1 || h.mock.count("b") != 1 {
 		t.Fatalf("expected one primary and one shadow call, got %d and %d", h.mock.count("a"), h.mock.count("b"))
+	}
+
+	families := gatherBusiness(t, metrics)
+	request := businessSample(t, families, "olp_request_duration_seconds", prometheus.Labels{"route": routeSlug, "outcome": "success"})
+	overhead := businessSample(t, families, "olp_gateway_overhead_seconds", prometheus.Labels{"route": routeSlug})
+	attempt := businessSample(t, families, "olp_attempt_duration_seconds", prometheus.Labels{"route": routeSlug, "provider_kind": "openai_compatible", "outcome_class": ClassSuccess})
+	if request.GetHistogram().GetSampleCount() != 1 || overhead.GetHistogram().GetSampleCount() != 1 || attempt.GetHistogram().GetSampleCount() != 2 {
+		t.Fatal("caller and shadow did not count as one request and two attempts")
 	}
 }

@@ -237,6 +237,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 	conn.SetReadLimit(limit)
 	t.x.MarkDispatched()
 	usage, observed, relayErr := t.surface.relayRealtime(ctx, t.x, p, client, conn, t.token, t.authority.ID)
+	t.kernel.EndRelay(t.x)
 	t.finishRelay(terminalStatus, usage, observed, relayErr)
 }
 

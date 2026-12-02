@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
@@ -22,6 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -697,4 +699,43 @@ func TestModelGuardrailDeduplicationAuthorizationRecursionAndPlayground(t *testi
 			t.Fatalf("playground classifier envelope mismatch: eval=%+v parent=%+v", eval, parent)
 		}
 	})
+}
+
+func TestStandaloneGuardrailsCountRequestsWithoutUpstreamTime(t *testing.T) {
+	t.Parallel()
+	metrics := telemetry.NewBusinessMetrics(1000, nil)
+	h := newHarness(t, Config{}, Dependencies{Business: metrics})
+	a := h.rt.keys[fullKey]
+	a.Policy.Scopes = []string{"guardrails"}
+	a.ProjectID = new("installation")
+	installTestGuardrail(t, h, guardrailpolicy.Input, guardrailpolicy.Redact, "builtin.pii", `{"categories":["pii.email"]}`)
+	h.rt.keys[fullKey] = a
+	for _, tc := range []struct {
+		key, body string
+		status    int
+	}{{"", "{", http.StatusUnauthorized}, {fullKey, "{", http.StatusBadRequest}, {fullKey, `{"policy_revision_id":"policy-revision","phase":"input","segments":[{"id":"s0","text":"hello"}]}`, http.StatusOK}} {
+		resp := h.do(t.Context(), http.MethodPost, "/v1/guardrails/apply", tc.key, []byte(tc.body), nil)
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.status {
+			t.Fatalf("guardrail response = %d, want %d", resp.StatusCode, tc.status)
+		}
+	}
+	h.sink.await(t, 1)
+	families := gatherBusiness(t, metrics)
+	for _, kind := range []string{"auth", "client"} {
+		sample := businessSample(t, families, "olp_requests_total", prometheus.Labels{"operation": "guardrail", "route": "", "status_class": "4xx", "error_kind": kind})
+		if sample.GetCounter().GetValue() != 1 {
+			t.Fatalf("guardrail %s refusals = %v", kind, sample)
+		}
+	}
+	local := businessSample(t, families, "olp_requests_total", prometheus.Labels{"operation": "guardrail", "route": "guardrails", "status_class": "2xx", "error_kind": ""})
+	if local.GetCounter().GetValue() != 1 {
+		t.Fatalf("local guardrail requests = %v", local)
+	}
+	for _, family := range families {
+		switch family.GetName() {
+		case "olp_attempts_total", "olp_gateway_overhead_seconds":
+			t.Fatalf("local guardrail recorded upstream work: %s", family.GetName())
+		}
+	}
 }

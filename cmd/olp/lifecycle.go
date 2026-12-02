@@ -236,7 +236,7 @@ func (r *running) publicListener() []listenerConfig {
 		Inference:        r.inferencePool,
 		Management:       r.managementPool,
 		InferenceEnabled: c.Mode.Inference(),
-		Reject:           rejectPublic,
+		Reject:           r.rejectOverload,
 	}
 	handler := Perimeter(c.PublicOrigin, managementNetwork(c.ManagementAllowedCIDRs, c.TrustedProxyCIDRs, pools.Wrap(r.traces.Middleware(r.stores.installation)(r.public))))
 	return []listenerConfig{{name: "public", address: c.ListenAddr, handler: handler}}

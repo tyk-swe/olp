@@ -3,8 +3,10 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -155,4 +157,28 @@ func TestBusinessMetricsHistogramBucketsAreMonotonicUnderConcurrency(t *testing.
 	}
 	close(done)
 	writers.Wait()
+}
+
+func TestRequestSeriesAtCapKeepCountingAndShareHistogramsAcrossKeys(t *testing.T) {
+	t.Parallel()
+	metrics := NewBusinessMetrics(17, []string{"key"})
+	for _, key := range []string{"a", "b", "c", "a"} {
+		metrics.Request(BusinessLabels{Route: "chat", Key: key}, "generation", 200, "", time.Second)
+	}
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(metrics)
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(`
+# HELP olp_metrics_series_active Business metric sample series admitted under the cap.
+# TYPE olp_metrics_series_active gauge
+olp_metrics_series_active 17
+# HELP olp_metrics_series_overflow_total Observations refused because admitting new series would exceed the cap.
+# TYPE olp_metrics_series_overflow_total counter
+olp_metrics_series_overflow_total 1
+# HELP olp_requests_total Completed gateway requests.
+# TYPE olp_requests_total counter
+olp_requests_total{error_kind="",key="a",operation="generation",route="chat",status_class="2xx"} 2
+olp_requests_total{error_kind="",key="b",operation="generation",route="chat",status_class="2xx"} 1
+`), "olp_metrics_series_active", "olp_metrics_series_overflow_total", "olp_requests_total"); err != nil {
+		t.Fatal(err)
+	}
 }

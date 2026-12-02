@@ -149,6 +149,11 @@ func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint str
 	return conn, nil
 }
 
+func (s *Server) EndRelay(x *Call) {
+	fact := x.LastAttemptFact()
+	fact.Duration = s.Now().Sub(fact.StartedAt)
+}
+
 func upstreamResponseError(resp *http.Response) *wire.UpstreamError {
 	if resp == nil || resp.Body == nil {
 		return nil

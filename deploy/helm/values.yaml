@@ -256,7 +256,7 @@ topologySpreadConstraints: []
 
 metrics:
   tenantLabels: ""
-  seriesCap: 5000
+  seriesCap: 20000
 
 monitoring:
   enabled: false
@@ -273,6 +273,14 @@ monitoring:
     exportDeliveryFailedThreshold: 0
     exportPendingThreshold: 500
     captureFailedThreshold: 0
+    slo:
+      availability:
+        enabled: false
+        objective: 0.999
+      latency:
+        enabled: false
+        quantile: 0.95
+        seconds: 5
 
 networkPolicy:
   enabled: false

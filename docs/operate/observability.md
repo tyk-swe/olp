@@ -150,10 +150,15 @@ Accepted spans insert idempotently into `olp.trace_spans` deduplicated by `(proj
 
 Outbound trace spans carry the OpenTelemetry GenAI attributes for operation, provider, requested model (the route slug), response model, token usage, and finish reasons at the schema version documented in the [configuration reference](configuration.md#runtime-variables). Content stays out of trace spans, while payload-capture policies targeting OTLP send captured data as separate OTLP log records.
 
-Prometheus scrapes on private port 9090 expose bounded process-local business series (`internal/platform/telemetry/business.go`). Opt in to `project`, `key`, or `end_user` tenant labels through `OLP_METRICS_TENANT_LABELS`. Active sample series stay bounded by `OLP_METRICS_SERIES_CAP` (default 5,000, where each histogram counts its buckets plus three series), refusing new series once full and incrementing `olp_metrics_series_overflow_total`. Cost series approximate the exact-decimal ledger stored in PostgreSQL and must not replace accounting totals.
+Prometheus scrapes on private port 9090 expose bounded process-local business series (`internal/platform/telemetry/business.go`). Opt in to `project`, `key`, or `end_user` tenant labels through `OLP_METRICS_TENANT_LABELS`. Active sample series stay bounded by `OLP_METRICS_SERIES_CAP` (default 20,000, where each histogram counts its buckets plus three series), refusing new series once full and incrementing `olp_metrics_series_overflow_total`. Cost series approximate the exact-decimal ledger stored in PostgreSQL and must not replace accounting totals.
 
 | Metric | Type | Labels | Purpose |
 | --- | --- | --- | --- |
+| `olp_requests_total` | Counter | `route`, `operation`, `status_class`, `error_kind` (plus opt-in tenant labels) | Completed requests, including refusals before dispatch |
+| `olp_request_duration_seconds` | Histogram | `route`, `outcome` | Request wall time, including streaming, queue wait and fallback |
+| `olp_attempts_total` | Counter | `route`, `provider_kind`, `outcome_class`, `upstream_status_class` (plus opt-in tenant labels) | Upstream attempts including retries and fallback |
+| `olp_attempt_duration_seconds` | Histogram | `route`, `provider_kind`, `outcome_class` | Wall time of individual attempts |
+| `olp_gateway_overhead_seconds` | Histogram | `route` | Time outside upstream attempts and admission queue waits for requests that dispatched |
 | `olp_tokens_total` | Counter | `route`, `provider_kind`, `direction` (plus opt-in tenant labels) | Observed provider attempt tokens (`input` or `output`), omitting unknown usage |
 | `olp_cost_total` | Counter | `route`, `currency` (plus opt-in tenant labels) | Approximate process-local cost from pinned attempt prices |
 | `olp_time_to_first_token_seconds` | Histogram | `route` (plus opt-in tenant labels) | Time to first meaningful streaming output token |
@@ -165,6 +170,12 @@ Prometheus scrapes on private port 9090 expose bounded process-local business se
 | `olp_cache_errors_total` | Counter | `route` (plus opt-in tenant labels) | Response cache operations that encountered backend failures |
 | `olp_metrics_series_active` | Gauge | None | Business metric sample series currently admitted under `OLP_METRICS_SERIES_CAP` |
 | `olp_metrics_series_overflow_total` | Counter | None | Observations refused because admitting new series would exceed the series cap |
+
+Request and overhead series count caller traffic. Internal work such as a shadow request contributes its provider attempts. A request refused before route resolution has an empty `route`. Client disconnects count as `4xx` and successful WebSocket upgrades as `2xx`. The `error_kind` label is empty on success. Failures use `client`, `auth`, `limit`, `budget`, `guardrail`, `upstream`, `timeout`, `cancelled` or `internal`. An attempt with no upstream response has an empty `upstream_status_class`. Cache replays and refused target reservations create no upstream attempt sample.
+
+With 50 routes reporting both request outcomes, the request histogram uses 50 × 2 × 15 = 1,500 series. Three provider kinds with one attempt outcome per route use another 50 × 3 × 15 = 2,250 series. Each additional attempt outcome consumes another 15 per route and provider kind that observes it. Overhead costs 50 × 13 = 650 series. These three histograms omit tenant labels. Set `OLP_METRICS_SERIES_CAP=5000` to keep the previous limit.
+
+The Grafana route panels aggregate rates across replicas. Availability is the fraction of all completed requests that succeeded, including client errors and cancellations in the denominator. To alert on availability, set `monitoring.rules.slo.availability.enabled` in the Helm values. The `objective` is the desired success fraction, default 0.999. Fast burn fires above 14.4 times the allowed failure fraction over both 1h and 5m, slow burn above 6 times over both 6h and 30m. Set `monitoring.rules.slo.latency.enabled` to alert when a route's 5m latency quantile stays above its objective for 5m. The default `quantile` is 0.95 and the default `seconds` is 5. Both require `monitoring.enabled` and `monitoring.rules.enabled`.
 
 ### Export, capture, admission queue, and shadow metrics
 

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -17,6 +19,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -27,6 +31,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -319,7 +324,8 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, Config{})
+			metrics := telemetry.NewBusinessMetrics(1000, nil)
+			h := newHarness(t, Config{}, Dependencies{Business: metrics})
 			h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
 				for id, provider := range snapshot.Providers {
 					provider.Kind, provider.ProfileID, provider.ProfileRevision, provider.VendorID = "bedrock", "bedrock-converse", connectors.ProfileRevision, ""
@@ -357,6 +363,17 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 			env := h.sink.last(t)
 			if env.Outcome != tc.outcome || env.ErrorClass != tc.errorClass || len(env.Attempts) != 1 || env.Attempts[0].Class != tc.class {
 				t.Fatalf("outcome=%q error=%q attempts=%+v", env.Outcome, env.ErrorClass, env.Attempts)
+			}
+			if tc.class == ClassCancelled {
+				families := gatherBusiness(t, metrics)
+				sample := businessSample(t, families, "olp_requests_total", prometheus.Labels{"route": routeSlug, "operation": env.Operation, "error_kind": "cancelled", "status_class": "4xx"})
+				if sample.GetCounter().GetValue() != 1 {
+					t.Fatalf("cancelled requests = %v", sample)
+				}
+				duration := businessSample(t, families, "olp_request_duration_seconds", prometheus.Labels{"route": routeSlug, "outcome": "error"})
+				if duration.GetHistogram().GetSampleCount() != 1 {
+					t.Fatalf("cancelled request duration = %v", duration)
+				}
 			}
 		})
 	}
@@ -719,4 +736,96 @@ func TestRealtimeCallAdmissionHonorsRequestedPriority(t *testing.T) {
 			}
 		})
 	}
+}
+
+func BenchmarkUnaryRequest(b *testing.B) {
+	h := newHarness(b, Config{}, Dependencies{Business: telemetry.NewBusinessMetrics(20000, nil)})
+	b.ReportAllocs()
+	body := []byte(`{"model":"team-chat","messages":[{"role":"user","content":"hi"}]}`)
+	for b.Loop() {
+		resp := h.do(b.Context(), http.MethodPost, "/v1/chat/completions", fullKey, body, nil)
+		_, err := io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			b.Fatalf("status %d, read %v", resp.StatusCode, err)
+		}
+	}
+}
+
+func TestCompletedRequestMetricsIncludeFallbackAndRefusals(t *testing.T) {
+	t.Parallel()
+	metrics := telemetry.NewBusinessMetrics(1000, []string{"key"})
+	h := newHarness(t, Config{}, Dependencies{Business: metrics})
+	h.chat(fullKey, nil)
+	h.mock.set("a", failingProvider)
+	h.chat(fullKey, nil)
+	h.chat("invalid", nil)
+	envs := h.sink.await(t, 3)
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(metrics)
+	want := fmt.Sprintf(`
+# HELP olp_requests_total Completed gateway requests.
+# TYPE olp_requests_total counter
+olp_requests_total{error_kind="",key="%s",operation="generation",route="%s",status_class="2xx"} 2
+olp_requests_total{error_kind="auth",key="",operation="generation",route="",status_class="4xx"} 1
+# HELP olp_attempts_total Upstream attempts.
+# TYPE olp_attempts_total counter
+olp_attempts_total{key="%s",outcome_class="success",provider_kind="openai_compatible",route="%s",upstream_status_class="2xx"} 2
+olp_attempts_total{key="%s",outcome_class="upstream_server",provider_kind="openai_compatible",route="%s",upstream_status_class="5xx"} 1
+`, h.keyID, routeSlug, h.keyID, routeSlug, h.keyID, routeSlug)
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(want), "olp_requests_total", "olp_attempts_total"); err != nil {
+		t.Fatal(err)
+	}
+
+	families := gatherBusiness(t, metrics)
+	success := businessSample(t, families, "olp_request_duration_seconds", prometheus.Labels{"route": routeSlug, "outcome": "success"}).GetHistogram()
+	failure := businessSample(t, families, "olp_request_duration_seconds", prometheus.Labels{"route": "", "outcome": "error"}).GetHistogram()
+	attempts := func(class string) *dto.Histogram {
+		return businessSample(t, families, "olp_attempt_duration_seconds", prometheus.Labels{"route": routeSlug, "provider_kind": "openai_compatible", "outcome_class": class}).GetHistogram()
+	}
+	ok, failed := attempts(ClassSuccess), attempts(ClassUpstreamServer)
+	overhead := businessSample(t, families, "olp_gateway_overhead_seconds", prometheus.Labels{"route": routeSlug}).GetHistogram()
+	if success.GetSampleCount() != 2 || failure.GetSampleCount() != 1 || ok.GetSampleCount() != 2 || failed.GetSampleCount() != 1 || overhead.GetSampleCount() != 2 {
+		t.Fatalf("duration counts request=%d/%d attempt=%d/%d overhead=%d", success.GetSampleCount(), failure.GetSampleCount(), ok.GetSampleCount(), failed.GetSampleCount(), overhead.GetSampleCount())
+	}
+	var total time.Duration
+	for _, env := range envs {
+		if env.Route == routeSlug {
+			total += env.Duration
+		}
+	}
+	if diff := math.Abs(total.Seconds() - overhead.GetSampleSum() - ok.GetSampleSum() - failed.GetSampleSum()); diff > time.Nanosecond.Seconds() {
+		t.Fatalf("request duration and its components differ by %gs", diff)
+	}
+}
+
+func gatherBusiness(t *testing.T, metrics *telemetry.BusinessMetrics) []*dto.MetricFamily {
+	t.Helper()
+	registry := prometheus.NewPedanticRegistry()
+	registry.MustRegister(metrics)
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return families
+}
+
+func businessSample(t *testing.T, families []*dto.MetricFamily, name string, want prometheus.Labels) *dto.Metric {
+	t.Helper()
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+		for _, sample := range family.GetMetric() {
+			labels := prometheus.Labels{}
+			for _, label := range sample.GetLabel() {
+				labels[label.GetName()] = label.GetValue()
+			}
+			if maps.Equal(labels, want) {
+				return sample
+			}
+		}
+	}
+	t.Fatalf("missing %s with labels %v", name, want)
+	return nil
 }
