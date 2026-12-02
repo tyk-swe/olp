@@ -31,8 +31,8 @@ func TestRouteFixtureComparisonKeepsPlainTextAndFlagsStructuredOutput(t *testing
 		handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(upstream.Close)
-	large := s.activeProviderWithModelFacts(owner, "fixture-large", upstream.URL, project, map[string]any{"context_length": 2048})
-	small := s.activeProviderWithModelFacts(owner, "fixture-small", upstream.URL, project, map[string]any{"context_length": 64})
+	large := s.activeProviderWithModelFacts(owner, "fixture-large", upstream.URL, project, "openai", map[string]any{"context_length": 2048})
+	small := s.activeProviderWithModelFacts(owner, "fixture-small", upstream.URL, project, "openai", map[string]any{"context_length": 64})
 	slug := uniqueName("fixture-route")
 	content := map[string]any{
 		"slug": slug, "project_id": project, "operations": []string{"generation"}, "overall_timeout_ms": 5000, "max_attempts": 1,
