@@ -147,8 +147,9 @@ whose classifier makes requests of its own.
 
 For a Chat Completions target, certify streaming generation on the Anthropic
 surface and publish a transformed route. Keep the base URL and API key above
-and pass its slug as the model. Claude Code 2.1.334 completed a session with
-successful and failed file reads using this configuration:
+and pass its slug as the model. Claude Code 2.1.334 completed a session against
+the local fixture vendor with both successful and failed file reads using this
+configuration:
 
 ```sh
 MAX_THINKING_TOKENS=0 claude --bare --model assistant --permission-mode default \
