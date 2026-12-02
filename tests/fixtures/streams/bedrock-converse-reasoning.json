@@ -1,0 +1,11 @@
+[
+  {"event":"messageStart","payload":{"role":"assistant"}},
+  {"event":"contentBlockDelta","payload":{"contentBlockIndex":0,"delta":{"reasoningContent":{"text":"pl"}}}},
+  {"event":"contentBlockDelta","payload":{"contentBlockIndex":0,"delta":{"reasoningContent":{"text":"an"}}}},
+  {"event":"contentBlockDelta","payload":{"contentBlockIndex":0,"delta":{"reasoningContent":{"signature":"opaque-signature"}}}},
+  {"event":"contentBlockStop","payload":{"contentBlockIndex":0}},
+  {"event":"contentBlockDelta","payload":{"contentBlockIndex":1,"delta":{"text":"answer"}}},
+  {"event":"contentBlockStop","payload":{"contentBlockIndex":1}},
+  {"event":"messageStop","payload":{"stopReason":"end_turn"}},
+  {"event":"metadata","payload":{"usage":{"inputTokens":3,"outputTokens":4,"totalTokens":7},"metrics":{"latencyMs":5}}}
+]

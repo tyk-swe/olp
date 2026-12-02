@@ -192,8 +192,8 @@ protocol path with their own adapter compatibility shaping.
 
 The documented Claude `?beta=true` transport flag is accepted and removed before
 the Codex request is sent. A failed tool call sends its original result text to
-Codex and drops the Messages `is_error` flag. Signed thinking, opaque reasoning
-state, media, beta headers, unknown query
+Codex and drops the Messages `is_error` flag. Messages replies omit Codex public
+reasoning summaries. Signed thinking, opaque reasoning state, media, beta headers, unknown query
 fields, stop sequences and other unsupported required semantics are refused.
 Cancellation and partial upstream failures end the attempt without replay or a
 successful Messages terminal event. Missing terminal usage remains unknown in

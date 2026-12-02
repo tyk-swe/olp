@@ -57,15 +57,22 @@ func (g *Stream) rewriteGemini(root map[string]any) error {
 	return nil
 }
 
-func geminiFields(doc oif.Document) ([]field, error) {
+func geminiFields(doc oif.Document, translated bool) ([]field, error) {
 	var fields []field
 	candidates, _ := doc.Root().Lookup("candidates")
 	for i, candidate := range candidates.Elements() {
 		prefix := "gemini_" + index(candidate, i) + "_"
 		content, _ := candidate.Lookup("content")
 		parts, _ := content.Lookup("parts")
-		for j := range parts.Elements() {
-			fields = append(fields, text(doc, prefix+strconv.Itoa(j), "/candidates/"+strconv.Itoa(i)+"/content/parts/"+strconv.Itoa(j)+"/text", false)...)
+		for j, part := range parts.Elements() {
+			id := prefix + strconv.Itoa(j)
+			if translated {
+				id = prefix + "text"
+				if value, ok := part.Lookup("thought"); ok && value.Raw() == "true" {
+					id = prefix + "reasoning"
+				}
+			}
+			fields = append(fields, text(doc, id, "/candidates/"+strconv.Itoa(i)+"/content/parts/"+strconv.Itoa(j)+"/text", false)...)
 		}
 		if reason, ok := candidate.Lookup("finishReason"); ok && reason.Kind() == oif.String {
 			fields = append(fields, field{id: prefix, complete: true})

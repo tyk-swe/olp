@@ -155,7 +155,10 @@ func TestInputOfFiltersAndClonesKnownInputFields(t *testing.T) {
 		"model":    json.RawMessage(`"route-a"`),
 		"prompt":   nil,
 	}
-	got := inputOf(doc)
+	got, ok := inputOf(doc)
+	if !ok {
+		t.Fatal("inputOf rejected ordinary input")
+	}
 	if len(got) != 1 || string(got["messages"]) != string(orig) {
 		t.Fatalf("inputOf = %v, want only messages", got)
 	}
@@ -165,5 +168,58 @@ func TestInputOfFiltersAndClonesKnownInputFields(t *testing.T) {
 	}
 	if key := objectKey("0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"); key != "captures/0192cf87d4ab7f2ea8b1c2d3e4f50607.jsonl" {
 		t.Fatalf("objectKey = %q", key)
+	}
+}
+
+func TestInputOfRemovesReasoningHistoryWithoutRemovingOrdinaryContent(t *testing.T) {
+	t.Parallel()
+	doc := map[string]json.RawMessage{
+		"messages": json.RawMessage(`[{"role":"assistant","content":[{"type":"thinking","thinking":"private","signature":"opaque"},{"reasoningContent":{"reasoningText":{"text":"private","signature":"opaque"}}},{"type":"redacted_thinking","data":"opaque"},{"type":"text","text":"answer"}],"reasoning_content":"private","tool_calls":[{"id":"call","function":{"name":"lookup","arguments":"{\"thoughtSignature\":\"user text\"}"}}]},{"role":"user","content":"ordinary reasoning_content text"}]`),
+		"input":    json.RawMessage(`[{"type":"reasoning","summary":[{"type":"summary_text","text":"private"}],"encrypted_content":"opaque"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}]`),
+		"contents": json.RawMessage(`[{"role":"model","parts":[{"text":"private","thought":true},{"text":"","thoughtSignature":"opaque"},{"text":"answer","thoughtSignature":"opaque"},{"functionCall":{"name":"lookup","args":{"q":"ordinary thoughtSignature text"}},"thoughtSignature":"opaque"}]},{"role":"user","parts":[{"text":"ordinary thought true text"}]}]`),
+	}
+	got, ok := inputOf(doc)
+	if !ok {
+		t.Fatal("inputOf rejected removable reasoning history")
+	}
+	if bytes := []byte(got["messages"]); json.Valid(bytes) != true || strings.Contains(string(bytes), "private") || strings.Contains(string(bytes), "redacted_thinking") || strings.Contains(string(bytes), "reasoningContent") || !strings.Contains(string(bytes), "answer") || !strings.Contains(string(bytes), `{\"thoughtSignature\":\"user text\"}`) {
+		t.Fatalf("messages filtering wrong: %s", bytes)
+	}
+	if bytes := []byte(got["input"]); strings.Contains(string(bytes), "reasoning") || strings.Contains(string(bytes), "private") || !strings.Contains(string(bytes), "hello") {
+		t.Fatalf("input filtering wrong: %s", bytes)
+	}
+	if bytes := []byte(got["contents"]); strings.Contains(string(bytes), "private") || strings.Contains(string(bytes), `"thought":true`) || strings.Contains(string(bytes), `"thoughtSignature"`) || !strings.Contains(string(bytes), "answer") || !strings.Contains(string(bytes), "ordinary thoughtSignature text") || !strings.Contains(string(bytes), "ordinary thought true text") {
+		t.Fatalf("contents filtering wrong: %s", bytes)
+	}
+}
+
+func TestInputOfFiltersEscapedReasoningShapesAndPreservesPrimitives(t *testing.T) {
+	t.Parallel()
+	doc := map[string]json.RawMessage{
+		"messages": json.RawMessage(`[{"role":"assistant","content":[{"type":"think\u0069ng","thinking":"private"},{"type":"text","text":"answer"}]}]`),
+		"input":    json.RawMessage(`[1,"text",[1,2],{"type":"reason\u0069ng","summary":[{"type":"summary_text","text":"private"}]}]`),
+		"contents": json.RawMessage(`[{"role":"model","parts":[{"text":"private","thought":true},7,"kept",{"text":"answer","thoughtSignature":"opaque"}]}]`),
+	}
+	got, ok := inputOf(doc)
+	if !ok {
+		t.Fatal("inputOf rejected escaped reasoning shapes")
+	}
+	if strings.Contains(string(got["messages"]), "private") || !strings.Contains(string(got["messages"]), "answer") {
+		t.Fatalf("escaped thinking block survived: %s", got["messages"])
+	}
+	if string(got["input"]) != `[1,"text",[1,2]]` {
+		t.Fatalf("input primitives changed: %s", got["input"])
+	}
+	if strings.Contains(string(got["contents"]), "private") || strings.Contains(string(got["contents"]), "thoughtSignature") || !strings.Contains(string(got["contents"]), "answer") || !strings.Contains(string(got["contents"]), "7") || !strings.Contains(string(got["contents"]), "kept") {
+		t.Fatalf("contents filtering wrong: %s", got["contents"])
+	}
+
+	scalar := json.RawMessage(`"ordinary input"`)
+	got, ok = inputOf(map[string]json.RawMessage{"input": scalar})
+	if !ok || string(got["input"]) != string(scalar) {
+		t.Fatalf("scalar input changed ok=%t value=%s", ok, got["input"])
+	}
+	if _, ok = inputOf(map[string]json.RawMessage{"input": json.RawMessage(`[}`)}); ok {
+		t.Fatal("malformed input was exported unfiltered")
 	}
 }

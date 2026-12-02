@@ -22,6 +22,7 @@ type Config struct {
 	Family        wire.Format
 	Window        int
 	Strict        bool
+	Translated    bool
 	ToolContext   context.Context
 	Record        func([]guardrailpolicy.Evidence)
 }
@@ -44,7 +45,7 @@ func New(config Config) (*Stream, error) {
 	}
 	if !config.Strict {
 		s.SegmentRewriter(func(frame []byte, texts map[string]string) ([]byte, error) {
-			return rewriteFrame(config.Family, frame, texts)
+			return config.rewriteFrame(frame, texts)
 		})
 	}
 	return &Stream{stream: s, config: config, calls: map[string]*toolCall{}}, nil
@@ -137,7 +138,7 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 }
 
 func (g *Stream) pushText(ctx context.Context, frame []byte, payload []byte) ([][]byte, error) {
-	fields, err := frameFields(g.config.Family, frame, payload)
+	fields, err := g.config.frameFields(frame, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +176,7 @@ func (g *Stream) pushText(ctx context.Context, frame []byte, payload []byte) ([]
 			if g.config.Strict {
 				return nil, guardrails.ErrSurface
 			}
-			frame, err = rewriteFrame(g.config.Family, frame, changes)
+			frame, err = g.config.rewriteFrame(frame, changes)
 			if err != nil {
 				return nil, err
 			}

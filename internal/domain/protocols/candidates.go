@@ -20,7 +20,7 @@ func supportsCandidates(family wire.Format) bool {
 	return family == wire.Chat || family == wire.Gemini || family == wire.GeminiStream
 }
 
-func translateCandidates(encodedWire, target wire.Format, body []byte, route string) ([]byte, error) {
+func translateCandidates(encodedWire, target wire.Format, body []byte, route string, showReasoning bool) ([]byte, error) {
 	source, err := object(body)
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func translateCandidates(encodedWire, target wire.Format, body []byte, route str
 		if err != nil {
 			return nil, err
 		}
-		out, _ := object(renderCompletion(c, target, route))
+		out, _ := object(renderCompletion(c, target, route, showReasoning))
 		items := arr(out[candidateField(target)])
 		entry, _ := object(items[0])
 		entry["index"] = raw(index)
@@ -69,6 +69,7 @@ type candidateStream struct {
 	route           string
 	limit, retained int
 	includeUsage    bool
+	showReasoning   bool
 	emit            wire.Emit
 	children        map[int]*streamTranslator
 	finishes        map[int]string
@@ -78,7 +79,7 @@ func (m *candidateStream) child(index int) *streamTranslator {
 	if t := m.children[index]; t != nil {
 		return t
 	}
-	t := newStreamTranslator(m.source, m.target, m.route, m.limit, false, m.emit)
+	t := newStreamTranslator(m.source, m.target, m.route, m.limit, false, m.emit, m.showReasoning)
 	t.candidateIndex = index
 	t.suppressDone = true
 	t.retained = &m.retained

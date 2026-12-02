@@ -56,6 +56,11 @@ func (t *streamTranslator) chatChoiceVal(choice oif.Value) error {
 	if delta.Kind() != oif.Object {
 		return nil
 	}
+	if reasoning := valueStr(field(delta, "reasoning_content")); reasoning != "" {
+		if e := t.reasoningDelta(reasoning); e != nil {
+			return e
+		}
+	}
 	if refusal := valueStr(field(delta, "refusal")); refusal != "" {
 		if e := t.refusalDelta(refusal); e != nil {
 			return e
@@ -103,10 +108,7 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 			}
 		}
 		index, _ := valuePosition(field(root, "output_index"))
-		if err := t.responseItemSnapshotVal(index, item); err != nil {
-			return err
-		}
-		return nil
+		return t.responseItemSnapshotVal(index, item)
 	case "response.completed", "response.incomplete":
 		response := field(root, "response")
 		if t.target == wire.Anthropic || t.target == wire.Chat {
@@ -121,6 +123,19 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 			}
 		}
 		return nil
+	case "response.reasoning_summary_text.delta":
+		outputIndex, summaryIndex := responseSummaryIndexes(root)
+		return t.responseReasoningDelta(outputIndex, summaryIndex, valueStr(field(root, "delta")))
+	case "response.reasoning_summary_text.done":
+		outputIndex, summaryIndex := responseSummaryIndexes(root)
+		return t.responseReasoningSnapshot(outputIndex, summaryIndex, valueStr(field(root, "text")))
+	case "response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
+		outputIndex, summaryIndex := responseSummaryIndexes(root)
+		part := field(root, "part")
+		if valueStr(field(part, "type")) != "summary_text" {
+			return nil
+		}
+		return t.responseReasoningSnapshot(outputIndex, summaryIndex, valueStr(field(part, "text")))
 	case "response.refusal.delta":
 		index, _ := valuePosition(field(root, "output_index"))
 		return t.responseRefusalDelta(index, valueStr(field(root, "delta")))
@@ -133,6 +148,10 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 			if err := validateResponsesItemValue(item); err != nil {
 				return err
 			}
+		}
+		if valueStr(field(item, "type")) == "reasoning" {
+			index, _ := valuePosition(field(root, "output_index"))
+			return t.responseReasoningItemSnapshot(index, item)
 		}
 		if valueStr(field(item, "type")) == "function_call" {
 			index, _ := valuePosition(field(root, "output_index"))
@@ -149,6 +168,8 @@ func (t *streamTranslator) responseItemSnapshotVal(index int, item oif.Value) er
 	switch valueStr(field(item, "type")) {
 	case "function_call":
 		return t.responseToolSnapshotValues(index, valueStr(field(item, "call_id")), valueStr(field(item, "name")), valueStr(field(item, "arguments")))
+	case "reasoning":
+		return t.responseReasoningItemSnapshot(index, item)
 	case "message":
 		var text, refusal strings.Builder
 		content := field(item, "content")
@@ -187,9 +208,18 @@ func validateResponsesItemValue(item oif.Value) error {
 			m := item.MemberAt(i)
 			switch m.Name {
 			case "type", "id", "status":
+			case "encrypted_content":
+				if m.Value.Kind() != oif.Null {
+					return protocolError("unrepresentable translated reasoning state")
+				}
 			case "summary":
-				if m.Value.Kind() != oif.Array || m.Value.Len() != 0 {
+				if m.Value.Kind() != oif.Array {
 					return protocolError("unrepresentable translated reasoning summary")
+				}
+				for i := range m.Value.Len() {
+					if !validResponsesSummaryPart(m.Value.Elem(i)) {
+						return protocolError("unrepresentable translated reasoning summary")
+					}
 				}
 			default:
 				return protocolError("unrepresentable translated reasoning state")
@@ -227,6 +257,8 @@ func (t *streamTranslator) anthropicFrameVal(root oif.Value) error {
 		switch valueStr(field(b, "type")) {
 		case "text":
 			return t.textDelta(valueStr(field(b, "text")))
+		case "thinking":
+			return t.reasoningDelta(valueStr(field(b, "thinking")))
 		case "tool_use":
 			input := ""
 			if inVal := field(b, "input"); inVal.Kind() == oif.Object && inVal.Len() > 0 {
@@ -239,6 +271,8 @@ func (t *streamTranslator) anthropicFrameVal(root oif.Value) error {
 		switch valueStr(field(d, "type")) {
 		case "text_delta":
 			return t.textDelta(valueStr(field(d, "text")))
+		case "thinking_delta":
+			return t.reasoningDelta(valueStr(field(d, "thinking")))
 		case "input_json_delta":
 			return t.toolDelta(index, "", "", valueStr(field(d, "partial_json")))
 		}
@@ -269,11 +303,13 @@ func (t *streamTranslator) geminiCandidateVal(candidate oif.Value) error {
 	parts := field(content, "parts")
 	for i := range parts.Len() {
 		part := parts.Elem(i)
-		if field(part, "thought").Raw() != "true" {
-			if text := valueStr(field(part, "text")); text != "" {
-				if e := t.textDelta(text); e != nil {
+		if text := valueStr(field(part, "text")); text != "" {
+			if field(part, "thought").Raw() == "true" {
+				if e := t.reasoningDelta(text); e != nil {
 					return e
 				}
+			} else if e := t.textDelta(text); e != nil {
+				return e
 			}
 		}
 		if call := field(part, "functionCall"); presentValue(call) {
@@ -308,6 +344,11 @@ func (t *streamTranslator) bedrockFrameVal(kind string, root oif.Value) error {
 		delta := field(root, "delta")
 		if text := valueStr(field(delta, "text")); text != "" {
 			if e := t.textDelta(text); e != nil {
+				return e
+			}
+		}
+		if reasoning := field(delta, "reasoningContent"); reasoning.Kind() == oif.Object {
+			if e := t.reasoningDelta(valueStr(field(reasoning, "text"))); e != nil {
 				return e
 			}
 		}
@@ -372,7 +413,7 @@ func (t *streamTranslator) finishResponses(summary *wire.Completion) error {
 			return e
 		}
 	}
-	f, _ := object(renderCompletion(summary, t.target, t.route))
+	f, _ := object(renderCompletion(summary, t.target, t.route, t.showReasoning))
 	f["output"] = raw(output)
 	kind := "response." + str(f["status"])
 	return t.send(kind, Object{"type": raw(kind), "response": raw(f)})

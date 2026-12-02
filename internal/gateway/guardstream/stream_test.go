@@ -268,3 +268,77 @@ func TestToolFastSkipDoesNotBypassEscapesResponsesDeltasOrNonObjectFrames(t *tes
 		}
 	}
 }
+
+func playTranslated(t *testing.T, action guardrailpolicy.Action, family wire.Format, frames [][]byte) run {
+	t.Helper()
+	result := run{}
+	stream, err := New(Config{
+		Engine: keywordEngine(t, action), Family: family, Window: 1 << 16, ToolContext: t.Context(), Translated: true,
+		Record: func(decisions []guardrailpolicy.Evidence) { result.recorded = append(result.recorded, decisions...) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, frame := range frames {
+		out, err := stream.Push(t.Context(), frame)
+		if err != nil {
+			result.err = err
+			return result
+		}
+		result.emitted = append(result.emitted, out)
+	}
+	out, err := stream.Finish(t.Context())
+	result.emitted, result.err = append(result.emitted, out), err
+	return result
+}
+
+func TestTranslatedChatReasoningIsGuardedAsItsOwnChannel(t *testing.T) {
+	frames := [][]byte{
+		sse(`{"choices":[{"index":0,"delta":{"reasoning_content":"it is for"}}]}`),
+		sse(`{"choices":[{"index":0,"delta":{"reasoning_content":"bidden"}}]}`),
+		sse(`{"choices":[{"index":0,"delta":{"content":"answer"}}]}`),
+		sse(`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`),
+	}
+	blocked := playTranslated(t, guardrailpolicy.Block, wire.Chat, frames)
+	if blocked.err == nil || bytes.Contains(blocked.all(), []byte("reasoning_content")) {
+		t.Fatalf("blocked reasoning escaped: err=%v out=%q", blocked.err, blocked.all())
+	}
+	redacted := playTranslated(t, guardrailpolicy.Redact, wire.Chat, frames)
+	if redacted.err != nil {
+		t.Fatal(redacted.err)
+	}
+	all := redacted.all()
+	if !bytes.Contains(all, []byte(`"reasoning_content":"it is [REDACTED]"`)) || !bytes.Contains(all, []byte(`"content":"answer"`)) || bytes.Contains(all, []byte("bidden")) {
+		t.Fatalf("reasoning redaction wrong: %q", all)
+	}
+
+	native := play(t, guardrailpolicy.Block, false, exchange{family: wire.Chat, frames: frames})
+	if native.err != nil || !bytes.Contains(native.all(), []byte("it is for")) || !bytes.Contains(native.all(), []byte("bidden")) {
+		t.Fatalf("native reasoning inspection changed: err=%v out=%q", native.err, native.all())
+	}
+}
+
+func TestTranslatedGeminiReasoningIsGuardedWithoutMergingAnswerText(t *testing.T) {
+	harmlessBoundary := [][]byte{
+		sse(`{"candidates":[{"content":{"parts":[{"text":"it is for","thought":true}]}}]}`),
+		sse(`{"candidates":[{"content":{"parts":[{"text":"bidden but harmless"}]},"finishReason":"STOP"}]}`),
+	}
+	got := playTranslated(t, guardrailpolicy.Block, wire.Gemini, harmlessBoundary)
+	if got.err != nil || !bytes.Contains(got.all(), []byte("bidden but harmless")) {
+		t.Fatalf("reasoning and answer channels merged: err=%v out=%q", got.err, got.all())
+	}
+
+	frames := [][]byte{
+		sse(`{"candidates":[{"content":{"parts":[{"text":"it is for","thought":true}]}}]}`),
+		sse(`{"candidates":[{"content":{"parts":[{"text":"bidden","thought":true}]}}]}`),
+		sse(`{"candidates":[{"content":{"parts":[{"text":"answer"}]},"finishReason":"STOP"}]}`),
+	}
+	redacted := playTranslated(t, guardrailpolicy.Redact, wire.Gemini, frames)
+	if redacted.err != nil {
+		t.Fatal(redacted.err)
+	}
+	all := redacted.all()
+	if !bytes.Contains(all, []byte(`"text":"it is [REDACTED]","thought":true`)) || !bytes.Contains(all, []byte(`"text":"answer"`)) || bytes.Contains(all, []byte("bidden")) {
+		t.Fatalf("Gemini reasoning redaction wrong: %q", all)
+	}
+}
