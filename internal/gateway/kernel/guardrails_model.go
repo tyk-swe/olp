@@ -27,19 +27,19 @@ import (
 )
 
 func (s *Server) EnterGuardrails(w http.ResponseWriter, r *http.Request) (*Call, bool) {
-	req := s.begin(w, r)
-	s.cors(w, r)
+	x := newCall(s.begin(w, r), wire.Chat, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", operationOverride: "guardrail"})
 	if !s.Gate.Admit(r.Context()) {
-		fault.WriteError(w, fault.Overloaded)
-		return nil, false
+		s.Refuse(x, w, fault.Overloaded)
+		return x, false
 	}
 	caller, e := s.guardrailCaller(r)
 	if e != nil {
-		fault.WriteError(w, e)
 		s.Gate.Release(r.Context())
-		return nil, false
+		s.Refuse(x, w, e)
+		return x, false
 	}
-	return newCall(req, wire.Chat, caller, callLineage{}, callWork{operationOverride: "guardrail"}), true
+	x.callIdentity = caller
+	return x, true
 }
 
 func (s *Server) guardrailCaller(r *http.Request) (callIdentity, *fault.Error) {

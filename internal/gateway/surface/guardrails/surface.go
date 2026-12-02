@@ -24,7 +24,7 @@ func (s surface) apply(w http.ResponseWriter, r *http.Request) {
 	defer s.kernel.Gate.Release(r.Context())
 	var in guardrails.Application
 	if err := httpwire.DecodeUnique(r, &in, guardrails.MaxContentBytes); err != nil {
-		fault.WriteError(w, fault.InvalidRequest("invalid_request", "Supply a policy revision, phase and bounded text segments.", nil))
+		s.kernel.Refuse(x, w, fault.InvalidRequest("invalid_request", "Supply a policy revision, phase and bounded text segments.", nil))
 		return
 	}
 	applied, e := s.kernel.ApplyGuardrails(r.Context(), w.Header(), x, in)
