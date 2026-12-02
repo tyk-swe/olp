@@ -238,11 +238,11 @@ func decodeGeminiAudioPart(inline *geminiInlineData, format string, usage *Image
 		}
 		audio = audio[44:]
 	case !wav && format == "wav":
-		rate, err := strconv.Atoi(params["rate"])
+		rate, err := strconv.ParseInt(params["rate"], 10, 32)
 		if !strings.EqualFold(mediaType, "audio/l16") || err != nil || rate < 8000 {
 			return nil, ProtocolError("The provider audio is not 16-bit PCM of a known rate.")
 		}
-		audio = wavFromPCM(audio, rate)
+		audio = wavFromPCM(audio, uint32(rate))
 	case !wav && !strings.EqualFold(mediaType, "audio/l16"):
 		return nil, ProtocolError("The provider audio is neither WAV nor PCM.")
 	}

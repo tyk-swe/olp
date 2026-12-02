@@ -3,7 +3,9 @@ package media
 import (
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,6 +156,16 @@ func TestGeminiMediaCodec(t *testing.T) {
 	}`))
 	if failure != nil || trRes.Text != "hello" || !trRes.TextOnly {
 		t.Fatalf("unexpected gemini transcript: %+v (%v)", trRes, failure)
+	}
+}
+
+func TestGeminiSpeechRejectsRateOutsideWAVByteRateRange(t *testing.T) {
+	t.Parallel()
+	rate := strconv.FormatUint(math.MaxUint32/2+1, 10)
+	body := []byte(`{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=` + rate + `","data":"AAA="}}]}}]}`)
+	audio, failure := decodeGeminiSpeech(body, "wav")
+	if audio != nil || failure == nil || failure.Code != "provider_protocol_error" {
+		t.Fatalf("invalid WAV byte rate returned audio %v and error %v", audio, failure)
 	}
 }
 
