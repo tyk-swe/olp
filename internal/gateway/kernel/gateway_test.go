@@ -745,7 +745,7 @@ func BenchmarkUnaryRequest(b *testing.B) {
 	for b.Loop() {
 		resp := h.do(b.Context(), http.MethodPost, "/v1/chat/completions", fullKey, body, nil)
 		_, err := io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if err != nil || resp.StatusCode != http.StatusOK {
 			b.Fatalf("status %d, read %v", resp.StatusCode, err)
 		}

@@ -119,13 +119,11 @@ func (s surface) submitVideo(ctx context.Context, w http.ResponseWriter, x *kern
 	defer stopCommit()
 	if dispatchFailure != nil {
 		s.deps.Jobs.Abandon(commitCtx, reserved.ID, dispatchFailure.Class() == kernel.ClassAmbiguous)
-		e := dispatchFailure.Fault()
-		s.kernel.Finish(x, &kernel.Outcome{Err: e, Committed: dispatchFailure.Committed(), Cancelled: dispatchFailure.Class() == kernel.ClassCancelled}, e.Status)
-		fault.WriteSurfaceError(w, e, "openai")
+		s.failMediaOutcome(x, w, dispatchFailure)
 		return
 	}
 	if attachErr := s.attachCreated(commitCtx, x, reserved, result); attachErr != nil {
-		s.kernel.Finish(x, &kernel.Outcome{Err: attachErr, Committed: true}, attachErr.Status)
+		defer s.kernel.Finish(x, &kernel.Outcome{Err: attachErr, Committed: true}, attachErr.Status)
 		fault.WriteSurfaceError(w, attachErr, "openai")
 		return
 	}

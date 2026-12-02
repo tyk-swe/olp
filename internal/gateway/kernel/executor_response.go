@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/providerinvoke"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 )
 
 var ErrResponseTooLarge = providerinvoke.ErrResponseTooLarge
@@ -209,8 +210,11 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 	}
 	project := x.captureProject()
 	requestLabels := telemetry.BusinessLabels{Route: env.Route, Project: project, Key: env.KeyID, EndUser: env.EndUserDigest}
-	status, kind := requestMetricOutcome(env)
-	s.deps.Business.Request(requestLabels, env.Operation, status, kind, env.Duration)
+	caller := env.Origin == "" || env.Origin == usage.OriginCaller
+	if caller {
+		status, kind := requestMetricOutcome(env)
+		s.deps.Business.Request(requestLabels, env.Operation, status, kind, env.Duration)
+	}
 	if x.cache != nil {
 		s.deps.Business.Cache(env.Route, x.cache.result, x.cache.storedBytes, x.cache.backendIssue)
 	}
@@ -219,6 +223,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 	}
 	snapshot := x.Snapshot()
 	var attemptsDuration time.Duration
+	hasAttempt := false
 	for index := range env.Attempts {
 		fact := &env.Attempts[index]
 		route := env.Route
@@ -234,6 +239,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 		if fact.Cache == nil && !fact.AdmissionRefused {
 			s.deps.Business.Attempt(labels, fact.Class, fact.Status, fact.Duration)
 			attemptsDuration += fact.Duration
+			hasAttempt = true
 		}
 		if u := fact.Usage; u != nil && fact.UsageObserved {
 			s.deps.Business.Tokens(labels, &u.InputTokens, &u.OutputTokens)
@@ -260,13 +266,13 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 			}
 		}
 	}
-	if x.dispatched {
+	if caller && hasAttempt && x.dispatched {
 		s.deps.Business.Overhead(requestLabels, env.Duration-attemptsDuration-x.request.permit.QueueWait())
 	}
 }
 
 func requestMetricOutcome(env events.Envelope) (int, problem.ErrorKind) {
-	if env.Outcome == "cancelled" {
+	if env.Outcome == "cancelled" || env.Status == 0 && problem.Kind(env.ErrorClass) == problem.Cancelled {
 		return 499, problem.Cancelled
 	}
 	status := env.Status

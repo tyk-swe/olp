@@ -63,7 +63,7 @@ Credential secrets use mounted files. Database and Valkey URLs can be supplied i
 | `OLP_SHUTDOWN_TIMEOUT` | `30s` | Shared HTTP, metadata, delivery, and worker shutdown budget from `1ms` to `10m`. |
 | `OLP_DEPENDENCY_REQUEST_TIMEOUT` | `2s` | Per-request dependency deadline from `1ms` to `1m`. |
 | `OLP_STARTUP_TIMEOUT` | `10s` | Startup and ordinary maintenance deadline from `1ms` to `1m`. |
-| `OLP_METRICS_TENANT_LABELS` | empty | Optional comma-separated business-metric tenant labels chosen from `project`, `key`, and `end_user`. Empty keeps only route, provider kind, direction, currency, phase, action, outcome, or result labels. |
+| `OLP_METRICS_TENANT_LABELS` | empty | Optional comma-separated business-metric tenant labels chosen from `project`, `key`, and `end_user`. Empty keeps only the default labels for each metric. Request, attempt and overhead duration histograms omit tenant labels. |
 | `OLP_METRICS_SERIES_CAP` | `20000` | Per-process cap on active business-metric series from 64 to 1000000. Overflow increments `olp_metrics_series_overflow_total`. |
 
 ### External secret and ambient variables

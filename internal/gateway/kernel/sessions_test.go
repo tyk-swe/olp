@@ -155,6 +155,7 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 	defer cancel()
 	record := sessionRecord{Received: []any{}}
 	var refusal error
+	var lastFrame time.Time
 	conn, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + fullKey}}})
 	if response != nil {
 		record.Handshake = response.StatusCode
@@ -179,6 +180,7 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 			}
 			record.Received = append(record.Received, h.stable(frame))
 			if !condition.upstreamCloses && strings.Contains(string(frame), surface.final) {
+				lastFrame = h.gateway.Now()
 				conn.Close(websocket.StatusNormalClosure, "")
 				break
 			}
@@ -192,6 +194,12 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 	mu.Lock()
 	defer mu.Unlock()
 	record.Upstream, record.Dials, record.Envelopes, record.Holds = upstream, h.mock.count(surface.mock), h.envelopes(), h.ledger.Drain()
+	if !lastFrame.IsZero() {
+		attempt := h.sink.last(t).Attempts[0]
+		if attempt.StartedAt.Add(attempt.Duration).Before(lastFrame) {
+			t.Fatalf("attempt duration %s stopped before the last relay frame", attempt.Duration)
+		}
+	}
 	if record.Dials == 0 && refusal != nil {
 		record.Close, record.Reason = int(websocket.CloseStatus(refusal)), closeReason(refusal)
 	}

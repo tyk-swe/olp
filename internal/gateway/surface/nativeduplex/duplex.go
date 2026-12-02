@@ -124,6 +124,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 	}
 	upstream, observer, ce := t.dispatchSetup(ctx, client, pin, template, initial, limit)
 	if upstream != nil {
+		defer s.kernel.EndRelay(x)
 		defer upstream.Close(websocket.StatusNormalClosure, "")
 	}
 	if ce != nil {

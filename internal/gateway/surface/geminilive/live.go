@@ -121,6 +121,7 @@ func (s surface) live(w http.ResponseWriter, r *http.Request) {
 	}
 	upstream, ce := t.dispatchSetup(ctx, cancel, client, pin, setup, limit)
 	if upstream != nil {
+		defer s.kernel.EndRelay(x)
 		defer upstream.Close(websocket.StatusNormalClosure, "")
 	}
 	if ce != nil {
