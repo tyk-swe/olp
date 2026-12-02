@@ -25,6 +25,28 @@ test('a signed-out visitor reaches the console only after signing in', async ({
   await expect(page.getByRole('link', { name: owner.name })).toBeVisible();
 });
 
+test('browser Back returns to personal connections after authorization URL cleanup', async ({
+  page
+}) => {
+  await page.goto('/agents/grants?code=fixture-code&state=fixture.signature');
+  await signIn(page);
+  await expect(page).toHaveURL('/agents/grants');
+  await expect(
+    page.getByRole('button', { name: 'Complete authorization' })
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'API keys', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'API keys', exact: true })
+  ).toBeVisible();
+
+  await page.goBack();
+
+  await expect(page).toHaveURL('/agents/grants');
+  await expect(
+    page.getByRole('heading', { name: 'My connections', exact: true })
+  ).toBeVisible();
+});
+
 test('a bookmark opens the destination overview behind its own login', async ({
   page
 }) => {

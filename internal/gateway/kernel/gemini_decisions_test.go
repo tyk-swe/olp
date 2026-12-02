@@ -30,6 +30,7 @@ func TestGeminiDecisionRoute(t *testing.T) {
 		withoutUsage       bool
 		allowFetch         bool
 		blockSecret        bool
+		sharedModel        string
 	}{
 		{name: "native answers and usage", body: request, result: answer, want: http.StatusOK, calls: 1},
 		{name: "different answer key", body: request, result: strings.Replace(answer, `"access":`, `"other":`, 1), want: http.StatusBadGateway, reason: "fidelity_protocol_violation", calls: 1},
@@ -50,17 +51,29 @@ func TestGeminiDecisionRoute(t *testing.T) {
 		{name: "remote input with opt in", body: remote, result: answer, want: http.StatusOK, calls: 1, allowFetch: true},
 		{name: "input guardrail sees joined text", body: splitText, want: http.StatusBadRequest, reason: "guardrail_blocked", blockSecret: true},
 		{name: "input guardrail refuses opaque media", body: inline, want: http.StatusUnprocessableEntity, reason: "guardrail_surface_unavailable", blockSecret: true},
+		{name: "shared token quota cannot bound work", body: request, want: http.StatusBadRequest, reason: "unbounded_work_budget", sharedModel: modelA},
+		{name: "shared quota on another model does not block", body: request, result: answer, want: http.StatusOK, calls: 1, sharedModel: modelB},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, Config{InlineMedia: protocols.InlineMediaLimits{Items: 1, ItemBytes: 1, TotalBytes: 1}})
 			h.republish(func(snapshot *routing.Snapshot, a, _ routing.Provider) {
+				route := snapshot.Routes[routeSlug]
 				a.Kind, a.VendorID = connectors.KindGemini, "google"
 				a.Endpoint = h.upstream.URL + "/a/v1beta"
 				a.ProfileID, a.ProfileRevision = "gemini-decisions", connectors.ProfileRevision
 				a.Capabilities = []routing.Capability{{Model: modelA, Operation: "decision", Surface: "gemini", Mode: "unary"}}
+				if tc.sharedModel != "" {
+					route.ProjectID = new(route.ID)
+					a.ProjectID = route.ProjectID
+					a.SharedTokenQuotas = []routing.SharedTokenQuota{{Model: tc.sharedModel, Group: "decision", TokensPerMinute: 100}}
+					h.rt.mu.Lock()
+					key := h.rt.keys[fullKey]
+					key.ProjectID = route.ProjectID
+					h.rt.keys[fullKey] = key
+					h.rt.mu.Unlock()
+				}
 				snapshot.Providers[a.ID] = a
-				route := snapshot.Routes[routeSlug]
 				route.Operations, route.Targets, route.MaxAttempts = []string{"decision"}, route.Targets[:1], 1
 				route.ProviderFetchedDocuments = tc.allowFetch
 				snapshot.Routes[routeSlug] = route

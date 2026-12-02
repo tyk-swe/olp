@@ -72,6 +72,16 @@
     if (projects.data && !projects.data.some((p) => p.id === projectId))
       projectId = projects.data[0]?.id ?? '';
   });
+  $effect(() => {
+    void selected;
+    name = '';
+    projectName = '';
+  });
+  $effect(() => {
+    void selected;
+    void projectId;
+    renameProject = '';
+  });
   async function removeMember(
     email: string,
     scope: string,
@@ -206,32 +216,29 @@
           Save name
         </button>
       </form>{/if}
-    {#key selected}<AggregateBudgetPanel
-        organizationId={selected}
+    {#key selected}
+      <AggregateBudgetPanel organizationId={selected} {editable} />
+      <OrganizationMembers
+        {members}
         {editable}
-      />{/key}
-    <OrganizationMembers
-      {members}
-      {editable}
-      busy={write.busy}
-      onRemove={(member) =>
-        removeMember(member.email, 'organization', () =>
-          api.removeOrganizationMember(
-            selected,
-            member.user_id,
-            organization.etag
-          )
-        )}
-      onAdd={(memberId, memberRole) =>
-        run(() =>
-          api.putOrganizationMember(
-            selected,
-            memberId,
-            memberRole,
-            organization.etag
-          )
-        )}
-    />
+        busy={write.busy}
+        onRemove={(member) => {
+          const { id, etag } = organization;
+          return removeMember(member.email, 'organization', () =>
+            api.removeOrganizationMember(id, member.user_id, etag)
+          );
+        }}
+        onAdd={(memberId, memberRole) =>
+          run(() =>
+            api.putOrganizationMember(
+              organization.id,
+              memberId,
+              memberRole,
+              organization.etag
+            )
+          )}
+      />
+    {/key}
     <section class="card stack-card" aria-labelledby="organization-projects">
       <h2 id="organization-projects">Projects</h2>
       {#if projects.isError}<Callout tone="danger">
@@ -328,30 +335,35 @@
               Save project name
             </button>
           </form>{/if}
-        <DirectProjectMembers
-          members={directMembers}
-          {editable}
-          busy={write.busy}
-          onRemove={(member) =>
-            removeMember(member.email, 'project', () =>
-              api.removeProjectMember(
-                selected,
-                projectId,
-                member.user_id,
-                project.etag
-              )
-            )}
-          onAdd={(memberId, memberRole) =>
-            run(() =>
-              api.putProjectMember(
-                selected,
-                projectId,
-                memberId,
-                memberRole,
-                project.etag
-              )
-            )}
-        />
+        {#key project.id}
+          <DirectProjectMembers
+            members={directMembers}
+            {editable}
+            busy={write.busy}
+            onRemove={(member) => {
+              const organizationId = organization.id;
+              const { id, etag } = project;
+              return removeMember(member.email, 'project', () =>
+                api.removeProjectMember(
+                  organizationId,
+                  id,
+                  member.user_id,
+                  etag
+                )
+              );
+            }}
+            onAdd={(memberId, memberRole) =>
+              run(() =>
+                api.putProjectMember(
+                  organization.id,
+                  project.id,
+                  memberId,
+                  memberRole,
+                  project.etag
+                )
+              )}
+          />
+        {/key}
       {:else if !projects.isError}<p class="section-help">
           No projects in this organization.
         </p>{/if}

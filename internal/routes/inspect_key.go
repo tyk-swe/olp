@@ -44,7 +44,7 @@ LEFT JOIN olp.organizations o ON o.id=p.organization_id WHERE i.singleton`, rout
 	var raw []byte
 	var groups keyauthority.RouteGroups
 	var templates keyauthority.LimitTemplates
-	if err := q.QueryRow(r.Context(), `SELECT k.policy,k.expires_at,k.revoked_at,k.project_id::text,
+	if err := q.QueryRow(r.Context(), `SELECT k.policy,k.expires_at,k.revoked_at,k.paused_at,k.project_id::text,
 COALESCE(p.route_groups,'{}'::jsonb),COALESCE(p.limit_templates,'{}'::jsonb),
 k.budget_group_id::text,g.limit_template,g.requests_per_minute,g.tokens_per_minute,g.max_concurrency,
 g.daily_cost_limit::text,g.weekly_cost_limit::text,g.monthly_cost_limit::text,COALESCE(g.cost_basis,'cost'),
@@ -52,7 +52,7 @@ p.end_user_policy,COALESCE(p.attribution_policy,'{}'::jsonb),p.budget_policy,COA
 p.organization_id::text,o.budget_policy,(SELECT budget_policy FROM olp.installation WHERE singleton)
 FROM olp.api_keys k LEFT JOIN olp.budget_groups g ON g.id=k.budget_group_id
 LEFT JOIN olp.projects p ON p.id=k.project_id LEFT JOIN olp.organizations o ON o.id=p.organization_id
-WHERE k.id=$1`, key.id).Scan(&raw, &authority.ExpiresAt, &authority.RevokedAt, &authority.ProjectID,
+WHERE k.id=$1`, key.id).Scan(&raw, &authority.ExpiresAt, &authority.RevokedAt, &authority.PausedAt, &authority.ProjectID,
 		&groups, &templates, &authority.BudgetGroupID, &authority.BudgetGroupTemplate, &authority.BudgetGroupRPM,
 		&authority.BudgetGroupTPM, &authority.BudgetGroupConcurrency, &authority.BudgetGroupDailyCostLimit,
 		&authority.BudgetGroupWeeklyCostLimit, &authority.BudgetGroupMonthlyCostLimit, &authority.BudgetGroupCostBasis,

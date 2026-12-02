@@ -3,20 +3,26 @@
 package e2e_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -396,4 +402,148 @@ func TestARefusedConfigurationApplyIsNotReplayedOnceItsConflictIsResolved(t *tes
 
 	s.Want(operator, "PUT", setting, map[string]any{"value": original["value"]}, harness.ETag(drifted), http.StatusOK)
 	s.Want(operator, "POST", "/api/v1/configuration/apply", request, apply, http.StatusOK)
+}
+
+func TestPromotionReturnsThePlanBeforeCertifyingMCP(t *testing.T) {
+	t.Parallel()
+	s := startService(t)
+	owner := s.Owner()
+	const project, name = "mcp-promotion", "reviewed-server"
+	s.Want(owner, "POST", "/api/v1/projects", map[string]string{"name": project}, harness.Idempotent(), http.StatusCreated)
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer upstream.Close()
+	ref := fmt.Sprintf("mcp/%x", sha256.Sum256([]byte(promotion.TupleKey(project, name))))
+	request := func(server map[string]any) map[string]any {
+		return map[string]any{"document": map[string]any{
+			"api_version": "openllmproxy.dev/config/v2", "mcp_servers": []map[string]any{server},
+		}}
+	}
+	server := map[string]any{
+		"project": project, "name": name, "transport": "streamable_http",
+		"endpoint": upstream.URL + "/mcp", "enabled": true, "catalog_digest": strings.Repeat("0", 64),
+	}
+	blockedServer := maps.Clone(server)
+	blockedServer["credential_ref"] = ref
+	blocked := request(blockedServer)
+	plan := s.Want(owner, "POST", "/api/v1/configuration/plan", blocked, nil, http.StatusOK)
+	if got := items(plan["blockers"]); len(got) != 1 {
+		t.Fatalf("missing a destination binding should block the plan, got %v", plan)
+	}
+	refused := s.Want(owner, "POST", "/api/v1/configuration/apply", blocked, harness.Idempotent(), http.StatusConflict)
+	if !reflect.DeepEqual(refused["blockers"], plan["blockers"]) || !reflect.DeepEqual(refused["actions"], plan["actions"]) {
+		t.Errorf("apply returned a different plan, got %v, expected %v", refused, plan)
+	}
+
+	drifted := request(server)
+	drifted["expected_digest"] = strings.Repeat("0", 64)
+	refused = s.Want(owner, "POST", "/api/v1/configuration/apply", drifted, harness.Idempotent(), http.StatusConflict)
+	if conflicts := items(refused["conflicts"]); len(conflicts) != 1 || conflicts[0]["detail"] != "configuration_changed" {
+		t.Errorf("stale destination digest returned %v", refused)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Errorf("nonapplicable promotion contacted the MCP server %d times", got)
+	}
+}
+
+func TestPromotionVerifiesThePublishedAgentCard(t *testing.T) {
+	t.Parallel()
+	s := startService(t)
+	owner := s.Owner()
+	const project, name, secret = "agent-promotion", "card-check", "fixture-agent-token"
+	s.Want(owner, "POST", "/api/v1/projects", map[string]string{"name": project}, harness.Idempotent(), http.StatusCreated)
+	profile := s.Want(owner, "GET", "/api/v1/profile", nil, nil, http.StatusOK)
+	pricing := uuid.NewString()
+	if _, err := s.Pool.Exec(t.Context(), `INSERT INTO olp.pricing_revisions(id,revision,effective_at,created_by)
+		SELECT $1,coalesce(max(revision),0)+1,now(),$2 FROM olp.pricing_revisions`, pricing, profile["id"]); err != nil {
+		t.Fatal(err)
+	}
+	card := func(endpoint string) string {
+		return sameJSON(t, a2a.AgentCard{SupportedInterfaces: []*a2a.AgentInterface{
+			{URL: endpoint, ProtocolBinding: a2a.TransportProtocolJSONRPC, ProtocolVersion: a2a.Version},
+		}})
+	}
+	var requests atomic.Int32
+	var unavailable, concurrentChange atomic.Bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/agent-card.json" || r.Header.Get("Authorization") != "Bearer "+secret {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		requests.Add(1)
+		if unavailable.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if concurrentChange.Load() {
+			if _, err := s.Pool.Exec(r.Context(), `UPDATE olp.agent_publications
+				SET draft=jsonb_set(draft,'{agent,max_cost}','"3"'),etag=uuidv7() WHERE name=$1`, name); err != nil {
+				t.Errorf("change destination draft during card verification: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+		}
+		_, _ = fmt.Fprint(w, card("http://"+r.Host+"/rpc"))
+	}))
+	defer upstream.Close()
+	ref := fmt.Sprintf("agent/%x", sha256.Sum256([]byte(promotion.TupleKey(project, "agent", name))))
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(card(upstream.URL+"/rpc"))))
+	request := func(endpoint, cost string, bindings map[string]string, projects ...map[string]string) map[string]any {
+		draft := map[string]any{"name": name, "agent": map[string]any{
+			"protocol": "a2a-1.0.0", "endpoint": endpoint, "card_digest": digest,
+			"pricing_revision_id": pricing, "max_cost": cost,
+		}}
+		return map[string]any{
+			"document": map[string]any{"api_version": "openllmproxy.dev/config/v2", "projects": projects, "agent_publications": []map[string]any{
+				{"project": project, "kind": "agent", "draft": draft, "published": draft, "credential_ref": ref, "published_credential_ref": ref},
+			}},
+			"secret_bindings": bindings,
+		}
+	}
+	const applyPath = "/api/v1/configuration/apply"
+	refused := s.Want(owner, "POST", applyPath, request(upstream.URL+"/unlisted", "1", map[string]string{ref: secret}), harness.Idempotent(), http.StatusUnprocessableEntity)
+	if !strings.Contains(text(refused, "detail"), "pinned agent card") {
+		t.Errorf("promotion with an invalid agent interface returned %v", refused)
+	}
+	agents := s.Want(owner, "GET", "/api/v1/agents", nil, nil, http.StatusOK)
+	if got := items(agents["items"]); len(got) != 0 {
+		t.Fatalf("invalid card left an agent behind: %v", got)
+	}
+	s.Want(owner, "POST", applyPath, request(upstream.URL+"/rpc", "1", map[string]string{ref: secret}), harness.Idempotent(), http.StatusOK)
+	created := items(s.Want(owner, "GET", "/api/v1/agents", nil, nil, http.StatusOK)["items"])
+	if len(created) != 1 || text(created[0], "revision_id") == "" {
+		t.Fatalf("expected an agent with a selected revision, got %v", created)
+	}
+	unavailable.Store(true)
+	s.Want(owner, "POST", applyPath, request(upstream.URL+"/rpc", "1", nil, map[string]string{"name": "unrelated-project"}), harness.Idempotent(), http.StatusOK)
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("reapplying the selected revision sent %d total card requests, want 2", got)
+	}
+	projectList := items(s.Want(owner, "GET", "/api/v1/projects", nil, nil, http.StatusOK)["items"])
+	if !slices.ContainsFunc(projectList, func(project map[string]any) bool { return project["name"] == "unrelated-project" }) {
+		t.Fatalf("the card outage blocked the unrelated project: %v", projectList)
+	}
+	unavailable.Store(false)
+
+	concurrentChange.Store(true)
+	update := request(upstream.URL+"/rpc", "2", nil)
+	idempotency := harness.Idempotent()
+	conflict := s.Want(owner, "POST", applyPath, update, idempotency, http.StatusConflict)
+	conflicts := items(conflict["conflicts"])
+	if len(conflicts) != 1 || conflicts[0]["detail"] != "agent_publication_changed" || text(conflict, "digest") == "" || len(items(conflict["actions"])) == 0 {
+		t.Errorf("a concurrent change must return the full conflict plan, got %v", conflict)
+	}
+	agentPath := "/api/v1/agents/" + text(created[0], "id")
+	current := s.Want(owner, "GET", agentPath, nil, nil, http.StatusOK)
+	if current["revision_id"] != created[0]["revision_id"] || !strings.Contains(sameJSON(t, current["draft"]), `"max_cost":"3"`) {
+		t.Fatalf("rejected promotion overwrote the concurrent change or selected a revision: %v", current)
+	}
+	concurrentChange.Store(false)
+	s.Want(owner, "POST", applyPath, update, idempotency, http.StatusOK)
+	if got := requests.Load(); got != 4 {
+		t.Errorf("changed definitions sent %d total card requests, want 4", got)
+	}
 }

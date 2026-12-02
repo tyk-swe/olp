@@ -145,32 +145,27 @@ func (s server) apply(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	admitted := func(tx pgx.Tx, p authz.Principal) (authz.Principal, error) { return p, authorize(ctx, tx, p, d) }
 	ready, replayed, err := s.ready(r, d, requestPrint, admitted)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return applyReply(httpkit.Reply{}, err)
 	}
 	if replayed != nil {
 		return *replayed, nil
 	}
 	reply, err := access.Mutate(s.access, r, requestPrint, admitted, func(tx pgx.Tx, p authz.Principal, _ authz.Principal) (httpkit.Reply, access.Event, error) {
-		result, err := evaluate(ctx, tx, d)
+		result, err := applicable(ctx, tx, d)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if len(result.Conflicts) > 0 || len(result.Blockers) > 0 {
-			return httpkit.Reply{}, access.Event{}, notApplicable{
-				Type:                      "https://openllmproxy.dev/problems/configuration_not_applicable",
-				Title:                     http.StatusText(http.StatusConflict),
-				Status:                    http.StatusConflict,
-				Detail:                    "The artifact cannot be applied while conflicts or blockers remain.",
-				ConfigurationPlanResponse: result,
-			}
-		}
 		for _, step := range s.appliers(d, ptr.Value(ready), r) {
 			if err := step(ctx, tx, p); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
+				return httpkit.Reply{}, access.Event{}, applyConflict(result, err)
 			}
 		}
 		return httpkit.OK(result), access.Event{Action: "configuration.apply", Resource: "configuration", ID: result.Digest}, nil
 	})
+	return applyReply(reply, err)
+}
+
+func applyReply(reply httpkit.Reply, err error) (httpkit.Reply, error) {
 	// A refusal changes nothing and is never stored for replay, so the same
 	// Idempotency-Key applies the artifact once its conflicts are resolved.
 	if refused, ok := errors.AsType[notApplicable](err); ok {
@@ -186,6 +181,9 @@ func (s server) ready(r *http.Request, d desired, requestPrint fingerprint, admi
 	p, replayed, err := access.Preflight(s.access, r, requestPrint, admitted)
 	if err != nil || replayed != nil {
 		return nil, replayed, err
+	}
+	if _, err := applicable(r.Context(), s.access.Pool, d); err != nil {
+		return nil, nil, err
 	}
 	ready, err := s.prepare(r.Context(), p, d)
 	return &ready, nil, err
@@ -253,11 +251,15 @@ func (s server) prepare(ctx context.Context, p authz.Principal, d desired) (prep
 	if err != nil {
 		return prepared{}, err
 	}
-	return prepared{workload: workload, servers: servers}, nil
+	publications, err := agentpublication.Prepare(ctx, s.access.Pool, p, d.publications, d.bindings, s.publications)
+	if err != nil {
+		return prepared{}, err
+	}
+	return prepared{workload: workload, servers: servers, publications: publications}, nil
 }
 
 func (d desired) needsPrepare() bool {
-	return d.identity.NeedsPrepare() || len(d.servers) > 0
+	return d.identity.NeedsPrepare() || len(d.servers) > 0 || agentpublication.NeedsPrepare(d.publications)
 }
 
 func authorize(ctx context.Context, q database.Queryer, p authz.Principal, d desired) error {

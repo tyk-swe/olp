@@ -68,7 +68,7 @@ func refuseShape(entry contract.ConfigurationAgentPublication, ref promotion.Ref
 		return problem.Invalid("agent_publications.credential_ref", "Use the deterministic exported agent credential reference.")
 	}
 	if entry.PublishedCredentialRef != nil && (!agent || published == nil || !publishedRefValid(promotion.Ref(*entry.PublishedCredentialRef), ref, entry.CredentialRef != nil, draft, *published)) {
-		return problem.Invalid("agent_publications.published_credential_ref", "Bind published credentials independently; sharing requires the same approved endpoint.")
+		return problem.Invalid("agent_publications.published_credential_ref", "Use a separate published credential reference unless both definitions share an endpoint and credential type.")
 	}
 	return nil
 }
@@ -77,7 +77,12 @@ func publishedRefValid(published, derived promotion.Ref, drafted bool, draft, de
 	if published == derived+"/published" {
 		return true
 	}
-	return published == derived && drafted && draft.Agent != nil && definition.Agent != nil && draft.Agent.Endpoint == definition.Agent.Endpoint
+	if published != derived || !drafted || draft.Agent == nil || definition.Agent == nil || draft.Agent.Endpoint != definition.Agent.Endpoint {
+		return false
+	}
+	draftOAuth, publishedOAuth := draft.Agent.OAuth, definition.Agent.OAuth
+	return draftOAuth == nil && publishedOAuth == nil ||
+		draftOAuth != nil && draftOAuth.EntraOBO != nil && publishedOAuth != nil && publishedOAuth.EntraOBO != nil
 }
 
 func validateDefinition(definition agentcontract.Draft, kindName string, policy *egress.Policy) error {

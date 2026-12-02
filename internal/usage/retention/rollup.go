@@ -20,7 +20,7 @@ const rollupSQL = `WITH candidates AS (
     ), expired AS (
       DELETE FROM olp.attempt_usage_facts fact USING candidates
        WHERE fact.ctid = candidates.ctid
-      RETURNING route_slug, provider_id, upstream_model, operation, surface, api_key_id,
+      RETURNING request_id, usage_complete, route_slug, provider_id, upstream_model, operation, surface, api_key_id,
                 budget_group_id, observed_at, input_tokens, output_tokens, cached_input_tokens,
                 cache_write_input_tokens, cache_write_5m_input_tokens, cache_write_1h_input_tokens,
                 audio_input_tokens, cached_audio_input_tokens, audio_output_tokens,
@@ -176,6 +176,13 @@ const rollupSQL = `WITH candidates AS (
                         attempt_usage_hourly.estimated_cost + attempt_usage_hourly.commitment_weight, 0)
                + COALESCE(EXCLUDED.contracted_cost, 0) END
       RETURNING 1
+    ), paid AS (
+      INSERT INTO olp.retained_paid_code_usage (request_id, charge_complete)
+      SELECT expired.request_id, bool_or(expired.charge_status <> 'billing_uncertain' AND expired.charge IS NOT NULL)
+        FROM expired JOIN olp.code_attempts a ON a.id = expired.request_id
+       WHERE a.paid_binding_id IS NOT NULL AND expired.usage_complete AND expired.estimated_cost IS NOT NULL
+       GROUP BY expired.request_id
+      ON CONFLICT (request_id) DO UPDATE SET charge_complete = retained_paid_code_usage.charge_complete OR EXCLUDED.charge_complete
     )
     SELECT (SELECT count(*) FROM rolled)::bigint, (SELECT count(*) FROM expired)::bigint`
 

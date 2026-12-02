@@ -121,8 +121,8 @@ func TestSpendSpikeNotifications(t *testing.T) {
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
 	receiver, bodies := notificationReceiver(t)
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.request_metadata_consumer_health(singleton,pending_events,lag_events,checked_at)
- VALUES(true,0,0,now()) ON CONFLICT(singleton) DO UPDATE SET pending_events=0,lag_events=0,checked_at=now()`); err != nil {
+	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.request_metadata_consumer_health(region,pending_events,lag_events,checked_at)
+ VALUES('',0,0,now()) ON CONFLICT(region) DO UPDATE SET pending_events=0,lag_events=0,checked_at=now()`); err != nil {
 		t.Fatal(err)
 	}
 	today := time.Now().UTC().Truncate(24 * time.Hour)
@@ -592,6 +592,70 @@ func TestSignalNotificationsAnnounceTriggersAndRecoveries(t *testing.T) {
 	}
 	if undelivered != 0 {
 		t.Errorf("%d signal deliveries were not delivered", undelivered)
+	}
+}
+
+func TestWideNotificationRulesDoNotBlockOtherDeliveries(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	receiver, bodies := notificationReceiver(t)
+	projectDestination, globalDestination := uuid.NewString(), uuid.NewString()
+	globalRule, queued := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+		VALUES($1,'budget',$3,$4,$1,$5),($2,'runtime',$3,NULL,$2,$5)`,
+		projectDestination, globalDestination, receiver.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,project_id,destination_id,etag,created_by)
+		VALUES($1,'budget','budget.exhausted',$3,$4,$1,$6),($2,'runtime','runtime.install_failed',NULL,$5,$2,$6)`,
+		uuid.NewString(), globalRule, f.projectID, projectDestination, globalDestination, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.runtime_install_status(gateway_instance,desired_generation,installed_generation,failed)
+		VALUES('fixture',2,1,true)`)
+	mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
+		VALUES($1,$2,'runtime.install_failed','prequeued',false,'{"event":"runtime.install_failed"}','pending')`, queued, globalRule)
+	mustExec(t, pool, `UPDATE olp.projects SET end_user_policy='{"defaults":{"daily_cost_limit":"1"}}' WHERE id=$1`, f.projectID)
+	mustExec(t, pool, `INSERT INTO olp.end_user_accounts(id,project_id,end_user_digest)
+		SELECT uuidv7(),$1,encode(sha256(convert_to(n::text,'UTF-8')),'hex') FROM generate_series(1,10001) n`, f.projectID)
+
+	deliverNotifications(t, pool, nil)
+	var delivered int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.notification_deliveries WHERE rule_id=$1 AND status='delivered'`, globalRule).Scan(&delivered); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(bodies); delivered != 2 || !slices.Equal(got, []string{"runtime.install_failed resolved=false", "runtime.install_failed resolved=false"}) {
+		t.Errorf("expected both the queued and new notification, got %v and %d delivered rows", got, delivered)
+	}
+}
+
+func TestNotificationRuleRecoversMissingSubjectWhenAnotherBreachesAtCapacity(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	receiver, bodies := notificationReceiver(t)
+	destination, rule := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+		VALUES($1,'budget',$2,$3,$1,$4)`, destination, receiver.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,project_id,destination_id,etag,created_by)
+		VALUES($1,'budget','budget.exhausted',$2,$3,$1,$4)`, rule, f.projectID, destination, f.ownerID)
+	mustExec(t, pool, `UPDATE olp.budget_calendar_changes SET time_zone='Etc/GMT+12'
+		WHERE extract(hour FROM now() AT TIME ZONE 'UTC') NOT BETWEEN 6 AND 17`)
+	mustExec(t, pool, `UPDATE olp.projects SET end_user_policy='{"defaults":{"weekly_cost_limit":"1"}}' WHERE id=$1`, f.projectID)
+	mustExec(t, pool, `INSERT INTO olp.end_user_accounts(id,project_id,end_user_digest)
+		SELECT uuidv7(),$1,encode(sha256(convert_to(n::text,'UTF-8')),'hex') FROM generate_series(1,9999) n`, f.projectID)
+	mustExec(t, pool, `INSERT INTO olp.notification_signal_states(rule_id,subject,active,incident)
+		SELECT $1::uuid,'end_user:'||a.id||':week:'||w.window_id,true,1
+		FROM olp.end_user_accounts a CROSS JOIN LATERAL olp.budget_window('week',now()) w WHERE a.project_id=$2
+		UNION ALL SELECT $1,'missing-subject',true,1`, rule, f.projectID)
+	mustExec(t, pool, `UPDATE olp.api_keys SET policy='{"daily_cost_limit":"1"}' WHERE id=$1`, f.keyID)
+	mustExec(t, pool, `INSERT INTO olp.api_key_cost_windows(api_key_id,window_kind,window_id,accrued,unpriced_attempts)
+		SELECT $1,'day',window_id,1,0 FROM olp.budget_window('day',now())`, f.keyID)
+
+	deliverNotifications(t, pool, nil)
+	var missingActive bool
+	if err := pool.QueryRow(t.Context(), `SELECT active FROM olp.notification_signal_states WHERE rule_id=$1 AND subject='missing-subject'`, rule).Scan(&missingActive); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(bodies); missingActive || !slices.Equal(got, []string{"budget.exhausted resolved=false", "budget.exhausted resolved=true"}) {
+		t.Errorf("expected one breach and one recovery, got %v with missing subject active=%t", got, missingActive)
 	}
 }
 

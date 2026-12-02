@@ -106,7 +106,7 @@ func planServer(ctx context.Context, q database.Queryer, names promotion.Names, 
 	if flat.delegation != nil && (existing == nil || existing.DelegationKeyID == nil) {
 		return planned{items: slices.Concat(entra, []promotion.Item{promotion.Conflict(kind, server.Name, "Install this server's delegation signing key locally before applying its metadata.")})}, nil
 	}
-	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && (existing == nil || !existing.HasCredential)
+	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && (existing == nil || !existing.HasCredential || existing.Endpoint != flat.endpoint)
 	action, err := actionOf(ctx, q, bindings, keys, existing, server)
 	if err != nil {
 		return planned{}, err

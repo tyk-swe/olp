@@ -5,6 +5,7 @@ package integration_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,10 +18,57 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 	"github.com/tyk-swe/olp/tests/harness"
 )
+
+func TestRegionalMetadataCompleteness(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	now := time.Now().UTC()
+	stranded := now.Add(-2 * time.Minute)
+	checkpoint := func(region string, lag int64, oldest *time.Time, checkedAt time.Time) {
+		t.Helper()
+		if err := completeness.ReportConsumerHealth(ctx, pool, region, 0, lag, nil, oldest, checkedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requireBlocked := func() {
+		t.Helper()
+		if err := completeness.CheckBudgetAccounting(ctx, pool, nil); !errors.Is(err, completeness.ErrIncompleteBudgetAccounting) {
+			t.Fatalf("budget accounting accepted an incomplete region: %v", err)
+		}
+	}
+	checkpoint("east", 0, nil, now)
+	epoch := completeness.Snapshot{ProcessEpoch: uuid.NewString(), StartedAt: now, Region: "west"}
+	if _, err := completeness.CheckpointEpoch(ctx, pool, "west-gateway", epoch, false); err != nil {
+		t.Fatal(err)
+	}
+	requireBlocked()
+	checkpoint("west", 4, &stranded, now)
+	checkpoint("east", 0, nil, time.Now())
+	requireBlocked()
+	status, err := completeness.ReadConsumerStatus(ctx, pool, time.Now())
+	if err != nil || status.State != completeness.ConsumerBacklogged || status.LagEvents != 4 {
+		t.Fatalf("consumer status masked an independent backlog: %+v, %v", status, err)
+	}
+	checkpoint("west", 0, nil, time.Now())
+	if err := completeness.CheckBudgetAccounting(ctx, pool, nil); err != nil {
+		t.Fatalf("budget accounting remained blocked after both regions drained: %v", err)
+	}
+	closed := completeness.Snapshot{ProcessEpoch: epoch.ProcessEpoch, StartedAt: epoch.StartedAt, Region: "west", Accepted: 1, Persisted: 1, Closed: true}
+	if _, err := completeness.CheckpointEpoch(ctx, pool, "west-gateway", closed, true); err != nil {
+		t.Fatal(err)
+	}
+	requireBlocked()
+	checkpoint("west", 0, nil, time.Now())
+	if err := completeness.CheckBudgetAccounting(ctx, pool, nil); err != nil {
+		t.Fatalf("budget accounting remained blocked after the final regional checkpoint: %v", err)
+	}
+}
 
 func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 	t.Parallel()

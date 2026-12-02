@@ -242,7 +242,7 @@ func (f foundation) accounting() *delivery.Delivery {
 	if f.stores.limiter == nil {
 		return nil
 	}
-	return delivery.NewDelivery(f.stores.pool, completeness.GatewayInstance(f.config.Hostname), metadataBuffer, f.loss, f.log)
+	return delivery.NewDelivery(f.stores.pool, completeness.GatewayInstance(f.config.Hostname), f.config.Region, metadataBuffer, f.loss, f.log)
 }
 
 func (f foundation) accounted(templates kernel.Dependencies, accounting *delivery.Delivery) kernel.Dependencies {

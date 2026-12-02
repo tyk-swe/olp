@@ -39,11 +39,7 @@ func unboundedWorkBudget() *fault.Error {
 // A retained file and an ongoing session also respect consumption budgets added
 // after the serving contract was pinned, including current route and slot caps.
 func (s *Server) UnboundedPinLimits(authority keyauthority.Authority, p *Pin, route *routing.Route) *fault.Error {
-	return s.unboundedPinLimits(authority, p, route, "")
-}
-
-func (s *Server) unboundedPinLimits(authority keyauthority.Authority, p *Pin, route *routing.Route, model string) *fault.Error {
-	if _, _, limited := p.Provider.SharedTokenQuotaFor(model); limited {
+	if _, _, limited := p.Provider.SharedTokenQuotaFor(p.Model); limited {
 		return unboundedWorkBudget()
 	}
 	if e := UnboundedWorkLimits(authority, &p.Provider, &p.Slot, route); e != nil {
@@ -67,7 +63,7 @@ func (s *Server) unboundedPinLimits(authority keyauthority.Authority, p *Pin, ro
 	if !ok {
 		return UnboundedWorkLimits(authority, nil, nil, currentRoute)
 	}
-	if _, _, limited := provider.SharedTokenQuotaFor(model); limited {
+	if _, _, limited := provider.SharedTokenQuotaFor(p.Model); limited {
 		return unboundedWorkBudget()
 	}
 	for _, slot := range provider.Slots {

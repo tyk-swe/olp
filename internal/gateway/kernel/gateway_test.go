@@ -474,6 +474,48 @@ func TestModerationRejectsIncompleteDecisions(t *testing.T) {
 	}
 }
 
+func TestAcceptedOCRIsNeverSubmittedAgainAfterPollingFails(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"poll unauthorized", http.StatusUnauthorized, `{"error":{"message":"authentication failed"}}`},
+		{"analysis failed", http.StatusOK, `{"status":"failed"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, Config{})
+			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+				route := snapshot.Routes[routeSlug]
+				route.Operations = []string{"ocr"}
+				snapshot.Routes[routeSlug] = route
+				for index, provider := range []routing.Provider{a, b} {
+					provider.Endpoint = h.upstream.URL + "/" + provider.Name
+					provider.VendorID = "azure-document-intelligence"
+					provider.ProfileID, provider.ProfileRevision = "azure-document-intelligence-ocr", connectors.ProfileRevision
+					provider.Capabilities = []routing.Capability{{Model: route.Targets[index].ProviderModel, Operation: "ocr", Surface: "openai", Mode: "unary"}}
+					snapshot.Providers[provider.ID] = provider
+				}
+			})
+			h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					w.Header().Set("Operation-Location", h.upstream.URL+"/a/results/1")
+					w.WriteHeader(http.StatusAccepted)
+					return
+				}
+				status(tc.status, tc.body)(w, r)
+			})
+			resp := h.do(t.Context(), http.MethodPost, "/v1/ocr", fullKey, []byte(`{"model":"team-chat","document":{"type":"document_url","document_url":"data:application/pdf;base64,YQ=="}}`), nil)
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != http.StatusBadGateway || h.mock.count("a") != 2 || h.mock.count("b") != 0 {
+				t.Fatalf("OCR returned %d %s, error %v, calls = %d and %d", resp.StatusCode, body, err, h.mock.count("a"), h.mock.count("b"))
+			}
+		})
+	}
+}
+
 func TestBraveSearchRejectsNonObjectResponses(t *testing.T) {
 	for _, tc := range []struct {
 		name, response string

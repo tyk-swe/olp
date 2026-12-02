@@ -68,7 +68,9 @@ func (l *Ledger) Pipeline(ctx context.Context, commands ...[]string) ([]any, err
 		return replies, err
 	}
 	for index, command := range commands {
-		l.note(command, replies[index])
+		if _, failed := replies[index].(error); !failed {
+			l.note(command, replies[index])
+		}
 	}
 	return replies, nil
 }

@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -24,8 +25,9 @@ import (
 )
 
 type prepared struct {
-	workload identity.Prepared
-	servers  mcpserver.Prepared
+	workload     identity.Prepared
+	servers      mcpserver.Prepared
+	publications agentpublication.Prepared
 }
 
 func (s server) planners(d sections, names promotion.Names, bindings promotion.Bindings) []promotion.Planner {
@@ -67,7 +69,7 @@ func (s server) appliers(d desired, ready prepared, r *http.Request) []promotion
 		code.Applier(d.code, s.providers),
 		mcpserver.Applier(d.servers, d.bindings, ready.servers, s.servers.Keys),
 		retrievalbinding.Applier(d.retrieval),
-		agentpublication.Applier(d.publications, d.bindings, s.publications),
+		agentpublication.Applier(d.publications, d.bindings, ready.publications, s.publications),
 		guardrail.ToolsetApplier(d.guardrails),
 		identity.WorkloadApplier(d.identity, ready.workload, s.identity),
 		project.TemplateApplier(d.projects),
@@ -85,6 +87,40 @@ func evaluate(ctx context.Context, q database.Queryer, d desired) (contract.Conf
 		return contract.ConfigurationPlanResponse{}, err
 	}
 	return promotion.Result(d.digest, slices.Concat(items, drift)), nil
+}
+
+func applicable(ctx context.Context, q database.Queryer, d desired) (contract.ConfigurationPlanResponse, error) {
+	result, err := evaluate(ctx, q, d)
+	if err != nil {
+		return contract.ConfigurationPlanResponse{}, err
+	}
+	if len(result.Conflicts) == 0 && len(result.Blockers) == 0 {
+		return result, nil
+	}
+	return contract.ConfigurationPlanResponse{}, refusedPlan(result)
+}
+
+func applyConflict(plan contract.ConfigurationPlanResponse, err error) error {
+	conflict, ok := errors.AsType[promotion.ConflictError](err)
+	if !ok {
+		return err
+	}
+	return refusedPlan(contract.ConfigurationPlanResponse{
+		Digest:    plan.Digest,
+		Actions:   plan.Actions,
+		Blockers:  plan.Blockers,
+		Conflicts: promotion.Result(plan.Digest, []promotion.Item{conflict.Item}).Conflicts,
+	})
+}
+
+func refusedPlan(plan contract.ConfigurationPlanResponse) notApplicable {
+	return notApplicable{
+		Type:                      "https://openllmproxy.dev/problems/configuration_not_applicable",
+		Title:                     http.StatusText(http.StatusConflict),
+		Status:                    http.StatusConflict,
+		Detail:                    "The artifact cannot be applied while conflicts or blockers remain.",
+		ConfigurationPlanResponse: plan,
+	}
 }
 
 func planned(ctx context.Context, q database.Queryer, planners []promotion.Planner) ([]promotion.Item, error) {

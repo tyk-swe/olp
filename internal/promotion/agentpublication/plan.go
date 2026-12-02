@@ -65,7 +65,10 @@ func planPublication(ctx context.Context, q database.Queryer, names promotion.Na
 	}
 	credentials := publication.Kind.bearers()
 	unbound := slices.Collect(func(yield func(promotion.Item) bool) {
-		for _, slot := range []slot{{credentials.Credential, &publication.Draft, draftOf(current)}, {credentials.PublishedCredential, publication.Published, previous}} {
+		for index, slot := range []slot{{credentials.Credential, &publication.Draft, draftOf(current)}, {credentials.PublishedCredential, publication.Published, previous}} {
+			if index == 1 && credentials.shared() {
+				continue
+			}
 			if slot.ref != nil && bindings[*slot.ref] == nil && !reusableCredential(slot.prior, slot.desired) && !yield(promotion.Blocker(kind, key, "Supply the destination agent bearer credential binding for the declared definition.")) {
 				return
 			}

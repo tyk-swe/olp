@@ -111,5 +111,6 @@ func (c *Cache) refreshReadiness(ctx context.Context, state *Sources, log *slog.
 func (c *Cache) refreshMetrics(ctx context.Context, state *Sources) {
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	record(&c.metrics, CollectMetrics(ctx, state), nil)
+	metrics := CollectMetrics(ctx, state)
+	record(&c.metrics, metrics, ctx.Err())
 }

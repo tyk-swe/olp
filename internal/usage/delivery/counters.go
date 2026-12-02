@@ -56,6 +56,7 @@ func (d *Delivery) Snapshot() completeness.Snapshot {
 	d.intake.RUnlock()
 	return completeness.Snapshot{
 		ProcessEpoch: d.processEpoch,
+		Region:       d.region,
 		StartedAt:    d.startedAt,
 		Accepted:     accepted,
 		Persisted:    persisted,

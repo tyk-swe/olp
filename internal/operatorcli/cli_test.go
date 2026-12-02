@@ -6,10 +6,31 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestClientEnvReadsCRLFTokenWhenSourced(t *testing.T) {
+	t.Parallel()
+	const token = "fixture-token"
+	key := filepath.Join(t.TempDir(), "client's token")
+	if err := os.WriteFile(key, []byte("\r\n  "+token+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	runner := Runner{Out: &out}
+	if err := runner.Run(t.Context(), []string{"client-env", "openai", "--url", "http://127.0.0.1:8080", "--key-file", key}); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), "sh")
+	command.Stdin = strings.NewReader(out.String() + "\nprintf '%s' \"$OPENAI_API_KEY\"\n")
+	value, err := command.Output()
+	if err != nil || string(value) != token {
+		t.Fatalf("sourced token = %q, error = %v", value, err)
+	}
+}
 
 func TestHelpFlagsAcrossCLIEntrypoints(t *testing.T) {
 	t.Parallel()

@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
@@ -26,7 +25,7 @@ type scimGroupSummary struct {
 	MemberCount int64              `json:"member_count"`
 }
 
-const scimGroupSummarySelect = `SELECT g.id::text,g.document->>'displayName',g.document->>'externalId',COALESCE(g.document->'` + scim.GroupExtension + `','{}'::jsonb),g.etag::text,(SELECT count(*) FROM olp.scim_group_members m JOIN olp.users u ON u.id=m.user_id WHERE m.group_id=g.id AND u.role_management='provisioned') FROM olp.scim_groups g`
+const scimGroupSummarySelect = `SELECT g.id::text,g.document->>'displayName',g.document->>'externalId',` + scimGroupExtensionSQL + `,g.etag::text,(SELECT count(*) FROM olp.scim_group_members m JOIN olp.users u ON u.id=m.user_id WHERE m.group_id=g.id AND u.role_management='provisioned') FROM olp.scim_groups g`
 
 func scanSCIMGroupSummary(row pgx.CollectableRow) (scimGroupSummary, error) {
 	var summary scimGroupSummary

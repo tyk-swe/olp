@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -15,8 +14,7 @@ import (
 type ConsumerState string
 
 const (
-	// ConsumerUnknown means no consumer has ever checkpointed: ingestion may
-	// never have run, so nothing can be concluded about completeness.
+	// ConsumerUnknown means required checkpoint evidence is missing.
 	ConsumerUnknown ConsumerState = "unknown"
 	// ConsumerHealthy means a recent checkpoint found nothing outstanding.
 	ConsumerHealthy ConsumerState = "healthy"
@@ -44,33 +42,31 @@ type ConsumerStatus struct {
 // or unknown one cannot vouch for anything.
 func (c ConsumerStatus) Complete() bool { return c.State == ConsumerHealthy }
 
-const consumerHealthSQL = `SELECT pending_events, lag_events, oldest_pending_at, checked_at
-    FROM olp.request_metadata_consumer_health WHERE singleton`
+const consumerHealthSQL = `SELECT COALESCE(sum(pending_events),0)::bigint, COALESCE(sum(lag_events),0)::bigint, min(oldest_pending_at),
+    CASE WHEN bool_or(needs_checkpoint AND (checked_at IS NULL OR checked_at < last_stop)) THEN NULL
+         ELSE COALESCE(min(checked_at) FILTER (WHERE needs_checkpoint OR pending_events>0 OR lag_events>0 OR checked_at >= $1), max(checked_at)) END
+    FROM olp.request_metadata_consumer_coverage`
 
-// ReadConsumerStatus loads the consumer health row and classifies it against
-// `now`. A missing row is "unknown" rather than an error: an installation that
-// has never ingested is a legitimate state, and it is reported honestly instead
-// of as a healthy pipeline.
+// ReadConsumerStatus classifies the combined backlog and required regional
+// checkpoints against now.
 func ReadConsumerStatus(ctx context.Context, q database.Queryer, now time.Time) (ConsumerStatus, error) {
 	var pending, lag int64
-	var oldest *time.Time
-	var checked time.Time
-	err := q.QueryRow(ctx, consumerHealthSQL).Scan(&pending, &lag, &oldest, &checked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ConsumerStatus{State: ConsumerUnknown}, nil
-	}
-	if err != nil {
+	var oldest, checked *time.Time
+	if err := q.QueryRow(ctx, consumerHealthSQL, now.Add(-ConsumerStaleAfter)).Scan(&pending, &lag, &oldest, &checked); err != nil {
 		return ConsumerStatus{}, fmt.Errorf("read request metadata consumer health: %w", err)
 	}
 	if pending < 0 || lag < 0 {
 		return ConsumerStatus{}, errors.New("stored request metadata consumer health is invalid")
 	}
-	age := max(int64(now.Sub(checked)/time.Second), 0)
+	if checked == nil {
+		return ConsumerStatus{State: ConsumerUnknown, PendingEvents: pending, LagEvents: lag, OldestPendingAt: oldest}, nil
+	}
+	age := max(int64(now.Sub(*checked)/time.Second), 0)
 	// The comparison stays in seconds: converting a very old heartbeat back to a
 	// Duration could overflow and make a silent consumer look healthy.
 	state := ConsumerHealthy
 	switch {
-	case age > int64(ConsumerStaleAfter/time.Second):
+	case checked.Before(now.Add(-ConsumerStaleAfter)):
 		state = ConsumerStale
 	case pending > 0 || lag > 0:
 		state = ConsumerBacklogged

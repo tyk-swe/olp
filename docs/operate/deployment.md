@@ -240,6 +240,8 @@ docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.producti
 
 The first start generates the database password and application secrets into named volumes, as described in [Getting Started](../getting-started.md#install-olp). Back up `olp-secrets` and `olp-database-secret` alongside the database because losing them loses access to encrypted credentials and the database login. The production overlay raises memory limits to accommodate tmpfs spooling but remains a single-host deployment rather than a high-availability profile.
 
+For a Valkey endpoint using private TLS trust roots, bind-mount the PEM file read-only on the `olp` service with a Compose override. Set `OLP_VALKEY_TLS_CA_FILE` for coordination or `OLP_CACHE_VALKEY_TLS_CA_FILE` for the response cache to the mounted path inside the container. The corresponding URL must use `rediss://`.
+
 ### Upgrading an older Compose installation
 
 Installations created before Compose generated its own secrets stored them in `deploy/secrets` and read `POSTGRES_PASSWORD` from `.env`. Copy the existing files into the named volumes before starting with the updated Compose file so `init-secrets` does not create fresh keys that cannot decrypt existing data.

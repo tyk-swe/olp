@@ -94,7 +94,7 @@ func (x *Call) mirrorSeed() []byte {
 // identity that names the caller's request as its parent, its own deadline and
 // attempt, and accounting to the route rather than to the caller's key.
 func (s *Server) mirror(x *Call) {
-	if len(x.shadows) == 0 {
+	if len(x.shadows) == 0 || !x.mirrorable() {
 		return
 	}
 	s.shadows.mu.Lock()
@@ -148,8 +148,13 @@ func (s *Server) runShadow(parent *Call, attempt routing.Attempt) {
 			return nil
 		}
 	}
-	ctx := s.shadows.ctx
+	ctx, cancel := x.routeContext(s.shadows.ctx)
+	defer cancel()
 	defer s.SettleAdmission(ctx, x)
+	if e := s.bindGuardrails(ctx, x); e != nil {
+		s.Finish(x, &Outcome{Err: e}, e.Status)
+		return
+	}
 	if e := s.reserveSystemBudgets(ctx, x); e != nil {
 		s.Finish(x, &Outcome{Err: e}, e.Status)
 		return

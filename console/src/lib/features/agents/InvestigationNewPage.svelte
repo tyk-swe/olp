@@ -40,8 +40,11 @@
   const saveAction = useMutation<InvestigationField>();
   const projects = createQuery(projectQueries.memberships);
   let projectID = $state(initialProject);
+  const writableProjects = $derived(
+    (projects.data ?? []).filter((project) => project.role === 'manager')
+  );
   const validProject = $derived(
-    projects.data?.some((project) => project.id === projectID) ?? false
+    writableProjects.some((project) => project.id === projectID)
   );
 
   function addEvidence() {
@@ -125,7 +128,7 @@
     {#snippet control(attributes)}
       <select {...attributes} name="project_id" required bind:value={projectID}>
         <option value="">Choose a project</option>
-        {#each projects.data ?? [] as project (project.id)}
+        {#each writableProjects as project (project.id)}
           <option value={project.id}>{project.name}</option>
         {/each}
       </select>

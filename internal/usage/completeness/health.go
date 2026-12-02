@@ -16,9 +16,9 @@ import (
 var ErrInvalidCheckpoint = errors.New("invalid request metadata checkpoint")
 
 const reportConsumerHealthSQL = `INSERT INTO olp.request_metadata_consumer_health
-        (singleton, pending_events, lag_events, oldest_pending_at, oldest_lagged_at, checked_at)
-    VALUES (true, $1, $2, $3, $4, $5)
-    ON CONFLICT (singleton) DO UPDATE SET
+        (region, pending_events, lag_events, oldest_pending_at, oldest_lagged_at, checked_at)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (region) DO UPDATE SET
         pending_events = EXCLUDED.pending_events,
         lag_events = EXCLUDED.lag_events,
         oldest_pending_at = EXCLUDED.oldest_pending_at,
@@ -33,8 +33,7 @@ const reportConsumerHealthSQL = `INSERT INTO olp.request_metadata_consumer_healt
 // no oldest delivery, or a reading from the future) is rejected rather than
 // published.
 //
-// An older sample never overwrites a newer one: several consumers report the
-// same group, and the freshest reading is the one that tells the truth.
+// An older sample never overwrites a newer one from the same region.
 func ReportConsumerHealth(ctx context.Context, pool *pgxpool.Pool, region string, pending, lag int64,
 	oldestPendingAt, oldestLaggedAt *time.Time, checkedAt time.Time) error {
 	if pending < 0 || lag < 0 {
@@ -64,7 +63,7 @@ func ReportConsumerHealth(ctx context.Context, pool *pgxpool.Pool, region string
 			return fmt.Errorf("%w: oldest delivery is after the sample", ErrInvalidCheckpoint)
 		}
 	}
-	if _, err = tx.Exec(ctx, reportConsumerHealthSQL, pending, lag, oldestPendingAt, oldestLaggedAt, checkedAt); err != nil {
+	if _, err = tx.Exec(ctx, reportConsumerHealthSQL, region, pending, lag, oldestPendingAt, oldestLaggedAt, checkedAt); err != nil {
 		return fmt.Errorf("report consumer health: %w", err)
 	}
 	// Sampling the backlog is the consumer's proof of life. Progress is

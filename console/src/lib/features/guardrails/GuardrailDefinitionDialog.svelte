@@ -5,7 +5,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_TYPES } from '#lib/management/enums.js';
-  import { nativeObject, parseManagementJSON } from '#lib/nativeJson.js';
+  import { validateDefinitionConfiguration } from './definitionDraft';
   import type { useAction } from '#lib/editing/action.svelte.js';
   import type { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
   import {
@@ -68,9 +68,9 @@
 
   async function saveDefinition(event: SubmitEvent) {
     event.preventDefault();
-    const parsed = parseManagementJSON(configuration);
-    if (!nativeObject(parsed)) {
-      error = 'Configuration must be a JSON object';
+    const checked = validateDefinitionConfiguration(configuration);
+    if (!action.check(checked)) {
+      error = action.error;
       return;
     }
     const editor = definitionEditor;
@@ -85,7 +85,7 @@
             body: {
               name,
               configuration: {
-                ...parsed,
+                ...checked.value,
                 ...(external
                   ? {
                       content_egress: egress,

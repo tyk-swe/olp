@@ -14,6 +14,10 @@ type Item struct {
 	Detail string
 }
 
+type ConflictError struct{ Item }
+
+func (e ConflictError) Error() string { return e.Detail }
+
 func Conflict(kind contract.ConfigurationPlanItemKind, key, detail string) Item {
 	return Item{Kind: kind, Key: key, Action: contract.ConfigurationPlanItemActionConflict, Detail: detail}
 }

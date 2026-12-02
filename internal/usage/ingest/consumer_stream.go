@@ -125,15 +125,34 @@ func (r *consumerRun) acknowledge(ctx context.Context, id string) error {
 }
 
 func (r *consumerRun) checkpointHealth(ctx context.Context) error {
-	pending, oldest, err := r.pendingSummary(ctx)
+	sample, err := r.sampleHealth(ctx)
 	if err != nil {
 		return err
 	}
-	lag, oldestLagged, err := r.groupLag(ctx, pending)
+	return completeness.ReportConsumerHealth(ctx, r.pool, r.region, sample.pending, sample.lag, sample.oldestPending, sample.oldestLagged, sample.checkedAt)
+}
+
+type consumerHealthSample struct {
+	checkedAt                   time.Time
+	pending, lag                int64
+	oldestPending, oldestLagged *time.Time
+}
+
+func (r *consumerRun) sampleHealth(ctx context.Context) (consumerHealthSample, error) {
+	checkedAt := time.Now().UTC()
+	progress, err := r.groupProgress(ctx)
 	if err != nil {
-		return err
+		return consumerHealthSample{}, err
 	}
-	return completeness.ReportConsumerHealth(ctx, r.pool, r.region, pending, lag, oldest, oldestLagged, time.Now().UTC())
+	// Deliveries move from the unclaimed stream tail into the pending list.
+	// Reading the tail first prevents one delivery from missing both samples.
+	pending, oldestPending, err := r.pendingSummary(ctx)
+	if err != nil {
+		return consumerHealthSample{}, err
+	}
+	lag := progress.lag(pending)
+	oldestLagged, err := r.oldestLaggedEntry(ctx, progress.lastDelivered, lag)
+	return consumerHealthSample{checkedAt: checkedAt, pending: pending, lag: lag, oldestPending: oldestPending, oldestLagged: oldestLagged}, err
 }
 
 func (r *consumerRun) pendingSummary(ctx context.Context) (int64, *time.Time, error) {
@@ -169,59 +188,52 @@ func (r *consumerRun) pendingSummary(ctx context.Context) (int64, *time.Time, er
 	return count, &oldest, nil
 }
 
-// groupLag is how many entries the group has never been delivered, and when
-// the oldest of them was written. Undelivered entries are always the tail of
-// the stream, so the lag newest entries end at the oldest lagged one. Valkey
-// may return an unknown lag while deliveries and deletions race; because
-// every acknowledged entry is deleted in the same step, the stream's
-// remaining length minus what is pending is a safe fallback.
-func (r *consumerRun) groupLag(ctx context.Context, pending int64) (int64, *time.Time, error) {
+type groupProgress struct {
+	lastDelivered   string
+	entries         int64
+	includesPending bool
+}
+
+func (p groupProgress) lag(pending int64) int64 {
+	if p.includesPending {
+		return max(p.entries-pending, 0)
+	}
+	return p.entries
+}
+
+func (r *consumerRun) groupProgress(ctx context.Context) (groupProgress, error) {
 	command, cancel := context.WithTimeout(ctx, consumerCommandTimeout)
 	defer cancel()
 	reply, err := r.client.Do(command, "XINFO", "GROUPS", r.stream)
 	if err != nil {
-		return 0, nil, fmt.Errorf("read request metadata group info: %w", err)
+		return groupProgress{}, fmt.Errorf("read request metadata group info: %w", err)
 	}
 	groups, ok := reply.([]any)
 	if !ok {
-		return 0, nil, protocolError("invalid XINFO GROUPS reply")
+		return groupProgress{}, protocolError("invalid XINFO GROUPS reply")
 	}
-	var lag int64
 	for _, item := range groups {
 		fields, err := replyFields(item)
 		if err != nil {
-			return 0, nil, err
+			return groupProgress{}, err
 		}
 		if name, ok := fields["name"].(string); !ok || name != consumerGroup {
 			continue
 		}
-		if reported, ok := fields["lag"].(int64); ok {
-			lag = max(reported, 0)
-		} else {
-			groupPending, ok := fields["pending"].(int64)
-			if !ok {
-				groupPending = pending
-			}
-			length, err := r.streamLength(ctx)
-			if err != nil {
-				return 0, nil, err
-			}
-			lag = max(length-groupPending, 0)
-		}
-		if lag == 0 {
-			return 0, nil, nil
-		}
 		lastDelivered, _ := fields["last-delivered-id"].(string)
-		oldest, err := r.oldestLaggedEntry(ctx, lastDelivered, lag)
-		if err != nil {
-			return 0, nil, err
+		if reported, ok := fields["lag"].(int64); ok {
+			return groupProgress{lastDelivered: lastDelivered, entries: max(reported, 0)}, nil
 		}
-		return lag, oldest, nil
+		length, err := r.streamLength(ctx)
+		return groupProgress{lastDelivered: lastDelivered, entries: length, includesPending: true}, err
 	}
-	return 0, nil, protocolError("consumer group disappeared")
+	return groupProgress{}, protocolError("consumer group disappeared")
 }
 
 func (r *consumerRun) oldestLaggedEntry(ctx context.Context, lastDelivered string, lag int64) (*time.Time, error) {
+	if lag == 0 {
+		return nil, nil
+	}
 	command, cancel := context.WithTimeout(ctx, consumerCommandTimeout)
 	defer cancel()
 	var reply any

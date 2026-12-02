@@ -195,18 +195,87 @@ func TestGroupLagReadsSingleOldestEntryViaXRange(t *testing.T) {
 					}
 					return []any{group}, nil
 				}
+				if args[0] == "XPENDING" {
+					return []any{int64(0), nil, nil, nil}, nil
+				}
 				return tc.reply, nil
 			}}
 			run := &consumerRun{client: client, stream: "olp:stream", consumer: "c1", policy: defaultConsumerPolicy()}
-			lag, oldest, err := run.groupLag(t.Context(), 0)
+			sample, err := run.sampleHealth(t.Context())
 			if err != nil {
-				t.Fatalf("groupLag: %v", err)
+				t.Fatalf("sampleHealth: %v", err)
 			}
-			if lag != 50000 || oldest == nil || !oldest.Equal(time.UnixMilli(tc.wantMilli).UTC()) {
-				t.Fatalf("got lag=%d oldest=%v, want 50000 and %v", lag, oldest, time.UnixMilli(tc.wantMilli).UTC())
+			if sample.lag != 50000 || sample.oldestLagged == nil || !sample.oldestLagged.Equal(time.UnixMilli(tc.wantMilli).UTC()) {
+				t.Fatalf("got lag=%d oldest=%v, want 50000 and %v", sample.lag, sample.oldestLagged, time.UnixMilli(tc.wantMilli).UTC())
 			}
-			if len(client.commands) != 2 || !slices.Equal(client.commands[1], tc.wantCommand) {
+			if len(client.commands) != 3 || !slices.Equal(client.commands[2], tc.wantCommand) {
 				t.Fatalf("got command %v, want %v", client.commands, tc.wantCommand)
+			}
+		})
+	}
+}
+
+func TestConsumerHealthKeepsOutstandingWorkDuringConcurrentDelivery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		knownLag      bool
+		pendingBefore int64
+		pendingAfter  int64
+	}{
+		{name: "last unread delivery becomes pending", knownLag: true, pendingAfter: 1},
+		{name: "unknown lag with another delivery acknowledged", pendingBefore: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const earlierID, unreadID = "1-0", "2-0"
+			var firstRead time.Time
+			client := &fakeStreamClient{handler: func(args []string) (any, error) {
+				first := firstRead.IsZero()
+				if first {
+					firstRead = time.Now().UTC()
+				}
+				pending := tc.pendingAfter
+				if first {
+					pending = tc.pendingBefore
+				}
+				switch args[0] {
+				case "XINFO":
+					group := map[string]any{"name": consumerGroup, "lag": nil, "pending": pending, "last-delivered-id": earlierID}
+					if tc.knownLag {
+						group["lag"] = int64(1) - pending
+						if pending != 0 {
+							group["last-delivered-id"] = unreadID
+						}
+					}
+					return []any{group}, nil
+				case "XPENDING":
+					if pending == 0 {
+						return []any{int64(0), nil, nil, nil}, nil
+					}
+					if first {
+						return []any{pending, earlierID, earlierID, nil}, nil
+					}
+					return []any{pending, unreadID, unreadID, nil}, nil
+				case "XLEN":
+					return int64(1), nil
+				case "XRANGE":
+					return []any{ingestEntry(unreadID)}, nil
+				default:
+					return nil, errors.New("unexpected stream command")
+				}
+			}}
+			run := &consumerRun{client: client, stream: "olp:stream"}
+			start := time.Now().UTC()
+			sample, err := run.sampleHealth(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sample.pending+sample.lag == 0 {
+				t.Fatal("health sample lost the outstanding delivery")
+			}
+			if sample.checkedAt.Before(start) || sample.checkedAt.After(firstRead) {
+				t.Fatalf("sample time %v is outside the start of sampling [%v, %v]", sample.checkedAt, start, firstRead)
 			}
 		})
 	}

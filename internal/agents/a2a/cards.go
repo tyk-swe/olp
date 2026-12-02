@@ -15,15 +15,16 @@ import (
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 const maxCardBytes = 1 << 20
 
-func (s *Peers) loadCard(ctx context.Context, definition agentcontract.Definition, credential []byte) (protocol.AgentCard, error) {
-	if s.egress == nil {
+func loadCard(ctx context.Context, policy *egress.Policy, definition agentcontract.Definition, credential []byte) (protocol.AgentCard, error) {
+	if policy == nil {
 		return protocol.AgentCard{}, errors.New("egress unavailable")
 	}
-	endpoint, err := s.egress.ValidateEndpoint(definition.Endpoint)
+	endpoint, err := policy.ValidateEndpoint(definition.Endpoint)
 	if err != nil {
 		return protocol.AgentCard{}, err
 	}
@@ -35,7 +36,7 @@ func (s *Peers) loadCard(ctx context.Context, definition agentcontract.Definitio
 	if len(credential) > 0 {
 		req.Header.Set("Authorization", "Bearer "+string(credential))
 	}
-	resp, err := s.egress.Client(30 * time.Second).Do(req)
+	resp, err := policy.Client(30 * time.Second).Do(req)
 	if err != nil {
 		return protocol.AgentCard{}, err
 	}
@@ -72,6 +73,11 @@ func cardBindingMatches(version string, binding *protocol.AgentInterface) bool {
 
 func (s *Peers) ValidateCard(ctx context.Context, definition agentcontract.Definition) error {
 	_, err := s.Card(ctx, definition)
+	return err
+}
+
+func ValidateCard(ctx context.Context, policy *egress.Policy, definition agentcontract.Definition, credential []byte) error {
+	_, err := loadCard(ctx, policy, definition, credential)
 	return err
 }
 

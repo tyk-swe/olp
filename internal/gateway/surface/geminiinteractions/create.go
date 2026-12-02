@@ -155,7 +155,7 @@ func (t turn) pinGeneration(ctx context.Context, input geminilifecycle.Interacti
 
 func (t turn) sendGeneration(ctx context.Context, pin *kernel.Pin, input geminilifecycle.InteractionRequest, route *routing.Route, parent previous) (*kernel.PinnedResponse, *fault.Error) {
 	if input.Background {
-		if e := kernel.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Authority()), &pin.Provider, &pin.Slot, route); e != nil {
+		if e := t.kernel.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), pin, route); e != nil {
 			return nil, e
 		}
 	}

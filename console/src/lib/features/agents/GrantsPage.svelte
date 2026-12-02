@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -65,7 +68,12 @@
     const sanitized = enrollment.consumeLocation(location);
     if (sanitized !== null) {
       patch({ error: '' });
-      window.history.replaceState(null, '', sanitized);
+      const search = new URL(sanitized, location).search;
+      void goto(resolve(`agents/grants${search}`), {
+        replace: true,
+        reset: false,
+        state: page.state
+      });
     }
   }
   onMount(() => consumeLocation(new URL(window.location.href)));

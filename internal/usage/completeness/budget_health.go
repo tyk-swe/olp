@@ -15,6 +15,8 @@ var ErrIncompleteBudgetAccounting = errors.New("budget accounting has lost event
 // a week or a day during a zone transition can begin before the current month.
 const budgetAccountingSQL = `WITH boundary AS MATERIALIZED (
 	SELECT LEAST(daily_start, weekly_start, monthly_start) AS start_at FROM olp.budget_windows(now())
+), coverage AS MATERIALIZED (
+	SELECT * FROM olp.request_metadata_consumer_coverage
 )
 SELECT EXISTS (
 	SELECT 1 FROM olp.request_metadata_ingestion_gaps, boundary WHERE last_observed_at >= start_at
@@ -25,13 +27,15 @@ SELECT EXISTS (
 	WHERE gracefully_closed_at IS NULL AND stale_detected_at IS NULL
 	  AND (updated_at < now() - make_interval(secs => $1) OR retrying)
 ) OR NOT EXISTS (
-	SELECT 1 FROM olp.request_metadata_consumer_health
+	SELECT 1 FROM coverage
 	WHERE checked_at >= now() - make_interval(secs => $1)
 ) OR EXISTS (
-	SELECT 1 FROM olp.request_metadata_consumer_health
-	WHERE checked_at >= now() - make_interval(secs => $1)
-	  AND ((pending_events > 0 AND oldest_pending_at < now() - make_interval(secs => $1))
-	    OR (lag_events > 0 AND oldest_lagged_at < now() - make_interval(secs => $1)))
+	SELECT 1 FROM coverage
+	WHERE ((checked_at IS NULL OR checked_at < now() - make_interval(secs => $1))
+	      AND (needs_checkpoint OR pending_events > 0 OR lag_events > 0))
+	   OR checked_at < last_stop
+	   OR oldest_pending_at < now() - make_interval(secs => $1)
+	   OR oldest_lagged_at < now() - make_interval(secs => $1)
 ) OR ($2::timestamptz IS NOT NULL AND $2 >= start_at) FROM boundary`
 
 // CheckBudgetAccounting checks durable loss through retention and restarts,

@@ -33,6 +33,44 @@ const other = {
   etag: 'other-etag'
 };
 
+it('reports malformed configuration and saves after it is corrected', async () => {
+  const writes = vi.fn();
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'POST') {
+        writes(await request.json());
+        return json(original);
+      }
+      return json({
+        items:
+          path === '/api/v1/project-memberships'
+            ? [{ id: 'project', name: 'Project', role: 'manager' }]
+            : []
+      });
+    },
+    ['configure']
+  );
+  const { target } = mountWithState(GuardrailsPage, { tab: 'checks' });
+  clickButton(target, 'New check');
+  const field = target.querySelector<HTMLTextAreaElement>('textarea')!;
+  setFieldValue(field, '{');
+
+  submitForm(target);
+
+  expect(target.querySelector('[role="alert"]')?.textContent).toContain(
+    'Enter valid JSON'
+  );
+  expect(writes).not.toHaveBeenCalled();
+  setFieldValue(field, '{"words":["restricted"]}');
+  submitForm(target);
+  await eventually(() =>
+    expect(writes).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ configuration: { words: ['restricted'] } })
+    )
+  );
+});
+
 for (const editor of [
   {
     tab: 'checks',

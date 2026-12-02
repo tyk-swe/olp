@@ -75,3 +75,51 @@ it('gives other screens the new name straight after a rename', async () => {
   );
   expect(await otherScreen()).toEqual(['Platform']);
 });
+
+it('clears rename and membership drafts when their scope changes', async () => {
+  const second = { ...organization, id: 'other-org', name: 'Finance' };
+  const projects = [
+    { id: 'project-a', name: 'Project A' },
+    { id: 'project-b', name: 'Project B' }
+  ];
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/budget'))
+        return json({
+          etag: 'budget-version',
+          policy: null,
+          usage: { daily: { accrued: '0' }, monthly: { accrued: '0' } }
+        });
+      return json({
+        items:
+          path === '/api/v1/organizations'
+            ? [organization, second]
+            : path.endsWith('/projects')
+              ? projects
+              : []
+      });
+    },
+    ['read', 'manage_projects', 'manage_organization']
+  );
+  const { target } = mountWithState(OrganizationsPage, {}, { attach: true });
+  const input = (selector: string) =>
+    target.querySelector<HTMLInputElement>(selector)!;
+  const select = (option: string) =>
+    target.querySelector(`option[value="${option}"]`)!.closest('select')!;
+  await eventually(() =>
+    expect(input('input[placeholder="Project A"]')).not.toBeNull()
+  );
+
+  setFieldValue(input('input[placeholder="Project A"]'), 'A draft');
+  setFieldValue(input('#organization-project-member'), 'person-a');
+  setFieldValue(select('project-b'), 'project-b');
+  expect(input('input[placeholder="Project B"]').value).toBe('');
+  expect(input('#organization-project-member').value).toBe('');
+
+  setFieldValue(input('input[placeholder="Operations"]'), 'Operations draft');
+  setFieldValue(input('#organization-member'), 'person-b');
+  setFieldValue(select('other-org'), second.id);
+  expect(input('input[placeholder="Finance"]').value).toBe('');
+  expect(input('#organization-member').value).toBe('');
+});

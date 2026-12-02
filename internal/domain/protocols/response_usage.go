@@ -226,12 +226,9 @@ func geminiUsageDetails(u *wire.Usage, f Object) error {
 	return nil
 }
 
-// geminiGrounding counts the search queries grounded candidates made. Both
-// keys are emitted together so a price can bill per query or per grounded
-// prompt and set the other fee to zero.
-func geminiGrounding(u *wire.Usage, f Object) error {
-	if u == nil || !present(f["candidates"]) || !bytes.Contains(f["candidates"], []byte("webSearchQueries")) {
-		return nil
+func geminiGroundingQueries(f Object) (int64, error) {
+	if !bytes.Contains(f["candidates"], []byte("webSearchQueries")) && !bytes.Contains(f["candidates"], []byte(`\u`)) {
+		return 0, nil
 	}
 	var candidates []struct {
 		Metadata *struct {
@@ -239,7 +236,7 @@ func geminiGrounding(u *wire.Usage, f Object) error {
 		} `json:"groundingMetadata"`
 	}
 	if err := json.Unmarshal(f["candidates"], &candidates); err != nil {
-		return protocolError("invalid candidates")
+		return 0, protocolError("invalid candidates")
 	}
 	queries := int64(0)
 	for _, candidate := range candidates {
@@ -247,14 +244,7 @@ func geminiGrounding(u *wire.Usage, f Object) error {
 			queries += int64(len(candidate.Metadata.Queries))
 		}
 	}
-	if queries > 0 {
-		if u.ToolCalls == nil {
-			u.ToolCalls = map[string]int64{}
-		}
-		u.ToolCalls["google_search_query"] = queries
-		u.ToolCalls["google_search_prompt"] = 1
-	}
-	return nil
+	return queries, nil
 }
 
 func renderCompletion(c *wire.Completion, family wire.Format, route string) []byte {

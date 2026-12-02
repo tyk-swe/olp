@@ -265,9 +265,9 @@ const bufferLossGapSQL = `INSERT INTO olp.request_metadata_ingestion_gaps
 
 const upsertEpochSQL = `INSERT INTO olp.request_metadata_gateway_epochs
         (gateway_instance, process_epoch, started_at, accepted, persisted, dropped, abandoned,
-         retrying, writer_closed, updated_at, gracefully_closed_at)
+         retrying, writer_closed, updated_at, gracefully_closed_at, region)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-            CASE WHEN $11 THEN $10::timestamptz ELSE NULL END)
+            CASE WHEN $11 THEN $10::timestamptz ELSE NULL END, $12)
     ON CONFLICT (gateway_instance, process_epoch) DO UPDATE SET
         accepted = EXCLUDED.accepted, persisted = EXCLUDED.persisted,
         dropped = EXCLUDED.dropped, abandoned = EXCLUDED.abandoned,
@@ -328,7 +328,7 @@ func CheckpointEpoch(ctx context.Context, pool *pgxpool.Pool, gatewayInstance st
 		}
 	}
 	if _, err = tx.Exec(ctx, upsertEpochSQL, instance, processEpoch, s.StartedAt, s.Accepted,
-		s.Persisted, s.Dropped, s.Abandoned, s.Retrying, s.Closed, now, graceful); err != nil {
+		s.Persisted, s.Dropped, s.Abandoned, s.Retrying, s.Closed, now, graceful, s.Region); err != nil {
 		return LossReport{}, fmt.Errorf("checkpoint gateway epoch: %w", err)
 	}
 	if err = tx.Commit(ctx); err != nil {

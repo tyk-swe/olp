@@ -10,12 +10,16 @@ import {
 } from '#test/mount.js';
 import PricingRevisionsPanel from './PricingRevisionsPanel.svelte';
 
-function mountPanel(operations: ManagementOperation[]) {
+function mountPanel(
+  operations: ManagementOperation[],
+  pending?: Promise<void>
+) {
   const created = vi.fn<(body: unknown) => void>();
   serve(async (request) => {
     const path = new URL(request.url).pathname;
     if (request.method === 'POST') {
       created(await request.json());
+      await pending;
       return json({ id: 'revision-1', revision: 1, prices: [] }, 201);
     }
     if (path === '/api/v1/auth/capabilities')
@@ -179,4 +183,37 @@ it('keeps every control read only for a role that cannot change prices', async (
   expect(controls.filter((control) => !control.matches(':disabled'))).toEqual(
     []
   );
+});
+
+it('keeps a tool fee edited after the submitted revision was sent', async () => {
+  const response = Promise.withResolvers<void>();
+  const { target, created } = mountPanel(
+    ['usage', 'settings'],
+    response.promise
+  );
+  await eventually(() =>
+    expect(findButton(target, submit)?.disabled).toBe(false)
+  );
+  const field = (id: string) =>
+    target.querySelector<HTMLInputElement>(`#${id}`)!;
+  setFieldValue(field('price-model'), 'example-model');
+  clickButton(target, 'Add tool fee');
+  setFieldValue(field('price-tool-name-0'), 'example_tool');
+  setFieldValue(field('price-tool-fee-0'), '0.01');
+  clickButton(target, submit);
+  await eventually(() =>
+    expect(created).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        prices: [
+          expect.objectContaining({ tool_calls: { example_tool: '0.01' } })
+        ]
+      })
+    )
+  );
+  setFieldValue(field('price-tool-fee-0'), '0.02');
+  response.resolve();
+  await eventually(() =>
+    expect(findButton(target, submit)?.disabled).toBe(false)
+  );
+  expect(field('price-tool-fee-0')?.value).toBe('0.02');
 });

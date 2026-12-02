@@ -73,7 +73,7 @@ func (runner Runner) clientEnv(args []string) error {
 	if err != nil {
 		return err
 	}
-	key := "$(cat -- " + shellQuote(path) + ")"
+	key := "$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' < " + shellQuote(path) + ")"
 	origin := strings.TrimSuffix(u.String(), "/")
 	model := opts.one("model")
 	if model == "" {

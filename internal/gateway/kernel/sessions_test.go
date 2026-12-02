@@ -495,3 +495,41 @@ func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
 		t.Fatalf("ReauthenticateDelegation calls = %d, want 1", reauth.calls)
 	}
 }
+
+func TestSessionAuthorityRechecksSharedQuotaOnPinnedModel(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+		route := snapshot.Routes[routeSlug]
+		route.ProjectID = new(route.ID)
+		for _, provider := range []routing.Provider{a, b} {
+			provider.ProjectID = route.ProjectID
+			snapshot.Providers[provider.ID] = provider
+		}
+		snapshot.Routes[routeSlug] = route
+	})
+	pin := testPinnedTarget(h, 0)
+	release := h.rt.Release()
+	route, ok := release.Snapshot().FindRoute(routeSlug)
+	if !ok {
+		t.Fatal("missing test route")
+	}
+	h.rt.mu.Lock()
+	key := h.rt.keys[fullKey]
+	key.ProjectID = route.ProjectID
+	h.rt.keys[fullKey] = key
+	h.rt.mu.Unlock()
+	x := &Call{request: request{release: release}}
+	x.Route = &route
+	if failure := h.gateway.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure != nil {
+		t.Fatal(failure)
+	}
+	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
+		provider := snapshot.Providers[pin.Provider.ID]
+		provider.SharedTokenQuotas = []routing.SharedTokenQuota{{Model: pin.Model, Group: "session", TokensPerMinute: 100}}
+		snapshot.Providers[provider.ID] = provider
+	})
+	if failure := h.gateway.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure == nil || failure.Code != "unbounded_work_budget" {
+		t.Fatalf("session renewal = %v, want unbounded_work_budget", failure)
+	}
+}

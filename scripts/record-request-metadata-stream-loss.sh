@@ -21,6 +21,7 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
 }
 
 incident_id=$1
+region=${OLP_REGION:-}
 event_count=$2
 precision=$3
 first_at=$4
@@ -31,6 +32,10 @@ last_at=$5
 }
 [[ $event_count =~ ^[1-9][0-9]*$ ]] || {
   echo "EVENT_COUNT must be a positive integer" >&2
+  exit 2
+}
+[[ -z $region || $region =~ ^[a-z0-9][a-z0-9._-]{0,99}$ ]] || {
+  echo "OLP_REGION must be a valid region name" >&2
   exit 2
 }
 [[ $precision == exact || $precision == lower-bound ]] || {
@@ -50,7 +55,7 @@ certainty=${precision//-/_}
 result=$("$psql_command" "$OLP_DATABASE_URL" -X --no-psqlrc --set=ON_ERROR_STOP=1 \
   --set=incident_id="$incident_id" --set=event_count="$event_count" \
   --set=first_at="$first_at" --set=last_at="$last_at" --set=reason="$reason" \
-  --set=certainty="$certainty" \
+  --set=certainty="$certainty" --set=region="$region" \
   --tuples-only --no-align <<'SQL'
 BEGIN;
 SET LOCAL search_path = olp, pg_catalog;
@@ -71,7 +76,7 @@ INSERT INTO audit
 SELECT uuidv7(), NULL, 'request_metadata.stream_loss_recorded', 'incident',
        :'incident_id', 'success', now()
 FROM inserted;
-DELETE FROM request_metadata_consumer_health WHERE singleton;
+DELETE FROM request_metadata_consumer_health WHERE region = :'region';
 SELECT event_count::text || ':' || certainty::text
 FROM request_metadata_ingestion_gaps WHERE reason = :'reason';
 COMMIT;
