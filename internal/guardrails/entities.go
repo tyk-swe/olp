@@ -66,6 +66,15 @@ type entityTemplate struct {
 	prefilter func(string) bool
 }
 
+func hasNonASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
 func containsASCIIFold(s, lowerNeedle string) bool {
 	n := len(lowerNeedle)
 	if n == 0 || len(s) < n {
@@ -130,7 +139,7 @@ var secretPatterns = map[string]entityTemplate{
 	"secret.azure": {
 		re: regexp.MustCompile(`(?i)(?:AccountKey=[A-Za-z0-9+/]{86}==|SharedAccessSignature[ =][^\r\n]+|[?&]sig=[A-Za-z0-9%+/=_-]{20,256})`),
 		prefilter: func(s string) bool {
-			return containsASCIIFold(s, "accountkey=") || containsASCIIFold(s, "sharedaccesssignature") || containsASCIIFold(s, "sig=")
+			return hasNonASCII(s) || containsASCIIFold(s, "accountkey=") || containsASCIIFold(s, "sharedaccesssignature") || containsASCIIFold(s, "sig=")
 		},
 	},
 	"secret.github": {

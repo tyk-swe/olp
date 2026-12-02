@@ -108,12 +108,13 @@ func AggregateTranslatedResponses(target wire.Format, r io.Reader, maxEvent int,
 }
 
 func eventFrame(event string, v any) []byte {
+	const maxPrealloc = 16 << 20
 	payload := raw(v)
-	extra := len(payload) + 8
+	capHint := min(len(payload), maxPrealloc) + 8
 	if event != "" {
-		extra += len(event) + 8
+		capHint += min(len(event), maxPrealloc) + 8
 	}
-	out := make([]byte, 0, extra)
+	out := make([]byte, 0, capHint)
 	if event != "" {
 		out = append(out, "event: "...)
 		out = append(out, event...)

@@ -199,8 +199,6 @@ type Manager struct {
 	// it is non-nil while the notifier runs.
 	refreshedGrants map[string]string
 
-	listenerActive atomic.Bool
-	fidelity       fidelityCache
 	stop           chan struct{}
 	runtimeChanged chan struct{}
 	wg             sync.WaitGroup

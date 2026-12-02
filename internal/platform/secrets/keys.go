@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 	"os"
 	"sync"
 
@@ -186,7 +187,12 @@ func (k *KeyRing) Seal(installation string, purpose SealPurpose, id string, data
 		return nil, err
 	}
 	nonceSize := a.NonceSize()
-	out := make([]byte, nonceSize, nonceSize+len(data)+a.Overhead())
+	overhead := a.Overhead()
+	maxData := math.MaxInt - nonceSize - overhead
+	if len(data) > maxData {
+		return nil, errors.New("secret payload too large")
+	}
+	out := make([]byte, nonceSize, nonceSize+min(len(data), maxData)+overhead)
 	if _, err = rand.Read(out); err != nil {
 		return nil, err
 	}

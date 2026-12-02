@@ -260,7 +260,6 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 	m.serveGrantsLocked(candidate.grants)
 	m.release.Store(candidate.release)
 	m.mu.Unlock()
-	m.fidelity.invalidate()
 	m.grantsRefreshed(refreshed)
 	return true, nil
 }

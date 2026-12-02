@@ -52,33 +52,17 @@ const (
 // the route, target, request tuple and affinity. Each variable-length input is
 // length-prefixed so adjacent values cannot alias one another.
 func Score(routeID, targetID uuid.UUID, weight int64, operation, surface, mode string, affinity []byte) float64 {
-	const prefix = "olp-weighted-rendezvous\x00"
-	total := len(prefix) + 16 + 16 + 4*8 + len(operation) + len(surface) + len(mode) + len(affinity)
-	var stack [256]byte
-	var buf []byte
-	if total <= len(stack) {
-		buf = stack[:0]
-	} else {
-		buf = make([]byte, 0, total)
-	}
-	buf = append(buf, prefix...)
-	buf = append(buf, routeID[:]...)
-	buf = append(buf, targetID[:]...)
+	h := sha256.New()
+	h.Write([]byte("olp-weighted-rendezvous\x00"))
+	h.Write(routeID[:])
+	h.Write(targetID[:])
 	var length [8]byte
-	appendLen := func(n int) {
-		binary.BigEndian.PutUint64(length[:], uint64(n))
-		buf = append(buf, length[:]...)
+	for _, input := range [][]byte{[]byte(operation), []byte(surface), []byte(mode), affinity} {
+		binary.BigEndian.PutUint64(length[:], uint64(len(input)))
+		h.Write(length[:])
+		h.Write(input)
 	}
-	appendLen(len(operation))
-	buf = append(buf, operation...)
-	appendLen(len(surface))
-	buf = append(buf, surface...)
-	appendLen(len(mode))
-	buf = append(buf, mode...)
-	appendLen(len(affinity))
-	buf = append(buf, affinity...)
-	sum := sha256.Sum256(buf)
-	raw := binary.BigEndian.Uint64(sum[:8])
+	raw := binary.BigEndian.Uint64(h.Sum(nil)[:8])
 	sample := (float64(raw>>11) + 1) / (float64(uint64(1)<<53) + 1)
 	effective := weight
 	if effective < 1 {

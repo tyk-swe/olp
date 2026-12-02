@@ -231,13 +231,14 @@ func spliceModelBody(raw string, root oif.Value, quotedRoute string, setIfAbsent
 }
 
 func emitSortedObject(raw string, root oif.Value, replaceKey, replacement string, setIfAbsent, dropUsage, sseWrap bool) []byte {
+	const maxPrealloc = 16 << 20
 	var stack [16]int
 	order := sortedMemberOrder(root, stack[:])
-	extra := len(replacement) + 16
+	extra := min(len(replacement), maxPrealloc) + 16
 	if sseWrap {
 		extra += 8
 	}
-	out := make([]byte, 0, len(raw)+extra)
+	out := make([]byte, 0, min(len(raw), maxPrealloc)+extra)
 	if sseWrap {
 		out = append(out, "data: "...)
 	}
