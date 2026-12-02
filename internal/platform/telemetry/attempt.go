@@ -3,7 +3,6 @@ package telemetry
 import (
 	"context"
 	"net/http"
-	"strconv"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -88,5 +87,5 @@ func statusClass(code int) string {
 	if code < 100 || code >= 600 {
 		return "invalid"
 	}
-	return strconv.Itoa(code/100) + "xx"
+	return [...]string{"1xx", "2xx", "3xx", "4xx", "5xx"}[code/100-1]
 }

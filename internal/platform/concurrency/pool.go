@@ -69,8 +69,9 @@ func (p *Pool) Admitted() int64 { return p.admitted.Load() }
 // owning middleware always defers one final release without knowing what the
 // handler already did.
 type Permit struct {
-	pool  *Pool
-	state atomic.Int32
+	pool   *Pool
+	state  atomic.Int32
+	waited atomic.Int64
 }
 
 type permitState int32
@@ -83,6 +84,13 @@ const (
 
 func (p *Permit) current() permitState { return permitState(p.state.Load()) }
 
+func (p *Permit) QueueWait() time.Duration {
+	if p == nil {
+		return 0
+	}
+	return time.Duration(p.waited.Load())
+}
+
 func (p *Permit) Queued() bool { return p != nil && p.current() == permitQueued }
 
 // Await waits for a queued permit's slot in class's line, at most until the
@@ -92,7 +100,10 @@ func (p *Permit) Await(ctx context.Context, class Class, deadline time.Time) boo
 	if p == nil || p.current() != permitQueued {
 		return p != nil && p.current() == permitHeld
 	}
-	if !p.pool.await(ctx, class, deadline) {
+	started := time.Now()
+	admitted := p.pool.await(ctx, class, deadline)
+	p.waited.Store(int64(time.Since(started)))
+	if !admitted {
 		return false
 	}
 	p.state.Store(int32(permitHeld))

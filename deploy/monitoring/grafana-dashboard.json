@@ -181,6 +181,22 @@
         { "refId": "C", "expr": "rate(olp_capture_dropped_total{namespace=~\"$namespace\"}[5m])", "legendFormat": "dropped/s" },
         { "refId": "D", "expr": "rate(olp_capture_failed_total{namespace=~\"$namespace\"}[5m])", "legendFormat": "failed/s" }
       ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Availability by route (5m)",
+      "id": 19,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 53 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "(sum by (route) (rate(olp_requests_total{namespace=~\"$namespace\",error_kind=\"\"}[5m])) or 0 * sum by (route) (rate(olp_requests_total{namespace=~\"$namespace\"}[5m]))) / sum by (route) (rate(olp_requests_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "{{route}}" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Request latency p95 by route (5m)",
+      "id": 20,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 53 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "histogram_quantile(0.95, sum by (route, le) (rate(olp_request_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))", "legendFormat": "{{route}}" }]
     }
   ],
   "refresh": "15s",
@@ -204,5 +220,5 @@
   "timezone": "utc",
   "title": "OpenLLMProxy Operations",
   "uid": "openllmproxy",
-  "version": 3
+  "version": 4
 }

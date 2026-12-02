@@ -285,6 +285,14 @@ func warnEgressExceptions(log *slog.Logger, c Config) {
 		"allowed_cidrs", cidrs, "plain_http_hosts", c.ProviderEgressAllowHTTPHosts)
 }
 
+func (r *running) rejectOverload(w http.ResponseWriter, req *http.Request, surfaceName string) {
+	start := time.Now()
+	rejectPublic(w, req, surfaceName)
+	if r.config.Mode.Inference() && surface.Of(req.URL.Path).Inference {
+		r.core.business.Request(telemetry.BusinessLabels{}, "", fault.Overloaded.Status, problem.Kind(fault.Overloaded.Code), time.Since(start))
+	}
+}
+
 // rejectPublic answers a public request its surface's pool could not admit.
 // Inference surfaces share the gateway's error shape so clients see the same
 // envelope as every other overload; management requests get the problem

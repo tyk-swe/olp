@@ -79,6 +79,32 @@ spec:
             summary: OpenLLMProxy readiness is absent
             description: A gateway or control target has been unready or unavailable for five minutes.
 {{ if $gatewayMonitored }}
+{{ $slo := .Values.monitoring.rules.slo }}
+{{ $gateway := printf "namespace=%q,service=%q" .Release.Namespace $gatewayService }}
+{{ if $slo.availability.enabled }}
+{{ range $rule := list (dict "name" "Fast" "long" "1h" "short" "5m" "burn" 14.4 "severity" "critical") (dict "name" "Slow" "long" "6h" "short" "30m" "burn" 6 "severity" "warning") }}
+        - alert: OLPRouteAvailability{{ $rule.name }}Burn
+          expr: >-
+            sum by (route) (rate(olp_requests_total{ {{- $gateway }},error_kind!=""}[{{ $rule.long }}]))
+            / sum by (route) (rate(olp_requests_total{ {{- $gateway }}}[{{ $rule.long }}])) > {{ $rule.burn }} * (1 - {{ $slo.availability.objective }})
+            and
+            sum by (route) (rate(olp_requests_total{ {{- $gateway }},error_kind!=""}[{{ $rule.short }}]))
+            / sum by (route) (rate(olp_requests_total{ {{- $gateway }}}[{{ $rule.short }}])) > {{ $rule.burn }} * (1 - {{ $slo.availability.objective }})
+          labels: { severity: {{ $rule.severity }} }
+          annotations:
+            summary: Route availability is burning its error budget
+{{ end }}
+{{ end }}
+{{ if $slo.latency.enabled }}
+        - alert: OLPRouteLatencyObjective
+          expr: >-
+            histogram_quantile({{ $slo.latency.quantile }}, sum by (route, le) (rate(olp_request_duration_seconds_bucket{ {{- $gateway }}}[5m])))
+            > {{ $slo.latency.seconds }}
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: Route latency exceeds its objective
+{{ end }}
         - alert: OLPRequestMetadataEventsDropped
           expr: increase(olp_request_metadata_events_dropped_total{namespace={{ .Release.Namespace | quote }},service={{ $gatewayService | quote }}}[5m]) > 0
           for: 0m

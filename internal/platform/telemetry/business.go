@@ -8,11 +8,15 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 var (
+	durationBuckets           = []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300}
+	overheadBuckets           = []float64{0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 1}
 	businessLatencyBuckets    = []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30}
 	businessThroughputBuckets = []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000}
 	tenantLabelNames          = []string{"project", "key", "end_user"}
@@ -38,17 +42,26 @@ func (l BusinessLabels) tenant(name string) string {
 }
 
 type businessFamilies struct {
-	tokens, cost, firstToken, outputRate         *prometheus.Desc
-	guardrailDecisions, guardrailDuration        *prometheus.Desc
-	cacheRequests, cacheBytesStored, cacheErrors *prometheus.Desc
-	seriesActive, seriesOverflow                 *prometheus.Desc
+	requests, requestDuration, attempts, attemptDuration, overhead *prometheus.Desc
+	tokens, cost, firstToken, outputRate                           *prometheus.Desc
+	guardrailDecisions, guardrailDuration                          *prometheus.Desc
+	cacheRequests, cacheBytesStored, cacheErrors                   *prometheus.Desc
+	seriesActive, seriesOverflow                                   *prometheus.Desc
 }
 
 func newBusinessFamilies(tenants []string) businessFamilies {
 	desc := func(name, help string, labels ...string) *prometheus.Desc {
 		return prometheus.NewDesc(name, help, append(append([]string{"route"}, labels...), tenants...), nil)
 	}
+	histogram := func(name, help string, labels ...string) *prometheus.Desc {
+		return prometheus.NewDesc(name, help, append([]string{"route"}, labels...), nil)
+	}
 	return businessFamilies{
+		requests:           desc("olp_requests_total", "Completed gateway requests.", "operation", "status_class", "error_kind"),
+		attempts:           desc("olp_attempts_total", "Upstream attempts.", "provider_kind", "outcome_class", "upstream_status_class"),
+		requestDuration:    histogram("olp_request_duration_seconds", "Time to complete a gateway request.", "outcome"),
+		attemptDuration:    histogram("olp_attempt_duration_seconds", "Time to complete an upstream attempt.", "provider_kind", "outcome_class"),
+		overhead:           histogram("olp_gateway_overhead_seconds", "Request time outside admission queue waits and upstream attempts."),
 		tokens:             desc("olp_tokens_total", "Observed provider attempt tokens; unknown usage is omitted.", "provider_kind", "direction"),
 		cost:               desc("olp_cost_total", "Approximate process-local cost from pinned attempt prices, not the durable ledger.", "currency"),
 		firstToken:         desc("olp_time_to_first_token_seconds", "Time to first meaningful streaming output token."),
@@ -135,26 +148,40 @@ const (
 	familyCacheRequests
 	familyCacheBytesStored
 	familyCacheErrors
+	familyRequests
+	familyAttempts
+	familyRequestDuration
+	familyAttemptDuration
+	familyOverhead
 )
 
-func (m *BusinessMetrics) labelValues(l BusinessLabels, extra ...string) []string {
-	values := make([]string, 0, 1+len(extra)+len(m.tenants))
+func (m *BusinessMetrics) tenantLabels(family businessFamily) []string {
+	switch family {
+	case familyRequestDuration, familyAttemptDuration, familyOverhead:
+		return nil
+	default:
+		return m.tenants
+	}
+}
+
+func labelValues(tenants []string, l BusinessLabels, extra ...string) []string {
+	values := make([]string, 0, 1+len(extra)+len(tenants))
 	values = append(values, l.Route)
 	values = append(values, extra...)
-	for _, tenant := range m.tenants {
+	for _, tenant := range tenants {
 		values = append(values, l.tenant(tenant))
 	}
 	return values
 }
 
-func (m *BusinessMetrics) appendSeriesKey(dst []byte, family businessFamily, l BusinessLabels, extra ...string) []byte {
+func appendSeriesKey(dst []byte, tenants []string, family businessFamily, l BusinessLabels, extra ...string) []byte {
 	dst = append(dst, byte(family))
 	dst = append(dst, l.Route...)
 	for _, value := range extra {
 		dst = append(dst, 0xff)
 		dst = append(dst, value...)
 	}
-	for _, tenant := range m.tenants {
+	for _, tenant := range tenants {
 		dst = append(dst, 0xff)
 		dst = append(dst, l.tenant(tenant)...)
 	}
@@ -166,7 +193,8 @@ func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l Bu
 		return
 	}
 	var keyBuf [192]byte
-	keyBytes := m.appendSeriesKey(keyBuf[:0], family, l, extra...)
+	tenants := m.tenantLabels(family)
+	keyBytes := appendSeriesKey(keyBuf[:0], tenants, family, l, extra...)
 	m.mu.RLock()
 	series := m.series[string(keyBytes)]
 	m.mu.RUnlock()
@@ -191,12 +219,42 @@ func (m *BusinessMetrics) add(family businessFamily, desc *prometheus.Desc, l Bu
 		if buckets != nil {
 			counts = make([]atomic.Uint64, len(buckets)+1)
 		}
-		series = &businessSeries{desc: desc, labels: m.labelValues(l, extra...), buckets: buckets, counts: counts}
+		series = &businessSeries{desc: desc, labels: labelValues(tenants, l, extra...), buckets: buckets, counts: counts}
 		m.series[key] = series
 		m.used += weight
 	}
 	m.mu.Unlock()
 	series.observe(value)
+}
+
+func (m *BusinessMetrics) Request(l BusinessLabels, operation string, status int, kind problem.ErrorKind, duration time.Duration) {
+	if m == nil {
+		return
+	}
+	outcome := "success"
+	if kind != "" {
+		outcome = "error"
+	}
+	m.add(familyRequests, m.families.requests, l, 1, nil, operation, statusClass(status), string(kind))
+	m.add(familyRequestDuration, m.families.requestDuration, l, duration.Seconds(), durationBuckets, outcome)
+}
+
+func (m *BusinessMetrics) Attempt(l BusinessLabels, outcome string, status int, duration time.Duration) {
+	if m == nil {
+		return
+	}
+	upstreamClass := ""
+	if status != 0 {
+		upstreamClass = statusClass(status)
+	}
+	m.add(familyAttempts, m.families.attempts, l, 1, nil, l.ProviderKind, outcome, upstreamClass)
+	m.add(familyAttemptDuration, m.families.attemptDuration, l, duration.Seconds(), durationBuckets, l.ProviderKind, outcome)
+}
+
+func (m *BusinessMetrics) Overhead(l BusinessLabels, elapsed time.Duration) {
+	if m != nil {
+		m.add(familyOverhead, m.families.overhead, l, max(0, elapsed.Seconds()), overheadBuckets)
+	}
 }
 
 func (m *BusinessMetrics) Tokens(l BusinessLabels, input, output *int64) {
@@ -255,7 +313,7 @@ func (m *BusinessMetrics) Cache(route, result string, storedBytes int, failed bo
 
 func (m *BusinessMetrics) Describe(ch chan<- *prometheus.Desc) {
 	f := m.families
-	for _, desc := range []*prometheus.Desc{f.tokens, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.seriesActive, f.seriesOverflow} {
+	for _, desc := range []*prometheus.Desc{f.requests, f.requestDuration, f.attempts, f.attemptDuration, f.overhead, f.tokens, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.seriesActive, f.seriesOverflow} {
 		ch <- desc
 	}
 }

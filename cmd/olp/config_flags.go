@@ -74,7 +74,7 @@ func registerConfigFlags(f *flag.FlagSet, c *Config) *configFlagValues {
 	f.Int64Var(&c.ProviderMaxResponseBytes, "provider-max-response-bytes", 16777216, "largest buffered provider response body")
 	f.Int64Var(&c.ProviderMaxEventBytes, "provider-max-event-bytes", 1048576, "largest single streamed provider event")
 	f.StringVar(&v.metricsTenantLabels, "metrics-tenant-labels", "", "comma-separated business metric tenant labels: project, key, end_user (OLP_METRICS_TENANT_LABELS)")
-	f.IntVar(&c.MetricsSeriesCap, "metrics-series-cap", 5000, "business metric series admitted per process")
+	f.IntVar(&c.MetricsSeriesCap, "metrics-series-cap", 20000, "business metric series admitted per process")
 	return v
 }
 

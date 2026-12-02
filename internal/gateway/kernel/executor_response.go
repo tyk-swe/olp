@@ -3,9 +3,11 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -23,8 +25,8 @@ func (s *Server) Finish(x *Call, out *Outcome, status int) {
 
 func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, status int) {
 	x.once.Do(func() {
-		s.storeCache(x, out, status)
 		completedAt := s.Now()
+		s.storeCache(x, out, status)
 		x.finalizePinned()
 		env := x.envelope(out, status, completedAt)
 		x.traceTerminal(env)
@@ -205,24 +207,18 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 	if s.deps.Business == nil {
 		return
 	}
-	project := ""
-	if x.authority.ProjectID != nil {
-		project = *x.authority.ProjectID
-	} else if x.Route != nil && x.Route.ProjectID != nil {
-		project = *x.Route.ProjectID
-	}
+	project := x.captureProject()
+	requestLabels := telemetry.BusinessLabels{Route: env.Route, Project: project, Key: env.KeyID, EndUser: env.EndUserDigest}
+	status, kind := requestMetricOutcome(env)
+	s.deps.Business.Request(requestLabels, env.Operation, status, kind, env.Duration)
 	if x.cache != nil {
 		s.deps.Business.Cache(env.Route, x.cache.result, x.cache.storedBytes, x.cache.backendIssue)
 	}
 	for _, decision := range env.GuardrailDecisions {
 		s.deps.Business.Guardrail(telemetry.BusinessLabels{Route: env.Route, Project: project, Key: env.KeyID}, string(decision.Phase), string(decision.Action), string(decision.Outcome), decision.LatencyMS)
 	}
-	var snapshot *routing.View
-	if x.historicalSnapshot != nil {
-		snapshot = x.historicalSnapshot
-	} else if x.request.release != nil {
-		snapshot = x.request.release.Snapshot()
-	}
+	snapshot := x.Snapshot()
+	var attemptsDuration time.Duration
 	for index := range env.Attempts {
 		fact := &env.Attempts[index]
 		route := env.Route
@@ -234,6 +230,10 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 			if provider, ok := snapshot.LookupProvider(fact.ProviderID); ok {
 				labels.ProviderKind = string(provider.Kind)
 			}
+		}
+		if fact.Cache == nil && !fact.AdmissionRefused {
+			s.deps.Business.Attempt(labels, fact.Class, fact.Status, fact.Duration)
+			attemptsDuration += fact.Duration
 		}
 		if u := fact.Usage; u != nil && fact.UsageObserved {
 			s.deps.Business.Tokens(labels, &u.InputTokens, &u.OutputTokens)
@@ -260,6 +260,26 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 			}
 		}
 	}
+	if x.dispatched {
+		s.deps.Business.Overhead(requestLabels, env.Duration-attemptsDuration-x.request.permit.QueueWait())
+	}
+}
+
+func requestMetricOutcome(env events.Envelope) (int, problem.ErrorKind) {
+	if env.Outcome == "cancelled" {
+		return 499, problem.Cancelled
+	}
+	status := env.Status
+	if status == http.StatusSwitchingProtocols {
+		status = http.StatusOK
+	}
+	if status < 200 || status >= 600 {
+		status = http.StatusInternalServerError
+	}
+	if env.ErrorClass != "" || status >= 400 {
+		return status, problem.Kind(env.ErrorClass)
+	}
+	return status, ""
 }
 
 func credentialHealthKey(slot *routing.Slot, generation int64) string {

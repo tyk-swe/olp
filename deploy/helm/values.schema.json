@@ -356,7 +356,30 @@
             "requestMetadataPendingThreshold": { "type": "integer", "minimum": 0 },
             "exportDeliveryFailedThreshold": { "type": "integer", "minimum": 0 },
             "exportPendingThreshold": { "type": "integer", "minimum": 0 },
-            "captureFailedThreshold": { "type": "integer", "minimum": 0 }
+            "captureFailedThreshold": { "type": "integer", "minimum": 0 },
+            "slo": {
+              "type": "object",
+              "required": ["availability", "latency"],
+              "properties": {
+                "availability": {
+                  "type": "object",
+                  "required": ["enabled", "objective"],
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "objective": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 }
+                  }
+                },
+                "latency": {
+                  "type": "object",
+                  "required": ["enabled", "quantile", "seconds"],
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "quantile": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+                    "seconds": { "type": "number", "exclusiveMinimum": 0 }
+                  }
+                }
+              }
+            }
           }
         }
       }

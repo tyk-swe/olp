@@ -173,6 +173,7 @@ func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal 
 // attempt carries no status and cannot have been billed by anyone.
 func (s *Server) rejectedFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, rejection *AttemptFailure) events.AttemptFact {
 	fact := s.newFact(x, a, slot, ordinal)
+	fact.AdmissionRefused = true
 	fact.Class = rejection.class
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 	if rejection.retryAfter > 0 {
