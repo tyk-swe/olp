@@ -85,24 +85,10 @@ lint: ## Run golangci-lint and Go architecture boundary checks
 	./scripts/check-lint.sh
 
 ##@ Tests
-test: ## Run every tier concurrently
-	+@test_run=$$(mktemp -d); trap 'rm -rf -- "$$test_run"' EXIT; \
-		$(MAKE) -j5 --keep-going --output-sync=target OLP_TEST_RUN_DIR="$$test_run" \
-		test-unit-go test-unit-console test-integration test-e2e-api test-e2e-browser
-
-ifneq ($(OLP_TEST_RUN_DIR),)
-export OLP_TEST_RUN_DIR
-.PHONY: test-prepare-binary test-prepare-console
-
-test-e2e-api test-e2e-browser: test-prepare-binary
-test-unit-console test-e2e-browser: test-prepare-console
-
-test-prepare-binary:
-	./scripts/test-e2e.sh prepare
-
-test-prepare-console:
-	./scripts/test-unit.sh prepare-console
-endif
+test: ## Run every tier, cheapest first
+	$(MAKE) test-unit
+	$(MAKE) test-integration
+	$(MAKE) test-e2e
 
 test-unit: ## Run both unit suites at once
 	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
