@@ -147,14 +147,14 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 	}
 	turns := make([]turn, 0, len(input))
 	system := []any{}
-	for _, m := range input {
+	for i, m := range input {
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
 		}
 		if m.Role != "tool" && m.ToolID != "" {
 			return nil, nil, unsupported("tool result ID on non-tool message")
 		}
-		parts, err := encodeParts(m, wire.Bedrock)
+		parts, err := encodeParts(m, i, wire.Bedrock)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -170,7 +170,7 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 		}
 		role := m.Role
 		if role == "tool" {
-			if m.ToolID == "" || len(m.Calls) > 0 || joinText(m.Parts) == "" {
+			if m.ToolID == "" || len(m.Calls) > 0 || len(parts) == 0 {
 				return nil, nil, unsupported("tool result")
 			}
 			parts = []any{bedrockToolResPart{ToolResult: bedrockToolRes{Content: parts, ToolUseID: m.ToolID}}}
@@ -199,6 +199,9 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 	}
 	messages := make([]bedrockMsg, len(turns))
 	for i, t := range turns {
+		if err := validateBedrockDocumentTurn(t.content); err != nil {
+			return nil, nil, err
+		}
 		messages[i] = bedrockMsg{Content: t.content, Role: t.role}
 	}
 	return messages, system, nil

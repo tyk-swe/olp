@@ -3,6 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -224,13 +225,30 @@ func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.
 	return encodeObject(f)
 }
 
-func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance) (string, wire.Format, error) {
+func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool) (string, wire.Format, error) {
 	c, err := decodeCanonical(r.Family, f)
 	if err != nil {
 		return "", encodedWire, err
 	}
 	if len(c.Extensions) > 0 {
 		return "", encodedWire, requestError(c.Extensions[0], "The selected provider cannot preserve request semantics at "+strings.Join(c.Extensions, ", "))
+	}
+	for _, m := range c.Messages {
+		for _, part := range m.Parts {
+			if part.URL == "" || part.Kind == PartImage || part.Kind == PartText {
+				continue
+			}
+			if err := part.validateSource(); err != nil {
+				return "", encodedWire, err
+			}
+			if !providerFetchedDocuments {
+				return "", encodedWire, part.refusal("enable provider_fetched_documents on the route or send the input inline")
+			}
+			u, err := url.Parse(part.URL)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+				return "", encodedWire, part.refusal("remote media requires an HTTPS URL")
+			}
+		}
 	}
 	c.Stream = r.Stream
 	if encodedWire == wire.Anthropic && !present(c.Parameters["max_output_tokens"]) {

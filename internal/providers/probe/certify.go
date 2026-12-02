@@ -252,7 +252,7 @@ func (p *Prober) certifyFamily(ctx context.Context, t Target, model string, tupl
 		return err
 	}
 	transport := t.Connection.Transport()
-	invocation, err := providerinvoke.Prepare(parsed, transport, model, t.Connection.Document().Options.ParameterDefaults)
+	invocation, err := providerinvoke.Prepare(parsed, transport, model, t.Connection.Document().Options.ParameterDefaults, false)
 	if err != nil {
 		return err
 	}

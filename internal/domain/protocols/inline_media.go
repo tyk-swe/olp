@@ -64,27 +64,16 @@ func validateInlineMediaDocument(document oif.Document, family wire.Format, limi
 					return err
 				}
 			}
-			encoded, dataURL := inlineMediaData(p, family)
-			if dataURL {
-				if !strings.HasPrefix(encoded, "data:") {
-					continue
-				}
-				metadata, data, ok := strings.Cut(encoded, ",")
-				if !ok || !strings.HasSuffix(metadata, ";base64") {
-					return requestError("content", "Inline media must use a base64 data URL.")
-				}
-				encoded = data
+			n, err := inlineMediaSize(p, family, limits.ItemBytes)
+			if err != nil {
+				return err
 			}
-			if encoded == "" {
+			if n == 0 {
 				continue
 			}
 			count++
 			if count > limits.Items {
 				return requestError("content", "Too many inline media items.")
-			}
-			n, err := io.Copy(io.Discard, io.LimitReader(base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(encoded)), limits.ItemBytes+1))
-			if err != nil {
-				return requestError("content", "Invalid base64 inline media.")
 			}
 			total += n
 			if n > limits.ItemBytes || total > limits.TotalBytes {
@@ -101,7 +90,11 @@ func validateInlineMediaDocument(document oif.Document, family wire.Format, limi
 		return visit(input.Elements(), 0)
 	}
 	for _, message := range messages {
-		if err := visit(member(message, partKey).Elements(), 0); err != nil {
+		key := partKey
+		if (family == wire.Responses || family == wire.InputTokens) && chars(member(message, "type")) == "function_call_output" {
+			key = "output"
+		}
+		if err := visit(member(message, key).Elements(), 0); err != nil {
 			return err
 		}
 	}
@@ -119,6 +112,34 @@ func member(v oif.Value, name string) oif.Value {
 func chars(v oif.Value) string {
 	text, _ := v.Chars()
 	return text
+}
+
+func inlineMediaSize(p oif.Value, family wire.Format, limit int64) (int64, error) {
+	if chars(member(p, "type")) == "document" {
+		source := member(p, "source")
+		if chars(member(source, "type")) == "text" {
+			return int64(len(chars(member(source, "data")))), nil
+		}
+	}
+	encoded, dataURL := inlineMediaData(p, family)
+	if dataURL {
+		if !strings.HasPrefix(encoded, "data:") {
+			return 0, nil
+		}
+		_, data, ok := base64DataURL(encoded)
+		if !ok {
+			return 0, requestError("content", "Inline media must use a base64 data URL.")
+		}
+		encoded = data
+	}
+	if encoded == "" {
+		return 0, nil
+	}
+	n, err := io.Copy(io.Discard, io.LimitReader(base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(encoded)), limit+1))
+	if err != nil {
+		return 0, requestError("content", "Invalid base64 inline media.")
+	}
+	return n, nil
 }
 
 func inlineMediaData(p oif.Value, family wire.Format) (string, bool) {

@@ -843,13 +843,31 @@ Bedrock Converse each have one system field ahead of the conversation, so a
 request translated to them with a late system message fails with
 `unsupported_parameter` instead of moving the message to the front.
 
-On cross-protocol routes, images belong in user turns or in a tool result when
-the target supports that mapping. Media in a system or developer message is
-refused. Chat and Gemini tool results accept text only in translation. An image
-in a tool result also refuses translation to Responses. Gemini audio, video,
-and documents retain their kind and refuse translation until the target has a
-mapping. A Gemini Files API URI or a cloud storage reference cannot be passed
-to another provider.
+On cross-protocol routes, the following mappings apply to user input. The
+gateway forwards the supplied bytes or URL without fetching or uploading a
+file. A model can still decline a format its protocol can carry.
+
+| Target | Image | Document | Media in a tool result |
+| --- | --- | --- | --- |
+| Chat Completions | `image_url` | Inline PDF in `file.file_data` | Text only |
+| Responses | `input_image` | `input_file` with `file_data` or `file_url` | `input_image` and `input_file` |
+| Anthropic Messages | `image` | `document` with inline or remote PDF, or inline plain text | `image` and `document` |
+| Gemini | `inlineData` or `fileData` | `inlineData` or `fileData` | Text only |
+| Bedrock Converse | Inline `image` | Inline `document` with a text block in the same user turn | Inline `image` and `document` |
+
+A remote document requires an HTTPS URL and a route revision with
+`provider_fetched_documents` enabled. Inline OpenAI file data needs a base64
+data URL with a MIME type. A Responses file URL carries no MIME type and can
+only be emitted as the destination of a typed document mapping. A provider file ID, Gemini Files API URI, or cloud
+storage location refuses translation. Media in system and developer messages
+also refuses translation. A refusal identifies the source part.
+
+The [OpenAI file input guide](https://developers.openai.com/api/docs/guides/file-inputs)
+lists the document formats accepted by Responses. Chat accepts PDFs only.
+File names carry through to targets with a name field. Bedrock always
+receives a neutral positional name. Translation refuses document metadata it
+cannot preserve, such as Anthropic citations and context. Audio and video
+still refuse translation.
 
 Keep these rules aligned with the
 [protocol suites](../../internal/domain/protocols/canonical_test.go) when
@@ -870,7 +888,7 @@ oversized-response bounds remain part of the shared contract.
 Beyond that, translating into Anthropic Messages refuses a request that uses a
 participant `name` on a message, a deterministic `seed`, more than one
 candidate, a tool-result message without its tool-call ID, an image with an
-explicit detail level, or an input audio, input file, or refusal content part. A
+explicit detail level, or an audio, video, or refusal content part. A
 missing maximum output token count is also refused because Anthropic requires
 one. These checks live in the
 [Anthropic encoder](../../internal/domain/protocols/canonical_anthropic.go). The
@@ -882,7 +900,7 @@ counting unary and bind the selected transport mode.
 Gemini holds the shared contract with no exemptions. Translation refuses
 parallel tool-call selection, a participant `name`, a system message that
 appears after the conversation has started, a tool result whose content is not
-text, and, as with Anthropic, input audio, input file, and refusal parts, or an
+text, and, as with Anthropic, audio, video, and refusal parts, or an
 image with an explicit detail level. An image without a MIME type is refused
 rather than guessed. These checks live in the
 [Gemini encoder](../../internal/domain/protocols/canonical_gemini.go), while the
@@ -934,8 +952,8 @@ event-stream decoding allocates the advertised body.
 
 Generation and token-count inputs accept inline base64 PNG, JPEG, GIF, and WebP
 images. Remote image URLs, explicit image-detail controls, unsupported formats,
-invalid base64, and images in system instructions or tool results are refused.
-The shared inline-media admission limits also apply. Image parts inside
+invalid base64, and images in system instructions are refused.
+The shared inline-media admission limits also apply. Images and documents inside
 generation inputs do not grant separate media capabilities.
 
 Bedrock also serves several qualified operations beyond Converse:

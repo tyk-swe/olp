@@ -390,7 +390,7 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 // defaults/rewrites, to the native dialect that will actually receive the call.
 // Stateless dialects cannot represent store and must keep its omission.
 func (x *Call) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (providerinvoke.Invocation, error) {
-	invocation, err := providerinvoke.Prepare(x.generation.parsed, cfg, model, provider.ParameterDefaults)
+	invocation, err := providerinvoke.Prepare(x.generation.parsed, cfg, model, provider.ParameterDefaults, x.Route != nil && x.Route.ProviderFetchedDocuments)
 	if err == nil {
 		err = x.checkGenerationResourceDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
 	}

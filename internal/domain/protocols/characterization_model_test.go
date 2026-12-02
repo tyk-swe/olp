@@ -98,7 +98,7 @@ func TestModelInBodyRules(t *testing.T) {
 					t.Fatal(err)
 				}
 				identity[name] = modelOutcome(protocols.PrepareIdentity(request, upstreamModel))
-				prepared, _, err := protocols.PrepareTarget(request, format, "", vendor, upstreamModel, nil)
+				prepared, _, err := protocols.PrepareTarget(request, format, "", vendor, upstreamModel, nil, false)
 				native[name] = modelOutcome(prepared, err)
 			}
 			return map[string]any{

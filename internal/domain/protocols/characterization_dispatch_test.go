@@ -477,7 +477,7 @@ func embeddingDefaultVerdicts(t *testing.T, format wire.Format) any {
 		if err != nil {
 			t.Fatalf("the embeddings fixture no longer parses: %v", err)
 		}
-		prepared, _, err := protocols.PrepareTarget(request, source.target, "", "", upstreamModel, nil)
+		prepared, _, err := protocols.PrepareTarget(request, source.target, "", "", upstreamModel, nil, false)
 		if err != nil {
 			t.Fatalf("the embeddings fixture no longer prepares: %v", err)
 		}

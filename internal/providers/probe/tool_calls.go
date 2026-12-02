@@ -20,7 +20,7 @@ func (p *Prober) CertifyToolCalls(ctx context.Context, t Target, model string, s
 	if err != nil {
 		return err
 	}
-	invocation, err := providerinvoke.Prepare(parsed, transport, model, t.Connection.Document().Options.ParameterDefaults)
+	invocation, err := providerinvoke.Prepare(parsed, transport, model, t.Connection.Document().Options.ParameterDefaults, false)
 	if err != nil {
 		return err
 	}

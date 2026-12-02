@@ -23,6 +23,7 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -104,6 +105,56 @@ func TestModelsFilteredByKey(t *testing.T) {
 	}
 	if code, body := list(otherKey, "/gemini/v1/models"); code != 200 || len(body["models"].([]any)) != 0 {
 		t.Fatalf("restricted key sees %v", body)
+	}
+}
+
+func TestTransformedGenerationHonorsProviderFetchedDocuments(t *testing.T) {
+	t.Parallel()
+	const documentURL = "https://example.test/report.pdf"
+	const request = `{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"application/pdf","fileUri":"` + documentURL + `"}}]}],"generationConfig":{"maxOutputTokens":16}}`
+	h := newHarness(t, Config{})
+	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		document, err := oif.ParseJSON(body, oif.Limits{})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		source, _ := document.Lookup("/messages/0/content/0/source/url")
+		if got, _ := source.Chars(); got != documentURL {
+			t.Errorf("upstream document URL = %q, want %q", got, documentURL)
+		}
+		status(http.StatusOK, `{"id":"msg_1","type":"message","role":"assistant","model":"model-a","content":[{"type":"text","text":"received"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":1}}`)(w, r)
+	})
+	for _, allow := range []bool{false, true} {
+		h.republish(func(snapshot *routing.Snapshot, provider, _ routing.Provider) {
+			provider.Kind = connectors.KindAnthropic
+			provider.Capabilities = []routing.Capability{{Model: modelA, Operation: "generation", Surface: "gemini", Mode: "unary"}}
+			snapshot.Providers[provider.ID] = provider
+			route := snapshot.Routes[routeSlug]
+			route.Targets = route.Targets[:1]
+			route.ProviderFetchedDocuments = allow
+			snapshot.Routes[routeSlug] = route
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/gemini/v1beta/models/"+routeSlug+":generateContent", fullKey, []byte(request), nil)
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !allow {
+			if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "provider_fetched_documents") || h.mock.count("a") != 0 {
+				t.Fatalf("opt-out returned %d, upstream calls %d: %s", resp.StatusCode, h.mock.count("a"), body)
+			}
+			continue
+		}
+		if resp.StatusCode != http.StatusOK || h.mock.count("a") != 1 {
+			t.Fatalf("opt-in returned %d, upstream calls %d: %s", resp.StatusCode, h.mock.count("a"), body)
+		}
 	}
 }
 

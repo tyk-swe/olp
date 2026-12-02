@@ -1,6 +1,7 @@
 package protocols
 
 import (
+	"encoding/base64"
 	"net/url"
 	"strings"
 )
@@ -38,6 +39,9 @@ func (p Part) validateSource() error {
 			return p.refusal("a provider-held file reference cannot cross providers")
 		}
 	}
+	if p.Kind == PartDocument && p.MIME == "" {
+		return p.refusal("a document source requires a MIME type")
+	}
 	if p.Kind == "" {
 		return requestError(p.Path, "The media at "+p.Path+" requires a MIME type")
 	}
@@ -69,10 +73,22 @@ func decodePartReader(r *reader, family string) (Part, error) {
 	if family == "gemini" {
 		return decodeGeminiMedia(r)
 	}
-	return decodeTypedPart(r, str(r.take("type")))
+	kind := str(r.take("type"))
+	if family == "chat" && kind == "file" {
+		file, err := read(r.take("file"), r.path+"/file", r.c)
+		if err != nil {
+			return Part{}, err
+		}
+		defer file.finish()
+		return decodeOpenAIFile(file, r.path, false), nil
+	}
+	if family == "responses" && kind == "input_file" {
+		return decodeOpenAIFile(r, r.path, true), nil
+	}
+	return decodeTypedPart(r, kind, family)
 }
 
-func decodeTypedPart(r *reader, kind string) (Part, error) {
+func decodeTypedPart(r *reader, kind, family string) (Part, error) {
 	switch kind {
 	case "text", "input_text", "output_text":
 		return Part{Kind: PartText, Path: r.path, Text: str(r.take("text"))}, nil
@@ -90,35 +106,88 @@ func decodeTypedPart(r *reader, kind string) (Part, error) {
 		}
 		return decodeImageURL(str(r.take("image_url")), str(r.take("detail")), r.path)
 	case "image", "document":
-		partKind := PartKind(kind)
-		source, err := read(r.take("source"), r.path+"/source", r.c)
-		if err != nil {
-			return Part{}, err
+		if family == "anthropic" {
+			return decodeAnthropicSource(r, PartKind(kind))
 		}
-		defer source.finish()
-		switch str(source.take("type")) {
-		case "base64":
-			return Part{Kind: partKind, Path: r.path, MIME: str(source.take("media_type")), Data: str(source.take("data"))}, nil
-		case "url":
-			return Part{Kind: partKind, Path: r.path, URL: str(source.take("url"))}, nil
-		case "file":
-			source.take("file_id")
-			return Part{Kind: partKind, Path: r.path, providerFile: true}, nil
-		default:
-			r.c.Extensions = append(r.c.Extensions, source.path+"/type")
-		}
+		r.c.Extensions = append(r.c.Extensions, r.path+"/type")
 	default:
 		r.c.Extensions = append(r.c.Extensions, r.path+"/type")
 	}
 	return Part{}, nil
 }
 
+func decodeAnthropicSource(r *reader, kind PartKind) (Part, error) {
+	source, err := read(r.take("source"), r.path+"/source", r.c)
+	if err != nil {
+		return Part{}, err
+	}
+	defer source.finish()
+	part := Part{Kind: kind, Path: r.path}
+	if kind == PartDocument {
+		part.Filename = str(r.take("title"))
+	}
+	switch str(source.take("type")) {
+	case "base64":
+		part.MIME = str(source.take("media_type"))
+		part.Data = str(source.take("data"))
+		if kind == PartDocument && part.MIME != "application/pdf" {
+			return Part{}, part.refusal("unsupported base64 document format " + part.MIME)
+		}
+	case "url":
+		part.URL = str(source.take("url"))
+		if kind == PartDocument {
+			part.MIME = "application/pdf"
+		}
+	case "text":
+		part.MIME = str(source.take("media_type"))
+		if kind != PartDocument || part.MIME != "text/plain" {
+			return Part{}, part.refusal("unsupported text source format " + part.MIME)
+		}
+		part.Data = base64.StdEncoding.EncodeToString([]byte(str(source.take("data"))))
+	case "file":
+		source.take("file_id")
+		part.providerFile = true
+	default:
+		r.c.Extensions = append(r.c.Extensions, source.path+"/type")
+	}
+	return part, nil
+}
+
+func decodeOpenAIFile(r *reader, pointer string, urlAllowed bool) Part {
+	name := str(r.take("filename"))
+	part := Part{Kind: PartDocument, Path: pointer, Filename: name}
+	if present(r.take("file_id")) {
+		part.providerFile = true
+		return part
+	}
+	if value := r.take("file_data"); present(value) {
+		mimeType, data, ok := base64DataURL(str(value))
+		if ok {
+			part.Kind, part.MIME, part.Data = mimePartKind(mimeType), mimeType, data
+		}
+		return part
+	}
+	if !urlAllowed {
+		return part
+	}
+	part.URL = str(r.take("file_url"))
+
+	return part
+}
+
+func base64DataURL(value string) (string, string, bool) {
+	header, data, ok := strings.Cut(value, ",")
+	mimeType, encoded := strings.CutSuffix(header, ";base64")
+	mimeType, inline := strings.CutPrefix(mimeType, "data:")
+	return mimeType, data, ok && encoded && inline && mimeType != ""
+}
+
 func decodeImageURL(value, detail, path string) (Part, error) {
 	if !strings.HasPrefix(value, "data:") {
 		return Part{Kind: PartImage, Path: path, Detail: detail, URL: value}, nil
 	}
-	mimeType, data, ok := strings.Cut(strings.TrimPrefix(value, "data:"), ";base64,")
-	if !ok || mimeType == "" {
+	mimeType, data, ok := base64DataURL(value)
+	if !ok {
 		return Part{Kind: PartImage, Path: path, Detail: detail, URL: value}, nil
 	}
 	return Part{Kind: PartImage, Path: path, Detail: detail, MIME: mimeType, Data: data}, nil
@@ -140,10 +209,11 @@ func decodeGeminiMedia(r *reader) (Part, error) {
 		defer source.finish()
 		mimeType := str(source.take("mimeType"))
 		kind := mimePartKind(mimeType)
+		name := str(source.take("displayName"))
 		if field == "inlineData" {
-			return Part{Kind: kind, Path: r.path, MIME: mimeType, Data: str(source.take("data"))}, nil
+			return Part{Kind: kind, Path: r.path, MIME: mimeType, Filename: name, Data: str(source.take("data"))}, nil
 		}
-		return Part{Kind: kind, Path: r.path, MIME: mimeType, URL: str(source.take("fileUri"))}, nil
+		return Part{Kind: kind, Path: r.path, MIME: mimeType, Filename: name, URL: str(source.take("fileUri"))}, nil
 	}
 	r.c.Extensions = append(r.c.Extensions, r.path)
 	return Part{}, nil

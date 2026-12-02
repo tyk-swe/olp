@@ -3,6 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -229,7 +230,7 @@ type (
 	}
 	oaiRespFnOut struct {
 		CallID string `json:"call_id"`
-		Output string `json:"output"`
+		Output any    `json:"output"`
 		Type   string `json:"type"`
 	}
 	oaiRespImgPart struct {
@@ -305,7 +306,7 @@ func encodeOpenAIChatMessages(input []Message) ([]oaiChatMsg, error) {
 		case len(m.Parts) == 0:
 			msg.Content = ""
 		default:
-			content, err := encodeParts(m, wire.Chat)
+			content, err := encodeParts(m, i, wire.Chat)
 			if err != nil {
 				return nil, err
 			}
@@ -331,19 +332,23 @@ func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
 		}{Effort: effort})
 	}
 	input := make([]any, 0, len(c.Messages))
-	for _, m := range c.Messages {
+	for i, m := range c.Messages {
 		for _, call := range m.Calls {
 			input = append(input, oaiRespFnCall{Arguments: call.Arguments, CallID: call.ID, Name: call.Name, Type: "function_call"})
 		}
 		if len(m.Parts) == 0 && m.Role != "tool" {
 			continue
 		}
-		parts, err := encodeParts(m, wire.Responses)
+		parts, err := encodeParts(m, i, wire.Responses)
 		if err != nil {
 			return nil, err
 		}
 		if m.Role == "tool" {
-			input = append(input, oaiRespFnOut{CallID: m.ToolID, Output: joinText(m.Parts), Type: "function_call_output"})
+			var output any = parts
+			if !slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Kind != PartText }) {
+				output = joinText(m.Parts)
+			}
+			input = append(input, oaiRespFnOut{CallID: m.ToolID, Output: output, Type: "function_call_output"})
 		} else {
 			input = append(input, oaiRespMsg{Content: parts, Role: m.Role})
 		}
