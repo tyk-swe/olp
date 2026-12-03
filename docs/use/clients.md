@@ -540,6 +540,9 @@ and Gemini `topK` can still refuse cross-dialect translation. Reasoning controls
 and replayed history follow the shared mapping in
 [compatibility](compatibility.md#what-translation-drops-or-refuses).
 
+Translated function-call history carries Gemini's validator bypass signature
+on the first call of each current tool-call step.
+
 Ordinary-route Codex continuation relies on history replay. Database-backed
 retained continuation and key-limit typed `429` behavior were covered only by
 the deleted service suites. [Code mode](code-mode.md) continuation was qualified

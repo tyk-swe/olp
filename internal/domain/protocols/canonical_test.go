@@ -1071,6 +1071,175 @@ func TestTranslatedMediaPreservesSourceFormatAndMetadataOrRefuses(t *testing.T) 
 	}
 }
 
+func TestGeminiTranslatedToolStepSignatures(t *testing.T) {
+	// The validator bypass sentinel and its placement are defined by
+	// https://ai.google.dev/gemini-api/docs/thought-signatures?generate-content=true,
+	// verified 2026-12-02.
+	const sentinel = "skip_thought_signature_validator"
+	type call struct {
+		Args json.RawMessage `json:"args"`
+		ID   string          `json:"id"`
+		Name string          `json:"name"`
+	}
+	type response struct {
+		ID       string            `json:"id"`
+		Name     string            `json:"name"`
+		Response map[string]string `json:"response"`
+	}
+	type part struct {
+		FunctionCall     *call     `json:"functionCall"`
+		FunctionResponse *response `json:"functionResponse"`
+		Text             string    `json:"text"`
+		ThoughtSignature string    `json:"thoughtSignature"`
+	}
+	type content struct {
+		Parts []part `json:"parts"`
+		Role  string `json:"role"`
+	}
+	decode := func(t *testing.T, encoded []byte) []content {
+		t.Helper()
+		var target struct {
+			Contents []content `json:"contents"`
+		}
+		if err := json.Unmarshal(encoded, &target); err != nil {
+			t.Fatal(err)
+		}
+		return target.Contents
+	}
+
+	t.Run("chat history marks only the first call of each current-turn model step", func(t *testing.T) {
+		body := []byte(`{"model":"route","messages":[` +
+			`{"role":"user","content":"before"},` +
+			`{"role":"assistant","content":null,"tool_calls":[{"id":"call-old","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"old\"}"}}]},` +
+			`{"role":"tool","tool_call_id":"call-old","content":"old result"},` +
+			`{"role":"user","content":"now"},` +
+			`{"role":"assistant","content":"checking","tool_calls":[{"id":"call-one","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"one\"}"}},{"id":"call-two","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"two\"}"}}]},` +
+			`{"role":"tool","tool_call_id":"call-one","content":"one result"},` +
+			`{"role":"tool","tool_call_id":"call-two","content":"two result"},` +
+			`{"role":"assistant","content":null,"tool_calls":[{"id":"call-next","type":"function","function":{"name":"finish","arguments":"{}"}}]},` +
+			`{"role":"tool","tool_call_id":"call-next","content":"next result"}` +
+			`]}`)
+		request, err := Parse(wire.Chat, body, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, _, err := EncodeTarget(request, wire.Gemini, "gemini", "gemini", "native-model", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents := decode(t, encoded)
+		if len(contents) != 8 {
+			t.Fatalf("contents length = %d in %s", len(contents), encoded)
+		}
+		if contents[1].Role != "model" || len(contents[1].Parts) != 1 || contents[1].Parts[0].ThoughtSignature != "" {
+			t.Fatalf("previous-turn call changed signature placement %s", encoded)
+		}
+		step := contents[4]
+		if step.Role != "model" || len(step.Parts) != 3 || step.Parts[0].Text != "checking" || step.Parts[0].ThoughtSignature != "" {
+			t.Fatalf("text part changed %s", encoded)
+		}
+		first, sibling := step.Parts[1], step.Parts[2]
+		if first.FunctionCall == nil || first.FunctionCall.ID != "call-one" || first.FunctionCall.Name != "lookup" || string(first.FunctionCall.Args) != `{"q":"one"}` || first.ThoughtSignature != sentinel {
+			t.Fatalf("first current-step call does not carry exactly one sentinel %s", encoded)
+		}
+		if sibling.FunctionCall == nil || sibling.FunctionCall.ID != "call-two" || sibling.ThoughtSignature != "" {
+			t.Fatalf("parallel sibling changed %s", encoded)
+		}
+		results := contents[5]
+		if results.Role != "user" || len(results.Parts) != 2 || results.Parts[0].FunctionResponse == nil || results.Parts[1].FunctionResponse == nil || results.Parts[0].FunctionResponse.ID != "call-one" || results.Parts[1].FunctionResponse.ID != "call-two" || results.Parts[0].ThoughtSignature != "" || results.Parts[1].ThoughtSignature != "" {
+			t.Fatalf("parallel results were not grouped without signatures %s", encoded)
+		}
+		next := contents[6]
+		if next.Role != "model" || len(next.Parts) != 1 || next.Parts[0].FunctionCall == nil || next.Parts[0].FunctionCall.ID != "call-next" || next.Parts[0].ThoughtSignature != sentinel {
+			t.Fatalf("next model step first call lacks sentinel %s", encoded)
+		}
+		if contents[7].Role != "user" || len(contents[7].Parts) != 1 || contents[7].Parts[0].FunctionResponse == nil || contents[7].Parts[0].FunctionResponse.ID != "call-next" || contents[7].Parts[0].ThoughtSignature != "" {
+			t.Fatalf("final result changed %s", encoded)
+		}
+	})
+
+	t.Run("responses consecutive calls replay as one marked gemini model step", func(t *testing.T) {
+		body := []byte(`{"model":"route","input":[` +
+			`{"type":"message","role":"user","content":[{"type":"input_text","text":"now"}]},` +
+			`{"type":"function_call","call_id":"call-one","name":"lookup","arguments":"{\"q\":\"one\"}"},` +
+			`{"type":"function_call","call_id":"call-two","name":"lookup","arguments":"{\"q\":\"two\"}"},` +
+			`{"type":"function_call_output","call_id":"call-one","output":"one result"},` +
+			`{"type":"function_call_output","call_id":"call-two","output":"two result"}` +
+			`]}`)
+		request, err := Parse(wire.Responses, body, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, _, err := EncodeTarget(request, wire.Gemini, "gemini", "gemini", "native-model", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents := decode(t, encoded)
+		if len(contents) != 3 || contents[1].Role != "model" || len(contents[1].Parts) != 2 {
+			t.Fatalf("consecutive responses calls did not form one model step %s", encoded)
+		}
+		if contents[1].Parts[0].FunctionCall == nil || contents[1].Parts[0].FunctionCall.ID != "call-one" || contents[1].Parts[0].ThoughtSignature != sentinel || contents[1].Parts[1].FunctionCall == nil || contents[1].Parts[1].FunctionCall.ID != "call-two" || contents[1].Parts[1].ThoughtSignature != "" {
+			t.Fatalf("responses model step signature placement changed %s", encoded)
+		}
+		if contents[2].Role != "user" || len(contents[2].Parts) != 2 || contents[2].Parts[0].FunctionResponse == nil || contents[2].Parts[1].FunctionResponse == nil || contents[2].Parts[0].FunctionResponse.ID != "call-one" || contents[2].Parts[1].FunctionResponse.ID != "call-two" {
+			t.Fatalf("responses results were not grouped in one user step %s", encoded)
+		}
+	})
+
+	t.Run("anthropic history keeps text between signed and unsigned calls", func(t *testing.T) {
+		body := []byte(`{"model":"route","max_tokens":12,"messages":[` +
+			`{"role":"user","content":"check"},` +
+			`{"role":"assistant","content":[{"type":"tool_use","id":"call-one","name":"lookup","input":{"q":"one"}},{"type":"text","text":"between"},{"type":"tool_use","id":"call-two","name":"finish","input":{}}]},` +
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-one","content":"one result"},{"type":"tool_result","tool_use_id":"call-two","content":"two result"}]}` +
+			`]}`)
+		request, err := Parse(wire.Anthropic, body, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, _, err := EncodeTarget(request, wire.Gemini, "gemini", "gemini", "native-model", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents := decode(t, encoded)
+		if len(contents) != 3 {
+			t.Fatalf("contents length = %d in %s", len(contents), encoded)
+		}
+		step := contents[1]
+		if step.Role != "model" || len(step.Parts) != 3 {
+			t.Fatalf("model step shape changed %s", encoded)
+		}
+		first, middle, second := step.Parts[0], step.Parts[1], step.Parts[2]
+		if first.FunctionCall == nil || first.FunctionCall.ID != "call-one" || first.FunctionCall.Name != "lookup" || string(first.FunctionCall.Args) != `{"q":"one"}` || first.ThoughtSignature != sentinel || first.Text != "" || first.FunctionResponse != nil {
+			t.Fatalf("first call is not exactly the signed first part %s", encoded)
+		}
+		if middle.FunctionCall != nil || middle.FunctionResponse != nil || middle.Text != "between" || middle.ThoughtSignature != "" {
+			t.Fatalf("text between calls changed order or gained a signature %s", encoded)
+		}
+		if second.FunctionCall == nil || second.FunctionCall.ID != "call-two" || second.FunctionCall.Name != "finish" || string(second.FunctionCall.Args) != `{}` || second.ThoughtSignature != "" || second.Text != "" || second.FunctionResponse != nil {
+			t.Fatalf("second call is not exactly the unsigned third part %s", encoded)
+		}
+		results := contents[2]
+		if results.Role != "user" || len(results.Parts) != 2 || results.Parts[0].FunctionResponse == nil || results.Parts[1].FunctionResponse == nil || results.Parts[0].FunctionResponse.ID != "call-one" || results.Parts[1].FunctionResponse.ID != "call-two" {
+			t.Fatalf("matching results were not grouped in order %s", encoded)
+		}
+	})
+
+	t.Run("native provider signatures pass through unchanged", func(t *testing.T) {
+		body := []byte(`{"contents":[{"role":"user","parts":[{"text":"now"}]},{"role":"model","parts":[{"functionCall":{"args":{"q":"one"},"id":"call-one","name":"lookup"},"thoughtSignature":"encrypted-provider-signature"},{"functionCall":{"args":{},"id":"call-two","name":"lookup"}}]},{"role":"user","parts":[{"functionResponse":{"id":"call-one","name":"lookup","response":{"output":"one result"}}},{"functionResponse":{"id":"call-two","name":"lookup","response":{"output":"two result"}}}]}]}`)
+		request, err := Parse(wire.Gemini, body, "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, _, err := EncodeTarget(request, wire.Gemini, "gemini", "gemini", "native-model", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(encoded) != string(body) {
+			t.Fatalf("native Gemini request changed\n got %s\nwant %s", encoded, body)
+		}
+	})
+}
+
 func TestResponsesNamedToolChoiceSelectsFunctionOnTranslatedRoutes(t *testing.T) {
 	t.Parallel()
 	r, err := Parse(wire.Responses, []byte(`{"model":"route","input":"hello","max_output_tokens":32,"tools":[{"type":"function","name":"greet","parameters":{"type":"object"}}],"tool_choice":{"type":"function","name":"greet"}}`), "")

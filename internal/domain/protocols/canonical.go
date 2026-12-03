@@ -188,7 +188,7 @@ func encodeCanonicalFields(c *Generation, family wire.Format, model, operation s
 	case wire.Anthropic, wire.AnthropicCount:
 		return encodeAnthropicGeneration(c, model, count)
 	case wire.Gemini, wire.GeminiCount:
-		return encodeGeminiGeneration(c, model, count)
+		return encodeGeminiGeneration(c, model, count, currentGeminiTurn(c.Messages))
 	default:
 		return nil, unsupported("operation")
 	}

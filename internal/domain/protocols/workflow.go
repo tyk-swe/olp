@@ -401,7 +401,7 @@ func workflowEncoding(family wire.Format, generation *Generation) (Object, error
 	case "anthropic":
 		return encodeAnthropicGeneration(generation, "", true)
 	case "gemini":
-		return encodeGeminiGeneration(generation, "", false)
+		return encodeGeminiGeneration(generation, "", false, len(generation.Messages))
 	default:
 		return nil, unsupported("workflow dialect")
 	}
