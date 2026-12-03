@@ -12,6 +12,7 @@ import (
 
 type field struct {
 	id, pointer, text string
+	group             string
 	snapshot          bool
 	complete          bool
 }
@@ -41,7 +42,8 @@ func frameDocument(frame []byte) (*oif.Document, [][]byte, []int, error) {
 	return &doc, lines, indices, nil
 }
 
-func frameFields(family wire.Format, frame, payload []byte) ([]field, error) {
+func (c Config) frameFields(frame, payload []byte) ([]field, error) {
+	family := c.Family
 	if family == wire.Bedrock {
 		return bedrockFields(frame, payload)
 	}
@@ -53,13 +55,13 @@ func frameFields(family wire.Format, frame, payload []byte) ([]field, error) {
 		if err != nil {
 			return nil, guardrails.ErrSurface
 		}
-		return documentFields(family, doc)
+		return c.documentFields(doc)
 	}
 	doc, _, _, err := frameDocument(frame)
 	if err != nil || doc == nil {
 		return nil, err
 	}
-	return documentFields(family, *doc)
+	return c.documentFields(*doc)
 }
 
 func text(doc oif.Document, id, pointer string, snapshot bool) []field {
@@ -71,6 +73,14 @@ func text(doc oif.Document, id, pointer string, snapshot bool) []field {
 	return []field{{id: id, pointer: pointer, text: content, snapshot: snapshot}}
 }
 
+func groupedText(doc oif.Document, id, pointer string, snapshot bool, group string) []field {
+	fields := text(doc, id, pointer, snapshot)
+	for i := range fields {
+		fields[i].group = group
+	}
+	return fields
+}
+
 func index(value oif.Value, fallback int) string {
 	if v, ok := value.Lookup("index"); ok && v.Kind() == oif.Number {
 		return v.Raw()
@@ -78,14 +88,14 @@ func index(value oif.Value, fallback int) string {
 	return strconv.Itoa(fallback)
 }
 
-func documentFields(family wire.Format, doc oif.Document) ([]field, error) {
-	switch family {
+func (c Config) documentFields(doc oif.Document) ([]field, error) {
+	switch c.Family {
 	case wire.Completions:
 		return completionsFields(doc)
 	case wire.Chat:
-		return chatFields(doc)
+		return chatFields(doc, c.Translated)
 	case wire.Gemini, wire.GeminiStream:
-		return geminiFields(doc)
+		return geminiFields(doc, c.Translated)
 	case wire.Anthropic:
 		return anthropicFields(doc)
 	case wire.Responses:
@@ -94,15 +104,15 @@ func documentFields(family wire.Format, doc oif.Document) ([]field, error) {
 	return nil, guardrails.ErrSurface
 }
 
-func rewriteFrame(family wire.Format, frame []byte, texts map[string]string) ([]byte, error) {
-	if !family.CanRewriteGuardrailStreamText() {
+func (c Config) rewriteFrame(frame []byte, texts map[string]string) ([]byte, error) {
+	if !c.Family.CanRewriteGuardrailStreamText() {
 		return nil, guardrails.ErrSurface
 	}
 	doc, lines, indices, err := frameDocument(frame)
 	if err != nil || doc == nil {
 		return frame, err
 	}
-	fields, err := documentFields(family, *doc)
+	fields, err := c.documentFields(*doc)
 	if err != nil {
 		return nil, err
 	}

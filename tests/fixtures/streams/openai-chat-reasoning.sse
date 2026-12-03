@@ -1,0 +1,10 @@
+data: {"id":"chatcmpl_reasoning","object":"chat.completion.chunk","created":1800000000,"model":"gpt-fixture","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl_reasoning","object":"chat.completion.chunk","created":1800000000,"model":"gpt-fixture","choices":[{"index":0,"delta":{"reasoning_content":"pl"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl_reasoning","object":"chat.completion.chunk","created":1800000000,"model":"gpt-fixture","choices":[{"index":0,"delta":{"reasoning_content":"an"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl_reasoning","object":"chat.completion.chunk","created":1800000000,"model":"gpt-fixture","choices":[{"index":0,"delta":{"content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}
+
+data: [DONE]
+

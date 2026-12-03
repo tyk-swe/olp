@@ -223,7 +223,6 @@ func TestTranslatedResponsesAllowEmptyUnsignedReasoning(t *testing.T) {
 func TestTranslatedResponsesRefuseOpaqueReasoning(t *testing.T) {
 	for _, reasoning := range []string{
 		`{"type":"reasoning","encrypted_content":"opaque-native-state"}`,
-		`{"type":"reasoning","summary":[{"type":"summary_text","text":"unrepresented reasoning"}]}`,
 		`{"type":"reasoning","summary":{"text":"invalid summary"}}`,
 	} {
 		for _, target := range []wire.Format{wire.Anthropic, wire.Chat} {
@@ -251,6 +250,18 @@ func TestTranslatedResponsesRefuseOpaqueReasoning(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestOpaqueResponsesReasoningDoesNotEmitVisibleSummaryBeforeRefusal(t *testing.T) {
+	mixed := `{"type":"reasoning","encrypted_content":"opaque-native-state","summary":[{"type":"summary_text","text":"public plan"}]}`
+	source := `data: {"type":"response.created","response":{"id":"opaque","status":"in_progress","output":[]}}` + "\n\n" +
+		`data: {"type":"response.output_item.added","output_index":0,"item":` + mixed + `}` + "\n\n" +
+		`data: {"type":"response.completed","response":{"id":"opaque","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}` + "\n\n"
+	var frames bytes.Buffer
+	_, err := Stream(wire.Responses, wire.Chat, strings.NewReader(source), 8192, "route", func(frame []byte) error { _, err := frames.Write(frame); return err })
+	if err == nil || bytes.Contains(frames.Bytes(), []byte("reasoning_content")) {
+		t.Fatal("opaque reasoning emitted visible summary before refusal")
 	}
 }
 

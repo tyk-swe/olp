@@ -12,17 +12,21 @@ import (
 // spanning them. Successful strict frames are emitted byte-for-byte. The
 // adapter supplies text deltas from its native inspection contract.
 type Stream struct {
-	engine     *Engine
-	request    Evaluation
-	window     int
-	lookbehind int
-	bytes      int
-	texts      map[string]string
-	ids        []string
-	frames     []heldFrame
-	decisions  []guardrailpolicy.Evidence
-	rewrite    func([]byte, map[string]string) ([]byte, error)
-	masks      *Masking
+	engine       *Engine
+	request      Evaluation
+	window       int
+	lookbehind   int
+	bytes        int
+	texts        map[string]string
+	ids          []string
+	frames       []heldFrame
+	decisions    []guardrailpolicy.Evidence
+	rewrite      func([]byte, map[string]string) ([]byte, error)
+	masks        *Masking
+	active       map[string]string
+	paused       map[string]bool
+	sent         map[string]int
+	pendingWords map[string]bool
 }
 type heldFrame struct {
 	frame     []byte
@@ -56,8 +60,9 @@ func NewStream(engine *Engine, request Evaluation, window int) (*Stream, error) 
 
 // Delta is new assistant text for one streamed field.
 type Delta struct {
-	ID   string
-	Text string
+	ID    string
+	Text  string
+	Group string
 }
 
 // PushSegments keeps independent candidates and text fields in separate
@@ -77,6 +82,9 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 	}
 	lengths := make(map[string]int, len(segments))
 	for _, segment := range segments {
+		if segment.Group != "" && segment.Text != "" {
+			s.activate(segment.Group, segment.ID)
+		}
 		if s.request.completeSegments[segment.ID] && segment.Text != "" {
 			return nil, ErrSurface
 		}
@@ -90,24 +98,17 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 		lengths[segment.ID] = len(segment.Text)
 	}
 	for _, prefix := range completed {
-		for _, id := range s.ids {
-			if strings.HasPrefix(id, prefix) {
-				s.request.completeSegments[id] = true
-			}
-		}
+		s.completePrefix(prefix)
 	}
 	s.frames = append(s.frames, heldFrame{slices.Clone(frame), lengths})
 	s.bytes += len(frame)
 	if err := s.inspect(ctx); err != nil {
 		return nil, err
 	}
-	release := make(map[string]int, len(s.texts))
-	for id, text := range s.texts {
-		release[id] = len(text) - s.lookbehind
-		if s.request.completeSegments[id] {
-			release[id] = len(text)
-		}
+	if len(completed) > 0 {
+		s.dropPermanentSent()
 	}
+	release := s.releaseAmounts()
 	var out [][]byte
 	released := 0
 	for released < len(s.frames) {
@@ -125,7 +126,9 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 		out = append(out, first.frame)
 		for id, n := range first.textBytes {
 			release[id] -= n
-			s.texts[id] = s.texts[id][n:]
+			if n > 0 {
+				s.releaseText(id, n)
+			}
 		}
 		s.bytes -= len(first.frame)
 		s.frames[released] = heldFrame{}
@@ -154,15 +157,22 @@ func (s *Stream) inspect(ctx context.Context) error {
 	}
 	request.Segments = segments
 	result, err := s.engine.Evaluate(ctx, request, nil)
+	s.pendingWords = result.pendingWords
 	s.decisions = guardrailpolicy.MergeEvidence(s.decisions, result.Decisions)
 	var changed map[string]string
 	for _, segment := range result.Segments {
-		if segment.Text != s.texts[segment.ID] {
-			if changed == nil {
-				changed = make(map[string]string)
-			}
-			changed[segment.ID] = segment.Text
+		if segment.Text == s.texts[segment.ID] {
+			continue
 		}
+		oldPrefix := s.texts[segment.ID][:s.sent[segment.ID]]
+		mutable, ok := strings.CutPrefix(segment.Text, oldPrefix)
+		if !ok {
+			return ErrSurface
+		}
+		if changed == nil {
+			changed = make(map[string]string)
+		}
+		changed[segment.ID] = mutable
 	}
 	if len(changed) > 0 {
 		if s.rewrite == nil {
@@ -191,12 +201,15 @@ func (s *Stream) inspect(ctx context.Context) error {
 			}
 			total += len(s.frames[i].frame)
 		}
+		for _, sent := range s.sent {
+			total += sent
+		}
 		if total > s.window {
 			return ErrSurface
 		}
 		s.bytes = total
 		for id, text := range changed {
-			s.texts[id] = text
+			s.texts[id] = s.texts[id][:s.sent[id]] + text
 		}
 	}
 	return err
@@ -213,6 +226,10 @@ func (s *Stream) Finish(ctx context.Context) ([][]byte, error) {
 	s.frames = nil
 	s.texts = map[string]string{}
 	s.ids = nil
+	s.active = nil
+	s.paused = nil
+	s.sent = nil
+	s.pendingWords = nil
 	s.bytes = 0
 	return out, nil
 }

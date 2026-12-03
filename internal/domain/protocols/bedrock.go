@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"regexp"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -371,12 +372,18 @@ func decodeBedrock(body []byte, route string) (*wire.Completion, error) {
 		return nil, protocolError("missing Converse stop reason")
 	}
 	c := &wire.Completion{ProviderModel: route, FinishReason: bedrockFinish(str(f["stopReason"]))}
+	var textBuf, reasoningBuf strings.Builder
 	for _, v := range arr(message["content"]) {
 		part, e := object(v)
 		if e != nil {
 			return nil, protocolError("invalid Converse content")
 		}
-		c.OutputText += str(part["text"])
+		textBuf.WriteString(str(part["text"]))
+		if reasoning, e := object(part["reasoningContent"]); e == nil {
+			if text, e := object(reasoning["reasoningText"]); e == nil {
+				reasoningBuf.WriteString(str(text["text"]))
+			}
+		}
 		if present(part["toolUse"]) {
 			call, e := object(part["toolUse"])
 			if e != nil || str(call["toolUseId"]) == "" || str(call["name"]) == "" {
@@ -388,6 +395,8 @@ func decodeBedrock(body []byte, route string) (*wire.Completion, error) {
 			c.ToolCalls = append(c.ToolCalls, wire.ToolCall{ID: str(call["toolUseId"]), Name: str(call["name"]), Arguments: string(call["input"])})
 		}
 	}
+	c.OutputText = textBuf.String()
+	c.ReasoningText = reasoningBuf.String()
 	c.Usage, e = bedrockUsage(f["usage"])
 	return c, e
 }

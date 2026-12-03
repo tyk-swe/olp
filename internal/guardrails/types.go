@@ -154,9 +154,10 @@ type Redaction struct {
 // Verdict is one guardrail's finding over the segments it evaluated. The zero
 // Verdict passes.
 type Verdict struct {
-	flagged    bool
-	categories []string
-	redactions []Redaction
+	flagged      bool
+	categories   []string
+	redactions   []Redaction
+	pendingWords []string
 }
 
 func Flag(categories ...string) Verdict { return Verdict{flagged: true, categories: categories} }
@@ -202,10 +203,11 @@ func (w WireVerdict) Verdict() (Verdict, error) {
 }
 
 type Result struct {
-	Segments  []Segment
-	Decisions []guardrailpolicy.Evidence
-	Changed   bool
-	Recovery  []Segment
+	Segments     []Segment
+	Decisions    []guardrailpolicy.Evidence
+	Changed      bool
+	Recovery     []Segment
+	pendingWords map[string]bool
 }
 
 type Application struct {

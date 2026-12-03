@@ -463,7 +463,10 @@ one, and configured defaults never override explicit caller values.
 
 Native OpenAI Chat streams request and relay usage, and provider-native
 consumption remains authoritative even if response projection or client delivery
-fails. Gemini `functionResponse` objects become JSON-text tool results across
+fails. Translated public reasoning summaries appear in Chat `reasoning_content`,
+or in Gemini thought parts only after an explicit Gemini `includeThoughts`
+request, while signatures and encrypted reasoning state never cross providers.
+Gemini `functionResponse` objects become JSON-text tool results across
 dialects, while framework wrappers remain intact. Translated embeddings report
 observed input usage only and never invent counts. See
 [compatibility](compatibility.md) for supported and refused mappings and

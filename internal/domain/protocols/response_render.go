@@ -17,10 +17,11 @@ type (
 		Type     string       `json:"type"`
 	}
 	renderChatMsg struct {
-		Content   string               `json:"content"`
-		Refusal   string               `json:"refusal,omitempty"`
-		Role      string               `json:"role"`
-		ToolCalls []renderChatToolCall `json:"tool_calls,omitempty"`
+		Content          string               `json:"content"`
+		ReasoningContent string               `json:"reasoning_content,omitempty"`
+		Refusal          string               `json:"refusal,omitempty"`
+		Role             string               `json:"role"`
+		ToolCalls        []renderChatToolCall `json:"tool_calls,omitempty"`
 	}
 	renderChatChoice struct {
 		FinishReason string        `json:"finish_reason"`
@@ -126,7 +127,8 @@ type (
 		Usage        *renderAnthUsage `json:"usage,omitempty"`
 	}
 	renderGemText struct {
-		Text string `json:"text"`
+		Text    string `json:"text"`
+		Thought bool   `json:"thought,omitempty"`
 	}
 	renderGemFnCall struct {
 		Args json.RawMessage `json:"args"`
@@ -160,7 +162,7 @@ type (
 	}
 )
 
-func renderCompletion(c *wire.Completion, family wire.Format, route string) []byte {
+func renderCompletion(c *wire.Completion, family wire.Format, route string, showReasoning bool) []byte {
 	id := c.UpstreamID
 	if id == "" {
 		id = "olp_completion"
@@ -173,12 +175,12 @@ func renderCompletion(c *wire.Completion, family wire.Format, route string) []by
 	case wire.Anthropic:
 		return renderAnthropicCompletion(c, id, route)
 	default:
-		return renderGeminiCompletion(c, id, route)
+		return renderGeminiCompletion(c, id, route, showReasoning)
 	}
 }
 
 func renderChatCompletion(c *wire.Completion, id, route string) []byte {
-	msg := renderChatMsg{Content: c.OutputText, Refusal: c.Refusal, Role: "assistant"}
+	msg := renderChatMsg{Content: c.OutputText, ReasoningContent: c.ReasoningText, Refusal: c.Refusal, Role: "assistant"}
 	if len(c.ToolCalls) > 0 {
 		calls := make([]renderChatToolCall, len(c.ToolCalls))
 		for i, t := range c.ToolCalls {
@@ -286,8 +288,11 @@ func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 	return b
 }
 
-func renderGeminiCompletion(c *wire.Completion, id, route string) []byte {
-	parts := make([]any, 0, len(c.ToolCalls)+1)
+func renderGeminiCompletion(c *wire.Completion, id, route string, showReasoning bool) []byte {
+	parts := make([]any, 0, len(c.ToolCalls)+2)
+	if showReasoning && c.ReasoningText != "" {
+		parts = append(parts, renderGemText{Text: c.ReasoningText, Thought: true})
+	}
 	if text := c.OutputText + c.Refusal; text != "" {
 		parts = append(parts, renderGemText{Text: text})
 	}

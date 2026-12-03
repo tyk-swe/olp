@@ -92,13 +92,11 @@ func compileKeywords(raw json.RawMessage) (*keywordDetector, error) {
 	}
 	return k, nil
 }
-func (k *keywordDetector) emitMatches(e Evaluation, s Segment, starts []int, state, position, end int, wholeEnd bool, redactions []Redaction) ([]Redaction, error) {
+func (k *keywordDetector) emitMatches(e Evaluation, s Segment, starts []int, state, position, end int, wholeEnd bool, redactions []Redaction) ([]Redaction, bool, error) {
+	pending := false
 	for _, length := range k.nodes[state].lengths {
 		start := starts[(position-length+1)%len(starts)]
 		if !k.config.Substrings {
-			if e.Partial && !e.completeSegments[s.ID] && end == len(s.Text) {
-				continue
-			}
 			if !wholeEnd || position >= length && starts[(position-length)%len(starts)] == start {
 				continue
 			}
@@ -107,16 +105,21 @@ func (k *keywordDetector) emitMatches(e Evaluation, s Segment, starts []int, sta
 			if wordRune(before) || wordRune(after) {
 				continue
 			}
+			if e.Partial && !e.completeSegments[s.ID] && end == len(s.Text) {
+				pending = true
+				continue
+			}
 		}
 		redactions = append(redactions, Redaction{s.ID, start, end, k.config.Replacement})
 		if len(redactions) > MaxFindings {
-			return nil, errEvaluation
+			return nil, false, errEvaluation
 		}
 	}
-	return redactions, nil
+	return redactions, pending, nil
 }
 func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, error) {
 	var redactions []Redaction
+	var pending []string
 	// Retain only the source starts a match can reference. ASCII folding does
 	// no allocation; full Unicode folding uses reusable stack buffers.
 	var startsBuf [64]int
@@ -149,9 +152,13 @@ func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 				state = int(nodes[state].ascii[b])
 				if len(nodes[state].lengths) > 0 {
 					var err error
-					redactions, err = k.emitMatches(e, s, starts, state, position, offset+1, true, redactions)
+					var ambiguous bool
+					redactions, ambiguous, err = k.emitMatches(e, s, starts, state, position, offset+1, true, redactions)
 					if err != nil {
 						return Verdict{}, err
+					}
+					if ambiguous {
+						pending = append(pending, s.ID)
 					}
 				}
 				position++
@@ -185,9 +192,13 @@ func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 					state = nodes[state].next[foldedRune]
 				}
 				if len(nodes[state].lengths) > 0 {
-					redactions, err = k.emitMatches(e, s, starts, state, position, offset+width, i+foldedWidth == size, redactions)
+					var ambiguous bool
+					redactions, ambiguous, err = k.emitMatches(e, s, starts, state, position, offset+width, i+foldedWidth == size, redactions)
 					if err != nil {
 						return Verdict{}, err
+					}
+					if ambiguous {
+						pending = append(pending, s.ID)
 					}
 				}
 				position++
@@ -200,5 +211,7 @@ func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 			offset += width
 		}
 	}
-	return Redacting(mergeRedactions(redactions), "keyword.match"), nil
+	verdict := Redacting(mergeRedactions(redactions), "keyword.match")
+	verdict.pendingWords = pending
+	return verdict, nil
 }

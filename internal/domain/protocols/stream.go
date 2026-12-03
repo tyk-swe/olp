@@ -20,6 +20,10 @@ func Stream(encodedWire, target wire.Format, r io.Reader, maxEvent int, route st
 }
 
 func StreamWithEvents(encodedWire, target wire.Format, r io.Reader, maxEvent int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, expectedCandidates ...int64) (*wire.Completion, error) {
+	return streamWithEventsReasoning(encodedWire, target, r, maxEvent, route, includeUsage, emit, observe, ReasoningVisibility(target, nil), expectedCandidates...)
+}
+
+func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, maxEvent int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, showReasoning bool, expectedCandidates ...int64) (*wire.Completion, error) {
 	expected := int64(0)
 	if len(expectedCandidates) != 0 {
 		expected = expectedCandidates[0]
@@ -37,12 +41,12 @@ func StreamWithEvents(encodedWire, target wire.Format, r io.Reader, maxEvent int
 		if supportsCandidates(encodedWire) && supportsCandidates(target) {
 			translator := &candidateStream{
 				source: encodedWire, target: target, route: route, limit: maxEvent,
-				includeUsage: includeUsage, emit: emit,
+				includeUsage: includeUsage, showReasoning: showReasoning, emit: emit,
 				children: map[int]*streamTranslator{}, finishes: map[int]string{},
 			}
 			emitDoc, finish = translator.frameDoc, translator.finish
 		} else {
-			translator := newStreamTranslator(encodedWire, target, route, maxEvent, includeUsage, emit)
+			translator := newStreamTranslator(encodedWire, target, route, maxEvent, includeUsage, emit, showReasoning)
 			emitDoc, finish = translator.frameDoc, translator.finish
 		}
 	}
@@ -84,7 +88,8 @@ func StreamWithEvents(encodedWire, target wire.Format, r io.Reader, maxEvent int
 }
 
 func AggregateTranslatedResponses(target wire.Format, r io.Reader, maxEvent int, route string, observe func(oif.Event) error) (*wire.Completion, error) {
-	translator := newStreamTranslator(wire.Responses, target, route, maxEvent, true, func([]byte) error { return nil })
+	translator := newStreamTranslator(wire.Responses, target, route, maxEvent, true, func([]byte) error { return nil }, ReasoningVisibility(target, nil))
+	translator.collectReasoning = true
 	completion, err := openai.StreamDocuments(wire.Responses, target, r, maxEvent, route, true, func(doc oif.Document, done bool) error {
 		if done {
 			return nil
@@ -99,9 +104,9 @@ func AggregateTranslatedResponses(target wire.Format, r io.Reader, maxEvent int,
 		return nil, err
 	}
 	return &wire.Completion{
-		Body: renderCompletion(summary, target, route), UpstreamID: summary.UpstreamID,
+		Body: renderCompletion(summary, target, route, ReasoningVisibility(target, nil)), UpstreamID: summary.UpstreamID,
 		ProviderModel: summary.ProviderModel, FinishReason: summary.FinishReason,
-		OutputText: summary.OutputText, Refusal: summary.Refusal, ToolCalls: summary.ToolCalls,
+		OutputText: summary.OutputText, ReasoningText: summary.ReasoningText, Refusal: summary.Refusal, ToolCalls: summary.ToolCalls,
 		Usage: summary.Usage, UsageComplete: summary.UsageComplete, Terminal: summary.Terminal,
 		Failure: summary.Failure,
 	}, nil

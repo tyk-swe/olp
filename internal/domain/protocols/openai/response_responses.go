@@ -88,7 +88,7 @@ func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wir
 	if model, ok := valueString(root, "model"); ok {
 		c.ProviderModel = strings.Clone(model)
 	}
-	var text strings.Builder
+	var text, reasoning strings.Builder
 	hasToolCalls := false
 	for i := range output.Len() {
 		item := output.Elem(i)
@@ -117,6 +117,21 @@ func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wir
 					}
 				}
 			}
+		case "reasoning":
+			if !collect {
+				continue
+			}
+			summary, _ := item.Lookup("summary")
+			for j := range summary.Len() {
+				part := summary.Elem(j)
+				if part.Kind() != oif.Object {
+					continue
+				}
+				if partKind, _ := valueString(part, "type"); partKind == "summary_text" {
+					value, _ := valueString(part, "text")
+					reasoning.WriteString(value)
+				}
+			}
 		case "function_call":
 			hasToolCalls = true
 			if !collect {
@@ -140,6 +155,7 @@ func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wir
 	}
 	if collect {
 		c.OutputText = text.String()
+		c.ReasoningText = reasoning.String()
 	}
 	status, _ := valueString(root, "status")
 	switch {
