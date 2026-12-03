@@ -72,7 +72,12 @@ func geminiFields(doc oif.Document, translated bool) ([]field, error) {
 					id = prefix + "reasoning"
 				}
 			}
-			fields = append(fields, text(doc, id, "/candidates/"+strconv.Itoa(i)+"/content/parts/"+strconv.Itoa(j)+"/text", false)...)
+			pointer := "/candidates/" + strconv.Itoa(i) + "/content/parts/" + strconv.Itoa(j) + "/text"
+			if translated {
+				fields = append(fields, groupedText(doc, id, pointer, false, prefix)...)
+			} else {
+				fields = append(fields, text(doc, id, pointer, false)...)
+			}
 		}
 		if reason, ok := candidate.Lookup("finishReason"); ok && reason.Kind() == oif.String {
 			fields = append(fields, field{id: prefix, complete: true})

@@ -163,11 +163,6 @@ type (
 )
 
 func renderCompletion(c *wire.Completion, family wire.Format, route string, showReasoning bool) []byte {
-	if !showReasoning {
-		copy := *c
-		copy.ReasoningText = ""
-		c = &copy
-	}
 	id := c.UpstreamID
 	if id == "" {
 		id = "olp_completion"
@@ -180,7 +175,7 @@ func renderCompletion(c *wire.Completion, family wire.Format, route string, show
 	case wire.Anthropic:
 		return renderAnthropicCompletion(c, id, route)
 	default:
-		return renderGeminiCompletion(c, id, route)
+		return renderGeminiCompletion(c, id, route, showReasoning)
 	}
 }
 
@@ -293,9 +288,9 @@ func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 	return b
 }
 
-func renderGeminiCompletion(c *wire.Completion, id, route string) []byte {
+func renderGeminiCompletion(c *wire.Completion, id, route string, showReasoning bool) []byte {
 	parts := make([]any, 0, len(c.ToolCalls)+2)
-	if c.ReasoningText != "" {
+	if showReasoning && c.ReasoningText != "" {
 		parts = append(parts, renderGemText{Text: c.ReasoningText, Thought: true})
 	}
 	if text := c.OutputText + c.Refusal; text != "" {

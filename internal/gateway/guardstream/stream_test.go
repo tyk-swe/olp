@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
@@ -340,5 +341,139 @@ func TestTranslatedGeminiReasoningIsGuardedWithoutMergingAnswerText(t *testing.T
 	all := redacted.all()
 	if !bytes.Contains(all, []byte(`"text":"it is [REDACTED]","thought":true`)) || !bytes.Contains(all, []byte(`"text":"answer"`)) || bytes.Contains(all, []byte("bidden")) {
 		t.Fatalf("Gemini reasoning redaction wrong: %q", all)
+	}
+}
+
+func playTranslatedWindow(t *testing.T, action guardrailpolicy.Action, family wire.Format, frames [][]byte, window int) (run, int) {
+	t.Helper()
+	result := run{}
+	stream, err := New(Config{
+		Engine: keywordEngine(t, action), Family: family, Window: window, ToolContext: t.Context(), Translated: true,
+		Record: func(decisions []guardrailpolicy.Evidence) { result.recorded = append(result.recorded, decisions...) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstEmit := -1
+	for i, frame := range frames {
+		out, err := stream.Push(t.Context(), frame)
+		if err != nil {
+			result.err = err
+			return result, firstEmit
+		}
+		if len(out) > 0 && firstEmit < 0 {
+			firstEmit = i
+		}
+		result.emitted = append(result.emitted, out)
+	}
+	out, err := stream.Finish(t.Context())
+	result.emitted, result.err = append(result.emitted, out), err
+	return result, firstEmit
+}
+
+func reasoningLongAnswerFrames(family wire.Format, reasoning string, answers int, resumed string) [][]byte {
+	frames := make([][]byte, 0, answers+3)
+	if family == wire.Chat {
+		frames = append(frames, sse(`{"choices":[{"index":0,"delta":{"reasoning_content":`+strconv.Quote(reasoning)+`}}]}`))
+		for range answers {
+			frames = append(frames, sse(`{"choices":[{"index":0,"delta":{"content":"safe answer "}}]}`))
+		}
+		if resumed != "" {
+			frames = append(frames, sse(`{"choices":[{"index":0,"delta":{"reasoning_content":`+strconv.Quote(resumed)+`}}]}`))
+		}
+		frames = append(frames, sse(`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`))
+		return frames
+	}
+	frames = append(frames, sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":`+strconv.Quote(reasoning)+`,"thought":true}]}}]}`))
+	for range answers {
+		frames = append(frames, sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":"safe answer "}]}}]}`))
+	}
+	if resumed != "" {
+		frames = append(frames, sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":`+strconv.Quote(resumed)+`,"thought":true}]}}]}`))
+	}
+	frames = append(frames, sse(`{"candidates":[{"index":0,"finishReason":"STOP"}]}`))
+	return frames
+}
+
+func TestTranslatedReasoningChannelSwitchDoesNotPinLongAnswers(t *testing.T) {
+	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
+		t.Run(string(family), func(t *testing.T) {
+			frames := reasoningLongAnswerFrames(family, "safe reasoning", 100, "second benign reasoning")
+			got, firstEmit := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			if firstEmit < 0 || firstEmit >= len(frames)-2 {
+				t.Fatalf("first release at input frame %d of %d", firstEmit, len(frames))
+			}
+			original := bytes.Join(frames, nil)
+			if !bytes.Equal(got.all(), original) || len(original) <= 4096 {
+				t.Fatalf("emitted %d bytes, original %d bytes; equal=%t first=%d", len(got.all()), len(original), bytes.Equal(got.all(), original), firstEmit)
+			}
+		})
+	}
+}
+
+func TestTranslatedReasoningCanCompleteAcrossTemporaryChannelPause(t *testing.T) {
+	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
+		t.Run(string(family), func(t *testing.T) {
+			frames := reasoningLongAnswerFrames(family, "for", 100, "bidden here")
+			got, _ := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			if !errors.Is(got.err, guardrails.ErrBlocked) {
+				t.Fatalf("resumed forbidden reasoning error=%v", got.err)
+			}
+			if bytes.Contains(got.all(), []byte("bidden")) {
+				t.Fatalf("completing forbidden data escaped: %q", got.all())
+			}
+		})
+	}
+}
+
+func TestTranslatedReasoningRetroactiveRedactionFailsClosed(t *testing.T) {
+	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
+		t.Run(string(family), func(t *testing.T) {
+			frames := reasoningLongAnswerFrames(family, "for", 100, "bidden here")
+			got, _ := playTranslatedWindow(t, guardrailpolicy.Redact, family, frames, 4096)
+			if !errors.Is(got.err, guardrails.ErrSurface) {
+				t.Fatalf("retroactive redaction error=%v", got.err)
+			}
+			if bytes.Contains(got.all(), []byte("bidden")) {
+				t.Fatalf("offending continuation escaped before fail-closed error: %q", got.all())
+			}
+		})
+	}
+}
+
+func TestTranslatedReasoningPausesStayIndependentPerCandidate(t *testing.T) {
+	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
+		t.Run(string(family), func(t *testing.T) {
+			var frames [][]byte
+			if family == wire.Chat {
+				frames = [][]byte{
+					sse(`{"choices":[{"index":0,"delta":{"reasoning_content":"forbidden"}}]}`),
+					sse(`{"choices":[{"index":1,"delta":{"content":"other candidate answer"}}]}`),
+					sse(`{"choices":[{"index":0,"delta":{"reasoning_content":"x"}}]}`),
+					sse(`{"choices":[{"index":0,"delta":{"content":"first candidate answer"}}]}`),
+					sse(`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`),
+					sse(`{"choices":[{"index":1,"delta":{},"finish_reason":"stop"}]}`),
+				}
+			} else {
+				frames = [][]byte{
+					sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":"forbidden","thought":true}]}}]}`),
+					sse(`{"candidates":[{"index":1,"content":{"parts":[{"text":"other candidate answer"}]}}]}`),
+					sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":"x","thought":true}]}}]}`),
+					sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":"first candidate answer"}]}}]}`),
+					sse(`{"candidates":[{"index":0,"finishReason":"STOP"}]}`),
+					sse(`{"candidates":[{"index":1,"finishReason":"STOP"}]}`),
+				}
+			}
+			got, _ := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			if !bytes.Equal(got.all(), bytes.Join(frames, nil)) {
+				t.Fatalf("output changed order or bytes: %q", got.all())
+			}
+		})
 	}
 }

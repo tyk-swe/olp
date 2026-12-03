@@ -93,7 +93,12 @@ func chatFields(doc oif.Document, translated bool) ([]field, error) {
 			keys = append(keys, "reasoning_content")
 		}
 		for _, key := range keys {
-			fields = append(fields, text(doc, prefix+key, "/choices/"+strconv.Itoa(i)+"/delta/"+key, false)...)
+			pointer := "/choices/" + strconv.Itoa(i) + "/delta/" + key
+			if translated {
+				fields = append(fields, groupedText(doc, prefix+key, pointer, false, prefix)...)
+			} else {
+				fields = append(fields, text(doc, prefix+key, pointer, false)...)
+			}
 		}
 		if reason, ok := choice.Lookup("finish_reason"); ok && reason.Kind() == oif.String {
 			fields = append(fields, field{id: prefix, complete: true})

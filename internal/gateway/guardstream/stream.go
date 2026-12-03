@@ -157,7 +157,7 @@ func (g *Stream) pushText(ctx context.Context, frame []byte, payload []byte) ([]
 			originals[field.id] = field.text
 			snapshots = append(snapshots, guardrails.Segment{ID: field.id, Role: guardrails.Assistant, Text: g.config.Masks.Restore(field.text)})
 		} else {
-			deltas = append(deltas, guardrails.Delta{ID: field.id, Text: field.text})
+			deltas = append(deltas, guardrails.Delta{ID: field.id, Text: field.text, Group: field.group})
 		}
 	}
 	if len(snapshots) > 0 {

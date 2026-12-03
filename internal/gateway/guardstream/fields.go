@@ -12,6 +12,7 @@ import (
 
 type field struct {
 	id, pointer, text string
+	group             string
 	snapshot          bool
 	complete          bool
 }
@@ -70,6 +71,14 @@ func text(doc oif.Document, id, pointer string, snapshot bool) []field {
 	}
 	content, _ := value.Text()
 	return []field{{id: id, pointer: pointer, text: content, snapshot: snapshot}}
+}
+
+func groupedText(doc oif.Document, id, pointer string, snapshot bool, group string) []field {
+	fields := text(doc, id, pointer, snapshot)
+	for i := range fields {
+		fields[i].group = group
+	}
+	return fields
 }
 
 func index(value oif.Value, fallback int) string {
