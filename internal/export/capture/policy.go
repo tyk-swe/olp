@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
@@ -308,11 +309,12 @@ func filterGeminiReasoningParts(raw json.RawMessage) (json.RawMessage, bool, boo
 		if _, signed := part["thoughtSignature"]; !signed {
 			return nil, false
 		}
-		delete(part, "thoughtSignature")
-		if len(part) == 0 || len(part) == 1 && string(part["text"]) == `""` {
+		filtered := maps.Clone(part)
+		delete(filtered, "thoughtSignature")
+		if len(filtered) == 0 || len(filtered) == 1 && string(filtered["text"]) == `""` {
 			return nil, true
 		}
-		return part, false
+		return filtered, false
 	})
 }
 

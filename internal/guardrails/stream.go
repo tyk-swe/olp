@@ -12,20 +12,21 @@ import (
 // spanning them. Successful strict frames are emitted byte-for-byte. The
 // adapter supplies text deltas from its native inspection contract.
 type Stream struct {
-	engine     *Engine
-	request    Evaluation
-	window     int
-	lookbehind int
-	bytes      int
-	texts      map[string]string
-	ids        []string
-	frames     []heldFrame
-	decisions  []guardrailpolicy.Evidence
-	rewrite    func([]byte, map[string]string) ([]byte, error)
-	masks      *Masking
-	active     map[string]string
-	paused     map[string]bool
-	sent       map[string]int
+	engine       *Engine
+	request      Evaluation
+	window       int
+	lookbehind   int
+	bytes        int
+	texts        map[string]string
+	ids          []string
+	frames       []heldFrame
+	decisions    []guardrailpolicy.Evidence
+	rewrite      func([]byte, map[string]string) ([]byte, error)
+	masks        *Masking
+	active       map[string]string
+	paused       map[string]bool
+	sent         map[string]int
+	pendingWords map[string]bool
 }
 type heldFrame struct {
 	frame     []byte
@@ -156,6 +157,7 @@ func (s *Stream) inspect(ctx context.Context) error {
 	}
 	request.Segments = segments
 	result, err := s.engine.Evaluate(ctx, request, nil)
+	s.pendingWords = result.pendingWords
 	s.decisions = guardrailpolicy.MergeEvidence(s.decisions, result.Decisions)
 	var changed map[string]string
 	for _, segment := range result.Segments {
@@ -227,6 +229,7 @@ func (s *Stream) Finish(ctx context.Context) ([][]byte, error) {
 	s.active = nil
 	s.paused = nil
 	s.sent = nil
+	s.pendingWords = nil
 	s.bytes = 0
 	return out, nil
 }

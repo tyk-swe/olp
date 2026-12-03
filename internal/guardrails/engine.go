@@ -333,6 +333,14 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 				ev.Outcome = guardrailpolicy.FailedClosed
 			}
 		} else {
+			if len(verdict.pendingWords) > 0 && !r.entry.Monitor && r.entry.Action != guardrailpolicy.Annotate {
+				if result.pendingWords == nil {
+					result.pendingWords = map[string]bool{}
+				}
+				for _, id := range verdict.pendingWords {
+					result.pendingWords[id] = true
+				}
+			}
 			if categories := verdict.Categories(); len(categories) > 0 {
 				ev.Categories = slices.Compact(slices.Sorted(slices.Values(categories)))
 			}

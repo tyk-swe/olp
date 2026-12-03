@@ -477,3 +477,81 @@ func TestTranslatedReasoningPausesStayIndependentPerCandidate(t *testing.T) {
 		})
 	}
 }
+
+func reasoningBoundaryFrames(family wire.Format, resumed bool) [][]byte {
+	reasoning := func(text string) []byte {
+		if family == wire.Chat {
+			return sse(`{"choices":[{"index":0,"delta":{"reasoning_content":` + strconv.Quote(text) + `}}]}`)
+		}
+		return sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":` + strconv.Quote(text) + `,"thought":true}]}}]}`)
+	}
+	answer := func() []byte {
+		if family == wire.Chat {
+			return sse(`{"choices":[{"index":0,"delta":{"content":"answer"}}]}`)
+		}
+		return sse(`{"candidates":[{"index":0,"content":{"parts":[{"text":"answer"}]}}]}`)
+	}
+	finish := func() []byte {
+		if family == wire.Chat {
+			return sse(`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`)
+		}
+		return sse(`{"candidates":[{"index":0,"finishReason":"STOP"}]}`)
+	}
+	frames := [][]byte{reasoning("forbidden"), answer()}
+	if resumed {
+		frames = append(frames, reasoning("x"))
+	}
+	return append(frames, finish())
+}
+
+func TestTranslatedPausedReasoningWordBoundaryWaitsForContinuation(t *testing.T) {
+	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
+		for _, action := range []guardrailpolicy.Action{guardrailpolicy.Block, guardrailpolicy.Redact} {
+			t.Run(string(family)+"/"+string(action), func(t *testing.T) {
+				frames := reasoningBoundaryFrames(family, true)
+				got, _ := playTranslatedWindow(t, action, family, frames, 4096)
+				if got.err != nil {
+					t.Fatal(got.err)
+				}
+				if len(got.emitted[0]) != 0 || len(got.emitted[1]) != 0 {
+					t.Fatalf("ambiguous reasoning escaped before continuation: %#v", got.emitted)
+				}
+				if !bytes.Equal(got.all(), bytes.Join(frames, nil)) {
+					t.Fatalf("continued reasoning was blocked, redacted, or reordered: %q", got.all())
+				}
+			})
+		}
+	}
+}
+
+func TestTranslatedPausedReasoningTerminalWordIsActedOnAtFinish(t *testing.T) {
+	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
+		t.Run(string(family)+"/block", func(t *testing.T) {
+			frames := reasoningBoundaryFrames(family, false)
+			got, _ := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			if !errors.Is(got.err, guardrails.ErrBlocked) {
+				t.Fatalf("terminal forbidden reasoning error=%v", got.err)
+			}
+			if bytes.Contains(got.all(), []byte("forbidden")) {
+				t.Fatalf("terminal forbidden reasoning escaped: %q", got.all())
+			}
+		})
+		t.Run(string(family)+"/redact", func(t *testing.T) {
+			frames := reasoningBoundaryFrames(family, false)
+			got, _ := playTranslatedWindow(t, guardrailpolicy.Redact, family, frames, 4096)
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			all := got.all()
+			if bytes.Contains(all, []byte("forbidden")) || !bytes.Contains(all, []byte("[REDACTED]")) || !bytes.Contains(all, []byte("answer")) {
+				t.Fatalf("terminal reasoning was not redacted in its own channel: %q", all)
+			}
+			if family == wire.Chat && !bytes.Contains(all, []byte(`"reasoning_content":"[REDACTED]"`)) {
+				t.Fatalf("chat redaction used the wrong channel: %q", all)
+			}
+			if family == wire.Gemini && !bytes.Contains(all, []byte(`"text":"[REDACTED]","thought":true`)) {
+				t.Fatalf("gemini redaction used the wrong channel: %q", all)
+			}
+		})
+	}
+}

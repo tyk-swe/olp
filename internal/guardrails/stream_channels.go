@@ -18,12 +18,8 @@ func (s *Stream) activate(group, id string) {
 	}
 	if old != "" && !s.request.completeSegments[old] {
 		s.paused[old] = true
-		s.request.completeSegments[old] = true
 	}
-	if s.paused[id] {
-		delete(s.paused, id)
-		delete(s.request.completeSegments, id)
-	}
+	delete(s.paused, id)
 	s.active[group] = id
 }
 
@@ -41,7 +37,7 @@ func (s *Stream) releaseAmounts() map[string]int {
 	release := make(map[string]int, len(s.texts))
 	for id, text := range s.texts {
 		amount := len(text) - s.sent[id] - s.lookbehind
-		if s.request.completeSegments[id] {
+		if s.request.completeSegments[id] || s.paused[id] && !s.pendingWords[id] {
 			amount = len(text) - s.sent[id]
 		}
 		release[id] = amount
