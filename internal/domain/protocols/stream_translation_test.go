@@ -532,22 +532,59 @@ func TestPreparedChatStreamRequiresEveryDispatchedChoice(t *testing.T) {
 
 func TestStreamingChatToolNameIncludesEveryFragment(t *testing.T) {
 	t.Parallel()
-	frames := "data: " + `{"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"get_","arguments":"{"}}]},"finish_reason":null}]}` + "\n\ndata: " + `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"weather","arguments":"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
+	frames := strings.Join([]string{
+		`data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"get_"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"weather","arguments":"\"Oslo\"}"}}]},"finish_reason":"tool_calls"}]}`,
+		"data: [DONE]", "",
+	}, "\n\n")
 	c, err := openai.Stream(wire.Chat, strings.NewReader(frames), 8192, "route")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.ToolCalls) != 1 || c.ToolCalls[0].Name != "get_weather" {
+	const arguments = `{"city":"Oslo"}`
+	if len(c.ToolCalls) != 1 || c.ToolCalls[0].Name != "get_weather" || c.ToolCalls[0].Arguments != arguments {
 		t.Fatalf("calls = %+v", c.ToolCalls)
 	}
+	for _, target := range []wire.Format{wire.Anthropic, wire.Responses} {
+		capture := NewCaptureStream(target, 8192, false, true)
+		if _, err := Stream(wire.Chat, target, strings.NewReader(frames), 8192, "route", capture.Push); err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+		_, calls, err := capture.Finish()
+		if err != nil || len(calls) != 1 {
+			t.Fatalf("%s calls = %s, error = %v", target, calls, err)
+		}
+		var call struct {
+			Name      string
+			Arguments json.RawMessage
+		}
+		if err := json.Unmarshal(calls[0], &call); err != nil {
+			t.Fatal(err)
+		}
+		if call.Name != "get_weather" || string(call.Arguments) != arguments {
+			t.Errorf("%s call = %s", target, calls[0])
+		}
+	}
+}
+
+func TestMalformedChatToolArgumentsStopBeforePublishingTheCall(t *testing.T) {
+	t.Parallel()
+	frames := strings.Join([]string{
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"get_weather"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		"data: [DONE]", "",
+	}, "\n\n")
 	for _, target := range []wire.Format{wire.Anthropic, wire.Responses} {
 		var output bytes.Buffer
 		_, err := Stream(wire.Chat, target, strings.NewReader(frames), 8192, "route", func(frame []byte) error {
 			_, err := output.Write(frame)
 			return err
 		})
-		if err != nil || !strings.Contains(output.String(), `"name":"get_weather"`) || strings.Contains(output.String(), `"name":"get_"`) {
-			t.Errorf("%s tool call: %s, error %v", target, output.String(), err)
+		var invalid *wire.ProtocolError
+		if !errors.As(err, &invalid) || strings.Contains(output.String(), "get_weather") {
+			t.Errorf("%s malformed call: %s, error %v", target, output.String(), err)
 		}
 	}
 }

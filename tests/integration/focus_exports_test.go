@@ -18,6 +18,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -594,4 +596,110 @@ func TestFocusRestatesLateChargesAndRetainedGaps(t *testing.T) {
 	}
 	mustExec(t, pool, "UPDATE olp.settings SET value='3' WHERE key='retention.usage_days'")
 	wantManifest(3, 0, true)
+}
+
+func TestFocusReportsUncertainBillingWithoutAddingCharges(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	day := today.AddDate(0, 0, -1)
+	fixture.observedAt = day.Add(time.Hour)
+	attempt := fixture.attempt(1)
+	attempt.Usage = &usage.AttemptUsage{Evidence: usage.EvidenceUnobservedUncertain}
+	event := fixture.event(attempt)
+	event.UsageComplete = false
+	accepted, err := usage.NewAccountingEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(t.Context(), pool, accepted); err != nil {
+		t.Fatal(err)
+	}
+	type report struct {
+		Basis        string `json:"cost_basis"`
+		Completeness struct {
+			Included   int `json:"included_attempts"`
+			Incomplete int `json:"incomplete_attempts"`
+		}
+		Metadata struct {
+			Recency struct {
+				Complete bool `json:"DatasetInstanceComplete"`
+			}
+		}
+		Parts []struct{ Rows int }
+	}
+	manifests := make(chan report, 2)
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/manifest.json") {
+			var m report
+			if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+				t.Error(err)
+				return
+			}
+			manifests <- m
+		}
+	}))
+	defer receiver.Close()
+	worker, credential := focusExportWorker(t, pool, func() time.Time { return today.Add(12 * time.Hour) })
+	for _, basis := range []string{"cost", "charge"} {
+		mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,settings,credential_id,enabled,etag,created_by,created_at)
+  VALUES($1,$2,'s3',$3,ARRAY['focus'],'csv_gzip',jsonb_build_object('cost_basis',$2::text),$4,true,$1,$5,$6)`, uuid.NewString(), basis, receiver.URL+"/"+basis, credential, fixture.ownerID, day)
+	}
+	if _, err := worker.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	close(manifests)
+	if len(manifests) != 2 {
+		t.Fatalf("exported %d manifests, want both bases", len(manifests))
+	}
+	for m := range manifests {
+		if m.Completeness.Included != 0 || m.Completeness.Incomplete != 1 || m.Metadata.Recency.Complete || len(m.Parts) != 1 || m.Parts[0].Rows != 0 {
+			t.Errorf("%s manifest: %+v", m.Basis, m)
+		}
+	}
+}
+
+func TestFocusHistoryAndPendingMetricsAcrossRetentionChanges(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -3)
+	sink := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,enabled,etag,created_by,created_at) VALUES($1,'focus','s3','s3://fixture/data',ARRAY['focus'],'csv_gzip',true,$1,$2,$3::date-1)`, sink, fixture.ownerID, day)
+	mustExec(t, pool, `INSERT INTO olp.focus_dirty_days(day,version) VALUES($1,7),($1::date-1,8)`, day)
+	mustExec(t, pool, `INSERT INTO olp.focus_datasets(sink_id,charge_date,delivered_at,revision,dirty_version) VALUES($1,$2,now(),1,7),($1,$2::date-1,now(),1,5)`, sink, day)
+	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server) { focus.NewAPI(server).Register(mux) })
+	worker := focus.Worker{Pool: pool, Now: time.Now}
+	check := func(pending int64) {
+		t.Helper()
+		result := expectStatus(t, "list FOCUS history", client.call(t, http.MethodGet, "/api/v1/observability/sinks/"+sink+"/focus-datasets", "", ""), http.StatusOK)
+		var list struct{ Items []struct{ Current bool } }
+		if err := json.Unmarshal(result.body, &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Items) != 2 || !list.Items[0].Current || list.Items[1].Current {
+			t.Fatalf("unexpected dataset statuses: %s", result.body)
+		}
+		samples := worker.Metrics(t.Context())
+		var total float64
+		for _, sample := range samples {
+			var value dto.Metric
+			if err := sample.Write(&value); err != nil {
+				t.Fatal(err)
+			}
+			total += value.GetGauge().GetValue()
+		}
+		if total != float64(pending) {
+			t.Errorf("pending=%g, want %d", total, pending)
+		}
+	}
+	check(1)
+	mustExec(t, pool, `INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('retention.usage_days','1',gen_random_uuid(),$1) ON CONFLICT(key) DO UPDATE SET value='1'`, fixture.ownerID)
+	if _, err := worker.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	mustExec(t, pool, "UPDATE olp.settings SET value='10' WHERE key='retention.usage_days'")
+	check(1)
 }

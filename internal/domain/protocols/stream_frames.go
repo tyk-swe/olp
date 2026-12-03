@@ -47,6 +47,13 @@ func (t *streamTranslator) chatFrameVal(root oif.Value) error {
 		if e := t.chatChoiceVal(choice); e != nil {
 			return e
 		}
+		if t.buffersChatTools() && valueStr(field(choice, "finish_reason")) != "" {
+			for _, index := range slices.Sorted(maps.Keys(t.calls)) {
+				if err := t.finishTool(index, t.calls[index]); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -314,6 +321,35 @@ func (t *streamTranslator) bedrockFrameVal(kind string, root oif.Value) error {
 		if call := field(delta, "toolUse"); call.Kind() == oif.Object {
 			return t.toolDelta(index, "", "", valueStr(field(call, "input")))
 		}
+	}
+	return nil
+}
+
+func (t *streamTranslator) emitToolBlock(index int, call *streamCall, partial string) error {
+	block, opened := t.blocks[index]
+	if !opened {
+		block = t.nextBlock
+		t.nextBlock++
+		t.blocks[index] = block
+		switch t.target {
+		case wire.Anthropic:
+			if e := t.send("content_block_start", Object{"type": raw("content_block_start"), "index": raw(block), "content_block": raw(map[string]any{"type": "tool_use", "id": call.id, "name": call.name, "input": map[string]any{}})}); e != nil {
+				return e
+			}
+		case wire.Responses:
+			if e := t.send("response.output_item.added", Object{"type": raw("response.output_item.added"), "output_index": raw(block), "item": raw(map[string]any{"type": "function_call", "id": "fc_" + call.id, "call_id": call.id, "name": call.name, "arguments": "", "status": "in_progress"})}); e != nil {
+				return e
+			}
+		}
+	}
+	if partial == "" {
+		return nil
+	}
+	switch t.target {
+	case wire.Anthropic:
+		return t.emitAnthropicToolDelta(block, partial)
+	case wire.Responses:
+		return t.emitResponsesToolDelta(call.id, block, partial)
 	}
 	return nil
 }

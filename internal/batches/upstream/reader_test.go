@@ -255,10 +255,10 @@ func TestBatchOutputAppearsAfterAnErrorFile(t *testing.T) {
 	})}
 	target := Target{Config: connectors.Config{Kind: connectors.KindOpenAI, AuthMode: connectors.AuthNone, Endpoint: "https://example.com/v1"}, Client: client}
 	var cursor batches.Cursor
-	var results []batches.ResultKind
+	var results []string
 	commit := func(page []batches.Result, next batches.Cursor) error {
 		for _, item := range page {
-			results = append(results, item.Kind)
+			results = append(results, item.CustomID)
 		}
 		cursor = next
 		return nil
@@ -268,10 +268,21 @@ func TestBatchOutputAppearsAfterAnErrorFile(t *testing.T) {
 		t.Fatalf("early error file: finished %t, error %v", finished, err)
 	}
 	snapshot.Terminal, snapshot.OutputFileID = true, "file-out"
-	if finished, err := reader.ReadResults(t.Context(), target, snapshot, cursor, commit); err != nil || !finished {
-		t.Fatalf("final output file: finished %t, error %v", finished, err)
+	first := bytes.Clone(outputFile)
+	outputFile = append(bytes.Clone(first), '{')
+	if finished, err := reader.ReadResults(t.Context(), target, snapshot, cursor, commit); err == nil || finished || !slices.Equal(results, []string{"request-error", "request-1"}) {
+		t.Fatalf("malformed late output: finished %t, error %v, committed %v", finished, err, results)
 	}
-	if !slices.Equal(results, []batches.ResultKind{batches.ResultErrored, batches.ResultSucceeded}) {
-		t.Fatalf("unexpected settled results %v", results)
+	second := bytes.Replace(first, []byte("request-1"), []byte("request-2"), 1)
+	outputFile = second
+	if finished, err := reader.ReadResults(t.Context(), target, snapshot, cursor, commit); !errors.Is(err, batches.ErrCursorConflict) || finished || len(results) != 2 {
+		t.Fatalf("rewritten late output: finished %t, error %v, committed %v", finished, err, results)
+	}
+	outputFile = append(bytes.Clone(first), second...)
+	if finished, err := reader.ReadResults(t.Context(), target, snapshot, cursor, commit); err != nil || !finished {
+		t.Fatalf("repaired late output: finished %t, error %v", finished, err)
+	}
+	if !slices.Equal(results, []string{"request-error", "request-1", "request-2"}) {
+		t.Fatalf("unexpected committed results %v", results)
 	}
 }

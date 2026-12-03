@@ -222,6 +222,11 @@ func TestRequestExportWaitsForRetainedHTTPCompletion(t *testing.T) {
 	mustExec(t, pool, `INSERT INTO olp.managed_export_sinks(id,name,type,destination,streams,enabled,etag,created_by)
 		VALUES(gen_random_uuid(),'completed','https','https://example.test','{requests}',true,gen_random_uuid(),$1)`, f.ownerID)
 	e := f.event(f.attempt(1))
+	for _, outcome := range []string{"success", "failure", ""} {
+		mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,filter,etag,created_by)
+			VALUES(gen_random_uuid(),'financial-'||$2,'https','https://example.test','{metering,usage_rollups}','json',
+			CASE WHEN $2='' THEN '{}'::jsonb ELSE jsonb_build_object('outcome',$2::text) END,gen_random_uuid(),$1)`, f.ownerID, outcome)
+	}
 	e.HTTPOutcomePending, e.Committed, e.Attempts[0].Committed, e.StatusCode = true, false, false, nil
 	record, err := usage.NewAccountingEvent(e)
 	if err != nil {
@@ -230,6 +235,18 @@ func TestRequestExportWaitsForRetainedHTTPCompletion(t *testing.T) {
 	if _, err := ingest.PersistEvent(ctx, pool, record); err != nil {
 		t.Fatal(err)
 	}
+	financialCounts := func(wantPending, wantSuccess int) {
+		t.Helper()
+		var pending, successful, total int
+		err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT s.filter?'outcome' AND COALESCE(p.resolved_outcome,r.outcome)='pending'),
+			count(*) FILTER (WHERE s.filter->>'outcome'='success' AND COALESCE(p.resolved_outcome,r.outcome)='success'),count(*)
+			FROM olp.export_records r JOIN olp.export_pending p ON p.record_id=r.id JOIN olp.export_sinks s ON s.id=p.sink_id
+			WHERE r.stream IN ('usage_rollups','metering')`).Scan(&pending, &successful, &total)
+		if err != nil || pending != wantPending || successful != wantSuccess || total != wantPending+wantSuccess {
+			t.Fatalf("financial exports pending=%d success=%d total=%d: %v", pending, successful, total, err)
+		}
+	}
+	financialCounts(2, 0)
 	a := e.Attempts[0]
 	completion := usage.HTTPCompletion{
 		EventID: e.EventID, RequestID: e.RequestID, APIKeyID: e.APIKeyID, RequestStartedAt: e.RequestStartedAt,
@@ -250,6 +267,7 @@ func TestRequestExportWaitsForRetainedHTTPCompletion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	financialCounts(2, 2)
 	var exports, successful int
 	err = pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status='200' AND outcome='success') FROM (
 		SELECT payload->>'status_code' AS status,outcome FROM olp.export_records WHERE source_id=$1

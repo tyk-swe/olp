@@ -9,7 +9,7 @@ const (
  FROM olp.export_sinks WHERE id=$1 AND enabled AND $2=ANY(streams) FOR SHARE`
 	nextRecordSQL = `SELECT r.id::text,r.occurred_at,
  jsonb_build_object('version',1,'event_id',r.id,'stream',r.stream,'source_id',r.source_id,'project_id',r.project_id,
- 'route',r.route,'outcome',r.outcome,'occurred_at',r.occurred_at,'data',r.payload),p.attempts,r.source_id::text,r.project_id::text,COALESCE(p.delivery_settings,$3::jsonb),r.queued_at
+ 'route',r.route,'outcome',COALESCE(p.resolved_outcome,r.outcome),'occurred_at',r.occurred_at,'data',r.payload),p.attempts,r.source_id::text,r.project_id::text,COALESCE(p.delivery_settings,$3::jsonb),r.queued_at
  FROM olp.export_pending p JOIN olp.export_records r ON r.id=p.record_id
  WHERE p.sink_id=$1 AND r.stream=$2 AND p.delivered_at IS NULL AND p.rejected_at IS NULL AND p.next_attempt_at<=now()
  ORDER BY r.queued_at,r.id LIMIT 1`
