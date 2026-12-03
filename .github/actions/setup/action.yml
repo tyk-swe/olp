@@ -20,6 +20,9 @@ outputs:
   go-cache-hit:
     description: Whether the exact Go cache key was restored.
     value: ${{ steps.go-build-cache.outputs.cache-hit }}
+  go-cache-started:
+    description: Unix seconds before the Go caches were restored, for dropping entries the job left unused.
+    value: ${{ steps.go-cache.outputs.started }}
 runs:
   using: composite
   steps:
@@ -38,6 +41,7 @@ runs:
       run: |
         prefix="go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-"
         {
+          echo "started=$(date +%s)"
           echo "key=$prefix$ImageVersion-$GO_SUM$GO_CACHE_SUFFIX"
           echo "restore-keys<<EOF"
           if [[ -n "$GO_CACHE_RESTORE_SUFFIX" ]]; then

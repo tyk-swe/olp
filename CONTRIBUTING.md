@@ -40,7 +40,10 @@ Focused checks, Tests, and Services and maintenance. Run `make setup` after
 cloning or changing dependencies or the watcher version. `make dev` and
 `make build` consume prepared contracts without reinstalling dependencies or
 regenerating tracked files. After editing an API schema or generator, run
-`make api` explicitly.
+`make api` explicitly. At most once an hour, targets that build Go trim the Go
+build cache back toward 20 GiB by removing the least recently used entries.
+They never remove one used in the last two hours, so builds in other checkouts
+keep working.
 
 CI runs `check-go`, `check-console`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,
