@@ -51,12 +51,16 @@ type (
 )
 
 func encodeParts(message Message, messageIndex int, target wire.Format) ([]any, error) {
+	return encodeOrderedParts(message, messageIndex, target, false)
+}
+
+func encodeOrderedParts(message Message, messageIndex int, target wire.Format, signFirstCall bool) ([]any, error) {
 	out := make([]any, 0, len(message.Parts)+len(message.Calls))
 	blockCalls := target == wire.Anthropic || target == wire.Gemini || target == wire.Bedrock
 	nextCall := 0
 	for i := 0; i <= len(message.Parts); i++ {
 		for blockCalls && nextCall < len(message.Calls) && message.callOffset(nextCall, len(message.Parts)) == i {
-			block, err := encodeCallBlock(message.Calls[nextCall], target)
+			block, err := encodeCallBlock(message.Calls[nextCall], target, signFirstCall && nextCall == 0)
 			if err != nil {
 				return nil, err
 			}
@@ -77,7 +81,7 @@ func encodeParts(message Message, messageIndex int, target wire.Format) ([]any, 
 	return out, nil
 }
 
-func encodeCallBlock(call wire.ToolCall, target wire.Format) (any, error) {
+func encodeCallBlock(call wire.ToolCall, target wire.Format, sign bool) (any, error) {
 	input := json.RawMessage(call.Arguments)
 	if target == wire.Anthropic {
 		if !json.Valid(input) {
@@ -89,7 +93,13 @@ func encodeCallBlock(call wire.ToolCall, target wire.Format) (any, error) {
 		return nil, unsupported("tool arguments")
 	}
 	if target == wire.Gemini {
-		return gemFnCallPart{FunctionCall: gemFnCallVal{Args: input, ID: call.ID, Name: call.Name}}, nil
+		fn := gemFnCallVal{Args: input, ID: call.ID, Name: call.Name}
+		// Required sentinel and placement contract:
+		// https://ai.google.dev/gemini-api/docs/thought-signatures?generate-content=true, verified 2026-12-02.
+		if sign {
+			return gemFnCallPart{FunctionCall: fn, ThoughtSignature: "skip_thought_signature_validator"}, nil
+		}
+		return gemFnCallPart{FunctionCall: fn}, nil
 	}
 	if !toolName.MatchString(call.Name) || call.ID == "" {
 		return nil, unsupported("tool call")

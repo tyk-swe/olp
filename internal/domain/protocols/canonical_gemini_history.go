@@ -30,7 +30,8 @@ func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMs
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
 		}
-		parts, err := encodeParts(m, i, wire.Gemini)
+		continuing := m.Role == "assistant" && len(m.Parts) == 0 && len(m.Calls) > 0 && len(turns) > 0 && turns[len(turns)-1].calls
+		parts, err := encodeOrderedParts(m, i, wire.Gemini, m.Role == "assistant" && i >= signatureFrom && !continuing)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -66,22 +67,10 @@ func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMs
 		for _, call := range m.Calls {
 			names[call.ID] = call.Name
 		}
-		continuing := role == "model" && len(m.Parts) == 0 && len(m.Calls) != 0 && len(turns) != 0 && turns[len(turns)-1].calls
 		if continuing {
 			last := &turns[len(turns)-1]
 			last.parts = append(last.parts, parts...)
 			continue
-		}
-		if role == "model" && len(m.Calls) > 0 && i >= signatureFrom {
-			for j, block := range parts {
-				if call, ok := block.(gemFnCallPart); ok {
-					// Required sentinel and placement contract:
-					// https://ai.google.dev/gemini-api/docs/thought-signatures?generate-content=true, verified 2026-12-02.
-					call.ThoughtSignature = "skip_thought_signature_validator"
-					parts[j] = call
-					break
-				}
-			}
 		}
 		turns = append(turns, geminiTurn{role: role, parts: parts, tool: m.Role == "tool" && len(m.Calls) == 0, calls: role == "model" && len(m.Calls) > 0})
 	}
