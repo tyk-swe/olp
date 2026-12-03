@@ -35,6 +35,7 @@ type DraftContent struct {
 }
 
 type OpenDraft struct {
+	ETag                 string
 	ID                   string
 	Slug                 string
 	ProjectID            *string
@@ -98,7 +99,7 @@ func StageDraftPolicy(ctx context.Context, tx pgx.Tx, draftID, etag, actor strin
 }
 
 func ReadOpenDrafts(ctx context.Context, q database.Queryer) ([]OpenDraft, error) {
-	rows, err := q.Query(ctx, `SELECT d.id::text,d.slug,d.project_id::text,d.operations,d.overall_timeout_ms,d.max_attempts,d.targets,d.fidelity,d.behavior,
+	rows, err := q.Query(ctx, `SELECT d.id::text,d.etag::text,d.slug,d.project_id::text,d.operations,d.overall_timeout_ms,d.max_attempts,d.targets,d.fidelity,d.behavior,
 		COALESCE(d.catalog_expose_upstream_models,(SELECT c.expose_upstream_models FROM olp.model_catalog_route_settings c JOIN olp.routes r ON r.id=c.route_id WHERE r.slug=d.slug),false),p.policy,false
 		FROM olp.route_drafts d LEFT JOIN olp.routing_policies p ON p.scope='route-draft' AND p.scope_id=d.id
 		WHERE d.state IN ('draft','validated') AND d.based_on_revision_id IS NULL ORDER BY d.created_at,d.id`)
@@ -112,7 +113,7 @@ func ReadOpenDrafts(ctx context.Context, q database.Queryer) ([]OpenDraft, error
 }
 
 func ReadPublishedRoutes(ctx context.Context, q database.Queryer) ([]PublishedRoute, error) {
-	rows, err := q.Query(ctx, `SELECT r.id::text,r.slug,r.project_id::text,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.fidelity,v.behavior,
+	rows, err := q.Query(ctx, `SELECT r.id::text,r.etag::text,r.slug,r.project_id::text,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.fidelity,v.behavior,
 		COALESCE((SELECT c.expose_upstream_models FROM olp.model_catalog_route_settings c WHERE c.route_id=r.id),false),v.routing_policy,r.state='retired'
 		FROM olp.routes r JOIN olp.route_revisions v ON v.id=r.latest_revision_id ORDER BY r.slug`)
 	if err != nil {
@@ -122,12 +123,12 @@ func ReadPublishedRoutes(ctx context.Context, q database.Queryer) ([]PublishedRo
 }
 
 func scanStoredRoute(row pgx.CollectableRow) (PublishedRoute, error) {
-	var id, slug string
+	var id, etag, slug string
 	var project *string
 	var timeout, attempts int
 	var expose, retired bool
 	var operations, targets, fidelity, behavior, policy []byte
-	if err := row.Scan(&id, &slug, &project, &operations, &timeout, &attempts, &targets, &fidelity, &behavior, &expose, &policy, &retired); err != nil {
+	if err := row.Scan(&id, &etag, &slug, &project, &operations, &timeout, &attempts, &targets, &fidelity, &behavior, &expose, &policy, &retired); err != nil {
 		return PublishedRoute{}, err
 	}
 	decodedOperations, err := decodeJSON[[]string](operations)
@@ -147,7 +148,7 @@ func scanStoredRoute(row pgx.CollectableRow) (PublishedRoute, error) {
 		return PublishedRoute{}, err
 	}
 	return PublishedRoute{Retired: retired, OpenDraft: OpenDraft{
-		ID: id, Slug: slug, ProjectID: project, Operations: decodedOperations, OverallTimeoutMS: timeout, MaxAttempts: attempts,
+		ID: id, ETag: etag, Slug: slug, ProjectID: project, Operations: decodedOperations, OverallTimeoutMS: timeout, MaxAttempts: attempts,
 		Targets: decodedTargets, Fidelity: fidelity, Behavior: decodedBehavior,
 		ExposeUpstreamModels: expose, RoutingPolicy: routingPolicy,
 	}}, nil

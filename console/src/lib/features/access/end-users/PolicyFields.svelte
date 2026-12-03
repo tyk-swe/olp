@@ -31,7 +31,7 @@
       Each identified user gets these limits. Blank limits are unlimited.
       Policies on other boundaries still apply.
     </p>
-    <LimitFields bind:form={form.defaults} {prefix} />
+    <LimitFields allowInheritedBasis bind:form={form.defaults} {prefix} />
     <Advanced label="Digest overrides and blocking">
       <p class="section-help">
         An override replaces all defaults here for one digest. A blocked digest
@@ -53,6 +53,7 @@
             />
           </div>
           <LimitFields
+            allowInheritedBasis
             bind:form={override.limits}
             prefix={`${prefix}-${override.id}`}
           />
@@ -76,7 +77,7 @@
           form.overrides.push({
             id: crypto.randomUUID(),
             digest: '',
-            limits: limitForm()
+            limits: limitForm(undefined, '')
           })}
       >
         Add digest override

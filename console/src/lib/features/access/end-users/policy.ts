@@ -20,12 +20,12 @@ export function policyForm(policy?: EndUserPolicy | null): PolicyForm {
   return {
     enabled: Boolean(policy),
     limitTemplate: policy?.limit_template ?? '',
-    defaults: limitForm(policy?.defaults),
+    defaults: limitForm(policy?.defaults, ''),
     overrides: Object.entries(policy?.overrides ?? {}).map(
       ([digest, limits]) => ({
         id: crypto.randomUUID(),
         digest,
-        limits: limitForm(limits)
+        limits: limitForm(limits, '')
       })
     ),
     blocked: policy?.blocked?.join('\n') ?? ''

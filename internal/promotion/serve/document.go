@@ -23,6 +23,7 @@ import (
 )
 
 type snapshot struct {
+	draftVersions map[string]string
 	installation  installation.Settings
 	organizations []organization.Organization
 	projects      []project.Project
@@ -207,6 +208,7 @@ func read(ctx context.Context, q database.Queryer) (snapshot, error) {
 		identity:      identities,
 		providers:     providers,
 		routes:        routes.Configuration,
+		draftVersions: routes.DraftVersions(),
 		pricing:       prices,
 		sinks:         sinks,
 		guardrails:    guardrails,

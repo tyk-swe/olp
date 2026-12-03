@@ -547,3 +547,50 @@ func TestPromotionVerifiesThePublishedAgentCard(t *testing.T) {
 		t.Errorf("changed definitions sent %d total card requests, want 4", got)
 	}
 }
+
+func TestPromotionPreservesDraftEditsMadeAfterReview(t *testing.T) {
+	t.Parallel()
+	s := startService(t)
+	owner := s.Owner()
+	projectID := text(s.Want(owner, "POST", "/api/v1/projects", map[string]string{"name": "promotion"}, harness.Idempotent(), http.StatusCreated), "id")
+	provider := s.activeProvider(owner, "provider", newVendor(t).URL, projectID)
+	slug := uniqueName("review")
+	s.publishedRoute(owner, slug, provider, projectID)
+	operator := s.installationToken(owner, "promotion")
+	review := func() map[string]any {
+		exported := s.Want(operator, "GET", "/api/v1/configuration/export", nil, nil, http.StatusOK)
+		input := map[string]any{"document": exported["document"], "expected_digest": exported["digest"]}
+		plan := s.Want(operator, "POST", "/api/v1/configuration/plan", input, nil, http.StatusOK)
+		if conflicts := items(plan["conflicts"]); len(conflicts) != 0 {
+			t.Fatalf("fresh plan has conflicts: %v", conflicts)
+		}
+		return input
+	}
+	old := review()
+	edit := map[string]any{
+		"slug": slug, "project_id": projectID, "operations": []string{"generation"}, "overall_timeout_ms": 15000, "max_attempts": 1,
+		"fidelity": map[string]any{"mode": "transformed"},
+		"targets":  []any{map[string]any{"provider_id": provider["id"], "provider_model": vendor.Model, "priority": 0, "weight": 1, "timeout_ms": 2000}},
+	}
+	draft := s.Want(owner, "POST", "/api/v1/route-drafts", edit, harness.Idempotent(), http.StatusCreated)
+	draftPath := "/api/v1/route-drafts/" + text(draft, "id")
+	checkRefused := func(input map[string]any, expectedTimeout float64) {
+		t.Helper()
+		reply := s.Want(operator, "POST", "/api/v1/configuration/apply", input, harness.Idempotent(), http.StatusConflict)
+		if conflicts := items(reply["conflicts"]); len(conflicts) != 1 || conflicts[0]["detail"] != "configuration_changed" {
+			t.Fatalf("apply after draft changed: %v", reply)
+		}
+		if got := s.Want(owner, "GET", draftPath, nil, nil, http.StatusOK)["overall_timeout_ms"]; got != expectedTimeout {
+			t.Fatalf("draft timeout = %v, want %v", got, expectedTimeout)
+		}
+	}
+	checkRefused(old, 15000)
+	updated := review()
+	edit["overall_timeout_ms"] = 20000
+	s.Want(owner, "PUT", draftPath, edit, harness.ETag(draft), http.StatusOK)
+	checkRefused(updated, 20000)
+	s.Want(operator, "POST", "/api/v1/configuration/apply", review(), harness.Idempotent(), http.StatusOK)
+	if got := s.Want(owner, "GET", draftPath, nil, nil, http.StatusOK)["overall_timeout_ms"]; got != 5000.0 {
+		t.Fatalf("freshly reviewed apply staged timeout %v, want 5000", got)
+	}
+}

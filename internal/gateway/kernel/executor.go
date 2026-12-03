@@ -93,7 +93,14 @@ type Outcome struct {
 // provider, capped by its requested budget. Each target may be tried through
 // each of its usable credential slots, including bounded same-slot retries.
 func (s *Server) dispatchableAttempts(x *Call) int {
-	n := s.walkDispatchable(x, x.attempts, nil)
+	remaining := x.budget - x.spent
+	n := 0
+	for _, attempt := range x.attempts {
+		if n >= remaining {
+			break
+		}
+		n += s.dispatchCount(x, attempt, remaining-n)
+	}
 	if x.mayLeaveRoute() {
 		// Fallback and delegating routes may spend the rest of the budget.
 		return max(n, x.allowance-x.spent)
@@ -101,37 +108,29 @@ func (s *Server) dispatchableAttempts(x *Call) int {
 	return n
 }
 
-// walkDispatchable visits each usable credential slot in the supplied target
-// order, including its maximum same-slot retries, up to the remaining attempt
-// budget. Cost admission may use price order to cover alternate retry paths.
-func (s *Server) walkDispatchable(x *Call, attempts []routing.Attempt, visit func(routing.Attempt)) int {
-	remaining := x.budget - x.spent
-	if remaining <= 0 {
+func (s *Server) dispatchCount(x *Call, attempt routing.Attempt, remaining int) int {
+	provider, ok := x.Snapshot().LookupProvider(attempt.ProviderID)
+	if !ok {
 		return 0
 	}
+	slots := provider.Slots
+	switch {
+	case x.pinnedSlot != nil:
+		slots = []routing.Slot{*x.pinnedSlot}
+	case attempt.Slots != nil:
+		slots = routing.ArrangeSlots(slots, attempt.Slots)
+	}
 	repeats := retryDispatches(x.Route)
-	available := 0
-	snapshot := x.Snapshot()
-	for _, attempt := range attempts {
-		provider, ok := snapshot.LookupProvider(attempt.ProviderID)
-		if !ok {
-			continue
-		}
-		for i := range provider.Slots {
-			if s.slotAvailable(x, attempt, &provider, &provider.Slots[i]) {
-				for range min(repeats, remaining-available) {
-					available++
-					if visit != nil {
-						visit(attempt)
-					}
-				}
-			}
-			if available == remaining {
-				return available
+	count := 0
+	for i := range slots {
+		if s.slotAvailable(x, attempt, &provider, &slots[i]) {
+			count += repeats
+			if count >= remaining {
+				return remaining
 			}
 		}
 	}
-	return available
+	return count
 }
 
 // retryDispatches bounds one slot's dispatches across the route's retry rules.

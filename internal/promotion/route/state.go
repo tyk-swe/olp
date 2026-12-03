@@ -13,20 +13,26 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/project"
+	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type State struct {
 	Configuration
-	published map[string]Route
-	drafts    map[string]draft
-	directory promotion.Directory
+	published     map[string]Route
+	drafts        map[string]draft
+	directory     promotion.Directory
+	providerNames promotion.Directory
 }
 
 type draft struct {
-	id    string
-	route Route
+	id, etag string
+	route    Route
+}
+
+func (s State) DraftVersions() map[string]string {
+	return promotion.MapValues(s.drafts, func(d draft) string { return d.etag })
 }
 
 func Read(ctx context.Context, q database.Queryer) (State, error) {
@@ -34,12 +40,17 @@ func Read(ctx context.Context, q database.Queryer) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	names, err := providers.ReadProviderNames(ctx, q)
+	if err != nil {
+		return State{}, err
+	}
+	providerNames := promotion.DirectoryOf(names)
 	stored, err := routes.ReadPublishedRoutes(ctx, q)
 	if err != nil {
 		return State{}, err
 	}
 	published := promotion.Map(stored, func(r routes.PublishedRoute) Route {
-		return routeOf(r.OpenDraft, projectName(directory, r.ProjectID), r.Retired)
+		return routeOf(r.OpenDraft, projectName(directory, r.ProjectID), r.Retired, providerNames)
 	})
 	templates, err := readTemplates(ctx, q, directory)
 	if err != nil {
@@ -52,26 +63,28 @@ func Read(ctx context.Context, q database.Queryer) (State, error) {
 	return State{
 		Configuration: Configuration{Routes: published, Templates: templates},
 		published:     promotion.Index(published, slugOf),
-		drafts:        indexDrafts(drafts, directory),
+		drafts:        indexDrafts(drafts, directory, providerNames),
 		directory:     directory,
+		providerNames: providerNames,
 	}, nil
 }
 
-func routeOf(d routes.OpenDraft, project *string, retired bool) Route {
+func routeOf(d routes.OpenDraft, project *string, retired bool, providers promotion.Directory) Route {
 	return Route{
 		Behavior: d.Behavior, Slug: d.Slug, Project: project, Operations: d.Operations, OverallTimeoutMS: d.OverallTimeoutMS, MaxAttempts: d.MaxAttempts,
 		RoutingPolicy: d.RoutingPolicy, Fidelity: d.Fidelity, ExposeUpstreamModels: d.ExposeUpstreamModels, Retired: retired,
 		Targets: promotion.Map(d.Targets, func(t routing.PublishedTarget) Target {
-			return Target{Provider: t.ProviderName, ProviderModel: t.ProviderModel, Priority: t.Priority, Weight: t.Weight, TimeoutMS: int(t.TimeoutMS), Tags: t.Tags, Shadow: t.Shadow}
+			name, _ := providers.Name(t.ProviderID)
+			return Target{Provider: name, ProviderModel: t.ProviderModel, Priority: t.Priority, Weight: t.Weight, TimeoutMS: int(t.TimeoutMS), Tags: t.Tags, Shadow: t.Shadow}
 		}),
 	}
 }
 
-func indexDrafts(drafts []routes.OpenDraft, directory promotion.Directory) map[string]draft {
+func indexDrafts(drafts []routes.OpenDraft, directory, providers promotion.Directory) map[string]draft {
 	return maps.Collect(func(yield func(string, draft) bool) {
 		for _, d := range drafts {
 			name := projectName(directory, d.ProjectID)
-			if !yield(draftKey(d.Slug, name), draft{id: d.ID, route: routeOf(d, name, false)}) {
+			if !yield(draftKey(d.Slug, name), draft{id: d.ID, etag: d.ETag, route: routeOf(d, name, false, providers)}) {
 				return
 			}
 		}

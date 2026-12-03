@@ -1,7 +1,14 @@
 <script lang="ts">
   import { costBasisLabels, limitFields, type LimitForm } from './limitForm';
-  let { form = $bindable(), prefix }: { form: LimitForm; prefix: string } =
-    $props();
+  let {
+    form = $bindable(),
+    prefix,
+    allowInheritedBasis = false
+  }: {
+    form: LimitForm;
+    prefix: string;
+    allowInheritedBasis?: boolean;
+  } = $props();
 </script>
 
 <div class="limits-grid">
@@ -20,6 +27,7 @@
   <div class="form-field">
     <label for={`${prefix}-cost-basis`}>Budget basis</label>
     <select id={`${prefix}-cost-basis`} bind:value={form.cost_basis}>
+      {#if allowInheritedBasis}<option value=""> Use default </option>{/if}
       {#each Object.entries(costBasisLabels) as [value, label] (value)}
         <option {value}>{label}</option>
       {/each}

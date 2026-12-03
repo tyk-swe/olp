@@ -54,7 +54,7 @@ func (s server) appliers(d desired, ready prepared, r *http.Request) []promotion
 		organization.Applier(d.organizations),
 		installation.TimeZoneApplier(d.installation),
 		installation.BudgetApplier(d.installation),
-		project.Applier(d.projects, s.costs),
+		project.Applier(d.projects),
 		identity.SCIMApplier(d.identity, s.identity),
 		provider.Applier(d.providers, d.bindings, s.providers),
 		route.Applier(d.routes),
@@ -148,7 +148,7 @@ func drifted(ctx context.Context, q database.Queryer, expected *string) ([]promo
 	if err != nil {
 		return nil, err
 	}
-	digest, err := promotion.Digest(document)
+	digest, err := promotion.Digest(document, current.draftVersions)
 	if err != nil {
 		return nil, err
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/routes"
 )
 
@@ -84,16 +83,11 @@ func Applier(desired Desired) promotion.Applier {
 		if err != nil {
 			return err
 		}
-		names, err := providers.ReadProviderNames(ctx, tx)
-		if err != nil {
-			return err
-		}
-		installed := promotion.DirectoryOf(names)
-		return promotion.Every(desired.Routes, func(r Route) error { return stage(ctx, tx, p, r, state, installed) })
+		return promotion.Every(desired.Routes, func(r Route) error { return stage(ctx, tx, p, r, state) })
 	}
 }
 
-func stage(ctx context.Context, tx pgx.Tx, p authz.Principal, r Route, state State, installed promotion.Directory) error {
+func stage(ctx context.Context, tx pgx.Tx, p authz.Principal, r Route, state State) error {
 	unchanged, err := state.unchanged(r)
 	if err != nil || unchanged {
 		return err
@@ -103,7 +97,7 @@ func stage(ctx context.Context, tx pgx.Tx, p authz.Principal, r Route, state Sta
 		return err
 	}
 	targetInputs, err := promotion.TryMap(r.Targets, func(t Target) (routes.TargetInput, error) {
-		providerID, ok := installed.ID(t.Provider)
+		providerID, ok := state.providerNames.ID(t.Provider)
 		if !ok {
 			return routes.TargetInput{}, promotion.UnknownProvider(t.Provider)
 		}

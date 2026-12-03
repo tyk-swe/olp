@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/workerhealth"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 )
 
@@ -160,7 +161,7 @@ func (in importInputs) Polling(ctx context.Context) (source.Polling, error) {
 		return source.Polling{}, &source.Failure{Code: source.CodeEndpoint, Err: errors.New("the provider has no endpoint")}
 	}
 	network := in.configuration.Options.Network
-	secret, err := in.worker.networkSecret(ctx, network)
+	secret, err := in.networkSecret(ctx, network)
 	if err != nil {
 		return source.Polling{}, err
 	}
@@ -174,7 +175,7 @@ func (in importInputs) Polling(ctx context.Context) (source.Polling, error) {
 
 func (in importInputs) Cloud(ctx context.Context) (source.Cloud, error) {
 	network := in.configuration.Options.Network
-	secret, err := in.worker.networkSecret(ctx, network)
+	secret, err := in.networkSecret(ctx, network)
 	if err != nil {
 		return source.Cloud{}, err
 	}
@@ -217,11 +218,12 @@ func (in importInputs) client(network *egress.ConnectionOptions, secret []byte) 
 
 func (w *Worker) today() time.Time { return w.deps.Now().UTC().Truncate(24 * time.Hour) }
 
-func (w *Worker) networkSecret(ctx context.Context, options *egress.ConnectionOptions) ([]byte, error) {
+func (in importInputs) networkSecret(ctx context.Context, options *egress.ConnectionOptions) ([]byte, error) {
 	if options == nil || options.CredentialID == "" {
 		return nil, nil
 	}
-	data, err := w.deps.Keys.Read(ctx, w.deps.Pool, w.deps.Installation, options.CredentialID, secrets.ProviderCredential)
+	deps := in.worker.deps
+	data, err := release.ReadNetworkSecret(ctx, deps.Pool, deps.Keys, deps.Installation, in.record.ProviderID.String(), options.CredentialID)
 	if err != nil {
 		return nil, &source.Failure{Code: source.CodeEndpoint, Err: errors.New("network credential could not be read")}
 	}

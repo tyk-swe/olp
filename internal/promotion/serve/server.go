@@ -26,7 +26,6 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion/guardrail"
 	"github.com/tyk-swe/olp/internal/promotion/identity"
 	"github.com/tyk-swe/olp/internal/promotion/mcpserver"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
 	"github.com/tyk-swe/olp/internal/sinks"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
@@ -40,7 +39,6 @@ type Deps struct {
 	Egress         *egress.Policy
 	MCPExecutables *stdioexec.Directory
 	Identity       *http.Client
-	Costs          project.Costs
 	Normalizer     pricebook.Normalizer
 	Drafts         provider.Drafts
 }
@@ -48,7 +46,6 @@ type Deps struct {
 type server struct {
 	access       *access.Server
 	egress       *egress.Policy
-	costs        project.Costs
 	normalizer   pricebook.Normalizer
 	identity     identity.Deps
 	providers    provider.Deps
@@ -83,7 +80,6 @@ func Register(mux *http.ServeMux, deps Deps) {
 	s := server{
 		access:       deps.Access,
 		egress:       deps.Egress,
-		costs:        deps.Costs,
 		normalizer:   deps.Normalizer,
 		identity:     identity.Deps{Access: deps.Access, SignIn: deps.SignIn, Identity: deps.Identity},
 		providers:    provider.Deps{Egress: deps.Egress, Keys: keys, Installation: installation, Drafts: deps.Drafts},
@@ -110,7 +106,7 @@ func (s server) export(r *http.Request, p authz.Principal) (httpkit.Reply, error
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	digest, err := promotion.Digest(document)
+	digest, err := promotion.Digest(document, current.draftVersions)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -216,7 +212,7 @@ func (s server) decode(r *http.Request) (desired, error) {
 	if err != nil {
 		return desired{}, err
 	}
-	digest, err := promotion.Digest(canonical)
+	digest, err := promotion.Digest(canonical, nil)
 	if err != nil {
 		return desired{}, err
 	}

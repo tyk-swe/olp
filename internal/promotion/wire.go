@@ -42,11 +42,12 @@ func ConvertUnique[T any](from any) (T, error) {
 	return to, nil
 }
 
-func Digest(document contract.ConfigurationDocument) (string, error) {
+func Digest(document contract.ConfigurationDocument, routeDraftVersions map[string]string) (string, error) {
 	data, err := json.Marshal(struct {
 		contract.ConfigurationDocument
-		ExportedAt *time.Time `json:"exported_at,omitempty"`
-	}{ConfigurationDocument: document})
+		ExportedAt         *time.Time        `json:"exported_at,omitempty"`
+		RouteDraftVersions map[string]string `json:"route_draft_versions,omitempty"`
+	}{ConfigurationDocument: document, RouteDraftVersions: routeDraftVersions})
 	if err != nil {
 		return "", err
 	}

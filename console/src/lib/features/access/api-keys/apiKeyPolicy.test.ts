@@ -156,6 +156,12 @@ it('preserves configured key permissions, spending limits and expiry when editin
     required_attribution_keys: ['department'],
     attribution_defaults: { department: 'research' },
     run_limits: { max_iterations: 4, max_tool_calls: 6, max_run_cost: '1' },
+    end_user_source: 'header',
+    end_user_policy: {
+      limit_template: 'paid',
+      defaults: {},
+      overrides: { ['a'.repeat(64)]: { cost_basis: 'cost' } }
+    },
     route_limits: {
       'route-a': {
         requests_per_minute: 25,
@@ -181,6 +187,11 @@ it('preserves configured key permissions, spending limits and expiry when editin
   };
   const state = createApiKeyFormState(key);
   const saved = buildApiKeyPolicyInput(state, key);
+  expect(saved.end_user_policy?.limit_template).toBe('paid');
+  expect(saved.end_user_policy?.defaults).not.toHaveProperty('cost_basis');
+  expect(saved.end_user_policy?.overrides?.['a'.repeat(64)]?.cost_basis).toBe(
+    'cost'
+  );
   expect(saved.route_limits).toEqual(key.route_limits);
   expect(saved).not.toHaveProperty('cost_basis');
   expect(saved).toMatchObject({
