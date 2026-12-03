@@ -120,7 +120,7 @@ func (s *modelService) probe(r *http.Request, p authz.Principal) (httpkit.Reply,
 	at := time.Now().UTC()
 	models, err := s.prober.ListModelFacts(r.Context(), target)
 	succeeded, discovered, detail := probeOutcome(models, err)
-	if err = s.recordProbe(r, "provider.probe", id, at, succeeded, detail); err != nil {
+	if err = s.recordProbe(r, "provider.probe", current, at, succeeded, detail); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Detail(probeReply{
@@ -135,12 +135,12 @@ func (s *modelService) probe(r *http.Request, p authz.Principal) (httpkit.Reply,
 
 // The upstream call ran without the installation lock, so authority and
 // project reach are decided again under it before anything is written.
-func (s *modelService) recordProbe(r *http.Request, action, id string, at time.Time, succeeded bool, detail string) error {
-	_, err := access.Transact(s.access, r, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
-		if err := storeProbe(r.Context(), tx, id, at, succeeded, detail); err != nil {
+func (s *modelService) recordProbe(r *http.Request, action string, observed *record, at time.Time, succeeded bool, detail string) error {
+	_, err := access.Transact(s.access, r, unchangedSince(r.Context(), observed, "the probe"), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+		if err := storeProbe(r.Context(), tx, current.ID, at, succeeded, detail); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Reply{}, access.Event{Action: action, Resource: "provider", ID: id, Failed: !succeeded}, nil
+		return httpkit.Reply{}, access.Event{Action: action, Resource: "provider", ID: current.ID, Failed: !succeeded}, nil
 	})
 	return err
 }
@@ -198,7 +198,7 @@ func (s *modelService) discover(r *http.Request, p authz.Principal) (httpkit.Rep
 		listed, provenance, err := s.listUpstreamModels(r.Context(), current.Connection.Document(), target, slot, at)
 		if err != nil {
 			pe := probe.Classify(err)
-			if err := s.recordProbe(r, "provider.discover", id, at, false, pe.Detail); err != nil {
+			if err := s.recordProbe(r, "provider.discover", current, at, false, pe.Detail); err != nil {
 				return httpkit.Reply{}, err
 			}
 			return httpkit.Reply{}, problem.Fail(422, "discovery_failed", pe.Detail)

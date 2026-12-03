@@ -57,3 +57,20 @@ func TestLiveSessionWithUnrecordedSearchesStaysUncertain(t *testing.T) {
 		t.Fatalf("usage = %+v, complete = %v, error = %v, want incomplete observed usage", usage, complete, err)
 	}
 }
+
+func TestUnmeteredCompletedTurnKeepsLiveSessionUsagePartial(t *testing.T) {
+	t.Parallel()
+	x := &kernel.Call{}
+	x.Route = &routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
+	st := liveRelay{x: x, maxBytes: 4096}
+	metered := `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":3,"responseTokenCount":2}}`
+	for _, frame := range []string{metered, `{"serverContent":{"modelTurn":{"parts":[{"text":"answer"}]},"turnComplete":true}}`, metered} {
+		if _, _, err := st.providerPayload([]byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u, complete, err := st.finalize(duplexrelay.Result{CloseCode: websocket.StatusNormalClosure})
+	if err != nil || u == nil || u.InputTokens != 6 || u.OutputTokens != 4 || complete {
+		t.Fatalf("usage %+v, complete %v, error %v", u, complete, err)
+	}
+}

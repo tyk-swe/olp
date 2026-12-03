@@ -27,7 +27,13 @@ const (
 )
 
 const (
-	purgeDirtyDaysSQL = `DELETE FROM olp.focus_dirty_days WHERE day < $1`
+	retainedDatasetSQL = `fd.charge_date > (now() AT TIME ZONE 'UTC')::date
+ - COALESCE((SELECT value::int FROM olp.settings WHERE key='retention.usage_days'),90)`
+
+	purgeDirtyDaysSQL = `WITH expired AS (
+ DELETE FROM olp.focus_dirty_days WHERE day < $1 RETURNING day,version)
+ UPDATE olp.focus_datasets fd SET dirty_version=CASE WHEN fd.dirty_version=e.version THEN 0 END
+ FROM expired e WHERE fd.charge_date=e.day AND fd.delivered_at IS NOT NULL`
 
 	sinksSQL = `SELECT id::text,name,type,format,destination,credential_id::text,project_id::text,filter,settings,created_at
  FROM olp.export_sinks WHERE enabled AND format='csv_gzip' AND 'focus'=ANY(streams) ORDER BY id`

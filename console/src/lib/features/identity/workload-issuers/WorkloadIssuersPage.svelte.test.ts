@@ -14,10 +14,10 @@ import WorkloadIssuersPage from './WorkloadIssuersPage.svelte';
 it('reports a refused issuer inside the editor', async () => {
   const created = vi.fn();
   serve(
-    (request) => {
+    async (request) => {
       if (request.method === 'GET')
         return json({ items: [], next_cursor: null });
-      created();
+      created(await request.json());
       return json(
         {
           title: 'Invalid request',
@@ -67,6 +67,14 @@ it('reports a refused issuer inside the editor', async () => {
   algorithm.click();
   setFieldValue(lifetime, '3600');
   setFieldValue(mappings, validMappings);
+  setFieldValue(
+    document.body.querySelector<HTMLTextAreaElement>('#issuer-audiences')!,
+    'urn:service,alerts\nother'
+  );
+  setFieldValue(
+    document.body.querySelector<HTMLTextAreaElement>('#issuer-disabled-keys')!,
+    'old signing,key'
+  );
   submitForm(document.body);
 
   const refusal = await eventually(() => {
@@ -78,5 +86,10 @@ it('reports a refused issuer inside the editor', async () => {
   await eventually(() => expect(document.activeElement).toBe(refusal));
   expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(1);
   expect(reportedError(lifetime)).toBeUndefined();
-  expect(created).toHaveBeenCalledOnce();
+  expect(created).toHaveBeenCalledWith(
+    expect.objectContaining({
+      audiences: ['urn:service,alerts', 'other'],
+      disabled_key_ids: ['old signing,key']
+    })
+  );
 });

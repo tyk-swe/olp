@@ -95,6 +95,7 @@ func ReadSelectorSavings(ctx context.Context, q database.Queryer, f Filters) (Se
     WHERE selector IS NOT NULL AND observed_at >= `)
 	query.push(query.bind(f.Start) + " AND observed_at < " + query.bind(f.End))
 	f.routeScope(&query, "route_slug")
+	f.attributionFilter(&query, "attribution")
 	query.push(" GROUP BY route_slug, selector ORDER BY route_slug, selector LIMIT " + query.bind(maxReportRows))
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
@@ -151,6 +152,7 @@ func ReadExperiments(ctx context.Context, q database.Queryer, f Filters) (Experi
            AND parent.started_at > shadow.started_at - ` + query.bind(experimentLag.String()) + `::interval
          WHERE shadow.origin = 'shadow' AND shadow.started_at >= ` + start + ` AND shadow.started_at < ` + end)
 	f.routeScope(&query, "shadow.route_slug")
+	f.attributionFilter(&query, "parent.attribution")
 	query.push(`),
     charged AS (
         SELECT request_id, min(provider_id::text) FILTER (WHERE attempt_ordinal = 1) AS provider_id,

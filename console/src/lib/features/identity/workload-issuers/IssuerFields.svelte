@@ -58,9 +58,7 @@
       id="issuer-audiences"
       bind:value={draft.audiences}
       required
-      rows="2"></textarea><small>
-      Separate exact audience values with commas or newlines.
-    </small>
+      rows="2"></textarea><small> Enter one exact audience per line. </small>
   </div>
   <fieldset class="algorithms">
     <legend>
@@ -94,7 +92,7 @@
   </FormField>
   <div class="form-field">
     <label for="issuer-disabled-keys">
-      Disabled signing key IDs
+      Disabled signing key IDs (one per line)
     </label><textarea
       id="issuer-disabled-keys"
       bind:value={draft.disabledKeys}

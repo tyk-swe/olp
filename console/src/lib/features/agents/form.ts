@@ -266,7 +266,7 @@ export function publicationInput(
             oauth: {
               client_id: form.oauthClientID.trim(),
               audience: form.oauthAudience.trim(),
-              scopes: resourceIDs(form.oauthScopes),
+              scopes: form.oauthScopes.split(/\s+/).filter(Boolean),
               ...(form.oauthEntra
                 ? { entra_obo: { issuer: form.oauthEntraIssuer.trim() } }
                 : {

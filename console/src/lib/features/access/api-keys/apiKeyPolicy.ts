@@ -88,9 +88,7 @@ export function createApiKeyFormState(
     dailyCostLimit: editing?.budget.daily.limit ?? '',
     monthlyCostLimit: editing?.budget.monthly.limit ?? '',
     weeklyCostLimit: editing?.budget.weekly?.limit ?? '',
-    costBasis:
-      (editing?.budget as { cost_basis?: string } | undefined)?.cost_basis ??
-      'cost',
+    costBasis: editing?.cost_basis ?? '',
     expiresAt: editing?.expires_at
       ? dateTimeLocalValue(editing.expires_at)
       : '',
@@ -164,7 +162,9 @@ export function buildApiKeyPolicyInput(
     daily_cost_limit: optionalDecimal(state.dailyCostLimit),
     monthly_cost_limit: optionalDecimal(state.monthlyCostLimit),
     weekly_cost_limit: optionalDecimal(state.weeklyCostLimit),
-    cost_basis: (state.costBasis || 'cost') as CreateApiKeyInput['cost_basis'],
+    ...(state.costBasis && state.costBasis !== editing?.cost_basis
+      ? { cost_basis: state.costBasis as CreateApiKeyInput['cost_basis'] }
+      : {}),
     expires_at: state.expiresAt
       ? new Date(state.expiresAt).toISOString()
       : null,

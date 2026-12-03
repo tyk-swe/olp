@@ -181,7 +181,7 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 			id = fmt.Sprintf("call_%d_%d", i, j)
 		}
 		calls[name] = append(calls[name], id)
-		base.Calls = append(base.Calls, wire.ToolCall{ID: id, Name: name, Arguments: string(geminiArguments(f.take("args")))})
+		base.appendCall(wire.ToolCall{ID: id, Name: name, Arguments: string(geminiArguments(f.take("args")))})
 		f.finish()
 	} else if fr := part.take("functionResponse"); present(fr) {
 		f, e := read(fr, path+"/functionResponse", c)
@@ -200,6 +200,10 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 		}
 		if id == "" {
 			return unsupported(path + "/functionResponse/id")
+		}
+		if len(base.Parts) > 0 || len(base.Calls) > 0 {
+			c.Messages = append(c.Messages, *base)
+			*base = Message{Role: base.Role}
 		}
 		c.Messages = append(c.Messages, Message{Role: "tool", ToolID: id, Parts: []Part{{Kind: PartText, Text: string(f.take("response"))}}})
 		f.finish()
@@ -408,12 +412,8 @@ func encodeGeminiContents(messages []Message) ([]gemContentMsg, []any, error) {
 			role = "user"
 			parts = []any{response}
 		}
-		for _, t := range m.Calls {
-			if _, err := object([]byte(t.Arguments)); err != nil {
-				return nil, nil, unsupported("tool arguments")
-			}
-			names[t.ID] = t.Name
-			parts = append(parts, gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
+		for _, call := range m.Calls {
+			names[call.ID] = call.Name
 		}
 		turns = append(turns, geminiTurn{role: role, parts: parts, tool: m.Role == "tool" && len(m.Calls) == 0})
 	}

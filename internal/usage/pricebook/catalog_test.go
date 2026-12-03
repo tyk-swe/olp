@@ -401,3 +401,26 @@ func TestFetchedCatalogPreservesEscapedSourcePath(t *testing.T) {
 		})
 	}
 }
+
+func TestPricingSourceDistinguishesTruncationFromSizeLimit(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/truncated" {
+			w.Header().Set("Content-Length", "5")
+		}
+		_, _ = w.Write([]byte("1234"))
+	}))
+	defer server.Close()
+	api := API{Egress: &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}}
+	for _, test := range []struct {
+		path  string
+		limit int64
+		code  string
+	}{{"/truncated", 100, "source_fetch_failed"}, {"/oversized", 3, "source_document_too_large"}} {
+		_, err := api.fetchBounded(t.Context(), server.URL+test.path, test.limit, true)
+		if problemCode(err) != test.code {
+			t.Errorf("%s: %v, want %s", test.path, err, test.code)
+		}
+	}
+}

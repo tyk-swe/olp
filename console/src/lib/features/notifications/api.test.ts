@@ -159,9 +159,9 @@ describe('notification draft requests', () => {
       ...destination,
       type: 'email' as const,
       configuration: {
-        from: ' sender@example.test ',
-        to: ['first@example.test', 'second@example.test'],
-        subject_prefix: ' alerts '
+        From: ' sender@example.test ',
+        TO: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
+        Subject_Prefix: ' alerts '
       }
     };
     const draft = editDestinationDraft(email);
@@ -194,7 +194,7 @@ describe('notification draft requests', () => {
         url: destination.url,
         configuration: {
           from: 'sender@example.test',
-          to: ['first@example.test', 'second@example.test'],
+          to: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
           subject_prefix: 'alerts'
         }
       },
@@ -203,7 +203,7 @@ describe('notification draft requests', () => {
         url: destination.url,
         configuration: {
           from: 'sender@example.test',
-          to: ['first@example.test', 'second@example.test'],
+          to: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
           subject_prefix: 'alerts'
         },
         secret: { username: 'mail-user', password: 'secret' }

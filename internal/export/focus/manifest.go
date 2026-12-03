@@ -38,9 +38,13 @@ type facts struct {
 	commitments  *CommitmentTotals
 }
 
-func (f facts) complete() bool {
+func (f facts) complete(b basis) bool {
 	c := f.completeness
-	return !c.RawDetailUnavailable && !c.IngestionGap && c.IncompleteAttempts == 0 && c.UnpricedAttempts == 0 &&
+	unresolved := c.UnpricedAttempts
+	if b.billsCallers() {
+		unresolved = c.UnchargedAttempts
+	}
+	return !c.RawDetailUnavailable && !c.IngestionGap && c.IncompleteAttempts == 0 && unresolved == 0 &&
 		(f.commitments == nil || f.commitments.Complete && !f.commitments.Provisional)
 }
 
@@ -191,7 +195,7 @@ func buildManifest(d dataset, revision int64, generatedAt time.Time, generator s
 				DatasetInstanceID:          instanceID,
 				RecencyLastUpdateDate:      stamp,
 				DatasetInstanceLastUpdated: stamp,
-				DatasetInstanceComplete:    f.complete(),
+				DatasetInstanceComplete:    f.complete(d.basis),
 			},
 			Schema: schema{
 				SchemaID:             schemaID,

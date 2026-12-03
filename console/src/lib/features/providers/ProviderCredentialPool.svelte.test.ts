@@ -122,3 +122,50 @@ it('keeps the listed slots in place while a new pool version loads', async () =>
     true
   );
 });
+
+it('retains exact model restrictions when saving an existing slot', async () => {
+  const models = ['ensemble-v1,blue', 'model with spaces'];
+  const slot = {
+    id: 'slot',
+    name: 'primary',
+    enabled: true,
+    priority: 0,
+    weight: 1,
+    allowed_models: models
+  };
+  const save = vi.fn();
+  serve(
+    async (request) => {
+      if (request.method === 'PUT') save(await request.json());
+      return json({ items: [slot], etag: 'pool', health: {} });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(ProviderCredentialPool, {
+    provider,
+    canManage: true,
+    onChanged: () => {}
+  });
+  const edit = await eventually(() => {
+    const button = findButton(target, 'Edit / rotate');
+    expect(button).toBeDefined();
+    return button!;
+  });
+  edit.click();
+  flushSync();
+  setFieldValue(
+    target.querySelector<HTMLInputElement>('input[required]')!,
+    'renamed'
+  );
+  submitForm(target);
+  await eventually(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slot: expect.objectContaining({
+          name: 'renamed',
+          allowed_models: models
+        })
+      })
+    )
+  );
+});

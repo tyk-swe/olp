@@ -294,12 +294,12 @@
                       bind:value={editDraft.from}
                       disabled={edit.busy}
                       placeholder="From"
-                    /><input
-                      aria-label="To addresses"
+                    /><textarea
+                      aria-label="To addresses (one per line)"
                       bind:value={editDraft.to}
                       disabled={edit.busy}
-                      placeholder="To, comma-separated"
-                    /><input
+                      rows="2"
+                      placeholder="One address per line"></textarea><input
                       aria-label="Subject prefix"
                       bind:value={editDraft.subjectPrefix}
                       disabled={edit.busy}

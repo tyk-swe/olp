@@ -42,17 +42,25 @@ func readPages(r io.Reader, cursor batches.Cursor, file string, phase batches.Ph
 	var page []batches.Result
 	var pageBytes int
 	next := batches.Cursor{Phase: phase, File: file, OutputPrefixSHA256: cursor.OutputPrefixSHA256}
+	partial := func(cause error) (batches.Cursor, int64, string, error) {
+		if len(page) != 0 {
+			if err := commit(page, next); err != nil {
+				return cursor, bytesRead, "", err
+			}
+		}
+		return cursor, bytesRead, "", cause
+	}
 	for {
 		raw, ok, err := readLine(reader)
 		if err != nil {
-			return cursor, bytesRead, "", err
+			return partial(err)
 		}
 		if !ok {
 			break
 		}
 		bytesRead += int64(len(raw))
 		if bytesRead > maxBytes {
-			return cursor, bytesRead, "", batches.ErrBatchTooLarge
+			return partial(batches.ErrBatchTooLarge)
 		}
 		full.Write(raw)
 		lineNumber++
@@ -65,11 +73,11 @@ func readPages(r io.Reader, cursor batches.Cursor, file string, phase batches.Ph
 		}
 		decoded := bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\r'})
 		if len(decoded) == 0 {
-			return cursor, bytesRead, "", errors.New("batch result line is empty")
+			return partial(errors.New("batch result line is empty"))
 		}
 		result, err := parse(decoded, lineNumber)
 		if err != nil {
-			return cursor, bytesRead, "", err
+			return partial(err)
 		}
 		prefix.Write(raw)
 		next.Line = lineNumber

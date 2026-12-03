@@ -201,6 +201,9 @@ func (r filesReader) ReadResults(ctx context.Context, target Target, snapshot Sn
 	case batches.PhaseDone:
 		return true, nil
 	case batches.PhaseError:
+		if cursor.LateOutputFile != "" || snapshot.OutputFileID != "" && cursor.OutputPrefixSHA256 == emptyPrefixDigest {
+			return r.readLateOutput(ctx, target, snapshot, cursor, commit)
+		}
 		total, err := r.verifyOutput(ctx, target, snapshot, cursor)
 		if err != nil {
 			return false, err
@@ -229,6 +232,33 @@ func (r filesReader) ReadResults(ctx context.Context, target Target, snapshot Sn
 		OutputPrefixSHA256: output.OutputPrefixSHA256, VertexBytes: output.VertexBytes,
 	}
 	return true, commit(nil, done)
+}
+
+func (r filesReader) readLateOutput(ctx context.Context, target Target, snapshot Snapshot, errorsCursor batches.Cursor, commit PageCommit) (bool, error) {
+	if !snapshot.Terminal {
+		return false, nil
+	}
+	resume := batches.Cursor{
+		Phase: batches.PhaseOutput, File: errorsCursor.LateOutputFile,
+		Line: errorsCursor.LateOutputLine, PrefixSHA256: errorsCursor.OutputPrefixSHA256,
+	}
+	output, total, err := r.readOutput(ctx, target, snapshot, resume, func(results []batches.Result, next batches.Cursor) error {
+		checkpoint := errorsCursor
+		checkpoint.LateOutputFile, checkpoint.LateOutputLine = next.File, next.Line
+		checkpoint.OutputPrefixSHA256 = next.PrefixSHA256
+		return commit(results, checkpoint)
+	})
+	if err != nil {
+		return false, err
+	}
+	completed := batches.Cursor{
+		Phase: batches.PhaseError, File: errorsCursor.File, Line: errorsCursor.Line,
+		PrefixSHA256: errorsCursor.PrefixSHA256, OutputPrefixSHA256: output.OutputPrefixSHA256,
+	}
+	if err := commit(nil, completed); err != nil {
+		return false, err
+	}
+	return r.readErrors(ctx, target, snapshot, completed, total, commit)
 }
 
 func (r filesReader) readOutput(ctx context.Context, target Target, snapshot Snapshot, cursor batches.Cursor, commit PageCommit) (batches.Cursor, int64, error) {

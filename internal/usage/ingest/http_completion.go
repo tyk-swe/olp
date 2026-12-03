@@ -60,5 +60,6 @@ func CompleteRequestHTTPTx(ctx context.Context, tx pgx.Tx, c usage.HTTPCompletio
 		a.ID, a.CompletedAt, a.StatusCode, a.ErrorClass, a.Committed, a.LatencyMS, a.FirstByteMS, a.ClientState); err != nil {
 		return fmt.Errorf("complete original HTTP attempt: %w", err)
 	}
-	return nil
+	_, err = tx.Exec(ctx, `SELECT olp.export_request_streams(r,$3,true) FROM olp.requests r WHERE id=$1 AND started_at=$2`, c.RequestID, c.RequestStartedAt, c.EventID)
+	return err
 }

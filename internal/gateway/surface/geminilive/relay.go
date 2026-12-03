@@ -20,15 +20,16 @@ const liveFrameWriteTimeout = 5 * time.Second
 
 type liveRelay struct {
 	surface
-	x        *kernel.Call
-	p        *kernel.Pin
-	token    string
-	maxBytes int
-	mu       sync.Mutex
-	observed *wire.Usage
-	turn     *wire.Usage
-	ground   int64
-	inFlight bool
+	x                *kernel.Call
+	p                *kernel.Pin
+	token            string
+	maxBytes         int
+	mu               sync.Mutex
+	observed         *wire.Usage
+	turn             *wire.Usage
+	ground           int64
+	inFlight         bool
+	missingTurnUsage bool
 }
 
 func (s surface) relayLive(ctx context.Context, x *kernel.Call, p *kernel.Pin, client, upstream *websocket.Conn, token string, maxBytes int) (*wire.Usage, bool, error) {
@@ -121,7 +122,11 @@ func (st *liveRelay) commitTurn(usageValue *wire.Usage, turnComplete bool) {
 	if usageValue != nil {
 		st.turn = usageValue
 	}
-	if !(turnComplete && st.turn != nil) {
+	if !turnComplete {
+		return
+	}
+	if st.turn == nil {
+		st.missingTurnUsage = true
 		return
 	}
 	turn := st.turn
@@ -189,7 +194,7 @@ func (st *liveRelay) finalize(res duplexrelay.Result) (*wire.Usage, bool, error)
 		}
 	}
 	if res.CloseCode == websocket.StatusNormalClosure || res.CloseCode == websocket.StatusGoingAway {
-		return st.observed, st.turn == nil && st.ground == 0 && st.observed != nil, nil
+		return st.observed, !st.missingTurnUsage && st.turn == nil && st.ground == 0 && st.observed != nil, nil
 	}
 	return st.observed, false, res.FirstErr
 }

@@ -361,6 +361,6 @@ func (s *modelService) storeCertification(ctx context.Context, tx pgx.Tx, curren
 }
 
 func storeProbe(ctx context.Context, tx pgx.Tx, id string, at time.Time, succeeded bool, detail string) error {
-	_, err := tx.Exec(ctx, "UPDATE olp.providers SET last_probe_at=$2,last_probe_status=$3,last_probe_detail=$4 WHERE id=$1", id, at, probeStatus(succeeded), detail)
+	_, err := tx.Exec(ctx, "UPDATE olp.providers SET last_probe_at=$2,last_probe_status=$3,last_probe_detail=$4 WHERE id=$1 AND (last_probe_at IS NULL OR last_probe_at <= $2)", id, at, probeStatus(succeeded), detail)
 	return err
 }

@@ -1,6 +1,8 @@
 package apikeys
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -54,5 +56,26 @@ func TestKeyRejectsInvalidEndUserLimits(t *testing.T) {
 				t.Fatal("invalid end-user policy was accepted")
 			}
 		})
+	}
+}
+
+func TestRotationChangesBudgetBasis(t *testing.T) {
+	request := httptest.NewRequest("POST", "/", strings.NewReader(`{"cost_basis":"charge"}`))
+	request.Header.Set("Content-Type", "application/json")
+	input, _, err := decodeRotation(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := storedKey{name: "budgeted key", policy: []byte(`{"scopes":["inference"],"allowed_routes":[],"daily_cost_limit":"5"}`)}
+	raw, err := key.rebudgeted(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved keyauthority.KeyPolicy
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.CostBasis != "charge" || saved.DailyCostLimit == nil || *saved.DailyCostLimit != "5" {
+		t.Fatalf("rotated key budget = %s", raw)
 	}
 }

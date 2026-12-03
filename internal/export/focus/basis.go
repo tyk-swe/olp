@@ -66,7 +66,6 @@ const (
 	ownerSQL = `COALESCE(k.project_id, pr.project_id, rt.project_id)`
 
 	scopeSQL = ` WHERE f.observed_at >= $1::date AND f.observed_at < ($1::date + 1)::timestamptz
- AND f.charge_status='billable'
  AND ($2::text IS NULL OR (CASE WHEN src.schedule_id IS NOT NULL THEN src.doc->>'consumer' ELSE ` + ownerSQL + `::text END) = $2)
  AND ($3::text IS NULL OR f.route_slug = $3)`
 
@@ -96,7 +95,7 @@ func scheduled(key, otherwise string) string {
 
 func newBasis(name destination.CostBasis, p pricingSQL) basis {
 	withSource := `WITH source AS (` + p.source + `)`
-	included := ` AND f.usage_complete AND (` + p.included + `)`
+	included := ` AND f.charge_status='billable' AND f.usage_complete AND (` + p.included + `)`
 	return basis{
 		name:           name,
 		unavailableSQL: unavailableDetailSQL(map[destination.CostBasis]string{destination.Cost: "focus_cost_detail_missing", destination.Charge: "focus_charge_detail_missing"}[name]),
@@ -151,8 +150,7 @@ ORDER BY 1,3,7,8,9,10,11,12,13,14,15,16,17,18,19,20`,
  count(*) FILTER (WHERE NOT f.usage_complete),
  count(*) FILTER (WHERE f.charge IS NULL),
  count(*) FILTER (WHERE ` + p.callerPaid + `),
- EXISTS(SELECT 1 FROM olp.request_metadata_ingestion_gaps g
-  WHERE g.first_observed_at < ($1::date + 1)::timestamptz AND g.last_observed_at >= $1::date)` + factsFromSQL + scopeSQL,
+ olp.has_metadata_gap($1::date, ($1::date + 1)::timestamptz)` + factsFromSQL + scopeSQL + ` AND f.charge_status <> 'not_billable'`,
 		accountedSQL: withSource + ` SELECT trim_scale(SUM(` + p.total + `))::text` + factsFromSQL + scopeSQL + included,
 	}
 }
