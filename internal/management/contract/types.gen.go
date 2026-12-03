@@ -10496,7 +10496,7 @@ type ConfigurationDocumentApiVersion string
 
 // ConfigurationExportResponse defines model for ConfigurationExportResponse.
 type ConfigurationExportResponse struct {
-	// Digest SHA-256 lowercase hex of the canonical document
+	// Digest Destination precondition for expected_digest. Hashes the canonical document and the versions of open route drafts that apply can replace.
 	Digest string `json:"digest"`
 
 	// Document Secret-free desired-state artifact using natural destination identities. Code UUIDs are artifact-local references, never requested destination IDs.

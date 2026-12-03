@@ -8,7 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/managementtools"
 	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/observability"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	promotionserve "github.com/tyk-swe/olp/internal/promotion/serve"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
@@ -29,7 +28,6 @@ func (m Management) registerPromotion(mux *http.ServeMux, providerServer *provid
 		Egress:         m.core.policy,
 		MCPExecutables: m.core.mcpExecutables,
 		Identity:       m.IdentityClient,
-		Costs:          project.CostsOf(m.stores.limiter),
 		Normalizer:     pricebook.NewNormalizer(vendors.Kind),
 		Drafts:         providerServer,
 	})

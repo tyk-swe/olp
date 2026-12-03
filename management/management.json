@@ -8055,7 +8055,7 @@
                 }
               }
             },
-            "description": "Canonical secret-free configuration artifact and its digest"
+            "description": "Canonical secret-free configuration artifact and the destination digest"
           },
           "403": {
             "content": {
@@ -49664,7 +49664,7 @@
       "ConfigurationExportResponse": {
         "properties": {
           "digest": {
-            "description": "SHA-256 lowercase hex of the canonical document",
+            "description": "Destination precondition for expected_digest. Hashes the canonical document and the versions of open route drafts that apply can replace.",
             "type": "string"
           },
           "document": {

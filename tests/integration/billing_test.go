@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -327,6 +328,50 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 	covered, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
 	if err != nil || !slices.Equal(covered, []time.Time{watermark}) {
 		t.Fatalf("covered days after an empty restatement %v (%v), want only the watermark day", covered, err)
+	}
+}
+
+func TestBillingImportStopsUsingARevokedNetworkCredential(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[],"has_more":false}`)
+	}))
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAnyClientCert}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	privateKey, err := x509.MarshalPKCS8PrivateKey(server.TLS.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateKey})
+	credential, err := json.Marshal(map[string]string{"client_certificate_pem": string(cert), "client_key_pem": string(key)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentialID := uuid.NewString()
+	f := newBillingFixture(t, "openai", fmt.Sprintf(`{"kind":"openai","endpoint":%q,"options":{"network":{"trust_roots_pem":%q,"credential_id":%q}}}`, server.URL+"/v1", cert, credentialID))
+	if err := pgx.BeginFunc(t.Context(), f.pool, func(tx pgx.Tx) error {
+		if err := f.keys.Store(t.Context(), tx, f.installation, credentialID, secrets.ProviderCredential, credential, nil); err != nil {
+			return err
+		}
+		_, err := tx.Exec(t.Context(), `INSERT INTO olp.provider_network_credentials (id,provider_id,version) VALUES ($1,$2,1)`, credentialID, f.providerID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.enable(t, "openai_costs", `{}`, "sk-admin-billing-fixture-0123456789")
+	today := billingImportDate()
+	f.importDue(t, today, "")
+	wantBillingStatus(t, f.status(t), "", 0, 55*time.Minute, 65*time.Minute)
+	mustExec(t, f.pool, `UPDATE olp.provider_network_credentials SET revoked_at=now() WHERE id=$1`, credentialID)
+	f.importDue(t, today, "")
+	wantBillingStatus(t, f.status(t), "endpoint", 1, 4*time.Minute, 6*time.Minute)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("vendor received %d requests, want only the one before revocation", got)
 	}
 }
 

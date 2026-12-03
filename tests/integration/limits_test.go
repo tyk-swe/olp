@@ -13,12 +13,19 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/promotion/project"
+	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -376,6 +383,78 @@ func TestBudgetExposureSurvivesLosingValkey(t *testing.T) {
 	release(held)
 	if _, err := admit(recovered, "0.60"); err != nil {
 		t.Errorf("got %v for the 0.60 that a release gave back", err)
+	}
+}
+
+func TestOrganizationBudgetCountsProjectSpendOnlyAfterCommittedAssignment(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	f.observedAt = time.Now().UTC()
+	mustExec(t, pool, "UPDATE olp.prices SET per_request=9 WHERE provider_id=$1", f.providerID)
+	event, err := usage.NewAccountingEvent(f.event(f.attempt(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(ctx, pool, event); err != nil {
+		t.Fatal(err)
+	}
+
+	const orgName = "budgeted organization"
+	var org string
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		id, _, err := projects.CreateOrganization(ctx, tx, orgName, f.ownerID)
+		if err != nil {
+			return err
+		}
+		org = id
+		if _, err := projects.SetOrganizationBudget(ctx, tx, id, &keyauthority.BudgetPolicy{DailyCostLimit: new("5")}); err != nil {
+			return err
+		}
+		_, err = ledger.ReconcileAggregateBudget(ctx, tx, "organization", id, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	owner := limits.Owner{Kind: limits.OwnerAggregate, Basis: limits.BasisCost, ID: limits.AggregateBudgetID("organization", org)}
+	runner := newRunner(t)
+	syncer := debits.NewSyncer(debits.NewStore(pool), runner)
+	limiter := admission.NewDurable(runner, syncer)
+	budget := limits.Budget(owner, new("5"), nil, nil, "")
+	reserve := func() error {
+		if err := syncer.CheckOwnerAccounting(ctx, owner.ID); err != nil {
+			return err
+		}
+		lease, err := limiter.Reserve(ctx, admission.Request{Lookup: limits.AggregateBudgetLookup(owner.ID), LeaseTTL: time.Minute, Cost: budget.Holding("1", uuid.NewString())})
+		if err != nil {
+			return err
+		}
+		return lease.Refund(ctx)
+	}
+	if err := reserve(); err != nil {
+		t.Fatal(err)
+	}
+	principal := authz.Principal{Kind: "user", User: authz.User{ID: f.ownerID, Role: "owner", Active: true, AccessScope: "global"}, AllProjects: true}
+	apply := project.Applier([]project.Project{{Name: f.projectID, Organization: new(orgName)}})
+	rollback := errors.New("roll back after assignment")
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := apply(ctx, tx, principal); err != nil {
+			return err
+		}
+		return rollback
+	}); !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	if err := reserve(); err != nil {
+		t.Fatalf("organization refused a reservation after assignment rolled back: %v", err)
+	}
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return apply(ctx, tx, principal) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := reserve(); refusal(err).Dimension != limits.DimensionDailyCost {
+		t.Fatalf("after committing the assignment, got %v, want refusal for the project's existing spend", err)
 	}
 }
 

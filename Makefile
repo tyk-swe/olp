@@ -53,9 +53,10 @@ build: ## Build the native Go binary and static console from prepared contracts
 	pnpm --dir console build
 
 ##@ Focused checks
-check-go: ## Check migrations, table ownership, Go formatting, vet, and static analysis
+check-go: ## Check migrations, table ownership, indexed plugins, Go formatting, vet, and static analysis
 	./scripts/check-migrations.sh
 	./scripts/check-tables.sh
+	@modules=$$(mktemp -d); trap 'rm -rf -- "$$modules"' EXIT; go run ./cmd/pluginindex check "$$modules"
 	$(MAKE) fmt-check vet lint
 
 check-console: ## Prepare console types and check formatting, types, and lint

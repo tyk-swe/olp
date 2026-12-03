@@ -7,21 +7,23 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 )
 
-// Install the returned balances before commit, or admission ignores the project's past spend.
-func AssignOrganization(ctx context.Context, tx pgx.Tx, project, organization string) ([]limits.Snapshot, error) {
+func AssignOrganization(ctx context.Context, tx pgx.Tx, project, organization string) error {
 	if _, err := tx.Exec(ctx, "UPDATE olp.projects SET organization_id=$2,etag=$3,updated_at=now() WHERE id=$1", project, organization, ids.New()); err != nil {
-		return nil, err
+		return err
 	}
 	snapshots, err := ledger.ReconcileAggregateBudget(ctx, tx, "organization", organization, time.Now())
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := access.AdvanceAuthority(ctx, tx); err != nil {
-		return nil, err
+	if len(snapshots) > 0 {
+		if err := debits.BumpOwnerVersionsTx(ctx, tx, []string{snapshots[0].OwnerID}); err != nil {
+			return err
+		}
 	}
-	return snapshots, nil
+	_, err = access.AdvanceAuthority(ctx, tx)
+	return err
 }

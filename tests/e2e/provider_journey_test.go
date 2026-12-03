@@ -20,6 +20,31 @@ import (
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
 
+func TestConfigurationExportUsesTheCurrentNameOfTheRouteProvider(t *testing.T) {
+	t.Parallel()
+	s := startService(t)
+	owner := s.Owner()
+	operator := s.installationToken(owner, "promotion")
+	project := text(s.Want(owner, "POST", "/api/v1/projects", map[string]string{"name": "routing"}, harness.Idempotent(), http.StatusCreated), "id")
+	upstream := newVendor(t).URL
+	provider := s.activeProvider(owner, "original", upstream, project)
+	s.publishedRoute(owner, "assistant", provider, project)
+	path := "/api/v1/providers/" + text(provider, "id")
+	current := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
+	renamed := s.Want(owner, "PATCH", path, map[string]any{"name": "renamed", "configuration": current["configuration"]}, harness.ETag(current), http.StatusOK)
+	s.Want(owner, "POST", path+"/activate", nil, harness.Idempotent(harness.ETag(renamed)), http.StatusOK)
+	s.activeProvider(owner, "original", upstream, project)
+	exported := s.Want(operator, "GET", "/api/v1/configuration/export", nil, nil, http.StatusOK)
+	document, ok := exported["document"].(map[string]any)
+	if !ok || len(items(document["routes"])) != 1 {
+		t.Fatalf("expected one exported route, got %v", document["routes"])
+	}
+	targets := items(items(document["routes"])[0]["targets"])
+	if len(targets) != 1 || targets[0]["provider"] != "renamed" {
+		t.Fatalf("exported route targets %v, want the renamed provider", targets)
+	}
+}
+
 func TestProviderLifecycleJourney(t *testing.T) {
 	t.Parallel()
 	parent := startService(t)

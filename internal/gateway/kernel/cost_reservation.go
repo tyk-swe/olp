@@ -95,21 +95,32 @@ func (s *Server) routeCostBound(x *Call) rates.Cost {
 }
 
 func (s *Server) routeBound(x *Call, boundOf func(routing.Attempt) rates.Cost) rates.Cost {
-	var bound rates.Cost
-	attempts := x.attempts
-	if retryDispatches(x.Route) > 1 {
-		// Retries are optional: an early cheap target can fail over without
-		// using them, leaving the budget for a more expensive target's retries.
-		// Price the dearest possible dispatches first to cover either path.
-		attempts = slices.Clone(attempts)
-		slices.SortStableFunc(attempts, func(a, b routing.Attempt) int {
-			return boundOf(b).Cmp(boundOf(a))
-		})
+	remaining := x.budget - x.spent
+	if remaining <= 0 {
+		return rates.Cost{}
 	}
-	s.walkDispatchable(x, attempts, func(attempt routing.Attempt) {
-		// Each visit is a dispatch that may be billed on its own.
-		bound = bound.Add(boundOf(attempt))
-	})
+	type target struct {
+		bound rates.Cost
+		count int
+	}
+	targets := make([]target, 0, len(x.attempts))
+	for _, attempt := range x.attempts {
+		if count := s.dispatchCount(x, attempt, remaining); count > 0 {
+			targets = append(targets, target{bound: boundOf(attempt), count: count})
+		}
+	}
+	slices.SortFunc(targets, func(a, b target) int { return b.bound.Cmp(a.bound) })
+	var bound rates.Cost
+	for _, target := range targets {
+		count := min(remaining, target.count)
+		for range count {
+			bound = bound.Add(target.bound)
+		}
+		remaining -= count
+		if remaining == 0 {
+			break
+		}
+	}
 	return bound
 }
 

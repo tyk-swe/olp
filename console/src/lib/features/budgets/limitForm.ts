@@ -18,12 +18,15 @@ export const costBasisLabels: Record<
   cost: 'Provider cost',
   charge: 'Consumer charge'
 };
-export function limitForm(limits?: AdmissionLimits): LimitForm {
+export function limitForm(
+  limits?: AdmissionLimits,
+  defaultBasis: 'cost' | '' = 'cost'
+): LimitForm {
   return {
     ...Object.fromEntries(
       limitFields.map(({ key }) => [key, limits?.[key]?.toString() ?? ''])
     ),
-    cost_basis: limits?.cost_basis ?? 'cost'
+    cost_basis: limits?.cost_basis ?? defaultBasis
   } as LimitForm;
 }
 
@@ -35,7 +38,9 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
         return [key, value ? (numeric ? Number(value) : value) : null];
       })
     ),
-    cost_basis: (form.cost_basis || 'cost') as AdmissionLimits['cost_basis']
+    ...(form.cost_basis === 'cost' || form.cost_basis === 'charge'
+      ? { cost_basis: form.cost_basis }
+      : {})
   };
 }
 

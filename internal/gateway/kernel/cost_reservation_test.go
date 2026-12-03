@@ -236,6 +236,29 @@ func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 	}
 }
 
+func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
+	t.Parallel()
+	expensive := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
+		InputPerMillion: costText("100"), OutputPerMillion: costText("100"),
+	}})
+	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1,
+		routing.Attempt{Price: costPrice()}, routing.Attempt{Price: expensive})
+	x.Route.RoutingID = uuid.NewString()
+	server := &Server{health: health.NewTracker(time.Now)}
+	first, second := x.attempts[0], x.attempts[1]
+	firstProvider := x.Snapshot().Provider(first.ProviderID)
+	secondProvider := x.Snapshot().Provider(second.ProviderID)
+	server.health.Cooldown(first.ProviderID, firstProvider.Slots[0].ID, time.Minute)
+	if len(server.slots(x, first, &firstProvider)) != 0 || len(server.slots(x, second, &secondProvider)) != 1 {
+		t.Fatal("expected only the second target to be available for dispatch")
+	}
+	hold := server.costReservation(x, budgeted())
+	want := x.attemptCostReservation(budgeted(), second)
+	if hold.Amount != want.Amount || hold.Charge != want.Charge || want.Amount == "" {
+		t.Fatalf("reserved cost %q and charge %q, available target requires cost %q and charge %q", hold.Amount, hold.Charge, want.Amount, want.Charge)
+	}
+}
+
 func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 	cheap := routing.Attempt{UpstreamModel: "cheap", Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "cheap", Operation: "generation",

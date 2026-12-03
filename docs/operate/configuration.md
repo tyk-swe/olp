@@ -281,8 +281,8 @@ Promotion artifacts never export API keys, users, tokens, usage, audit rows, med
 
 | Operation | Behavior |
 | --- | --- |
-| `GET /api/v1/configuration/export` | Returns the `openllmproxy.dev/config/v2` artifact and its canonical SHA-256 digest. |
-| `POST /api/v1/configuration/plan` | Validates the artifact and returns the digest, planned actions, conflicts, and blockers without modifying state. |
+| `GET /api/v1/configuration/export` | Returns the portable artifact and a destination digest. The digest also covers the versions of open route drafts that apply can replace. Pass it as `expected_digest` when planning and applying. |
+| `POST /api/v1/configuration/plan` | Validates the artifact and returns its canonical digest, planned actions, conflicts, and blockers without modifying state. |
 | `POST /api/v1/configuration/apply` | Requires `Idempotency-Key` and stages changes inside one installation-serialized transaction, rolling back on any conflict or blocker. |
 
 All three endpoints require `configure` and all-project authority. Global `read` and `configure` machine tokens can automate promotion, whereas project-scoped tokens cannot. Changing or including feature-specific sections additionally requires the feature's declared operation permissions (such as `access`, `settings`, `keys`, or `manage_organization`) even when definitions are unchanged.
