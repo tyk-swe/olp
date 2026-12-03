@@ -81,6 +81,9 @@ func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	for _, pair := range geminiDecodeParams {
 		g.parameter(pair.from, pair.to)
 	}
+	if err := decodeGeminiReasoning(g.take("thinkingConfig"), c); err != nil {
+		return err
+	}
 	mime := str(g.take("responseMimeType"))
 	schema := jsonSchemaTypes(g.take("responseSchema"))
 	// responseJsonSchema carries a standard JSON Schema where responseSchema
@@ -144,6 +147,29 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 	part, e := read(v, path, c)
 	if e != nil {
 		return e
+	}
+	if base.Role == "assistant" {
+		signature := part.take("thoughtSignature")
+		if thought := part.take("thought"); present(thought) {
+			var private bool
+			if json.Unmarshal(thought, &private) != nil {
+				return requestError(path+"/thought", "thought must be a boolean")
+			}
+			if private {
+				return nil
+			}
+		}
+		if present(signature) {
+			if len(part.f) == 0 {
+				return nil
+			}
+			if len(part.f) == 1 {
+				var text string
+				if json.Unmarshal(part.f["text"], &text) == nil && text == "" {
+					return nil
+				}
+			}
+		}
 	}
 	if fc := part.take("functionCall"); present(fc) {
 		f, e := read(fc, path+"/functionCall", c)

@@ -888,8 +888,65 @@ cannot preserve, such as Anthropic citations and context or Gemini video metadat
 never transcodes audio or video. A format the target part cannot represent
 refuses translation.
 
+Reasoning levels translate only inside the vendor contracts reviewed on
+2026-12-02. [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+and [Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
+use `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
+[Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create)
+uses `low`, `medium`, `high`, `xhigh`, and `max`.
+[Gemini generation](https://ai.google.dev/api/generate-content) uses
+`minimal`, `low`, `medium`, `high`, and `xhigh`. A level outside the target's
+set refuses rather than moving to a neighboring level. OpenAI `none` and a
+Gemini zero thinking budget are explicit off states and map to the target's off
+form. Missing or null controls, Anthropic `adaptive` or `disabled` without
+another control, and Gemini's dynamic `-1` budget introduce no cross-dialect
+control.
+
+A positive reasoning budget is an exact budget, never a level OLP invents.
+Anthropic and Gemini can carry a positive budget, while Chat and Responses have
+no budget field, so a budget aimed at them is dropped as a documented exception.
+The normal route maximum output cap still applies when a budget is dropped.
+When a request has both a level and a budget, the level takes precedence on
+targets that cannot represent the pair. The
+[Anthropic budget rules](https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning)
+start enabled budgets at 1024 tokens at an Anthropic input boundary. A budget
+that comes from another dialect is written exactly, so a budget-only Anthropic
+tool replay may receive a provider error when the provider rejects that budget
+or requires state that is not portable. Levels are the most portable control
+because newer models may
+reject or deprecate budgets. Gemini emits levels in its uppercase enum form and
+omits the budget when a level is present. Bedrock refuses affirmative reasoning
+controls rather than substituting operator defaults for them. A Bedrock operator
+can instead set native controls through `additionalModelRequestFields` in route
+defaults.
+
+Visibility is separate from the level or budget. Chat effort implies visible
+reasoning when effort is present and not `none`, and Gemini `includeThoughts`
+is an explicit visibility request. Responses `reasoning.summary` and Anthropic
+thinking `display` values are consumed as display preferences and do not by
+themselves request visibility. Where the target has a display control, a
+visibility request becomes Responses `summary:auto`, Anthropic
+`display:summarized`, or Gemini `includeThoughts:true`. Chat has no separate
+visibility field.
+
+Translated replay does not copy private reasoning state into another provider's
+history. Responses reasoning items, including encrypted content, Anthropic
+assistant thinking and redacted-thinking blocks, Gemini model thought parts
+and thought signatures, and DeepSeek-style Chat assistant `reasoning_content`
+are projected away while surrounding text, calls, and tool results remain.
+Reasoning markers on user input remain invalid rather than being treated as
+portable text. Because Anthropic signatures, Gemini thought signatures, and
+DeepSeek reasoning content are not replayed, Anthropic adaptive thinking may
+lose previous thinking in a
+[thinking tool workflow](https://platform.claude.com/docs/en/build-with-claude/thinking-tool-workflows),
+and a [DeepSeek thinking-mode](https://api-docs.deepseek.com/guides/thinking_mode/)
+tool loop can return HTTP 400 from the provider. Ordinary text, function calls, and their results are preserved. The explicit
+`chat-anthropic-tools-v1` encrypted carrier remains the governed mechanism for
+the negotiated Anthropic tool workflow it covers.
+
 Keep these rules aligned with the
-[protocol suites](../../internal/domain/protocols/canonical_test.go) when
+[protocol suites](../../internal/domain/protocols/canonical_test.go) and
+[reasoning tests](../../internal/domain/protocols/reasoning_test.go) when
 semantics change.
 
 ### Anthropic providers
@@ -914,11 +971,11 @@ one. These checks live in the
 [connector capability rules](../../internal/connectors/capability.go) keep token
 counting unary and bind the selected transport mode.
 
-For Gemini requests translated to Chat Completions, `generationConfig.topK`,
-`generationConfig.thinkingConfig`, and history parts with a `thoughtSignature`
-are refused. Gemini CLI adds a synthetic `thoughtSignature` when replaying a
-function call even when thinking is off. Reasoning controls and history
-translation are tracked in [issue #1287](https://github.com/tyk-swe/olp/issues/1287).
+For Gemini requests translated to Chat Completions, `generationConfig.topK`
+is still refused. Supported thinking levels and budgets follow the shared
+reasoning mapping, and model history thought signatures are consumed. Gemini
+CLI adds a synthetic `thoughtSignature` when replaying a function call even
+when thinking is off.
 
 ### Gemini and Vertex AI providers
 
