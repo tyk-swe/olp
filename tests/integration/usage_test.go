@@ -9,6 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -21,6 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/retention"
+	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -604,5 +609,80 @@ func testWorkflowRecovery(t *testing.T, fixture usageFixture) {
 	var proved bool
 	if err := fixture.pool.QueryRow(t.Context(), `SELECT d.state='not_accepted' AND d.closed_at IS NOT NULL AND EXISTS(SELECT 1 FROM olp.workflow_model_nonacceptance_proofs p WHERE p.dispatch_id=d.id AND p.claim_id=d.claim_id) FROM olp.execution_debits d WHERE d.id=$1`, leases[0].id).Scan(&proved); err != nil || !proved {
 		t.Fatalf("late not-sent proof did not close recovered exposure: proved=%v error=%v", proved, err)
+	}
+}
+
+func TestRoutingLatencyUsesDispatchedAttempts(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	mode := "unary"
+	providerRevision := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
+ VALUES($1,$2,1,'Latency fixture','{}','[]','[]',$1,$3)`, providerRevision, fixture.providerID, fixture.ownerID)
+	persist := func(cache *usage.CacheEvidence, latency int64) {
+		t.Helper()
+		attempt := fixture.attempt(1)
+		attempt.Routing = &usage.Routing{Mode: &mode, Cache: cache, ProviderRevisionID: providerRevision}
+		attempt.LatencyMS = latency
+		event, err := usage.NewAccountingEvent(fixture.event(attempt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ingest.PersistEvent(t.Context(), pool, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range routinginputs.PerformanceMinSamples {
+		persist(&usage.CacheEvidence{Result: "hit"}, 0)
+	}
+	for range routinginputs.PerformanceMinSamples {
+		persist(nil, 120)
+	}
+	now := time.Now()
+	inputs, err := routinginputs.Load(t.Context(), pool, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	perf := inputs.Metrics(fixture.providerID, fixture.attempt(1).UpstreamModel, "generation", mode, now)
+	if perf == nil || perf.SampleCount != routinginputs.PerformanceMinSamples || perf.LatencyMS != 120 {
+		t.Fatalf("provider latency samples included cache replays: %+v", perf)
+	}
+}
+
+func TestStreamLossIncidentReplayPreservesCheckpoint(t *testing.T) {
+	t.Parallel()
+	pool, databaseURL := harness.Database(t)
+	client := "psql"
+	if container := os.Getenv("OLP_TEST_POSTGRES_CONTAINER"); container != "" {
+		target, err := url.Parse(databaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target.Host = "localhost"
+		databaseURL = target.String()
+		client = filepath.Join(t.TempDir(), "psql")
+		if err := os.WriteFile(client, []byte("#!/bin/sh\nexec docker exec -i \"$OLP_TEST_POSTGRES_CONTAINER\" psql \"$@\"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().UTC().Format(time.RFC3339)
+	run := func(precision string, wantSuccess bool) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "bash", "../../scripts/record-request-metadata-stream-loss.sh", "test-incident", "10", precision, at, at)
+		cmd.Env = append(os.Environ(), "OLP_DATABASE_URL="+databaseURL, "OLP_PSQL="+client, "OLP_REGION=test", "OLP_CONFIRM_REQUEST_METADATA_STREAM_LOSS=record-explicit-gap")
+		output, err := cmd.CombinedOutput()
+		if (err == nil) != wantSuccess {
+			t.Fatalf("record %s, want success=%t: %s (%v)", precision, wantSuccess, output, err)
+		}
+	}
+	run("lower-bound", true)
+	mustExec(t, pool, `INSERT INTO olp.request_metadata_consumer_health(region,pending_events,lag_events,checked_at) VALUES('test',0,0,now())`)
+	run("lower-bound", true)
+	run("exact", false)
+	var gaps, checkpoints int
+	err := pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM olp.request_metadata_ingestion_gaps),(SELECT count(*) FROM olp.request_metadata_consumer_health WHERE region='test')`).Scan(&gaps, &checkpoints)
+	if err != nil || gaps != 1 || checkpoints != 1 {
+		t.Fatalf("gaps=%d checkpoints=%d, error %v", gaps, checkpoints, err)
 	}
 }

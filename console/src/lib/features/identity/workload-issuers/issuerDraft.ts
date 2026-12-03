@@ -31,7 +31,7 @@ export function issuerDraft(saved?: Issuer): IssuerDraft {
   };
 }
 
-const words = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+const lines = (text: string) => text.split('\n').filter(Boolean);
 
 function mappingsProblem(parsed: Result<unknown>) {
   if (!parsed.ok)
@@ -62,10 +62,10 @@ export function validateIssuer(draft: IssuerDraft) {
       issuer: draft.issuer,
       jwks_url: draft.jwks,
       enabled: draft.enabled,
-      audiences: words(draft.audiences),
+      audiences: lines(draft.audiences),
       algorithms: [...draft.algorithms],
       max_lifetime_seconds: seconds,
-      disabled_key_ids: words(draft.disabledKeys),
+      disabled_key_ids: lines(draft.disabledKeys),
       mappings: (parsed.ok ? parsed.value : []) as IssuerWrite['mappings']
     })
   );

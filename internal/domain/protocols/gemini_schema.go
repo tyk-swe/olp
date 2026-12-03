@@ -92,22 +92,21 @@ func geminiSchemaField(schema json.RawMessage, subset, jsonSchema string) string
 	return jsonSchema
 }
 
-// jsonSchemaTypes rewrites the type names of Gemini's OpenAPI-subset schema,
-// which are capitals (OBJECT, STRING), to the lower-case names of JSON Schema
-// that every other provider reads. The rest of the schema is left alone, down
-// to the order and spelling of its members, and a schema with nothing to
-// rewrite keeps its bytes.
 func jsonSchemaTypes(schema json.RawMessage) json.RawMessage {
-	if !present(schema) || !mayNameCapitalTypes(schema) {
+	if !present(schema) || !mayNameCapitalTypes(schema) && !bytes.Contains(schema, []byte(`"nullable"`)) {
 		return schema
 	}
 	reader := &schemaReader{decoder: json.NewDecoder(bytes.NewReader(schema)), data: schema}
 	node, err := reader.node()
-	if err != nil || !lowerSchemaTypes(node) {
+	if err != nil {
+		return schema
+	}
+	normalized, changed := lowerSchemaTypes(node)
+	if !changed {
 		return schema
 	}
 	var out bytes.Buffer
-	writeSchemaNode(&out, node)
+	writeSchemaNode(&out, normalized)
 	return out.Bytes()
 }
 
@@ -216,50 +215,53 @@ func writeSchemaNode(out *bytes.Buffer, node any) {
 	}
 }
 
-// lowerSchemaTypes lowercases the capitalized type names of a schema node and
-// its sub-schemas, and reports whether it changed any. A name written twice is
-// lowered at each of its members, so that a reader of either one sees the
-// standard names.
-func lowerSchemaTypes(node any) bool {
+func lowerSchemaTypes(node any) (any, bool) {
 	schema, ok := node.(schemaObject)
 	if !ok {
-		return false
+		return node, false
 	}
-	changed := false
+	changed, nullable := false, false
+	update := func(slot *any) {
+		normalized, modified := lowerSchemaTypes(*slot)
+		if modified {
+			*slot, changed = normalized, true
+		}
+	}
 	for i, member := range schema {
 		switch member.name {
+		case "nullable":
+			value, _ := member.value.(json.RawMessage)
+			nullable = string(value) == "true"
 		case "type":
 			if written, ok := member.value.(json.RawMessage); ok {
 				var name string
 				if json.Unmarshal(written, &name) == nil {
 					switch name {
 					case "STRING", "NUMBER", "INTEGER", "BOOLEAN", "ARRAY", "OBJECT", "NULL":
-						schema[i].value = json.RawMessage(`"` + strings.ToLower(name) + `"`)
+						schema[i].value = raw(strings.ToLower(name))
 						changed = true
 					}
 				}
 			}
 		case "properties", "$defs", "definitions", "patternProperties":
 			if named, ok := member.value.(schemaObject); ok {
-				for _, sub := range named {
-					changed = lowerSchemaTypes(sub.value) || changed
+				for j := range named {
+					update(&named[j].value)
 				}
 			}
-		case "items", "additionalProperties", "not":
-			if tuple, ok := member.value.([]any); ok {
-				for _, sub := range tuple {
-					changed = lowerSchemaTypes(sub) || changed
+		case "items", "additionalProperties", "not", "anyOf", "oneOf", "allOf", "prefixItems":
+			if subs, ok := member.value.([]any); ok {
+				for j := range subs {
+					update(&subs[j])
 				}
 			} else {
-				changed = lowerSchemaTypes(member.value) || changed
-			}
-		case "anyOf", "oneOf", "allOf", "prefixItems":
-			if subs, ok := member.value.([]any); ok {
-				for _, sub := range subs {
-					changed = lowerSchemaTypes(sub) || changed
-				}
+				update(&schema[i].value)
 			}
 		}
 	}
-	return changed
+	if nullable {
+		nonNull := slices.DeleteFunc(schema, func(m schemaMember) bool { return m.name == "nullable" })
+		return schemaObject{{name: "anyOf", written: raw("anyOf"), value: []any{nonNull, json.RawMessage(`{"type":"null"}`)}}}, true
+	}
+	return schema, changed
 }

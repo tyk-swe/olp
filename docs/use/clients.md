@@ -222,10 +222,10 @@ Turn off telemetry, usage statistics, and update checks in the same settings
 file for reproducible checks.
 
 For a Chat Completions target, certify streaming generation on the Gemini
-surface and publish a transformed route. Gemini CLI 0.72.0 uses sampling and
-thinking controls by default that a Chat target cannot represent. Define the
-route as its own model alias in the same settings file. This starts the
-request with an empty generation configuration.
+surface and publish a transformed route. Gemini CLI 0.72.0 uses unsupported
+sampling (`topK`) by default. Define the route as its own model alias in the
+same settings file. This starts the request with an empty generation
+configuration.
 
 ```json
 {
@@ -238,8 +238,9 @@ request with an empty generation configuration.
 Replace both occurrences of `assistant` with the published route slug. The
 headless command above completed a text turn against the compatible fixture
 vendor. With a function call, Gemini CLI read the file, then inserted a
-synthetic `thoughtSignature` in the request carrying the result. The gateway
-refused that field. The [recorded requests](../../tests/fixtures/clients/)
+synthetic `thoughtSignature` in the request carrying the result. The recorded
+result fixture now replays successfully against the fixture vendor rather than
+establishing live vendor acceptance. The [recorded requests](../../tests/fixtures/clients/)
 cover both turns.
 
 ### OpenAI Agents SDK
@@ -531,14 +532,13 @@ gets a pre-dispatch `state_carrier` error on this translated workflow.
 
 ## Open items
 
-Claude context and safeguards controls, Codex retained, reasoning, and
-`include` controls, and Gemini `topK` can still refuse cross-dialect translation.
-Wider support for thinking controls and Gemini tool-result replay is tracked
-in [issue #1287](https://github.com/tyk-swe/olp/issues/1287).
+Claude context and safeguards controls, Codex retained and `include` controls,
+and Gemini `topK` can still refuse cross-dialect translation. Reasoning controls
+and replayed history follow the shared mapping in
+[compatibility](compatibility.md#what-translation-drops-or-refuses).
 
 Translated function-call history carries Gemini's validator bypass signature
-on the first call of each current tool-call step, while Gemini thinking
-controls remain untranslated.
+on the first call of each current tool-call step.
 
 Ordinary-route Codex continuation relies on history replay. Database-backed
 retained continuation and key-limit typed `429` behavior were covered only by

@@ -141,8 +141,8 @@ type streamer interface {
 }
 
 type chatCall struct {
-	id, name  string
-	arguments strings.Builder
+	id              string
+	name, arguments strings.Builder
 }
 
 type chatStream struct {
@@ -323,7 +323,7 @@ func (s *chatStream) collectCall(call oif.Value) {
 	function, _ := call.Lookup("function")
 	name, _ := function.Lookup("name")
 	if text, _ := name.Text(); text != "" {
-		current.name = text
+		current.name.WriteString(text)
 	}
 	arguments, _ := function.Lookup("arguments")
 	text, _ := arguments.Chars()
@@ -370,7 +370,7 @@ func (s *chatStream) finish() (*wire.Completion, error) {
 	s.c.Refusal = s.refusal.String()
 	for _, position := range s.callOrder {
 		call := s.calls[position]
-		s.c.ToolCalls = append(s.c.ToolCalls, wire.ToolCall{ID: call.id, Name: call.name, Arguments: call.arguments.String()})
+		s.c.ToolCalls = append(s.c.ToolCalls, wire.ToolCall{ID: call.id, Name: call.name.String(), Arguments: call.arguments.String()})
 	}
 	if !s.done {
 		if s.expected > 1 && s.c.UsageComplete && s.checkFinishedChoices() != nil {

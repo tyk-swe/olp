@@ -14,10 +14,10 @@ import OidcConfigurationPanel from './OidcConfigurationPanel.svelte';
 it('reports each refused setting at the input that holds it', async () => {
   const saves = vi.fn();
   serve(
-    (request) => {
+    async (request) => {
       if (request.method === 'GET')
         return json({ title: 'Not found', status: 404 }, 404);
-      saves();
+      saves(await request.json());
       return json(
         {
           title: 'Validation failed',
@@ -62,10 +62,14 @@ it('reports each refused setting at the input that holds it', async () => {
 
   setFieldValue(discovery, 'https://id.example.test/discovery');
   setFieldValue(clientId, 'console');
+  setFieldValue(findControl(target, 'Scopes'), 'openid read,write');
   setFieldValue(mappings, '');
   submitForm(target);
   await eventually(() =>
     expect(reportedError(discovery)).toBe('Invalid OIDC discovery document.')
+  );
+  expect(saves).toHaveBeenCalledWith(
+    expect.objectContaining({ scopes: ['openid', 'read,write'] })
   );
   expect(reportedError(mappings)).toBeUndefined();
   expect(target.querySelector('[role="alert"]')).toBeNull();

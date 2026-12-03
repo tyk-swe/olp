@@ -11,12 +11,12 @@ import (
 func decodeOpenAIGeneration(r *reader, family wire.Format) error {
 	c := r.c
 	if family == wire.Chat {
-		r.parameter("reasoning_effort", "reasoning_effort")
-		if err := decodeChatToolChoice(r.take("tool_choice"), c); err != nil {
+		if err := decodeChatReasoning(r.take("reasoning_effort"), c); err != nil {
 			return err
 		}
-	} else {
-		r.parameter("tool_choice", "tool_choice")
+	}
+	if err := decodeOpenAIToolChoice(r.take("tool_choice"), family, c); err != nil {
+		return err
 	}
 	for _, k := range []string{"temperature", "top_p", "stop", "seed", "n", "parallel_tool_calls", "response_format"} {
 		r.parameter(k, k)
@@ -29,11 +29,13 @@ func decodeOpenAIGeneration(r *reader, family wire.Format) error {
 		decodeCompletionsPrompt(r.take("prompt"), c)
 	case wire.Chat:
 		for i, v := range arr(r.take("messages")) {
-			m, e := decodeChatMessage(v, fmt.Sprintf("/messages/%d", i), c)
+			m, skip, e := decodeChatMessage(v, fmt.Sprintf("/messages/%d", i), c)
 			if e != nil {
 				return e
 			}
-			c.Messages = append(c.Messages, m)
+			if !skip {
+				c.Messages = append(c.Messages, m)
+			}
 		}
 	default:
 		if err := decodeResponsesBody(r, c); err != nil {
@@ -43,31 +45,37 @@ func decodeOpenAIGeneration(r *reader, family wire.Format) error {
 	return decodeOpenAITools(r, family, c)
 }
 
-func decodeChatToolChoice(value json.RawMessage, c *Generation) error {
+func decodeOpenAIToolChoice(value json.RawMessage, family wire.Format, c *Generation) error {
 	if !present(value) {
 		return nil
 	}
 	switch str(value) {
 	case "auto", "none", "required":
-	default:
-		choice, err := read(value, "/tool_choice", c)
+		c.Parameters["tool_choice"] = value
+		return nil
+	}
+	choice, err := read(value, "/tool_choice", c)
+	if err != nil {
+		return err
+	}
+	if str(choice.take("type")) != "function" {
+		return unsupported("/tool_choice/type")
+	}
+	function := choice
+	if family == wire.Chat {
+		nested, err := read(choice.take("function"), "/tool_choice/function", c)
 		if err != nil {
 			return err
 		}
-		if str(choice.take("type")) != "function" {
-			return unsupported("/tool_choice/type")
-		}
-		function, err := read(choice.take("function"), "/tool_choice/function", c)
-		if err != nil {
-			return err
-		}
-		if str(function.take("name")) == "" {
-			return unsupported("/tool_choice/function/name")
-		}
-		function.finish()
+		function = nested
 		choice.finish()
 	}
-	c.Parameters["tool_choice"] = value
+	name := str(function.take("name"))
+	if name == "" {
+		return unsupported(function.path + "/name")
+	}
+	function.finish()
+	c.Parameters["tool_choice"] = raw(Object{"type": raw("function"), "function": raw(Object{"name": raw(name)})})
 	return nil
 }
 
@@ -82,6 +90,9 @@ func decodeCompletionsPrompt(prompt json.RawMessage, c *Generation) {
 
 func decodeResponsesBody(r *reader, c *Generation) error {
 	r.ignoreDefault("include", "[]")
+	if err := decodeResponsesReasoning(r.take("reasoning"), c); err != nil {
+		return err
+	}
 	if instructions := r.take("instructions"); present(instructions) {
 		c.Messages = append(c.Messages, Message{Role: "system", Parts: []Part{{Kind: PartText, Text: str(instructions)}}})
 	}
@@ -124,6 +135,8 @@ func decodeResponsesInputItem(v json.RawMessage, p string, c *Generation) error 
 	}
 	kind := str(item.take("type"))
 	switch kind {
+	case "reasoning":
+		return nil
 	case "", "message":
 		item.take("status")
 		item.take("id")
@@ -324,21 +337,9 @@ func encodeOpenAIChatMessages(input []Message) ([]oaiChatMsg, error) {
 	return messages, nil
 }
 
-func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
-	if effort := f["reasoning_effort"]; present(effort) {
-		delete(f, "reasoning_effort")
-		f["reasoning"] = raw(struct {
-			Effort json.RawMessage `json:"effort"`
-		}{Effort: effort})
-	}
-	input := make([]any, 0, len(c.Messages))
-	for i, m := range c.Messages {
-		for _, call := range m.Calls {
-			input = append(input, oaiRespFnCall{Arguments: call.Arguments, CallID: call.ID, Name: call.Name, Type: "function_call"})
-		}
-		if len(m.Parts) == 0 && m.Role != "tool" {
-			continue
-		}
+func encodeResponsesInput(messages []Message) ([]any, error) {
+	input := make([]any, 0, len(messages))
+	for i, m := range messages {
 		parts, err := encodeParts(m, i, wire.Responses)
 		if err != nil {
 			return nil, err
@@ -349,9 +350,28 @@ func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
 				output = joinText(m.Parts)
 			}
 			input = append(input, oaiRespFnOut{CallID: m.ToolID, Output: output, Type: "function_call_output"})
-		} else {
-			input = append(input, oaiRespMsg{Content: parts, Role: m.Role})
+			continue
 		}
+		start := 0
+		for j, call := range m.Calls {
+			offset := m.callOffset(j, 0)
+			if offset > start {
+				input = append(input, oaiRespMsg{Role: m.Role, Content: parts[start:offset]})
+			}
+			input = append(input, oaiRespFnCall{Arguments: call.Arguments, CallID: call.ID, Name: call.Name, Type: "function_call"})
+			start = offset
+		}
+		if start < len(parts) {
+			input = append(input, oaiRespMsg{Content: parts[start:], Role: m.Role})
+		}
+	}
+	return input, nil
+}
+
+func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
+	input, err := encodeResponsesInput(c.Messages)
+	if err != nil {
+		return nil, err
 	}
 	delete(f, "messages")
 	f["input"] = raw(input)
@@ -400,25 +420,30 @@ func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
 	return f, nil
 }
 
-func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, error) {
+func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, bool, error) {
 	r, e := read(v, path, c)
 	if e != nil {
-		return Message{}, e
+		return Message{}, false, e
 	}
 	m := Message{Role: str(r.take("role")), Name: str(r.take("name")), ToolID: str(r.take("tool_call_id"))}
+	assistantReasoning := m.Role == "assistant" && present(r.f["reasoning_content"])
+	if assistantReasoning {
+		r.take("reasoning_content")
+	}
 	if m.Role == "tool" {
 		// A tool message answers the call its tool_call_id names, and a name
 		// repeats that call's tool name, so there is nothing to preserve.
 		m.Name = ""
 	}
-	m.Parts, e = decodeParts(r.take("content"), "chat", path+"/content", c)
+	content := r.take("content")
+	m.Parts, e = decodeParts(content, "chat", path+"/content", c)
 	if e != nil {
-		return m, e
+		return m, false, e
 	}
 	for i, v := range arr(r.take("tool_calls")) {
 		t, e := read(v, fmt.Sprintf("%s/tool_calls/%d", path, i), c)
 		if e != nil {
-			return m, e
+			return m, false, e
 		}
 		kind := str(t.take("type"))
 		if kind != "function" {
@@ -427,12 +452,13 @@ func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, 
 		id := str(t.take("id"))
 		f, e := read(t.take("function"), t.path+"/function", c)
 		if e != nil {
-			return m, e
+			return m, false, e
 		}
 		m.Calls = append(m.Calls, wire.ToolCall{ID: id, Name: str(f.take("name")), Arguments: str(f.take("arguments"))})
 		f.finish()
 		t.finish()
 	}
 	r.finish()
-	return m, nil
+	skip := assistantReasoning && (len(m.Parts) == 0 || string(content) == `""`) && len(m.Calls) == 0 && m.Name == "" && m.ToolID == ""
+	return m, skip, nil
 }

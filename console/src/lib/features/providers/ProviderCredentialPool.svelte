@@ -118,11 +118,11 @@
     if (!canManage || busy) return;
     clearDraft();
     editingEtag = pool.data?.etag ?? '';
-    editing = slot ? structuredClone(slot) : newCredentialSlot();
+    editing = slot ? { ...slot } : newCredentialSlot();
     secret = '';
     useExternal = false;
     externalValue = '';
-    models = slot?.allowed_models?.join(', ') ?? '';
+    models = slot?.allowed_models?.join('\n') ?? '';
     routes = slot?.allowed_routes?.join(', ') ?? '';
     keys = slot?.allowed_api_keys?.join(', ') ?? '';
   }
@@ -145,7 +145,7 @@
           // Naming it would bind it again, which OLP refuses once it is
           // revoked or its grant lapsed.
           credential_version_id: null,
-          allowed_models: parseManualModelNames(models),
+          allowed_models: models.split('\n').filter(Boolean),
           allowed_routes: parseManualModelNames(routes),
           allowed_api_keys: parseManualModelNames(keys)
         },

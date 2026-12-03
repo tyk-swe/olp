@@ -78,7 +78,7 @@ export function validateOidc(
     client_id: clientId,
     client_secret: draft.clientSecret || null,
     enabled: draft.enabled,
-    scopes: draft.scopes.split(/[ ,]+/).filter(Boolean),
+    scopes: draft.scopes.split(/\s+/).filter(Boolean),
     email_claim: draft.emailClaim.trim() || 'email',
     groups_claim: draft.groupsClaim.trim() || 'groups',
     default_role: draft.defaultRole || null,

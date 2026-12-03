@@ -37,10 +37,7 @@ func readGapEvidence(ctx context.Context, q database.Queryer, f Filters) (int64,
 
 const gapDaysSQL = `SELECT day
     FROM generate_series($1::timestamptz, $2::timestamptz - interval '24 hours', interval '24 hours') day
-   WHERE EXISTS (SELECT 1 FROM olp.request_metadata_ingestion_gaps
-                  WHERE last_observed_at >= day AND first_observed_at < day + interval '24 hours')
-      OR EXISTS (SELECT 1 FROM olp.request_metadata_gap_hourly
-                  WHERE last_observed_at >= day AND first_observed_at < day + interval '24 hours')`
+   WHERE olp.has_metadata_gap(day, day + interval '24 hours')`
 
 func ReadGapDays(ctx context.Context, q database.Queryer, start, end time.Time) ([]time.Time, error) {
 	rows, err := q.Query(ctx, gapDaysSQL, start, end)

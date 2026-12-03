@@ -45,6 +45,15 @@ func TestReadPagesResumesFromCheckpointWithoutDuplicates(t *testing.T) {
 	if !errors.Is(err, errStop) || len(first) != batches.PageSize {
 		t.Fatalf("interrupted read committed %d results, err %v", len(first), err)
 	}
+	partial := bytes.Join(lines[:3], nil)
+	parsed, partialCursor, _, parseErr := read(append(partial, '{'), batches.Cursor{}, -1)
+	if parseErr == nil || !slices.Equal(parsed, want[:3]) {
+		t.Fatalf("truncated fourth record committed %v, error %v", parsed, parseErr)
+	}
+	repaired, _, _, err := read(input, partialCursor, -1)
+	if err != nil || !slices.Equal(repaired, want[3:]) {
+		t.Fatalf("resuming the repaired file committed %d records, error %v", len(repaired), err)
+	}
 	rest, _, final, err := read(input, checkpoint, -1)
 	if err != nil {
 		t.Fatal(err)

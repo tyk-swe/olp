@@ -15,17 +15,33 @@ type Message struct {
 	ToolError          bool
 	Parts              []Part
 	Calls              []wire.ToolCall
+	callOffsets        []int
 }
+
+func (m *Message) appendCall(call wire.ToolCall) {
+	m.callOffsets = append(m.callOffsets, len(m.Parts))
+	m.Calls = append(m.Calls, call)
+}
+
+func (m Message) callOffset(i, fallback int) int {
+	if len(m.callOffsets) == 0 {
+		return fallback
+	}
+	return m.callOffsets[i]
+}
+
 type Tool struct {
 	Name, Description string
 	Schema            json.RawMessage
 }
 type Generation struct {
-	Messages   []Message
-	Tools      []Tool
-	Parameters Object
-	Extensions []string
-	Stream     bool
+	Messages       []Message
+	Tools          []Tool
+	Parameters     Object
+	Extensions     []string
+	nullParameters []string
+	reasoning      reasoningControls
+	Stream         bool
 }
 
 // reader consumes only represented semantics. Everything left over is a source
@@ -68,8 +84,11 @@ func (r *reader) ignoreDefault(k, value string) {
 	}
 }
 func (r *reader) parameter(from, to string) {
-	if v := r.take(from); present(v) {
+	v := r.take(from)
+	if present(v) {
 		r.c.Parameters[to] = v
+	} else if len(v) != 0 {
+		r.c.nullParameters = append(r.c.nullParameters, to)
 	}
 }
 
@@ -133,11 +152,8 @@ func decodeParts(v json.RawMessage, family, path string, c *Generation) ([]Part,
 	return parts, nil
 }
 
-func encodeCanonical(c *Generation, family wire.Format, model, operation string) (Object, error) {
+func encodeCanonicalFields(c *Generation, family wire.Format, model, operation string) (Object, error) {
 	count := operation == "token_count"
-	if present(c.Parameters["reasoning_effort"]) && family != wire.Chat && family != wire.InputTokens && family != wire.Responses {
-		return nil, unsupported("reasoning_effort")
-	}
 	switch family {
 	case wire.Bedrock, wire.BedrockCount:
 		return encodeBedrock(c, model, operation)
@@ -145,7 +161,7 @@ func encodeCanonical(c *Generation, family wire.Format, model, operation string)
 		return encodeOpenAIGeneration(c, model, count)
 	case wire.Responses:
 		for key := range c.Parameters {
-			if key != "max_output_tokens" && key != "temperature" && key != "top_p" && key != "tool_choice" && key != "parallel_tool_calls" && key != "reasoning_effort" {
+			if key != "max_output_tokens" && key != "temperature" && key != "top_p" && key != "tool_choice" && key != "parallel_tool_calls" {
 				return nil, unsupported(key)
 			}
 		}
@@ -160,7 +176,7 @@ func encodeCanonical(c *Generation, family wire.Format, model, operation string)
 				}
 			}
 			for key, value := range c.Parameters {
-				if key == "tool_choice" || key == "parallel_tool_calls" || key == "reasoning_effort" {
+				if key == "tool_choice" || key == "parallel_tool_calls" {
 					continue
 				}
 				if !yield(key, value) {
@@ -176,6 +192,23 @@ func encodeCanonical(c *Generation, family wire.Format, model, operation string)
 	default:
 		return nil, unsupported("operation")
 	}
+}
+
+func encodeCanonical(c *Generation, family wire.Format, model, operation string) (Object, error) {
+	if (family == wire.Bedrock || family == wire.BedrockCount) && c.reasoning.active() {
+		if c.reasoning.effort != "" {
+			return nil, reasoningLevelError("reasoning_effort", c.reasoning.effort)
+		}
+		return nil, unsupported("reasoning controls")
+	}
+	fields, err := encodeCanonicalFields(c, family, model, operation)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.reasoning.writeTo(fields, family); err != nil {
+		return nil, err
+	}
+	return fields, nil
 }
 
 func joinText(parts []Part) string {

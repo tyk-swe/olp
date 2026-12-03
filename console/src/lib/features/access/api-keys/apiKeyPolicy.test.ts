@@ -38,6 +38,7 @@ it('includes workflow run limits in a key policy', () => {
 it('starts a new key with inference access and no additional permissions or limits', () => {
   const state = createApiKeyFormState(null);
   const input = buildApiKeyPolicyInput(state);
+  expect(input).not.toHaveProperty('cost_basis');
   expect(input).toMatchObject({
     name: '',
     project_id: null,
@@ -54,7 +55,6 @@ it('starts a new key with inference access and no additional permissions or limi
     daily_cost_limit: null,
     monthly_cost_limit: null,
     weekly_cost_limit: null,
-    cost_basis: 'cost',
     expires_at: null,
     allow_provider_state: false,
     response_metadata: false,
@@ -171,7 +171,8 @@ it('preserves configured key permissions, spending limits and expiry when editin
       daily: window,
       monthly: window,
       weekly: window,
-      unpriced_attempts: 0
+      unpriced_attempts: 0,
+      cost_basis: 'charge'
     },
     expires_at: '2030-01-03T12:45:36Z',
     etag: 'etag',
@@ -181,6 +182,7 @@ it('preserves configured key permissions, spending limits and expiry when editin
   const state = createApiKeyFormState(key);
   const saved = buildApiKeyPolicyInput(state, key);
   expect(saved.route_limits).toEqual(key.route_limits);
+  expect(saved).not.toHaveProperty('cost_basis');
   expect(saved).toMatchObject({
     name: key.name,
     budget_group_id: key.budget_group_id,

@@ -31,8 +31,9 @@ setup_required() {
   echo 'control API did not answer' >&2
   return 1
 }
-OLP_VALKEY_TLS_CA_FILE=/run/ca/coordination.pem OLP_CACHE_VALKEY_TLS_CA_FILE=/run/ca/cache.pem \
+OLP_MANAGEMENT_ALLOWED_CIDRS=192.0.2.0/24 OLP_VALKEY_TLS_CA_FILE=/run/ca/coordination.pem OLP_CACHE_VALKEY_TLS_CA_FILE=/run/ca/cache.pem \
   "${compose[@]}" config --format json | jq -e '.services.olp.environment |
+    .OLP_MANAGEMENT_ALLOWED_CIDRS == "192.0.2.0/24" and
     .OLP_VALKEY_TLS_CA_FILE == "/run/ca/coordination.pem" and .OLP_CACHE_VALKEY_TLS_CA_FILE == "/run/ca/cache.pem"' >/dev/null
 "${compose[@]}" up -d
 [[ $(setup_required) == true ]]

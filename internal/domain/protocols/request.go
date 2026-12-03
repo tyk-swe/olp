@@ -342,6 +342,15 @@ func ParameterNames(r *wire.Request) []string {
 	for k := range c.Parameters {
 		names = append(names, k)
 	}
+	if c.reasoning.effort != "" {
+		names = append(names, "reasoning_effort")
+	}
+	if c.reasoning.budget > 0 {
+		names = append(names, "reasoning_budget")
+	}
+	if c.reasoning.visible && r.Family.Surface() == "gemini" {
+		names = append(names, "reasoning_visible")
+	}
 	if len(c.Tools) > 0 {
 		names = append(names, "tools")
 	}

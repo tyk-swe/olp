@@ -10,8 +10,9 @@ import (
 )
 
 type streamCall struct {
-	id, name  string
-	arguments strings.Builder
+	id, name     string
+	arguments    strings.Builder
+	argumentEnds []int
 }
 
 type streamTranslator struct {
@@ -336,37 +337,27 @@ func (t *streamTranslator) toolDelta(index int, id, name, args string) error {
 		}
 		return t.emitChatToolDelta(position, id, name, args)
 	}
+	if t.buffersChatTools() {
+		if args != "" {
+			if err := t.reserve(strconv.IntSize / 8); err != nil {
+				return err
+			}
+			call.argumentEnds = append(call.argumentEnds, call.arguments.Len())
+		}
+		return nil
+	}
 	if call.id == "" || call.name == "" || call.arguments.Len() == 0 {
 		return nil
 	}
-	block, opened := t.blocks[index]
 	partial := args
-	if !opened {
-		block = t.nextBlock
-		t.nextBlock++
-		t.blocks[index] = block
-		switch t.target {
-		case wire.Anthropic:
-			if e := t.send("content_block_start", Object{"type": raw("content_block_start"), "index": raw(block), "content_block": raw(map[string]any{"type": "tool_use", "id": call.id, "name": call.name, "input": map[string]any{}})}); e != nil {
-				return e
-			}
-		case wire.Responses:
-			if e := t.send("response.output_item.added", Object{"type": raw("response.output_item.added"), "output_index": raw(block), "item": raw(map[string]any{"type": "function_call", "id": "fc_" + call.id, "call_id": call.id, "name": call.name, "arguments": "", "status": "in_progress"})}); e != nil {
-				return e
-			}
-		}
+	if _, opened := t.blocks[index]; !opened {
 		partial = call.arguments.String()
 	}
-	if partial == "" {
-		return nil
-	}
-	switch t.target {
-	case wire.Anthropic:
-		return t.emitAnthropicToolDelta(block, partial)
-	case wire.Responses:
-		return t.emitResponsesToolDelta(call.id, block, partial)
-	}
-	return nil
+	return t.emitToolBlock(index, call, partial)
+}
+
+func (t *streamTranslator) buffersChatTools() bool {
+	return t.source == wire.Chat && (t.target == wire.Responses || t.target == wire.Anthropic)
 }
 
 func (t *streamTranslator) chat(delta Object, finish *string, usage *wire.Usage) error {
@@ -419,6 +410,34 @@ func (t *streamTranslator) responseMessageSnapshotValues(index int, text, refusa
 	return t.responseRefusalDelta(index, refusal[refusals.Len():])
 }
 
+func (t *streamTranslator) finishTool(index int, call *streamCall) error {
+	if call.id == "" || call.name == "" {
+		return protocolError("incomplete translated tool call")
+	}
+	_, opened := t.blocks[index]
+	if t.buffersChatTools() && opened {
+		return nil
+	}
+	if call.arguments.Len() == 0 {
+		if err := t.toolDelta(index, "", "", "{}"); err != nil {
+			return err
+		}
+	}
+	arguments := call.arguments.String()
+	if _, err := object([]byte(arguments)); err != nil {
+		return protocolError("incomplete translated tool arguments")
+	}
+	start := 0
+	for _, end := range call.argumentEnds {
+		if err := t.emitToolBlock(index, call, arguments[start:end]); err != nil {
+			return err
+		}
+		start = end
+	}
+	call.argumentEnds = nil
+	return nil
+}
+
 func (t *streamTranslator) summary(c *wire.Completion) (*wire.Completion, error) {
 	summary := *c
 	summary.UpstreamID = t.id
@@ -430,16 +449,8 @@ func (t *streamTranslator) summary(c *wire.Completion) (*wire.Completion, error)
 	summary.ToolCalls = nil
 	for _, i := range slices.Sorted(maps.Keys(t.calls)) {
 		call := t.calls[i]
-		if call.id == "" || call.name == "" {
-			return nil, protocolError("incomplete translated tool call")
-		}
-		if call.arguments.Len() == 0 {
-			if err := t.toolDelta(i, "", "", "{}"); err != nil {
-				return nil, err
-			}
-		}
-		if _, e := object([]byte(call.arguments.String())); e != nil {
-			return nil, protocolError("incomplete translated tool arguments")
+		if err := t.finishTool(i, call); err != nil {
+			return nil, err
 		}
 		summary.ToolCalls = append(summary.ToolCalls, wire.ToolCall{ID: call.id, Name: call.name, Arguments: call.arguments.String()})
 	}

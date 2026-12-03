@@ -84,7 +84,7 @@ describe('publication configuration', () => {
       oauthEnabled: true,
       oauthClientID: 'client',
       oauthAudience: 'audience',
-      oauthScopes: 'send read',
+      oauthScopes: 'send,read query',
       oauthAuthorizationEndpoint: 'https://auth.example/authorize',
       oauthTokenEndpoint: 'https://auth.example/token',
       oauthDeviceEndpoint: 'https://auth.example/device'
@@ -100,6 +100,10 @@ describe('publication configuration', () => {
       draft: input
     };
     const form = publicationForm(current);
+    expect(publicationInput('agents', form).agent?.oauth?.scopes).toEqual([
+      'send,read',
+      'query'
+    ]);
     expect(publicationInput('agents', form)).toEqual(input);
     expect(
       publicationInput('agents', { ...form, oauthEnabled: false }).agent?.oauth

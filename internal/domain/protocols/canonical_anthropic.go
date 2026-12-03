@@ -53,35 +53,6 @@ func decodeAnthropicGeneration(r *reader) error {
 	return decodeAnthropicToolChoice(r.take("tool_choice"), c)
 }
 
-func decodeAnthropicReasoning(r *reader, c *Generation) error {
-	if v := r.take("output_config"); present(v) {
-		config, err := read(v, "/output_config", c)
-		if err != nil {
-			return err
-		}
-		if effort := config.take("effort"); present(effort) {
-			switch str(effort) {
-			case "low", "medium", "high":
-				c.Parameters["reasoning_effort"] = effort
-			default:
-				return unsupported("output_config.effort")
-			}
-		}
-		config.finish()
-	}
-	if v := r.take("thinking"); present(v) {
-		thinking, err := read(v, "/thinking", c)
-		if err != nil {
-			return err
-		}
-		if str(thinking.take("type")) != "adaptive" || !present(c.Parameters["reasoning_effort"]) {
-			return unsupported("thinking")
-		}
-		thinking.finish()
-	}
-	return nil
-}
-
 func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 	m, e := read(v, p, c)
 	if e != nil {
@@ -104,9 +75,12 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 		}
 		f.take("cache_control")
 		kind := str(f.take("type"))
+		if role == "assistant" && (kind == "thinking" || kind == "redacted_thinking") {
+			continue
+		}
 		switch kind {
 		case "tool_use":
-			base.Calls = append(base.Calls, wire.ToolCall{ID: str(f.take("id")), Name: str(f.take("name")), Arguments: string(f.take("input"))})
+			base.appendCall(wire.ToolCall{ID: str(f.take("id")), Name: str(f.take("name")), Arguments: string(f.take("input"))})
 		case "tool_result":
 			if len(base.Parts) > 0 || len(base.Calls) > 0 {
 				c.Messages = append(c.Messages, base)
@@ -298,12 +272,6 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 				result.Content = parts
 			}
 			parts = []any{result}
-		}
-		for _, t := range m.Calls {
-			if !json.Valid([]byte(t.Arguments)) {
-				return nil, nil, unsupported("tool arguments")
-			}
-			parts = append(parts, anthToolUse{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
 		}
 		messages = append(messages, anthMsg{Content: parts, Role: role})
 	}

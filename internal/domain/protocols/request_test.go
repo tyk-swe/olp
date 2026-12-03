@@ -222,3 +222,34 @@ func TestProjectDecodedParityWithProject(t *testing.T) {
 		}
 	})
 }
+
+func TestTranslatedNullOptsOutOfGeminiGenerationDefaults(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source, target     wire.Format
+		kind, body         string
+		defaults           Object
+		temperature, limit string
+	}{
+		{wire.Chat, wire.Gemini, "gemini", `{"model":"route","messages":[{"role":"user","content":"hi"}],"temperature":null}`, Object{"generationConfig": json.RawMessage(`{"temperature":0.75,"maxOutputTokens":32}`)}, "/generationConfig/temperature", "/generationConfig/maxOutputTokens"},
+		{wire.Gemini, wire.Chat, "openai", `{"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"temperature":null}}`, Object{"temperature": json.RawMessage("0.75"), "max_completion_tokens": json.RawMessage("32")}, "/temperature", "/max_completion_tokens"},
+	} {
+		r, err := Parse(tc.source, []byte(tc.body), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _, err := EncodeTarget(r, tc.target, tc.kind, tc.kind, "served", tc.defaults)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := oif.ParseJSON(body, oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		temperature, _ := doc.Lookup(tc.temperature)
+		limit, _ := doc.Lookup(tc.limit)
+		if presentValue(temperature) || limit.Raw() != "32" {
+			t.Errorf("effective defaults %s", body)
+		}
+	}
+}

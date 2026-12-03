@@ -3,7 +3,6 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -82,6 +81,9 @@ func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	for _, pair := range geminiDecodeParams {
 		g.parameter(pair.from, pair.to)
 	}
+	if err := decodeGeminiReasoning(g.take("thinkingConfig"), c); err != nil {
+		return err
+	}
 	mime := str(g.take("responseMimeType"))
 	schema := jsonSchemaTypes(g.take("responseSchema"))
 	// responseJsonSchema carries a standard JSON Schema where responseSchema
@@ -146,6 +148,29 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 	if e != nil {
 		return e
 	}
+	if base.Role == "assistant" {
+		signature := part.take("thoughtSignature")
+		if thought := part.take("thought"); present(thought) {
+			var private bool
+			if json.Unmarshal(thought, &private) != nil {
+				return requestError(path+"/thought", "thought must be a boolean")
+			}
+			if private {
+				return nil
+			}
+		}
+		if present(signature) {
+			if len(part.f) == 0 {
+				return nil
+			}
+			if len(part.f) == 1 {
+				var text string
+				if json.Unmarshal(part.f["text"], &text) == nil && text == "" {
+					return nil
+				}
+			}
+		}
+	}
 	if fc := part.take("functionCall"); present(fc) {
 		f, e := read(fc, path+"/functionCall", c)
 		if e != nil {
@@ -156,7 +181,7 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 			id = fmt.Sprintf("call_%d_%d", i, j)
 		}
 		calls[name] = append(calls[name], id)
-		base.Calls = append(base.Calls, wire.ToolCall{ID: id, Name: name, Arguments: string(geminiArguments(f.take("args")))})
+		base.appendCall(wire.ToolCall{ID: id, Name: name, Arguments: string(geminiArguments(f.take("args")))})
 		f.finish()
 	} else if fr := part.take("functionResponse"); present(fr) {
 		f, e := read(fr, path+"/functionResponse", c)
@@ -175,6 +200,10 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 		}
 		if id == "" {
 			return unsupported(path + "/functionResponse/id")
+		}
+		if len(base.Parts) > 0 || len(base.Calls) > 0 {
+			c.Messages = append(c.Messages, *base)
+			*base = Message{Role: base.Role}
 		}
 		c.Messages = append(c.Messages, Message{Role: "tool", ToolID: id, Parts: []Part{{Kind: PartText, Text: string(f.take("response"))}}})
 		f.finish()
@@ -335,91 +364,6 @@ func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFr
 		f = Object{"generateContentRequest": raw(f)}
 	}
 	return f, nil
-}
-
-func currentGeminiTurn(messages []Message) int {
-	for i, m := range slices.Backward(messages) {
-		if m.Role == "user" && len(m.Parts) != 0 {
-			return i
-		}
-	}
-	return 0
-}
-
-func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMsg, []any, error) {
-	type geminiTurn struct {
-		role  string
-		parts []any
-		tool  bool
-		calls bool
-	}
-	turns := make([]geminiTurn, 0, len(messages))
-	system := []any{}
-	started := false
-	names := map[string]string{}
-	for i, m := range messages {
-		if m.Name != "" {
-			return nil, nil, unsupported("message name")
-		}
-		parts, err := encodeParts(m, i, wire.Gemini)
-		if err != nil {
-			return nil, nil, err
-		}
-		if m.Role == "system" || m.Role == "developer" {
-			if started {
-				return nil, nil, unsupported("late system message")
-			}
-			system = append(system, parts...)
-			continue
-		}
-		started = true
-		role := m.Role
-		if role == "assistant" {
-			role = "model"
-		}
-		if role == "tool" {
-			if m.ToolID == "" || names[m.ToolID] == "" {
-				return nil, nil, unsupported("tool result ID")
-			}
-			key := "output"
-			if m.ToolError {
-				key = "error"
-			}
-			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: names[m.ToolID], ID: m.ToolID, Response: map[string]string{key: joinText(m.Parts)}}}
-			if len(m.Calls) == 0 && len(turns) > 0 && turns[len(turns)-1].tool {
-				last := &turns[len(turns)-1]
-				last.parts = append(last.parts, response)
-				continue
-			}
-			role = "user"
-			parts = []any{response}
-		}
-		continuing := role == "model" && len(parts) == 0 && len(m.Calls) != 0 && len(turns) != 0 && turns[len(turns)-1].calls
-		for j, t := range m.Calls {
-			if _, err := object([]byte(t.Arguments)); err != nil {
-				return nil, nil, unsupported("tool arguments")
-			}
-			names[t.ID] = t.Name
-			part := gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}}
-			if role == "model" && i >= signatureFrom && j == 0 && !continuing {
-				// Required sentinel and placement contract:
-				// https://ai.google.dev/gemini-api/docs/thought-signatures?generate-content=true, verified 2026-12-02.
-				part.ThoughtSignature = "skip_thought_signature_validator"
-			}
-			parts = append(parts, part)
-		}
-		if continuing {
-			last := &turns[len(turns)-1]
-			last.parts = append(last.parts, parts...)
-			continue
-		}
-		turns = append(turns, geminiTurn{role: role, parts: parts, tool: m.Role == "tool" && len(m.Calls) == 0, calls: role == "model" && len(m.Calls) > 0})
-	}
-	contents := make([]gemContentMsg, len(turns))
-	for i, t := range turns {
-		contents[i] = gemContentMsg{Parts: t.parts, Role: t.role}
-	}
-	return contents, system, nil
 }
 
 func encodeGeminiConfig(params Object) (Object, error) {

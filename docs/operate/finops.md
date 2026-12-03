@@ -20,6 +20,8 @@ is billable, usage-complete, and has an estimated cost or a charge. A committed
 attempt with zero marginal cost still counts. The consumer project resolves as
 the API key's project, else the provider's project, else the route's project.
 
+For retained requests whose HTTP exchange is still in progress, financial records reach unfiltered sinks with outcome `pending`. Sinks filtering on success or failure receive the record once the HTTP outcome is known.
+
 The record payload is one JSON object per attempt:
 
 | Field | Value |
@@ -194,9 +196,10 @@ revision's part keys.
 `sha256` covers the stored (gzipped) object bytes. `accounting_totals.cost` is
 the exact sum of `estimated_cost` of the facts a cost-basis day included, and
 `accounting_totals.charge` is the exact `charge` sum on a charge basis, with
-the unused basis set to null. `completeness` counts the day's billable facts in
-scope by category, and `ingestion_gap` records whether a request-metadata
-ingestion gap overlaps the day. `raw_detail_unavailable` records whether
+the unused basis set to null. `completeness` counts billable attempts and
+attempts whose billing is uncertain. An uncertain attempt makes the dataset
+incomplete and contributes no billing rows or amounts. `ingestion_gap` records
+whether a request-metadata ingestion gap overlaps the day. `raw_detail_unavailable` records whether
 retained hourly history in scope cannot supply the attempt detail needed by
 this cost basis. Such datasets have `DatasetInstanceComplete=false`, without
 fabricating rows or changing retained ledger totals. Increasing usage retention
@@ -224,8 +227,9 @@ day dirty, as does every day in a committed fact's bucket. A dirty day
 regenerates no sooner than one hour after the previous delivery, writes the
 next `revision=NNNN` keys and bumps the manifest revision. Restatement applies
 even after the day's billing month has closed. Days older than the
-usage-retention cutoff are never generated or restated, and their dirty markers
-are purged each pass. Failure records a content-free `last_error_code`
+usage-retention cutoff are excluded from delivery and pending metrics. When
+the worker purges their dirty markers, it preserves which deliveries still
+need a correction if the retention window expands. Failure records a content-free `last_error_code`
 (`endpoint`, `credential`, `authentication`, `status`, `network`, `timeout`,
 `generation`) and backs off geometrically up to one hour. The next retry
 rewrites the same revision keys, so a dataset's revisions never gap.

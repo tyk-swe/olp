@@ -12,8 +12,8 @@ import (
 
 const pendingSQL = `SELECT sink_id::text, count(*) FROM olp.focus_datasets fd
  LEFT JOIN olp.focus_dirty_days dd ON dd.day=fd.charge_date
- WHERE fd.last_error_code IS NOT NULL OR fd.delivered_at IS NULL
-  OR COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version
+ WHERE ` + retainedDatasetSQL + ` AND (fd.last_error_code IS NOT NULL OR fd.delivered_at IS NULL
+  OR COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version)
  GROUP BY sink_id`
 
 var (

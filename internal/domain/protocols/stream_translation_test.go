@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -526,5 +527,91 @@ func TestPreparedChatStreamRequiresEveryDispatchedChoice(t *testing.T) {
 				t.Fatalf("completion = %+v, stream = %q", result, output.String())
 			}
 		})
+	}
+}
+
+func TestStreamingChatToolNameIncludesEveryFragment(t *testing.T) {
+	t.Parallel()
+	frames := strings.Join([]string{
+		`data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"get_"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"weather","arguments":"\"Oslo\"}"}}]},"finish_reason":"tool_calls"}]}`,
+		"data: [DONE]", "",
+	}, "\n\n")
+	c, err := openai.Stream(wire.Chat, strings.NewReader(frames), 8192, "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const arguments = `{"city":"Oslo"}`
+	if len(c.ToolCalls) != 1 || c.ToolCalls[0].Name != "get_weather" || c.ToolCalls[0].Arguments != arguments {
+		t.Fatalf("calls = %+v", c.ToolCalls)
+	}
+	for _, target := range []wire.Format{wire.Anthropic, wire.Responses} {
+		capture := NewCaptureStream(target, 8192, false, true)
+		if _, err := Stream(wire.Chat, target, strings.NewReader(frames), 8192, "route", capture.Push); err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+		_, calls, err := capture.Finish()
+		if err != nil || len(calls) != 1 {
+			t.Fatalf("%s calls = %s, error = %v", target, calls, err)
+		}
+		var call struct {
+			Name      string
+			Arguments json.RawMessage
+		}
+		if err := json.Unmarshal(calls[0], &call); err != nil {
+			t.Fatal(err)
+		}
+		if call.Name != "get_weather" || string(call.Arguments) != arguments {
+			t.Errorf("%s call = %s", target, calls[0])
+		}
+	}
+}
+
+func TestMalformedChatToolArgumentsStopBeforePublishingTheCall(t *testing.T) {
+	t.Parallel()
+	frames := strings.Join([]string{
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"get_weather"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{"}}]},"finish_reason":null}]}`,
+		`data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		"data: [DONE]", "",
+	}, "\n\n")
+	for _, target := range []wire.Format{wire.Anthropic, wire.Responses} {
+		var output bytes.Buffer
+		_, err := Stream(wire.Chat, target, strings.NewReader(frames), 8192, "route", func(frame []byte) error {
+			_, err := output.Write(frame)
+			return err
+		})
+		var invalid *wire.ProtocolError
+		if !errors.As(err, &invalid) || strings.Contains(output.String(), "get_weather") {
+			t.Errorf("%s malformed call: %s, error %v", target, output.String(), err)
+		}
+	}
+}
+
+func TestTranslatedProviderLimitsAreReportedAsIncomplete(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source       wire.Format
+		body, reason string
+	}{
+		{wire.Gemini, `{"candidates":[{"index":0,"finishReason":"MODEL_ARMOR"}]}`, "content_filter"},
+		{wire.Anthropic, `{"id":"m","role":"assistant","type":"message","content":[{"type":"text","text":"partial"}],"stop_reason":"model_context_window_exceeded"}`, "max_output_tokens"},
+		{wire.Bedrock, `{"output":{"message":{"role":"assistant","content":[{"text":"partial"}]}},"stopReason":"model_context_window_exceeded"}`, "max_output_tokens"},
+	} {
+		c, err := Decode(tc.source, wire.Responses, []byte(tc.body), "route", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Status  string
+			Details struct{ Reason string } `json:"incomplete_details"`
+		}
+		if err := json.Unmarshal(c.Body, &reply); err != nil {
+			t.Fatal(err)
+		}
+		if reply.Status != "incomplete" || reply.Details.Reason != tc.reason {
+			t.Errorf("%s result: %s", tc.source, c.Body)
+		}
 	}
 }

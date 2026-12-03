@@ -5396,7 +5396,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -5470,7 +5470,7 @@
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [
@@ -8169,7 +8169,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -8241,7 +8241,7 @@
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [
@@ -32011,7 +32011,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -32085,7 +32085,7 @@
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [
@@ -37547,7 +37547,7 @@
             "messages_to_codex": {
               "type": "boolean",
               "default": false,
-              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium and high reasoning effort is supported. Signed thinking, numeric reasoning budgets, beta features and unsupported required semantics are refused before dispatch."
+              "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch."
             },
             "aliases": {
               "type": "object",
@@ -37619,7 +37619,7 @@
             },
             "chat_to_codex": {
               "type": "boolean",
-              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Low, medium and high reasoning effort is supported. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
+              "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
             }
           },
           "required": [
