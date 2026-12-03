@@ -76,14 +76,19 @@ export function editDestinationDraft(
     projectId: destination.project_id ?? ''
   });
   if (draft.type !== 'email') return draft;
-  const configuration = destination.configuration ?? {};
+  const configuration = Object.fromEntries(
+    Object.entries(destination.configuration ?? {}).map(([key, value]) => [
+      key.toLowerCase(),
+      value
+    ])
+  );
   return {
     ...draft,
     from: typeof configuration.from === 'string' ? configuration.from : '',
     to: Array.isArray(configuration.to)
       ? configuration.to
           .filter((address): address is string => typeof address === 'string')
-          .join(', ')
+          .join('\n')
       : '',
     subjectPrefix:
       typeof configuration.subject_prefix === 'string'
@@ -100,7 +105,7 @@ function emailConfiguration(draft: EmailDraft) {
   return {
     from: draft.from.trim(),
     to: draft.to
-      .split(',')
+      .split('\n')
       .map((address) => address.trim())
       .filter(Boolean),
     ...(draft.subjectPrefix.trim()

@@ -288,7 +288,9 @@ func (s *Service) compensate(ctx context.Context, reserved Record, upstream stri
 }
 
 func (s *Service) ReconcileClaimed(ctx context.Context, claimed Claimed) (Record, error) {
-	s.reconcile(ctx, claimed)
+	if _, err := s.reconcile(ctx, claimed); err != nil {
+		return Record{}, err
+	}
 	return s.store.Get(ctx, claimed.ID)
 }
 

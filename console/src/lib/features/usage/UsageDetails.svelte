@@ -65,7 +65,7 @@
       {/if}
     {/each}
     <div>
-      <p>Unpriced attempts this UTC month</p>
+      <p>Unpriced attempts this budget month</p>
       <strong class:unpriced={budget.unpriced_attempts > 0}>
         {formatInteger(budget.unpriced_attempts)}
       </strong>

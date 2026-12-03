@@ -146,9 +146,16 @@ func (f foundation) agentPlane() agentPlane {
 	return agentPlane{
 		grants: personal.NewStore(stores.pool, stores.installation, core.auth, core.keys, core.policy),
 		tasks:  tasks.New(stores.pool, f.taskLimits(), core.auth, f.log),
-		peers: a2a.NewPeers(core.policy, func(ctx context.Context, id string) ([]byte, error) {
-			return core.keys.Read(ctx, stores.pool, stores.installation, id, secrets.AgentCredential)
-		}),
+		peers:  a2a.NewPeers(core.policy, f.secretReader(secrets.AgentCredential)),
+	}
+}
+
+func (f foundation) secretReader(purpose secrets.SealPurpose) func(context.Context, string) ([]byte, error) {
+	if f.core.keys == nil {
+		return nil
+	}
+	return func(ctx context.Context, id string) ([]byte, error) {
+		return f.core.keys.Read(ctx, f.stores.pool, f.stores.installation, id, purpose)
 	}
 }
 
@@ -180,9 +187,7 @@ func (f foundation) inference(plane agentPlane, gw *kernel.Server) (inferencePla
 	toolExecutor := mcp.NewExecutor(mcp.ExecutorOptions{
 		Authority: core.rt, Grants: plane.grants, Connect: upstream.NewDialer(core.policy, registration.NewExecutables(core.mcpExecutables, stores.pool)),
 		Ledger: f.toolLedger(), Auth: core.auth, Limiter: f.toolLimiter(), Log: f.log,
-		Credentials: func(ctx context.Context, credentialID string) ([]byte, error) {
-			return core.keys.Read(ctx, stores.pool, stores.installation, credentialID, secrets.MCPCredential)
-		},
+		Credentials: f.secretReader(secrets.MCPCredential),
 		Guardrails: func(ctx context.Context, in mcp.GuardrailEvaluation) (guardrails.Result, error) {
 			return gw.EvaluateToolGuardrails(ctx, in.Authority, in.Release, in.Engine, in.RequestID, in.Phase, in.Segments, in.Masks)
 		},

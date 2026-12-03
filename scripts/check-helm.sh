@@ -150,14 +150,14 @@ done
 
 for mode in gateway control worker; do
   if helm template olp deploy/helm --set monitoring.enabled=true --set "$mode.replicas=0" |
-    grep -q "absent_over_time(olp_ready{[^}]*service=\"olp-openllmproxy-$mode-observability\""; then
+    grep -q "absent(olp_ready{[^}]*service=\"olp-openllmproxy-$mode-observability\""; then
     echo "Expected no readiness-absence alert for $mode scaled to zero replicas" >&2
     exit 1
   fi
 done
 
 if ! helm template olp deploy/helm --set monitoring.enabled=true |
-  grep -q 'absent_over_time(olp_ready{[^}]*service="olp-openllmproxy-worker-observability"'; then
+  grep -q 'absent(olp_ready{[^}]*service="olp-openllmproxy-worker-observability"'; then
   echo "Expected a worker readiness-absence alert by default" >&2
   exit 1
 fi
@@ -168,8 +168,8 @@ helm template olp deploy/helm \
     /^kind: / { kind = $2 }
     /^  name: olp-openllmproxy-(gateway|control)-observability$/ && kind == "Service" { services++ }
     /^  name: olp-openllmproxy-(gateway|control)$/ && kind == "ServiceMonitor" { monitors++ }
-    /absent_over_time\(olp_ready\{[^}]*service="olp-openllmproxy-gateway-observability"/ { gateway_alert = 1 }
-    /absent_over_time\(olp_ready\{[^}]*service="olp-openllmproxy-control-observability"/ { control_alert = 1 }
+    /absent\(olp_ready\{[^}]*service="olp-openllmproxy-gateway-observability"/ { gateway_alert = 1 }
+    /absent\(olp_ready\{[^}]*service="olp-openllmproxy-control-observability"/ { control_alert = 1 }
     END {
       if (services != 2 || monitors != 2 || !gateway_alert || !control_alert) {
         print "Expected gateway and control monitoring with their traffic Services disabled" > "/dev/stderr"

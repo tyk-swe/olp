@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
@@ -209,7 +210,7 @@ func TestGeminiSchemaTypesBecomeJSONSchemaTypes(t *testing.T) {
 		`"either":{"anyOf":[{"type":"STRING"},{"type":"NULL"}]},` +
 		`"ref":{"oneOf":[{"type":"BOOLEAN"},{"type":"NUMBER"}],"not":{"type":"NULL"}},` +
 		`"open":{"type":"OBJECT","additionalProperties":{"type":"STRING"},"patternProperties":{"^x":{"type":"INTEGER"}}},` +
-		`"note":{"type":"STRING","description":"a <b> & c \u00e9 \"q\"","default":null,"nullable":true}},` +
+		`"note":{"type":"STRING","description":"a <b> & c \u00e9 \"q\"","default":null}},` +
 		`"$defs":{"leaf":{"type":"STRING"}},"definitions":{"leaf":{"type":"ARRAY","prefixItems":[{"type":"INTEGER"}]}},` +
 		`"required":["title","tags"],"additionalProperties":false}`
 	const standard = `{"type":"object","properties":{"title":{"type":"string"},"type":{"type":"string","enum":["OBJECT","ARRAY"]},` +
@@ -219,7 +220,7 @@ func TestGeminiSchemaTypesBecomeJSONSchemaTypes(t *testing.T) {
 		`"either":{"anyOf":[{"type":"string"},{"type":"null"}]},` +
 		`"ref":{"oneOf":[{"type":"boolean"},{"type":"number"}],"not":{"type":"null"}},` +
 		`"open":{"type":"object","additionalProperties":{"type":"string"},"patternProperties":{"^x":{"type":"integer"}}},` +
-		`"note":{"type":"string","description":"a <b> & c \u00e9 \"q\"","default":null,"nullable":true}},` +
+		`"note":{"type":"string","description":"a <b> & c \u00e9 \"q\"","default":null}},` +
 		`"$defs":{"leaf":{"type":"string"}},"definitions":{"leaf":{"type":"array","prefixItems":[{"type":"integer"}]}},` +
 		`"required":["title","tags"],"additionalProperties":false}`
 	body := func(declaration, config string) string {
@@ -1067,5 +1068,107 @@ func TestTranslatedMediaPreservesSourceFormatAndMetadataOrRefuses(t *testing.T) 
 			_, _, err = EncodeTarget(req, tc.target, "", "", "model", nil)
 			requireMediaRefusal(t, err, tc.path, tc.detail)
 		})
+	}
+}
+
+func TestResponsesNamedToolChoiceSelectsFunctionOnTranslatedRoutes(t *testing.T) {
+	t.Parallel()
+	r, err := Parse(wire.Responses, []byte(`{"model":"route","input":"hello","max_output_tokens":32,"tools":[{"type":"function","name":"greet","parameters":{"type":"object"}}],"tool_choice":{"type":"function","name":"greet"}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		target     wire.Format
+		kind, path string
+	}{
+		{wire.Chat, "openai", "/tool_choice/function/name"},
+		{wire.Anthropic, "anthropic", "/tool_choice/name"},
+		{wire.Gemini, "gemini", "/toolConfig/functionCallingConfig/allowedFunctionNames/0"},
+		{wire.Bedrock, "bedrock", "/toolConfig/toolChoice/tool/name"},
+	} {
+		body, _, err := EncodeTarget(r, tc.target, tc.kind, tc.kind, "served", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := oif.ParseJSON(body, oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, _ := doc.Lookup(tc.path)
+		if valueStr(name) != "greet" {
+			t.Errorf("%s omitted named choice: %s", tc.target, body)
+		}
+	}
+}
+
+func TestTranslatedToolHistoryKeepsBlockOrder(t *testing.T) {
+	t.Parallel()
+	r, err := Parse(wire.Anthropic, []byte(`{"model":"route","max_tokens":12,"messages":[{"role":"user","content":"check"},{"role":"assistant","content":[{"type":"text","text":"before"},{"type":"tool_use","id":"a","name":"read","input":{}},{"type":"text","text":"after"}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok"}]}]}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		target wire.Format
+		kind   string
+		paths  []string
+	}{
+		{wire.Gemini, "gemini", []string{"/contents/1/parts/0/text", "/contents/1/parts/1/functionCall/name", "/contents/1/parts/2/text"}},
+		{wire.Bedrock, "bedrock", []string{"/messages/1/content/0/text", "/messages/1/content/1/toolUse/name", "/messages/1/content/2/text"}},
+		{wire.Responses, "openai", []string{"/input/1/content/0/text", "/input/2/name", "/input/3/content/0/text"}},
+	} {
+		body, _, err := EncodeTarget(r, tc.target, tc.kind, tc.kind, "served", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := oif.ParseJSON(body, oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []string{"before", "read", "after"} {
+			value, _ := doc.Lookup(tc.paths[i])
+			if valueStr(value) != want {
+				t.Errorf("%s reordered transcript: %s", tc.target, body)
+				break
+			}
+		}
+	}
+}
+
+func TestTranslatedNullableSchemaAcceptsNullAndItsOriginalValues(t *testing.T) {
+	t.Parallel()
+	request, err := Parse(wire.Gemini, []byte(`{"contents":[{"parts":[{"text":"extract"}]}],"generationConfig":{"responseMimeType":"application/json","responseSchema":{"type":"OBJECT","properties":{"note":{"type":"STRING","enum":["known"],"nullable":true}},"required":["note"]}}}`), "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, err := EncodeTarget(request, wire.Chat, "openai", "openai", "served", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := oif.ParseJSON(body, oif.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	field, _ := doc.Lookup("/response_format/json_schema/schema")
+	var definition map[string]any
+	if err := json.Unmarshal(field.Bytes(), &definition); err != nil {
+		t.Fatal(err)
+	}
+	compiler := jsonschema.NewCompiler()
+	const resource = "urn:example:translated-schema"
+	if err := compiler.AddResource(resource, definition); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := compiler.Compile(resource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		note  any
+		valid bool
+	}{{nil, true}, {"known", true}, {"unknown", false}} {
+		err := schema.Validate(map[string]any{"note": tc.note})
+		if (err == nil) != tc.valid {
+			t.Errorf("note %v: want valid %v, got %v", tc.note, tc.valid, err)
+		}
 	}
 }

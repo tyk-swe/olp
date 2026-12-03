@@ -182,15 +182,6 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 			parts = []any{bedrockToolResPart{ToolResult: result}}
 			role = "user"
 		}
-		for _, call := range m.Calls {
-			if !toolName.MatchString(call.Name) || call.ID == "" {
-				return nil, nil, unsupported("tool call")
-			}
-			if _, e := object([]byte(call.Arguments)); e != nil {
-				return nil, nil, unsupported("tool arguments")
-			}
-			parts = append(parts, bedrockToolUsePart{ToolUse: bedrockToolUse{Input: json.RawMessage(call.Arguments), Name: call.Name, ToolUseID: call.ID}})
-		}
 		if role != "user" && role != "assistant" {
 			return nil, nil, unsupported("message role")
 		}
@@ -414,7 +405,7 @@ func bedrockFinish(reason string) string {
 	switch reason {
 	case "tool_use":
 		return "tool_calls"
-	case "max_tokens":
+	case "max_tokens", "model_context_window_exceeded":
 		return "length"
 	case "content_filtered", "guardrail_intervened":
 		return "content_filter"

@@ -472,6 +472,28 @@ function renderEditor(
 }
 
 describe('ApiKeyEditorPage editing lifecycle', () => {
+  it('shows inherited spend limits on the current budget', async () => {
+    const editor = renderEditor({
+      onGetKey: () =>
+        json({
+          ...baseKey,
+          budget: {
+            ...baseKey.budget,
+            daily: { ...baseKey.budget.daily, effective_limit: '25' },
+            weekly: { ...baseKey.budget.daily, effective_limit: '75' },
+            monthly: { ...baseKey.budget.monthly, effective_limit: '150' }
+          }
+        })
+    });
+    await eventually(() => {
+      const limits = editor.target.querySelector(
+        '[aria-label="Current spend budget"]'
+      );
+      expect(limits?.textContent).toContain('25.00');
+      expect(limits?.textContent).toContain('75.00');
+      expect(limits?.textContent).toContain('150.00');
+    });
+  });
   it('navigates cleanly to /keys after a save without prompting for unsaved changes', async () => {
     const editor = renderEditor();
     await eventually(() => expect(editor.saveButton()).toBeDefined());

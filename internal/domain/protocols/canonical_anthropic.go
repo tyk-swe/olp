@@ -80,7 +80,7 @@ func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
 		}
 		switch kind {
 		case "tool_use":
-			base.Calls = append(base.Calls, wire.ToolCall{ID: str(f.take("id")), Name: str(f.take("name")), Arguments: string(f.take("input"))})
+			base.appendCall(wire.ToolCall{ID: str(f.take("id")), Name: str(f.take("name")), Arguments: string(f.take("input"))})
 		case "tool_result":
 			if len(base.Parts) > 0 || len(base.Calls) > 0 {
 				c.Messages = append(c.Messages, base)
@@ -272,12 +272,6 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 				result.Content = parts
 			}
 			parts = []any{result}
-		}
-		for _, t := range m.Calls {
-			if !json.Valid([]byte(t.Arguments)) {
-				return nil, nil, unsupported("tool arguments")
-			}
-			parts = append(parts, anthToolUse{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
 		}
 		messages = append(messages, anthMsg{Content: parts, Role: role})
 	}

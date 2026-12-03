@@ -119,15 +119,16 @@
     {@const daily = budgetWindowState(editing.budget, 'daily')}
     {@const monthly = budgetWindowState(editing.budget, 'monthly')}
     {@const dailyNote = budgetStateNote(daily)}
+    {@const dailyLimit = currentBudgetLimit(editing.budget.daily)}
     {@const monthlyNote = budgetStateNote(monthly)}
+    {@const monthlyLimit = currentBudgetLimit(editing.budget.monthly)}
     <div class="budget-detail" role="region" aria-label="Current spend budget">
       <div>
         <span>Daily accrued / limit</span>
         <strong class:danger-text={daily === 'exhausted'}>
-          {formatBudget(editing.budget.daily.accrued)} / {editing.budget.daily
-            .limit === null
+          {formatBudget(editing.budget.daily.accrued)} / {dailyLimit === null
             ? 'No limit'
-            : formatBudget(currentBudgetLimit(editing.budget.daily))}
+            : formatBudget(dailyLimit)}
         </strong>
         <small>
           Window ends (local time) {formatDate(
@@ -142,13 +143,14 @@
           editing.budget,
           'weekly'
         )}{@const weeklyNote = budgetStateNote(weekly)}
+        {@const weeklyLimit = currentBudgetLimit(editing.budget.weekly)}
         <div>
           <span>Weekly accrued / limit</span>
           <strong class:danger-text={weekly === 'exhausted'}>
-            {formatBudget(editing.budget.weekly.accrued)} / {editing.budget
-              .weekly.limit === null
+            {formatBudget(editing.budget.weekly.accrued)} / {weeklyLimit ===
+            null
               ? 'No limit'
-              : formatBudget(currentBudgetLimit(editing.budget.weekly))}
+              : formatBudget(weeklyLimit)}
           </strong>
           <small>
             Window ends (local time) {formatDate(
@@ -162,10 +164,10 @@
       <div>
         <span>Monthly accrued / limit</span>
         <strong class:danger-text={monthly === 'exhausted'}>
-          {formatBudget(editing.budget.monthly.accrued)} / {editing.budget
-            .monthly.limit === null
+          {formatBudget(editing.budget.monthly.accrued)} / {monthlyLimit ===
+          null
             ? 'No limit'
-            : formatBudget(currentBudgetLimit(editing.budget.monthly))}
+            : formatBudget(monthlyLimit)}
         </strong>
         <small>
           Window ends (local time) {formatDate(
@@ -177,7 +179,7 @@
           </small>{/if}
       </div>
       <div>
-        <span>Unpriced attempts this UTC month</span>
+        <span>Unpriced attempts this budget month</span>
         <strong>{formatInteger(editing.budget.unpriced_attempts)}</strong>
         <small>Unpriced attempts accrue 0 toward cost budgets.</small>
       </div>

@@ -139,6 +139,8 @@ func TestGeminiUsageAccounting(t *testing.T) {
 			`{"promptTokenCount":10,"candidatesTokenCount":5,"thoughtsTokenCount":3,"cachedContentTokenCount":4,"totalTokenCount":21}`,
 			`{"input_tokens":10,"output_tokens":8,"total_tokens":21,"cached_input_tokens":4,"reasoning_tokens":3}`,
 		},
+		{"tool results count as input", `{"promptTokenCount":10,"toolUsePromptTokenCount":20,"candidatesTokenCount":3,"totalTokenCount":33}`, `{"input_tokens":30,"output_tokens":3,"total_tokens":33}`},
+		{"tool results without provider total", `{"promptTokenCount":10,"toolUsePromptTokenCount":20,"candidatesTokenCount":2,"thoughtsTokenCount":1}`, `{"input_tokens":30,"output_tokens":3,"total_tokens":33,"reasoning_tokens":1}`},
 		{"total not reported", `{"promptTokenCount":10,"candidatesTokenCount":5,"thoughtsTokenCount":3}`, `{"input_tokens":10,"output_tokens":8,"total_tokens":18,"reasoning_tokens":3}`},
 		{"blocked prompt has no candidates count", `{"promptTokenCount":10,"totalTokenCount":10}`, `{"input_tokens":10,"output_tokens":0,"total_tokens":10}`},
 		{"prompt not reported", `{"candidatesTokenCount":5}`, `null`},
@@ -150,8 +152,9 @@ func TestGeminiUsageAccounting(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := `{"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":` + tc.usage + `}`
 			c, err := Decode(wire.Gemini, wire.Gemini, []byte(body), "route", "")
+			media, mediaErr := GeminiUsage(json.RawMessage(tc.usage))
 			if tc.want == "" {
-				if err == nil {
+				if err == nil || mediaErr == nil {
 					t.Fatalf("accepted %s", tc.usage)
 				}
 				return
@@ -159,6 +162,10 @@ func TestGeminiUsageAccounting(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if mediaErr != nil {
+				t.Fatal(mediaErr)
+			}
+			assertUsageJSON(t, media, tc.want)
 			assertUsageJSON(t, c.Usage, tc.want)
 		})
 	}

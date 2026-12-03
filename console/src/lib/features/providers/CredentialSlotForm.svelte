@@ -96,11 +96,11 @@
           </FormField>{/if}{/if}
       <FormField label="Allowed models" error={errors.models}>
         {#snippet control(attributes)}
-          <input
+          <textarea
             {...attributes}
             bind:value={models}
-            placeholder="All models, or comma-separated upstream IDs"
-          />
+            placeholder="One upstream model ID per line, or blank for all models"
+            rows="2"></textarea>
         {/snippet}
       </FormField>
       <FormField label="Allowed routes" error={errors.routes}>

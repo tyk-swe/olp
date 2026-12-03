@@ -251,7 +251,7 @@ func anthropicFinish(reason string) string {
 	switch reason {
 	case "tool_use":
 		return "tool_calls"
-	case "max_tokens":
+	case "max_tokens", "model_context_window_exceeded":
 		return "length"
 	case "refusal":
 		return "content_filter"
