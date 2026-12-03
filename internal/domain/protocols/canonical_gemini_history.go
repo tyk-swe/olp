@@ -15,14 +15,20 @@ func currentGeminiTurn(messages []Message) int {
 	return 0
 }
 
-func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMsg, []any, error) {
-	type geminiTurn struct {
-		role  string
-		parts []any
-		tool  bool
-		calls bool
+func sameGeminiStep(current, next Message) bool {
+	switch current.Role {
+	case "assistant":
+		return len(current.Calls) > 0 && next.Role == "assistant" && len(next.Calls) > 0 && len(next.Parts) == 0
+	case "tool":
+		return len(current.Calls) == 0 && next.Role == "tool" && len(next.Calls) == 0
+	default:
+		return false
 	}
-	turns := make([]geminiTurn, 0, len(messages))
+}
+
+func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMsg, []any, error) {
+	contents := make([]gemContentMsg, 0, len(messages))
+	var pending []any
 	system := []any{}
 	started := false
 	names := map[string]string{}
@@ -30,7 +36,7 @@ func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMs
 		if m.Name != "" {
 			return nil, nil, unsupported("message name")
 		}
-		continuing := m.Role == "assistant" && len(m.Parts) == 0 && len(m.Calls) > 0 && len(turns) > 0 && turns[len(turns)-1].calls
+		continuing := pending != nil
 		parts, err := encodeOrderedParts(m, i, wire.Gemini, m.Role == "assistant" && i >= signatureFrom && !continuing)
 		if err != nil {
 			return nil, nil, err
@@ -56,11 +62,6 @@ func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMs
 				key = "error"
 			}
 			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: names[m.ToolID], ID: m.ToolID, Response: map[string]string{key: joinText(m.Parts)}}}
-			if len(m.Calls) == 0 && len(turns) > 0 && turns[len(turns)-1].tool {
-				last := &turns[len(turns)-1]
-				last.parts = append(last.parts, response)
-				continue
-			}
 			role = "user"
 			parts = []any{response}
 		}
@@ -68,15 +69,15 @@ func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMs
 			names[call.ID] = call.Name
 		}
 		if continuing {
-			last := &turns[len(turns)-1]
-			last.parts = append(last.parts, parts...)
+			pending = append(pending, parts...)
+		} else {
+			pending = parts
+		}
+		if i+1 < len(messages) && sameGeminiStep(m, messages[i+1]) {
 			continue
 		}
-		turns = append(turns, geminiTurn{role: role, parts: parts, tool: m.Role == "tool" && len(m.Calls) == 0, calls: role == "model" && len(m.Calls) > 0})
-	}
-	contents := make([]gemContentMsg, len(turns))
-	for i, t := range turns {
-		contents[i] = gemContentMsg{Parts: t.parts, Role: t.role}
+		contents = append(contents, gemContentMsg{Role: role, Parts: pending})
+		pending = nil
 	}
 	return contents, system, nil
 }
