@@ -14,7 +14,7 @@ GOFMT_PATHS = \
 	help setup dev dev-stop dev-reset check check-go check-console check-contracts check-docs check-helm check-dependencies lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
 	qualify-code qualify-code-live \
-	api build build-go catalog catalog-sign fmt
+	api build build-go catalog catalog-sign fmt trim-go-cache
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -79,10 +79,10 @@ check-dependencies: ## Check toolchain alignment, Go vulnerabilities, licenses, 
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
 
-vet: ## Run go vet across all Go packages and build tags
+vet: trim-go-cache ## Run go vet across all Go packages and build tags
 	go vet -tags integration,e2e,qualification,qualificationlive ./...
 
-lint: ## Run golangci-lint and Go architecture boundary checks
+lint: trim-go-cache ## Run golangci-lint and Go architecture boundary checks
 	./scripts/check-lint.sh
 
 ##@ Tests
@@ -94,28 +94,28 @@ test: ## Run every tier, cheapest first
 test-unit: ## Run both unit suites at once
 	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
 
-test-unit-go: ## Run every untagged Go test
+test-unit-go: trim-go-cache ## Run every untagged Go test
 	./scripts/test-unit.sh go
 
 test-unit-console: ## Run the console and script unit tests
 	./scripts/test-unit.sh console
 
-test-integration: ## Run Go code against real PostgreSQL and Valkey
+test-integration: trim-go-cache ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh
 
 test-e2e: ## Run both end to end suites
 	$(MAKE) -j2 --output-sync=target test-e2e-api test-e2e-browser
 
-test-e2e-api: ## Drive the olp binary over HTTP
+test-e2e-api: trim-go-cache ## Drive the olp binary over HTTP
 	./scripts/test-e2e.sh api
 
-test-e2e-browser: ## Drive the built console in Chromium
+test-e2e-browser: trim-go-cache ## Drive the built console in Chromium
 	./scripts/test-e2e.sh browser
 
-qualify-code: ## Run the code mode fixture qualification lanes in disposable containers
+qualify-code: trim-go-cache ## Run the code mode fixture qualification lanes in disposable containers
 	./scripts/qualification.sh
 
-qualify-code-live: ## Run the code mode live qualification lanes against real vendor accounts
+qualify-code-live: trim-go-cache ## Run the code mode live qualification lanes against real vendor accounts
 	./scripts/qualification-live.sh
 
 ##@ Services and maintenance
@@ -125,7 +125,10 @@ dev-stop: ## Stop this checkout's development containers and preserve data
 dev-reset: ## Delete this checkout's development containers and data after stopping make dev
 	source scripts/dev-env.sh && docker compose -f deploy/compose.dev.yaml down --volumes
 
-build-go: ## Build the native Go binary from generated contracts
+trim-go-cache:
+	@node scripts/trim-go-cache.mjs --max-gib 20 "$$(go env GOCACHE)"
+
+build-go: trim-go-cache ## Build the native Go binary from generated contracts
 	mkdir -p .local/bin
 	CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags='$(LDFLAGS)' -o .local/bin/olp ./cmd/olp
 
