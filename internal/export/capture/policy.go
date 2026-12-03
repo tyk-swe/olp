@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
@@ -141,14 +142,180 @@ func sampled(ratio *big.Rat, policyID, requestID string) bool {
 	return left.Cmp(right) < 0
 }
 
-func inputOf(document map[string]json.RawMessage) map[string]json.RawMessage {
+func inputOf(document map[string]json.RawMessage) (map[string]json.RawMessage, bool) {
 	result := map[string]json.RawMessage{}
 	for _, field := range inputFields {
-		if value := document[field]; len(value) != 0 {
-			result[field] = slices.Clone(value)
+		value := document[field]
+		if len(value) == 0 {
+			continue
+		}
+		if field == "messages" || field == "input" || field == "contents" {
+			filtered, ok := filterReasoningHistory(field, value)
+			if !ok {
+				return nil, false
+			}
+			result[field] = filtered
+			continue
+		}
+		result[field] = slices.Clone(value)
+	}
+	return result, true
+}
+
+func filterReasoningHistory(field string, raw json.RawMessage) (json.RawMessage, bool) {
+	if !json.Valid(raw) {
+		return nil, false
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return slices.Clone(raw), true
+	}
+	changed := false
+	out := make([]json.RawMessage, 0, len(items))
+	for _, entry := range items {
+		next, remove, ok := filterHistoryEntry(field, entry)
+		if !ok {
+			return nil, false
+		}
+		if remove {
+			changed = true
+			continue
+		}
+		if string(next) != string(entry) {
+			changed = true
+		}
+		out = append(out, next)
+	}
+	if !changed {
+		return slices.Clone(raw), true
+	}
+	encoded, err := json.Marshal(out)
+	return encoded, err == nil
+}
+
+func filterHistoryEntry(field string, entry json.RawMessage) (json.RawMessage, bool, bool) {
+	var object map[string]json.RawMessage
+	if json.Unmarshal(entry, &object) != nil || object == nil {
+		return entry, false, true
+	}
+	if field == "input" && rawString(object["type"]) == "reasoning" {
+		return nil, true, true
+	}
+	changed := false
+	if field == "input" || field == "messages" {
+		if rawString(object["role"]) == "assistant" {
+			if _, ok := object["reasoning_content"]; ok {
+				delete(object, "reasoning_content")
+				changed = true
+			}
+			if content, ok := object["content"]; ok {
+				next, contentChanged, valid := filterReasoningBlocks(content)
+				if !valid {
+					return nil, false, false
+				}
+				if contentChanged {
+					object["content"] = next
+					changed = true
+				}
+			}
 		}
 	}
-	return result
+	if field == "contents" && rawString(object["role"]) == "model" {
+		if parts, ok := object["parts"]; ok {
+			next, partsChanged, valid := filterGeminiReasoningParts(parts)
+			if !valid {
+				return nil, false, false
+			}
+			if partsChanged {
+				object["parts"] = next
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return entry, false, true
+	}
+	encoded, err := json.Marshal(object)
+	return encoded, false, err == nil
+}
+
+func rawString(raw json.RawMessage) string {
+	var value string
+	if json.Unmarshal(raw, &value) != nil {
+		return ""
+	}
+	return value
+}
+
+func presentRaw(raw json.RawMessage) bool {
+	return len(raw) != 0 && string(raw) != "null"
+}
+
+func arrayObjects(raw json.RawMessage, filter func(map[string]json.RawMessage) (map[string]json.RawMessage, bool)) (json.RawMessage, bool, bool) {
+	if !json.Valid(raw) {
+		return nil, false, false
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return raw, false, true
+	}
+	changed := false
+	out := make([]json.RawMessage, 0, len(items))
+	for _, entry := range items {
+		var object map[string]json.RawMessage
+		if json.Unmarshal(entry, &object) != nil || object == nil {
+			out = append(out, entry)
+			continue
+		}
+		next, remove := filter(object)
+		if remove {
+			changed = true
+			continue
+		}
+		if next != nil {
+			encoded, err := json.Marshal(next)
+			if err != nil {
+				return nil, false, false
+			}
+			entry = encoded
+			changed = true
+		}
+		out = append(out, entry)
+	}
+	if !changed {
+		return raw, false, true
+	}
+	encoded, err := json.Marshal(out)
+	return encoded, true, err == nil
+}
+
+func filterReasoningBlocks(raw json.RawMessage) (json.RawMessage, bool, bool) {
+	return arrayObjects(raw, func(block map[string]json.RawMessage) (map[string]json.RawMessage, bool) {
+		kind := rawString(block["type"])
+		if kind == "thinking" || kind == "redacted_thinking" || presentRaw(block["reasoningContent"]) {
+			return nil, true
+		}
+		return nil, false
+	})
+}
+
+func filterGeminiReasoningParts(raw json.RawMessage) (json.RawMessage, bool, bool) {
+	return arrayObjects(raw, func(part map[string]json.RawMessage) (map[string]json.RawMessage, bool) {
+		thought := false
+		_ = json.Unmarshal(part["thought"], &thought)
+		if thought {
+			return nil, true
+		}
+		if _, signed := part["thoughtSignature"]; !signed {
+			return nil, false
+		}
+		filtered := maps.Clone(part)
+		delete(filtered, "thoughtSignature")
+		if len(filtered) == 0 || len(filtered) == 1 && string(filtered["text"]) == `""` {
+			return nil, true
+		}
+		return filtered, false
+	})
 }
 
 func objectKey(requestID string) string {

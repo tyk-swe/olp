@@ -20,6 +20,8 @@ type streamTranslator struct {
 	route, quotedRoute        string
 	limit                     int
 	includeUsage              bool
+	showReasoning             bool
+	collectReasoning          bool
 	candidateIndex            int
 	suppressDone              bool
 	emit                      wire.Emit
@@ -29,6 +31,8 @@ type streamTranslator struct {
 	calls                     map[int]*streamCall
 	responseTexts             map[int]*strings.Builder
 	responseRefusals          map[int]*strings.Builder
+	responseReasoning         map[responseSummaryKey]*strings.Builder
+	reasoning                 strings.Builder
 	blocks                    map[int]int
 	textBlock                 *int
 	refusalBlock              *int
@@ -38,10 +42,10 @@ type streamTranslator struct {
 	retained                  *int
 }
 
-func newStreamTranslator(source, target wire.Format, route string, limit int, includeUsage bool, emit wire.Emit) *streamTranslator {
+func newStreamTranslator(source, target wire.Format, route string, limit int, includeUsage bool, emit wire.Emit, showReasoning bool) *streamTranslator {
 	return &streamTranslator{
 		source: source, target: target, route: route, quotedRoute: quoteJSONString(route),
-		limit: limit, includeUsage: includeUsage, emit: emit,
+		limit: limit, includeUsage: includeUsage, emit: emit, showReasoning: showReasoning,
 		calls: map[int]*streamCall{}, responseTexts: map[int]*strings.Builder{},
 		responseRefusals: map[int]*strings.Builder{}, blocks: map[int]int{},
 	}
@@ -221,20 +225,6 @@ func (t *streamTranslator) emitResponsesToolDelta(callID string, block int, part
 	return t.emit(out)
 }
 
-func (t *streamTranslator) emitGeminiTextDelta(text string) error {
-	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+len(text)+128)
-	out = append(out, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":"...)
-	out = appendJSONString(out, text)
-	out = append(out, "}],\"role\":\"model\"},\"index\":"...)
-	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
-	out = append(out, "}],\"modelVersion\":"...)
-	out = append(out, t.quotedRoute...)
-	out = append(out, ",\"responseId\":"...)
-	out = append(out, t.quotedID...)
-	out = append(out, "}\n\n"...)
-	return t.emit(out)
-}
-
 func (t *streamTranslator) reserve(n int) error {
 	used := &t.size
 	if t.retained != nil {
@@ -295,7 +285,7 @@ func (t *streamTranslator) textDelta(text string) error {
 		t.text.WriteString(text)
 		return t.emitResponsesTextDelta(*t.textBlock, text)
 	default:
-		return t.emitGeminiTextDelta(text)
+		return t.emitGeminiTextDelta(text, false)
 	}
 }
 
@@ -442,6 +432,7 @@ func (t *streamTranslator) summary(c *wire.Completion) (*wire.Completion, error)
 	summary := *c
 	summary.UpstreamID = t.id
 	summary.OutputText = t.text.String()
+	summary.ReasoningText = t.reasoning.String()
 	summary.Refusal = t.refusal.String()
 	if t.refused && summary.FinishReason == "stop" && t.target.Surface() != "openai" {
 		summary.FinishReason = "content_filter"
@@ -488,7 +479,8 @@ func (t *streamTranslator) finish(c *wire.Completion) error {
 		return t.finishResponses(summary)
 	default:
 		summary.OutputText = ""
-		body := renderCompletion(summary, t.target, t.route)
+		summary.ReasoningText = ""
+		body := renderCompletion(summary, t.target, t.route, t.showReasoning)
 		if t.candidateIndex == 0 {
 			return t.emit(sseFrameBytes("", string(body)))
 		}

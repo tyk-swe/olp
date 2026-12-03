@@ -60,3 +60,37 @@ func TestStreamKeywordWaitsForWordBoundary(t *testing.T) {
 		t.Fatalf("did not block a confirmed word: %v", err)
 	}
 }
+
+func TestMonitorAndAnnotateKeywordsDoNotPinPausedChannels(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		action  guardrailpolicy.Action
+		monitor bool
+	}{
+		{"monitor", guardrailpolicy.Block, true},
+		{"annotate", guardrailpolicy.Annotate, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine := testEngine(t, "builtin.keywords", `{"words":["forbidden"]}`, guardrailpolicy.OutputStream, tc.action, tc.monitor, nil)
+			stream, err := NewStream(engine, Evaluation{}, 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := stream.PushSegments(t.Context(), []byte("reasoning"), []Delta{{ID: "reasoning", Text: "forbidden", Group: "candidate"}})
+			if err != nil || len(out) != 0 {
+				t.Fatalf("first push out=%q err=%v", out, err)
+			}
+			out, err = stream.PushSegments(t.Context(), []byte("answer"), []Delta{{ID: "answer", Text: "answer", Group: "candidate"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out) != 1 || string(out[0]) != "reasoning" {
+				t.Fatalf("non-enforcing keyword pinned the paused reasoning frame: %q", out)
+			}
+			out, err = stream.Finish(t.Context())
+			if err != nil || len(out) != 1 || string(out[0]) != "answer" {
+				t.Fatalf("finish out=%q err=%v", out, err)
+			}
+		})
+	}
+}

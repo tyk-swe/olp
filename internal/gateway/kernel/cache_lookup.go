@@ -230,8 +230,9 @@ func (s *Server) cacheFingerprint(x *Call, subject cacheSubject, project string)
 		dialect = x.unary.dialect.Identity
 	}
 	includeUsage := x.mode == "streaming" && x.family == wire.Chat && x.generation.parsed.IncludeUsage
+	reasoningVisibility := protocols.ReasoningVisibility(x.family, x.generation.parsed)
 	routeRaw := fc.routeJSON(x.Route)
-	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.surfaceName(), x.family, dialect, x.named().ID, x.named().RevisionID, x.named().Slug, x.mode, x.cachedProviderHeaders(), x.semanticQuery, x.cachedEncoding(subject.provider), includeUsage})
+	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.surfaceName(), x.family, dialect, x.named().ID, x.named().RevisionID, x.named().Slug, x.mode, x.cachedProviderHeaders(), x.semanticQuery, x.cachedEncoding(subject.provider), includeUsage, reasoningVisibility})
 	if x.cache.policy.Mode != "semantic" {
 		return fingerprint, true
 	}

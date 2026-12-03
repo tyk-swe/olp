@@ -1,0 +1,6 @@
+data: {"responseId":"response_reasoning","modelVersion":"gemini-fixture","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"pl","thought":true,"thoughtSignature":"opaque-signature"}]}}]}
+
+data: {"responseId":"response_reasoning","modelVersion":"gemini-fixture","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"an","thought":true}]}}]}
+
+data: {"responseId":"response_reasoning","modelVersion":"gemini-fixture","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"answer"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":4,"totalTokenCount":7}}
+

@@ -153,11 +153,11 @@ func (x *Call) guardrailStreamSurface(document oif.Document) error {
 	return nil
 }
 
-func (x *Call) guardrailStream() (*guardstream.Stream, error) {
+func (x *Call) guardrailStream(translated bool) (*guardstream.Stream, error) {
 	return guardstream.New(guardstream.Config{
 		Engine: x.guard.engine, Masks: x.guard.masks, Input: x.guard.input,
 		RequestID: x.request.accountingID(), Route: x.Route.Slug, InternalModel: x.internalModel,
-		Family: x.family, Window: x.Snapshot().GuardrailWindow(), Strict: x.Strict(),
+		Family: x.family, Window: x.Snapshot().GuardrailWindow(), Strict: x.Strict(), Translated: translated,
 		ToolContext: x.guard.ctx, Record: x.guard.record,
 	})
 }

@@ -94,7 +94,12 @@ func (c *Collector) CaptureDocument(document map[string]json.RawMessage) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state == collecting && beforeExpiry(c.expiresAt, time.Now()) {
-		c.input = inputOf(document)
+		input, ok := inputOf(document)
+		if !ok {
+			c.state = spoiled
+			return
+		}
+		c.input = input
 	}
 }
 

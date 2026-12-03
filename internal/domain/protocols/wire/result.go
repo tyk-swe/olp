@@ -45,6 +45,7 @@ type Completion struct {
 	ProviderModel string
 	FinishReason  string
 	OutputText    string
+	ReasoningText string `json:"-"`
 	Refusal       string
 	ToolCalls     []ToolCall
 	Usage         *Usage

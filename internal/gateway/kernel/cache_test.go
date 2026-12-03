@@ -170,6 +170,49 @@ func TestCacheAdmissionReportsARealAnthropicResetTime(t *testing.T) {
 	}
 }
 
+func TestResponseCacheSeparatesGeminiReasoningVisibility(t *testing.T) {
+	h, _ := enableTestCache(t, newHarness(t, Config{}))
+	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
+		for id, provider := range snapshot.Providers {
+			model := modelA
+			if provider.Name == "b" {
+				model = modelB
+			}
+			provider.Capabilities = append(provider.Capabilities, routing.Capability{Model: model, Operation: "generation", Surface: "gemini", Mode: "unary"})
+			snapshot.Providers[id] = provider
+		}
+		route := snapshot.Routes[routeSlug]
+		route.MaxAttempts = 1
+		snapshot.Routes[routeSlug] = route
+	})
+	h.mock.set("a", status(200, `{"id":"chatcmpl_reasoning","object":"chat.completion","created":0,"model":"model-a","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"answer","reasoning_content":"plan"}}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`))
+	request := func(visible bool) (string, string) {
+		thinking := `"thinkingConfig":{"includeThoughts":false}`
+		if visible {
+			thinking = `"thinkingConfig":{"includeThoughts":true}`
+		}
+		body := []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{` + thinking + `}}`)
+		resp := h.do(t.Context(), http.MethodPost, "/gemini/v1beta/models/"+routeSlug+":generateContent", fullKey, body, nil)
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
+		}
+		return resp.Header.Get("X-OLP-Cache"), string(raw)
+	}
+	cache, visible := request(true)
+	if cache != "miss" || !strings.Contains(visible, `"thought":true`) {
+		t.Fatalf("visible first response cache=%q body=%s", cache, visible)
+	}
+	cache, hidden := request(false)
+	if cache != "miss" || strings.Contains(hidden, "plan") || strings.Contains(hidden, `"thought":true`) || !strings.Contains(hidden, "answer") {
+		t.Fatalf("hidden response reused visible reasoning cache=%q body=%s", cache, hidden)
+	}
+	if calls := h.mock.count("a"); calls != 2 {
+		t.Fatalf("upstream calls=%d, want separate visible and hidden cache entries", calls)
+	}
+}
+
 func TestResponseCacheUnaryReplayControlsAndOutage(t *testing.T) {
 	h, m := cacheHarness(t)
 	h.rt.mu.Lock()

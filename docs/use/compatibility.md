@@ -929,6 +929,19 @@ visibility request becomes Responses `summary:auto`, Anthropic
 `display:summarized`, or Gemini `includeThoughts:true`. Chat has no separate
 visibility field.
 
+Reasoning text in a translated reply is public output only when the destination
+already has a stateless text channel for it. Chat receives it as
+`reasoning_content` by default. Gemini receives a leading `thought:true` part
+only when the caller is a Gemini generation client that explicitly sent
+`includeThoughts:true` and did not explicitly turn thinking off. Anthropic,
+Responses, Bedrock, and other destinations withhold translated reasoning text
+because OLP does not invent signed, encrypted, or provider-owned reasoning
+state. The answer text, tool calls, finish reason, and usage projection are
+unchanged. Output guardrails inspect visible translated reasoning as its own
+stream channel. Capture keeps answer text and tool calls but excludes reasoning
+text, and captured replay history filters assistant reasoning markers without
+removing ordinary user text or tool arguments.
+
 Translated replay does not copy private reasoning state into another provider's
 history. Responses reasoning items, including encrypted content, Anthropic
 assistant thinking and redacted-thinking blocks, Gemini model thought parts

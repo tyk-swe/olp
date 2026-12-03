@@ -92,6 +92,28 @@ func TestGuardrailMaskRestoresBeforeOutputAndRecordsOnlyMetadata(t *testing.T) {
 	}
 }
 
+func TestUnaryReasoningContentIsBlockedAsOutputText(t *testing.T) {
+	h := newHarness(t, Config{})
+	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
+		for id, provider := range snapshot.Providers {
+			model := modelA
+			if provider.Name == "b" {
+				model = modelB
+			}
+			provider.Capabilities = append(provider.Capabilities, routing.Capability{Model: model, Operation: "generation", Surface: "gemini", Mode: "unary"})
+			snapshot.Providers[id] = provider
+		}
+	})
+	installTestGuardrail(t, h, guardrailpolicy.Output, guardrailpolicy.Block, "builtin.keywords", `{"words":["forbidden"]}`)
+	h.mock.set("a", status(200, `{"id":"chatcmpl_reasoning","object":"chat.completion","created":0,"model":"model-a","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"safe answer","reasoning_content":"forbidden plan"}}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`))
+	resp := h.do(t.Context(), http.MethodPost, "/gemini/v1beta/models/"+routeSlug+":generateContent", fullKey, []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"thinkingConfig":{"includeThoughts":true}}}`), nil)
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), "guardrail_blocked") || strings.Contains(string(raw), "safe answer") {
+		t.Fatalf("reasoning output was not blocked: %d %s", resp.StatusCode, raw)
+	}
+}
+
 func TestGuardrailParallelRefusalAfterCommitmentIsInBand(t *testing.T) {
 	release := make(chan struct{})
 	evaluator := guardrails.EvaluatorFunc(func(ctx context.Context, _ guardrails.Revision, _ guardrails.Spec, _ guardrails.Evaluation) (guardrails.Verdict, error) {

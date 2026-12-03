@@ -61,7 +61,7 @@ func anthropicContentValue(c *wire.Completion, content oif.Value) error {
 	if content.Kind() != oif.Array {
 		return protocolError("message content is not an array")
 	}
-	var textBuf strings.Builder
+	var textBuf, reasoningBuf strings.Builder
 	for i := range content.Len() {
 		p := content.Elem(i)
 		if p.Kind() != oif.Object {
@@ -74,6 +74,8 @@ func anthropicContentValue(c *wire.Completion, content oif.Value) error {
 				return protocolError("invalid text block")
 			}
 			textBuf.WriteString(text)
+		case "thinking":
+			reasoningBuf.WriteString(valueStr(field(p, "thinking")))
 		case "tool_use":
 			id := valueStr(field(p, "id"))
 			name := valueStr(field(p, "name"))
@@ -88,6 +90,7 @@ func anthropicContentValue(c *wire.Completion, content oif.Value) error {
 		}
 	}
 	c.OutputText = textBuf.String()
+	c.ReasoningText = reasoningBuf.String()
 	return nil
 }
 
@@ -283,13 +286,14 @@ func decodeGeminiCandidateValue(candidate oif.Value, i int, partial bool, seen m
 		}
 		parts := field(content, "parts")
 		if parts.Kind() == oif.Array {
-			var textBuf strings.Builder
+			var textBuf, reasoningBuf strings.Builder
 			for j := range parts.Len() {
-				if err := decodeGeminiCandidatePartValue(parts.Elem(j), j, &textBuf, c); err != nil {
+				if err := decodeGeminiCandidatePartValue(parts.Elem(j), j, &textBuf, &reasoningBuf, c); err != nil {
 					return err
 				}
 			}
 			c.OutputText += textBuf.String()
+			c.ReasoningText += reasoningBuf.String()
 		}
 	}
 	if reason != "" {
@@ -301,7 +305,7 @@ func decodeGeminiCandidateValue(candidate oif.Value, i int, partial bool, seen m
 	return nil
 }
 
-func decodeGeminiCandidatePartValue(p oif.Value, j int, textBuf *strings.Builder, c *wire.Completion) error {
+func decodeGeminiCandidatePartValue(p oif.Value, j int, textBuf, reasoningBuf *strings.Builder, c *wire.Completion) error {
 	if p.Kind() != oif.Object {
 		return protocolError("invalid candidate part")
 	}
@@ -310,7 +314,9 @@ func decodeGeminiCandidatePartValue(p oif.Value, j int, textBuf *strings.Builder
 		if !ok {
 			return protocolError("invalid candidate text")
 		}
-		if field(p, "thought").Raw() != "true" {
+		if field(p, "thought").Raw() == "true" {
+			reasoningBuf.WriteString(text)
+		} else {
 			textBuf.WriteString(text)
 		}
 	}
@@ -362,13 +368,18 @@ func decodeBedrockDoc(doc oif.Document, route string) (*wire.Completion, error) 
 	c := &wire.Completion{ProviderModel: route, FinishReason: bedrockFinish(stopReason)}
 	content := field(message, "content")
 	if content.Kind() == oif.Array {
-		var textBuf strings.Builder
+		var textBuf, reasoningBuf strings.Builder
 		for i := range content.Len() {
 			part := content.Elem(i)
 			if part.Kind() != oif.Object {
 				return nil, protocolError("invalid Converse content")
 			}
 			textBuf.WriteString(valueStr(field(part, "text")))
+			if reasoning := field(part, "reasoningContent"); reasoning.Kind() == oif.Object {
+				if text := field(reasoning, "reasoningText"); text.Kind() == oif.Object {
+					reasoningBuf.WriteString(valueStr(field(text, "text")))
+				}
+			}
 			if call := field(part, "toolUse"); presentValue(call) {
 				if call.Kind() != oif.Object {
 					return nil, protocolError("invalid Converse tool call")
@@ -386,6 +397,7 @@ func decodeBedrockDoc(doc oif.Document, route string) (*wire.Completion, error) 
 			}
 		}
 		c.OutputText = textBuf.String()
+		c.ReasoningText = reasoningBuf.String()
 	}
 	var err error
 	c.Usage, err = bedrockUsageValue(field(root, "usage"))

@@ -77,7 +77,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 		return attemptReply{fact: sent.fact}, ended(ClassProtocol, &AttemptFailure{Status: sent.response.StatusCode}), nil
 	}
 	clock.limit.Reset(maxStreamDuration)
-	guarded, err := run.guardedStream()
+	guarded, err := run.guardedStream(plan.format)
 	if err != nil {
 		return attemptReply{fact: sent.fact}, ended(classPolicy, &AttemptFailure{policyCode: guardrailError(err).Code, overall: true, noRetry: true}), nil
 	}
@@ -91,12 +91,13 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	return stream.conclude(completion, seen, err)
 }
 
-func (run attemptRun) guardedStream() (*guardstream.Stream, error) {
+func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, error) {
 	x := run.x
 	if !x.guard.engine.HasPhase(guardrailpolicy.OutputStream) && !x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Mask) {
 		return nil, nil
 	}
-	return x.guardrailStream()
+	translated := format != x.family && !(format == wire.Gemini && x.family == wire.GeminiStream) && !x.Strict()
+	return x.guardrailStream(translated)
 }
 
 func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) {
