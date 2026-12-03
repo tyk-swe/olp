@@ -141,3 +141,28 @@ func TestChargeBasisNeverAppliesCommitments(t *testing.T) {
 		})
 	}
 }
+
+func TestManifestCompletenessUsesTheExportedCostBasis(t *testing.T) {
+	for _, test := range []struct {
+		basis    destination.CostBasis
+		counts   completeness
+		complete bool
+	}{
+		{destination.Charge, completeness{UnchargedAttempts: 1}, false},
+		{destination.Charge, completeness{UnpricedAttempts: 1}, true},
+		{destination.Cost, completeness{UnchargedAttempts: 1}, true},
+		{destination.Cost, completeness{UnpricedAttempts: 1}, false},
+	} {
+		body, err := buildManifest(datasetFor(test.basis), 1, chargeDay, "test", nil, totals{}, facts{completeness: test.counts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var exported manifest
+		if err := json.Unmarshal(body, &exported); err != nil {
+			t.Fatal(err)
+		}
+		if exported.Metadata.Recency.DatasetInstanceComplete != test.complete {
+			t.Errorf("%s with counts %+v: want complete=%v", test.basis, test.counts, test.complete)
+		}
+	}
+}

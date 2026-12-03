@@ -252,7 +252,7 @@ func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, mod
 	}
 	c.Stream = r.Stream
 	if encodedWire == wire.Anthropic && !present(c.Parameters["max_output_tokens"]) {
-		if _, explicit := f["max_tokens"]; !explicit {
+		if !slices.Contains(c.nullParameters, "max_output_tokens") {
 			c.Parameters["max_output_tokens"] = defaults["max_tokens"]
 			if present(defaults["max_tokens"]) {
 				*applied = append(*applied, oif.Provenance{Pointer: "/max_tokens", Origin: oif.ProviderDefault, Reason: "absent translated token control inherited native provider default"})
@@ -270,15 +270,8 @@ func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, mod
 		delete(targetDefaults, "max_completion_tokens")
 		delete(targetDefaults, "max_output_tokens")
 	}
-	for _, key := range []string{"temperature", "top_p", "seed", "stop", "max_tokens", "max_completion_tokens", "max_output_tokens"} {
-		if v, ok := f[key]; ok && !present(v) {
-			delete(targetDefaults, key)
-			if strings.HasPrefix(key, "max_") {
-				delete(targetDefaults, "max_tokens")
-				delete(targetDefaults, "max_completion_tokens")
-				delete(targetDefaults, "max_output_tokens")
-			}
-		}
+	for _, parameter := range c.nullParameters {
+		removeTranslatedDefault(targetDefaults, encodedWire, parameter)
 	}
 	mergeDefaultsTracked(out, targetDefaults, applied)
 	conform(shape, out)
@@ -287,6 +280,49 @@ func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, mod
 	}
 	encoded, err := encodeObject(out)
 	return encoded, encodedWire, err
+}
+
+func removeTranslatedDefault(defaults Object, target wire.Format, parameter string) {
+	var envelope string
+	var fields []struct{ from, to string }
+	switch target {
+	case wire.Gemini, wire.GeminiCount:
+		envelope, fields = "generationConfig", geminiEncodeParams[:]
+	case wire.Bedrock, wire.BedrockCount:
+		envelope, fields = "inferenceConfig", bedrockInferenceParams[:]
+	case wire.Anthropic, wire.AnthropicCount:
+		fields = anthropicEncodeParams[:]
+	}
+	if envelope == "" && parameter == "max_output_tokens" {
+		delete(defaults, "max_tokens")
+		delete(defaults, "max_completion_tokens")
+		delete(defaults, "max_output_tokens")
+		return
+	}
+	name := parameter
+	for _, field := range fields {
+		if field.from == parameter {
+			name = field.to
+			break
+		}
+	}
+	if envelope == "" {
+		delete(defaults, name)
+		return
+	}
+	nested, err := object(defaults[envelope])
+	if err != nil {
+		return
+	}
+	if _, exists := nested[name]; !exists {
+		return
+	}
+	delete(nested, name)
+	if len(nested) == 0 {
+		delete(defaults, envelope)
+	} else {
+		defaults[envelope] = raw(nested)
+	}
 }
 
 func encodeObject(fields Object) (string, error) {

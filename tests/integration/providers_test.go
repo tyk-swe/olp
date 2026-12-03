@@ -566,3 +566,40 @@ func TestProviderSlotWriteRejectsAmbiguousPastedCredentialAndVersion(t *testing.
 		t.Fatalf("provider credentials count = %d, want 1", credCount)
 	}
 }
+
+func TestProviderProbeKeepsNewerEvidence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		changeETag bool
+		status     int
+	}{{"another probe completed", false, http.StatusOK}, {"provider changed", true, http.StatusPreconditionFailed}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := newProviderAPITestEnv(t, nil)
+			id := uuid.NewString()
+			etag := uuid.NewString()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, err := env.pool.Exec(r.Context(), `UPDATE olp.providers SET etag=CASE WHEN $2 THEN gen_random_uuid() ELSE etag END,
+       last_probe_at=clock_timestamp(),last_probe_status='succeeded',last_probe_detail='Newer probe' WHERE id=$1`, id, tc.changeETag)
+				if err != nil {
+					t.Error(err)
+				}
+				w.WriteHeader(http.StatusUnauthorized)
+			}))
+			t.Cleanup(upstream.Close)
+			cfg := `{"kind":"openai_compatible","auth_mode":"none","endpoint":` + strconv.Quote(upstream.URL+"/v1") + `}`
+			mustExec(t, env.pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'probed','openai_compatible','draft',$2,$3,$3,$4)`, id, cfg, etag, env.ownerID)
+			mustExec(t, env.pool, `INSERT INTO olp.provider_slots(id,provider_id,is_default,position,name,enabled,priority,weight,restrictions,limits) VALUES($1,$2,true,0,'default',true,0,1,'{}','{}')`, uuid.NewString(), id)
+			result := env.call(t, http.MethodPost, "/api/v1/providers/"+id+"/probe", "", etag, "")
+			expectStatus(t, tc.name, result, tc.status)
+			var detail string
+			if err := env.pool.QueryRow(t.Context(), "SELECT last_probe_detail FROM olp.providers WHERE id=$1", id).Scan(&detail); err != nil {
+				t.Fatal(err)
+			}
+			if detail != "Newer probe" {
+				t.Fatalf("last probe detail = %q", detail)
+			}
+		})
+	}
+}

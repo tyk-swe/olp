@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -526,5 +527,54 @@ func TestPreparedChatStreamRequiresEveryDispatchedChoice(t *testing.T) {
 				t.Fatalf("completion = %+v, stream = %q", result, output.String())
 			}
 		})
+	}
+}
+
+func TestStreamingChatToolNameIncludesEveryFragment(t *testing.T) {
+	t.Parallel()
+	frames := "data: " + `{"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"get_","arguments":"{"}}]},"finish_reason":null}]}` + "\n\ndata: " + `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"weather","arguments":"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
+	c, err := openai.Stream(wire.Chat, strings.NewReader(frames), 8192, "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.ToolCalls) != 1 || c.ToolCalls[0].Name != "get_weather" {
+		t.Fatalf("calls = %+v", c.ToolCalls)
+	}
+	for _, target := range []wire.Format{wire.Anthropic, wire.Responses} {
+		var output bytes.Buffer
+		_, err := Stream(wire.Chat, target, strings.NewReader(frames), 8192, "route", func(frame []byte) error {
+			_, err := output.Write(frame)
+			return err
+		})
+		if err != nil || !strings.Contains(output.String(), `"name":"get_weather"`) || strings.Contains(output.String(), `"name":"get_"`) {
+			t.Errorf("%s tool call: %s, error %v", target, output.String(), err)
+		}
+	}
+}
+
+func TestTranslatedProviderLimitsAreReportedAsIncomplete(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source       wire.Format
+		body, reason string
+	}{
+		{wire.Gemini, `{"candidates":[{"index":0,"finishReason":"MODEL_ARMOR"}]}`, "content_filter"},
+		{wire.Anthropic, `{"id":"m","role":"assistant","type":"message","content":[{"type":"text","text":"partial"}],"stop_reason":"model_context_window_exceeded"}`, "max_output_tokens"},
+		{wire.Bedrock, `{"output":{"message":{"role":"assistant","content":[{"text":"partial"}]}},"stopReason":"model_context_window_exceeded"}`, "max_output_tokens"},
+	} {
+		c, err := Decode(tc.source, wire.Responses, []byte(tc.body), "route", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Status  string
+			Details struct{ Reason string } `json:"incomplete_details"`
+		}
+		if err := json.Unmarshal(c.Body, &reply); err != nil {
+			t.Fatal(err)
+		}
+		if reply.Status != "incomplete" || reply.Details.Reason != tc.reason {
+			t.Errorf("%s result: %s", tc.source, c.Body)
+		}
 	}
 }

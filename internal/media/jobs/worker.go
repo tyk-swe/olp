@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,24 +34,31 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 func (s *Service) pass(ctx context.Context) (bool, error) {
+	progress := false
 	total := 0
 	for total < batch {
 		wanted := min(concurrency, batch-total)
 		claimed, err := s.store.Claim(ctx, s.now(), wanted)
 		if err != nil {
-			return total > 0, err
+			return progress, err
 		}
-		var wg sync.WaitGroup
-		for _, job := range claimed {
-			wg.Go(func() { s.reconcile(ctx, job) })
+		var group sync.WaitGroup
+		moved := make([]bool, len(claimed))
+		failures := make([]error, len(claimed))
+		for i, job := range claimed {
+			group.Go(func() { moved[i], failures[i] = s.reconcile(ctx, job) })
 		}
-		wg.Wait()
+		group.Wait()
+		progress = progress || slices.Contains(moved, true)
+		if err := errors.Join(failures...); err != nil {
+			return progress, err
+		}
 		total += len(claimed)
 		if len(claimed) < wanted {
 			break
 		}
 	}
-	return total > 0, nil
+	return progress, nil
 }
 
 func changed(err error) bool {
@@ -58,24 +66,27 @@ func changed(err error) bool {
 	return ok && kind == KindChanged
 }
 
-func (s *Service) reconcile(ctx context.Context, job Claimed) {
+func (s *Service) reconcile(ctx context.Context, job Claimed) (bool, error) {
 	record, err := s.step(ctx, job)
 	if errors.Is(err, errClaimLost) {
 		if err := s.store.Finish(ctx, job, s.now().Add(pollInterval), nil); err != nil && !changed(err) {
 			s.log.Warn("media reconciliation claim release failed", "job_id", job.ID, "error", err)
+			return false, err
 		}
-		return
+		return false, nil
 	}
 	next, failure := s.schedule(record, job.ReconciliationAttempts, err)
 	if err := s.store.Finish(ctx, job, next, failure); err != nil {
 		if !changed(err) {
 			s.gap("media reconciliation checkpoint failed", "job_id", job.ID, "error", err)
+			return false, err
 		}
-		return
+		return false, nil
 	}
 	if failure != nil {
 		s.log.Warn("media reconciliation will retry", "job_id", job.ID, "error_class", *failure)
 	}
+	return true, nil
 }
 
 func (s *Service) schedule(record Record, attempts int, err error) (time.Time, *string) {

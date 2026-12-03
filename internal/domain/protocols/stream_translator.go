@@ -340,6 +340,12 @@ func (t *streamTranslator) toolDelta(index int, id, name, args string) error {
 		return nil
 	}
 	block, opened := t.blocks[index]
+	if t.source == wire.Chat && (t.target == wire.Responses || t.target == wire.Anthropic) && (id != "" || name != "") {
+		if opened {
+			return protocolError("tool identity changed after the translated tool started")
+		}
+		return nil
+	}
 	partial := args
 	if !opened {
 		block = t.nextBlock
@@ -433,8 +439,13 @@ func (t *streamTranslator) summary(c *wire.Completion) (*wire.Completion, error)
 		if call.id == "" || call.name == "" {
 			return nil, protocolError("incomplete translated tool call")
 		}
-		if call.arguments.Len() == 0 {
-			if err := t.toolDelta(i, "", "", "{}"); err != nil {
+		_, opened := t.blocks[i]
+		if call.arguments.Len() == 0 || !opened {
+			arguments := ""
+			if call.arguments.Len() == 0 {
+				arguments = "{}"
+			}
+			if err := t.toolDelta(i, "", "", arguments); err != nil {
 				return nil, err
 			}
 		}

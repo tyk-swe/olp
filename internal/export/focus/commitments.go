@@ -19,7 +19,7 @@ const (
  ), amounts AS (
  SELECT p.*,COALESCE((SELECT SUM(a.allocated_cost) FROM olp.commitment_allocations a WHERE a.period_id=p.id),0) allocated,
  NOT EXISTS(SELECT 1 FROM olp.commitment_usage u WHERE u.period_id=p.id AND NOT u.complete)
- AND NOT EXISTS(SELECT 1 FROM olp.request_metadata_ingestion_gaps g WHERE g.first_observed_at<p.bucket_end AND g.last_observed_at>=p.bucket_start) evidence_complete
+ AND NOT olp.has_metadata_gap(p.bucket_start,p.bucket_end) evidence_complete
  FROM periods p)
  SELECT trim_scale(COALESCE(SUM(amount),0))::text,trim_scale(COALESCE(SUM(allocated),0))::text,
  trim_scale(COALESCE(SUM(amount-allocated),0))::text,

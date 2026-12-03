@@ -60,31 +60,41 @@ result=$("$psql_command" "$OLP_DATABASE_URL" -X --no-psqlrc --set=ON_ERROR_STOP=
 BEGIN;
 SET LOCAL search_path = olp, pg_catalog;
 SET LOCAL TimeZone = 'UTC';
-SELECT pg_advisory_xact_lock(hashtextextended(:'reason', 0));
-WITH inserted AS (
+SELECT pg_advisory_xact_lock(hashtextextended('stream_loss:' || :'incident_id', 0));
+WITH prior AS (
+  SELECT reason, event_count, first_observed_at, last_observed_at
+  FROM request_metadata_ingestion_gaps
+  WHERE reason IN ('request_metadata_stream_loss_exact:' || :'incident_id',
+                   'request_metadata_stream_loss_lower-bound:' || :'incident_id')
+  UNION ALL
+  SELECT reason, event_count, first_observed_at, last_observed_at
+  FROM request_metadata_gap_hourly
+  WHERE reason IN ('request_metadata_stream_loss_exact:' || :'incident_id',
+                   'request_metadata_stream_loss_lower-bound:' || :'incident_id')
+), inserted AS (
   INSERT INTO request_metadata_ingestion_gaps
-    (id, gateway_instance, event_count, reason, certainty,
-     first_observed_at, last_observed_at)
-  SELECT uuidv7(), 'disaster-recovery', :'event_count'::bigint,
-         :'reason', :'certainty'::text,
+    (id, gateway_instance, event_count, reason, certainty, first_observed_at, last_observed_at)
+  SELECT uuidv7(), 'disaster-recovery', :'event_count'::bigint, :'reason', :'certainty',
          :'first_at'::timestamptz, :'last_at'::timestamptz
-  WHERE NOT EXISTS (SELECT 1 FROM request_metadata_ingestion_gaps WHERE reason = :'reason')
+  WHERE NOT EXISTS (SELECT 1 FROM prior)
   RETURNING id
+), audited AS (
+  INSERT INTO audit (id, actor_user_id, action, resource_type, resource_id, outcome, occurred_at)
+  SELECT uuidv7(), NULL, 'request_metadata.stream_loss_recorded', 'incident',
+         :'incident_id', 'success', now() FROM inserted
+), cleared AS (
+  DELETE FROM request_metadata_consumer_health
+  WHERE region = :'region' AND EXISTS (SELECT 1 FROM inserted)
 )
-INSERT INTO audit
-  (id, actor_user_id, action, resource_type, resource_id, outcome, occurred_at)
-SELECT uuidv7(), NULL, 'request_metadata.stream_loss_recorded', 'incident',
-       :'incident_id', 'success', now()
-FROM inserted;
-DELETE FROM request_metadata_consumer_health WHERE region = :'region';
-SELECT event_count::text || ':' || certainty::text
-FROM request_metadata_ingestion_gaps WHERE reason = :'reason';
+SELECT EXISTS (SELECT 1 FROM inserted) OR
+       (count(*) = 1 AND bool_and(reason = :'reason' AND event_count = :'event_count'::bigint
+        AND first_observed_at = :'first_at'::timestamptz AND last_observed_at = :'last_at'::timestamptz))
+FROM prior;
 COMMIT;
 SQL
 )
-recorded=$(printf '%s\n' "$result" | awk '/^[1-9][0-9]*:(exact|lower_bound)$/ { value=$0 } END { print value }')
-[[ $recorded == "$event_count:$certainty" ]] || {
-  echo "existing incident record has a different count/certainty or was not recorded" >&2
+if ! grep -qx t <<<"$result"; then
+  echo "existing incident record differs from the requested loss" >&2
   exit 1
-}
+fi
 echo "request metadata stream loss recorded: incident=$incident_id count=$event_count precision=$precision"

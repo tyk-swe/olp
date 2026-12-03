@@ -263,6 +263,15 @@ func geminiUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 	if n, ok := valueCount(field(usageVal, "totalTokenCount")); ok {
 		u.TotalTokens = n
 	}
+	if tool := field(usageVal, "toolUsePromptTokenCount"); presentValue(tool) {
+		n, ok := valueCount(tool)
+		if !ok {
+			return nil, protocolError("invalid usage count")
+		}
+		if err := addGeminiToolInput(u, n, presentValue(field(usageVal, "totalTokenCount"))); err != nil {
+			return nil, err
+		}
+	}
 	if err := geminiUsageDetailsValue(u, usageVal); err != nil {
 		return nil, err
 	}

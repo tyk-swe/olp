@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -164,26 +165,7 @@ func TestFocusRetainedHistoryCompleteness(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.settings SET value='3' WHERE key='retention.usage_days'`); err != nil {
 		t.Fatal(err)
 	}
-	var installation string
-	if err := pool.QueryRow(t.Context(), `UPDATE olp.installation SET active_key_version=1 WHERE singleton RETURNING id::text`).Scan(&installation); err != nil {
-		t.Fatal(err)
-	}
-	ring, err := secrets.ParseRingWithUnwrapper(context.Background(), []byte(`{"active_version":1,"keys":[{"version":1,"key":"`+strings.Repeat("42", 32)+`"}]}`), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	credential := uuid.NewString()
-	tx, err := pool.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(t.Context())
-	if err := ring.Store(t.Context(), tx, installation, credential, secrets.SinkCredential, []byte(`{"region":"fixture-region","auth_mode":"static","secret":{"access_key_id":"synthetic-fixture-key-material","secret_access_key":"synthetic-fixture-key-material"}}`), nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	worker, credential := focusExportWorker(t, pool, func() time.Time { return today.Add(12 * time.Hour) })
 
 	type uploadedManifest struct {
 		Case       string
@@ -249,8 +231,7 @@ func TestFocusRetainedHistoryCompleteness(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
-	worker := focus.Worker{Pool: pool, Keys: ring, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return today.Add(12 * time.Hour) }}
+
 	if _, err := worker.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -347,26 +328,8 @@ func TestFocusExportsHonorDefaultAndExplicitStartDates(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
-	var installation string
-	if err := pool.QueryRow(t.Context(), `UPDATE olp.installation SET active_key_version=1 WHERE singleton RETURNING id::text`).Scan(&installation); err != nil {
-		t.Fatal(err)
-	}
-	ring, err := secrets.ParseRingWithUnwrapper(context.Background(), []byte(`{"active_version":1,"keys":[{"version":1,"key":"`+strings.Repeat("42", 32)+`"}]}`), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	credential := uuid.NewString()
-	tx, err := pool.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(t.Context())
-	if err := ring.Store(t.Context(), tx, installation, credential, secrets.SinkCredential, []byte(`{"region":"fixture-region","auth_mode":"static","secret":{"access_key_id":"synthetic-fixture-key-material","secret_access_key":"synthetic-fixture-key-material"}}`), nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	worker, credential := focusExportWorker(t, pool, func() time.Time { return today.Add(12 * time.Hour) })
 	uploads := make(chan string, 32)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/failure/") {
@@ -390,7 +353,6 @@ func TestFocusExportsHonorDefaultAndExplicitStartDates(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer receiver.Close()
-	today := time.Now().UTC().Truncate(24 * time.Hour)
 	yesterday := today.AddDate(0, 0, -1).Format("2006-01-02")
 	twoDaysAgo := today.AddDate(0, 0, -2).Format("2006-01-02")
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.commitment_schedules
@@ -422,8 +384,7 @@ func TestFocusExportsHonorDefaultAndExplicitStartDates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
-	worker := focus.Worker{Pool: pool, Keys: ring, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return today.Add(12 * time.Hour) }}
+
 	if _, err := worker.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -541,4 +502,96 @@ func TestFocusLateCommitmentUsageDirtiesLaterObservedDay(t *testing.T) {
 	if updated == revised || updateVersion <= after {
 		t.Fatalf("weight update allocation %s -> %s, dirty version %d -> %d", revised, updated, after, updateVersion)
 	}
+}
+
+func focusExportWorker(t *testing.T, pool *pgxpool.Pool, now func() time.Time) (*focus.Worker, string) {
+	t.Helper()
+	var installation string
+	if err := pool.QueryRow(t.Context(), `UPDATE olp.installation SET active_key_version=1 WHERE singleton RETURNING id::text`).Scan(&installation); err != nil {
+		t.Fatal(err)
+	}
+	ring, err := secrets.ParseRingWithUnwrapper(context.Background(), []byte(`{"active_version":1,"keys":[{"version":1,"key":"`+strings.Repeat("42", 32)+`"}]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := uuid.NewString()
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	if err := ring.Store(t.Context(), tx, installation, credential, secrets.SinkCredential, []byte(`{"region":"fixture-region","auth_mode":"static","secret":{"access_key_id":"synthetic-fixture-key-material","secret_access_key":"synthetic-fixture-key-material"}}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+	return &focus.Worker{Pool: pool, Keys: ring, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: now}, credential
+}
+
+func TestFocusRestatesLateChargesAndRetainedGaps(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	day := today.AddDate(0, 0, -2)
+	fixture.observedAt = day.Add(12 * time.Hour)
+	mustExec(t, pool, "UPDATE olp.pricing_revisions SET effective_at=$1", day)
+	worker, credential := focusExportWorker(t, pool, func() time.Time { return today.Add(time.Hour) })
+	type exported struct {
+		Revision     int
+		Completeness struct {
+			Included int  `json:"included_attempts"`
+			Gap      bool `json:"ingestion_gap"`
+		}
+	}
+	manifests := make(chan exported, 4)
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/manifest.json") {
+			var manifest exported
+			if err := json.NewDecoder(r.Body).Decode(&manifest); err != nil {
+				t.Error(err)
+				return
+			}
+			manifests <- manifest
+		}
+	}))
+	defer receiver.Close()
+	id := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,settings,credential_id,enabled,etag,created_by,created_at) VALUES($1,'focus','s3',$2,ARRAY['focus'],'csv_gzip','{"cost_basis":"charge"}',$3,true,$1,$4,$5)`, id, receiver.URL+"/focus", credential, fixture.ownerID, day)
+	wantManifest := func(revision, included int, gap bool) {
+		t.Helper()
+		if _, err := worker.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case m := <-manifests:
+			if m.Revision != revision || m.Completeness.Included != included || m.Completeness.Gap != gap {
+				t.Fatalf("revision %d: %+v", revision, m)
+			}
+		default:
+			t.Fatalf("missing revision %d", revision)
+		}
+	}
+	wantManifest(1, 0, false)
+	mustExec(t, pool, "UPDATE olp.focus_datasets SET delivered_at=now()-interval '2 hours'")
+	mustExec(t, pool, "UPDATE olp.export_sinks SET enabled=false")
+	event, err := usage.NewAccountingEvent(fixture.event(fixture.attempt(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(t.Context(), pool, event); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, "UPDATE olp.export_sinks SET enabled=true")
+	wantManifest(2, 1, false)
+	mustExec(t, pool, "UPDATE olp.focus_datasets SET delivered_at=now()-interval '2 hours'")
+	mustExec(t, pool, `INSERT INTO olp.request_metadata_ingestion_gaps(id,gateway_instance,reason,event_count,first_observed_at,last_observed_at,reported_at) VALUES(gen_random_uuid(),'test','fixture',1,$1,$1,$1)`, fixture.observedAt)
+	mustExec(t, pool, `INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('retention.usage_days','1',gen_random_uuid(),$1) ON CONFLICT(key) DO UPDATE SET value='1'`, fixture.ownerID)
+	if _, err := retention.RunMaintenance(t.Context(), pool, today.Add(12*time.Hour), maintenancePurges()); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, "UPDATE olp.settings SET value='3' WHERE key='retention.usage_days'")
+	wantManifest(3, 0, true)
 }

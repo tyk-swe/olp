@@ -2,6 +2,7 @@ package protocols
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"mime"
 	"strings"
@@ -50,9 +51,22 @@ type (
 )
 
 func encodeParts(message Message, messageIndex int, target wire.Format) ([]any, error) {
-	out := make([]any, 0, len(message.Parts))
-	for i, p := range message.Parts {
-		part, err := encodePart(p, message.Role, target, messageIndex, i)
+	out := make([]any, 0, len(message.Parts)+len(message.Calls))
+	blockCalls := target == wire.Anthropic || target == wire.Gemini || target == wire.Bedrock
+	nextCall := 0
+	for i := 0; i <= len(message.Parts); i++ {
+		for blockCalls && nextCall < len(message.Calls) && message.callOffset(nextCall, len(message.Parts)) == i {
+			block, err := encodeCallBlock(message.Calls[nextCall], target)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, block)
+			nextCall++
+		}
+		if i == len(message.Parts) {
+			break
+		}
+		part, err := encodePart(message.Parts[i], message.Role, target, messageIndex, i)
 		if err != nil {
 			return nil, err
 		}
@@ -61,6 +75,26 @@ func encodeParts(message Message, messageIndex int, target wire.Format) ([]any, 
 		}
 	}
 	return out, nil
+}
+
+func encodeCallBlock(call wire.ToolCall, target wire.Format) (any, error) {
+	input := json.RawMessage(call.Arguments)
+	if target == wire.Anthropic {
+		if !json.Valid(input) {
+			return nil, unsupported("tool arguments")
+		}
+		return anthToolUse{ID: call.ID, Name: call.Name, Input: input, Type: "tool_use"}, nil
+	}
+	if _, err := object(input); err != nil {
+		return nil, unsupported("tool arguments")
+	}
+	if target == wire.Gemini {
+		return gemFnCallPart{FunctionCall: gemFnCallVal{Args: input, ID: call.ID, Name: call.Name}}, nil
+	}
+	if !toolName.MatchString(call.Name) || call.ID == "" {
+		return nil, unsupported("tool call")
+	}
+	return bedrockToolUsePart{ToolUse: bedrockToolUse{Input: input, Name: call.Name, ToolUseID: call.ID}}, nil
 }
 
 func (p Part) refusal(reason string) error {

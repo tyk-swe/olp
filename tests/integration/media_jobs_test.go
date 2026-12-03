@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
@@ -750,4 +751,31 @@ func TestVideoJobsHideProviderIdentifiersPageNewestFirstIsolateKeysAndKeepOrForg
 	if !slices.Equal(jobs, settled) {
 		t.Fatalf("the gateway keeps %v, want %v", jobs, settled)
 	}
+}
+
+func TestMediaWorkerReportsFailedCheckpoint(t *testing.T) {
+	t.Parallel()
+	f := newVideoFixture(t)
+	f.seed(t, seededJob{state: jobs.Queued, lifecycle: jobs.CreateAmbiguous})
+	mustExec(t, f.pool, `ALTER TABLE olp.media_jobs ADD CONSTRAINT fixture_checkpoint_failure CHECK(reconciliation_error IS NULL)`)
+	service := jobs.New(jobs.Deps{Store: jobs.NewStore(f.pool)})
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); service.Run(ctx) }()
+	defer func() { stop(); <-done }()
+	harness.Eventually(t, "media checkpoint", 5*time.Second, func() (bool, string) {
+		var successes, failures int64
+		var progress *time.Time
+		err := f.pool.QueryRow(t.Context(), `SELECT successes_total,failures_total,last_progress_at FROM olp.worker_task_health WHERE task='media_reconciliation'`).Scan(&successes, &failures, &progress)
+		if err == pgx.ErrNoRows {
+			return false, "waiting for checkpoint"
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if successes != 0 || failures != 1 || progress != nil {
+			t.Fatalf("successes=%d failures=%d last progress=%v", successes, failures, progress)
+		}
+		return true, ""
+	})
 }

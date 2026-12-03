@@ -201,6 +201,19 @@ func (r filesReader) ReadResults(ctx context.Context, target Target, snapshot Sn
 	case batches.PhaseDone:
 		return true, nil
 	case batches.PhaseError:
+		if snapshot.OutputFileID != "" && cursor.OutputPrefixSHA256 == emptyPrefixDigest {
+			if !snapshot.Terminal {
+				return false, nil
+			}
+			output, total, err := r.readOutput(ctx, target, snapshot, batches.Cursor{}, func(results []batches.Result, _ batches.Cursor) error {
+				return commit(results, cursor)
+			})
+			if err != nil {
+				return false, err
+			}
+			cursor.OutputPrefixSHA256 = output.OutputPrefixSHA256
+			return r.readErrors(ctx, target, snapshot, cursor, total, commit)
+		}
 		total, err := r.verifyOutput(ctx, target, snapshot, cursor)
 		if err != nil {
 			return false, err

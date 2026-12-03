@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/url"
 	"slices"
 	"strconv"
@@ -170,17 +169,6 @@ func canonicalSourceDocument(doc sourceDocument) []byte {
 		return nil
 	}
 	return data
-}
-
-func readBounded(body io.Reader, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, errors.New("document exceeds the size limit")
-	}
-	return data, nil
 }
 
 // advanceCatalog records the newest catalog a source took, refusing an older

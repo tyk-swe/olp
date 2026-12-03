@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/batches"
@@ -237,5 +238,40 @@ func TestBedrockManifestUsage(t *testing.T) {
 				t.Fatalf("manifest = %s, want %s, %v", got, tc.want, err)
 			}
 		})
+	}
+}
+
+func TestBatchOutputAppearsAfterAnErrorFile(t *testing.T) {
+	policy := &egress.Policy{}
+	reader, _ := New(connectors.NewAuth(policy, func(string) string { return "" }), policy).For(connectors.BatchOpenAI)
+	errorFile := fixture(t, "together/batch.error.jsonl")
+	outputFile := fixture(t, "together/batch.output.jsonl")
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		file := errorFile
+		if strings.Contains(r.URL.Path, "/files/file-out/") {
+			file = outputFile
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(file)), ContentLength: int64(len(file))}, nil
+	})}
+	target := Target{Config: connectors.Config{Kind: connectors.KindOpenAI, AuthMode: connectors.AuthNone, Endpoint: "https://example.com/v1"}, Client: client}
+	var cursor batches.Cursor
+	var results []batches.ResultKind
+	commit := func(page []batches.Result, next batches.Cursor) error {
+		for _, item := range page {
+			results = append(results, item.Kind)
+		}
+		cursor = next
+		return nil
+	}
+	snapshot := Snapshot{Endpoint: "/v1/chat/completions", ErrorFileID: "file-err"}
+	if finished, err := reader.ReadResults(t.Context(), target, snapshot, cursor, commit); err != nil || finished {
+		t.Fatalf("early error file: finished %t, error %v", finished, err)
+	}
+	snapshot.Terminal, snapshot.OutputFileID = true, "file-out"
+	if finished, err := reader.ReadResults(t.Context(), target, snapshot, cursor, commit); err != nil || !finished {
+		t.Fatalf("final output file: finished %t, error %v", finished, err)
+	}
+	if !slices.Equal(results, []batches.ResultKind{batches.ResultErrored, batches.ResultSucceeded}) {
+		t.Fatalf("unexpected settled results %v", results)
 	}
 }

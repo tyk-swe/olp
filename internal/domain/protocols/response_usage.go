@@ -88,11 +88,31 @@ func nativeUsage(f Object, family string) (*wire.Usage, error) {
 		u.TotalTokens = n
 	}
 	if family == "gemini" {
+		if value := f["toolUsePromptTokenCount"]; present(value) {
+			n, ok := count(value)
+			if !ok {
+				return nil, protocolError("invalid usage count")
+			}
+			if err := addGeminiToolInput(u, n, present(f[total])); err != nil {
+				return nil, err
+			}
+		}
 		if e := geminiUsageDetails(u, f); e != nil {
 			return nil, e
 		}
 	}
 	return u, nil
+}
+
+func addGeminiToolInput(u *wire.Usage, tokens int64, reportedTotal bool) error {
+	if tokens > math.MaxInt64-u.InputTokens-u.OutputTokens {
+		return protocolError("usage count overflow")
+	}
+	u.InputTokens += tokens
+	if !reportedTotal {
+		u.TotalTokens += tokens
+	}
+	return nil
 }
 
 var anthropicServerToolKeys = [...]struct {

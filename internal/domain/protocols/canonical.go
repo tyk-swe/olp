@@ -15,18 +15,33 @@ type Message struct {
 	ToolError          bool
 	Parts              []Part
 	Calls              []wire.ToolCall
+	callOffsets        []int
 }
+
+func (m *Message) appendCall(call wire.ToolCall) {
+	m.callOffsets = append(m.callOffsets, len(m.Parts))
+	m.Calls = append(m.Calls, call)
+}
+
+func (m Message) callOffset(i, fallback int) int {
+	if len(m.callOffsets) == 0 {
+		return fallback
+	}
+	return m.callOffsets[i]
+}
+
 type Tool struct {
 	Name, Description string
 	Schema            json.RawMessage
 }
 type Generation struct {
-	Messages   []Message
-	Tools      []Tool
-	Parameters Object
-	Extensions []string
-	Stream     bool
-	reasoning  reasoningControls
+	Messages       []Message
+	Tools          []Tool
+	Parameters     Object
+	Extensions     []string
+	nullParameters []string
+	reasoning      reasoningControls
+	Stream         bool
 }
 
 // reader consumes only represented semantics. Everything left over is a source
@@ -69,8 +84,11 @@ func (r *reader) ignoreDefault(k, value string) {
 	}
 }
 func (r *reader) parameter(from, to string) {
-	if v := r.take(from); present(v) {
+	v := r.take(from)
+	if present(v) {
 		r.c.Parameters[to] = v
+	} else if len(v) != 0 {
+		r.c.nullParameters = append(r.c.nullParameters, to)
 	}
 }
 

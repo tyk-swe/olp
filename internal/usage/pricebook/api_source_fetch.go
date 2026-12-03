@@ -56,10 +56,13 @@ func (s *API) fetchBounded(ctx context.Context, rawURL string, limit int64, requ
 				"The pricing source did not return a JSON document.")
 		}
 	}
-	body, err := readBounded(response.Body, limit)
+	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
+		return nil, problem.Fail(502, "source_fetch_failed", "The pricing source response could not be read.")
+	}
+	if int64(len(body)) > limit {
 		return nil, problem.Fail(413, "source_document_too_large",
-			fmt.Sprintf("The pricing source document exceeds the %d MiB limit.", limit>>20))
+			fmt.Sprintf("The pricing source document exceeds the %d byte limit.", limit))
 	}
 	return body, nil
 }

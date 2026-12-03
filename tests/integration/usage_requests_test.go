@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
@@ -208,5 +209,53 @@ func TestRequestTraceIDSurvivesAccountingAndExport(t *testing.T) {
 		if err != nil || total != 4 || matching != total {
 			t.Fatalf("trace id in %d/%d export payloads: %v", matching, total, err)
 		}
+	}
+}
+
+func TestRequestExportWaitsForRetainedHTTPCompletion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,etag,created_by)
+		VALUES(gen_random_uuid(),'completed','https','https://example.test','{requests}','json',gen_random_uuid(),$1)`, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.managed_export_sinks(id,name,type,destination,streams,enabled,etag,created_by)
+		VALUES(gen_random_uuid(),'completed','https','https://example.test','{requests}',true,gen_random_uuid(),$1)`, f.ownerID)
+	e := f.event(f.attempt(1))
+	e.HTTPOutcomePending, e.Committed, e.Attempts[0].Committed, e.StatusCode = true, false, false, nil
+	record, err := usage.NewAccountingEvent(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(ctx, pool, record); err != nil {
+		t.Fatal(err)
+	}
+	a := e.Attempts[0]
+	completion := usage.HTTPCompletion{
+		EventID: e.EventID, RequestID: e.RequestID, APIKeyID: e.APIKeyID, RequestStartedAt: e.RequestStartedAt,
+		CompletedAt: e.RequestStartedAt.Add(time.Second), StatusCode: new(http.StatusOK), LatencyMS: 1000,
+		Attempt: usage.HTTPAttemptCompletion{ID: a.ID, Ordinal: 1, ProviderID: a.ProviderID, UpstreamModel: a.UpstreamModel,
+			StartedAt: a.StartedAt, CompletedAt: a.StartedAt.Add(time.Second), StatusCode: new(http.StatusOK), Committed: true, LatencyMS: 1000},
+	}
+	for range 2 {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ingest.CompleteRequestHTTPTx(ctx, tx, completion); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var exports, successful int
+	err = pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status='200' AND outcome='success') FROM (
+		SELECT payload->>'status_code' AS status,outcome FROM olp.export_records WHERE source_id=$1
+		UNION ALL SELECT payload->>'status_code','success' FROM olp.managed_export_deliveries WHERE payload->>'request_id'=$1::uuid::text
+	) records`, e.RequestID).Scan(&exports, &successful)
+	if err != nil || exports != 2 || successful != exports {
+		t.Fatalf("final request exports: %d successful of %d, error %v", successful, exports, err)
 	}
 }

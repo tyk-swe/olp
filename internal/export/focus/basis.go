@@ -151,8 +151,7 @@ ORDER BY 1,3,7,8,9,10,11,12,13,14,15,16,17,18,19,20`,
  count(*) FILTER (WHERE NOT f.usage_complete),
  count(*) FILTER (WHERE f.charge IS NULL),
  count(*) FILTER (WHERE ` + p.callerPaid + `),
- EXISTS(SELECT 1 FROM olp.request_metadata_ingestion_gaps g
-  WHERE g.first_observed_at < ($1::date + 1)::timestamptz AND g.last_observed_at >= $1::date)` + factsFromSQL + scopeSQL,
+ olp.has_metadata_gap($1::date, ($1::date + 1)::timestamptz)` + factsFromSQL + scopeSQL,
 		accountedSQL: withSource + ` SELECT trim_scale(SUM(` + p.total + `))::text` + factsFromSQL + scopeSQL + included,
 	}
 }

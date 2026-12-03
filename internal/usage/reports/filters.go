@@ -127,11 +127,15 @@ func (f Filters) dimensions(q *filterQuery) {
 	if f.Operation != nil {
 		q.pushBind(" AND operation = ", *f.Operation)
 	}
+	f.attributionFilter(q, "attribution")
+}
+
+func (f Filters) attributionFilter(q *filterQuery, column string) {
 	if f.AttributionKey != nil {
-		q.pushBind(" AND attribution ? ", *f.AttributionKey)
+		q.pushBind(" AND "+column+" ? ", *f.AttributionKey)
 	}
 	if f.AttributionValue != nil {
-		q.push(" AND attribution->>" + q.bind(*f.AttributionKey) + " = " + q.bind(*f.AttributionValue))
+		q.push(" AND " + column + "->>" + q.bind(*f.AttributionKey) + " = " + q.bind(*f.AttributionValue))
 	}
 }
 

@@ -145,12 +145,14 @@
               />
             </div>
             <div class="form-field">
-              <label for="dest-email-to">To addresses</label><input
+              <label for="dest-email-to">
+                To addresses (one per line)
+              </label><textarea
                 id="dest-email-to"
                 bind:value={draft.to}
                 required
-                placeholder="ops@example.com, dev@example.com"
-              />
+                rows="2"
+                placeholder="ops@example.com"></textarea>
             </div>
             <div class="form-field">
               <label for="dest-email-prefix">Subject prefix</label><input
