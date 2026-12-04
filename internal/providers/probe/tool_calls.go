@@ -20,7 +20,7 @@ func (p *Prober) CertifyToolCalls(ctx context.Context, t Target, model string, s
 	if err != nil {
 		return err
 	}
-	invocation, err := providerinvoke.Prepare(parsed, transport, model, t.Connection.Document().Options.ParameterDefaults, false)
+	invocation, err := providerinvoke.Prepare(parsed, transport, model, false)
 	if err != nil {
 		return err
 	}
@@ -46,15 +46,13 @@ func (p *Prober) CertifyToolCalls(ctx context.Context, t Target, model string, s
 }
 
 func toolCallProbeRequest(transport connectors.Config, stream bool) (*wire.Request, error) {
-	if transport.ProfileID != "" {
-		target, err := transport.TargetFamily(wire.Chat)
-		if err != nil {
-			return nil, err
-		}
-		if target == wire.Responses {
-			payload := fmt.Appendf(nil, `{"model":"certification","input":"Call the supplied function.","tools":[{"type":"function","name":"olp_certification_probe","parameters":{"type":"object","properties":{}}}],"tool_choice":{"type":"function","name":"olp_certification_probe"},"max_output_tokens":64,"store":false,"stream":%t}`, stream)
-			return protocols.Parse(wire.Responses, payload, "certification")
-		}
+	target, err := transport.TargetFamily(wire.Chat)
+	if err != nil {
+		return nil, err
+	}
+	if target == wire.Responses {
+		payload := fmt.Appendf(nil, `{"model":"certification","input":"Call the supplied function.","tools":[{"type":"function","name":"olp_certification_probe","parameters":{"type":"object","properties":{}}}],"tool_choice":{"type":"function","name":"olp_certification_probe"},"max_output_tokens":64,"store":false,"stream":%t}`, stream)
+		return protocols.Parse(wire.Responses, payload, "certification")
 	}
 	payload := fmt.Appendf(nil, `{"model":"certification","messages":[{"role":"user","content":"Call the supplied function."}],"tools":[{"type":"function","function":{"name":"olp_certification_probe","parameters":{"type":"object","properties":{}}}}],"tool_choice":{"type":"function","function":{"name":"olp_certification_probe"}},"max_tokens":64,"stream":%t}`, stream)
 	return protocols.Parse(wire.Chat, payload, "certification")

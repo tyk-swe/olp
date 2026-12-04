@@ -3800,12 +3800,9 @@
             ]
           },
           "callback_attempts": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "minimum": 0,
-            "description": "Admitted callbacks, or null for tasks created before callback counts were recorded."
+            "description": "Admitted callbacks."
           },
           "created_at": {
             "type": "string",
@@ -3936,12 +3933,9 @@
             ]
           },
           "callback_attempts": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "minimum": 0,
-            "description": "Admitted callbacks, or null for tasks created before callback counts were recorded."
+            "description": "Admitted callbacks."
           },
           "created_at": {
             "type": "string",

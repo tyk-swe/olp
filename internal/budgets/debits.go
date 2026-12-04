@@ -3,14 +3,31 @@ package budgets
 import (
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
-// executionDebits reports financial exposure, not invoice charges. Accounting
-// facts and all existing spend/budget endpoints keep their original meaning.
+type executionDebitItem struct {
+	ID              string  `json:"id"`
+	APIKeyID        string  `json:"api_key_id"`
+	ProjectID       *string `json:"project_id"`
+	RunID           *string `json:"run_id"`
+	Kind            string  `json:"kind"`
+	State           string  `json:"state"`
+	Currency        string  `json:"currency"`
+	CostBound       string  `json:"cost_bound"`
+	ChargeBound     string  `json:"charge_bound"`
+	ObservedCost    string  `json:"observed_cost"`
+	ObservedCharge  string  `json:"observed_charge"`
+	RemainingCost   string  `json:"remaining_cost"`
+	RemainingCharge string  `json:"remaining_charge"`
+	BoundViolation  bool    `json:"bound_violation"`
+	CreatedAt       string  `json:"created_at"`
+}
+
 func (a *API) debits(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
@@ -25,18 +42,9 @@ func (a *API) debits(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	defer rows.Close()
-	items := []map[string]any{}
-	for rows.Next() {
-		var id, key, kind, state, currency, cost, charge, observedCost, observedCharge, remainingCost, remainingCharge, created string
-		var run, project *string
-		var violation bool
-		if err = rows.Scan(&id, &key, &project, &run, &kind, &state, &currency, &cost, &charge, &observedCost, &observedCharge, &remainingCost, &remainingCharge, &violation, &created); err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, map[string]any{"id": id, "api_key_id": key, "project_id": project, "run_id": run, "kind": kind, "state": state, "currency": currency, "cost_bound": cost, "charge_bound": charge, "observed_cost": observedCost, "observed_charge": observedCharge, "remaining_cost": remainingCost, "remaining_charge": remainingCharge, "bound_violation": violation, "created_at": created})
-	}
-	if err := rows.Err(); err != nil {
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[executionDebitItem])
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item executionDebitItem) string { return item.ID }), nil
 }

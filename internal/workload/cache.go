@@ -41,7 +41,7 @@ func Fetch(ctx context.Context, client *http.Client, url string) (map[string]jos
 	if e != nil {
 		return nil, ErrKeys
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != 200 {
 		return nil, ErrKeys
 	}

@@ -95,7 +95,7 @@ func (s surface) startUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	route, err := s.kernel.NativeStateRoute(x, authority, r, "")
+	route, err := s.kernel.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -119,7 +119,7 @@ func (s surface) startUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, sessionURL, err := s.openSession(ctx, x, p, declared)
 	if resp != nil {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 	}
 	if err != nil {
 		s.kernel.Refuse(x, w, err)

@@ -40,6 +40,14 @@ function describeFailure<Field extends string>(
   };
 }
 
+function useAuthenticationLifetime() {
+  let mounted = true;
+  onDestroy(() => {
+    mounted = false;
+  });
+  return () => () => mounted;
+}
+
 export function useAction<Field extends string = never>(
   refreshOnConflict?: () => Promise<unknown>,
   lifetime: 'principal' | 'authentication' = 'principal'
@@ -48,25 +56,21 @@ export function useAction<Field extends string = never>(
   let error = $state('');
   let fieldErrors = $state.raw<FieldErrors<Field>>({});
   let conflict = $state(false);
-  const capture =
-    lifetime === 'authentication'
-      ? (() => {
-          let mounted = true;
-          onDestroy(() => {
-            mounted = false;
-          });
-          return () => () => mounted;
-        })()
-      : usePrincipalLifetime(() => {
-          activeKey = null;
-          error = '';
-          fieldErrors = {};
-          conflict = false;
-        });
+  let epoch = 0;
   function dismiss() {
     error = '';
     fieldErrors = {};
   }
+  function cancel() {
+    epoch += 1;
+    activeKey = null;
+    dismiss();
+    conflict = false;
+  }
+  const capture =
+    lifetime === 'authentication'
+      ? useAuthenticationLifetime()
+      : usePrincipalLifetime(cancel);
   return {
     get busy() {
       return activeKey !== null;
@@ -84,6 +88,7 @@ export function useAction<Field extends string = never>(
       return conflict;
     },
     dismiss,
+    cancel,
     reset() {
       dismiss();
       conflict = false;
@@ -101,7 +106,9 @@ export function useAction<Field extends string = never>(
       feedback: ActionFeedback<Field> = {}
     ): Promise<boolean> {
       if (activeKey !== null) return false;
-      const current = capture();
+      const alive = capture();
+      const runEpoch = epoch;
+      const current = () => alive() && epoch === runEpoch;
       activeKey = feedback.key ?? 'submit';
       error = '';
       fieldErrors = {};

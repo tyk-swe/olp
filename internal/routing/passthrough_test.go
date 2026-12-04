@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
 )
 
@@ -124,7 +125,7 @@ func TestPassthroughPlanningAdmitsBoundConnection(t *testing.T) {
 	route.RoutingID = "44444444-4444-4444-4444-444444444444"
 	providerID := route.Targets[0].ProviderID
 	s := Snapshot{
-		Providers: map[string]Provider{providerID: {ID: providerID, Kind: "openai", Enabled: true}},
+		Providers: map[string]Provider{providerID: {ID: providerID, Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}, Enabled: true}},
 		Routes:    map[string]Route{route.Slug: route},
 	}
 	plan, e := Select(&s, route.Slug, PassthroughOperation, "native", "unary", []byte("seed"), Options{Now: time.Now()})

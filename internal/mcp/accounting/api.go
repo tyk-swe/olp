@@ -92,7 +92,7 @@ func validateResolveInput(outcome ResolveOutcome, evidenceDigest string) error {
 	return nil
 }
 
-func (a *API) resolve(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (a *API) resolve(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "call_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -116,61 +116,60 @@ func (a *API) resolve(r *http.Request, p authz.Principal) (httpkit.Reply, error)
 		return httpkit.Reply{}, problem.Invalid("observed_cost", "A not accepted finding requires zero observed amounts.")
 	}
 	evidence, _ := parseEvidenceDigest(request.EvidenceDigest)
-	call, err := loadToolCall(r.Context(), a.server.Pool, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err = p.Project(&call.ProjectID, authz.Change); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if call.Status == request.Outcome.status() {
-		stored, found, storedErr := storedResolutionEvidence(r.Context(), a.server.Pool, call)
-		if storedErr != nil {
-			return httpkit.Reply{}, storedErr
+	ctx := r.Context()
+	return access.Mutate(a.server, r, request, func(tx pgx.Tx, p authz.Principal) (ToolCall, error) {
+		call, err := loadToolCallForUpdate(ctx, tx, id)
+		if err != nil {
+			return ToolCall{}, err
 		}
-		if found && bytes.Equal(stored, evidence) && limits.AmountEqual(call.ObservedCost, observedCost) && limits.AmountEqual(call.ObservedCharge, observedCharge) {
-			return httpkit.Detail(call, call.ID), nil
+		return call, p.Project(&call.ProjectID, authz.Change)
+	}, func(tx pgx.Tx, p authz.Principal, call ToolCall) (httpkit.Reply, access.Event, error) {
+		if call.Status == request.Outcome.status() {
+			stored, found, storedErr := storedResolutionEvidence(ctx, tx, call)
+			if storedErr != nil {
+				return httpkit.Reply{}, access.Event{}, storedErr
+			}
+			if found && bytes.Equal(stored, evidence) && limits.AmountEqual(call.ObservedCost, observedCost) && limits.AmountEqual(call.ObservedCharge, observedCharge) {
+				return httpkit.Detail(call, call.ID), access.Event{}, nil
+			}
+			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "debit_already_resolved", "This held debit was already resolved by different evidence.")
 		}
-		return httpkit.Reply{}, problem.Fail(409, "debit_already_resolved", "This held debit was already resolved by different evidence.")
-	}
-	if call.Status != StatusOutcomeUnknown {
-		return httpkit.Reply{}, problem.Fail(409, "tool_call_not_unknown", "Only a tool call with an unknown outcome can be resolved.")
-	}
-	if request.Outcome == ResolveSettled {
-		if err = checkResolveBounds(call, observedCost, observedCharge); err != nil {
-			return httpkit.Reply{}, err
+		if call.Status != StatusOutcomeUnknown {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "tool_call_not_unknown", "Only a tool call with an unknown outcome can be resolved.")
 		}
-	}
-	return access.Mutate(a.server, r, request, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
-		return struct{}{}, p.Project(&call.ProjectID, authz.Change)
-	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+		if request.Outcome == ResolveSettled {
+			if err := checkResolveBounds(call, observedCost, observedCharge); err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+		}
+		var settleErr error
 		switch request.Outcome {
 		case ResolveSettled:
 			resultDigest := sha256.Sum256([]byte("olp:mcp-tool-resolution:" + call.DispatchID + ":" + request.EvidenceDigest))
-			err = debits.SettleToolTx(r.Context(), tx, debits.Result{
+			settleErr = debits.SettleToolTx(ctx, tx, debits.Result{
 				DispatchID: call.DispatchID, ResultDigest: resultDigest[:], EvidenceDigest: evidence,
 				EventID: call.ID, Cost: observedCost, Charge: observedCharge, Final: true, Complete: true,
 				Unpriced: call.UnitPrice == nil,
 			})
 		case ResolveNotAccepted:
-			err = debits.ResolveNotAcceptedTx(r.Context(), tx, debits.NonAcceptanceProof{
+			settleErr = debits.ResolveNotAcceptedTx(ctx, tx, debits.NonAcceptanceProof{
 				DispatchID: call.DispatchID, ActorID: p.UserID(), EvidenceDigest: evidence,
 			})
 		}
-		if err != nil {
-			if errors.Is(err, debits.ErrState) || errors.Is(err, debits.ErrConflict) {
+		if settleErr != nil {
+			if errors.Is(settleErr, debits.ErrState) || errors.Is(settleErr, debits.ErrConflict) {
 				return httpkit.Reply{}, access.Event{}, problem.Fail(409, "debit_already_resolved", "This held debit was already resolved by different evidence.")
 			}
-			return httpkit.Reply{}, access.Event{}, err
+			return httpkit.Reply{}, access.Event{}, settleErr
 		}
-		marked, err := markResolved(r.Context(), tx, call.ID, request.Outcome.status())
+		marked, err := markResolved(ctx, tx, call.ID, request.Outcome.status())
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if !marked {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "debit_already_resolved", "This held debit was already resolved by different evidence.")
 		}
-		updated, err := loadToolCall(r.Context(), tx, id)
+		updated, err := loadToolCall(ctx, tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

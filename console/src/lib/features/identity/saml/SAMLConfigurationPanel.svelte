@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
@@ -8,7 +7,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { FIXED_ROLES } from '#lib/session/authorization.js';
+  import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { getSAML, saveSAML, importSAML } from './api';
   import {
@@ -31,7 +30,6 @@
     url = $state(''),
     etag = $state(''),
     loaded = $state(false),
-    notice = $state(''),
     form = $state<HTMLFormElement>();
   const saml = useAction<SamlField>();
   const fallback = 'SAML configuration could not be changed.';
@@ -51,7 +49,6 @@
   }
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    notice = '';
     const checked = validateSaml(draft);
     if (!saml.check(checked)) return focusProblem();
     const saved = await saml.run(
@@ -66,19 +63,17 @@
     if (!saved) await focusProblem();
   }
   async function importMetadata() {
-    notice = '';
     const imported = await saml.run(
       () => importSAML(url),
       (data) => {
         draft.metadata = data.metadata_xml;
-        notice = 'Metadata imported. Save to publish trust.';
+        notify('Metadata imported. Save to publish trust.');
       },
       { fallback, serverFields: samlImportServerFields }
     );
     if (!imported) await focusProblem();
   }
   function reload() {
-    notice = '';
     void saml.run(
       () => query.refetch(),
       () => load(),
@@ -99,7 +94,6 @@
     loading="Loading SAML configuration…"
     failure={errorMessage(query.error, 'SAML configuration is unavailable.')}
   >
-    {#if notice}<Callout tone="success">{notice}</Callout>{/if}
     <form bind:this={form} onsubmit={save}>
       {#if saml.error}<p
           class="inline-problem"

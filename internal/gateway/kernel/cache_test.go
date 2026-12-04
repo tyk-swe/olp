@@ -243,7 +243,7 @@ func TestResponseCacheUnaryReplayControlsAndOutage(t *testing.T) {
 			body := []byte(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}]}`, routeSlug, tc.prompt))
 			before := h.mock.count("a") + h.mock.count("b")
 			r := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, body, map[string]string{"X-OLP-Cache": tc.control})
-			defer r.Body.Close()
+			defer func() { _ = r.Body.Close() }()
 			b, err := io.ReadAll(r.Body)
 			if err != nil || r.StatusCode != http.StatusOK || r.Header.Get("X-OLP-Cache") != tc.result {
 				t.Fatalf("status=%d cache=%q body=%s read error=%v", r.StatusCode, r.Header.Get("X-OLP-Cache"), b, err)
@@ -366,7 +366,7 @@ func TestCallerOptOutWinsWhenNoCacheBackendIsConfigured(t *testing.T) {
 		{"", usage.CacheLookupUnavailable},
 	} {
 		r := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, body, map[string]string{"X-OLP-Cache": tc.control})
-		r.Body.Close()
+		_ = r.Body.Close()
 		if got := r.Header.Get("X-OLP-Cache"); r.StatusCode != http.StatusOK || got != "bypass" {
 			t.Fatalf("control=%q status=%d cache=%q", tc.control, r.StatusCode, got)
 		}
@@ -392,7 +392,9 @@ func TestExactCacheUsesEffectiveChatChoiceCount(t *testing.T) {
 			t.Parallel()
 			h, memory := cacheHarness(t)
 			h.republish(func(s *routing.Snapshot, a, _ routing.Provider) {
-				a.ParameterDefaults = map[string]json.RawMessage{"n": json.RawMessage(tc.defaultN)}
+				a.OperationDefaults = map[string]connectors.DefaultSet{
+					"generation": {Dialect: "openai-chat", Values: map[string]json.RawMessage{"n": json.RawMessage(tc.defaultN)}},
+				}
 				s.Providers[a.ID] = a
 			})
 			choices := [...]string{
@@ -409,7 +411,7 @@ func TestExactCacheUsesEffectiveChatChoiceCount(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[%s],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, modelA, strings.Join(choices[:request.N], ","))
+				_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[%s],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, modelA, strings.Join(choices[:request.N], ","))
 			})
 			body := []byte(`{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]` + tc.callerFields + `}`)
 			for i, want := range tc.results {
@@ -418,7 +420,7 @@ func TestExactCacheUsesEffectiveChatChoiceCount(t *testing.T) {
 					Choices []json.RawMessage `json:"choices"`
 				}
 				err := json.NewDecoder(response.Body).Decode(&reply)
-				response.Body.Close()
+				_ = response.Body.Close()
 				if got := response.Header.Get("X-OLP-Cache"); response.StatusCode != http.StatusOK || got != want || err != nil || len(reply.Choices) != tc.choices {
 					t.Errorf("request %d: status=%d cache=%q choices=%d decode error=%v, want status=200 cache=%q choices=%d", i+1, response.StatusCode, got, len(reply.Choices), err, want, tc.choices)
 				}
@@ -516,7 +518,7 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 					for i := range 2 {
 						response := h.do(t.Context(), "POST", path, fullKey, []byte(body), headers)
 						got, _ := io.ReadAll(response.Body)
-						response.Body.Close()
+						_ = response.Body.Close()
 						want := "miss"
 						if i == 1 {
 							want = "hit"
@@ -536,7 +538,7 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 	}
 }
 
-var RegisterBedrock func(*Server, *http.ServeMux, Runtime, *resources.Store)
+var RegisterBedrock func(*Server, *http.ServeMux, *resources.Store)
 
 func serveBedrock(t *testing.T, h *harness) {
 	t.Helper()
@@ -556,7 +558,7 @@ func bedrockMux(t *testing.T, h *harness) *http.ServeMux {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterBedrock(h.gateway, mux, h.gateway.deps.Runtime, resources.New(nil))
+	RegisterBedrock(h.gateway, mux, resources.New(nil))
 	return mux
 }
 
@@ -624,11 +626,11 @@ func TestCachedTransformedBedrockRejectsInvalidUsage(t *testing.T) {
 				}
 				h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
-					fmt.Fprintf(w, `{"output":{"message":{"role":"assistant","content":[{"text":"hello"}]}},"stopReason":"end_turn","usage":%s}`, usage)
+					_, _ = fmt.Fprintf(w, `{"output":{"message":{"role":"assistant","content":[{"text":"hello"}]}},"stopReason":"end_turn","usage":%s}`, usage)
 				})
 				response := h.do(t.Context(), "POST", "/bedrock/model/team-chat/converse", fullKey, []byte(`{"messages":[{"role":"user","content":[{"text":"hello"}]}],"inferenceConfig":{"maxTokens":16}}`), nil)
 				body, _ := io.ReadAll(response.Body)
-				response.Body.Close()
+				_ = response.Body.Close()
 				want := http.StatusBadGateway
 				if valid {
 					want = http.StatusOK
@@ -663,7 +665,7 @@ func (c cacheCallers) ask(key, body string, headers map[string]string) cachedAns
 	c.t.Helper()
 	before := c.h.mock.count("a") + c.h.mock.count("b")
 	r := c.h.do(c.t.Context(), http.MethodPost, "/v1/chat/completions", key, []byte(body), headers)
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	raw, _ := io.ReadAll(r.Body)
 	if r.StatusCode != http.StatusOK {
 		c.t.Fatalf("%d %s", r.StatusCode, raw)
@@ -741,7 +743,7 @@ func TestACachedReplyAnswersOnlyTheScopeHeadersAndReleaseThatStoredIt(t *testing
 	callers.replays("another key under route scope", "colleague", hello, nil, shared)
 
 	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 	if answer := callers.ask(fullKey, chat("", "served elsewhere"), nil); answer.result != "miss" || h.mock.count("b") != 1 {
@@ -762,9 +764,9 @@ func TestACachedReplyAnswersOnlyTheScopeHeadersAndReleaseThatStoredIt(t *testing
 		t.Fatal(err)
 	}
 	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write(stream)
+		_, _ = w.Write(stream)
 	})
 	callers.publish(cachepolicy.Policy{Mode: "exact", Streaming: "replay"}, nil)
 	plain := callers.stores("a stream", "member", chat(`"stream":true,`, "hello"), nil)

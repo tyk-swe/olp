@@ -131,12 +131,12 @@
   }
 
   .dialog::backdrop {
-    background: var(--backdrop, rgb(0 0 0 / 48%));
+    background: var(--backdrop);
     opacity: 0;
     transition:
-      opacity var(--duration-dialog-exit, 200ms) ease-out,
-      overlay var(--duration-dialog-exit, 200ms) allow-discrete,
-      display var(--duration-dialog-exit, 200ms) allow-discrete;
+      opacity var(--duration-dialog-exit) ease-out,
+      overlay var(--duration-dialog-exit) allow-discrete,
+      display var(--duration-dialog-exit) allow-discrete;
   }
 
   .dialog[open]::backdrop {

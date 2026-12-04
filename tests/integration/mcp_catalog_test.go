@@ -72,7 +72,7 @@ func (f *catalogFixture) handler(t *testing.T) http.Handler {
 		switch request.Method {
 		case "initialize":
 			w.Header().Set("Mcp-Session-Id", "fixture-session")
-			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, messages.SupportedProtocols()[0])
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, messages.SupportedProtocols()[0])
 		case "notifications/initialized":
 			w.WriteHeader(http.StatusAccepted)
 		case "tools/list":
@@ -81,10 +81,10 @@ func (f *catalogFixture) handler(t *testing.T) http.Handler {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
-			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":%s}}`, request.ID, listing)
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":%s}}`, request.ID, listing)
 		case "tools/call":
 			f.calls.Add(1)
-			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"called"}]}}`, request.ID)
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"called"}]}}`, request.ID)
 		default:
 			w.WriteHeader(http.StatusBadRequest)
 		}
@@ -144,7 +144,7 @@ func TestMCPCatalogReviewApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := keys.Store(ctx, tx, installation, credentialID, secrets.MCPCredential, []byte("fixture-token"), nil); err != nil {
 		t.Fatal(err)
 	}

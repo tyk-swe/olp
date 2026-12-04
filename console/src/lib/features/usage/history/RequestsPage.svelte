@@ -53,14 +53,14 @@
     return {
       ...requestQueries.page(applied, cursor),
       placeholderData: (previous) => previous,
-      enabled: !requestId && !urlProblem && services.retentionEnforced
+      enabled: !requestId && !urlProblem && services.limitsEnforced
     };
   });
 
   const detail = createQuery(() => ({
     queryKey: requestKeys.detail(requestId),
     queryFn: ({ signal }) => getRequest(requestId, signal),
-    enabled: Boolean(requestId) && services.retentionEnforced
+    enabled: Boolean(requestId) && services.limitsEnforced
   }));
 
   function applyFilters(event: SubmitEvent) {
@@ -116,7 +116,7 @@
         </button>{/snippet}
     </Callout>
   </div>
-{:else if !services.retentionEnforced}<div class="service-state">
+{:else if !services.limitsEnforced}<div class="service-state">
     <EmptyState title="Request history is not retained">
       Request history is not retained by this installation yet, so request
       metadata cannot be explored here.

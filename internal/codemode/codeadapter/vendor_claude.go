@@ -7,13 +7,12 @@ import (
 
 func claudeVendor() Vendor {
 	return Vendor{
-		Adapter:             codemode.AdapterClaude,
-		Name:                "Claude",
-		profiles:            []string{claudeauth.ProfileID},
-		manifest:            claudeauth.Manifest,
-		credential:          claudeCredential,
-		defaultCloakProfile: CloakProfileClaudeCodeCLI,
-		extra:               []string{"Anthropic-Beta"},
+		Adapter:    codemode.AdapterClaude,
+		Name:       "Claude",
+		profiles:   []string{claudeauth.ProfileID},
+		manifest:   claudeauth.Manifest,
+		credential: claudeCredential,
+		extra:      []string{"Anthropic-Beta"},
 		endpoints: []Endpoint{
 			{ClientPath: "v1/messages", UpstreamPath: "v1/messages", Protocol: codemode.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 		},

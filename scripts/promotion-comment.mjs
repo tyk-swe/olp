@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 export function promotionReview(saved) {
   const plan = saved?.plan;
   if (
-    saved?.version !== 2 ||
+    saved?.version !== 1 ||
     typeof saved.destination !== 'string' ||
     !saved.destination ||
     typeof saved.destination_digest !== 'string' ||

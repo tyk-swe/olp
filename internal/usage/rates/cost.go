@@ -9,30 +9,16 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-// This file prices an attempt in Go exactly as priceAttemptSQL does in
-// PostgreSQL. The gateway uses it to reserve a request's cost before it is
-// dispatched and to replace the reservation with what the request actually
-// cost, so a figure that differed from the one PostgreSQL later accrues would
-// leave the budget counting spend that never happened or missing spend that
-// did.
-
 const (
-	// costDigits is the scale of estimated_cost, numeric(24,12).
-	costDigits = 12
-	// mediaDigits is the scale media units are stored at, numeric(24,6).
-	mediaDigits = 6
-	// quotientDigits is the scale of a rate times a token count divided by a
-	// million, which is where PostgreSQL's exact quotient ends.
+	costDigits     = 12
+	mediaDigits    = 6
 	quotientDigits = costDigits + 6
 )
 
 var (
-	bigTen   = big.NewInt(10)
-	costUnit = new(big.Int).Exp(bigTen, big.NewInt(costDigits), nil)
-	// perMillion is the divisor of every token rate, in the scale of a rate.
-	perMillion = big.NewInt(1_000_000)
-	// maxCostUnits is the largest value numeric(24,12) holds: PostgreSQL raises
-	// an overflow beyond it, and a reservation saturates there instead.
+	bigTen       = big.NewInt(10)
+	costUnit     = new(big.Int).Exp(bigTen, big.NewInt(costDigits), nil)
+	perMillion   = big.NewInt(1_000_000)
 	maxCostUnits = new(big.Int).Sub(new(big.Int).Exp(bigTen, big.NewInt(24), nil), big.NewInt(1))
 )
 
@@ -68,10 +54,6 @@ var (
 	chainImageOut    = []rateField{fieldImageOutput, fieldOutput}
 )
 
-// cost evaluates one attempt's price. Each division by a million is rounded at
-// the scale PostgreSQL gives its quotient, terms are summed exactly, window,
-// batch and discount multipliers apply to the sum, and the total rounds half
-// away from zero to twelve decimal places.
 func (r *priceRates) cost(u usage.AttemptUsage, startedAt time.Time, successful bool, discount *big.Int) (Cost, bool) {
 	if !u.Evidence.Complete() {
 		return Cost{}, false
@@ -101,15 +83,11 @@ func (r *priceRates) selectTier(input *int64) (*rateSet, *int64) {
 	return selected, matched
 }
 
-// selectRates is the rate set the attempt prices against: the highest tier its
-// input tokens exceed, else the entry's own rates.
 func (r *priceRates) selectRates(input *int64) *rateSet {
 	selected, _ := r.selectTier(input)
 	return selected
 }
 
-// windowAt is the multiplier of the pricing window that holds at this instant,
-// nil when no period matches, which prices like a multiplier of one.
 func (r *priceRates) windowAt(at time.Time) *big.Int {
 	if r.location == nil {
 		return nil
@@ -126,8 +104,6 @@ func (r *priceRates) windowAt(at time.Time) *big.Int {
 	return nil
 }
 
-// inputSharesAbsent reports whether no input-side share is reported, which an
-// absent input count requires of a validated event.
 func inputSharesAbsent(u usage.AttemptUsage) bool {
 	return u.CachedInputTokens == nil && u.CacheWriteInputTokens == nil &&
 		u.CacheWrite5MInputTokens == nil && u.CacheWrite1HInputTokens == nil &&
@@ -135,11 +111,6 @@ func inputSharesAbsent(u usage.AttemptUsage) bool {
 		u.ImageInputTokens == nil && u.CachedImageInputTokens == nil
 }
 
-// inputCharge is the input side of the bill before it is divided by a million:
-// the input tokens split into the shares the usage reports, each billed at the
-// first rate its fallback chain carries. It is false when a share exceeds its
-// total or a nonzero share finds no rate in its chain, either of which leaves
-// the attempt unpriced.
 func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*big.Int, bool) {
 	count := func(tokens *int64) int64 {
 		if tokens == nil {
@@ -210,8 +181,6 @@ func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*bi
 	return charge, true
 }
 
-// outputCharge is the output side of the bill before it is divided by a
-// million, with the same share and fallback rules as inputCharge.
 func (s *rateSet) outputCharge(u usage.AttemptUsage, collect tokenCollector) (*big.Int, bool) {
 	count := func(tokens *int64) int64 {
 		if tokens == nil {
@@ -331,7 +300,6 @@ func (r *priceRates) maximumWindow() *big.Int {
 	return window
 }
 
-// minRate is the lowest of the rates present, nil when none is.
 func minRate(rates ...*big.Int) *big.Int {
 	var lowest *big.Int
 	for _, rate := range rates {
@@ -342,7 +310,6 @@ func minRate(rates ...*big.Int) *big.Int {
 	return lowest
 }
 
-// maxRate is the highest of the rates present, nil when none is.
 func maxRate(rates ...*big.Int) *big.Int {
 	var highest *big.Int
 	for _, rate := range rates {
@@ -353,7 +320,6 @@ func maxRate(rates ...*big.Int) *big.Int {
 	return highest
 }
 
-// ceilPerMillion is tokens x rate / a million, rounded up to a whole unit.
 func ceilPerMillion(tokens int64, rate *big.Int) *big.Int {
 	charge := new(big.Int).Mul(big.NewInt(tokens), rate)
 	charge.Add(charge, big.NewInt(999_999))

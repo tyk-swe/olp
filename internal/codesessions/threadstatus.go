@@ -25,7 +25,7 @@ func (s *Store) ThreadStatus(ctx context.Context, route codemode.Route, key stri
 	if err != nil {
 		return none, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	in := Admission{Route: route, APIKeyID: key}
 	var authority keyauthority.Authority
 	current, err := codeAuthorityDocument(ctx, tx, in, &authority, codeThreadStatus)

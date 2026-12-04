@@ -35,7 +35,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	codec := protocols.PrepareResponse(responseRequest, x.generation.parsed, x.named().Slug, protocols.EmbeddingEncoding(x.generation.parsed, run.provider.ParameterDefaults))
+	codec := protocols.PrepareResponse(responseRequest, x.generation.parsed, x.named().Slug, protocols.EmbeddingEncoding(x.generation.parsed, nil))
 	deadline, _ := run.ctx.Deadline()
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
@@ -66,7 +66,7 @@ func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSe
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "olp/gateway")
 	req.Header.Set("Accept", plan.reader.Accept())
-	config := run.sendingConfig(plan, req.Header)
+	config := run.sendingConfig(plan)
 	exchange.config = config
 	if end := run.authenticate(plan, exchange, req); end != nil {
 		return unsent, end
@@ -87,11 +87,11 @@ func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSe
 	return run.accept(attemptSent{plan: plan, config: config, fact: fact, parallel: parallel, response: resp}, req.URL)
 }
 
-func (run attemptRun) sendingConfig(plan attemptPlan, header http.Header) connectors.Config {
+func (run attemptRun) sendingConfig(plan attemptPlan) connectors.Config {
 	if plan.contract != nil {
 		return plan.config
 	}
-	return anthropicbeta.Forward(header, run.x.generation.parsed.Family, plan.format, run.x.semanticHeaders, plan.config)
+	return anthropicbeta.Forward(run.x.generation.parsed.Family, plan.format, run.x.semanticHeaders, plan.config)
 }
 
 func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, req *http.Request) *attemptEnd {

@@ -44,7 +44,7 @@ func admitTaskCallback(ctx context.Context, db taskCapabilityDatabase, count Tas
 	if err != nil {
 		return ErrStaleAuthority
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var dispatch, task string
 	var definition agentcontract.Draft
 	err = tx.QueryRow(ctx, `SELECT c.dispatch_id::text,COALESCE(c.task_id::text,''),v.definition FROM olp.a2a_task_capabilities c JOIN olp.agent_publication_revisions v ON v.id=c.revision_id JOIN olp.execution_debits d ON d.id=c.dispatch_id LEFT JOIN olp.a2a_tasks t ON t.id=c.task_id WHERE c.token_digest=$1 AND c.expires_at>now() AND ((c.task_id IS NULL AND d.state='dispatched' AND EXISTS(SELECT 1 FROM olp.a2a_task_admissions a WHERE a.dispatch_id=c.dispatch_id)) OR (t.state='active' AND t.deadline_at>now())) FOR UPDATE OF c`, digest).Scan(&dispatch, &task, &definition)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -179,7 +181,7 @@ func advanceCatalog(ctx context.Context, tx pgx.Tx, sourceID string, published t
 		return err
 	}
 	if newest != nil && published.Before(*newest) {
-		return ErrCatalogOutdated
+		return problem.Fail(http.StatusUnprocessableEntity, "catalog_outdated", "The catalog is older than one this source already took.")
 	}
 	_, err := tx.Exec(ctx, "UPDATE olp.pricing_sources SET catalog_published_at=$2 WHERE id=$1", sourceID, published)
 	return err
@@ -366,21 +368,21 @@ func normalizeRemovalDimensions(price rates.Price, normalizer Normalizer) (rates
 	entry.Model = strings.TrimSpace(entry.Model)
 	entry.Currency = strings.ToUpper(strings.TrimSpace(entry.Currency))
 	if !validProviderKind(entry.ProviderKind) || !usage.ValidOperation(entry.Operation) || entry.Model == "" {
-		return rates.Price{}, invalid("overrides",
+		return rates.Price{}, problem.Invalid("overrides",
 			"A removal override must name valid scoped dimensions.")
 	}
 	if entry.VendorID != nil {
 		vendor := strings.TrimSpace(*entry.VendorID)
 		kind, known := normalizer.vendorKind(vendor)
 		if !known || kind != entry.ProviderKind {
-			return rates.Price{}, invalid("overrides", "The pricing vendor must match the connector.")
+			return rates.Price{}, problem.Invalid("overrides", "The pricing vendor must match the connector.")
 		}
 		entry.VendorID = &vendor
 	}
 	if entry.ProviderID != nil {
 		id, err := ids.Parse(*entry.ProviderID)
 		if err != nil {
-			return rates.Price{}, invalid("overrides", "Use a valid provider identifier.")
+			return rates.Price{}, problem.Invalid("overrides", "Use a valid provider identifier.")
 		}
 		entry.ProviderID = &id
 	}

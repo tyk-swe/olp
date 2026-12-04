@@ -146,19 +146,3 @@ func TestAPluginProfileMustDeclareAnIdentityAndDialectOfItsOwn(t *testing.T) {
 		}
 	}
 }
-
-func TestLegacyUnconfinedPluginProfilePreservesSnapshotBytes(t *testing.T) {
-	t.Parallel()
-	legacy := `{"plugin":{"digest":"` + pluginDigest + `","name":"legacy","version":"1.0.0","unconfined":true},"origins":["https://api.example.com"],"profile":{"id":"legacy-chat","label":"Legacy","dialect":"openai-chat","carries_traffic":true,"hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}}`
-	var decoded PluginProfile
-	if err := json.Unmarshal([]byte(legacy), &decoded); err != nil {
-		t.Fatalf("Unmarshal legacy profile: %v", err)
-	}
-	encoded, err := json.Marshal(&decoded)
-	if err != nil {
-		t.Fatalf("Marshal legacy profile: %v", err)
-	}
-	if string(encoded) != legacy {
-		t.Fatalf("round-tripped legacy bytes changed:\ngot:  %s\nwant: %s", encoded, legacy)
-	}
-}

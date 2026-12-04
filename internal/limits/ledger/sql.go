@@ -25,7 +25,7 @@ func costDeltaSQL(s storage) string {
  unpriced_attempts=%[1]s.unpriced_attempts+EXCLUDED.unpriced_attempts,
  charged=%[1]s.charged+EXCLUDED.charged,
  uncharged_attempts=%[1]s.uncharged_attempts+EXCLUDED.uncharged_attempts
- RETURNING %[2]s,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts,weekly_complete
+ RETURNING %[2]s,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts
  ) SELECT %[2]s::text,
  MAX(window_id) FILTER(WHERE window_kind='day')::bigint,
  MAX(accrued) FILTER(WHERE window_kind='day')::text,
@@ -36,8 +36,8 @@ func costDeltaSQL(s storage) string {
  MAX(unpriced_attempts) FILTER(WHERE window_kind='month')::bigint,
  MAX(uncharged_attempts) FILTER(WHERE window_kind='month')::bigint,
  MAX(window_id) FILTER(WHERE window_kind='week')::bigint,
- CASE WHEN bool_or(weekly_complete) FILTER(WHERE window_kind='week') THEN MAX(accrued) FILTER(WHERE window_kind='week')::text ELSE '' END,
- CASE WHEN bool_or(weekly_complete) FILTER(WHERE window_kind='week') THEN MAX(charged) FILTER(WHERE window_kind='week')::text ELSE '' END,
+ MAX(accrued) FILTER(WHERE window_kind='week')::text,
+ MAX(charged) FILTER(WHERE window_kind='week')::text,
  (SELECT daily_start FROM budget_calendar),(SELECT daily_end FROM budget_calendar),
  (SELECT monthly_start FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),
  (SELECT weekly_start FROM budget_calendar),(SELECT weekly_end FROM budget_calendar)
@@ -73,9 +73,9 @@ func reconcileCostWindowsSQL(s storage, scoped bool, head string) string {
  SELECT id,'month',(SELECT monthly_id FROM budget_calendar),monthly_accrued,unpriced_attempts,monthly_charged,uncharged_attempts FROM totals
  UNION ALL SELECT id,'week',(SELECT weekly_id FROM budget_calendar),weekly_accrued,0,weekly_charged,0 FROM totals
 ), reconciled AS (
- INSERT INTO %[1]s (%[2]s,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts,weekly_complete)
- SELECT id,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts,true FROM desired
- ON CONFLICT (%[2]s,window_kind,window_id) DO UPDATE SET weekly_complete=true,
+ INSERT INTO %[1]s (%[2]s,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts)
+ SELECT id,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts FROM desired
+ ON CONFLICT (%[2]s,window_kind,window_id) DO UPDATE SET
   accrued=GREATEST(%[1]s.accrued,EXCLUDED.accrued),
   unpriced_attempts=GREATEST(%[1]s.unpriced_attempts,EXCLUDED.unpriced_attempts),
   charged=GREATEST(%[1]s.charged,EXCLUDED.charged),
@@ -231,7 +231,7 @@ deltas (window_kind,window_id,accrued,unpriced_attempts) AS (
  ON CONFLICT (owner_id,window_kind,window_id) DO UPDATE SET
    accrued=olp.supply_cost_windows.accrued+EXCLUDED.accrued,
    unpriced_attempts=olp.supply_cost_windows.unpriced_attempts+EXCLUDED.unpriced_attempts
- RETURNING owner_id,window_kind,window_id,accrued,unpriced_attempts,weekly_complete
+ RETURNING owner_id,window_kind,window_id,accrued,unpriced_attempts
 ) SELECT owner_id::text,
  MAX(window_id) FILTER (WHERE window_kind='day')::bigint,
  MAX(accrued) FILTER (WHERE window_kind='day')::text,
@@ -239,7 +239,7 @@ deltas (window_kind,window_id,accrued,unpriced_attempts) AS (
  MAX(accrued) FILTER (WHERE window_kind='month')::text,
  MAX(unpriced_attempts) FILTER (WHERE window_kind='month')::bigint,
  MAX(window_id) FILTER(WHERE window_kind='week')::bigint,
- CASE WHEN bool_or(weekly_complete) FILTER(WHERE window_kind='week') THEN MAX(accrued) FILTER(WHERE window_kind='week')::text ELSE '' END
+ MAX(accrued) FILTER(WHERE window_kind='week')::text
  , (SELECT daily_start FROM budget_calendar), (SELECT daily_end FROM budget_calendar), (SELECT monthly_start FROM budget_calendar), (SELECT monthly_end FROM budget_calendar), (SELECT weekly_start FROM budget_calendar), (SELECT weekly_end FROM budget_calendar)
 FROM applied GROUP BY owner_id`
 
@@ -250,12 +250,13 @@ pruned AS (
 ), current AS (
  INSERT INTO olp.supply_cost_windows (owner_id,window_kind,window_id,accrued,unpriced_attempts)
  SELECT b.owner_id,w.kind,w.id,0,0 FROM olp.supply_budgets b
- CROSS JOIN (VALUES ('day'::text,(SELECT daily_id FROM budget_calendar)),('month'::text,(SELECT monthly_id FROM budget_calendar))) AS w(kind,id)
+ CROSS JOIN (VALUES ('day'::text,(SELECT daily_id FROM budget_calendar)),('week'::text,(SELECT weekly_id FROM budget_calendar)),('month'::text,(SELECT monthly_id FROM budget_calendar))) AS w(kind,id)
  ON CONFLICT (owner_id,window_kind,window_id) DO UPDATE SET accrued=olp.supply_cost_windows.accrued
  RETURNING owner_id,window_kind,window_id,accrued,unpriced_attempts
 ) SELECT owner_id::text,(SELECT daily_id FROM budget_calendar),
  MAX(accrued) FILTER (WHERE window_kind='day')::text,(SELECT monthly_id FROM budget_calendar),
  MAX(accrued) FILTER (WHERE window_kind='month')::text,
- MAX(unpriced_attempts) FILTER (WHERE window_kind='month')::bigint,(SELECT weekly_id FROM budget_calendar),''::text
+ MAX(unpriced_attempts) FILTER (WHERE window_kind='month')::bigint,(SELECT weekly_id FROM budget_calendar),
+ MAX(accrued) FILTER (WHERE window_kind='week')::text
  , (SELECT daily_start FROM budget_calendar), (SELECT daily_end FROM budget_calendar), (SELECT monthly_start FROM budget_calendar), (SELECT monthly_end FROM budget_calendar), (SELECT weekly_start FROM budget_calendar), (SELECT weekly_end FROM budget_calendar)
 FROM current GROUP BY owner_id ORDER BY owner_id`

@@ -40,7 +40,7 @@ func codeRecoverySource(ctx context.Context, tx pgx.Tx, in Admission) (codeRecov
 	sourceErr := tx.QueryRow(ctx, `SELECT b.id::text,a.account_id::text,b.principal,
 		olp.code_initial_recovery_safe(b.id) AND a.initial_recovery AND a.nonexecution
 		AND a.state='settled' AND a.reported_tokens=0 AND a.account_id=b.account_id
-		AND a.model=(SELECT coalesce(target_model,model) FROM olp.code_pins WHERE root_id=b.id AND model=$5)
+		AND a.model=(SELECT target_model FROM olp.code_pins WHERE root_id=b.id AND model=$5)
 		AND a.operation=$6 AND a.route_revision_id=$7
 		AND NOT EXISTS(SELECT 1 FROM olp.code_attempts WHERE recovery_from=a.id)
 		AND (SELECT count(*) FROM olp.code_recovery_chain(a.id))=$8 AND $8 BETWEEN 1 AND $9

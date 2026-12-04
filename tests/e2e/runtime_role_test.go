@@ -54,7 +54,7 @@ func TestServiceRunsUnderRuntimeRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer restricted.Close(context.Background())
+	defer func() { _ = restricted.Close(context.Background()) }()
 	_, err = restricted.Exec(t.Context(), "SELECT version FROM olp.migrations")
 	requireInsufficientPrivilege(t, "read migration history before applying grants", err)
 

@@ -154,15 +154,25 @@ func (s *Store) ResolveAgentTask(ctx context.Context, digest, publicationID, pro
 }
 
 func (s *Store) Start(ctx context.Context, expected Binding, startedBy *string) (Handoff, error) {
+	var handoff Handoff
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var startErr error
+		handoff, startErr = s.startTx(ctx, tx, expected, startedBy)
+		return startErr
+	})
+	return handoff, err
+}
+
+func (s *Store) startTx(ctx context.Context, tx pgx.Tx, expected Binding, startedBy *string) (Handoff, error) {
 	if expected.OAuth.EntraOBO != nil {
 		return Handoff{}, problem.Invalid("oauth", "Entra on-behalf-of grants require a verified user request, not browser enrollment.")
 	}
-	if _, err := liveBinding(ctx, s.pool, expected); err != nil {
+	if _, err := liveBinding(ctx, tx, expected); err != nil {
 		return Handoff{}, err
 	}
 	id, token := ids.New(), rand.Text()
 	expires := time.Now().UTC().Add(10 * time.Minute)
-	_, err := s.pool.Exec(ctx, `INSERT INTO olp.mcp_grant_enrollments(id,server_id,agent_id,project_id,binding,binding_digest,handoff_digest,started_by,expires_at) VALUES($1,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid,$4,$5,$6,$7,$8,$9)`, id, expected.ServerID, expected.AgentID, expected.ProjectID, expected, expected.Digest(), s.auth.Digest(secrets.MCPEnrollmentDigest, token), startedBy, expires)
+	_, err := tx.Exec(ctx, `INSERT INTO olp.mcp_grant_enrollments(id,server_id,agent_id,project_id,binding,binding_digest,handoff_digest,started_by,expires_at) VALUES($1,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid,$4,$5,$6,$7,$8,$9)`, id, expected.ServerID, expected.AgentID, expected.ProjectID, expected, expected.Digest(), s.auth.Digest(secrets.MCPEnrollmentDigest, token), startedBy, expires)
 	if err != nil {
 		return Handoff{}, err
 	}
@@ -170,11 +180,16 @@ func (s *Store) Start(ctx context.Context, expected Binding, startedBy *string) 
 }
 
 func (s *Store) Claim(ctx context.Context, id, token, memberID string) (Enrollment, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return Enrollment{}, err
-	}
-	defer tx.Rollback(ctx)
+	var enrollment Enrollment
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var claimErr error
+		enrollment, claimErr = s.claimTx(ctx, tx, id, token, memberID)
+		return claimErr
+	})
+	return enrollment, err
+}
+
+func (s *Store) claimTx(ctx context.Context, tx pgx.Tx, id, token, memberID string) (Enrollment, error) {
 	var e Enrollment
 	var digest []byte
 	if err := tx.QueryRow(ctx, `SELECT id::text,binding,expires_at,claimed_at,claimed_by::text,started_by::text,handoff_digest FROM olp.mcp_grant_enrollments WHERE id=$1 FOR UPDATE`, id).Scan(&e.ID, &e.Binding, &e.ExpiresAt, &e.ClaimedAt, &e.ClaimedBy, &e.StartedBy, &digest); err != nil {
@@ -195,9 +210,6 @@ func (s *Store) Claim(ctx context.Context, id, token, memberID string) (Enrollme
 	}
 	claimed := time.Now().UTC()
 	if _, err := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET claimed_at=$2,claimed_by=$3 WHERE id=$1`, id, claimed, memberID); err != nil {
-		return Enrollment{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return Enrollment{}, err
 	}
 	return Enrollment{ID: e.ID, Binding: e.Binding, ExpiresAt: e.ExpiresAt, ClaimedAt: &claimed, ClaimedBy: &memberID, StartedBy: e.StartedBy}, nil

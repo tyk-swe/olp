@@ -1,6 +1,7 @@
 package source_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,16 @@ import (
 
 func readPolling(ctx context.Context, t *testing.T, kind source.Kind, server *httptest.Server, req source.Polling, emit func(source.Period) error) error {
 	t.Helper()
-	imp, err := lookup(t, kind).Open(json.RawMessage(`{}`), []byte(pollingKey))
+	src := lookup(t, kind)
+	cred, err := src.Secret(pollingKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := cred.Seal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	imp, err := src.Open(json.RawMessage(`{}`), sealed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +168,7 @@ func TestPollingBackfillCheckpointsAndResumesBeyondPageBudget(t *testing.T) {
 				start, startErr := parse(q, "start")
 				end, endErr := parse(q, "end")
 				limit, limitErr := strconv.Atoi(q.Get("limit"))
-				offset, offsetErr := strconv.Atoi(cmpOr(q.Get("page"), "0"))
+				offset, offsetErr := strconv.Atoi(cmp.Or(q.Get("page"), "0"))
 				if startErr != nil || endErr != nil || limitErr != nil || offsetErr != nil || limit < 1 {
 					t.Error("invalid report window, limit or page")
 					w.WriteHeader(http.StatusBadRequest)
@@ -220,13 +230,6 @@ func TestPollingBackfillCheckpointsAndResumesBeyondPageBudget(t *testing.T) {
 			}
 		})
 	}
-}
-
-func cmpOr(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }
 
 func TestPollingImportFailsWithoutEmittingOnRejectedKeysAndBrokenPagination(t *testing.T) {

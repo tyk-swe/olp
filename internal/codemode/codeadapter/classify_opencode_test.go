@@ -48,8 +48,8 @@ func TestOpenCodeGoInferenceRouteMetadataAndRegistryValidation(t *testing.T) {
 		t.Fatalf("Validate() = %v", err)
 	}
 	vendor, ok := codeadapter.Lookup(codemode.AdapterOpenCodeGo)
-	if !ok || vendor.DefaultCloakProfile() != codeadapter.CloakProfileOpenCodeCLI {
-		t.Fatalf("opencode vendor = %+v, %v", vendor, ok)
+	if !ok {
+		t.Fatalf("opencode vendor missing")
 	}
 	messages, ok := vendor.Endpoint("v1/messages")
 	if !ok || messages.AlternateBaseURL != codeadapter.OpenCodeInferenceGoAnthropic || messages.AlternateUpstreamPath != "v1/messages" {
@@ -58,20 +58,5 @@ func TestOpenCodeGoInferenceRouteMetadataAndRegistryValidation(t *testing.T) {
 	chat, ok := vendor.Endpoint("v1/chat/completions")
 	if !ok || chat.AlternateBaseURL != codeadapter.OpenCodeInferenceGoOpenAI || chat.AlternateUpstreamPath != "chat/completions" {
 		t.Fatalf("opencode chat endpoint = %+v, %v", chat, ok)
-	}
-	for _, tc := range []struct {
-		adapter codemode.Adapter
-		profile string
-	}{
-		{codemode.AdapterCodex, codeadapter.CloakProfileCodexCLI},
-		{codemode.AdapterClaude, codeadapter.CloakProfileClaudeCodeCLI},
-		{codemode.AdapterAntigravity, codeadapter.CloakProfileAntigravity},
-		{codemode.AdapterKimiCode, codeadapter.CloakProfileKimiCode},
-		{codemode.AdapterZAICoding, codeadapter.CloakProfileNone},
-	} {
-		v, found := codeadapter.Lookup(tc.adapter)
-		if !found || v.DefaultCloakProfile() != tc.profile {
-			t.Fatalf("%s DefaultCloakProfile() = %q, want %q", tc.adapter, v.DefaultCloakProfile(), tc.profile)
-		}
 	}
 }

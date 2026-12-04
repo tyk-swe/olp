@@ -3,7 +3,6 @@
   import { page } from '$app/state';
   import type { Snippet } from 'svelte';
   import type { SessionUser } from '#lib/session/api.js';
-  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
   import CommandPalette from '#lib/shell/CommandPalette.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
@@ -24,10 +23,7 @@
     onSignOut: () => void;
   } = $props();
 
-  const services = useServiceCapabilities();
-  const crumbs = $derived(
-    breadcrumbs(page.url.pathname, user, services.gatewayAvailable)
-  );
+  const crumbs = $derived(breadcrumbs(page.url.pathname, user));
   let paletteOpen = $state(false);
   let drawer = $state<HTMLDialogElement>();
   let drawerOpen = $state(false);
@@ -155,7 +151,7 @@
 
 {#if paletteOpen}
   <CommandPalette
-    entries={paletteEntries(user, services.gatewayAvailable)}
+    entries={paletteEntries(user)}
     onClose={() => (paletteOpen = false)}
   />
 {/if}

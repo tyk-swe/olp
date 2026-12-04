@@ -55,7 +55,7 @@ func serveHTTP(ctx context.Context, params json.RawMessage) (json.RawMessage, *a
 	if err != nil {
 		return nil, &abi.Error{Code: abi.CodeHTTPFailed, Message: "OLP could not complete the request: " + err.Error()}
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxHTTPBody+1))
 	if err != nil {
 		return nil, &abi.Error{Code: abi.CodeHTTPFailed, Message: "OLP could not read the response: " + err.Error()}

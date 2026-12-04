@@ -35,6 +35,11 @@ func Register(k *kernel.Server, mux *http.ServeMux, store *resources.Store, spoo
 	mux.HandleFunc("GET /anthropic/v1/messages/batches/{id}/results", s.batchResults)
 }
 
+var stateRouteWording = kernel.StateRouteWording{
+	MissingRoute: "X-OLP-Route or params.model is required.",
+	StrictRoute:  "Strict routes do not serve Anthropic files and batches.",
+}
+
 func (s surface) begin(w http.ResponseWriter, r *http.Request, family wire.Format) (*kernel.Call, keyauthority.Authority, bool) {
 	x, authority, done := s.kernel.StateBegin(w, r, family)
 	if done {

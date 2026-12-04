@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -19,7 +20,7 @@ func grantCandidate(sequence, generation int64, credentialID string) *releaseCan
 	return &releaseCandidate{
 		baseSequence: sequence - 1,
 		release: &Release{Sequence: sequence, snapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{
-			"provider": {ID: "provider", AuthMode: connectors.AuthGrant, Slots: []routing.Slot{{CredentialID: &credentialID}}},
+			"provider": {ID: "provider", Identity: providerconfig.Identity[string]{AuthMode: connectors.AuthGrant}, Slots: []routing.Slot{{CredentialID: &credentialID}}},
 		}}).ReadOnly()},
 		grants: map[string]servedGrant{credentialID: {generation: generation, secret: []byte(strconv.FormatInt(generation, 10))}},
 	}

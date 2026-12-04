@@ -1,6 +1,5 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import Callout from '#lib/components/Callout.svelte';
   import type { PublicationForm, ServerPricingForm } from './form.js';
   import { listServers, type MCPServer, type ToolPin } from './api.js';
 
@@ -12,7 +11,6 @@
     servers,
     busy,
     canPrice,
-    pricingNotice,
     onChooseServer,
     onSavePricing,
     onAddTool
@@ -24,7 +22,6 @@
     servers: Awaited<ReturnType<typeof listServers>>;
     busy: boolean;
     canPrice: boolean;
-    pricingNotice: string;
     onChooseServer: () => void;
     onSavePricing: () => void;
     onAddTool: (name: string) => void;
@@ -166,7 +163,6 @@
       certified server revision. Saving recertifies the server, so republish
       toolsets to use the new revision.
     </p>
-    {#if pricingNotice}<Callout tone="success">{pricingNotice}</Callout>{/if}
     <div class="page-actions">
       <button
         class="button button-secondary"

@@ -1,34 +1,27 @@
 # Qualification
 
-The qualification lanes were subtracted with the rest of the test system.
-Service and process suites, browser journeys, client and agent qualification,
-SDK smoke suites and live-provider checks no longer run in CI or as release
-gates. Their evidence, pins and reproduction commands remain in git history at
-commit `99234cb0`, before commit `dbce24318`, scoped to the revisions that
-produced them.
-
-Pre-merge validation is now the unit, integration and end-to-end tiers in
+Pre-merge validation runs the unit, integration and end-to-end tiers in
 [testing](../../tests/README.md) plus formatting, vet, lint, type checks,
-contract generation and a full build. Release qualification still builds the
+contract generation and a full build. Release qualification builds the
 candidate image and runs the image mode and service smokes, the vulnerability
-scan and a Compose quickstart smoke that creates the first owner through
-`olp setup-token` and checks it survives a restart. The code-mode fixture lanes
-below also run again as a release gate. Nothing else in this page describes a
-check that still runs. Each section below records what its lane used to
-establish and what, if anything, still covers part of it. Performance claims
-follow [Performance](performance.md#performance-budget).
+scan, a Compose quickstart smoke that creates the first owner through
+`olp setup-token` and verifies persistence across a restart, and the code-mode
+fixture lanes below. Paid live-provider suites and automated performance
+benchmarks do not run in CI, so validate live vendor behavior or performance
+directly on the target revision and record the command and raw output with any
+claim.
 
 ## Providers and token estimates
 
-Paid live-provider checks no longer run, including the token comparison against
-a live API. The token estimator still runs in the unit tier against its offline
-oracle fixtures, which pin the reference encoder output without any provider
-account. Provider certification through the management API remains a product
-feature, and its former automated evidence is historical.
+Paid live-provider checks do not run in CI, including token comparisons against
+a live API. The token estimator runs in the unit tier against its offline
+oracle fixtures, which verify output against the reference encoder without any
+provider account. Provider certification through the management API remains an
+explicit operator workflow.
 
 ## Guardrail and capture qualification
 
-Guardrail detection, masking and streaming behavior still run in the unit tier
+Guardrail detection, masking and streaming behavior run in the unit tier
 through the guardrails package and the gateway slice. Against the real binary in
 `tests/e2e`, `testGuardrailJourney` covers guardrail credentials, definitions,
 revisions, policies, attachments, evaluation, synthetic fixture runs, retirement
@@ -38,16 +31,14 @@ definition refuses uninstall with `plugin_pinned`. For capture,
 `TestCapturePolicyExpiryLifecycle` in `tests/e2e/capture_journey_test.go`
 exercises enabling capture, setting and updating capture policy expiry in UTC,
 clearing expiry and verifying audit rows against the real binary. In the browser
-tier, one Playwright journey builds a keyword guardrail and tries it. Broader
-platform activation, ownership, migration, SDK journeys and browser checks for
-capture no longer run, so validate changes in those areas by running the
-affected functionality directly.
+tier, one Playwright journey builds a keyword guardrail and tries it. Validate
+other capture and guardrail flows by running the affected functionality
+directly.
 
 ## Operator ecosystem
 
-The former operator and ecosystem process suites no longer run. Management
-contract generation and the in-process authorization golden matrix still run
-pre-merge, so contract shape and route admission keep automated signal. The
+Management contract generation and the in-process authorization golden matrix
+run pre-merge, keeping contract shape and route admission covered. The
 end-to-end API tier in [testing](../../tests/README.md#end-to-end-tier) covers
 port collision retries and split-mode listener boundaries, restricted runtime
 database role grants and Valkey-less epoch recovery, first-run bootstrap setup,
@@ -64,7 +55,7 @@ real services have no automated coverage.
 
 ## Code-mode qualification
 
-Fixture qualification lanes for code mode run again as a release gate. Run them
+Fixture qualification lanes for code mode run as a release gate. Run them
 with `make qualify-code`, which builds the real `olp` binary, starts disposable
 PostgreSQL and Valkey containers, and runs `tests/qualification` behind the
 `qualification` build tag through `scripts/qualification.sh`. The lanes live
@@ -226,15 +217,6 @@ native executable prerequisites, and no client process can read the live account
 secrets. The live lanes send the live requests through protocol fixtures, so
 they do not qualify the client program itself against a real account. Client
 version pins in user documentation describe configuration written against those
-clients rather than a live qualification result. Requalifying a client against a
-real account still means running it by hand against a local gateway and
-recording the client version, platform, adapter, profile, model, protocol and
-transport with the result.
-
-## Historical qualification
-
-Historical repair and qualification evidence stays in git history at commit
-`99234cb0`, before commit `dbce24318`. Read it as a dated record for its stated
-revision and scope. It does not qualify later revisions, and timing diaries from
-that record are historical snapshots. Current suite timing is described in
-[testing](../../tests/README.md#timing).
+clients rather than a live qualification result. Requalifying a client against a real account still means running it by hand
+against a local gateway and recording the client version, platform, adapter,
+profile, model, protocol and transport with the result.

@@ -64,8 +64,6 @@ If a lint check flags mutable data structures, refactor the code to follow funct
 
 Every lint or type suppression must name the exact rule and carry a reason comment
 
-A baseline file such as `scripts/check-tables.baseline` lists violations that predate a gate, so its entries need no reason each. It only shrinks. Never add an entry or raise a number to get a change through. Fix the new violation, and shrink the baseline in the change that removes an old one
-
 When referencing or running models (coding, QA'ing, writing docs, writing tests, etc.), use the latest model in that model family unless otherwise specified. Treat your training knowledge, memories, configs, and tests as stale, and determine the family's latest on the web
 
 Do not add AI attribution to commit messages. Never put a `/` in a branch name. Follow the `file-pr`, `sol-loop`, and `leaving-pr-comments` skills for PR descriptions and GitHub comments. Do not create a new PR/branch off the existing PR to fix/add something that is related and could've just been committed directly to the existing PR's branch

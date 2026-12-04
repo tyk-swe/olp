@@ -55,13 +55,12 @@ func miniMaxPlanVendor() Vendor {
 
 func kimiCodeVendor() Vendor {
 	return Vendor{
-		Adapter:             codemode.AdapterKimiCode,
-		Name:                "Kimi Code",
-		profiles:            []string{codeplans.KimiProfile, codeplans.KimiCNProfile},
-		manifest:            codeplans.KimiManifest,
-		KeyGrant:            true,
-		credential:          keyCredential,
-		defaultCloakProfile: CloakProfileKimiCode,
+		Adapter:    codemode.AdapterKimiCode,
+		Name:       "Kimi Code",
+		profiles:   []string{codeplans.KimiProfile, codeplans.KimiCNProfile},
+		manifest:   codeplans.KimiManifest,
+		KeyGrant:   true,
+		credential: keyCredential,
 		endpoints: []Endpoint{
 			{ClientPath: "v1/messages", UpstreamPath: "v1/messages", Protocol: codemode.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1/chat/completions", Protocol: codemode.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},

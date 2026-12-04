@@ -311,10 +311,16 @@ func (s *mfaService) mfaRemove(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := s.checkMFARevision(r, tx, p); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return struct{}{}, err
 		}
+		var locked string
+		if err := tx.QueryRow(r.Context(), "SELECT id::text FROM olp.mfa_factors WHERE id=$1 AND user_id=$2 FOR UPDATE", id, p.ID).Scan(&locked); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, nil
+	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.access.ConsumeRecent(r, tx, p, "mfa_manage", ""); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

@@ -7,7 +7,6 @@
   import { formProblem } from '#lib/editing/validation.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
   import { emptyCalculatorForm, quoteRequest } from './calculatorUsage';
-  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
@@ -16,7 +15,6 @@
   import { quoteUsage, type PricingQuote } from '#lib/features/usage/quote.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
 
-  const services = useServiceCapabilities();
   const modes = [
     { value: 'route', label: 'Route' },
     { value: 'usage', label: 'Usage' }
@@ -36,17 +34,10 @@
 
   const routes = createQuery(() => ({
     ...routeQueries.all(),
-    enabled: services.gatewayAvailable,
     select: selectActiveRoutes
   }));
-  const providers = createQuery(() => ({
-    ...providerQueries.all(),
-    enabled: services.gatewayAvailable
-  }));
-  const projects = createQuery(() => ({
-    ...projectQueries.memberships(),
-    enabled: services.gatewayAvailable
-  }));
+  const providers = createQuery(providerQueries.all);
+  const projects = createQuery(projectQueries.memberships);
 
   $effect(() => {
     if (!routes.data?.some((item) => item.slug === route))
@@ -101,143 +92,140 @@
   }
 </script>
 
-{#if services.gatewayAvailable}
-  <section class="card calculator" aria-labelledby="calculator-title">
-    <h2 class="sr-only" id="calculator-title">Cost calculator</h2>
-    <p class="section-help">
-      Estimate the cost range of a route's attempts, or price usage numbers the
-      same way accounting records them.
-    </p>
-    <SegmentedRadioGroup
-      label="Calculator mode"
-      name="calculator-mode"
-      value={mode}
-      items={modes}
-      onChange={(value) => (mode = value === 'usage' ? 'usage' : 'route')}
-    />
+<section class="card calculator" aria-labelledby="calculator-title">
+  <h2 class="sr-only" id="calculator-title">Cost calculator</h2>
+  <p class="section-help">
+    Estimate the cost range of a route's attempts, or price usage numbers the
+    same way accounting records them.
+  </p>
+  <SegmentedRadioGroup
+    label="Calculator mode"
+    name="calculator-mode"
+    value={mode}
+    items={modes}
+    onChange={(value) => (mode = value === 'usage' ? 'usage' : 'route')}
+  />
 
-    {#if mode === 'route'}
-      <form
-        class="route-form"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void simulate();
-        }}
-      >
-        <div class="form-grid">
-          <label class="form-field full">
-            Route
-            <select bind:value={route}>
-              {#each routes.data ?? [] as option (option.id)}<option
-                  value={option.slug}
-                >
-                  {option.slug}
-                </option>{/each}
-            </select>
-          </label>
-          <label class="form-field">
-            Input tokens
-            <input
-              bind:value={routeInput}
-              inputmode="numeric"
-              placeholder="Counted estimate"
-            />
-          </label>
-          <label class="form-field">
-            Output token limit
-            <input
-              bind:value={routeOutput}
-              inputmode="numeric"
-              placeholder="Default reply allowance"
-            />
-          </label>
-        </div>
-        <div class="form-actions">
-          <button
-            class="button button-primary"
-            type="submit"
-            disabled={routeAction.busy}
-            aria-busy={routeAction.busy}
-          >
-            {routeAction.busy ? 'Simulating…' : 'Simulate'}
-          </button>
-        </div>
-      </form>
-      {#if routeAction.error}<p class="field-error" role="alert">
-          {routeAction.error}
-        </p>{/if}
-      {#if routeResult}
-        <ScrollTable label="Simulated target costs">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Target</th><th scope="col">Eligible</th><th
-                  class="num"
-                  scope="col"
-                >
-                  Minimum
-                </th><th class="num" scope="col">Maximum</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each routeResult as row (row.key)}<tr>
-                  <td>
-                    {row.title}<small>
-                      {row.credentialSlotId ?? 'Connection authentication'}
-                    </small>
-                  </td><td>
-                    {row.eligible
-                      ? 'Yes'
-                      : row.reason
-                        ? stateTitle(row.reason)
-                        : 'No'}
-                  </td><td class="num">
-                    {row.estimatedCost
-                      ? `${row.estimatedCost.minimum} ${row.estimatedCost.currency}`
-                      : '—'}
-                  </td><td class="num">
-                    {row.estimatedCost
-                      ? `${row.estimatedCost.maximum} ${row.estimatedCost.currency}`
-                      : '—'}
-                  </td>
-                </tr>{/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      {/if}
-    {:else}
-      <CalculatorUsageFields
-        bind:form
-        providers={providers.data ?? []}
-        projects={projects.data ?? []}
-        busy={quoteAction.busy}
-        onSubmit={runQuote}
-      />
-      {#if quoteAction.error}<p class="field-error" role="alert">
-          {quoteAction.error}
-        </p>{/if}
-      {#if quoteResult}
-        <dl class="detail-list" aria-label="Quote">
-          <dt>Cost</dt>
-          <dd>{quoteResult.cost ?? 'Unpriced'} {quoteResult.currency ?? ''}</dd>
-          <dt>List cost</dt>
-          <dd>{quoteResult.list_cost ?? '—'}</dd>
-          <dt>Charge</dt>
-          <dd>{quoteResult.charge ?? '—'}</dd>
-          {#if quoteResult.commitment}<dt>Commitment</dt>
-            <dd>
-              {quoteResult.commitment.amount} per {quoteResult.commitment
-                .period}
-            </dd>{/if}
-          {#if quoteResult.components.length}<dt>Components</dt>
-            <dd>{quoteResult.components.join(', ')}</dd>{/if}
-          {#if !quoteResult.complete}<dt>Completeness</dt>
-            <dd>Some dimensions have no rate.</dd>{/if}
-        </dl>
-      {/if}
+  {#if mode === 'route'}
+    <form
+      class="route-form"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void simulate();
+      }}
+    >
+      <div class="form-grid">
+        <label class="form-field full">
+          Route
+          <select bind:value={route}>
+            {#each routes.data ?? [] as option (option.id)}<option
+                value={option.slug}
+              >
+                {option.slug}
+              </option>{/each}
+          </select>
+        </label>
+        <label class="form-field">
+          Input tokens
+          <input
+            bind:value={routeInput}
+            inputmode="numeric"
+            placeholder="Counted estimate"
+          />
+        </label>
+        <label class="form-field">
+          Output token limit
+          <input
+            bind:value={routeOutput}
+            inputmode="numeric"
+            placeholder="Default reply allowance"
+          />
+        </label>
+      </div>
+      <div class="form-actions">
+        <button
+          class="button button-primary"
+          type="submit"
+          disabled={routeAction.busy}
+          aria-busy={routeAction.busy}
+        >
+          {routeAction.busy ? 'Simulating…' : 'Simulate'}
+        </button>
+      </div>
+    </form>
+    {#if routeAction.error}<p class="field-error" role="alert">
+        {routeAction.error}
+      </p>{/if}
+    {#if routeResult}
+      <ScrollTable label="Simulated target costs">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Target</th><th scope="col">Eligible</th><th
+                class="num"
+                scope="col"
+              >
+                Minimum
+              </th><th class="num" scope="col">Maximum</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each routeResult as row (row.key)}<tr>
+                <td>
+                  {row.title}<small>
+                    {row.credentialSlotId ?? 'Connection authentication'}
+                  </small>
+                </td><td>
+                  {row.eligible
+                    ? 'Yes'
+                    : row.reason
+                      ? stateTitle(row.reason)
+                      : 'No'}
+                </td><td class="num">
+                  {row.estimatedCost
+                    ? `${row.estimatedCost.minimum} ${row.estimatedCost.currency}`
+                    : '—'}
+                </td><td class="num">
+                  {row.estimatedCost
+                    ? `${row.estimatedCost.maximum} ${row.estimatedCost.currency}`
+                    : '—'}
+                </td>
+              </tr>{/each}
+          </tbody>
+        </table>
+      </ScrollTable>
     {/if}
-  </section>
-{/if}
+  {:else}
+    <CalculatorUsageFields
+      bind:form
+      providers={providers.data ?? []}
+      projects={projects.data ?? []}
+      busy={quoteAction.busy}
+      onSubmit={runQuote}
+    />
+    {#if quoteAction.error}<p class="field-error" role="alert">
+        {quoteAction.error}
+      </p>{/if}
+    {#if quoteResult}
+      <dl class="detail-list" aria-label="Quote">
+        <dt>Cost</dt>
+        <dd>{quoteResult.cost ?? 'Unpriced'} {quoteResult.currency ?? ''}</dd>
+        <dt>List cost</dt>
+        <dd>{quoteResult.list_cost ?? '—'}</dd>
+        <dt>Charge</dt>
+        <dd>{quoteResult.charge ?? '—'}</dd>
+        {#if quoteResult.commitment}<dt>Commitment</dt>
+          <dd>
+            {quoteResult.commitment.amount} per {quoteResult.commitment.period}
+          </dd>{/if}
+        {#if quoteResult.components.length}<dt>Components</dt>
+          <dd>{quoteResult.components.join(', ')}</dd>{/if}
+        {#if !quoteResult.complete}<dt>Completeness</dt>
+          <dd>Some dimensions have no rate.</dd>{/if}
+      </dl>
+    {/if}
+  {/if}
+</section>
 
 <style>
   .calculator {

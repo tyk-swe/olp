@@ -1,10 +1,24 @@
-import { captureResult, type Result } from '#lib/editing/result.js';
+import { captureResult } from '#lib/editing/result.js';
+import { formProblem, type Validation } from '#lib/editing/validation.js';
+import { errorMessage } from '#lib/management/http.js';
 
 export type InstallationBookmark = { name: string; origin: string };
 const storageKey = 'olp.installations.v1';
 
-export function installationOrigin(value: string): string {
-  const url = new URL(value);
+const ORIGIN_ERROR =
+  'Use an HTTPS installation origin, or HTTP on loopback, without a path or credentials.';
+
+function parseOriginUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+export function installationOrigin(value: string): Validation<string, never> {
+  const url = parseOriginUrl(value);
+  if (!url) return formProblem(ORIGIN_ERROR);
   const loopback =
     url.hostname === 'localhost' ||
     url.hostname === '[::1]' ||
@@ -17,23 +31,22 @@ export function installationOrigin(value: string): string {
     url.pathname !== '/' ||
     (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
   ) {
-    throw new Error(
-      'Use an HTTPS installation origin, or HTTP on loopback, without a path or credentials.'
-    );
+    return formProblem(ORIGIN_ERROR);
   }
-  return url.origin;
+  return { ok: true, value: url.origin };
 }
 
 export function bookmarkOrigin(
   value: string,
   current: string,
   bookmarks: InstallationBookmark[]
-): string {
+): Validation<string, never> {
   const target = installationOrigin(value);
-  const hostname = new URL(target).hostname;
+  if (!target.ok) return target;
+  const hostname = new URL(target.value).hostname;
   for (const origin of [current, ...bookmarks.map((entry) => entry.origin)]) {
-    if (origin !== target && new URL(origin).hostname === hostname) {
-      throw new Error(
+    if (origin !== target.value && new URL(origin).hostname === hostname) {
+      return formProblem(
         'Use a distinct hostname for each installation. Browser cookies are shared across ports on the same hostname.'
       );
     }
@@ -56,10 +69,11 @@ export function readInstallations(
       )
         return [];
       const name = entry.name.trim();
-      const origin = installationOrigin(entry.origin);
-      if (!name || name.length > 100 || seen.has(origin)) return [];
-      seen.add(origin);
-      return [{ name, origin }];
+      const parsed = installationOrigin(entry.origin);
+      if (!parsed.ok || !name || name.length > 100 || seen.has(parsed.value))
+        return [];
+      seen.add(parsed.value);
+      return [{ name, origin: parsed.value }];
     });
   } catch {
     return [];
@@ -76,19 +90,14 @@ export function saveInstallations(
 export function storedBookmarks(
   storage: () => Pick<Storage, 'getItem'>,
   current: string
-): Result<InstallationBookmark[]> {
-  return captureResult(() => {
-    const kept: InstallationBookmark[] = [];
-    for (const entry of readInstallations(storage())) {
-      try {
-        bookmarkOrigin(entry.origin, current, kept);
-        kept.push(entry);
-      } catch {
-        /* Ignore stale bookmarks that would share installation cookies. */
-      }
-    }
-    return kept;
-  });
+): Validation<InstallationBookmark[], never> {
+  const loaded = captureResult(() => readInstallations(storage()));
+  if (!loaded.ok) return formProblem(errorMessage(loaded.error));
+  const kept: InstallationBookmark[] = [];
+  for (const entry of loaded.value) {
+    if (bookmarkOrigin(entry.origin, current, kept).ok) kept.push(entry);
+  }
+  return { ok: true, value: kept };
 }
 
 export function addBookmark(
@@ -97,31 +106,30 @@ export function addBookmark(
   bookmarks: InstallationBookmark[],
   name: string,
   url: string
-): Result<InstallationBookmark[]> {
-  return captureResult(() => {
-    const target = bookmarkOrigin(url, current, bookmarks);
-    const label = name.trim();
-    if (!label || label.length > 100)
-      throw new Error('Use a name of 1–100 characters.');
-    const next = [
-      ...bookmarks.filter((entry) => entry.origin !== target),
-      { name: label, origin: target }
-    ];
-    if (next.length > 20)
-      throw new Error('Keep at most 20 installation bookmarks.');
-    saveInstallations(storage(), next);
-    return next;
-  });
+): Validation<InstallationBookmark[], never> {
+  const target = bookmarkOrigin(url, current, bookmarks);
+  if (!target.ok) return target;
+  const label = name.trim();
+  if (!label || label.length > 100)
+    return formProblem('Use a name of 1–100 characters.');
+  const next = [
+    ...bookmarks.filter((entry) => entry.origin !== target.value),
+    { name: label, origin: target.value }
+  ];
+  if (next.length > 20)
+    return formProblem('Keep at most 20 installation bookmarks.');
+  const saved = captureResult(() => saveInstallations(storage(), next));
+  if (!saved.ok) return formProblem(errorMessage(saved.error));
+  return { ok: true, value: next };
 }
 
 export function removeBookmark(
   storage: () => Pick<Storage, 'setItem'>,
   bookmarks: InstallationBookmark[],
   target: string
-): Result<InstallationBookmark[]> {
-  return captureResult(() => {
-    const next = bookmarks.filter((entry) => entry.origin !== target);
-    saveInstallations(storage(), next);
-    return next;
-  });
+): Validation<InstallationBookmark[], never> {
+  const next = bookmarks.filter((entry) => entry.origin !== target);
+  const saved = captureResult(() => saveInstallations(storage(), next));
+  if (!saved.ok) return formProblem(errorMessage(saved.error));
+  return { ok: true, value: next };
 }

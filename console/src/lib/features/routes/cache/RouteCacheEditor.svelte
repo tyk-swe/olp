@@ -1,7 +1,6 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
-  import { readResult } from '#lib/editing/result.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { listRoutes } from '#lib/domain/routes/api.js';
   import type { RouteDraftEditorState } from '../routeDraftEditor.svelte.js';
@@ -41,8 +40,9 @@
   const locked = $derived(!editor.canManage || Boolean(editor.busy));
   let status = $state<components['schemas']['CacheStatistics'] | null>(null);
   const purgeAction = useAction();
-  let refreshing = $state(false);
-  let problem = $state('');
+  const refreshAction = useAction();
+  const refreshing = $derived(refreshAction.busy);
+  const problem = $derived(purgeAction.error || refreshAction.error);
 
   function setMode(mode: string) {
     editor.behavior.cache =
@@ -86,15 +86,17 @@
     editor.touch();
   }
   async function refresh() {
-    refreshing = true;
-    problem = '';
-    const result = await readResult(() => cacheStatistics(editor.slug));
-    refreshing = false;
-    if (!result.ok) problem = errorMessage(result.error);
-    else status = result.value;
+    purgeAction.dismiss();
+    await refreshAction.run(
+      () => cacheStatistics(editor.slug),
+      (value) => {
+        status = value;
+      },
+      { key: 'refresh', failure: (error) => errorMessage(error) }
+    );
   }
   async function purge() {
-    problem = '';
+    refreshAction.dismiss();
     await purgeAction.run(
       async () => {
         const routes = await listRoutes();
@@ -107,8 +109,7 @@
         await purgeCache({ route_id: route.id });
         return cacheStatistics(editor.slug);
       },
-      (statistics, current) => {
-        if (!current()) return;
+      (statistics) => {
         if (!statistics) {
           purgeAction.check(
             formProblem('Publish this route before purging its cache.')
@@ -120,7 +121,6 @@
       },
       { failure: (error) => errorMessage(error) }
     );
-    problem = purgeAction.error;
   }
 </script>
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/toolidentity"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -31,7 +32,7 @@ func validProviderKind(value string) bool { return contract.ProviderKind(value).
 // rates plus the revision currency.
 func validatePrices(prices []rates.Price, normalizer Normalizer) ([]rates.Price, string, error) {
 	if len(prices) < 1 || len(prices) > MaxRevisionPrices {
-		return nil, "", invalid("prices",
+		return nil, "", problem.Invalid("prices",
 			"A pricing revision must contain 1–"+strconv.Itoa(MaxRevisionPrices)+" entries.")
 	}
 	normalized := make([]rates.Price, 0, len(prices))
@@ -45,11 +46,11 @@ func validatePrices(prices []rates.Price, normalizer Normalizer) ([]rates.Price,
 		if currency == "" {
 			currency = entry.Currency
 		} else if currency != entry.Currency {
-			return nil, "", invalid("prices", "A pricing revision cannot mix currencies.")
+			return nil, "", problem.Invalid("prices", "A pricing revision cannot mix currencies.")
 		}
 		key := dimensionKey(entry)
 		if dimensions[key] {
-			return nil, "", invalid("prices",
+			return nil, "", problem.Invalid("prices",
 				"A pricing revision cannot repeat the same scoped dimensions.")
 		}
 		dimensions[key] = true
@@ -67,16 +68,11 @@ func optional(value *string) string {
 	return *value
 }
 
-func normalizePrice(price rates.Price, normalizer Normalizer) (rates.Price, error) {
+func clonePrice(price rates.Price) rates.Price {
 	entry := price
 	entry.Model = strings.TrimSpace(price.Model)
 	entry.Currency = strings.ToUpper(strings.TrimSpace(price.Currency))
-	// Validation writes normalized values back into the entry, so clone the
-	// structured components rather than writing through to the caller's.
 	entry.ContainerPerSession = maps.Clone(price.ContainerPerSession)
-	if err := normalizeContainerRates(entry.ContainerPerSession); err != nil {
-		return rates.Price{}, err
-	}
 	if price.ToolCalls != nil {
 		entry.ToolCalls = maps.Clone(price.ToolCalls)
 	}
@@ -96,66 +92,93 @@ func normalizePrice(price rates.Price, normalizer Normalizer) (rates.Price, erro
 		windows.Periods = slices.Clone(price.Windows.Periods)
 		entry.Windows = &windows
 	}
+	return entry
+}
+
+func validatePriceScope(entry *rates.Price, normalizer Normalizer) error {
 	if !validProviderKind(entry.ProviderKind) {
-		return rates.Price{}, invalid("prices", "Use a supported provider kind.")
+		return problem.Invalid("prices", "Use a supported provider kind.")
 	}
 	if !usage.ValidOperation(entry.Operation) {
-		return rates.Price{}, invalid("prices", "Use a supported pricing operation.")
+		return problem.Invalid("prices", "Use a supported pricing operation.")
 	}
 	if entry.VendorID != nil {
 		vendor := strings.TrimSpace(*entry.VendorID)
 		kind, known := normalizer.vendorKind(vendor)
 		if !known || kind != entry.ProviderKind {
-			return rates.Price{}, invalid("prices", "The pricing vendor must match the connector.")
+			return problem.Invalid("prices", "The pricing vendor must match the connector.")
 		}
 		entry.VendorID = &vendor
 	}
 	if entry.ProviderID != nil {
 		id, err := ids.Parse(*entry.ProviderID)
 		if err != nil {
-			return rates.Price{}, invalid("prices", "Use a valid provider identifier.")
+			return problem.Invalid("prices", "Use a valid provider identifier.")
 		}
 		entry.ProviderID = &id
 	} else if entry.ProviderKind == "plugin" {
-		// No list price applies to plugin providers, which may front any
-		// upstream on any terms; the operator prices each one.
-		return rates.Price{}, invalid("prices", "Scope a plugin provider's price to that provider.")
+		return problem.Invalid("prices", "Scope a plugin provider's price to that provider.")
 	}
 	if entry.Model == "" || !pricingpolicy.ValidCurrency(entry.Currency) {
-		return rates.Price{}, invalid("prices",
+		return problem.Invalid("prices",
 			"Pricing entries require a model and a three-letter ISO currency.")
 	}
+	return nil
+}
+
+func validatePriceRates(entry rates.Price) error {
 	if entry.InputPerMillion == nil && entry.OutputPerMillion == nil && entry.UnitPrice == nil &&
-		entry.PerRequest == nil && len(entry.ToolCalls) == 0 && entry.TrainingPerMillion == nil && entry.StoragePerGiBDay == nil && entry.CacheStoragePerMillionTokenHour == nil && len(entry.ContainerPerSession) == 0 &&
-		entry.AudioInputPerMillion == nil && entry.AudioOutputPerMillion == nil &&
-		entry.ImageInputPerMillion == nil && entry.ImageOutputPerMillion == nil {
-		return rates.Price{}, invalid("prices", "Pricing entries require at least one rate.")
+		entry.PerRequest == nil && len(entry.ToolCalls) == 0 && entry.TrainingPerMillion == nil &&
+		entry.StoragePerGiBDay == nil && entry.CacheStoragePerMillionTokenHour == nil &&
+		len(entry.ContainerPerSession) == 0 && entry.AudioInputPerMillion == nil &&
+		entry.AudioOutputPerMillion == nil && entry.ImageInputPerMillion == nil && entry.ImageOutputPerMillion == nil {
+		return problem.Invalid("prices", "Pricing entries require at least one rate.")
 	}
-	// A cached rate prices a share of the input count; without an input rate
-	// there is nothing for it to discount.
 	if entry.CachedInputPerMillion != nil && entry.InputPerMillion == nil {
-		return rates.Price{}, invalid("prices",
+		return problem.Invalid("prices",
 			"A cached input rate requires an input rate to discount.")
 	}
 	if entry.InputPerMillion == nil && (entry.CacheWriteInputPerMillion != nil ||
 		entry.CacheWrite5MInputPerMillion != nil || entry.CacheWrite1HInputPerMillion != nil) {
-		return rates.Price{}, invalid("prices",
+		return problem.Invalid("prices",
 			"A cache write rate requires an input rate.")
 	}
+	return nil
+}
+
+func normalizePriceAmounts(entry *rates.Price) error {
 	for _, amount := range []*string{entry.InputPerMillion, entry.CachedInputPerMillion,
 		entry.OutputPerMillion, entry.UnitPrice, entry.CacheWriteInputPerMillion,
 		entry.CacheWrite5MInputPerMillion, entry.CacheWrite1HInputPerMillion,
 		entry.AudioInputPerMillion, entry.CachedAudioInputPerMillion, entry.AudioOutputPerMillion,
 		entry.ImageInputPerMillion, entry.CachedImageInputPerMillion, entry.ImageOutputPerMillion,
-		entry.PerRequest, entry.BatchMultiplier, entry.TrainingPerMillion, entry.StoragePerGiBDay, entry.CacheStoragePerMillionTokenHour} {
+		entry.PerRequest, entry.BatchMultiplier, entry.TrainingPerMillion, entry.StoragePerGiBDay,
+		entry.CacheStoragePerMillionTokenHour} {
 		if amount == nil {
 			continue
 		}
 		value, err := normalizePriceAmount(*amount)
 		if err != nil {
-			return rates.Price{}, err
+			return err
 		}
 		*amount = value
+	}
+	return nil
+}
+
+func normalizePrice(price rates.Price, normalizer Normalizer) (rates.Price, error) {
+	entry := clonePrice(price)
+	if err := normalizeContainerRates(entry.ContainerPerSession); err != nil {
+		return rates.Price{}, err
+	}
+	if err := validatePriceScope(&entry, normalizer); err != nil {
+		return rates.Price{}, err
+	}
+	if err := validatePriceRates(entry); err != nil {
+		return rates.Price{}, err
+	}
+	if err := normalizePriceAmounts(&entry); err != nil {
+		return rates.Price{}, err
 	}
 	if err := normalizeToolCallFees(entry.ToolCalls); err != nil {
 		return rates.Price{}, err
@@ -175,12 +198,12 @@ func normalizeToolCallFees(calls map[string]string) error {
 		return nil
 	}
 	if len(calls) < 1 || len(calls) > usage.MaxToolCalls {
-		return invalid("prices",
+		return problem.Invalid("prices",
 			"Tool call fees name 1–"+strconv.Itoa(usage.MaxToolCalls)+" tools.")
 	}
 	for tool, fee := range calls {
 		if !toolidentity.ValidMeteredName(tool) {
-			return invalid("prices", "A tool call fee name is malformed.")
+			return problem.Invalid("prices", "A tool call fee name is malformed.")
 		}
 		value, err := normalizePriceAmount(fee)
 		if err != nil {
@@ -221,20 +244,20 @@ func normalizeTiers(tiers []rates.PriceTier, entry *rates.Price) error {
 		return nil
 	}
 	if len(tiers) < 1 || len(tiers) > pricingpolicy.MaxTiers {
-		return invalid("prices",
+		return problem.Invalid("prices",
 			"Pricing tiers name 1–"+strconv.Itoa(pricingpolicy.MaxTiers)+" thresholds.")
 	}
 	previous := int64(0)
 	for i := range tiers {
 		tier := &tiers[i]
 		if tier.AboveInputTokens <= previous {
-			return invalid("prices",
+			return problem.Invalid("prices",
 				"Pricing tiers require strictly increasing positive input thresholds.")
 		}
 		previous = tier.AboveInputTokens
 		for _, pair := range perMillionRates(entry, tier) {
 			if (*pair[0] == nil) != (*pair[1] == nil) {
-				return invalid("prices",
+				return problem.Invalid("prices",
 					"A pricing tier must carry the same per-million rates as its entry.")
 			}
 			if *pair[1] == nil {
@@ -258,10 +281,10 @@ func normalizeWindows(windows *rates.PriceWindows) error {
 		return nil
 	}
 	if _, err := time.LoadLocation(windows.TimeZone); err != nil {
-		return invalid("prices", "The pricing window time zone is unknown.")
+		return problem.Invalid("prices", "The pricing window time zone is unknown.")
 	}
 	if len(windows.Periods) < 1 || len(windows.Periods) > pricingpolicy.MaxWindowPeriods {
-		return invalid("prices",
+		return problem.Invalid("prices",
 			"Pricing windows name 1–"+strconv.Itoa(pricingpolicy.MaxWindowPeriods)+" periods.")
 	}
 	type span struct{ start, end int }
@@ -270,14 +293,14 @@ func normalizeWindows(windows *rates.PriceWindows) error {
 		period := &windows.Periods[i]
 		start, validStart := pricingpolicy.WindowMinutes(period.Start, false)
 		if !validStart {
-			return invalid("prices", "A pricing window start must be a time between 00:00 and 23:59.")
+			return problem.Invalid("prices", "A pricing window start must be a time between 00:00 and 23:59.")
 		}
 		end, validEnd := pricingpolicy.WindowMinutes(period.End, true)
 		if !validEnd {
-			return invalid("prices", "A pricing window end must be a time between 00:01 and 24:00.")
+			return problem.Invalid("prices", "A pricing window end must be a time between 00:01 and 24:00.")
 		}
 		if end <= start {
-			return invalid("prices", "A pricing window end must fall after its start.")
+			return problem.Invalid("prices", "A pricing window end must fall after its start.")
 		}
 		multiplier, err := normalizePriceAmount(period.Multiplier)
 		if err != nil {
@@ -285,17 +308,17 @@ func normalizeWindows(windows *rates.PriceWindows) error {
 		}
 		period.Multiplier = multiplier
 		if len(period.Days) < 1 || len(period.Days) > 7 {
-			return invalid("prices", "A pricing window period names the days it applies on.")
+			return problem.Invalid("prices", "A pricing window period names the days it applies on.")
 		}
 		seen := map[int]bool{}
 		for _, day := range period.Days {
 			if day < 1 || day > 7 || seen[day] {
-				return invalid("prices", "A pricing window period names unique ISO weekdays.")
+				return problem.Invalid("prices", "A pricing window period names unique ISO weekdays.")
 			}
 			seen[day] = true
 			for _, other := range days[day] {
 				if start < other.end && other.start < end {
-					return invalid("prices", "Pricing window periods must not overlap on a shared day.")
+					return problem.Invalid("prices", "Pricing window periods must not overlap on a shared day.")
 				}
 			}
 			days[day] = append(days[day], span{start, end})
@@ -308,17 +331,17 @@ func normalizePriceAmount(value string) (string, error) {
 	if normalized, ok := pricingpolicy.NormalizeAmount(value); ok {
 		return normalized, nil
 	}
-	return "", invalid("prices",
+	return "", problem.Invalid("prices",
 		"Rates must be non-negative decimals with at most 12 integer and 12 fractional digits.")
 }
 
 func normalizeContainerRates(rates map[string]string) error {
 	if len(rates) > pricingpolicy.MaxContainerTiers {
-		return invalid("container_per_session", "At most sixteen memory tiers may be priced.")
+		return problem.Invalid("container_per_session", "At most sixteen memory tiers may be priced.")
 	}
 	for tier, fee := range rates {
 		if !pricingpolicy.ValidContainerTier(tier) {
-			return invalid("container_per_session", "Use a native memory tier such as 1g or 4g.")
+			return problem.Invalid("container_per_session", "Use a native memory tier such as 1g or 4g.")
 		}
 		normalized, err := normalizePriceAmount(fee)
 		if err != nil {

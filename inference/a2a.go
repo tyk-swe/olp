@@ -1,25 +1,9 @@
 package inference
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 )
-
-type A2AVersion string
-
-const (
-	A2AVersion03 A2AVersion = "0.3"
-	A2AVersion10 A2AVersion = "1.0"
-)
-
-func WithA2AVersion(version A2AVersion) RequestEditorFn {
-	return func(_ context.Context, request *http.Request) error {
-		request.Header.Set("A2A-Version", string(version))
-		return nil
-	}
-}
 
 type A2ANumericID json.Number
 

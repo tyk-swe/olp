@@ -90,7 +90,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fields.purpose != "batch" {
-		s.kernel.UploadRetainedFile(w, r, x, authority, route, fields.file, fields.purpose, fields.extra)
+		s.uploadRetainedFile(w, r, x, authority, route, fields.file, fields.purpose, fields.extra)
 		return
 	}
 	s.uploadBatchFile(w, r, x, authority, route, form, fields)

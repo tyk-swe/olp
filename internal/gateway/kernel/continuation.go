@@ -20,6 +20,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/providerinvoke"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -274,7 +275,7 @@ func (s *Server) validateToolDelivery(delivery interaction.Delivery) error {
 		}
 	}
 	if int64(len(delivery.Body)) > s.Config.MaxResponseBytes {
-		return ErrResponseTooLarge
+		return providerinvoke.ErrResponseTooLarge
 	}
 	return nil
 }

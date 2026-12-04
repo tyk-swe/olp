@@ -158,7 +158,7 @@ func upstreamResponseError(resp *http.Response) *wire.UpstreamError {
 	if resp == nil || resp.Body == nil {
 		return nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, ErrorBodyLimit))
 	if err != nil {
 		return nil
@@ -219,7 +219,7 @@ func (s *Server) DoPinnedAuxPost(ctx context.Context, x *Call, p *Pin, endpoint 
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, ErrorBodyLimit))
 	return resp.StatusCode, nil
 }
@@ -293,7 +293,7 @@ func (s *Server) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *
 	}
 	state.status, fact.Status = resp.StatusCode, resp.StatusCode
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		nativeError := x.redacted(upstreamResponseError(resp))
 		evidence := state.evidence()
 		evidence.Error = nativeError

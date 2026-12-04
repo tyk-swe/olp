@@ -23,7 +23,7 @@ func withPoolTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -131,4 +131,35 @@ func keepSCIMManagers(ctx context.Context, tx pgx.Tx, projects []string) error {
 		err = problem.Fail(409, "last_project_manager", "Keep at least one project manager.")
 	}
 	return err
+}
+
+func ensureRemainingSignIn(r *http.Request, tx pgx.Tx, s *access.Server, p authz.Principal) error {
+	var local bool
+	var management string
+	err := tx.QueryRow(r.Context(), "SELECT password_hash IS NOT NULL AND $2 AND COALESCE((SELECT value='true' FROM olp.settings WHERE key='auth.local_login_enabled'),true), role_management FROM olp.users WHERE id=$1", p.ID, !s.LocalLoginDisabled()).Scan(&local, &management)
+	if err != nil {
+		return err
+	}
+	if local && management != "oidc" && management != "saml" {
+		return nil
+	}
+	if management != "saml" {
+		usableOIDC, err := usableOIDCIdentities(r, tx, p, management != "oidc")
+		if err != nil {
+			return err
+		}
+		if len(usableOIDC) > 0 {
+			return nil
+		}
+	}
+	if management != "oidc" {
+		usableSAML, err := usableSAMLIdentitiesFor(r.Context(), tx, p.ID, p.Role, management)
+		if err != nil {
+			return err
+		}
+		if len(usableSAML) > 0 {
+			return nil
+		}
+	}
+	return problem.Fail(409, "last_sign_in_method", "Keep at least one usable sign-in method.")
 }

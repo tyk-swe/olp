@@ -6,8 +6,7 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
 
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
   import { retiringTargets } from '#lib/features/routes/routeTargetModel.js';
@@ -28,15 +27,12 @@
   import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import type { RouteListState } from '#lib/features/routes/routeListState.js';
 
-  const retireRouteIntent = useMutationIntent();
-
   let { listState = $bindable() }: { listState: RouteListState } = $props();
   const access = useRole();
-  const canManage = $derived(access.can('routes.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/route-drafts'));
   const queryClient = useQueryClient();
-  const retireAction = useAction();
-  const retiring = $derived(retireAction.key || null);
-  let retireError = $state<string | null>(null);
+  const retireMutation = useMutation();
+  const retiring = $derived(retireMutation.key || null);
 
   const drafts = createQuery(() => {
     const cursor = listState.draft.cursor;
@@ -74,23 +70,17 @@
       }))
     )
       return;
-    retireError = null;
-    await retireAction.run(
-      () =>
-        retireRouteIntent.submit(
-          [item.id, item.etag] as const,
-          (input, requestId) => retireRoute(...input, requestId)
-        ),
-      async (_, current) => {
+    await retireMutation.submit(
+      [item.id, item.etag] as const,
+      (input, requestId) => retireRoute(...input, requestId),
+      async () => {
         await queryClient.invalidateQueries({ queryKey: routeKeys.lists });
-        if (!current()) return;
       },
       {
         key: item.id,
         failure: (error) => `${item.slug}: ${errorMessage(error)}`
       }
     );
-    retireError = retireAction.error;
   }
 </script>
 
@@ -130,9 +120,9 @@
   >
     <h2 id="published-routes-heading">Published routes</h2>
     <!-- Active routes and drafts come from separate endpoints; one failing must not hide the other. -->
-    {#if retireError}
+    {#if retireMutation.error}
       <div class="retire-error">
-        <Callout tone="danger">{retireError}</Callout>
+        <Callout tone="danger">{retireMutation.error}</Callout>
       </div>
     {/if}
     <QueryView

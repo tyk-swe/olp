@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
-  import { errorMessage } from '#lib/management/http.js';
   import { OVERVIEW } from '#lib/shell/navigationTree/pinned.js';
   import {
     addBookmark,
@@ -40,7 +39,8 @@
       bookmarkURL
     );
     if (!result.ok) {
-      error = errorMessage(result.error);
+      error =
+        result.formError ?? 'The installation bookmark could not be saved.';
       return;
     }
     bookmarks = result.value;
@@ -50,7 +50,8 @@
   function remove(target: string) {
     const result = removeBookmark(() => window.localStorage, bookmarks, target);
     if (!result.ok) {
-      error = errorMessage(result.error);
+      error =
+        result.formError ?? 'The installation bookmark could not be removed.';
       return;
     }
     bookmarks = result.value;
@@ -67,10 +68,12 @@
 
   function switchTo(target: string) {
     if (target === origin) return;
-
-    window.location.assign(
-      bookmarkOrigin(target, origin, bookmarks) + OVERVIEW.href
-    );
+    const next = bookmarkOrigin(target, origin, bookmarks);
+    if (!next.ok) {
+      error = next.formError ?? 'This installation bookmark is invalid.';
+      return;
+    }
+    window.location.assign(next.value + OVERVIEW.href);
   }
 </script>
 

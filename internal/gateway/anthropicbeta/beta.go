@@ -14,6 +14,20 @@ import (
 
 const maxBetaBytes = 2048
 
+func NeedsFold(header http.Header) bool {
+	return len(header["Anthropic-Beta"]) > 1
+}
+
+func FoldHeader(header http.Header) {
+	if values := header.Values("Anthropic-Beta"); len(values) > 1 {
+		header.Set("Anthropic-Beta", strings.Join(values, ","))
+	}
+}
+
+func HasHeader(header http.Header) bool {
+	return len(header.Values("Anthropic-Beta")) > 0
+}
+
 func parseHeader(header http.Header) (beta string, ok bool) {
 	beta = strings.Join(header.Values("Anthropic-Beta"), ",")
 	return beta, len(beta) <= maxBetaBytes && httpguts.ValidHeaderFieldValue(beta)
@@ -66,9 +80,7 @@ func Check(strict bool, sourceFamily wire.Format, semanticHeaders http.Header, t
 	return nil
 }
 
-// Forward applies a caller's Anthropic-Beta header to a compatible upstream
-// target, merging it with any provider-published betas on profiled connectors.
-func Forward(header http.Header, sourceFamily, encodedWire wire.Format, semanticHeaders http.Header, cfg connectors.Config) connectors.Config {
+func Forward(sourceFamily, encodedWire wire.Format, semanticHeaders http.Header, cfg connectors.Config) connectors.Config {
 	if encodedWire != sourceFamily || !isAnthropicSource(sourceFamily) || len(semanticHeaders.Values("Anthropic-Beta")) == 0 || !cfg.TakesAnthropicBeta() {
 		return cfg
 	}
@@ -78,10 +90,6 @@ func Forward(header http.Header, sourceFamily, encodedWire wire.Format, semantic
 	}
 	beta, ok := mergeFor(cfg, caller)
 	if !ok {
-		return cfg
-	}
-	if cfg.ProfileID == "" {
-		header.Set("Anthropic-Beta", beta)
 		return cfg
 	}
 	return cfg.WithSemanticHeader("Anthropic-Beta", beta)

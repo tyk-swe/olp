@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -41,20 +42,20 @@ func parseOwner(kind string, id *string) (Owner, error) {
 	switch ownerKind(kind) {
 	case ownerInstallation:
 		if id != nil {
-			return Owner{}, invalid("owner.id", "The installation card takes no owner id.")
+			return Owner{}, problem.Invalid("owner.id", "The installation card takes no owner id.")
 		}
 		return InstallationOwner(), nil
 	case ownerOrganization, ownerProject:
 		if id == nil {
-			return Owner{}, invalid("owner.id", "Name the "+kind+".")
+			return Owner{}, problem.Invalid("owner.id", "Name the "+kind+".")
 		}
 		parsed, err := ids.Parse(*id)
 		if err != nil {
-			return Owner{}, invalid("owner.id", "Use a valid identifier.")
+			return Owner{}, problem.Invalid("owner.id", "Use a valid identifier.")
 		}
 		return Owner{kind: ownerKind(kind), id: parsed}, nil
 	default:
-		return Owner{}, invalid("owner.kind", "Use installation, organization or project.")
+		return Owner{}, problem.Invalid("owner.kind", "Use installation, organization or project.")
 	}
 }
 
@@ -73,7 +74,7 @@ func ownerExists(ctx context.Context, q database.Queryer, owner Owner) error {
 		return fmt.Errorf("read rate card owner: %w", err)
 	}
 	if !exists {
-		return invalid("owner.id", "No such "+string(owner.kind)+".")
+		return problem.Invalid("owner.id", "No such "+string(owner.kind)+".")
 	}
 	return nil
 }

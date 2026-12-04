@@ -69,7 +69,7 @@ func (row slotRow) published(authMode connectors.AuthMode) routing.RevisionSlot 
 	slot := routing.Slot{
 		ID: row.ID, Name: row.Name, Enabled: row.Enabled, Priority: row.Priority, Weight: row.Weight,
 		AllowedModels: row.Restrictions.AllowedModels, AllowedRoutes: row.Restrictions.AllowedRoutes, AllowedAPIKeys: row.Restrictions.AllowedAPIKeys,
-		Limits: row.Limits.Serving(),
+		Limits: row.Limits,
 	}
 	var principal string
 	if connectors.SecretRequired(authMode) {

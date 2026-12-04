@@ -1,8 +1,5 @@
 import { formatInteger, formatSignedPercent } from '#lib/format.js';
 
-/** The totals every usage report carries about admission estimates. They cover
- * only the attempts that had both an estimate and reported input usage, so the
- * two token sums are over the same attempts and compare directly. */
 export type EstimateTotals = {
   estimated_input_tokens: string;
   reported_input_tokens: string;
@@ -10,27 +7,13 @@ export type EstimateTotals = {
 };
 
 export type EstimatePresentation = {
-  /** The signed error as text: `+3.2%` when admission over-estimated, `-3.2%`
-   * when it under-estimated, a dash when there is nothing to compare. */
   error: string;
-  /** The same finding in words, for readers who cannot rely on a sign. */
   note: string;
-  /** The two sums behind the error, estimated then reported, in full: compact
-   * figures would hide the difference they exist to show. */
   comparison: string;
-  /** How many attempts the error is drawn from. */
   sample: string;
-  /** Whether any attempt had both an estimate and reported input usage, which
-   * is when the sums and the sample are worth showing. An error can still be
-   * unknown then, if the providers reported no input at all. */
   hasSample: boolean;
 };
 
-/**
- * The estimation error as a ratio: (estimated − reported) / reported. Null when
- * no attempt could be compared. A range with no reported input has no
- * denominator, so it has no error rather than an infinite one.
- */
 export function estimationError(totals: EstimateTotals): number | null {
   const estimated = Number(totals.estimated_input_tokens);
   const reported = Number(totals.reported_input_tokens);

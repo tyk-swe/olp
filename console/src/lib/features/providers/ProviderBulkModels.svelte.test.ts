@@ -15,7 +15,12 @@ function connection(
   return {
     capability_count: 0,
     certified_capability_count: 0,
-    configuration: { kind, auth_mode: 'api_key' },
+    configuration: {
+      kind,
+      auth_mode: 'api_key',
+      profile_id: kind === 'openai' ? 'openai-chat' : 'compatible-chat',
+      profile_revision: '1'
+    },
     connector_ready: false,
     created_at: '2026-01-01T00:00:00Z',
     enabled_model_count: 0,

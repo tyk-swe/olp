@@ -112,7 +112,7 @@ Secret files must be regular files with mode `0400`, `0440`, `0600`, or `0640`. 
 | `OLP_MASTER_KEY_FILE` | `all`, `control`, `worker`, any `gateway` reading database-encrypted credentials, `doctor`, `master-key` | JSON master-key ring shown below. Also supports [workload-identity wrapped keys](external-secrets.md). |
 | `OLP_AUTH_HMAC_KEY_FILE` | `all`, `gateway`, `control`, `worker`, `doctor`, `master-key` | 32 random bytes encoded as hexadecimal or standard base64. |
 | `OLP_BOOTSTRAP_TOKEN_FILE` | First-owner setup on `all` or `control` | Random 32 to 256 byte token for one-time owner setup. Read on every setup attempt so it can be mounted after startup or removed after setup. A missing, unreadable, or wrongly sized file makes setup report that no token is configured. The final path component must be a regular file, so projected Kubernetes Secrets should point under `..data`. |
-| `OLP_OTLP_HEADERS_FILE` | Traced `all`, `gateway`, `control`, or `worker` | Optional JSON object of OTLP exporter headers. |
+| `OLP_OTLP_HEADERS_FILE` | Traced `all`, `gateway`, or `control` | Optional JSON object of OTLP exporter headers. |
 
 ```json
 {

@@ -25,7 +25,7 @@ func (s *Store) Reserve(ctx context.Context, input Reservation) (Record, error) 
 	if err != nil {
 		return Record{}, storeError(err)
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	if _, err = tx.Exec(ctx, "SELECT id FROM olp.providers WHERE id = $1 FOR SHARE", input.ProviderID); err != nil {
 		return Record{}, storeError(err)
 	}

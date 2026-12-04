@@ -228,24 +228,6 @@ func (x *Call) preparedEstimate(model string, effective requestSummary) (admitte
 	return admitted, demandOf(to)
 }
 
-// automatic reports that a provider is sent the caller's request with its own
-// parameter defaults applied, and nothing a profile, a strict contract or a
-// guardrail would rewrite.
-func (x *Call) automatic(provider *routing.Provider) bool {
-	return provider.ProfileID == "" && x.family != wire.Completions && !x.Strict() && x.guard.engine == nil
-}
-
-type encodedRequest struct {
-	document oif.Document
-	wire     wire.Format
-	output   effectiveOutput
-}
-
-type effectiveOutput struct {
-	output     *int64
-	candidates int64
-}
-
 const keptEncodings = 4
 
 type generationRequest struct {
@@ -261,42 +243,11 @@ func (x *Call) prepareCandidate(provider *routing.Provider, targetID, model stri
 		prepared, err := x.unaryAdmission(provider, targetID, model)
 		return &routing.CandidatePreparation{Parameters: prepared.parameters}, err
 	}
-	if x.automatic(provider) {
-		_, err := x.preparation().encoded(providerPreparationKey(provider, targetID, model), func() (encodedRequest, error) {
-			return x.buildEncoding(provider, model)
-		})
-		return nil, err
-	}
 	prepared, err := x.preparedProvider(provider, targetID, model)
 	return &routing.CandidatePreparation{Parameters: prepared.parameters, Demand: prepared.demand}, err
 }
 
-func (x *Call) buildEncoding(provider *routing.Provider, model string) (encodedRequest, error) {
-	invocation, err := x.prepareTransformed(provider, provider.Connector(), model)
-	if err != nil {
-		return encodedRequest{}, err
-	}
-	native, err := wire.NewRequest(invocation.Wire, x.generation.parsed.Route, x.generation.parsed.Stream, invocation.Prepared.Document())
-	if err != nil {
-		return encodedRequest{}, err
-	}
-	output, candidates := estimate.OutputBounds(native, nil)
-	return encodedRequest{
-		document: invocation.Prepared.Document(), wire: invocation.Wire,
-		output: effectiveOutput{output: output, candidates: candidates},
-	}, nil
-}
-
 func (x *Call) generationRequest(provider *routing.Provider, targetID, model string) (generationRequest, error) {
-	if x.automatic(provider) {
-		encoded, err := x.preparation().encoded(providerPreparationKey(provider, targetID, model), func() (encodedRequest, error) {
-			return x.buildEncoding(provider, model)
-		})
-		return generationRequest{
-			document: encoded.document, wire: encoded.wire,
-			config: provider.Connector(),
-		}, err
-	}
 	prepared, err := x.preparedProvider(provider, targetID, model)
 	if err != nil {
 		return generationRequest{}, err
@@ -311,32 +262,14 @@ func (x *Call) generationRequest(provider *routing.Provider, targetID, model str
 	}, nil
 }
 
-// attemptEstimate prices the request for an attempt on one of a provider's
-// models. The model decides how it is counted, so a route that mixes families
-// reserves each target's own count, and a translated target is counted for the
-// family it is sent to and not the dialect the caller spoke. Every count is
-// made at most once per family for the request.
 func (x *Call) attemptEstimate(provider *routing.Provider, targetID, model string) (admittedEstimate, error) {
 	if x.unary != nil {
 		admission, err := x.unaryAdmission(provider, targetID, model)
 		if err != nil {
 			return admittedEstimate{}, err
 		}
-		// The native operations charge four bytes per token over their own
-		// documents, whatever model they are sent to.
 		tokens := admission.estimate
 		return admittedEstimate{reserve: tokens, input: tokens, provenance: estimate.ProvenanceHeuristic, family: estimate.FamilyOf(model)}, nil
-	}
-	if x.automatic(provider) {
-		bounds, err := x.preparation().output(providerPreparationKey(provider, targetID, model), func() (encodedRequest, error) {
-			return x.buildEncoding(provider, model)
-		})
-		if err != nil {
-			return admittedEstimate{}, err
-		}
-		e := x.summarizeSource().prompt.Estimate(catalog.TokenCounter(model), provider.ParameterDefaults)
-		e.Output, e.Candidates = bounds.output, bounds.candidates
-		return admittedEstimate{reserve: e.Tokens(), input: e.InputExposure(), reply: e.Reply(), provenance: e.Provenance, family: e.Family}, nil
 	}
 	prepared, err := x.providerAdmission(provider, targetID, model)
 	if err != nil {
@@ -386,11 +319,8 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 	}
 }
 
-// prepareTransformed applies key retention policy after translation and provider
-// defaults/rewrites, to the native dialect that will actually receive the call.
-// Stateless dialects cannot represent store and must keep its omission.
 func (x *Call) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (providerinvoke.Invocation, error) {
-	invocation, err := providerinvoke.Prepare(x.generation.parsed, cfg, model, provider.ParameterDefaults, x.Route != nil && x.Route.ProviderFetchedDocuments)
+	invocation, err := providerinvoke.Prepare(x.generation.parsed, cfg, model, x.Route != nil && x.Route.ProviderFetchedDocuments)
 	if err == nil {
 		err = x.checkGenerationResourceDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
 	}

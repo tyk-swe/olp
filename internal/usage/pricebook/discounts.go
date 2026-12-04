@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 // Discount is an immutable multiplier on provider cost at one scope. A scope
@@ -55,25 +56,25 @@ func NormalizeDiscount(ctx context.Context, tx pgx.Tx, input DiscountInput,
 	var d Discount
 	d.ProviderKind = strings.TrimSpace(input.ProviderKind)
 	if !validProviderKind(d.ProviderKind) {
-		return d, invalid("provider_kind", "Use a supported provider kind.")
+		return d, problem.Invalid("provider_kind", "Use a supported provider kind.")
 	}
 	if input.VendorID != nil {
 		vendor := strings.TrimSpace(*input.VendorID)
 		kind, known := normalizer.vendorKind(vendor)
 		if !known || kind != d.ProviderKind {
-			return d, invalid("vendor_id", "The discount vendor must match the connector.")
+			return d, problem.Invalid("vendor_id", "The discount vendor must match the connector.")
 		}
 		d.VendorID = &vendor
 	}
 	if input.ProviderID != nil {
 		id, err := ids.Parse(*input.ProviderID)
 		if err != nil {
-			return d, invalid("provider_id", "Use a valid provider identifier.")
+			return d, problem.Invalid("provider_id", "Use a valid provider identifier.")
 		}
 		var kind string
 		err = tx.QueryRow(ctx, "SELECT kind FROM olp.providers WHERE id=$1", id).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && kind != d.ProviderKind) {
-			return d, invalid("provider_id",
+			return d, problem.Invalid("provider_id",
 				"A discount must reference a provider of the declared kind.")
 		}
 		if err != nil {
@@ -81,22 +82,22 @@ func NormalizeDiscount(ctx context.Context, tx pgx.Tx, input DiscountInput,
 		}
 		d.ProviderID = &id
 	} else if d.ProviderKind == "plugin" {
-		return d, invalid("provider_id",
+		return d, problem.Invalid("provider_id",
 			"Scope a plugin provider's discount to that provider.")
 	}
 	if input.Multiplier == nil {
-		return d, invalid("multiplier", "A discount needs a multiplier.")
+		return d, problem.Invalid("multiplier", "A discount needs a multiplier.")
 	}
 	multiplier, err := normalizePriceAmount(*input.Multiplier)
 	if err != nil {
-		return d, invalid("multiplier", "Use a non-negative decimal.")
+		return d, problem.Invalid("multiplier", "Use a non-negative decimal.")
 	}
 	d.Multiplier = multiplier
 	d.EffectiveAt = time.Now().UTC()
 	if input.EffectiveAt != nil {
 		d.EffectiveAt = input.EffectiveAt.UTC()
 		if d.EffectiveAt.Before(time.Now()) {
-			return d, invalid("effective_at",
+			return d, problem.Invalid("effective_at",
 				"Choose an effective time now or in the future.")
 		}
 	}

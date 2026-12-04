@@ -47,10 +47,10 @@ checker rejects values the contract does not have.
 `apiClient` lives in `#lib/session/client.ts`, which gives the management
 transport its session authentication, and is imported only by API modules and
 tests. Every file named `api.ts` under `src/lib` is an API module, and a new
-one takes that name. The branding module in `shell/` and the modules that some
-slices split by resource have other names, so `eslint.config.mjs` lists them
-one by one. API modules hold the API-call functions and the schema-derived types
-they return, while pure helpers stay in other modules of the same folder.
+one takes that name. The modules that some slices split by resource have other
+names, so `eslint.config.mjs` lists them one by one. API modules hold the
+API-call functions and the schema-derived types they return, while pure helpers
+stay in other modules of the same folder.
 
 Every call is resolved with `unwrap(fetched)`, `unwrapPage(fetched)` or
 `ensureOk(fetched)` from `#lib/management/http.js`, and every query key comes

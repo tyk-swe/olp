@@ -12,8 +12,8 @@ import (
 
 type Identity[T string | *string] struct {
 	CredentialSource string                   `json:"credential_source,omitempty"`
-	ProfileID        string                   `json:"profile_id,omitempty"`
-	ProfileRevision  string                   `json:"profile_revision,omitempty"`
+	ProfileID        string                   `json:"profile_id"`
+	ProfileRevision  string                   `json:"profile_revision"`
 	Kind             connectors.Kind          `json:"kind"`
 	AuthMode         connectors.AuthMode      `json:"auth_mode"`
 	Endpoint         T                        `json:"endpoint"`
@@ -24,7 +24,7 @@ type Identity[T string | *string] struct {
 	APIVersion       T                        `json:"api_version"`
 }
 
-type Options struct {
+type Options[T string | *string] struct {
 	TuningDatasetURIPrefixes []string                         `json:"tuning_dataset_uri_prefixes,omitempty"`
 	DocumentURIPrefixes      []string                         `json:"document_uri_prefixes,omitempty"`
 	Network                  *egress.ConnectionOptions        `json:"network,omitempty"`
@@ -34,8 +34,7 @@ type Options struct {
 	Bindings                 map[string]connectors.Binding    `json:"bindings,omitempty"`
 	CredentialHeaders        []string                         `json:"credential_headers"`
 	Models                   map[string]json.RawMessage       `json:"models"`
-	ParameterDefaults        map[string]json.RawMessage       `json:"parameter_defaults"`
-	VendorID                 string                           `json:"vendor_id"`
+	VendorID                 T                                `json:"vendor_id"`
 	PluginOptions            map[string]string                `json:"plugin_options,omitempty"`
 }
 
@@ -55,7 +54,23 @@ func (c Identity[T]) StringIdentity() Identity[string] {
 	}
 }
 
-func (c Identity[T]) Connector(options Options, plugin *connectors.PluginProfile, credentialSource, principal string) connectors.Config {
+func (c Identity[T]) PointerIdentity() Identity[*string] {
+	return Identity[*string]{
+		CredentialSource: c.CredentialSource,
+		ProfileID:        c.ProfileID,
+		ProfileRevision:  c.ProfileRevision,
+		Kind:             c.Kind,
+		AuthMode:         c.AuthMode,
+		Endpoint:         optional(Value(c.Endpoint)),
+		CloudRegion:      optional(Value(c.CloudRegion)),
+		CloudProject:     optional(Value(c.CloudProject)),
+		BatchStorage:     ptr.Clone(c.BatchStorage),
+		Deployment:       optional(Value(c.Deployment)),
+		APIVersion:       optional(Value(c.APIVersion)),
+	}
+}
+
+func (c Identity[T]) Connector(options Options[T], plugin *connectors.PluginProfile, credentialSource, principal string) connectors.Config {
 	return connectors.Config{
 		Network: options.Network, Plugin: plugin, ProfileID: c.ProfileID, ProfileRevision: c.ProfileRevision,
 		SemanticHeaders: options.SemanticHeaders, QuerySettings: options.QuerySettings,
@@ -64,13 +79,13 @@ func (c Identity[T]) Connector(options Options, plugin *connectors.PluginProfile
 		Endpoint: Value(c.Endpoint), CloudRegion: Value(c.CloudRegion), CloudProject: Value(c.CloudProject),
 		BatchStorage: c.BatchStorage, TuningDatasetURIPrefixes: options.TuningDatasetURIPrefixes,
 		DocumentURIPrefixes: options.DocumentURIPrefixes, Deployment: Value(c.Deployment), APIVersion: Value(c.APIVersion),
-		VendorID: options.VendorID, CredentialHeaders: options.CredentialHeaders, Models: options.Models,
+		VendorID: Value(options.VendorID), CredentialHeaders: options.CredentialHeaders, Models: options.Models,
 		ObservedPrincipal: principal, CredentialSource: credentialSource,
 	}
 }
 
-func (o Options) Clone() Options {
-	return Options{
+func (o Options[T]) Clone() Options[T] {
+	return Options[T]{
 		TuningDatasetURIPrefixes: slices.Clone(o.TuningDatasetURIPrefixes),
 		DocumentURIPrefixes:      slices.Clone(o.DocumentURIPrefixes),
 		Network:                  connectors.CloneNetwork(o.Network),
@@ -80,10 +95,59 @@ func (o Options) Clone() Options {
 		Bindings:                 connectors.CloneBindings(o.Bindings),
 		CredentialHeaders:        slices.Clone(o.CredentialHeaders),
 		Models:                   connectors.CloneRawMap(o.Models),
-		ParameterDefaults:        connectors.CloneRawMap(o.ParameterDefaults),
-		VendorID:                 o.VendorID,
+		VendorID:                 cloneValue(o.VendorID),
 		PluginOptions:            maps.Clone(o.PluginOptions),
 	}
+}
+
+func (o Options[T]) StringOptions() Options[string] {
+	cloned := o.Clone()
+	return Options[string]{
+		TuningDatasetURIPrefixes: cloned.TuningDatasetURIPrefixes,
+		DocumentURIPrefixes:      cloned.DocumentURIPrefixes,
+		Network:                  cloned.Network,
+		SemanticHeaders:          cloned.SemanticHeaders,
+		QuerySettings:            cloned.QuerySettings,
+		OperationDefaults:        cloned.OperationDefaults,
+		Bindings:                 cloned.Bindings,
+		CredentialHeaders:        cloned.CredentialHeaders,
+		Models:                   cloned.Models,
+		VendorID:                 Value(cloned.VendorID),
+		PluginOptions:            cloned.PluginOptions,
+	}
+}
+
+func (o Options[T]) PointerOptions() Options[*string] {
+	cloned := o.Clone()
+	return Options[*string]{
+		TuningDatasetURIPrefixes: cloned.TuningDatasetURIPrefixes,
+		DocumentURIPrefixes:      cloned.DocumentURIPrefixes,
+		Network:                  cloned.Network,
+		SemanticHeaders:          cloned.SemanticHeaders,
+		QuerySettings:            cloned.QuerySettings,
+		OperationDefaults:        cloned.OperationDefaults,
+		Bindings:                 cloned.Bindings,
+		CredentialHeaders:        cloned.CredentialHeaders,
+		Models:                   cloned.Models,
+		VendorID:                 optional(Value(cloned.VendorID)),
+		PluginOptions:            cloned.PluginOptions,
+	}
+}
+
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func cloneValue[T string | *string](value T) T {
+	if p, ok := any(value).(*string); ok {
+		if cloned, ok := any(ptr.Clone(p)).(T); ok {
+			return cloned
+		}
+	}
+	return value
 }
 
 func Value[T string | *string](value T) string {

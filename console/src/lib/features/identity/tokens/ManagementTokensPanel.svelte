@@ -6,11 +6,8 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import ManagementTokenForm from './ManagementTokenForm.svelte';
   import {
@@ -40,9 +37,10 @@
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
 
-  const write = useAction<TokenField>();
-  const createIntent = useMutationIntent();
-  const revokeIntent = useMutationIntent();
+  const createMutation = useMutation<TokenField>();
+  const revokeMutation = useMutation();
+  const busy = $derived(createMutation.busy || revokeMutation.busy);
+  const pageError = $derived(createMutation.error || revokeMutation.error);
 
   function status(token: ManagementToken): string {
     if (token.revoked_at) return 'revoked';
@@ -87,44 +85,44 @@
   }
 
   async function create(draft: TokenDraft) {
-    if (!isOwner) return false;
+    if (!isOwner || busy) return false;
     const checked = validateToken(draft);
-    if (!write.check(checked)) return false;
-    const created = await write.run(
-      () =>
-        createIntent.submitBuilt(
-          checked.value,
-          () => ({
-            ...checked.value,
-            expiresAt: new Date(
-              Date.now() + checked.value.expiresInDays * 24 * 60 * 60 * 1000
-            ).toISOString()
-          }),
-          (submission, requestId) =>
-            createManagementToken(
-              submission.name,
-              submission.scopes,
-              submission.expiresAt,
-              submission.projectIds,
-              requestId
-            )
+    if (!createMutation.check(checked)) return false;
+    revokeMutation.dismiss();
+    return createMutation.submitBuilt(
+      checked.value,
+      () => ({
+        ...checked.value,
+        expiresAt: new Date(
+          Date.now() + checked.value.expiresInDays * 24 * 60 * 60 * 1000
+        ).toISOString()
+      }),
+      (submission, requestId) =>
+        createManagementToken(
+          submission.name,
+          submission.scopes,
+          submission.expiresAt,
+          submission.projectIds,
+          requestId
         ),
-      (result) => {
+      async (result) => {
         tokenSecret = result;
         creating = false;
+        await tokens.refetch({ throwOnError: true });
       },
-      { key: 'create', serverFields: tokenServerFields }
-    );
-    if (created)
-      await write.run(() => tokens.refetch({ throwOnError: true }), undefined, {
+      {
         key: 'create',
-        failure: (cause) =>
-          `Management token created, but refreshing failed. ${errorMessage(cause)}`
-      });
-    return created;
+        serverFields: tokenServerFields,
+        failure: (cause, stage) =>
+          stage === 'accept'
+            ? `Management token created, but refreshing failed. ${errorMessage(cause)}`
+            : errorMessage(cause)
+      }
+    );
   }
 
   async function revoke(token: ManagementToken) {
+    if (busy) return;
     if (
       !(await confirmAction({
         title: `Revoke ${token.name}?`,
@@ -134,12 +132,10 @@
       }))
     )
       return;
-    await write.run(
-      () =>
-        revokeIntent.submit(
-          [token.id, token.etag] as const,
-          (input, requestId) => revokeManagementToken(...input, requestId)
-        ),
+    createMutation.dismiss();
+    await revokeMutation.submit(
+      [token.id, token.etag] as const,
+      (input, requestId) => revokeManagementToken(...input, requestId),
       async (_value, current) => {
         await tokens.refetch();
         if (current()) notify('Token revoked');
@@ -178,8 +174,8 @@
   </SecretDialog>
 {/if}
 
-{#if write.error && !creating}<Callout tone="danger">
-    {write.error}
+{#if pageError && !creating}<Callout tone="danger">
+    {pageError}
   </Callout>{/if}
 
 {#if !isOwner}
@@ -195,7 +191,7 @@
         class="button button-primary"
         type="button"
         onclick={() => {
-          write.reset();
+          createMutation.reset();
           creating = true;
         }}
       >
@@ -211,9 +207,9 @@
     onClose={() => (creating = false)}
   >
     <ManagementTokenForm
-      submitting={write.key === 'create'}
-      error={write.error}
-      errors={write.fieldErrors}
+      submitting={createMutation.busy}
+      error={createMutation.error}
+      errors={createMutation.fieldErrors}
       {projects}
       onSubmit={create}
     />
@@ -276,7 +272,7 @@
                     class="button button-danger button-sm"
                     type="button"
                     onclick={() => revoke(token)}
-                    disabled={write.busy || tokens.isPlaceholderData}
+                    disabled={busy || tokens.isPlaceholderData}
                   >
                     Revoke
                   </button>{/if}

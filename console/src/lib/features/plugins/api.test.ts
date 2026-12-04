@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import * as api from './api';
+import { pluginProblem, pluginTitle } from './pluginIndex';
 
 const plugin: api.Plugin = {
   digest: 'abcdef0123456789abcdef',
@@ -97,12 +98,12 @@ describe('plugin HTTP contracts', () => {
       )
     );
     const error = await api.listPlugins().catch((cause: unknown) => cause);
-    expect(api.pluginProblem(error)).toBe('Manifest is invalid (origins)');
-    expect(api.pluginProblem(new Error('offline'))).toBe('offline');
-    expect(api.pluginProblem(null)).toBe(
+    expect(pluginProblem(error)).toBe('Manifest is invalid (origins)');
+    expect(pluginProblem(new Error('offline'))).toBe('offline');
+    expect(pluginProblem(null)).toBe(
       'The control API could not complete the request.'
     );
-    expect(api.pluginTitle(plugin)).toBe(
+    expect(pluginTitle(plugin)).toBe(
       `${plugin.manifest.name} ${plugin.manifest.version}`
     );
   });

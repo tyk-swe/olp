@@ -6,11 +6,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
@@ -55,15 +54,15 @@ func ParseRange(query url.Values) (Range, error) {
 	return Range{Start: start, End: end}, nil
 }
 
-func providerFilter(raw string) (uuid.NullUUID, error) {
+func providerFilter(raw string) (*string, error) {
 	if raw == "" {
-		return uuid.NullUUID{}, nil
+		return nil, nil
 	}
-	id, err := uuid.Parse(raw)
+	id, err := ids.Parse(raw)
 	if err != nil {
-		return uuid.NullUUID{}, problem.Fail(http.StatusBadRequest, "invalid_identifier", "Use a valid UUID.")
+		return nil, problem.Fail(http.StatusBadRequest, "invalid_identifier", "Use a valid UUID.")
 	}
-	return uuid.NullUUID{UUID: id, Valid: true}, nil
+	return &id, nil
 }
 
 func (a *API) report(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -81,7 +80,7 @@ func (a *API) report(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if provider.Valid && len(imports) == 0 {
+	if provider != nil && len(imports) == 0 {
 		return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "No billing import covers this provider.")
 	}
 	providers := importedProviders(imports)

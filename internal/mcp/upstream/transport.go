@@ -126,14 +126,10 @@ func DialTransport(ctx context.Context, policy *egress.Policy, endpoint string, 
 	if err != nil {
 		return nil, ErrTransport
 	}
-	if !opts.Transport.OrDefault().Valid() {
+	if opts.Transport.OrDefault() != routing.MCPStreamableHTTP {
 		return nil, ErrTransport
 	}
-	wire, wireErr := openHTTPTransport(ctx, policy, u, string(credential), opts)
-	if wireErr != nil {
-		return nil, wireErr
-	}
-	c := &Transport{wire: wire}
+	c := &Transport{wire: &httpConnection{client: policy.Client(opts.Timeout), endpoint: u.String(), token: string(credential)}}
 	return finishTransport(ctx, c, opts)
 }
 
@@ -145,8 +141,8 @@ func finishTransport(ctx context.Context, c *Transport, opts TransportOptions) (
 			Tools json.RawMessage `json:"tools"`
 		} `json:"capabilities"`
 	}
-	requested := requestedTransportProtocol(opts.Transport)
-	if err := exchange(ctx, c, 1, "initialize", initializeParams{ProtocolVersion: requested, ClientInfo: clientInfo{Name: opts.ClientName, Version: "1"}}, &init); err != nil || !transportProtocolAllowed(opts.Transport, init.Protocol) || len(init.Capabilities.Tools) == 0 || string(init.Capabilities.Tools) == "null" {
+	requested := messages.SupportedProtocols()[0]
+	if err := exchange(ctx, c, 1, "initialize", initializeParams{ProtocolVersion: requested, ClientInfo: clientInfo{Name: opts.ClientName, Version: "1"}}, &init); err != nil || !slices.Contains(messages.SupportedProtocols(), init.Protocol) || len(init.Capabilities.Tools) == 0 || string(init.Capabilities.Tools) == "null" {
 		c.Close(ctx)
 		return nil, ErrTransport
 	}

@@ -56,7 +56,6 @@ jobs:
               - 'scripts/check-lint.sh'
               - 'scripts/check-migrations.sh'
               - 'scripts/check-tables.sh'
-              - 'scripts/check-tables.baseline'
               - '.golangci.yml'
               - '**/*.go'
               - 'go.mod'
@@ -153,7 +152,6 @@ jobs:
       - run: make check-go
         env:
           MIGRATIONS_BASE: HEAD^1
-          LINT_BASE: HEAD^1
   check-console:
     needs: changes
     if: needs.changes.outputs.console == 'true'
@@ -182,21 +180,20 @@ jobs:
       - id: setup
         uses: $/.github/actions/setup
         with:
-          node-modules: "false"
+          node-modules: false
           go-cache-suffix: -test-unit-go-${{ hashFiles('**/*.go', 'scripts/lib/test.sh', 'scripts/test-unit.sh') }}
           go-cache-restore-suffix: -test-unit-go-
       - run: make test-unit-go
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         env:
           GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)" ~/.cache/golangci-lint
+        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
       - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-            ~/.cache/golangci-lint
             .local/bin
           key: ${{ steps.setup.outputs.go-cache-key }}
   test-unit-console:
@@ -227,21 +224,20 @@ jobs:
       - id: setup
         uses: $/.github/actions/setup
         with:
-          node-modules: "false"
+          node-modules: false
           go-cache-suffix: -test-integration-${{ hashFiles('**/*.go', 'scripts/lib/test.sh', 'scripts/test-integration.sh') }}
           go-cache-restore-suffix: -test-integration-
       - run: make test-integration
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         env:
           GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)" ~/.cache/golangci-lint
+        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
       - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-            ~/.cache/golangci-lint
             .local/bin
           key: ${{ steps.setup.outputs.go-cache-key }}
   test-e2e-api:
@@ -256,21 +252,20 @@ jobs:
       - id: setup
         uses: $/.github/actions/setup
         with:
-          node-modules: "false"
+          node-modules: false
           go-cache-suffix: -test-e2e-api-${{ hashFiles('**/*.go', 'scripts/lib/test.sh', 'scripts/test-e2e.sh') }}
           go-cache-restore-suffix: -test-e2e-api-
       - run: make test-e2e-api
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         env:
           GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)" ~/.cache/golangci-lint
+        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
       - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-            ~/.cache/golangci-lint
             .local/bin
           key: ${{ steps.setup.outputs.go-cache-key }}
   test-e2e-browser:
@@ -306,14 +301,13 @@ jobs:
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         env:
           GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)" ~/.cache/golangci-lint
+        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
       - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-            ~/.cache/golangci-lint
             .local/bin
           key: ${{ steps.setup.outputs.go-cache-key }}
   contracts:

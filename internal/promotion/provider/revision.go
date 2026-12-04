@@ -75,7 +75,7 @@ func fromRevision(stored revision, draft map[string]int, imported *Billing) (Ent
 				Weight:        slot.Weight,
 				AllowedModels: ptr.NonNil(slot.AllowedModels),
 				AllowedRoutes: ptr.NonNil(slot.AllowedRoutes),
-				Limits:        connection.LimitsFromServing(slot.Limits),
+				Limits:        slot.Limits,
 				Credential:    storedCredential(configuration.Grant(), slot.CredentialID != nil),
 			}
 		}),

@@ -98,7 +98,7 @@ func TestGeminiDecisionRoute(t *testing.T) {
 				status(http.StatusOK, tc.result)(w, r)
 			})
 			resp := h.do(t.Context(), http.MethodPost, path, "", []byte(tc.body), map[string]string{"X-Goog-Api-Key": fullKey})
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			got, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -176,7 +176,7 @@ func TestGeminiDecisionSafetyFallback(t *testing.T) {
 			h.mock.set("a", status(http.StatusBadRequest, `{"error":{"code":"`+tc.code+`","message":"Request refused"}}`))
 			h.mock.set("b", status(http.StatusOK, answer))
 			resp := h.do(t.Context(), http.MethodPost, "/gemini/v1beta/decisions", fullKey, []byte(input), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)

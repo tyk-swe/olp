@@ -70,8 +70,6 @@ func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpk
 		if err := authorizeCredential(p, credential); err != nil {
 			return struct{}{}, err
 		}
-		// The stored reply carries the created provider, so the caller must
-		// reach its project before a replay is served.
 		return struct{}{}, a.RequireProject(r.Context(), tx, p, input.ProjectID)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		created, err := s.createDraft(r.Context(), tx, p, input, credential)
@@ -97,9 +95,6 @@ func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpk
 	})
 }
 
-// invalidateEvidence downgrades every certified capability after a transport
-// change. Slot evidence is already bound to the transport fingerprint; retaining
-// it lets a restored draft reuse validation only when all inputs match again.
 func invalidateEvidence(ctx context.Context, tx pgx.Tx, providerID string) error {
 	_, err := tx.Exec(ctx, "UPDATE olp.provider_models SET capabilities=(SELECT coalesce(jsonb_agg(c||'{\"source\":\"declared\",\"certified_at\":null}'::jsonb),'[]'::jsonb) FROM jsonb_array_elements(capabilities) c) WHERE provider_id=$1", providerID)
 	return err
@@ -133,7 +128,6 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 	})
 }
 
-// Credentials are never restored, so the draft keeps its current slots.
 func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v *revisionRow) error {
 	if err := preserveCredentialBoundary(ctx, tx, current.ID, current.Connection.Document(), v.Configuration); err != nil {
 		return err
@@ -147,17 +141,10 @@ func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *rec
 			return err
 		}
 	}
-	// A revision only ever records evidence gathered against its own
-	// transport, so restoring it restores that evidence unchanged; slot
-	// validation is keyed by fingerprint and re-evaluates itself on read.
 	configuration, err := json.Marshal(v.Configuration)
 	if err != nil {
 		return err
 	}
-	// Published model identities also anchor route targets. Remove only models
-	// that have never been published, and disable the retained rows until the
-	// restored revision selects them again. Evidence outside that revision is
-	// no longer certified against the restored transport.
 	if _, err := tx.Exec(ctx, `DELETE FROM olp.provider_models WHERE provider_id=$1 AND id NOT IN (
 		SELECT (m->>'id')::uuid FROM olp.provider_revisions r,jsonb_array_elements(r.models) m WHERE r.provider_id=$1
 	)`, current.ID); err != nil {
@@ -189,8 +176,6 @@ func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *rec
 	etag := ids.New()
 	dirty := current.ActiveRevisionID == nil || *current.ActiveRevisionID != v.ID
 	if !dirty {
-		// Restore retains the draft slots, including unpublished credentials
-		// and restrictions. Only an exact match to the active slots is clean.
 		slots, err := loadSlots(ctx, tx, current.ID)
 		if err != nil {
 			return err
@@ -324,7 +309,6 @@ func (s *draftService) createDraft(ctx context.Context, tx pgx.Tx, p authz.Princ
 	return createdProvider{CreatedDraft: created, Kind: configuration.Kind}, nil
 }
 
-// The caller must hold the installation lock and current authorization.
 func (s *draftService) storeDraftConfiguration(ctx context.Context, tx pgx.Tx, id, name string, prepared connection.Prepared) (bool, error) {
 	next := prepared.Document()
 	var encoded []byte
@@ -374,10 +358,6 @@ func preserveCredentialBoundary(ctx context.Context, q database.Queryer, provide
 	}
 	grantMigration := move.GrantIdentity
 	if grantMigration {
-		// The revision is the destination: a grant build binds its upstream
-		// and authority origins into the manifest, so a migration may only
-		// land on a build declaring the same origins. A missing build or
-		// different origins is a destination change, not a migration.
 		if err := q.QueryRow(ctx, `SELECT COALESCE((SELECT a.manifest::jsonb->'origins' FROM olp.plugins a WHERE a.digest=$1)
 			= (SELECT b.manifest::jsonb->'origins' FROM olp.plugins b WHERE b.digest=$2), false)`,
 			current.ProfileRevision, next.ProfileRevision).Scan(&grantMigration); err != nil {
@@ -425,8 +405,6 @@ func (s *draftService) createDraftRecord(ctx context.Context, tx pgx.Tx, draft D
 	return created, nil
 }
 
-// Imported models are never certified. The destination certifies them through
-// its own probe and activation workflow.
 type DraftModel struct {
 	UpstreamModel string                  `json:"upstream_model"`
 	DisplayName   string                  `json:"display_name"`
@@ -444,11 +422,9 @@ type DraftSlot struct {
 	Weight       int64
 	CredentialID *string
 	Restrictions SlotRestrictions
-	Limits       connection.Limits
+	Limits       routing.Limits
 }
 
-// Published model and credential identities survive staging, and retained
-// slots keep their pending enrollments and fingerprint-bound validation.
 func (s *draftService) stageDraftInventory(ctx context.Context, tx pgx.Tx, providerID string, models []DraftModel, slots []DraftSlot) error {
 	desired := make([]string, 0, len(models))
 	for _, model := range models {

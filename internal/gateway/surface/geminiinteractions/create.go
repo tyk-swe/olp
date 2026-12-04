@@ -54,7 +54,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 	}
 	response, e := t.sendGeneration(ctx, pin, input, route, parent)
 	if response != nil {
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 	}
 	if e != nil {
 		t.refuse(e)
@@ -211,7 +211,7 @@ func (t turn) projectGeneration(ctx context.Context, pin *kernel.Pin, response *
 	localID := result.ID
 	if input.Store {
 		unfinished := !geminilifecycle.InteractionTurnFinished(result.Status)
-		stored, err := t.kernel.StoreInteraction(ctx, response.Exchange, pin, t.authority.ID, result.ID, result.Status, parent.resource, unfinished)
+		stored, err := t.storeInteraction(ctx, response.Exchange, pin, t.authority.ID, result.ID, result.Status, parent.resource, unfinished)
 		if err != nil {
 			return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Interaction mapping could not be committed.")
 		}

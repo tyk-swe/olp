@@ -12,10 +12,10 @@
 
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   const access = useRole();
-  const action = useAction();
+  const action = useMutation();
   let remote = $state<Awaited<ReturnType<typeof getRemoteTask>> | null>(null);
   let observedAt = $state('');
   usePrincipalLifetime(() => {
@@ -56,7 +56,7 @@
       <dt>State</dt>
       <dd>{stateTitle(task.data.state)}</dd>
       <dt>Callbacks admitted</dt>
-      <dd>{task.data.callback_attempts ?? 'Unknown'}</dd>
+      <dd>{task.data.callback_attempts}</dd>
       <dt>Project</dt>
       <dd><code>{task.data.project_id}</code></dd>
       <dt>API key</dt>
@@ -133,11 +133,6 @@
     </section>
     <section class="section" aria-labelledby="callback-models">
       <h2 id="callback-models">Callback model usage</h2>
-      {#if task.data.callback_attempts === null}
-        <p class="section-help">
-          Accounting for earlier callbacks is unavailable
-        </p>
-      {/if}
       {#if !task.data.callback_models.length}
         <EmptyState title="No model callback accounting recorded" />
       {:else}

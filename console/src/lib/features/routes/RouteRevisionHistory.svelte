@@ -1,7 +1,7 @@
 <script lang="ts">
   import RevisionDiff from './RevisionDiff.svelte';
-  import { useAction } from '#lib/editing/action.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -10,7 +10,6 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { routeTabs } from './routeTabs.js';
-  import { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 
   import { goto } from '$app/navigation';
@@ -29,13 +28,11 @@
   import { fidelityLabel } from '#lib/features/routes/routeFidelity.js';
   import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
 
-  const restoreIntent = useMutationIntent();
-
   let { routeId }: { routeId: string } = $props();
 
   const queryClient = useQueryClient();
   const access = useRole();
-  const canManage = $derived(access.can('routes.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/route-drafts'));
   const revisions = createQuery(() => ({
     queryKey: routeKeys.revisions(routeId),
     queryFn: ({ signal }) => listRouteRevisions(routeId, signal)
@@ -45,10 +42,10 @@
     queryFn: ({ signal }) => getRoute(routeId, signal)
   }));
 
-  const restoreAction = useAction();
-  let diffBusy = $state(false);
-  const busy = $derived(diffBusy ? 'diff' : restoreAction.key);
-  let errorMessage = $state('');
+  const restoreMutation = useMutation();
+  const diffAction = useAction();
+  const busy = $derived(diffAction.busy ? 'diff' : restoreMutation.key);
+  const errorMessage = $derived(restoreMutation.error || diffAction.error);
   let fromRevision = $state('');
   let toRevision = $state('');
   let revisionDiff = $state<RouteRevisionDiff | null>(null);
@@ -60,18 +57,20 @@
   });
 
   async function compareRevisions() {
+    restoreMutation.dismiss();
     if (!fromRevision || !toRevision || fromRevision === toRevision) {
-      errorMessage = 'Choose two different revisions to compare.';
+      diffAction.check(
+        formProblem('Choose two different revisions to compare.')
+      );
       return;
     }
-    diffBusy = true;
-    errorMessage = '';
-    const result = await readResult(() =>
-      diffRouteRevisions(routeId, fromRevision, toRevision)
+    await diffAction.run(
+      () => diffRouteRevisions(routeId, fromRevision, toRevision),
+      (diff) => {
+        revisionDiff = diff;
+      },
+      { key: 'diff', failure: (cause) => message(cause) }
     );
-    diffBusy = false;
-    if (result.ok) revisionDiff = result.value;
-    else errorMessage = message(result.error);
   }
 
   async function restore(revision: RouteRevision) {
@@ -84,32 +83,26 @@
       }))
     )
       return;
-    errorMessage = '';
-    await restoreAction.run(
-      () =>
-        restoreIntent.submit(
-          { routeId, revisionId: revision.id },
-          (input, requestId) =>
-            restoreRouteRevision(input.routeId, input.revisionId, requestId)
-        ),
-      async (restored, current) => {
-        const refreshed = await readResult(() =>
-          queryClient.invalidateQueries(
-            { queryKey: routeKeys.lists },
-            { throwOnError: true }
-          )
+    diffAction.dismiss();
+    await restoreMutation.submit(
+      { routeId, revisionId: revision.id },
+      (input, requestId) =>
+        restoreRouteRevision(input.routeId, input.revisionId, requestId),
+      async (restored) => {
+        await queryClient.invalidateQueries(
+          { queryKey: routeKeys.lists },
+          { throwOnError: true }
         );
-        if (!current()) return;
-        if (!refreshed.ok)
-          errorMessage = `Draft restored, but refreshing failed. ${message(refreshed.error)}`;
         await goto(resolve(`routes/${restored.id}`));
       },
       {
         key: `restore-${revision.id}`,
-        failure: (cause) => message(cause)
+        failure: (cause, stage) =>
+          stage === 'accept'
+            ? `Draft restored, but refreshing failed. ${message(cause)}`
+            : message(cause)
       }
     );
-    errorMessage = restoreAction.error;
   }
 </script>
 

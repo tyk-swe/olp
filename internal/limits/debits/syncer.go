@@ -104,19 +104,18 @@ func (y *Syncer) syncOwnerTx(ctx context.Context, tx pgx.Tx, owner string) error
 type windowSpend struct {
 	kind, total string
 	missing     int64
-	complete    bool
 }
 
 func spendTx(ctx context.Context, tx pgx.Tx, owner limits.Owner, w limits.Windows) (limits.Snapshot, error) {
 	rows, err := tx.Query(ctx, `SELECT window_kind,sum(CASE WHEN $2='charge' THEN charged ELSE accrued END)::text,
- sum(CASE WHEN $2='charge' THEN uncharged_attempts ELSE unpriced_attempts END)::bigint,bool_and(weekly_complete)
+ sum(CASE WHEN $2='charge' THEN uncharged_attempts ELSE unpriced_attempts END)::bigint
  FROM olp.execution_owner_spend WHERE owner_id=$1 AND ((window_kind='day' AND window_id=$3) OR (window_kind='month' AND window_id=$4) OR (window_kind='week' AND window_id=$5)) GROUP BY window_kind`, owner.ID, string(owner.Basis), w.DailyID, w.MonthlyID, w.WeeklyID)
 	if err != nil {
 		return limits.Snapshot{}, err
 	}
 	spent, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (windowSpend, error) {
 		var s windowSpend
-		err := row.Scan(&s.kind, &s.total, &s.missing, &s.complete)
+		err := row.Scan(&s.kind, &s.total, &s.missing)
 		return s, err
 	})
 	if err != nil {
@@ -127,14 +126,18 @@ func spendTx(ctx context.Context, tx pgx.Tx, owner limits.Owner, w limits.Window
 		by[s.kind] = s
 	}
 	day, month, week := by["day"], by["month"], by["week"]
-	if day.total == "" || month.total == "" {
+	if day.total == "" || month.total == "" || week.total == "" {
 		return limits.Snapshot{}, limits.ErrUninitializedCost
 	}
-	snapshot := limits.Snapshot{OwnerID: owner.ID, Basis: owner.Basis, Windows: w, DailyAccrued: day.total, MonthlyAccrued: month.total, UnpricedAttempts: month.missing}
-	if week.complete {
-		snapshot.WeeklyAccrued = week.total
-	}
-	return snapshot, nil
+	return limits.Snapshot{
+		OwnerID:          owner.ID,
+		Basis:            owner.Basis,
+		Windows:          w,
+		DailyAccrued:     day.total,
+		WeeklyAccrued:    week.total,
+		MonthlyAccrued:   month.total,
+		UnpricedAttempts: month.missing,
+	}, nil
 }
 
 type ownerAccountingQuerier interface {

@@ -50,7 +50,7 @@ func (s *WorkflowStore) Prepare(ctx context.Context, authority keyauthority.Auth
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	state, err := PrepareStepTx(ctx, tx, authority, intent, ordinal, owners)
 	if err != nil {
 		return "", err

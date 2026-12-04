@@ -197,7 +197,7 @@ func (e email) send(ctx context.Context, s *Sender, m message) error {
 	}
 	done := context.AfterFunc(sendCtx, func() { _ = rawConn.Close() })
 	defer done()
-	defer rawConn.Close()
+	defer func() { _ = rawConn.Close() }()
 	if deadline, ok := sendCtx.Deadline(); ok {
 		_ = rawConn.SetDeadline(deadline)
 	}
@@ -211,7 +211,7 @@ func (e email) send(ctx context.Context, s *Sender, m message) error {
 	if err != nil {
 		return smtpError(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	if err := client.Hello("localhost"); err != nil {
 		return smtpError(err)
 	}

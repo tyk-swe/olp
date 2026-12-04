@@ -1,7 +1,5 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import Callout from '#lib/components/Callout.svelte';
-  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { holds } from '#lib/session/authorization.js';
   import NotificationDestinations from './NotificationDestinations.svelte';
@@ -10,20 +8,18 @@
 
   let { view }: { view: 'destinations' | 'rules' | 'deliveries' } = $props();
 
-  const services = useServiceCapabilities();
   const access = useRole();
-  const canManage = $derived(access.can('api_keys.manage'));
+  const canManage = $derived(
+    access.allows(
+      view === 'destinations'
+        ? 'POST /api/v1/notifications/destinations'
+        : 'POST /api/v1/notifications/rules'
+    )
+  );
   const installationWide = $derived(holds(access.user, 'settings'));
 </script>
 
 <PageTitle title="Notifications" />
-
-{#if !services.notificationsActive}
-  <Callout tone="warning" title="Notifications aren’t being sent">
-    This installation isn’t running the delivery worker. You can set up
-    destinations and rules now, and they start working once it runs.
-  </Callout>
-{/if}
 
 {#if view === 'destinations'}
   <NotificationDestinations

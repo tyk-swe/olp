@@ -85,7 +85,6 @@
       CodeTokenWindowsQuery
   >({});
   let paging = $state(emptyCursorHistory());
-  let error = $state('');
   const client = useQueryClient();
 
   const filters = $derived({
@@ -130,7 +129,7 @@
   }));
   const refKeys = createQuery(() => ({
     ...apiKeyQueries.all(),
-    enabled: section.filters.key && access.can('api_keys.read')
+    enabled: section.filters.key && access.allows('GET /api/v1/api-keys')
   }));
 
   const decisionAttemptIds = $derived(
@@ -272,11 +271,10 @@
       }))
     )
       return;
-    error = '';
     await retireMutation.submit(
       item.id,
       (input, requestId) => retireCodeBinding(input, requestId),
-      async (_, current) => {
+      async () => {
         notify(
           'Tree permanently retired. Start a fresh conversation to use another eligible account.'
         );
@@ -284,7 +282,6 @@
           { queryKey: codeKeys.root },
           { throwOnError: true }
         );
-        if (!current()) return;
       },
       {
         key: item.id,
@@ -294,7 +291,6 @@
             : mutationError(cause)
       }
     );
-    error = retireMutation.error;
   }
 </script>
 
@@ -336,7 +332,9 @@
     onClear={clearFilters}
   />
 
-  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+  {#if retireMutation.error}<p class="inline-problem" role="alert">
+      {retireMutation.error}
+    </p>{/if}
 
   <QueryView
     query={selected}

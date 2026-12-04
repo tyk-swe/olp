@@ -22,7 +22,7 @@ type RecoveryResult struct {
 
 var errRecovery = errors.New("account recovery failed")
 
-func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret string, resetMFA ...bool) (RecoveryResult, error) {
+func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret string, resetMFA bool) (RecoveryResult, error) {
 	normalizedEmail, err := email(address)
 	if err != nil {
 		return RecoveryResult{}, err
@@ -31,10 +31,9 @@ func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret st
 		return RecoveryResult{}, err
 	}
 	hash := secrets.HashPassword(secret)
-	clearedMFA := len(resetMFA) > 0 && resetMFA[0]
 	var userID string
 	err = withPoolTx(ctx, pool, func(tx pgx.Tx) error {
-		id, err := recoverUserPassword(ctx, tx, normalizedEmail, hash, clearedMFA)
+		id, err := recoverUserPassword(ctx, tx, normalizedEmail, hash, resetMFA)
 		if err != nil {
 			return err
 		}
@@ -48,7 +47,7 @@ func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret st
 		ID:                userID,
 		Email:             normalizedEmail,
 		PasswordRecovered: true,
-		MFAReset:          clearedMFA,
+		MFAReset:          resetMFA,
 	}, nil
 }
 

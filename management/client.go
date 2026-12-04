@@ -241,7 +241,7 @@ func (client *Client) CallClassified(ctx context.Context, operation Operation, a
 	if err != nil {
 		return Response{}, &CallError{Kind: Transport, cause: errors.New("management API request failed")}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
 	if err != nil {
 		return Response{}, responseError(resp.StatusCode, errors.New("management API response could not be read"))
@@ -267,7 +267,7 @@ func ReadTokenFile(path string) (string, error) {
 	if err != nil {
 		return "", errors.New("cannot open token file")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	stat, err := file.Stat()
 	if err != nil || !stat.Mode().IsRegular() {
 		return "", errors.New("token file must be a regular file")

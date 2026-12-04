@@ -26,18 +26,22 @@ type TaskCapabilityAuthenticator interface {
 	AuthenticateTaskCapability(context.Context, string) (*keyauthority.Authority, error)
 }
 
+type EndUserDigester interface {
+	EndUserDigest(*string, string) string
+}
+
 type Failure struct {
 	Status  int
 	Code    string
 	Message string
 }
 
-func HeaderEndUserDigest(auth any, r *http.Request, authority keyauthority.Authority) (string, *Failure) {
+func HeaderEndUserDigest(auth Authenticator, r *http.Request, authority keyauthority.Authority) (string, *Failure) {
 	values := r.Header.Values("X-OLP-End-User")
 	if authority.Policy.EndUserSource == nil || *authority.Policy.EndUserSource != "header" || len(values) != 1 || !keyauthority.ValidEndUserIdentifier(values[0]) {
 		return "", &Failure{Status: http.StatusBadRequest, Code: "invalid_end_user", Message: "Provide an end-user machine token of 1-128 characters in the key's configured source."}
 	}
-	digester, ok := auth.(interface{ EndUserDigest(*string, string) string })
+	digester, ok := auth.(EndUserDigester)
 	if !ok {
 		return "", &Failure{Status: http.StatusServiceUnavailable, Code: "authority_unavailable", Message: "End-user identity is unavailable."}
 	}

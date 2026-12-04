@@ -217,7 +217,7 @@ func (s surface) fetchBatch(ctx context.Context, x *kernel.Call, p *kernel.Pin, 
 		}
 		return nil, nil, kernel.UpstreamError(failure)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	result, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
 	if err != nil {

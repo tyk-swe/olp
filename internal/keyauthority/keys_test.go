@@ -27,6 +27,9 @@ func TestBudgetAndTemplateValidationNormalizeCostLimits(t *testing.T) {
 	if got := *templates["template"].MonthlyCostLimit; got != "5.75" {
 		t.Errorf("template limit = %q", got)
 	}
+	if budgetAmount != " 4.50 " {
+		t.Errorf("budget source amount = %q", budgetAmount)
+	}
 	if templateAmount != " 5.75 " {
 		t.Errorf("template source amount = %q", templateAmount)
 	}

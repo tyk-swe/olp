@@ -228,7 +228,7 @@ func newVendorProxy(t *testing.T, handler http.Handler) vendorProxy {
 				return
 			}
 			go func(conn net.Conn) {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				reader := bufio.NewReader(conn)
 				request, err := http.ReadRequest(reader)
 				if err != nil || request.Method != http.MethodConnect {

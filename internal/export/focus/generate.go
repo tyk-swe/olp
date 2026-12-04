@@ -53,7 +53,7 @@ func (w *Worker) snapshot(ctx context.Context, s sink, day, now time.Time) (snap
 	if err != nil {
 		return snapshot{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var dirtyVersion, revision int64
 	if err := tx.QueryRow(ctx, dirtyVersionSQL, day).Scan(&dirtyVersion); err != nil {
 		return snapshot{}, err
@@ -124,7 +124,7 @@ func scanUsageRow(row pgx.CollectableRow) (usageRow, error) {
 	if err := row.Scan(&consumer, &r.consumerName, &r.providerID, &r.connectionName, &r.vendorID, &r.providerKind,
 		&model, &operation, &r.route, &r.apiKeyID, &r.attribution, &r.committed, &r.commitmentPeriod, nil,
 		&r.component, &r.tier, &r.unit, &r.listUnitPrice, &r.contractedUnitPrice, &r.quantity, &r.listCost,
-		&r.contractedCost, &r.periodWeight, &r.latestAmount, &r.attempts, &r.scheduleID, &r.allocated); err != nil {
+		&r.contractedCost, &r.attempts, &r.scheduleID, &r.allocated); err != nil {
 		return usageRow{}, err
 	}
 	r.consumer, r.model, r.operation = ptr.Value(consumer), ptr.Value(model), ptr.Value(operation)

@@ -187,12 +187,11 @@ database on the same server. OLP rejects identical endpoints and checks server
 identity before using a separately named endpoint. A cache outage bypasses
 caching and never disables the main limiter.
 
-Authentication capabilities expose `response_cache_configured` and
-`semantic_cache_vectors_unsealed`. The `response_cache_configured` flag reflects
+Authentication capabilities expose `response_cache_configured`, which reflects
 whether a cache Valkey endpoint is configured and does not imply live
-connectivity. The `semantic_cache_vectors_unsealed` flag is always reported as
-`true` to declare that semantic cache search vectors remain unsealed in the
-Valkey index whenever semantic caching is enabled.
+connectivity. Semantic cache search vectors remain unsealed in the Valkey index
+whenever semantic caching is enabled, while cached response bodies remain
+encrypted.
 
 The optional Compose `cache` profile provides a pinned Valkey Bundle with
 Search, a 256 MiB memory cap, `allkeys-lru` eviction, and persistence disabled.
@@ -214,8 +213,5 @@ currency. Request history identifies cache results and cache attempts.
 Prometheus metrics are `olp_cache_requests_total` (labeled by `route` and
 `result`), `olp_cache_bytes_stored_total`, and `olp_cache_errors_total`. Avoided
 cost is an estimate at current prices rather than an invoice credit or a
-guarantee of provider-side prompt-cache savings.
-
-Reference-hardware release qualification remains open. Paired cache-hit and
-bypass S1 workloads must show at most 1 ms incremental p95 latency. See
-[Performance](../develop/performance.md#performance-budget).
+guarantee of provider-side prompt-cache savings. Measure cache-hit and bypass
+latency directly on target hardware before relying on a latency budget.

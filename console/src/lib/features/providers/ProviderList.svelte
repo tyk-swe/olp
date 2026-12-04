@@ -29,7 +29,7 @@
 
   let { listState = $bindable() }: { listState: ProviderListState } = $props();
   const access = useRole();
-  const canManage = $derived(access.can('providers.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/providers'));
   const queryClient = useQueryClient();
   let selectedIds = $state<string[]>([]);
   const selectedSet = $derived(new Set(selectedIds));

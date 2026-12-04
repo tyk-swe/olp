@@ -49,8 +49,6 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 		return err
 	}
 	warnEgressExceptions(log, c)
-	// Tracing is installed before any listener binds: an invalid endpoint or
-	// header file must stop startup rather than trace half a process.
 	traces, err := installTracing(c)
 	if err != nil {
 		return err
@@ -62,7 +60,6 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// Parse every dependency and asset before opening any listener.
 	openValkey, err := valkeyOpener(c)
 	if err != nil {
 		return err
@@ -71,7 +68,7 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer closeAssets()
+	defer func() { _ = closeAssets() }()
 	startup, cancelStartup := context.WithTimeout(ctx, c.StartupTimeout)
 	defer cancelStartup()
 	stores, err := openDatastores(startup, c, pgConfig, openValkey, &shutdownDeadline, log)
@@ -115,9 +112,6 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err := startup.Err(); err != nil {
 		return err
 	}
-	// Finish dependency acquisition before starting any task. The one cleanup
-	// owner below is registered after these closes, so every startup failure
-	// drains/cancels and joins tasks before their dependencies are closed.
 	feed, err := openWorkerFeed(startup, c, stores, openValkey)
 	if err != nil {
 		return err

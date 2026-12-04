@@ -88,7 +88,7 @@ func (s *Store) CommitPage(ctx context.Context, settlement Settlement, results [
 	if err != nil {
 		return nil, fmt.Errorf("begin batch result page: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var snapshots []limits.Snapshot
 	var settled int64
 	state := settlement.State
@@ -177,7 +177,7 @@ func (s *Store) Close(ctx context.Context, settlement Settlement, closing Closin
 	if err != nil {
 		return nil, fmt.Errorf("begin batch settlement close: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	snapshots, uncertain, err := recordGapTx(ctx, tx, settlement, closing, now)
 	if err != nil {
 		return nil, err

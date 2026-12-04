@@ -45,7 +45,7 @@ func Mutate[T any](s *Server, r *http.Request, input any, lock func(pgx.Tx, auth
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(context.WithoutCancel(r.Context()))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	current, err := lock(tx, p)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -73,7 +73,7 @@ func Remove[T any](s *Server, r *http.Request, input any, lock func(pgx.Tx, auth
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(context.WithoutCancel(r.Context()))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	claim, replayed, err := s.replay(r, tx, p, input)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -114,7 +114,7 @@ func Run[T any](s *Server, r *http.Request, step func(pgx.Tx, authz.Principal) (
 	if err != nil {
 		return none, err
 	}
-	defer tx.Rollback(context.WithoutCancel(r.Context()))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	result, event, err := step(tx, p)
 	if err != nil {
 		return none, err
@@ -143,7 +143,7 @@ func Preflight[T any](s *Server, r *http.Request, input any, lock func(pgx.Tx, a
 	if err != nil {
 		return none, nil, err
 	}
-	defer tx.Rollback(context.WithoutCancel(r.Context()))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	current, err := lock(tx, p)
 	if err != nil {
 		return none, nil, err
@@ -164,7 +164,7 @@ func Serialize[T any](s *Server, r *http.Request, step func(pgx.Tx) (T, bool, er
 	if err != nil {
 		return none, err
 	}
-	defer tx.Rollback(context.WithoutCancel(r.Context()))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	result, commit, err := step(tx)
 	if commit {
 		if commitErr := tx.Commit(r.Context()); commitErr != nil {

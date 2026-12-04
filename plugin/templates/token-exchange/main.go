@@ -1,17 +1,5 @@
-// Command token-exchange is a template for a provider plugin whose upstream
-// takes short-lived bearer tokens that an authorization server issues in
-// exchange for a long-lived API key, as OAuth 2.0 token exchange (RFC 8693)
-// describes and cloud IAM services commonly do.
-//
-// The operator enrolls a grant by pasting the API key. The plugin exchanges it
-// for an access token, which OLP's gateways send as a bearer token, and
-// exchanges it again before the token expires: the API key is the grant's
-// refresh token, which OLP stores encrypted and never hands to a gateway.
-//
-// Copy this directory, replace the constants below with your upstream's, and
-// build it as a WASI reactor:
-//
-//	GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
+// Build as a WASI reactor:
+// GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
 package main
 
 import (
@@ -26,19 +14,13 @@ import (
 	"github.com/tyk-swe/olp/plugin"
 )
 
-// Replace these with your upstream's.
 const (
-	api           = "https://api.example.com/v1"
-	tokenEndpoint = "https://iam.example.com/identity/token"
-	// keysPage is where an operator creates an API key, at one of the
-	// plugin's origins.
-	keysPage = "https://iam.example.com/api-keys"
-	// subjectTokenType names what the subject token is; RFC 8693 lets an
-	// authorization server define its own type for an API key.
+	api              = "https://api.example.com/v1"
+	tokenEndpoint    = "https://iam.example.com/identity/token"
+	keysPage         = "https://iam.example.com/api-keys"
 	subjectTokenType = "urn:example:params:oauth:token-type:api-key"
 )
 
-// fetch reaches the authorization server; tests replace it.
 var fetch = plugin.Fetch
 
 type tokenExchange struct{}
@@ -61,17 +43,14 @@ func (tokenExchange) Manifest() plugin.Manifest {
 	}
 }
 
-// StartGrant sends the operator to the page that issues API keys.
 func (tokenExchange) StartGrant(context.Context, plugin.GrantStart) (plugin.GrantAuthorization, error) {
 	return plugin.GrantAuthorization{URL: keysPage}, nil
 }
 
-// ExchangeGrant exchanges the pasted API key for a grant.
 func (tokenExchange) ExchangeGrant(ctx context.Context, exchange plugin.GrantExchange) (plugin.Grant, error) {
 	return exchangeKey(ctx, strings.TrimSpace(exchange.Input))
 }
 
-// RefreshGrant exchanges the API key again: it is the grant's refresh token.
 func (tokenExchange) RefreshGrant(ctx context.Context, refresh plugin.GrantRefresh) (plugin.Grant, error) {
 	grant, err := exchangeKey(ctx, refresh.RefreshToken)
 	grant.RefreshToken = ""
@@ -98,10 +77,8 @@ func exchangeKey(ctx context.Context, key string) (plugin.Grant, error) {
 	var token struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int64  `json:"expires_in"`
-		// Account names the upstream account, where the authorization
-		// server reports one.
-		Account string `json:"account"`
-		Error   string `json:"error"`
+		Account     string `json:"account"`
+		Error       string `json:"error"`
 	}
 	_ = json.Unmarshal(response.Body, &token)
 	switch {
@@ -112,8 +89,6 @@ func exchangeKey(ctx context.Context, key string) (plugin.Grant, error) {
 	}
 	principal := token.Account
 	if principal == "" {
-		// Without a reported account, the key itself identifies who the
-		// grant authorizes, by a digest that reveals nothing of it.
 		digest := sha256.Sum256([]byte(key))
 		principal = "key-" + hex.EncodeToString(digest[:8])
 	}

@@ -29,7 +29,7 @@ func getJSON(ctx context.Context, client *http.Client, endpoint string, header h
 	if err != nil {
 		return transportFailure(ctx, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return statusFailure(resp.StatusCode)
 	}

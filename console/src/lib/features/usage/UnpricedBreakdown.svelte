@@ -32,8 +32,7 @@
   > = {
     no_applicable_price: 'No applicable price',
     missing_price_component: 'Missing price component',
-    incomplete_usage: 'Incomplete upstream usage',
-    not_recorded: 'Cause not recorded'
+    incomplete_usage: 'Incomplete upstream usage'
   };
 </script>
 

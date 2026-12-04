@@ -481,7 +481,7 @@ func (s *samlService) finishSAMLOutcome(r *http.Request, tx pgx.Tx, flow samlFlo
 	var session httpkit.Reply
 	var err error
 	if flow.Kind == "link" {
-		session, err = s.rotateUserSession(r, tx, userID, sessionAuth{Method: "saml"})
+		session, err = s.sessions.changeSignInMethod(r, tx, userID, sessionAuth{Method: "saml"})
 	} else {
 		session, err = s.sessions.newSession(r, tx, userID, sessionAuth{Method: "saml"})
 	}

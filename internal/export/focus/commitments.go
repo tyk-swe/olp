@@ -27,14 +27,6 @@ const (
  COALESCE(bool_and(complete AND evidence_complete AND bucket_start >= $3::timestamptz),true)
  FROM amounts`
 
-	preLedgerFactsSQL = `SELECT EXISTS(SELECT 1 FROM olp.attempt_usage_facts f
- LEFT JOIN olp.api_keys k ON k.id=f.api_key_id LEFT JOIN olp.providers pr ON pr.id=f.provider_id
- LEFT JOIN olp.routes rt ON rt.slug=f.route_slug
- WHERE f.observed_at >= $1::date AND f.observed_at<$1::date+1
- AND f.commitment_period IS NOT NULL AND f.commitment_schedule_id IS NULL
- AND ($2::text IS NULL OR ` + ownerSQL + `::text=$2)
- AND ($3::text IS NULL OR f.route_slug=$3))`
-
 	missingPeriodsSQL = `SELECT EXISTS(SELECT 1 FROM olp.commitment_schedules s
  CROSS JOIN LATERAL generate_series(olp.commitment_bucket(s.period,GREATEST(s.effective_at,$1::date)),
   LEAST($1::date+1-interval '1 microsecond',COALESCE(s.ends_at,'infinity')-interval '1 microsecond'),('1 '||s.period)::interval) b
@@ -54,10 +46,6 @@ func readCommitmentTotals(ctx context.Context, tx pgx.Tx, s sink, day, now time.
 		Scan(&totals.PurchasedCost, &totals.AllocatedCost, &totals.UnusedCost, &totals.Provisional, &totals.Complete); err != nil {
 		return nil, err
 	}
-	var preLedger bool
-	if err := tx.QueryRow(ctx, preLedgerFactsSQL, date, s.scope.project, s.scope.route).Scan(&preLedger); err != nil {
-		return nil, err
-	}
 	if s.scope.scoped() {
 		var allocated string
 		if err := tx.QueryRow(ctx, scopedAllocationSQL, date, s.scope.project, s.scope.route).Scan(&allocated); err != nil {
@@ -65,7 +53,7 @@ func readCommitmentTotals(ctx context.Context, tx pgx.Tx, s sink, day, now time.
 		}
 		return &CommitmentTotals{
 			PurchasedCost: "0", AllocatedCost: allocated, UnusedCost: "0",
-			Provisional: totals.Provisional, Complete: totals.Complete && !preLedger,
+			Provisional: totals.Provisional, Complete: totals.Complete,
 		}, nil
 	}
 	var missingPeriods bool
@@ -74,6 +62,6 @@ func readCommitmentTotals(ctx context.Context, tx pgx.Tx, s sink, day, now time.
 	}
 	return &CommitmentTotals{
 		PurchasedCost: totals.PurchasedCost, AllocatedCost: totals.AllocatedCost, UnusedCost: totals.UnusedCost,
-		Provisional: totals.Provisional, Complete: totals.Complete && !preLedger && !missingPeriods,
+		Provisional: totals.Provisional, Complete: totals.Complete && !missingPeriods,
 	}, nil
 }

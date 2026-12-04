@@ -55,6 +55,8 @@ function provider(
 const configuration: PortableProvider['configuration'] = {
   kind: 'openai_compatible',
   auth_mode: 'api_key',
+  profile_id: 'compatible-chat',
+  profile_revision: '1',
   endpoint: 'https://fixture.example'
 };
 const account = '10000000-0000-4000-8000-000000000001';
@@ -382,12 +384,19 @@ it('preserves native provider numbers when exporting a configuration document', 
         provider('Native', {
           kind: 'openai_compatible',
           auth_mode: 'none',
+          profile_id: 'compatible-chat',
+          profile_revision: '1',
           options: {
             credential_headers: [],
             limits: null,
             models: {},
             vendor_id: null,
-            parameter_defaults: { seed: 'native-number' },
+            operation_defaults: {
+              generation: {
+                dialect: 'openai-chat',
+                values: { seed: 'native-number' }
+              }
+            },
             shared_token_quotas: []
           }
         })

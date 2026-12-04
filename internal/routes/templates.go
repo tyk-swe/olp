@@ -187,12 +187,39 @@ func loadTemplates(ctx context.Context, q database.Queryer) ([]*template, error)
 	return out, rows.Err()
 }
 
-func (t *template) json() map[string]any {
-	return map[string]any{
-		"id": t.ID, "name": t.Name, "provider_selector": t.ProviderSelector, "model_filter": t.ModelFilter,
-		"slug_pattern": t.SlugPattern, "overall_timeout_ms": t.OverallTimeoutMS, "max_attempts": t.MaxAttempts,
-		"fidelity": t.Fidelity, "routing_policy": t.RoutingPolicy, "auto_publish": t.AutoPublish,
-		"project_id": t.ProjectID, "etag": t.ETag, "created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
+type templateView struct {
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	ProviderSelector string          `json:"provider_selector"`
+	ModelFilter      string          `json:"model_filter"`
+	SlugPattern      string          `json:"slug_pattern"`
+	OverallTimeoutMS int             `json:"overall_timeout_ms"`
+	MaxAttempts      int             `json:"max_attempts"`
+	Fidelity         json.RawMessage `json:"fidelity"`
+	RoutingPolicy    *routing.Policy `json:"routing_policy"`
+	AutoPublish      bool            `json:"auto_publish"`
+	ProjectID        *string         `json:"project_id"`
+	ETag             string          `json:"etag"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type templateDetailView struct {
+	templateView
+	Routes []TemplateResult `json:"routes"`
+}
+
+type templateApplyReply struct {
+	Results           []TemplateResult   `json:"results"`
+	RuntimeGeneration *release.Published `json:"runtime_generation"`
+}
+
+func (t *template) view() templateView {
+	return templateView{
+		ID: t.ID, Name: t.Name, ProviderSelector: t.ProviderSelector, ModelFilter: t.ModelFilter,
+		SlugPattern: t.SlugPattern, OverallTimeoutMS: t.OverallTimeoutMS, MaxAttempts: t.MaxAttempts,
+		Fidelity: t.Fidelity, RoutingPolicy: t.RoutingPolicy, AutoPublish: t.AutoPublish,
+		ProjectID: t.ProjectID, ETag: t.ETag, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -224,18 +251,18 @@ func (s *Server) templates(r *http.Request, p authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	defer rows.Close()
-	items := []map[string]any{}
+	items := []templateView{}
 	for rows.Next() {
 		t, err := scanTemplate(rows)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		items = append(items, t.json())
+		items = append(items, t.view())
 	}
 	if err = rows.Err(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item templateView) string { return item.ID }), nil
 }
 
 func (s *Server) template(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -270,9 +297,7 @@ func (s *Server) templateDetail(ctx context.Context, q database.Queryer, t *temp
 	if err = rows.Err(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	body := t.json()
-	body["routes"] = routes
-	return httpkit.Detail(body, t.ETag), nil
+	return httpkit.Detail(templateDetailView{templateView: t.view(), Routes: routes}, t.ETag), nil
 }
 
 func (s *Server) createTemplate(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -340,14 +365,13 @@ func (s *Server) replaceTemplate(r *http.Request, _ authz.Principal) (httpkit.Re
 	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*template, error) {
 		current, err := loadTemplate(r.Context(), tx, id, true)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return nil, err
 		}
-		if err := p.Project(current.ProjectID, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return current, p.Project(current.ProjectID, authz.Change)
+	}, func(tx pgx.Tx, p authz.Principal, current *template) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -378,14 +402,13 @@ func (s *Server) deleteTemplate(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*template, error) {
 		current, err := loadTemplate(r.Context(), tx, id, true)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return nil, err
 		}
-		if err := p.Project(current.ProjectID, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return current, p.Project(current.ProjectID, authz.Change)
+	}, func(tx pgx.Tx, _ authz.Principal, current *template) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -431,7 +454,7 @@ func (s *Server) applyTemplate(r *http.Request, _ authz.Principal) (httpkit.Repl
 			}
 			generation = &published
 		}
-		result := httpkit.Reply{Status: 200, Body: map[string]any{"results": results, "runtime_generation": generation}}
+		result := httpkit.Reply{Status: 200, Body: templateApplyReply{Results: results, RuntimeGeneration: generation}}
 		return result, access.Event{Action: "route_template.apply", Resource: "route_template", ID: id}, nil
 	})
 }

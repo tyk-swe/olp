@@ -80,8 +80,11 @@ func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		id, etag := ids.New(), ids.New()
-		encoded, _ := json.Marshal(in.Target)
-		_, err := tx.Exec(r.Context(), `INSERT INTO olp.budget_increases(id,owner_id,project_id,organization_id,target,window_kind,window_id,amount,reason,starts_at,expires_at,window_ends_at,created_by,etag) VALUES($1,$2,$3,CASE WHEN $4::jsonb->>'kind'='organization' THEN ($4::jsonb->>'id')::uuid ELSE NULL END,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, target.owner, target.project, encoded, in.Window, window, in.Amount, in.Reason, now, expires, end, p.UserID(), etag)
+		encoded, err := json.Marshal(in.Target)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		_, err = tx.Exec(r.Context(), `INSERT INTO olp.budget_increases(id,owner_id,project_id,organization_id,target,window_kind,window_id,amount,reason,starts_at,expires_at,window_ends_at,created_by,etag) VALUES($1,$2,$3,CASE WHEN $4::jsonb->>'kind'='organization' THEN ($4::jsonb->>'id')::uuid ELSE NULL END,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, target.owner, target.project, encoded, in.Window, window, in.Amount, in.Reason, now, expires, end, p.UserID(), etag)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

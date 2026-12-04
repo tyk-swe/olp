@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -311,7 +313,7 @@ func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestF
 	items := []RequestSummary{}
 	for rows.Next() {
 		if len(items) == 10000 {
-			return nil, fail(FailureExportTooLarge, "Narrow the request filters to at most 10000 requests.")
+			return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
 		}
 		var item RequestSummary
 		if err := rows.Scan(item.scanTargets()...); err != nil {
@@ -412,10 +414,10 @@ func GetRequest(ctx context.Context, q database.Queryer, id string) (RequestDeta
 // would otherwise read "no traffic" from a typo.
 func (f RequestFilters) validate() error {
 	if f.StartedAfter != nil && f.StartedBefore != nil && !f.StartedBefore.After(*f.StartedAfter) {
-		return fail(FailureInvalidRange, "Use a positive started_after to started_before range.")
+		return problem.Fail(http.StatusBadRequest, "invalid_range", "Use a positive started_after to started_before range.")
 	}
 	if f.Operation != nil && !usage.ValidOperation(*f.Operation) {
-		return fail(FailureInvalidOperation, "The operation filter is invalid.")
+		return problem.Fail(http.StatusBadRequest, "invalid_operation", "The operation filter is invalid.")
 	}
 	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
 }

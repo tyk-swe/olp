@@ -16,7 +16,12 @@ const provider: Provider = {
   id: 'provider',
   etag: 'original',
   name: 'Service',
-  configuration: { kind: 'openai', auth_mode: 'api_key' },
+  configuration: {
+    kind: 'openai',
+    auth_mode: 'api_key',
+    profile_id: 'openai-chat',
+    profile_revision: '1'
+  },
   capability_count: 0,
   certified_capability_count: 0,
   enabled_model_count: 0,

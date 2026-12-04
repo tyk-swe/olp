@@ -5,10 +5,13 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 const csvMaxBytes = 32 << 20
@@ -19,7 +22,7 @@ type csvBuffer struct {
 
 func (b *csvBuffer) Write(data []byte) (int, error) {
 	if len(data) > csvMaxBytes-b.Len() {
-		return 0, fail(FailureExportTooLarge, "Narrow the filters to produce a CSV export of at most 32 MiB.")
+		return 0, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the filters to produce a CSV export of at most 32 MiB.")
 	}
 	return b.Buffer.Write(data)
 }
@@ -42,7 +45,7 @@ func csvOptional[T string | bool | int32 | int64](value *T) string {
 
 func RequestCSV(items []RequestSummary) ([]byte, error) {
 	if len(items) > 10000 {
-		return nil, fail(FailureExportTooLarge, "Narrow the request filters to at most 10000 requests.")
+		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
 	}
 	var buffer csvBuffer
 	writer := csv.NewWriter(&buffer)
@@ -87,7 +90,7 @@ func RequestCSV(items []RequestSummary) ([]byte, error) {
 
 func UsageCSV(filters Filters, dimension Dimension, summary Summary, breakdown Breakdown) ([]byte, error) {
 	if len(breakdown.Items) > 10000 {
-		return nil, fail(FailureExportTooLarge, "Narrow the usage filters to at most 10000 groups.")
+		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the usage filters to at most 10000 groups.")
 	}
 	var buffer csvBuffer
 	writer := csv.NewWriter(&buffer)

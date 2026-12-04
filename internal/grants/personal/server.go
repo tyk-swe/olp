@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -76,53 +76,65 @@ func (s *Server) Register(mux *http.ServeMux) {
 }
 
 func (s *Server) startAgent(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	if p.Kind != "user" {
-		return httpkit.Reply{}, problem.Forbidden()
-	}
-	id, err := httpkit.IDParam(r, "agent_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	var input startRequest
-	if err := httpkit.Decode(r, &input); err != nil {
-		return httpkit.Reply{}, err
-	}
-	keyUUID, err := uuid.Parse(input.KeyID)
-	if err != nil {
-		return httpkit.Reply{}, problem.Invalid("api_key_id", "Use an API key UUID.")
-	}
-	var project string
-	var draft agentcontract.Draft
-	if err := s.access.Pool.QueryRow(r.Context(), `SELECT p.project_id::text,v.definition FROM olp.agent_publications p JOIN olp.agent_publication_revisions v ON v.id=p.latest_revision_id WHERE p.id=$1 AND p.kind='agent' AND NOT p.retired`, id).Scan(&project, &draft); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(&project, authz.Change); err != nil {
-		return httpkit.Reply{}, err
-	}
-	var keyProject string
-	if err := s.access.Pool.QueryRow(r.Context(), `SELECT project_id::text FROM olp.api_keys WHERE id=$1 AND revoked_at IS NULL`, keyUUID.String()).Scan(&keyProject); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if keyProject != project || draft.Agent == nil {
-		return httpkit.Reply{}, problem.Fail(404, "not_found", "The API key was not found.")
-	}
-	bound, err := BindAgent(keyauthority.Authority{ID: keyUUID.String(), ProjectID: &project}, id, *draft.Agent)
-	if err != nil {
-		return httpkit.Reply{}, problem.Invalid("agent_id", "Configure personal OAuth for this agent before enrollment.")
-	}
-	member := p.UserID()
-	handoff, err := s.grants.Start(r.Context(), bound, &member)
-	if err != nil {
-		return httpkit.Reply{}, grantProblem(err)
-	}
-	return httpkit.Detail(handoff, ""), nil
+	return s.startEnrollment(r, p, "agent_id", func(ctx context.Context, tx pgx.Tx, id, keyID string, principal authz.Principal) (Binding, error) {
+		var project string
+		var draft agentcontract.Draft
+		if err := tx.QueryRow(ctx, `SELECT p.project_id::text,v.definition FROM olp.agent_publications p JOIN olp.agent_publication_revisions v ON v.id=p.latest_revision_id WHERE p.id=$1 AND p.kind='agent' AND NOT p.retired`, id).Scan(&project, &draft); err != nil {
+			return Binding{}, err
+		}
+		if err := principal.Project(&project, authz.Change); err != nil {
+			return Binding{}, err
+		}
+		if err := requireKeyInProject(ctx, tx, keyID, project); err != nil {
+			return Binding{}, err
+		}
+		if draft.Agent == nil {
+			return Binding{}, problem.Fail(404, "not_found", "The API key was not found.")
+		}
+		bound, err := BindAgent(keyauthority.Authority{ID: keyID, ProjectID: &project}, id, *draft.Agent)
+		if err != nil {
+			return Binding{}, problem.Invalid("agent_id", "Configure personal OAuth for this agent before enrollment.")
+		}
+		return bound, nil
+	})
 }
 
 func (s *Server) start(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	return s.startEnrollment(r, p, "server_id", func(ctx context.Context, tx pgx.Tx, id, keyID string, principal authz.Principal) (Binding, error) {
+		serverProject, tool, err := s.servers.Toolset(ctx, id)
+		if err != nil {
+			return Binding{}, err
+		}
+		if err := principal.Project(&serverProject, authz.Change); err != nil {
+			return Binding{}, err
+		}
+		if err := requireKeyInProject(ctx, tx, keyID, serverProject); err != nil {
+			return Binding{}, err
+		}
+		bound, err := Bind(keyauthority.Authority{ID: keyID, ProjectID: &serverProject}, tool)
+		if err != nil {
+			return Binding{}, problem.Invalid("server_id", "Configure personal OAuth for this server before enrollment.")
+		}
+		return bound, nil
+	})
+}
+
+func requireKeyInProject(ctx context.Context, tx pgx.Tx, keyID, expectedProject string) error {
+	var project string
+	if err := tx.QueryRow(ctx, `SELECT project_id::text FROM olp.api_keys WHERE id=$1 AND revoked_at IS NULL`, keyID).Scan(&project); err != nil {
+		return err
+	}
+	if project != expectedProject {
+		return problem.Fail(404, "not_found", "The API key was not found.")
+	}
+	return nil
+}
+
+func (s *Server) startEnrollment(r *http.Request, p authz.Principal, param string, load func(context.Context, pgx.Tx, string, string, authz.Principal) (Binding, error)) (httpkit.Reply, error) {
 	if p.Kind != "user" {
 		return httpkit.Reply{}, problem.Forbidden()
 	}
-	id, err := httpkit.IDParam(r, "server_id")
+	id, err := httpkit.IDParam(r, param)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -130,35 +142,24 @@ func (s *Server) start(r *http.Request, p authz.Principal) (httpkit.Reply, error
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	keyUUID, err := uuid.Parse(input.KeyID)
+	keyID, err := ids.Parse(input.KeyID)
 	if err != nil {
 		return httpkit.Reply{}, problem.Invalid("api_key_id", "Use an API key UUID.")
 	}
-	keyID := keyUUID.String()
-	serverProject, tool, err := s.servers.Toolset(r.Context(), id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(&serverProject, authz.Change); err != nil {
-		return httpkit.Reply{}, err
-	}
-	var project string
-	if err := s.access.Pool.QueryRow(r.Context(), `SELECT project_id::text FROM olp.api_keys WHERE id=$1 AND revoked_at IS NULL`, keyID).Scan(&project); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if project != serverProject {
-		return httpkit.Reply{}, problem.Fail(404, "not_found", "The API key was not found.")
-	}
-	bound, err := Bind(keyauthority.Authority{ID: keyID, ProjectID: &project}, tool)
-	if err != nil {
-		return httpkit.Reply{}, problem.Invalid("server_id", "Configure personal OAuth for this server before enrollment.")
-	}
-	member := p.UserID()
-	handoff, err := s.grants.Start(r.Context(), bound, &member)
-	if err != nil {
-		return httpkit.Reply{}, grantProblem(err)
-	}
-	return httpkit.Detail(handoff, ""), nil
+	ctx := r.Context()
+	return access.Transact(s.access, r, func(tx pgx.Tx, principal authz.Principal) (Binding, error) {
+		if principal.Kind != "user" {
+			return Binding{}, problem.Forbidden()
+		}
+		return load(ctx, tx, id, keyID, principal)
+	}, func(tx pgx.Tx, principal authz.Principal, bound Binding) (httpkit.Reply, access.Event, error) {
+		member := principal.UserID()
+		handoff, startErr := s.grants.startTx(ctx, tx, bound, &member)
+		if startErr != nil {
+			return httpkit.Reply{}, access.Event{}, grantProblem(startErr)
+		}
+		return httpkit.Detail(handoff, ""), access.Event{Action: "mcp_grant_enrollment.start", Resource: "mcp_grant_enrollment", ID: handoff.EnrollmentID, Project: &bound.ProjectID}, nil
+	})
 }
 
 func (s *Server) claim(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -169,18 +170,26 @@ func (s *Server) claim(r *http.Request, p authz.Principal) (httpkit.Reply, error
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	enrollmentID, err := uuid.Parse(input.EnrollmentID)
+	enrollmentID, err := ids.Parse(input.EnrollmentID)
 	if err != nil {
 		return httpkit.Reply{}, problem.Invalid("enrollment_id", "Use an enrollment UUID.")
 	}
 	if len(input.HandoffToken) < 20 || len(input.HandoffToken) > 128 {
 		return httpkit.Reply{}, problem.Invalid("handoff_token", "Use the one-use browser enrollment link.")
 	}
-	enrollment, err := s.grants.Claim(r.Context(), enrollmentID.String(), input.HandoffToken, p.UserID())
-	if err != nil {
-		return httpkit.Reply{}, grantProblem(err)
-	}
-	return httpkit.Detail(claimResponse{Enrollment: enrollment, State: Pending}, ""), nil
+	ctx := r.Context()
+	return access.Transact(s.access, r, func(_ pgx.Tx, principal authz.Principal) (struct{}, error) {
+		if principal.Kind != "user" {
+			return struct{}{}, problem.Forbidden()
+		}
+		return struct{}{}, nil
+	}, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+		enrollment, claimErr := s.grants.claimTx(ctx, tx, enrollmentID, input.HandoffToken, principal.UserID())
+		if claimErr != nil {
+			return httpkit.Reply{}, access.Event{}, grantProblem(claimErr)
+		}
+		return httpkit.Detail(claimResponse{Enrollment: enrollment, State: Pending}, ""), access.Event{Action: "mcp_grant_enrollment.claim", Resource: "mcp_grant_enrollment", ID: enrollment.ID, Project: &enrollment.Binding.ProjectID}, nil
+	})
 }
 
 func grantProblem(err error) error {
@@ -226,19 +235,25 @@ func (s *Server) revoke(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		var project, member string
-		if err := tx.QueryRow(r.Context(), `SELECT project_id::text,COALESCE(member_id::text,'') FROM olp.mcp_user_grants WHERE id=$1 FOR UPDATE`, id).Scan(&project, &member); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+	ctx := r.Context()
+	return access.Transact(s.access, r, func(tx pgx.Tx, principal authz.Principal) (string, error) {
+		if principal.Kind != "user" {
+			return "", problem.Forbidden()
 		}
-		if member != p.UserID() {
-			if err := p.Project(&project, authz.Change); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
+		var project, member string
+		if err := tx.QueryRow(ctx, `SELECT project_id::text,COALESCE(member_id::text,'') FROM olp.mcp_user_grants WHERE id=$1 FOR UPDATE`, id).Scan(&project, &member); err != nil {
+			return "", err
+		}
+		if member != principal.UserID() {
+			if err := principal.Project(&project, authz.Change); err != nil {
+				return "", err
 			}
 		}
-		if _, err := tx.Exec(r.Context(), `UPDATE olp.mcp_user_grants SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1`, id); err != nil {
+		return project, nil
+	}, func(tx pgx.Tx, _ authz.Principal, project string) (httpkit.Reply, access.Event, error) {
+		if _, err := tx.Exec(ctx, `UPDATE olp.mcp_user_grants SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1`, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "mcp_grant_revoke", Resource: "mcp_user_grant", ID: id, Project: &project}, nil
+		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "mcp_grant.revoke", Resource: "mcp_user_grant", ID: id, Project: &project}, nil
 	})
 }

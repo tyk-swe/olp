@@ -7,7 +7,6 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { onMount } from 'svelte';
-  import { writable } from 'svelte/store';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -22,19 +21,23 @@
   import GrantsServerAuthorization from './GrantsServerAuthorization.svelte';
   import { getServer, listServers, saveServer } from './api';
   import { listMCPGrants, revokeMCPGrant } from './grants/api';
-
   import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
+  import { initialState, type Fields, type PageState } from './grantsState.js';
+
   const enrollment = new PersonalGrantEnrollment();
   const grantView = $derived(enrollment.view);
-
-  import { initialState, type Fields, type PageState } from './grantsState.js';
-  const state = writable(initialState());
+  let pageState = $state(initialState());
+  let selectionEpoch = 0;
+  let loadFailure = $state('');
   const access = useRole();
   const client = useQueryClient();
   const saveMutation = useMutation();
   const revokeAction = useAction();
   const working = $derived(
     saveMutation.busy || revokeAction.busy || grantView.busy
+  );
+  const pageError = $derived(
+    saveMutation.error || revokeAction.error || loadFailure || grantView.error
   );
   const grants = createQuery(() => ({
     queryKey: agentKeys.grants(),
@@ -55,19 +58,30 @@
   const canManageAgents = $derived(
     access.allows('POST /api/v1/agents/{agent_id}/grant-enrollments')
   );
-  const captureOwner = usePrincipalLifetime(() => state.set(initialState()));
-  const patch = (values: Partial<PageState>) =>
-    state.update((current) => ({ ...current, ...values }));
-  const setField = (field: keyof Fields, value: string) =>
-    state.update((current) => ({
-      ...current,
-      fields: { ...current.fields, [field]: value }
-    }));
+  const captureOwner = usePrincipalLifetime(() => {
+    selectionEpoch += 1;
+    pageState = initialState();
+    loadFailure = '';
+  });
+  const patch = (values: Partial<PageState>) => {
+    pageState = { ...pageState, ...values };
+  };
+  const setField = (field: keyof Fields, value: string) => {
+    pageState = {
+      ...pageState,
+      fields: { ...pageState.fields, [field]: value }
+    };
+  };
+  const clearProblems = () => {
+    loadFailure = '';
+    saveMutation.dismiss();
+    revokeAction.dismiss();
+  };
 
   function consumeLocation(location: URL) {
     const sanitized = enrollment.consumeLocation(location);
     if (sanitized !== null) {
-      patch({ error: '' });
+      clearProblems();
       const search = new URL(sanitized, location).search;
       void goto(resolve(`agents/grants${search}`), {
         replace: true,
@@ -80,15 +94,18 @@
 
   async function loadServer(requested: string) {
     const owner = captureOwner();
+    const epoch = (selectionEpoch += 1);
     const selection = { id: requested };
     saveMutation.reset();
+    revokeAction.dismiss();
     enrollment.reset();
-    state.set({ ...initialState(), selection });
+    loadFailure = '';
+    pageState = { ...initialState(), selection };
     if (!requested) return;
     const loaded = await readResult(() => getServer(requested));
-    if (!owner() || $state.selection !== selection) return;
+    if (!owner() || selectionEpoch !== epoch) return;
     if (!loaded.ok) {
-      patch({ error: errorMessage(loaded.error) });
+      loadFailure = errorMessage(loaded.error);
       return;
     }
     patch({
@@ -110,29 +127,15 @@
     });
   }
 
-  async function refresh(
-    queryKey:
-      | ReturnType<typeof agentKeys.grants>
-      | ReturnType<typeof agentKeys.servers>,
-    active: () => boolean
-  ) {
-    const result = await readResult(() =>
-      client.invalidateQueries({ queryKey }, { throwOnError: true })
-    );
-    if (!result.ok && active())
-      patch({
-        error: `Write saved, but refreshing failed. ${errorMessage(result.error)}`
-      });
-  }
-
   async function saveConfiguration() {
-    const observed = $state;
+    const observed = pageState;
     if (!observed.server || working) return;
     const owner = captureOwner();
-    const active = () => owner() && $state.selection === observed.selection;
+    const epoch = selectionEpoch;
+    const active = () => owner() && selectionEpoch === epoch;
     const fields = observed.fields;
-    patch({ error: '' });
-    const committed = await saveMutation.submit(
+    clearProblems();
+    await saveMutation.submit(
       {
         current: observed.server,
         input: {
@@ -176,46 +179,53 @@
         patch({
           server: saved,
           fields: {
-            ...$state.fields,
+            ...pageState.fields,
             entraClientSecret:
-              $state.fields.entraClientSecret === fields.entraClientSecret
+              pageState.fields.entraClientSecret === fields.entraClientSecret
                 ? ''
-                : $state.fields.entraClientSecret,
+                : pageState.fields.entraClientSecret,
             signingKey:
-              $state.fields.signingKey === fields.signingKey
+              pageState.fields.signingKey === fields.signingKey
                 ? ''
-                : $state.fields.signingKey
+                : pageState.fields.signingKey
           }
         });
         notify('Personal authorization configuration saved');
-        await refresh(agentKeys.servers(), active);
+        await client.invalidateQueries(
+          { queryKey: agentKeys.servers() },
+          { throwOnError: true }
+        );
       },
-      { failure: (cause) => errorMessage(cause) }
+      {
+        failure: (cause, stage) =>
+          stage === 'accept'
+            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
+            : errorMessage(cause)
+      }
     );
-    if (active() && !committed) patch({ error: saveMutation.error });
   }
 
   async function startEnrollment() {
-    if (!$state.server || working) return;
-    patch({ error: '' });
+    if (!pageState.server || working) return;
+    clearProblems();
     await enrollment.begin({
       kind: 'server',
-      id: $state.server.id,
-      keyId: $state.fields.keyID
+      id: pageState.server.id,
+      keyId: pageState.fields.keyID
     });
   }
   async function startAgentEnrollment() {
     if (working) return;
-    patch({ error: '' });
+    clearProblems();
     await enrollment.begin({
       kind: 'agent',
-      id: $state.agentID,
-      keyId: $state.agentKeyID
+      id: pageState.agentID,
+      keyId: pageState.agentKeyID
     });
   }
 
   async function runEnrollment(action: () => Promise<void>) {
-    patch({ error: '' });
+    clearProblems();
     await action();
   }
 
@@ -230,16 +240,25 @@
     )
       return;
     const owner = captureOwner();
-    patch({ error: '' });
-    const committed = await revokeAction.run(
+    clearProblems();
+    await revokeAction.run(
       () => revokeMCPGrant(grantID),
       async (_, current) => {
-        if (owner() && current())
-          await refresh(agentKeys.grants(), () => owner() && current());
+        if (owner() && current()) {
+          await client.invalidateQueries(
+            { queryKey: agentKeys.grants() },
+            { throwOnError: true }
+          );
+        }
       },
-      { key: grantID, failure: (cause) => errorMessage(cause) }
+      {
+        key: grantID,
+        failure: (cause, stage) =>
+          stage === 'accept'
+            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
+            : errorMessage(cause)
+      }
     );
-    if (owner() && !committed) patch({ error: revokeAction.error });
   }
 </script>
 
@@ -253,8 +272,8 @@
   description="Each connection is tied to one person and to the resource's authorization settings."
 />
 <DelegationConsent />
-{#if $state.error || grantView.error}<p class="inline-problem" role="alert">
-    {$state.error || grantView.error}
+{#if pageError}<p class="inline-problem" role="alert">
+    {pageError}
   </p>{/if}
 {#if grantView.handoffToken}
   <section class="card stack-card">
@@ -343,7 +362,7 @@
 
 {#if canManage}
   <GrantsServerAuthorization
-    pageState={state}
+    {pageState}
     servers={servers.data ?? []}
     {working}
     {setField}
@@ -356,7 +375,7 @@
   <section class="section">
     <h2>Agent authorization</h2>
     <AgentAuthorizationForm
-      pageState={state}
+      {pageState}
       {agents}
       {working}
       {patch}

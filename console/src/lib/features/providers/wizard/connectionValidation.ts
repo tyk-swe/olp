@@ -3,11 +3,11 @@ import {
   type FieldErrors,
   type Validation
 } from '#lib/editing/validation.js';
-import { captureResult } from '#lib/editing/result.js';
 import type {
   ProviderKindCapability,
   ProviderVendor
 } from '#lib/domain/providers/api.js';
+import type { ExternalCredentialReference } from '../credentials';
 import { parseExternalReference } from '../externalReference';
 import {
   buildCreateProviderInput,
@@ -58,8 +58,6 @@ function isKindField(field: string): field is keyof typeof kindFields {
   return Object.hasOwn(kindFields, field);
 }
 
-// Versioned profiles own connection requirements and the server validates their
-// hosting adapter. Kind fields describe Automatic providers, not profiles.
 function missingKindFields(
   draft: ProviderDraft,
   spec: ProviderKindCapability
@@ -74,25 +72,29 @@ function missingKindFields(
   );
 }
 
-function credentialErrors(
+function credentialCheck(
   draft: ProviderDraft,
   spec: ProviderKindCapability,
   alreadyStored: boolean
-): FieldErrors<ConnectionField> {
-  if (!requiresCredential(spec, draft.authMode)) return {};
+): {
+  errors: FieldErrors<ConnectionField>;
+  reference?: ExternalCredentialReference;
+} {
+  if (!requiresCredential(spec, draft.authMode)) return { errors: {} };
   if (!draft.useExternalCredential)
-    return alreadyStored || draft.credential.trim()
-      ? {}
-      : { credential: 'Enter the credential.' };
-  const reference = captureResult(() =>
-    parseExternalReference(draft.externalCredentialReference)
-  );
-  if (reference.ok) return {};
+    return {
+      errors:
+        alreadyStored || draft.credential.trim()
+          ? {}
+          : { credential: 'Enter the credential.' }
+    };
+  const reference = parseExternalReference(draft.externalCredentialReference);
+  if (reference.ok) return { errors: {}, reference: reference.value };
   return {
-    externalCredentialReference:
-      reference.error instanceof Error
-        ? reference.error.message
-        : 'Enter a valid external credential reference.'
+    errors: {
+      externalCredentialReference:
+        reference.formError ?? 'Enter a valid external credential reference.'
+    }
   };
 }
 
@@ -105,18 +107,21 @@ export function validateConnection(
   if (issue) return { ok: false, fieldErrors: { configuration: issue } };
   const probeModelMissing =
     requiresProbeModel(draft, spec, profiles, vendors) && !draft.model.trim();
+  const credential = credentialCheck(draft, spec, credentialAlreadyStored);
   return validated<CreateProviderInput, ConnectionField>(
     {
       name: draft.name.trim() ? undefined : 'Enter a provider name.',
       profileId:
-        draft.kind === 'plugin' && !draft.profileId
-          ? 'Choose a plugin profile.'
+        !draft.profileId || !draft.profileRevision
+          ? draft.kind === 'plugin'
+            ? 'Choose a plugin profile.'
+            : 'Choose an API profile.'
           : undefined,
       ...(probeModelMissing ? { model: kindFields.model.missing } : {}),
       ...missingKindFields(draft, spec),
-      ...credentialErrors(draft, spec, credentialAlreadyStored)
+      ...credential.errors
     },
-    () => buildCreateProviderInput(draft, spec)
+    () => buildCreateProviderInput(draft, spec, credential.reference)
   );
 }
 
@@ -129,14 +134,10 @@ export function connectionServerFields(
     model: 'model',
     display_name: 'name',
     'configuration.auth_mode': 'authMode',
+    'configuration.profile_id': 'profileId',
+    'configuration.profile_revision': 'profileId',
     ...(showsEndpoint(draft, spec)
       ? { 'configuration.endpoint': 'endpoint' }
-      : {}),
-    ...(draft.kind === 'plugin'
-      ? {
-          'configuration.profile_id': 'profileId',
-          'configuration.profile_revision': 'profileId'
-        }
       : {}),
     ...(draft.authMode === 'headers'
       ? { 'configuration.options.credential_headers': 'credentialHeaders' }

@@ -69,9 +69,9 @@ func (o HealthObservation) Validate() error {
 }
 
 func (a Allowance) Merge(incoming Allowance) Allowance {
-	tokens, tokenObservation := mergeAllowanceCount(a.RemainingTokens, allowanceCountObservation(a.RemainingTokens, a.TokenObservation, a), incoming.RemainingTokens, allowanceCountObservation(incoming.RemainingTokens, incoming.TokenObservation, incoming))
-	requests, requestObservation := mergeAllowanceCount(a.RemainingRequests, allowanceCountObservation(a.RemainingRequests, a.RequestObservation, a), incoming.RemainingRequests, allowanceCountObservation(incoming.RemainingRequests, incoming.RequestObservation, incoming))
-	windows := slices.SortedFunc(mergedAllowanceWindows(allowanceWindows(a), allowanceWindows(incoming)), func(x, y AllowanceWindow) int { return strings.Compare(x.LimitID+":"+x.Window, y.LimitID+":"+y.Window) })
+	tokens, tokenObservation := mergeAllowanceCount(a.RemainingTokens, a.TokenObservation, incoming.RemainingTokens, incoming.TokenObservation)
+	requests, requestObservation := mergeAllowanceCount(a.RemainingRequests, a.RequestObservation, incoming.RemainingRequests, incoming.RequestObservation)
+	windows := slices.SortedFunc(mergedAllowanceWindows(a.Windows, incoming.Windows), func(x, y AllowanceWindow) int { return strings.Compare(x.LimitID+":"+x.Window, y.LimitID+":"+y.Window) })
 	observedAt := func() time.Time {
 		if incoming.ObservedAt.After(a.ObservedAt) {
 			return incoming.ObservedAt
@@ -84,43 +84,22 @@ func (a Allowance) Merge(incoming Allowance) Allowance {
 		}
 		return a.Credits
 	}()
-	primary := slices.IndexFunc(windows, func(w AllowanceWindow) bool {
-		return w.LimitID == "codex" && w.Window == allowancePrimary && w.EffectiveEvidence() == AllowanceEvidencePassive
-	})
-	percent, reset := func() (*float64, *time.Time) {
-		if primary >= 0 && windows[primary].EffectiveUnit() == AllowanceUnitPercent {
-			return &windows[primary].RemainingPercent, windows[primary].ResetsAt
-		}
-		if slices.ContainsFunc(windows, func(w AllowanceWindow) bool {
-			return w.LimitID == "codex" && w.Window == allowancePrimary && w.EffectiveEvidence() == AllowanceEvidenceActive
-		}) {
-			return nil, nil
-		}
-		return a.RemainingPercent, a.ResetsAt
-	}()
-	return Allowance{RemainingTokens: tokens, RemainingRequests: requests, TokenObservation: tokenObservation, RequestObservation: requestObservation, Windows: windows, Credits: credits, RemainingPercent: percent, ResetsAt: reset, ObservedAt: observedAt}
-}
-
-func allowanceWindows(a Allowance) []AllowanceWindow {
-	if len(a.Windows) == 0 && a.RemainingPercent != nil {
-		return []AllowanceWindow{{LimitID: "codex", Window: allowancePrimary, Unit: AllowanceUnitPercent, Evidence: AllowanceEvidencePassive, UsedPercent: 100 - *a.RemainingPercent, RemainingPercent: *a.RemainingPercent, ResetsAt: a.ResetsAt, ObservedAt: a.ObservedAt}}
-	}
-	return a.Windows
+	return Allowance{RemainingTokens: tokens, RemainingRequests: requests, TokenObservation: tokenObservation, RequestObservation: requestObservation, Windows: windows, Credits: credits, ObservedAt: observedAt}
 }
 
 func mergedAllowanceWindows(current, incoming []AllowanceWindow) iter.Seq[AllowanceWindow] {
 	return func(yield func(AllowanceWindow) bool) {
 		for _, old := range current {
 			index := slices.IndexFunc(incoming, func(w AllowanceWindow) bool {
-				return old.LimitID == w.LimitID && old.Window == w.Window && old.EffectiveEvidence() == w.EffectiveEvidence()
+				return old.LimitID == w.LimitID && old.Window == w.Window && old.Evidence == w.Evidence
 			})
 			if index < 0 || !incoming[index].ObservedAt.After(old.ObservedAt) {
-				if !yield(old.normalized()) {
+				if !yield(old) {
 					return
 				}
 				continue
 			}
-			next := incoming[index].normalized()
+			next := incoming[index]
 			next.ResetsAt = mergeAllowanceReset(old.ResetsAt, next.ResetsAt, next.ObservedAt)
 			if !yield(next) {
 				return
@@ -128,26 +107,19 @@ func mergedAllowanceWindows(current, incoming []AllowanceWindow) iter.Seq[Allowa
 		}
 		for _, next := range incoming {
 			if slices.ContainsFunc(current, func(old AllowanceWindow) bool {
-				return old.LimitID == next.LimitID && old.Window == next.Window && old.EffectiveEvidence() == next.EffectiveEvidence()
+				return old.LimitID == next.LimitID && old.Window == next.Window && old.Evidence == next.Evidence
 			}) {
 				continue
 			}
-			if !yield(next.normalized()) {
+			if !yield(next) {
 				return
 			}
 		}
 	}
 }
 
-func allowanceCountObservation(value *int64, observation *CountObservation, allowance Allowance) *CountObservation {
-	if observation != nil || value == nil {
-		return observation
-	}
-	return &CountObservation{ResetsAt: allowance.ResetsAt, ObservedAt: allowance.ObservedAt}
-}
-
 func mergeAllowanceCount(current *int64, observation *CountObservation, incoming *int64, incomingObservation *CountObservation) (*int64, *CountObservation) {
-	if incoming == nil || observation != nil && !incomingObservation.ObservedAt.After(observation.ObservedAt) {
+	if incoming == nil || incomingObservation == nil || observation != nil && !incomingObservation.ObservedAt.After(observation.ObservedAt) {
 		return current, observation
 	}
 	reset := func() *time.Time {
@@ -188,27 +160,6 @@ type AllowanceWindow struct {
 	ObservedAt       time.Time         `json:"observed_at"`
 }
 
-func (w AllowanceWindow) EffectiveUnit() AllowanceUnit {
-	if w.Unit == "" {
-		return AllowanceUnitPercent
-	}
-	return w.Unit
-}
-
-func (w AllowanceWindow) EffectiveEvidence() AllowanceEvidence {
-	if w.Evidence == "" {
-		return AllowanceEvidencePassive
-	}
-	return w.Evidence
-}
-
-func (w AllowanceWindow) normalized() AllowanceWindow {
-	result := w
-	result.Unit = w.EffectiveUnit()
-	result.Evidence = w.EffectiveEvidence()
-	return result
-}
-
 type Credits struct {
 	HasCredits bool      `json:"has_credits"`
 	Unlimited  bool      `json:"unlimited"`
@@ -219,12 +170,12 @@ type Credits struct {
 func (w AllowanceWindow) Validate() error {
 	names := AllowanceWindowNames()
 	if !limitID.MatchString(w.LimitID) || !slices.Contains(names[:], w.Window) || w.ObservedAt.IsZero() ||
-		!slices.Contains([]AllowanceEvidence{"", AllowanceEvidencePassive, AllowanceEvidenceActive}, w.Evidence) ||
+		!slices.Contains([]AllowanceEvidence{AllowanceEvidencePassive, AllowanceEvidenceActive}, w.Evidence) ||
 		w.WindowMinutes != nil && (*w.WindowMinutes < 0 || *w.WindowMinutes > 1<<53-1) ||
 		w.ResetsAt != nil && (w.ResetsAt.Unix() <= 0 || w.ResetsAt.Unix() >= 253402300800) {
 		return fmt.Errorf("invalid provider allowance window")
 	}
-	switch w.EffectiveUnit() {
+	switch w.Unit {
 	case AllowanceUnitPercent:
 		if w.UsedValue != nil || w.RemainingValue != nil ||
 			math.IsNaN(w.UsedPercent) || math.IsInf(w.UsedPercent, 0) || w.UsedPercent < 0 || w.UsedPercent > 1<<53-1 ||
@@ -254,18 +205,9 @@ func (c Credits) Validate() error {
 }
 
 func (a *Allowance) Normalize() {
-	for index, w := range a.Windows {
-		a.Windows[index] = w.normalized()
-	}
 	slices.SortFunc(a.Windows, func(x, y AllowanceWindow) int {
 		return strings.Compare(x.LimitID+":"+x.Window, y.LimitID+":"+y.Window)
 	})
-	for _, w := range a.Windows {
-		if w.LimitID == "codex" && w.Window == allowancePrimary && w.Unit == AllowanceUnitPercent && w.EffectiveEvidence() == AllowanceEvidencePassive {
-			remaining := w.RemainingPercent
-			a.RemainingPercent, a.ResetsAt = &remaining, w.ResetsAt
-		}
-	}
 }
 
 func (a Allowance) validateObservations() error {
@@ -274,7 +216,7 @@ func (a Allowance) validateObservations() error {
 	}
 	seen := map[string]bool{}
 	for _, w := range a.Windows {
-		key := w.LimitID + ":" + w.Window + ":" + string(w.EffectiveEvidence())
+		key := w.LimitID + ":" + w.Window + ":" + string(w.Evidence)
 		if seen[key] || w.ObservedAt.After(a.ObservedAt) {
 			return fmt.Errorf("invalid provider allowance observation")
 		}

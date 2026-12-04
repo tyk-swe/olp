@@ -167,17 +167,16 @@ func (a *API) updateConfiguration(r *http.Request, _ authz.Principal) (httpkit.R
 	if input.Enabled == nil {
 		return httpkit.Reply{}, problem.Invalid("enabled", "Send whether capture is enabled.")
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := p.Authorize(authz.Access); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return struct{}{}, err
 		}
 		current, err := readConfiguration(r.Context(), tx, lockConfigurationSQL)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return struct{}{}, err
 		}
-		if err := httpkit.Match(r, current.ETag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return struct{}{}, httpkit.Match(r, current.ETag)
+	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		next := configuration{Enabled: *input.Enabled, ETag: ids.New()}
 		if _, err := tx.Exec(r.Context(), updateConfigurationSQL, next.Enabled, next.ETag, p.UserID()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -276,11 +275,9 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		current, err := a.lock(r, tx, p, id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (Policy, error) {
+		return a.lock(r, tx, p, id)
+	}, func(tx pgx.Tx, p authz.Principal, current Policy) (httpkit.Reply, access.Event, error) {
 		settings := input.apply(current.Settings)
 		sink, err := revise(r.Context(), tx, input, current, settings)
 		if err != nil {
@@ -338,11 +335,9 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		current, err := a.lock(r, tx, p, id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (Policy, error) {
+		return a.lock(r, tx, p, id)
+	}, func(tx pgx.Tx, _ authz.Principal, current Policy) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(r.Context(), deletePolicySQL, current.ID); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

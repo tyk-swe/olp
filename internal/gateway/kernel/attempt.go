@@ -68,7 +68,7 @@ type attemptSent struct {
 
 func (sent attemptSent) release() {
 	if sent.response != nil {
-		sent.response.Body.Close()
+		_ = sent.response.Body.Close()
 	}
 	if sent.parallel != nil {
 		sent.parallel.cancel()

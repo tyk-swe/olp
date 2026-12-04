@@ -1,40 +1,32 @@
 <script lang="ts">
   import AttachmentControls from './AttachmentControls.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { scopeLabels } from './scopeLabels';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_ATTACHMENT_SCOPES } from '#lib/management/enums.js';
-  import type { useAction } from '#lib/editing/action.svelte.js';
-  import type { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import { attachPolicy as attachPolicyAPI, type Policy } from './api';
   import type { components } from '#lib/management/schema.js';
 
   type Attachment = components['schemas']['GuardrailAttachment'];
 
   let {
-    action,
     refresh,
-    attachIntent,
     items,
     policies,
     canEdit,
-    busy,
-    error = $bindable(),
     attachPolicy = $bindable(),
     scope = $bindable(),
     scopeID = $bindable(),
     order = $bindable(),
     onChanged
   }: {
-    action: ReturnType<typeof useAction>;
     refresh: (current: () => boolean) => Promise<void>;
-    attachIntent: ReturnType<typeof useMutationIntent>;
     items: Attachment[];
     policies: Policy[];
     canEdit: boolean;
-    busy: boolean;
-    error: string;
     attachPolicy: string;
     scope: Attachment['scope'];
     scopeID: string;
@@ -42,20 +34,18 @@
     onChanged: () => Promise<void>;
   } = $props();
 
+  const attachMutation = useMutation();
+
   async function attach(event: SubmitEvent) {
     event.preventDefault();
-    error = '';
-    await action.run(
-      () =>
-        attachIntent.submit(
-          {
-            scope,
-            scope_id: scope === 'installation' ? 'installation' : scopeID,
-            policy_revision_id: attachPolicy,
-            order
-          },
-          (input, requestId) => attachPolicyAPI(input, requestId)
-        ),
+    await attachMutation.submit(
+      {
+        scope,
+        scope_id: scope === 'installation' ? 'installation' : scopeID,
+        policy_revision_id: attachPolicy,
+        order
+      },
+      (input, requestId) => attachPolicyAPI(input, requestId),
       async (_, current) => {
         if (!current()) return;
         notify('Policy attached');
@@ -63,9 +53,12 @@
       },
       { key: 'attach', failure: (cause) => errorMessage(cause) }
     );
-    error = action.error;
   }
 </script>
+
+{#if attachMutation.error}<Callout tone="danger">
+    {attachMutation.error}
+  </Callout>{/if}
 
 <section class="section" aria-labelledby="attachments-heading">
   <h2 id="attachments-heading">Attached policies</h2>
@@ -119,9 +112,9 @@
       <div class="page-actions">
         <button
           class="button button-primary"
-          disabled={busy ||
+          disabled={attachMutation.busy ||
             !policies.some((policy) => policy.revision_id === attachPolicy)}
-          aria-busy={action.key === 'attach' || undefined}
+          aria-busy={attachMutation.busy || undefined}
         >
           Attach policy
         </button>

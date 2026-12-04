@@ -85,7 +85,7 @@ func (m *Manager) route(ctx context.Context, item queued) (route, []byte, error)
 	if err != nil {
 		return route{}, nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var r route
 	err = tx.QueryRow(ctx, routeSinkSQL, item.policyID, item.etag).Scan(&r.sinkID, &r.sinkType, &r.format, &r.url, &r.settings, &r.credentialID)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -1,8 +1,8 @@
-import { captureResult, type Result } from '#lib/editing/result.js';
+import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { hasChanges } from '#lib/editing/unsavedChanges.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { PriceDraft, PricingRevision } from './pricing';
-import type { CardPriceDraft } from './rateCards';
+import type { CardPriceDraft, RateCardRevisionInput } from './rateCards';
 import {
   optionalDecimal,
   tierRows,
@@ -10,8 +10,6 @@ import {
   windowsDraft
 } from './pricingValidation';
 
-// The row shapes the shared price-fields editor binds, and helpers mapping
-// them to the price-entry fields pricing revisions and rate cards share.
 export type ToolFeeRow = { name: string; fee: string };
 export type ContainerFeeRow = { tier: string; fee: string };
 export type TierRow = { threshold: string; rates: Record<string, string> };
@@ -211,8 +209,6 @@ export function emptyPriceFields(): PriceFieldValues {
   };
 }
 
-// The per-million rate fields an entry names, in declaration order; tier
-// rows name exactly these.
 export function rateFieldPairs(values: {
   inputPrice: string;
   cachedInputPrice: string;
@@ -243,65 +239,92 @@ export function rateFieldPairs(values: {
   ] as const;
 }
 
-export function priceEntryFields(values: PriceFieldValues) {
+const decimalFieldMapping = [
+  ['input_per_million', 'inputPrice'],
+  ['cached_input_per_million', 'cachedInputPrice'],
+  ['cache_write_input_per_million', 'cacheWritePrice'],
+  ['cache_write_5m_input_per_million', 'cacheWrite5mPrice'],
+  ['cache_write_1h_input_per_million', 'cacheWrite1hPrice'],
+  ['output_per_million', 'outputPrice'],
+  ['unit_price', 'unitPrice'],
+  ['audio_input_per_million', 'audioInputPrice'],
+  ['cached_audio_input_per_million', 'cachedAudioInputPrice'],
+  ['audio_output_per_million', 'audioOutputPrice'],
+  ['image_input_per_million', 'imageInputPrice'],
+  ['cached_image_input_per_million', 'cachedImageInputPrice'],
+  ['image_output_per_million', 'imageOutputPrice'],
+  ['per_request', 'perRequestPrice'],
+  ['training_per_million', 'trainingPrice'],
+  ['storage_per_gib_day', 'storagePrice'],
+  ['cache_storage_per_million_token_hour', 'cacheStoragePrice'],
+  ['batch_multiplier', 'batchMultiplier']
+] as const;
+
+type DecimalFieldName = (typeof decimalFieldMapping)[number][0];
+
+type PriceEntryPayload = Record<DecimalFieldName, string | null> & {
+  container_per_session: Record<string, string> | null;
+  tool_calls: Record<string, string> | null;
+  tiers: NonNullable<PriceDraft['tiers']> | null;
+  windows: NonNullable<PriceDraft['windows']> | null;
+};
+
+export function priceEntryFields(
+  values: PriceFieldValues
+): Validation<PriceEntryPayload, never> {
+  const decimals: Partial<Record<DecimalFieldName, string | null>> = {};
+  for (const [apiKey, formKey] of decimalFieldMapping) {
+    const parsed = optionalDecimal(values[formKey]);
+    if (!parsed.ok) return parsed;
+    decimals[apiKey] = parsed.value;
+  }
+  const containerFees = containerFeeRows(values.containerFees);
+  if (!containerFees.ok) return containerFees;
+  const toolCalls = toolFeeRows(values.toolFees);
+  if (!toolCalls.ok) return toolCalls;
+  const filledRates = rateFieldPairs(values)
+    .filter(([key]) => decimals[key as DecimalFieldName] != null)
+    .map(([key]) => key);
+  const tiers = tierRows(values.tiers, filledRates);
+  if (!tiers.ok) return tiers;
+  const windows = windowsDraft(values.windowZone, values.windowPeriods);
+  if (!windows.ok) return windows;
   return {
-    input_per_million: optionalDecimal(values.inputPrice),
-    cached_input_per_million: optionalDecimal(values.cachedInputPrice),
-    cache_write_input_per_million: optionalDecimal(values.cacheWritePrice),
-    cache_write_5m_input_per_million: optionalDecimal(values.cacheWrite5mPrice),
-    cache_write_1h_input_per_million: optionalDecimal(values.cacheWrite1hPrice),
-    output_per_million: optionalDecimal(values.outputPrice),
-    unit_price: optionalDecimal(values.unitPrice),
-    audio_input_per_million: optionalDecimal(values.audioInputPrice),
-    cached_audio_input_per_million: optionalDecimal(
-      values.cachedAudioInputPrice
-    ),
-    audio_output_per_million: optionalDecimal(values.audioOutputPrice),
-    image_input_per_million: optionalDecimal(values.imageInputPrice),
-    cached_image_input_per_million: optionalDecimal(
-      values.cachedImageInputPrice
-    ),
-    image_output_per_million: optionalDecimal(values.imageOutputPrice),
-    per_request: optionalDecimal(values.perRequestPrice),
-    training_per_million: optionalDecimal(values.trainingPrice),
-    storage_per_gib_day: optionalDecimal(values.storagePrice),
-    cache_storage_per_million_token_hour: optionalDecimal(
-      values.cacheStoragePrice
-    ),
-    container_per_session: containerFeeRows(values.containerFees),
-    batch_multiplier: optionalDecimal(values.batchMultiplier),
-    tool_calls: toolFeeRows(values.toolFees),
-    tiers: tierRows(
-      values.tiers,
-      rateFieldPairs(values)
-        .filter(([, value]) => optionalDecimal(value) != null)
-        .map(([key]) => key)
-    ),
-    windows: windowsDraft(values.windowZone, values.windowPeriods)
+    ok: true,
+    value: {
+      ...(decimals as Record<DecimalFieldName, string | null>),
+      container_per_session: containerFees.value,
+      tool_calls: toolCalls.value,
+      tiers: tiers.value,
+      windows: windows.value
+    }
   };
 }
 
-// Memory tiers are native billing keys. Keep decimal fees as source strings;
-// converting them to numbers would lose precision before server settlement.
+// Keep decimal fees as source strings; numbers lose precision before server settlement.
 export function containerFeeRows(
   rows: ContainerFeeRow[]
-): Record<string, string> | null {
+): Validation<Record<string, string> | null, never> {
   const fees: Record<string, string> = {};
   for (const row of rows) {
     const tier = row.tier.trim();
     if (!tier && !row.fee.trim()) continue;
     if (!/^[1-9][0-9]{0,4}g$/.test(tier))
-      throw new Error('Enter a container memory tier such as 1g, 4g or 16g.');
+      return formProblem(
+        'Enter a container memory tier such as 1g, 4g or 16g.'
+      );
     if (Object.hasOwn(fees, tier))
-      throw new Error(`Container tier ${tier} is listed twice.`);
+      return formProblem(`Container tier ${tier} is listed twice.`);
     const fee = optionalDecimal(row.fee);
-    if (fee === null)
-      throw new Error(`Enter a session fee for container tier ${tier}.`);
-    fees[tier] = fee;
+    if (!fee.ok) return fee;
+    if (fee.value === null)
+      return formProblem(`Enter a session fee for container tier ${tier}.`);
+    fees[tier] = fee.value;
   }
-  if (Object.keys(fees).length > 16)
-    throw new Error('At most 16 container memory tiers per price.');
-  return Object.keys(fees).length ? fees : null;
+  const count = Object.keys(fees).length;
+  if (count > 16)
+    return formProblem('At most 16 container memory tiers per price.');
+  return { ok: true, value: count ? fees : null };
 }
 
 export type PricingRevisionFormValues = PriceFieldValues & {
@@ -314,15 +337,29 @@ export type PricingRevisionFormValues = PriceFieldValues & {
   effectiveAt: string;
 };
 
-function priceRevisionDraft(values: PricingRevisionFormValues): PriceDraft {
+function parseEffectiveIso(raw: string): Validation<string, never> {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime()))
+    return formProblem('Enter a valid effective date and time.');
+  return { ok: true, value: date.toISOString() };
+}
+
+function priceRevisionDraft(
+  values: PricingRevisionFormValues
+): Validation<PriceDraft, never> {
+  const fields = priceEntryFields(values);
+  if (!fields.ok) return fields;
   return {
-    provider_kind: values.providerKind as PriceDraft['provider_kind'],
-    vendor_id: values.vendorId || null,
-    provider_id: values.providerId || null,
-    model: values.model.trim(),
-    operation: values.operation as PriceDraft['operation'],
-    ...priceEntryFields(values),
-    currency: values.currency.trim().toUpperCase()
+    ok: true,
+    value: {
+      provider_kind: values.providerKind as PriceDraft['provider_kind'],
+      vendor_id: values.vendorId || null,
+      provider_id: values.providerId || null,
+      model: values.model.trim(),
+      operation: values.operation as PriceDraft['operation'],
+      ...fields.value,
+      currency: values.currency.trim().toUpperCase()
+    }
   };
 }
 
@@ -346,20 +383,22 @@ function hasAnyPrice(price: PriceDraft): boolean {
 
 export function preparePricingRevision(
   values: PricingRevisionFormValues
-): Result<{ effectiveAt: string; prices: PriceDraft[] }> {
+): Validation<{ effectiveAt: string; prices: PriceDraft[] }, never> {
   if (!values.providerKind || !values.model.trim() || !values.operation.trim())
-    return {
-      ok: false,
-      error: new Error('Provider kind, model, and operation are required.')
-    };
-  return captureResult(() => {
-    const price = priceRevisionDraft(values);
-    if (!hasAnyPrice(price)) throw new Error('Enter at least one price.');
-    return {
-      effectiveAt: new Date(values.effectiveAt).toISOString(),
-      prices: [price]
-    };
-  });
+    return formProblem('Provider kind, model, and operation are required.');
+  const price = priceRevisionDraft(values);
+  if (!price.ok) return price;
+  if (!hasAnyPrice(price.value))
+    return formProblem('Enter at least one price.');
+  const effectiveAt = parseEffectiveIso(values.effectiveAt);
+  if (!effectiveAt.ok) return effectiveAt;
+  return {
+    ok: true,
+    value: {
+      effectiveAt: effectiveAt.value,
+      prices: [price.value]
+    }
+  };
 }
 
 export function pricingFormResets(
@@ -381,7 +420,6 @@ export function pricingFormResets(
   );
 }
 
-// One compact line for the components beyond the per-million table columns.
 export function extraComponents(
   price: PricingRevision['prices'][number]
 ): string {
@@ -433,14 +471,21 @@ export function emptyPriceRow(providerKind: string): PriceEntryRow {
   };
 }
 
-function cardPriceDraft(row: PriceEntryRow): CardPriceDraft | null {
-  if (!row.providerKind || !row.model.trim()) return null;
+function cardPriceDraft(
+  row: PriceEntryRow
+): Validation<CardPriceDraft | null, never> {
+  if (!row.providerKind || !row.model.trim()) return { ok: true, value: null };
+  const fields = priceEntryFields(row);
+  if (!fields.ok) return fields;
   return {
-    provider_kind: row.providerKind as CardPriceDraft['provider_kind'],
-    vendor_id: row.vendorId || null,
-    model: row.model.trim(),
-    operation: row.operation as CardPriceDraft['operation'],
-    ...priceEntryFields(row)
+    ok: true,
+    value: {
+      provider_kind: row.providerKind as CardPriceDraft['provider_kind'],
+      vendor_id: row.vendorId || null,
+      model: row.model.trim(),
+      operation: row.operation as CardPriceDraft['operation'],
+      ...fields.value
+    }
   };
 }
 
@@ -448,15 +493,23 @@ export function prepareRateCardRevision(
   markup: string,
   effectiveAt: string,
   rows: readonly PriceEntryRow[]
-) {
-  return captureResult(() => {
-    const prices = rows.map(cardPriceDraft).filter((price) => price !== null);
-    return {
-      effective_at: effectiveAt
-        ? new Date(effectiveAt).toISOString()
-        : undefined,
+): Validation<RateCardRevisionInput, never> {
+  const prices: CardPriceDraft[] = [];
+  for (const row of rows) {
+    const draft = cardPriceDraft(row);
+    if (!draft.ok) return draft;
+    if (draft.value !== null) prices.push(draft.value);
+  }
+  const effectiveIso = effectiveAt
+    ? parseEffectiveIso(effectiveAt)
+    : { ok: true as const, value: undefined };
+  if (!effectiveIso.ok) return effectiveIso;
+  return {
+    ok: true,
+    value: {
+      effective_at: effectiveIso.value,
       markup: markup.trim(),
       prices: prices.length ? prices : undefined
-    };
-  });
+    }
+  };
 }

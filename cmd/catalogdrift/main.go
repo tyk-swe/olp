@@ -94,7 +94,7 @@ func (l listing) models(ctx context.Context, client *http.Client, key string) ([
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, 16<<20))
 	if err != nil {
 		return nil, err

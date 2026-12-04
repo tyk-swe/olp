@@ -507,7 +507,7 @@
             ]
           },
           "lifecycle": {
-            "type": "string"
+            "$ref": "#/components/schemas/MediaJobLifecycle"
           },
           "operation": {
             "type": "string"
@@ -539,7 +539,7 @@
             "type": "string"
           },
           "state": {
-            "type": "string"
+            "$ref": "#/components/schemas/MediaJobState"
           },
           "surface": {
             "type": "string"
@@ -592,6 +592,27 @@
           "items"
         ],
         "type": "object"
+      },
+      "MediaJobLifecycle": {
+        "enum": [
+          "creating",
+          "active",
+          "create_ambiguous",
+          "create_cleanup_pending",
+          "delete_pending",
+          "deleted"
+        ],
+        "type": "string"
+      },
+      "MediaJobState": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
       }
     }
   }

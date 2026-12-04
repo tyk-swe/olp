@@ -162,10 +162,6 @@ func (x *Call) guardrailStream(translated bool) (*guardstream.Stream, error) {
 	})
 }
 
-func (x *Call) inspectGuardrailInput(document oif.Document) (oif.Document, []guardrails.Segment, error) {
-	return x.inspectGuardrailInputWithRecovery(x.guard.ctx, document, true)
-}
-
 type guardrailInput struct {
 	document  oif.Document
 	segments  []guardrails.Segment

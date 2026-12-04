@@ -359,7 +359,7 @@ func openTestSMTPSink(t *testing.T) (string, string, <-chan []byte, chan struct{
 
 func serveTestSMTP(socket net.Conn, messages chan<- []byte, ack <-chan struct{}) {
 	conn := textproto.NewConn(socket)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = socket.SetDeadline(time.Now().Add(8 * time.Second))
 	_ = conn.PrintfLine("220 local SMTP sink")
 	for {

@@ -44,7 +44,7 @@ func (run attemptRun) streamClock(plan attemptPlan) attemptClock {
 
 func (run attemptRun) unarmedTimer(plan attemptPlan, reason int32) *time.Timer {
 	state, cancel := run.state, plan.cancel
-	timer := time.AfterFunc(maxStreamDuration, func() { state.reason.CompareAndSwap(0, reason); cancel() })
+	timer := time.AfterFunc(MaxStreamDuration, func() { state.reason.CompareAndSwap(0, reason); cancel() })
 	timer.Stop()
 	return timer
 }
@@ -76,7 +76,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	if err := plan.reader.ValidateStream(sent.response.Header); err != nil {
 		return attemptReply{fact: sent.fact}, ended(ClassProtocol, &AttemptFailure{Status: sent.response.StatusCode}), nil
 	}
-	clock.limit.Reset(maxStreamDuration)
+	clock.limit.Reset(MaxStreamDuration)
 	guarded, err := run.guardedStream(plan.format)
 	if err != nil {
 		return attemptReply{fact: sent.fact}, ended(classPolicy, &AttemptFailure{policyCode: guardrailError(err).Code, overall: true, noRetry: true}), nil
@@ -212,7 +212,7 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 		frame = mapped
 	}
 	if format == wire.Responses && (bytes.Contains(frame, []byte("event: response.failed\n")) || bytes.Contains(frame, []byte("event: error\n"))) {
-		return redactFailedResponseFrame(frame, x.sensitive)
+		return RedactFailedResponseFrame(frame, x.sensitive)
 	}
 	return frame, nil
 }

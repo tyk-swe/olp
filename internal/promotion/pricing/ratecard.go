@@ -265,6 +265,5 @@ func cardIDFor(ctx context.Context, tx pgx.Tx, principal authz.Principal, owner 
 }
 
 func storeCard(ctx context.Context, tx pgx.Tx, principal authz.Principal, owner pricebook.Owner) (string, error) {
-	id, err := pricebook.CreateRateCard(ctx, tx, principal.UserID(), owner)
-	return id, pricebook.Problem(err)
+	return pricebook.CreateRateCard(ctx, tx, principal.UserID(), owner)
 }

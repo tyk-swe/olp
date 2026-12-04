@@ -50,7 +50,7 @@ func readRawFile(path string, flags int) ([]byte, error) {
 		}
 		return nil, errors.New("cannot read secret file")
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || (info.Mode().Perm() != 0400 && info.Mode().Perm() != 0440 && info.Mode().Perm() != 0600 && info.Mode().Perm() != 0640) {
 		return nil, errors.New("secret file must be regular with mode 0400, 0440, 0600, or 0640")

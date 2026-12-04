@@ -131,7 +131,6 @@
                   vendor_id: null,
                   limits: null,
                   credential_headers: [],
-                  parameter_defaults: {},
                   models: {},
                   shared_token_quotas: [],
                   plugin_options: cleanedOptions

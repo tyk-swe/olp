@@ -64,7 +64,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, x *kernel.
 	if header := strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader)); header != "" && header != slug {
 		return nil, nil, batchInput{}, fault.InvalidRequest("invalid_request", "The Gemini batch model path must match X-OLP-Route.", nil)
 	}
-	route, err := s.kernel.NativeStateRoute(x, authority, r, slug)
+	route, err := s.kernel.NativeStateRoute(x, authority, r, slug, stateRouteWording)
 	if err != nil {
 		return nil, nil, batchInput{}, err
 	}

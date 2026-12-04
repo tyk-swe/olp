@@ -76,7 +76,7 @@ func (s *WorkflowStore) Pause(ctx context.Context, authority keyauthority.Author
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	var currency string
 	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT btrim(currency) FROM olp.pricing_currency WHERE singleton),'USD')`).Scan(&currency); err != nil {
 		return "", err

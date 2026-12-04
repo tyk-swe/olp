@@ -83,7 +83,7 @@ describe('provider profiles', () => {
   it('limits generation profiles to vendor-supported dialects', () => {
     expect(vendorSpeaks(profile, ['openai-chat'])).toBe(true);
     expect(vendorSpeaks(profile, ['anthropic-messages'])).toBe(false);
-    expect(vendorSpeaks(profile, [])).toBe(false);
+    expect(vendorSpeaks(profile, [])).toBe(true);
     expect(vendorSpeaks(profile, undefined)).toBe(true);
     expect(vendorSpeaks({ dialect: 'embeddings' }, [])).toBe(true);
   });

@@ -96,7 +96,7 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 	_ = controller.SetWriteDeadline(time.Time{})
 	write := func(raw []byte) error {
 		_ = controller.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
-		defer controller.SetWriteDeadline(time.Time{})
+		defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
 		if n, err := w.Write(raw); err != nil {
 			return err
 		} else if n != len(raw) {

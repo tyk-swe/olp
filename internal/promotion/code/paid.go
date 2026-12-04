@@ -247,7 +247,7 @@ func (c PaidConnection) frozenSlot(ctx context.Context, q database.Queryer, slot
 	return routing.RevisionSlot{Default: slot.Default, Slot: routing.Slot{
 		ID: live.ID, Name: slot.Name, Enabled: slot.Enabled, Priority: slot.Priority, Weight: slot.Weight, CredentialID: credential, CredentialVersion: versionOf(credential, live),
 		AllowedModels: slot.AllowedModels, AllowedRoutes: slot.AllowedRoutes, AllowedAPIKeys: keys,
-		Limits: slot.Limits.Serving(),
+		Limits: slot.Limits,
 	}}, nil
 }
 

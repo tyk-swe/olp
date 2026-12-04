@@ -71,28 +71,51 @@ func (a Authority) AllowsEndUser(digest string) bool {
 	return digest != "" && !a.Policy.EndUserPolicy.Blocks(digest) && !a.ProjectEndUserPolicy.Blocks(digest)
 }
 
-func (policy AdmissionLimits) ValidateAndNormalize() error {
-	for field, value := range map[string]*int64{"requests_per_minute": policy.RequestsPerMinute, "max_concurrency": policy.MaxConcurrency} {
-		if !limits.ValidRequestLimit(value) {
-			return invalid(field, "Use a positive integer of at most 2147483647.")
-		}
+func normalizeCostLimit(field string, value *string) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	amount := strings.TrimSpace(*value)
+	if !pricingpolicy.ValidAmount(amount) || !strings.ContainsAny(amount, "123456789") {
+		return nil, invalid(field, "Use a positive decimal amount with at most 12 integer and 12 fractional digits.")
+	}
+	return &amount, nil
+}
+
+func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
+	if !limits.ValidRequestLimit(policy.RequestsPerMinute) {
+		return AdmissionLimits{}, invalid("requests_per_minute", "Use a positive integer of at most 2147483647.")
+	}
+	if !limits.ValidRequestLimit(policy.MaxConcurrency) {
+		return AdmissionLimits{}, invalid("max_concurrency", "Use a positive integer of at most 2147483647.")
 	}
 	if !limits.ValidTokenLimit(policy.TokensPerMinute) {
-		return invalid("tokens_per_minute", "Use a positive integer of at most 9007199254740991.")
+		return AdmissionLimits{}, invalid("tokens_per_minute", "Use a positive integer of at most 9007199254740991.")
 	}
 	if policy.CostBasis != "" && policy.CostBasis != "cost" && policy.CostBasis != "charge" {
-		return invalid("cost_basis", `The cost basis must be "cost" or "charge".`)
+		return AdmissionLimits{}, invalid("cost_basis", `The cost basis must be "cost" or "charge".`)
 	}
-	for field, value := range map[string]*string{"daily_cost_limit": policy.DailyCostLimit, "monthly_cost_limit": policy.MonthlyCostLimit, "weekly_cost_limit": policy.WeeklyCostLimit} {
-		if value != nil {
-			amount := strings.TrimSpace(*value)
-			if !pricingpolicy.ValidAmount(amount) || !strings.ContainsAny(amount, "123456789") {
-				return invalid(field, "Use a positive decimal amount with at most 12 integer and 12 fractional digits.")
-			}
-			*value = amount
-		}
+	daily, err := normalizeCostLimit("daily_cost_limit", policy.DailyCostLimit)
+	if err != nil {
+		return AdmissionLimits{}, err
 	}
-	return nil
+	monthly, err := normalizeCostLimit("monthly_cost_limit", policy.MonthlyCostLimit)
+	if err != nil {
+		return AdmissionLimits{}, err
+	}
+	weekly, err := normalizeCostLimit("weekly_cost_limit", policy.WeeklyCostLimit)
+	if err != nil {
+		return AdmissionLimits{}, err
+	}
+	return AdmissionLimits{
+		RequestsPerMinute: policy.RequestsPerMinute,
+		TokensPerMinute:   policy.TokensPerMinute,
+		MaxConcurrency:    policy.MaxConcurrency,
+		DailyCostLimit:    daily,
+		MonthlyCostLimit:  monthly,
+		WeeklyCostLimit:   weekly,
+		CostBasis:         policy.CostBasis,
+	}, nil
 }
 
 func (p *EndUserPolicy) ValidateAndNormalize() error {
@@ -105,17 +128,20 @@ func (p *EndUserPolicy) ValidateAndNormalize() error {
 	if len(p.Overrides) > 256 || len(p.Blocked) > 256 {
 		return invalid("end_user_policy", "At most 256 overrides and 256 blocked digests are supported.")
 	}
-
-	if err := p.Defaults.ValidateAndNormalize(); err != nil {
+	defaults, err := p.Defaults.Normalized()
+	if err != nil {
 		return err
 	}
+	p.Defaults = defaults
 	for digest, policy := range p.Overrides {
 		if !attribution.ValidEndUserDigest(digest) {
 			return invalid("end_user_policy.overrides", "Use project-scoped SHA-256 digests as override keys.")
 		}
-		if err := policy.ValidateAndNormalize(); err != nil {
+		normalized, err := policy.Normalized()
+		if err != nil {
 			return err
 		}
+		p.Overrides[digest] = normalized
 	}
 	seen := make(map[string]bool, len(p.Blocked))
 	for _, digest := range p.Blocked {

@@ -3,6 +3,7 @@ package publications
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -26,7 +27,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 		s.access.Route(mux, "GET "+root+"/{publication_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.get(r, p, kind) })
 		s.access.Route(mux, "PUT "+root+"/{publication_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, kind, "update") }, access.MaxBody(1<<20))
 		s.access.Route(mux, "DELETE "+root+"/{publication_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, kind, "retire") })
-		s.access.Route(mux, "POST "+root+"/{publication_id}/publish", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, kind, "publish") })
+		if kind == "agent" {
+			s.access.Route(mux, "POST "+root+"/{publication_id}/publish", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.publishAgent(r) }, access.Deadline(35*time.Second))
+		} else {
+			s.access.Route(mux, "POST "+root+"/{publication_id}/publish", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, kind, "publish") })
+		}
 		s.access.Route(mux, "GET "+root+"/{publication_id}/revisions/{revision_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.revision(r, p, kind) })
 	}
 	s.access.Route(mux, "PUT /api/v1/prompts/{publication_id}/labels/{label}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, "prompt", "label") })

@@ -27,10 +27,10 @@ func validConfigs() map[string]Config {
 			c.VendorID = "brave"
 		}),
 		"watsonx": {
-			Kind: KindWatsonx, AuthMode: AuthIBMIAM, CloudRegion: "us-south", CloudProject: vertexProject,
+			Kind: KindWatsonx, AuthMode: AuthIBMIAM, ProfileID: "watsonx-chat", ProfileRevision: ProfileRevision,
+			CloudRegion: "us-south", CloudProject: vertexProject,
 			Endpoint: "https://us-south.ml.cloud.ibm.com",
 		},
-		"automatic": {Kind: KindOpenAI, AuthMode: AuthAPIKey, Endpoint: "https://openai.example/v1"},
 	}
 }
 
@@ -47,6 +47,9 @@ func TestValidateAcceptsAConfigurationThatFitsItsProfile(t *testing.T) {
 		"a gemini error format": changed(valid["gemini"], func(c *Config) { c.QuerySettings = map[string]string{"$xgafv": "2"} }),
 		"the provider's azure api version": changed(valid["azure"], func(c *Config) {
 			c.QuerySettings = map[string]string{"api-version": c.APIVersion}
+		}),
+		"a media-only compatible vendor": changed(valid["compatible"], func(c *Config) {
+			c.VendorID = "stability"
 		}),
 	}
 	for name, config := range valid {
@@ -71,12 +74,14 @@ func TestValidateRefusesAConfigurationOutsideItsProfile(t *testing.T) {
 		"a profile of another kind":            changed(valid["openai"], func(c *Config) { c.Kind = KindAnthropic }),
 		"authentication off the list":          changed(valid["openai"], func(c *Config) { c.AuthMode = AuthADC }),
 		"an unreviewed search vendor":          changed(valid["search"], func(c *Config) { c.VendorID = "" }),
+		"a dialect the vendor does not speak":  changed(valid["compatible"], func(c *Config) { c.VendorID = "cohere-native-v2" }),
 		"a header off the allowlist":           changed(valid["openai"], func(c *Config) { c.SemanticHeaders = map[string]string{"X-Other": "1"} }),
 		"another anthropic version":            changed(valid["anthropic"], func(c *Config) { c.SemanticHeaders = map[string]string{"Anthropic-Version": "2020-01-01"} }),
 		"an unknown gemini error format":       changed(valid["gemini"], func(c *Config) { c.QuerySettings = map[string]string{"$xgafv": "3"} }),
 		"another azure api version":            changed(valid["azure"], func(c *Config) { c.QuerySettings = map[string]string{"api-version": "2020-01-01"} }),
 		"a query setting off the allowlist":    changed(valid["openai"], func(c *Config) { c.QuerySettings = map[string]string{"api-version": "1"} }),
-		"semantic headers without a profile":   changed(valid["automatic"], func(c *Config) { c.SemanticHeaders = map[string]string{"Openai-Beta": "x"} }),
+		"missing profile":                      changed(valid["openai"], func(c *Config) { c.ProfileID = ""; c.ProfileRevision = "" }),
+		"missing profile revision":             changed(valid["openai"], func(c *Config) { c.ProfileRevision = "" }),
 		"an azure endpoint with a path":        changed(valid["azure"], func(c *Config) { c.Endpoint += "/openai" }),
 		"an azure api version that is no date": changed(valid["azure"], func(c *Config) { c.APIVersion = "latest" }),
 		"azure without a deployment":           changed(valid["azure"], func(c *Config) { c.Deployment = "" }),
@@ -139,14 +144,12 @@ func TestApplySemanticSendsTheProfileHeadersAndQuerySettings(t *testing.T) {
 			t.Error("ApplySemantic overwrote the operation's own query")
 		}
 	})
-	t.Run("a provider without a profile sends nothing", func(t *testing.T) {
+	t.Run("a provider without a profile is refused", func(t *testing.T) {
 		t.Parallel()
 		req := upstreamRequest(t, "https://openai.example/v1/chat/completions")
-		if err := valid["automatic"].ApplySemantic(req); err != nil {
-			t.Fatal(err)
-		}
-		if len(req.Header) != 0 || req.URL.RawQuery != "" {
-			t.Errorf("request gained headers %v and query %q", req.Header, req.URL.RawQuery)
+		unprofiled := changed(valid["openai"], func(c *Config) { c.ProfileID = ""; c.ProfileRevision = "" })
+		if err := unprofiled.ApplySemantic(req); err == nil {
+			t.Fatal("ApplySemantic accepted a configuration without a profile")
 		}
 	})
 }

@@ -80,10 +80,14 @@ func (runner Runner) guardrailFixtures(ctx context.Context, args []string) error
 
 func (runner Runner) writeGuardrailFixtureReport(report contract.GuardrailFixtureReport) error {
 	for _, result := range report.Results {
-		fmt.Fprintf(runner.Out, "%s: baseline=%s candidate=%s expected=%s %s\n", result.Id, result.Baseline.Outcome, result.Candidate.Outcome, result.Expected, fixtureStatus(result.Passed))
+		if _, err := fmt.Fprintf(runner.Out, "%s: baseline=%s candidate=%s expected=%s %s\n", result.Id, result.Baseline.Outcome, result.Candidate.Outcome, result.Expected, fixtureStatus(result.Passed)); err != nil {
+			return err
+		}
 	}
 	failed := failedFixtureIDs(report.Results)
-	fmt.Fprintf(runner.Out, "%d of %d fixtures passed\n", len(report.Results)-len(failed), len(report.Results))
+	if _, err := fmt.Fprintf(runner.Out, "%d of %d fixtures passed\n", len(report.Results)-len(failed), len(report.Results)); err != nil {
+		return err
+	}
 	if !report.Passed {
 		return fmt.Errorf("guardrail fixtures failed: %s", strings.Join(failed, ", "))
 	}
@@ -111,7 +115,7 @@ func readGuardrailFixtureFile(path string) (guardrailFixtureFile, error) {
 	if err != nil {
 		return guardrailFixtureFile{}, errors.New("cannot open guardrail fixture file")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, maxGuardrailFixtureFileBytes+1))
 	if err != nil || len(data) > maxGuardrailFixtureFileBytes {
 		return guardrailFixtureFile{}, errors.New("guardrail fixture file exceeds 256 KiB or cannot be read")

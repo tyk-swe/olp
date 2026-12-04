@@ -72,7 +72,7 @@ func (s surface) projectRetainedAgent(ctx context.Context, resource *resources.R
 		identity.UpstreamID = id
 		bound, findErr := s.store.GetByUpstreamIncludingDeleted(ctx, identity)
 		if findErr != nil {
-			return "", kernel.RetainedBindingStoreError(findErr)
+			return "", bindingStoreError(findErr)
 		}
 		return bound.ID, nil
 	})

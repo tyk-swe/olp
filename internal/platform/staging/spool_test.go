@@ -135,7 +135,7 @@ func TestNewSpoolReclaimsOnlySpoolsNobodyOwns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { live.Close() })
+	t.Cleanup(func() { _ = live.Close() })
 	kept, err := stage(t, live, strings.NewReader("live upload"), 64)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestNewSpoolReclaimsOnlySpoolsNobodyOwns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { restarted.Close() })
+	t.Cleanup(func() { _ = restarted.Close() })
 
 	for _, dir := range []string{abandoned, unregistered} {
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -173,7 +173,7 @@ func TestNewSpoolReclaimsOnlySpoolsNobodyOwns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a restart elsewhere removed a live spool's upload: %v", err)
 	}
-	opened.File.Close()
+	_ = opened.File.Close()
 
 	if err := live.Close(); err != nil {
 		t.Fatal(err)

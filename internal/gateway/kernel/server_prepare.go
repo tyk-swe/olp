@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -152,14 +153,14 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 	}
 	if route.ToolExecution == "gateway" && !x.generation.toolsetsSelected {
 		x.mirrors = false
-		bounds, callerBounds, bounded, boundErr := workflowBounds(route.RunLimits, x.authority.Policy.RunLimits, x.generation.parsed)
+		bounds, callerBounds, bounded, boundErr := workflow.Bounds(route.RunLimits, x.authority.Policy.RunLimits, x.generation.parsed)
 		if boundErr != nil {
 			return boundErr
 		}
 		x.generation.runLimits = bounds
 		x.generation.callerRunLimits = callerBounds
 		x.generation.parsed = bounded
-		selected, parsed, e := selectToolsets(route.Toolsets, x.generation.parsed)
+		selected, parsed, e := workflow.SelectToolsets(route.Toolsets, x.generation.parsed)
 		if e != nil {
 			return e
 		}
@@ -264,7 +265,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 }
 
 func checkAnthropicBeta(x *Call) *fault.Error {
-	if x.Strict() || len(x.semanticHeaders.Values("Anthropic-Beta")) == 0 {
+	if x.Strict() || !anthropicbeta.HasHeader(x.semanticHeaders) {
 		return nil
 	}
 	snapshot := x.Snapshot()
@@ -302,7 +303,7 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 	}
 }
 
-func (s *Server) ObserveAdmittedGeneration(x *Call, authority keyauthority.Authority) {
+func (s *Server) observeAdmittedGeneration(x *Call, authority keyauthority.Authority) {
 	if s.deps.ObserveOverlap != nil && authority.SecretOverlap != nil {
 		s.deps.ObserveOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
 	}

@@ -728,7 +728,7 @@ func TestABatchFileUploadIsCheckedBeforeTheProviderKeptOnlyWhenTheProviderNamesI
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		raw, _ := io.ReadAll(response.Body)
 		var reply struct {
 			retainedObject

@@ -151,6 +151,11 @@ func (x *Call) BeginRetainedWork(operation string) {
 	x.retained = retainedOperation{use: RetainedNewWork, billing: retainedMeteredWork}
 }
 
+func (x *Call) BeginRetainedUpload(operation string) {
+	x.BeginRetainedResource(operation)
+	x.retained = retainedOperation{use: RetainedNewWork, usage: retainedTokenlessUsage}
+}
+
 func (x *Call) MarkRetainedDisplayChange() {
 	x.retained = retainedOperation{use: RetainedHousekeeping}
 }
@@ -271,4 +276,43 @@ func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route
 	total := x.spentCost.Add(bound)
 	totalCharge := x.spentCharge.Add(charge)
 	return s.growCost(ctx, x.lease, total.String(), totalCharge.String(), x.request.accountingID(), time.Duration(route.OverallTimeout)*time.Millisecond)
+}
+
+func (s *Server) retainedUnboundedLimits(x *Call, p *Pin) *fault.Error {
+	if x.Route == nil {
+		return fault.ServerError(503, "provider_state_unavailable", "A retained operation requires a pinned route.")
+	}
+	authority := x.authority
+	authority.Attribution = x.attribution
+	if x.OperationName() == "fine_tuning" || x.OperationName() == "eval" {
+		return s.UnboundedPinLimits(authority, p, x.Route)
+	}
+	monetary := func(provider *routing.Provider, slot *routing.Slot, route *routing.Route) bool {
+		return route != nil && route.Budget != nil && (route.Budget.DailyCostLimit != nil || route.Budget.MonthlyCostLimit != nil) || provider != nil && provider.Limits != nil && provider.Limits.Costs() != nil || slot != nil && slot.Costs() != nil
+	}
+	capped := authority.CostBudgetedForRoute(x.Route.Slug) || monetary(&p.Provider, &p.Slot, x.Route)
+	if s.deps.Runtime != nil {
+		if release := s.deps.Runtime.Release(); release != nil {
+			var route *routing.Route
+			if current, ok := release.Snapshot().FindRoute(x.Route.Slug); ok {
+				route = &current
+			}
+			if provider, ok := release.Snapshot().FindProvider(p.Provider.ID); ok {
+				var slot *routing.Slot
+				for _, candidate := range provider.Slots {
+					if candidate.ID == p.Slot.ID {
+						v := candidate
+						slot = &v
+					}
+				}
+				capped = capped || monetary(&provider, slot, route)
+			} else {
+				capped = capped || monetary(nil, nil, route)
+			}
+		}
+	}
+	if capped {
+		return fault.InvalidRequest("unbounded_work_budget", "This retained operation cannot bound future monetary usage under an applicable budget.", nil)
+	}
+	return nil
 }

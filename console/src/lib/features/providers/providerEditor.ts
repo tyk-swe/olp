@@ -4,6 +4,7 @@ import {
   type ConfigurationPatch
 } from './configurationDraft.svelte';
 import { ProviderCreateDraft, ProviderEditDraft } from './providerDraft.svelte';
+import type { ExternalCredentialReference } from './credentials';
 import { parseExternalReference } from './externalReference';
 import { nativeObject } from '#lib/nativeJson.js';
 import type {
@@ -23,7 +24,6 @@ import { requiresCredential } from './providerKindSpec';
 import { parseManualModelNames } from './modelNames';
 
 export type ProviderEditValues = {
-  /** The sole configuration authority; the remaining properties are form views. */
   document: ConfigurationDraft;
   profileId: string;
   profileRevision: string;
@@ -44,12 +44,10 @@ export type ProviderDraft = ProviderEditValues & {
   externalCredentialReference: string;
   model: string;
   projectId: string;
-  /** Console-only selection; creation persists the resolved ordinary fields. */
   presetId: string;
   credentialHeaders: string;
 };
 
-/** Connection options for a provider with no vendor, limits, or model metadata. */
 export function emptyProviderOptions(): NonNullable<
   Provider['configuration']['options']
 > {
@@ -57,7 +55,6 @@ export function emptyProviderOptions(): NonNullable<
     vendor_id: null,
     limits: null,
     credential_headers: [],
-    parameter_defaults: {},
     models: {},
     shared_token_quotas: []
   };
@@ -71,6 +68,8 @@ export function createProviderDraft(
     configuration ?? {
       kind: spec.kind,
       auth_mode: spec.default_auth_mode,
+      profile_id: '',
+      profile_revision: '',
       endpoint: null,
       api_version: null,
       cloud_region: null,
@@ -168,14 +167,6 @@ export function selectProviderPreset(
   return preset ?? null;
 }
 
-/**
- * Pins a plugin profile: its identity and the digest of the plugin build that
- * supplies it, and the authentication it declares, a static credential or a
- * grant. A plugin provider's endpoint is that profile's address, which the
- * server sets, so any address of a previous pin is cleared, and a credential
- * typed for one profile or build is never submitted as another's. Option
- * values carry over to the options the new profile also declares.
- */
 export function selectPluginProfile(
   values: ProviderEditValues & { credential?: string },
   profile:
@@ -222,7 +213,8 @@ export function selectPluginProfile(
 
 export function buildCreateProviderInput(
   draft: ProviderDraft,
-  spec: ProviderKindCapability
+  spec: ProviderKindCapability,
+  credentialReference?: ExternalCredentialReference
 ): CreateProviderInput {
   return {
     name: draft.name.trim(),
@@ -230,9 +222,14 @@ export function buildCreateProviderInput(
     configuration: draft.document.configuration(),
     ...(draft.useExternalCredential && requiresCredential(spec, draft.authMode)
       ? {
-          credential_reference: parseExternalReference(
-            draft.externalCredentialReference
-          )
+          credential_reference:
+            credentialReference ??
+            (() => {
+              const parsed = parseExternalReference(
+                draft.externalCredentialReference
+              );
+              return parsed.ok ? parsed.value : undefined;
+            })()
         }
       : {}),
     credential:

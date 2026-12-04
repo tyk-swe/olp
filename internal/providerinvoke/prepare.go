@@ -22,33 +22,19 @@ type Invocation struct {
 	Defaults []connectors.DefaultProvenance
 }
 
-// Prepare builds a transformed invocation. Automatic providers select the
-// destination by provider kind and apply their parameter defaults. Explicit
-// profile selection fixes the destination dialect and records every effective
-// native default, plugin profile rewrite, forced upstream streaming and
-// hosting wrapper in the prepared document. A plugin profile's envelope stays
-// outside it: see connectors.Config.WrapRequest.
-func Prepare(request *wire.Request, config connectors.Config, model string, parameterDefaults protocols.Object, providerFetchedDocuments bool) (Invocation, error) {
-	defaults := parameterDefaults
-	var origins []connectors.DefaultProvenance
-	var encodedWire wire.Format
-	if config.ProfileID == "" {
-		encodedWire = protocols.WireFamily(string(config.Kind), config.VendorID, request.Family)
-	} else {
-		if err := config.ValidateProfile(); err != nil {
-			return Invocation{}, profileError(err)
-		}
-		var err error
-		encodedWire, err = config.TargetFamily(request.Family)
-		if err != nil {
-			return Invocation{}, profileError(err)
-		}
-		defaults, origins, err = config.DefaultsFor(request.Family.Operation(), model)
-		if err != nil {
-			return Invocation{}, profileError(err)
-		}
+func Prepare(request *wire.Request, config connectors.Config, model string, providerFetchedDocuments bool) (Invocation, error) {
+	if err := config.ValidateProfile(); err != nil {
+		return Invocation{}, profileError(err)
 	}
-	if config.ProfileID != "" && request.Family.Operation() == "embeddings" && encodedWire != request.Family && len(defaults) > 0 {
+	encodedWire, err := config.TargetFamily(request.Family)
+	if err != nil {
+		return Invocation{}, profileError(err)
+	}
+	defaults, origins, err := config.DefaultsFor(request.Family.Operation(), model)
+	if err != nil {
+		return Invocation{}, profileError(err)
+	}
+	if request.Family.Operation() == "embeddings" && encodedWire != request.Family && len(defaults) > 0 {
 		for name, raw := range request.Document() {
 			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 				return Invocation{}, &wire.RequestError{Code: "unsupported_parameter", Param: name, Message: "The selected embedding profile cannot qualify explicit null with native defaults."}
@@ -57,15 +43,11 @@ func Prepare(request *wire.Request, config connectors.Config, model string, para
 	}
 	target := config.Model(model)
 	if encodedWire == wire.BedrockRerank {
-		// Bedrock Rerank names its model by ARN in the request body.
 		target = config.BedrockModelARN(target)
 	}
 	prepared, encodedWire, err := protocols.PrepareTarget(request, encodedWire, string(config.Kind), config.VendorID, target, defaults, providerFetchedDocuments)
 	if err != nil {
 		return Invocation{}, err
-	}
-	if config.ProfileID == "" {
-		return Invocation{Prepared: prepared, Wire: encodedWire}, nil
 	}
 	if request.Family.Operation() == "embeddings" {
 		prepared, err = protocols.ApplyEmbeddingDefaults(prepared, encodedWire, defaults)

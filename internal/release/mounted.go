@@ -64,54 +64,19 @@ func installMounted(snapshot *routing.Snapshot, entries map[string]MountedProvid
 		} else if len(mounted.NetworkCredential) > 0 {
 			return nil, errors.New("mounted network credential has no published authority")
 		}
-		if p.ProfileID != "" {
-			// Explicit profiles cannot silently acquire unpublished model-significant
-			// options from a local file. Only secret material is mounted.
-			left := []any{p.ProfileID, p.ProfileRevision, p.Endpoint, p.CloudRegion, p.CloudProject, p.Deployment, p.APIVersion, p.CredentialHeaders, p.ParameterDefaults, p.SemanticHeaders, p.QuerySettings, p.OperationDefaults, p.Bindings, p.Network, p.PluginOptions}
-			right := []any{cfg.ProfileID, cfg.ProfileRevision, cfg.Endpoint, cfg.CloudRegion, cfg.CloudProject, cfg.Deployment, cfg.APIVersion, cfg.Options.CredentialHeaders, cfg.Options.ParameterDefaults, cfg.Options.SemanticHeaders, cfg.Options.QuerySettings, cfg.Options.OperationDefaults, cfg.Options.Bindings, cfg.Options.Network, cfg.Options.PluginOptions}
-			if !mountedSettingsEqual(left, right) {
-				return nil, errors.New("mounted explicit profile configuration must match the published revision")
-			}
-			for model, raw := range cfg.Options.Models {
-				var override, current routing.ModelMetadata
-				_ = json.Unmarshal(raw, &override)
-				_ = json.Unmarshal(p.Models[model], &current)
-				if override.Deployment != nil && (current.Deployment == nil || *override.Deployment != *current.Deployment) {
-					return nil, errors.New("mounted model deployment differs from the published binding")
-				}
-			}
-			continue
+		left := []any{p.ProfileID, p.ProfileRevision, p.Endpoint, p.CloudRegion, p.CloudProject, p.Deployment, p.APIVersion, p.CredentialHeaders, p.SemanticHeaders, p.QuerySettings, p.OperationDefaults, p.Bindings, p.Network, p.PluginOptions}
+		right := []any{cfg.ProfileID, cfg.ProfileRevision, cfg.Endpoint, cfg.CloudRegion, cfg.CloudProject, cfg.Deployment, cfg.APIVersion, cfg.Options.CredentialHeaders, cfg.Options.SemanticHeaders, cfg.Options.QuerySettings, cfg.Options.OperationDefaults, cfg.Options.Bindings, cfg.Options.Network, cfg.Options.PluginOptions}
+		if !mountedSettingsEqual(left, right) {
+			return nil, errors.New("mounted explicit profile configuration must match the published revision")
 		}
-		if cfg.ProfileID != "" {
-			return nil, errors.New("mounting a profile requires an explicitly published profile")
-		}
-		p.Network = cfg.Options.Network
-		if cfg.Endpoint != "" {
-			p.Endpoint = cfg.Endpoint
-		}
-		p.CloudRegion = cfg.CloudRegion
-		p.CloudProject = cfg.CloudProject
-		p.Deployment = cfg.Deployment
-		p.APIVersion = cfg.APIVersion
-		p.CredentialHeaders = cfg.Options.CredentialHeaders
-		p.ParameterDefaults = maps.Clone(cfg.Options.ParameterDefaults)
-		// Model facts and vendor identity are published policy inputs. Mounted files
-		// may supply model deployment mappings but cannot assert new privacy facts.
-		p.Models = maps.Clone(p.Models)
-		for model, value := range cfg.Options.Models {
+		for model, raw := range cfg.Options.Models {
 			var override, current routing.ModelMetadata
-			_ = json.Unmarshal(value, &override)
-			if override.Deployment == nil {
-				continue
-			}
+			_ = json.Unmarshal(raw, &override)
 			_ = json.Unmarshal(p.Models[model], &current)
-			current.Deployment = override.Deployment
-			if p.Models == nil {
-				p.Models = map[string]json.RawMessage{}
+			if override.Deployment != nil && (current.Deployment == nil || *override.Deployment != *current.Deployment) {
+				return nil, errors.New("mounted model deployment differs from the published binding")
 			}
-			p.Models[model], _ = json.Marshal(current)
 		}
-		snapshot.Providers[id] = p
 	}
 	return credentials, nil
 }

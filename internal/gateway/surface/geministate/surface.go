@@ -35,11 +35,16 @@ func New(k *kernel.Server, store *resources.Store, spool *staging.Spool, digeste
 	}
 }
 
-func (s *Surface) Actions() kernel.GeminiActions {
+var stateRouteWording = kernel.StateRouteWording{
+	MissingRoute: "X-OLP-Route is required.",
+	StrictRoute:  "Strict routes do not serve Gemini files.",
+}
+
+func (s *Surface) Actions() map[string]http.HandlerFunc {
 	if s == nil || s.state.store == nil || s.state.spool == nil {
 		return nil
 	}
-	return kernel.GeminiActions{"batchGenerateContent": s.state.createBatch}
+	return map[string]http.HandlerFunc{"batchGenerateContent": s.state.createBatch}
 }
 
 func (s *Surface) Register(mux *http.ServeMux) {

@@ -31,7 +31,7 @@ func (s *Server) ParseMultipartForm(w http.ResponseWriter, r *http.Request, keyI
 	if err := rc.SetReadDeadline(time.Now().Add(multipartParseDeadline)); err != nil {
 		return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The request could not be read.")
 	}
-	defer rc.SetReadDeadline(time.Time{})
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 	lease := s.deps.Uploads.TryAdmit(keyID, min(limit, maxFileBytes*int64(maxFiles)))
 	form, failure := staging.ParseMultipart(r.Context(), r, s.deps.Staging, lease, maxFileBytes, maxFiles)
 	if failure != nil {
@@ -43,19 +43,24 @@ func (s *Server) ParseMultipartForm(w http.ResponseWriter, r *http.Request, keyI
 func (s *Server) UploadMultipart(ctx context.Context, x *Call, p *Pin, endpoint, purpose string, extra map[string]string, file *staging.Part, fileFirst bool) (*PinnedResponse, *AttemptFailure) {
 	pipeR, pipeW := io.Pipe()
 	form := multipart.NewWriter(pipeW)
-	sendDone := make(chan error, 1)
+	sendDone := make(chan struct{})
+	var sendErr error
+	finishSend := func(err error) {
+		sendErr = err
+		close(sendDone)
+	}
 	go func() {
 		failure := func(err error) error {
 			pipeW.CloseWithError(err)
 			return err
 		}
-		defer panics.Recover(s.Log, "multipart upload", func(err error) { sendDone <- failure(err) })
+		defer panics.Recover(s.Log, "multipart upload", func(err error) { finishSend(failure(err)) })
 		writeFile := func() error {
 			opened, err := s.deps.Staging.Open(file.Handle)
 			if err != nil {
 				return fmt.Errorf("%w: %w", errPinnedUploadRead, err)
 			}
-			defer opened.File.Close()
+			defer func() { _ = opened.File.Close() }()
 			name := opened.Filename
 			if name == "" {
 				name = "upload"
@@ -76,40 +81,37 @@ func (s *Server) UploadMultipart(ctx context.Context, x *Call, p *Pin, endpoint,
 		}
 		if purpose != "" && fileFirst {
 			if err := writeFile(); err != nil {
-				sendDone <- failure(err)
+				finishSend(failure(err))
 				return
 			}
 		}
 		if purpose != "" {
 			if err := form.WriteField("purpose", purpose); err != nil {
-				sendDone <- failure(err)
+				finishSend(failure(err))
 				return
 			}
 		}
 		for name, value := range extra {
 			if err := form.WriteField(name, value); err != nil {
-				sendDone <- failure(err)
+				finishSend(failure(err))
 				return
 			}
 		}
 		if purpose == "" || !fileFirst {
 			if err := writeFile(); err != nil {
-				sendDone <- failure(err)
+				finishSend(failure(err))
 				return
 			}
 		}
 		if err := form.Close(); err != nil {
-			sendDone <- failure(err)
+			finishSend(failure(err))
 			return
 		}
-		sendDone <- pipeW.Close()
+		finishSend(pipeW.Close())
 	}()
-	joined := false
 	defer func() {
 		_ = pipeR.CloseWithError(io.ErrClosedPipe)
-		if !joined {
-			<-sendDone
-		}
+		<-sendDone
 	}()
 	exchange := s.beginPinned(ctx, x, p, http.MethodPost)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, pipeR)
@@ -127,8 +129,7 @@ func (s *Server) UploadMultipart(ctx context.Context, x *Call, p *Pin, endpoint,
 	// A provider can respond before consuming the body. Keep its rejection as
 	// authoritative; only successful headers with an incomplete upload are invalid.
 	_ = pipeR.CloseWithError(io.ErrClosedPipe)
-	sendErr := <-sendDone
-	joined = true
+	<-sendDone
 	if failure != nil {
 		if failure.Status == 0 && errors.Is(sendErr, errPinnedUploadRead) {
 			exchange.fact().LocalRefusal = true

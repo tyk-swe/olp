@@ -17,7 +17,7 @@
     cursorPaginationProps,
     emptyCursorHistory
   } from '#lib/listing/pagination.js';
-  import { FIXED_ROLES } from '#lib/session/authorization.js';
+  import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -38,7 +38,7 @@
   const queryClient = useQueryClient();
   const access = useRole();
   const viewer = $derived(access.user);
-  const canManage = $derived(access.can('users.manage'));
+  const canManage = $derived(access.allows('PATCH /api/v1/users/{user_id}'));
   const pagination = $state(emptyCursorHistory());
   const write = useAction();
   let selected = $state<string[]>([]);

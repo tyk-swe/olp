@@ -21,7 +21,7 @@ func TestTransformationsReturnErrorsWithoutChangingSource(t *testing.T) {
 	for _, transform := range []func() (*Request, error){
 		func() (*Request, error) { return source.WithField("messages", json.RawMessage(`[`)) },
 		func() (*Request, error) {
-			return source.WithFields(map[string]json.RawMessage{"model": json.RawMessage(`"route"`), "input": json.RawMessage(`{"key":1,"key":2}`)})
+			return withFields(source, map[string]json.RawMessage{"model": json.RawMessage(`"route"`), "input": json.RawMessage(`{"key":1,"key":2}`)})
 		},
 	} {
 		next, err := transform()
@@ -95,7 +95,7 @@ func TestModelTransformsInvalidateValidationWithoutBlessingNativeIdentity(t *tes
 		t.Fatal(err)
 	}
 	validated := request.Validated()
-	rewritten, err := validated.WithFields(map[string]json.RawMessage{
+	rewritten, err := withFields(validated, map[string]json.RawMessage{
 		"model":     json.RawMessage(`"native-model"`),
 		"input":     validated.Field("input"),
 		"extension": validated.Field("extension"),
@@ -119,4 +119,25 @@ func TestModelTransformsInvalidateValidationWithoutBlessingNativeIdentity(t *tes
 	if _, err := oif.PrepareIdentity(revalidated.OIF(), Descriptor(revalidated.Family, revalidated.Stream), nil); err == nil {
 		t.Fatal("codec validation allowed model rewriting to claim native identity")
 	}
+}
+
+func withFields(r *Request, fields map[string]json.RawMessage) (*Request, error) {
+	changes := []oif.Change{}
+	for name, value := range fields {
+		if !bytes.Equal(r.Field(name), value) {
+			changes = append(changes, oif.Change{Pointer: oif.Pointer("", name), Value: string(value), Origin: oif.ExplicitTransform, Reason: "explicit input policy"})
+		}
+	}
+	for _, m := range r.source.Document().Root().Members() {
+		if _, ok := fields[m.Name]; !ok {
+			changes = append(changes, oif.Change{Pointer: oif.Pointer("", m.Name), Remove: true, Origin: oif.ExplicitTransform, Reason: "explicit input policy"})
+		}
+	}
+	source, err := r.source.WithChanges(changes...)
+	if err != nil {
+		return nil, err
+	}
+	out := *r
+	out.source = source
+	return &out, nil
 }

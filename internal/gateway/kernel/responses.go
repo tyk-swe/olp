@@ -173,10 +173,7 @@ func responseMetadataFields() [5]string {
 	return [5]string{"object", "status", "status_details", "created_at", "expires_at"}
 }
 
-// previousResponseLocal resolves an upstream previous_response_id echoed by
-// a non-strict provider to the caller's local id. It returns "" when the
-// gateway holds no mapping, and the caller then withholds the upstream id.
-func (s *Server) previousResponseLocal(ctx context.Context, identity resources.NativeIdentity, pin *resources.Resource, upstream string) string {
+func (s *Server) PreviousResponseLocal(ctx context.Context, identity resources.NativeIdentity, pin *resources.Resource, upstream string) string {
 	if pin != nil && pin.UpstreamID == upstream {
 		return pin.ID
 	}
@@ -198,5 +195,5 @@ func (s *Server) MapPreviousResponse(ctx context.Context, body []byte, identity 
 	if !ok {
 		return body, nil
 	}
-	return rewritePrevious(body, s.previousResponseLocal(ctx, identity, pin, upstream))
+	return rewritePrevious(body, s.PreviousResponseLocal(ctx, identity, pin, upstream))
 }

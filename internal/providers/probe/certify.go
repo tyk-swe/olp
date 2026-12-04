@@ -9,12 +9,10 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/contracts/duplex"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/providerinvoke"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/retainedapi"
@@ -57,16 +55,13 @@ func (p *Prober) Certify(ctx context.Context, t Target, model string, tuple conn
 	family, payload := certificationPayload(t, tuple)
 
 	families := []wire.Format{family}
-	if t.Connection.Document().ProfileID != "" && tuple.Operation == "generation" && tuple.Surface == "openai" {
+	if tuple.Operation == "generation" && tuple.Surface == "openai" {
 		profile, _ := t.Connection.Transport().Profile()
 		if profile.Dialect == "openai-completions" {
 			families = []wire.Format{wire.Completions}
 		} else if profile.Dialect == "openai-responses" {
 			families = []wire.Format{wire.Responses}
 		}
-	}
-	if t.Connection.Document().ProfileID == "" && tuple.Operation == "generation" && tuple.Surface == "openai" && vendors.Speaks(providerconfig.Value(t.Connection.Document().Options.VendorID), "openai-responses") && (t.Connection.Document().Kind == connectors.KindOpenAI || t.Connection.Document().Kind == connectors.KindAzureOpenAI || t.Connection.Document().Kind == connectors.KindOpenAICompatible) {
-		families = append(families, wire.Responses)
 	}
 	for _, family := range families {
 		if err := p.certifyFamily(ctx, t, model, tuple, family, payload); err != nil {
@@ -252,7 +247,7 @@ func (p *Prober) certifyFamily(ctx context.Context, t Target, model string, tupl
 		return err
 	}
 	transport := t.Connection.Transport()
-	invocation, err := providerinvoke.Prepare(parsed, transport, model, t.Connection.Document().Options.ParameterDefaults, false)
+	invocation, err := providerinvoke.Prepare(parsed, transport, model, false)
 	if err != nil {
 		return err
 	}
@@ -280,7 +275,7 @@ func (p *Prober) certifyFamily(ctx context.Context, t Target, model string, tupl
 			_, err = protocols.DecodeRequest(encodedWire, family, streamed.Body, "certification", "", parsed)
 		}
 	default:
-		_, err = protocols.DecodeRequest(encodedWire, family, transport.UnwrapResponse(data), "certification", protocols.EmbeddingEncoding(parsed, t.Connection.Document().Options.ParameterDefaults), parsed)
+		_, err = protocols.DecodeRequest(encodedWire, family, transport.UnwrapResponse(data), "certification", protocols.EmbeddingEncoding(parsed, nil), parsed)
 	}
 	if err != nil {
 		return &Failure{Reason: ProviderProtocolError, Detail: "The upstream did not satisfy the requested native codec contract."}

@@ -58,8 +58,20 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 	if err := EnsureAttributionBudgetAccounts(ctx, tx, id, desired.AttributionBudgets); err != nil {
 		return "", err
 	}
+	routeGroups, err := desired.RouteGroups.JSON()
+	if err != nil {
+		return "", err
+	}
+	templates, err := desired.Templates.JSON()
+	if err != nil {
+		return "", err
+	}
+	attributionBudgets, err := desired.AttributionBudgets.JSON()
+	if err != nil {
+		return "", err
+	}
 	etag := ids.New()
-	_, writeErr := tx.Exec(ctx, `UPDATE olp.projects SET end_user_policy=NULLIF($2::jsonb,'null'::jsonb),etag=$3,updated_at=now(),attribution_policy=NULLIF($4::jsonb,'null'::jsonb),route_groups=$5::jsonb,budget_policy=NULLIF($6::jsonb,'null'::jsonb),limit_templates=$7::jsonb,attribution_budgets=$8::jsonb WHERE id=$1`, id, endUser, etag, labels, desired.RouteGroups.JSON(), budget, desired.Templates.JSON(), desired.AttributionBudgets.JSON())
+	_, writeErr := tx.Exec(ctx, `UPDATE olp.projects SET end_user_policy=NULLIF($2::jsonb,'null'::jsonb),etag=$3,updated_at=now(),attribution_policy=NULLIF($4::jsonb,'null'::jsonb),route_groups=$5::jsonb,budget_policy=NULLIF($6::jsonb,'null'::jsonb),limit_templates=$7::jsonb,attribution_budgets=$8::jsonb WHERE id=$1`, id, endUser, etag, labels, routeGroups, budget, templates, attributionBudgets)
 	return etag, writeErr
 }
 
@@ -105,25 +117,25 @@ func (current Policies) equal(desired Policies) bool {
 }
 
 func ApplyPolicies(ctx context.Context, tx pgx.Tx, principal authz.Principal, changes []PolicyImport) (bool, error) {
-	if len(changes) == 0 {
-		return false, nil
-	}
-	current, _, err := ReadPolicies(ctx, tx, changes[0].ProjectID)
-	if err != nil {
-		return false, err
-	}
-	desired := changes[0].policies(current)
-	changed := !current.equal(desired)
-	if changed {
+	anyChanged := false
+	for _, change := range changes {
+		current, _, err := ReadPolicies(ctx, tx, change.ProjectID)
+		if err != nil {
+			return false, err
+		}
+		desired := change.policies(current)
+		if current.equal(desired) {
+			continue
+		}
 		if err := principal.Authorize(authz.Keys); err != nil {
 			return false, err
 		}
-		if _, err := WritePolicies(ctx, tx, changes[0].ProjectID, desired); err != nil {
+		if _, err := WritePolicies(ctx, tx, change.ProjectID, desired); err != nil {
 			return false, err
 		}
+		anyChanged = true
 	}
-	restChanged, err := ApplyPolicies(ctx, tx, principal, changes[1:])
-	return changed || restChanged, err
+	return anyChanged, nil
 }
 
 func equalAttributionPolicy(current, desired *attribution.Policy) bool {

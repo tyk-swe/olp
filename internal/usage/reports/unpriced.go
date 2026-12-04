@@ -34,7 +34,7 @@ func ReadUnpricedBreakdown(ctx context.Context, q database.Queryer, f Filters, l
 	}
 	b := &filterQuery{}
 	b.push(`WITH live AS (
-		SELECT provider_id, upstream_model, operation, COALESCE(unpriced_cause, 'not_recorded') AS cause,
+		SELECT provider_id, upstream_model, operation, unpriced_cause AS cause,
 		       count(*) AS attempts,
 		       max(request_id::text) FILTER (WHERE EXISTS (
 		           SELECT 1 FROM olp.requests r
@@ -45,7 +45,7 @@ func ReadUnpricedBreakdown(ctx context.Context, q database.Queryer, f Filters, l
 	b.pushBind(" AND observed_at >= ", f.Start)
 	b.pushBind(" AND observed_at < ", f.End)
 	f.dimensions(b)
-	b.push(` GROUP BY provider_id, upstream_model, operation, COALESCE(unpriced_cause, 'not_recorded')
+	b.push(` GROUP BY provider_id, upstream_model, operation, unpriced_cause
 	), combined AS (
 		SELECT * FROM live
 		UNION ALL
@@ -53,9 +53,7 @@ func ReadUnpricedBreakdown(ctx context.Context, q database.Queryer, f Filters, l
 		FROM olp.attempt_usage_hourly CROSS JOIN LATERAL (VALUES
 		    ('no_applicable_price', no_applicable_price_count),
 		    ('missing_price_component', missing_price_component_count),
-		    ('incomplete_usage', incomplete_usage_unpriced_count),
-		    ('not_recorded', unpriced_attempt_count - no_applicable_price_count
-		        - missing_price_component_count - incomplete_usage_unpriced_count)
+		    ('incomplete_usage', incomplete_usage_unpriced_count)
 		) counts(cause, attempts)
 		WHERE unpriced_attempt_count > 0 AND attempts > 0`)
 	b.pushBind(" AND bucket >= ", ceilHour(f.Start))

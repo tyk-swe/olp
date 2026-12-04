@@ -1,7 +1,7 @@
 import type { paths } from '#lib/management/schema.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { apiProblem, unwrap } from '#lib/management/http.js';
+import { unwrap } from '#lib/management/http.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { compactQuery } from '#lib/management/query.js';
 import type { USAGE_DIMENSIONS } from '#lib/management/enums.js';
@@ -104,15 +104,12 @@ export async function exportUsageCsv(
   filters: UsageFilters,
   dimension: UsageDimension
 ): Promise<string> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/usage/export.csv',
-    {
+  return unwrap(
+    await apiClient.GET('/api/v1/usage/export.csv', {
       params: { query: compactQuery({ ...filters, dimension }) },
       parseAs: 'text'
-    }
-  );
-  if (!response.ok) throw apiProblem(error, response);
-  return data as string;
+    })
+  ) as string;
 }
 
 export type RoutingReportFilters = Pick<

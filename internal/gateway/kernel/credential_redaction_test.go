@@ -44,12 +44,12 @@ func TestUpstreamClientErrorsRedactAttemptedCredentials(t *testing.T) {
 								var unescaped strings.Builder
 								encoder := json.NewEncoder(&unescaped)
 								encoder.SetEscapeHTML(false)
-								encoder.Encode(r.Header)
+								_ = encoder.Encode(r.Header)
 								echo += " " + unescaped.String()
 							}
 							w.Header().Set("Content-Type", "application/json")
 							w.WriteHeader(status)
-							json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": "Invalid prompt; " + echo, "code": echo, "type": echo}})
+							_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": "Invalid prompt; " + echo, "code": echo, "type": echo}})
 						})
 						input := map[string]any{"model": routeSlug, "stream": stream}
 						if path == "/v1/responses" {
@@ -59,7 +59,7 @@ func TestUpstreamClientErrorsRedactAttemptedCredentials(t *testing.T) {
 						}
 						body, _ := json.Marshal(input)
 						resp := h.do(t.Context(), http.MethodPost, path, fullKey, body, nil)
-						defer resp.Body.Close()
+						defer func() { _ = resp.Body.Close() }()
 						raw, err := io.ReadAll(resp.Body)
 						if err != nil {
 							t.Fatal(err)
@@ -79,7 +79,7 @@ func TestUpstreamClientErrorsRedactAttemptedCredentials(t *testing.T) {
 						if !strings.HasPrefix(message, "Invalid prompt; ") || !strings.Contains(message, "[REDACTED]") || strings.Contains(message, "secret-") || strings.Contains(message, "-long") {
 							t.Fatalf("credential echo was not safely redacted: %s", message)
 						}
-						if h.mock.count("a") != 1 || h.mock.count("b") != 0 || h.sink.last(t).Attempts[0].Class != classUpstreamClient {
+						if h.mock.count("a") != 1 || h.mock.count("b") != 0 || h.sink.last(t).Attempts[0].Class != ClassUpstreamClient {
 							t.Fatal("redaction changed terminal client-error behavior")
 						}
 					})

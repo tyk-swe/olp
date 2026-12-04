@@ -232,7 +232,7 @@ func (s *Server) cacheFingerprint(x *Call, subject cacheSubject, project string)
 	includeUsage := x.mode == "streaming" && x.family == wire.Chat && x.generation.parsed.IncludeUsage
 	reasoningVisibility := protocols.ReasoningVisibility(x.family, x.generation.parsed)
 	routeRaw := fc.routeJSON(x.Route)
-	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.surfaceName(), x.family, dialect, x.named().ID, x.named().RevisionID, x.named().Slug, x.mode, x.cachedProviderHeaders(), x.semanticQuery, x.cachedEncoding(subject.provider), includeUsage, reasoningVisibility})
+	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.surfaceName(), x.family, dialect, x.named().ID, x.named().RevisionID, x.named().Slug, x.mode, x.cachedProviderHeaders(), x.semanticQuery, x.cachedEncoding(), includeUsage, reasoningVisibility})
 	if x.cache.policy.Mode != "semantic" {
 		return fingerprint, true
 	}
@@ -254,13 +254,11 @@ func (x *Call) cachedProviderHeaders() map[string][]string {
 	return headers
 }
 
-func (x *Call) cachedEncoding(provider routing.Provider) string {
+func (x *Call) cachedEncoding() string {
 	if x.unary != nil || x.family != wire.Embeddings {
 		return ""
 	}
-	// Native provider documents can omit this client response control, but
-	// the cache stores the response after projection to the caller's format.
-	return cmp.Or(protocols.EmbeddingEncoding(x.generation.parsed, provider.ParameterDefaults), "float")
+	return cmp.Or(protocols.EmbeddingEncoding(x.generation.parsed, nil), "float")
 }
 
 func (s *Server) searchCache(ctx context.Context, x *Call, address cacheAddress) cacheSearch {

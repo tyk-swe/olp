@@ -5,8 +5,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { stateTitle } from '#lib/format.js';
   import { GUARDRAIL_ACTIONS } from '#lib/management/enums.js';
-  import type { useAction } from '#lib/editing/action.svelte.js';
-  import type { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import {
     activatePolicy,
     savePolicy as savePolicyAPI,
@@ -16,14 +15,9 @@
   import { type Definition } from '#lib/domain/guardrails/api.js';
 
   let {
-    action,
     refresh,
-    policyIntent,
-    policyActivationIntent,
     policyEditor,
     selectedPolicy = $bindable(),
-    busy,
-    error = $bindable(),
     phases,
     definitions,
     projects,
@@ -32,14 +26,9 @@
     entries = $bindable(),
     onClose
   }: {
-    action: ReturnType<typeof useAction>;
     refresh: (current: () => boolean) => Promise<void>;
-    policyIntent: ReturnType<typeof useMutationIntent>;
-    policyActivationIntent: ReturnType<typeof useMutationIntent>;
     policyEditor: number;
     selectedPolicy: Policy | null;
-    busy: boolean;
-    error: string;
     phases: readonly Entry['phase'][];
     definitions: Definition[];
     projects: readonly { id: string; name: string }[];
@@ -48,6 +37,11 @@
     entries: Entry[];
     onClose: () => void;
   } = $props();
+
+  const saveMutation = useMutation();
+  const activateMutation = useMutation();
+  const busy = $derived(saveMutation.busy || activateMutation.busy);
+  const error = $derived(saveMutation.error || activateMutation.error);
 
   function chooseDefinition(index: number, id: string) {
     const definition = definitions.find((value) => value.id === id);
@@ -61,19 +55,17 @@
 
   async function savePolicy(event: SubmitEvent) {
     event.preventDefault();
+    if (busy) return;
+    activateMutation.dismiss();
     const editor = policyEditor;
-    error = '';
-    await action.run(
-      () =>
-        policyIntent.submit(
-          {
-            selected: selectedPolicy,
-            project,
-            body: { name: policyName, entries }
-          },
-          (input, requestId) =>
-            savePolicyAPI(input.selected, input.project, input.body, requestId)
-        ),
+    await saveMutation.submit(
+      {
+        selected: selectedPolicy,
+        project,
+        body: { name: policyName, entries }
+      },
+      (input, requestId) =>
+        savePolicyAPI(input.selected, input.project, input.body, requestId),
       async (saved, current) => {
         if (!current()) return;
         if (editor === policyEditor) {
@@ -84,18 +76,15 @@
       },
       { key: 'policy', failure: (cause) => errorMessage(cause) }
     );
-    error = action.error;
   }
 
   async function activatePolicyRevision() {
     const policy = selectedPolicy;
-    if (!policy) return;
-    error = '';
-    await action.run(
-      () =>
-        policyActivationIntent.submit(policy, (input, requestId) =>
-          activatePolicy(input, requestId)
-        ),
+    if (!policy || busy) return;
+    saveMutation.dismiss();
+    await activateMutation.submit(
+      policy,
+      (input, requestId) => activatePolicy(input, requestId),
       async (_, current) => {
         if (!current()) return;
         notify(
@@ -106,7 +95,6 @@
       },
       { key: 'activate', failure: (cause) => errorMessage(cause) }
     );
-    error = action.error;
   }
 </script>
 
@@ -217,7 +205,7 @@
         class="button button-primary"
         type="submit"
         disabled={busy}
-        aria-busy={action.key === 'policy' || undefined}
+        aria-busy={saveMutation.busy || undefined}
       >
         Save policy draft
       </button>
@@ -225,7 +213,7 @@
           class="button button-secondary"
           type="button"
           disabled={busy}
-          aria-busy={action.key === 'activate' || undefined}
+          aria-busy={activateMutation.busy || undefined}
           onclick={activatePolicyRevision}
         >
           Activate revision

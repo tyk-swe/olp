@@ -1,7 +1,9 @@
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import type { QueryClient } from '@tanstack/svelte-query';
-import { useMutationIntentGroup } from '#lib/editing/editorSession.svelte.js';
-import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+import {
+  useMutationIntent,
+  usePrincipalLifetime
+} from '#lib/editing/mutationIntent.svelte.js';
 import type {
   Provider,
   ProviderKindCapability,
@@ -112,7 +114,8 @@ export function useWizardConnection(dependencies: Dependencies) {
   const { operation, saved, form, canManage, showStep, retireActivation } =
     dependencies;
   const queryClient = useQueryClient();
-  const intents = useMutationIntentGroup(['create', 'rotateCredential']);
+  const createIntent = useMutationIntent();
+  const rotateIntent = useMutationIntent();
   let progress = $state.raw<ConnectionProgress | undefined>();
   const grant = useWizardGrant(dependencies, test);
   usePrincipalLifetime(() => {
@@ -154,8 +157,8 @@ export function useWizardConnection(dependencies: Dependencies) {
       'create',
       (isCurrent) =>
         saveProviderConnection(next, {
-          createIntent: intents.create,
-          rotateIntent: intents.rotateCredential,
+          createIntent,
+          rotateIntent,
           isCurrent,
           setProgress: (value) => {
             progress = value;

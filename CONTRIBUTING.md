@@ -116,12 +116,9 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 `PascalCase.svelte` components. Keep Svelte route components thin and use the
 [console design system](console/README.md#design-system).
 
-`make lint` checks the whole tree for unclosed HTTP response bodies, discarded
-database rows, unchecked row iteration errors and, outside test code, unchecked
-type assertions. `errcheck` applies only to lines changed since the branch left
-`origin/main`, as does `forcetypeassert` in `_test.go` files and under `tests/`,
-so moving old code can surface its findings. Set `LINT_BASE` to compare against
-another ref.
+`make lint` checks the whole tree for unchecked error returns, unclosed HTTP
+response bodies, discarded database rows, unchecked row iteration errors and,
+outside test code, unchecked type assertions.
 
 Place Go unit tests beside their feature as `*_test.go`, console unit tests
 as Vitest `*.test.ts` in the `unit` project, and reactive Svelte tests as
@@ -199,11 +196,10 @@ Other version exceptions need a concrete incompatibility and removal condition.
 Root `package.json` owns the version. `node scripts/check-release-version.mjs`
 enforces version parity across `console/package.json`, `deploy/helm/Chart.yaml`,
 `deploy/Dockerfile`, `deploy/compose.yaml`, `management/openapi/document.json`,
-`management/management.json`, the two versioned documentation pins in
-`docs/operate/deployment.md` and `docs/use/plugins.md`, and the release tag. The
-Makefile injects the version into the binary. Build Linux amd64 and arm64 images
-natively because static console assets ship separately in the nonroot distroless
-image.
+`management/management.json`, the versioned pin in `docs/operate/deployment.md`,
+and the release tag. The Makefile injects the version into the binary. Build
+Linux amd64 and arm64 images natively because static console assets ship
+separately in the nonroot distroless image.
 
 Platform digests form one candidate index. Packaged image mode, service,
 compose and vulnerability qualification (`scripts/qualify-image.sh`) consumes

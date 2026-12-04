@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/keyauthority"
@@ -144,11 +145,15 @@ func (s *Server) storeResponse(ctx context.Context, x *Call, authority keyauthor
 }
 
 func (s *Server) deferResponseUsage(ctx context.Context, x *Call, res *resources.Resource, body []byte, unattached string) *fault.Error {
-	if err := attachGenerationHTTP(x, res); err != nil {
+	if err := AttachGenerationHTTP(x, res); err != nil {
 		return fault.ServerError(http.StatusInternalServerError, unattached, "The original response accounting owner could not be attached.")
 	}
 	last := &x.facts[len(x.facts)-1]
 	last.GenerationUsageDeferred = true
 	last.RecordEvidence(false)
-	return s.reconcileResponse(ctx, res.ID, body)
+	observation, err := openai.ObserveResponseUsage(body)
+	if err != nil {
+		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned malformed response usage.")
+	}
+	return s.ObserveStoredResponseUsage(ctx, res.ID, observation.Status, observation.Usage, observation.Complete)
 }

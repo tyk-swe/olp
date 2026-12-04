@@ -1,6 +1,7 @@
 <script lang="ts">
   import PluginCard from './PluginCard.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -15,21 +16,23 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { pluginKeys } from '#lib/features/plugins/pluginKeys.js';
   import PluginIndexSection from '#lib/features/plugins/PluginIndex.svelte';
-  import { indexEntryForDigest } from '#lib/features/plugins/pluginIndex.js';
+  import {
+    indexEntryForDigest,
+    pluginProblem,
+    pluginTitle
+  } from '#lib/features/plugins/pluginIndex.js';
   import {
     approvePlugin,
     getPluginIndex,
     installPlugin,
     listPlugins,
-    pluginProblem,
-    pluginTitle,
     uninstallPlugin,
     type Plugin
   } from '#lib/features/plugins/api.js';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 
   const access = useRole();
-  const canManage = $derived(access.can('plugins.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/plugins'));
   const queryClient = useQueryClient();
 
   const pluginIndex = createQuery(() => ({
@@ -43,9 +46,6 @@
 
   let module = $state<File | null>(null);
   const pluginAction = useAction();
-  let error = $state('');
-  let notice = $state('');
-  // The digest whose declared origins the owner is reviewing for approval.
   let reviewing = $state('');
 
   async function refreshPlugins() {
@@ -56,7 +56,6 @@
   }
 
   async function run(label: string, action: () => Promise<void>) {
-    error = notice = '';
     await pluginAction.run(action, undefined, {
       key: label,
       failure: (cause) =>
@@ -64,7 +63,6 @@
           ? 'This plugin changed meanwhile. Review it as it is now, then try again.'
           : pluginProblem(cause)
     });
-    error = pluginAction.error;
     await refreshPlugins();
   }
 
@@ -72,7 +70,7 @@
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     if (!module) {
-      error = 'Choose a plugin module to upload.';
+      pluginAction.check(formProblem('Choose a plugin module to upload.'));
       return;
     }
     const upload = module;
@@ -81,7 +79,9 @@
       form.reset();
       module = null;
       if (created)
-        notice = `Installed ${pluginTitle(plugin)}. Review its origins and approve it before it can be used.`;
+        notify(
+          `Installed ${pluginTitle(plugin)}. Review its origins and approve it before it can be used.`
+        );
       else
         notify(
           `${pluginTitle(plugin)} is already installed; nothing changed.`,
@@ -124,11 +124,8 @@
   title="Plugins"
   description="Add provider profiles, guardrails and route predicates. Uploaded WebAssembly modules run confined, and an owner approves their declared origins before use."
 />
-{#if error}<div class="notice">
-    <Callout tone="danger">{error}</Callout>
-  </div>{/if}
-{#if notice}<div class="notice">
-    <Callout tone="success">{notice}</Callout>
+{#if pluginAction.error}<div class="notice">
+    <Callout tone="danger">{pluginAction.error}</Callout>
   </div>{/if}
 
 {#if canManage}

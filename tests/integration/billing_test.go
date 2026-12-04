@@ -87,7 +87,7 @@ func (f billingFixture) enable(t *testing.T, source, scope, storedCredential str
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	credentialID := uuid.NewString()
 	if err := f.keys.Store(ctx, tx, f.installation, credentialID, secrets.BillingCredential, []byte(storedCredential), nil); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestReplacingAndRemovingABillingImportDiscardTheStoredCredential(t *testing
 	ctx := t.Context()
 	f := newBillingFixture(t, "openai", `{"kind":"openai"}`)
 	const scope = `{"project_ids":["proj_abc123"]}`
-	f.enable(t, "openai_costs", scope, "sk-admin-billing-fixture-0123456789")
+	f.enable(t, "openai_costs", scope, `{"source":"openai_costs","credential":"sk-admin-billing-fixture-0123456789"}`)
 	src, ok := source.Lookup("openai_costs")
 	if !ok {
 		t.Fatal("the OpenAI costs source is not registered")
@@ -229,14 +229,14 @@ func TestBillingImportStoresEachInvoicedDayAndRefreshesTheLastWeek(t *testing.T)
 		result := func(value any, currency, item string) map[string]any {
 			return map[string]any{"amount": map[string]any{"value": value, "currency": currency}, "line_item": item}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"object": "list", "has_more": false, "data": []any{
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "has_more": false, "data": []any{
 			map[string]any{"start_time": first.Unix(), "results": []any{result("1.25", "USD", "gpt-5, input"), result(0.5, "usd", "gpt-5, input")}},
 			map[string]any{"start_time": second.Unix(), "results": []any{result(secondAmount, "USD", "gpt-5, output")}},
 		}})
 	}))
 	t.Cleanup(server.Close)
 	f := newBillingFixture(t, "openai", fmt.Sprintf(`{"kind":"openai","endpoint":%q}`, server.URL+"/v1"))
-	f.enable(t, "openai_costs", `{"project_ids":["proj_abc123"]}`, "{\n  \"source\": \"openai_costs\",\n  \"api_key\": \""+key+"\"\n}")
+	f.enable(t, "openai_costs", `{"project_ids":["proj_abc123"]}`, `{"source":"openai_costs","credential":"`+key+`"}`)
 
 	f.importDue(t, today, "")
 	status := f.status(t)
@@ -274,7 +274,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/token":
-			io.WriteString(w, `{"access_token":"billing-fixture-token","token_type":"Bearer","expires_in":3600}`)
+			_, _ = io.WriteString(w, `{"access_token":"billing-fixture-token","token_type":"Bearer","expires_in":3600}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/jobs"):
 			var job bigqueryapi.Job
 			if err := json.NewDecoder(r.Body).Decode(&job); err != nil {
@@ -282,7 +282,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			json.NewEncoder(w).Encode(bigqueryapi.Job{JobReference: job.JobReference, Configuration: job.Configuration, Status: &bigqueryapi.JobStatus{State: "DONE"}})
+			_ = json.NewEncoder(w).Encode(bigqueryapi.Job{JobReference: job.JobReference, Configuration: job.Configuration, Status: &bigqueryapi.JobStatus{State: "DONE"}})
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/queries/"):
 			fields := slices.Collect(func(yield func(*bigqueryapi.TableFieldSchema) bool) {
 				for _, name := range []string{"usage_day", "service_id", "sku_id", "currency", "amount", "line_kind", "source_revision"} {
@@ -291,7 +291,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 					}
 				}
 			})
-			json.NewEncoder(w).Encode(bigqueryapi.GetQueryResultsResponse{
+			_ = json.NewEncoder(w).Encode(bigqueryapi.GetQueryResultsResponse{
 				JobComplete: true, TotalRows: 1, Schema: &bigqueryapi.TableSchema{Fields: fields},
 				Rows: []*bigqueryapi.TableRow{{F: []*bigqueryapi.TableCell{{V: ""}, {V: ""}, {V: ""}, {V: ""}, {V: ""}, {V: ""}, {V: watermark.Format(time.RFC3339Nano)}}}},
 			})
@@ -302,7 +302,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 	}))
 	f := newBillingFixture(t, "vertex_ai", fmt.Sprintf(`{"kind":"vertex_ai","options":{"network":{"proxy_url":%q,"trust_roots_pem":%q}}}`, proxy, roots))
 	const scope = `{"billing_account_id":"123456-ABCDEF-123456","bigquery_project_id":"fixture-project","dataset_id":"billing_export","table_id":"export"}`
-	credential := fmt.Sprintf(`{"source":"google_bigquery","auth_mode":"service_account","service_account":{"type":"service_account","client_email":"billing@fixture-project.iam.gserviceaccount.com","private_key":%q,"token_uri":"https://oauth2.googleapis.com/token"}}`, key)
+	credential := fmt.Sprintf(`{"source":"google_bigquery","credential":{"auth_mode":"service_account","service_account":{"type":"service_account","client_email":"billing@fixture-project.iam.gserviceaccount.com","private_key":%q,"token_uri":"https://oauth2.googleapis.com/token"}}}`, key)
 	f.enable(t, "google_bigquery", scope, credential)
 	for _, at := range []time.Time{today.AddDate(0, 0, -4), watermark} {
 		if _, err := f.pool.Exec(t.Context(), `INSERT INTO olp.provider_billing_days(provider_id,day,source,scope,last_success_at)
@@ -363,7 +363,7 @@ func TestBillingImportStopsUsingARevokedNetworkCredential(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.enable(t, "openai_costs", `{}`, "sk-admin-billing-fixture-0123456789")
+	f.enable(t, "openai_costs", `{}`, `{"source":"openai_costs","credential":"sk-admin-billing-fixture-0123456789"}`)
 	today := billingImportDate()
 	f.importDue(t, today, "")
 	wantBillingStatus(t, f.status(t), "", 0, 55*time.Minute, 65*time.Minute)
@@ -406,15 +406,21 @@ func googleBillingProxy(t *testing.T, handler http.Handler) (string, string, str
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		defer upstream.Close()
+		defer func() { _ = upstream.Close() }()
 		client, buffered, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		defer client.Close()
-		buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n")
-		buffered.Flush()
+		defer func() { _ = client.Close() }()
+		if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := buffered.Flush(); err != nil {
+			t.Error(err)
+			return
+		}
 		go func() { _, _ = io.Copy(upstream, buffered) }()
 		_, _ = io.Copy(client, upstream)
 	}))
@@ -423,9 +429,9 @@ func googleBillingProxy(t *testing.T, handler http.Handler) (string, string, str
 		string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 }
 
-func TestBillingImportBacksOffWhenTheVendorRejectsALegacyRawKey(t *testing.T) {
+func TestBillingImportBacksOffWhenTheVendorRejectsACredential(t *testing.T) {
 	t.Parallel()
-	const rawKey = "sk-ant-admin-legacy-raw-key-0123456789"
+	const key = "sk-ant-admin-fixture-key-0123456789"
 	var sent sync.Map
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sent.Store(r.Header.Get("x-api-key"), true)
@@ -433,12 +439,12 @@ func TestBillingImportBacksOffWhenTheVendorRejectsALegacyRawKey(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	f := newBillingFixture(t, "anthropic", fmt.Sprintf(`{"kind":"anthropic","endpoint":%q}`, server.URL))
-	f.enable(t, "anthropic_cost_report", `{}`, rawKey)
+	f.enable(t, "anthropic_cost_report", `{}`, `{"source":"anthropic_cost_report","credential":"`+key+`"}`)
 
 	f.importDue(t, billingImportDate(), "")
 	wantBillingStatus(t, f.status(t), "credential", 1, 4*time.Minute, 6*time.Minute)
-	if _, ok := sent.Load(rawKey); !ok {
-		t.Fatal("the importer did not send the stored legacy key to the vendor")
+	if _, ok := sent.Load(key); !ok {
+		t.Fatal("the importer did not send the stored key to the vendor")
 	}
 	if got := f.invoiced(t); len(got) != 0 {
 		t.Fatalf("a rejected import stored %q", got)
@@ -500,7 +506,7 @@ func TestBillingImportRereadsOnlyTheOpenMonthsOnceOlderMonthsAreCovered(t *testi
 	}
 }
 
-const staticAWSCredential = "{\n  \"source\": \"aws_cur\",\n  \"auth_mode\": \"static\",\n  \"access_key_id\": \"AKIAIOSFODNN7EXAMPLE\",\n  \"secret_access_key\": \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\n}"
+const staticAWSCredential = `{"source":"aws_cur","credential":{"auth_mode":"static","access_key_id":"AKIAIOSFODNN7EXAMPLE","secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}}`
 
 func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, today time.Time) (http.Handler, func() []string) {
 	t.Helper()
@@ -523,17 +529,24 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 		var buffer bytes.Buffer
 		zipped := gzip.NewWriter(&buffer)
 		rows := csv.NewWriter(zipped)
-		rows.Write([]string{"identity/LineItemId", "bill/PayerAccountId", "lineItem/UsageAccountId", "lineItem/ProductCode", "lineItem/UsageStartDate",
+		writeRow := func(fields []string) {
+			if err := rows.Write(fields); err != nil {
+				t.Error(err)
+			}
+		}
+		writeRow([]string{"identity/LineItemId", "bill/PayerAccountId", "lineItem/UsageAccountId", "lineItem/ProductCode", "lineItem/UsageStartDate",
 			"lineItem/LineItemType", "lineItem/UsageType", "lineItem/Operation", "product/sku", "lineItem/CurrencyCode", "lineItem/UnblendedCost"})
 		for at := start; at.Before(end); at = at.AddDate(0, 0, 1) {
 			stamp := at.Format(time.RFC3339)
-			rows.Write([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
-			rows.Write([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
-			rows.Write([]string{"tax-" + stamp, payer, payer, "AmazonBedrock", stamp, "Tax", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "9"})
-			rows.Write([]string{"ec2-" + stamp, payer, payer, "AmazonEC2", stamp, "Usage", "BoxUsage", "RunInstances", "SKU2", "USD", "9"})
+			writeRow([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
+			writeRow([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
+			writeRow([]string{"tax-" + stamp, payer, payer, "AmazonBedrock", stamp, "Tax", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "9"})
+			writeRow([]string{"ec2-" + stamp, payer, payer, "AmazonEC2", stamp, "Usage", "BoxUsage", "RunInstances", "SKU2", "USD", "9"})
 		}
 		rows.Flush()
-		zipped.Close()
+		if err := zipped.Close(); err != nil {
+			t.Error(err)
+		}
 		return buffer.Bytes()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -546,12 +559,12 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 			listed = append(listed, period)
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/xml")
-			fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>%s</Name><Prefix>%s</Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>%s</Key><LastModified>%s</LastModified><Size>1</Size></Contents></ListBucketResult>`,
+			_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>%s</Name><Prefix>%s</Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>%s</Key><LastModified>%s</LastModified><Size>1</Size></Contents></ListBucketResult>`,
 				bucket, listPrefix, listPrefix+"assembly-"+period+"/olp-Manifest.json", today.Format("2006-01-02T15:04:05.000Z"))
 		case ok && strings.HasSuffix(key, "-Manifest.json"):
 			period := strings.Split(strings.TrimPrefix(key, prefix+"/"), "/")[0]
 			start, end := month(period)
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"assemblyId":    "assembly-" + period,
 				"billingPeriod": map[string]string{"start": start.Format(manifestTime), "end": end.Format(manifestTime)},
 				"reportKeys":    []string{strings.TrimSuffix(key, "olp-Manifest.json") + "olp-00001.csv.gz"},
@@ -564,7 +577,7 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 			if today.Before(end) {
 				end = today
 			}
-			w.Write(report(start, end))
+			_, _ = w.Write(report(start, end))
 		default:
 			http.NotFound(w, r)
 		}

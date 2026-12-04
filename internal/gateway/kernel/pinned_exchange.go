@@ -40,6 +40,19 @@ func (e *PinnedExchange) fact() *events.AttemptFact {
 	return &e.request.facts[e.index]
 }
 
+func (e *PinnedExchange) Call() *Call {
+	return e.request
+}
+
+func (e *PinnedExchange) Fact() *events.AttemptFact {
+	return e.fact()
+}
+
+func (e *PinnedExchange) DeferGenerationUsage() {
+	e.fact().GenerationUsageDeferred = true
+	e.recordEvidence()
+}
+
 func (e *PinnedExchange) ObserveUsage(observed *wire.Usage, complete bool) {
 	e.fact().ObserveUsage(observed, complete)
 }
@@ -330,7 +343,7 @@ func (e *PinnedExchange) readFailure() {
 	}
 }
 
-func (r *PinnedResponse) StageBody(ctx context.Context, spool *staging.Spool, filename, contentType string, maximumLength int64) (*staging.Artifact, error) {
+func (r *PinnedResponse) stageBody(ctx context.Context, spool *staging.Spool, filename, contentType string, maximumLength int64) (*staging.Artifact, error) {
 	if spool == nil {
 		r.Exchange.Interrupt(ClassProtocol, true)
 		return nil, staging.ErrUnavailable

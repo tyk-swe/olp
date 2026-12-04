@@ -72,7 +72,7 @@ func (q retainedRequest) create() {
 		return
 	}
 	defer s.kernel.SettleFence(q.r.Context(), lifecycle.Close)
-	end.status = s.kernel.RetainedDispatch(q.reply.w, q.r.WithContext(ctx), kernel.RetainedDispatchRequest{
+	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), kernel.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: e, Resource: lifecycle.Resource(), Parent: q.parent, URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: q.reply.fail,
 	})
 }
@@ -93,11 +93,11 @@ func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
 	if q.parent != nil {
 		scope += "\x00" + q.parent.ID
 	}
-	digest, legacyDigest, err := q.server.kernel.RetainedBodyDigest(q.endpoint, scope, q.input.body, q.input.contentType)
+	digest, err := bodyDigest(q.server.kernel, q.endpoint, scope, q.input.body, q.input.contentType)
 	if err != nil {
 		return retainedSubmission{}, err
 	}
-	identity := resources.Submission{Operation: q.endpoint.Operation, Key: key, Digest: digest, LegacyDigest: legacyDigest}
+	identity := resources.Submission{Operation: q.endpoint.Operation, Key: key, Digest: digest}
 	return retainedSubmission{slug: slug, identity: identity}, q.server.unsubmitted(q.r.Context(), q.reply, identity)
 }
 
@@ -202,7 +202,7 @@ func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route
 		candidate.ParentID = &q.parent.UUID
 		candidate.RouteRevisionID = q.parent.RouteRevisionID
 	}
-	if err := s.kernel.PrepareRetainedAccounting(q.x, p, route, candidate, e); err != nil {
+	if err := s.prepareAccounting(q.x, p, route, candidate, e); err != nil {
 		return nil, nil, err
 	}
 	lifecycle, err := s.store.BeginCreate(ctx, candidate, submission.identity)

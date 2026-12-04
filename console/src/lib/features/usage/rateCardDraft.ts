@@ -1,10 +1,5 @@
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
-import {
-  formProblem,
-  validated,
-  type Validation
-} from '#lib/editing/validation.js';
-import { errorMessage } from '#lib/management/http.js';
+import { validated, type Validation } from '#lib/editing/validation.js';
 import { prepareRateCardRevision, type PriceEntryRow } from './priceEntry';
 import type { RateCardOwnerKind, RateCardRevisionInput } from './rateCards';
 
@@ -74,8 +69,5 @@ export function validateRateCardRevision(
     () => prepareRateCardRevision(markup, effectiveAt, rows)
   );
   if (!checked.ok) return checked;
-  const prepared = checked.value;
-  return prepared.ok
-    ? { ok: true, value: prepared.value }
-    : formProblem(errorMessage(prepared.error));
+  return checked.value;
 }

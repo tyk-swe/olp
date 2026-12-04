@@ -297,8 +297,7 @@ olp client-env langchain --surface anthropic --url https://olp.example.com \
 Import the exported `client` and `modelName` into your application. Vercel
 exports `model`, while Agents exports `runner` and `agent`. The generated
 module only configures clients and reads the mounted key when loaded, making no
-inference request. The aliases `agents`, `ai-sdk` and `llamaindex-ts` are also
-supported.
+inference request.
 
 The native `openai`, `anthropic` and `gemini` names accept `--format javascript`,
 `python` or `go` in addition to their default shell environment. Python exports

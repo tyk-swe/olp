@@ -5,10 +5,12 @@ import {
 } from '@tanstack/svelte-query';
 import { notify } from '#lib/components/toasts.svelte.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
+import { useAction } from '#lib/editing/action.svelte.js';
 import {
-  EditorSession,
-  useMutationIntentGroup
-} from '#lib/editing/editorSession.svelte.js';
+  useMutationIntent,
+  usePrincipalLifetime
+} from '#lib/editing/mutationIntent.svelte.js';
+import { formProblem } from '#lib/editing/validation.js';
 import {
   acceptRemote,
   conflictNotice,
@@ -46,22 +48,10 @@ import type {
   ProviderCredential
 } from '#lib/domain/providers/api.js';
 
-const providerEditorIntentNames = [
-  'activate',
-  'disable',
-  'restore',
-  'revision',
-  'stage',
-  'revoke',
-  'networkCreate',
-  'networkRevoke',
-  'catalog'
-] as const;
-
 export class ProviderEditor {
   private readonly queryClient = useQueryClient();
   private readonly access = useRole();
-  readonly canManage = $derived(this.access.can('providers.manage'));
+  readonly canManage = $derived(this.access.allows('POST /api/v1/providers'));
   readonly modelPageState = $state(emptyCursorHistory());
   readonly snapshot;
   readonly providerKinds = createQuery(providerQueries.kinds);
@@ -70,9 +60,8 @@ export class ProviderEditor {
       (candidate) => candidate.kind === this.current?.configuration.kind
     )
   );
-  private busy = $state('');
+  private readonly action = useAction();
   private editVersion = 0;
-  private error = $state('');
   private validationIssues = $state<FieldIssue[]>([]);
   private notice = $state('');
   private reloadVersion = $state(0);
@@ -83,32 +72,36 @@ export class ProviderEditor {
   private refreshError = $state('');
   private editValues = $state<ProviderEditValues>();
   private sync = $state(initialConcurrentEdit());
-  private readonly intents = useMutationIntentGroup(providerEditorIntentNames);
+  private readonly activateIntent = useMutationIntent();
+  private readonly disableIntent = useMutationIntent();
+  private readonly restoreIntent = useMutationIntent();
+  private readonly revisionIntent = useMutationIntent();
+  private readonly stageIntent = useMutationIntent();
+  private readonly revokeIntent = useMutationIntent();
+  private readonly networkCreateIntent = useMutationIntent();
+  private readonly networkRevokeIntent = useMutationIntent();
+  private readonly catalogIntent = useMutationIntent();
 
   private readonly reset = () => {
-    this.busy =
-      this.error =
-      this.notice =
-      this.refreshError =
-      this.referenceConflict =
-        '';
+    this.notice = this.refreshError = this.referenceConflict = '';
     this.validationIssues = [];
     this.pending = null;
     this.sync = initialConcurrentEdit();
     this.editValues = undefined;
     this.explicitReloadEpoch += 1;
-    this.intents.resetAll();
     this.resetModelPage();
   };
 
-  private readonly session = new EditorSession(this.reset);
+  private readonly capturePrincipal = usePrincipalLifetime(this.reset);
 
   private captureOwner = () => {
     const id = this.providerId();
     const epoch = this.explicitReloadEpoch;
-    return this.session.capture(
-      () => this.providerId() === id && this.explicitReloadEpoch === epoch
-    ).isCurrent;
+    const principalCurrent = this.capturePrincipal();
+    return () =>
+      principalCurrent() &&
+      this.providerId() === id &&
+      this.explicitReloadEpoch === epoch;
   };
 
   private get current() {
@@ -118,8 +111,8 @@ export class ProviderEditor {
 
   get view() {
     return {
-      busy: this.busy,
-      error: this.error,
+      busy: this.action.key,
+      error: this.action.error,
       notice: this.notice,
       validationIssues: this.validationIssues,
       refreshError: this.refreshError,
@@ -139,7 +132,7 @@ export class ProviderEditor {
     this.sync = markDirty(this.sync);
   };
   readonly reportError = (message: string) => {
-    this.error = message;
+    this.action.check(formProblem(message));
     this.validationIssues = [];
     this.notice = '';
   };
@@ -152,27 +145,32 @@ export class ProviderEditor {
 
   private run = async <T>(
     label: string,
-    action: (isCurrent: () => boolean) => Promise<T>
+    fn: (isCurrent: () => boolean) => Promise<T>
   ): Promise<T | undefined> => {
-    if (this.busy) return;
+    if (this.action.busy) return;
     const isCurrent = this.captureOwner();
-    this.busy = label;
-    this.error = this.notice = this.referenceConflict = '';
+    this.notice = this.referenceConflict = '';
     this.validationIssues = [];
-    try {
-      const result = await action(isCurrent);
-      return isCurrent() ? result : undefined;
-    } catch (error) {
-      if (!isCurrent()) return;
-      if (isEtagMismatch(error)) this.sync = markConflict(this.sync);
-      else {
-        this.error = errorMessage(error);
-        this.validationIssues = fieldIssues(error);
+    let output: T | undefined;
+    await this.action.run(
+      () => fn(isCurrent),
+      (result) => {
+        if (isCurrent()) output = result;
+      },
+      {
+        key: label,
+        failure: (error) => {
+          if (!isCurrent()) return '';
+          if (isEtagMismatch(error)) {
+            this.sync = markConflict(this.sync);
+            return '';
+          }
+          this.validationIssues = fieldIssues(error);
+          return errorMessage(error);
+        }
       }
-      return;
-    } finally {
-      if (isCurrent()) this.busy = '';
-    }
+    );
+    return output;
   };
 
   private readSnapshot = async (mutation?: {
@@ -216,10 +214,9 @@ export class ProviderEditor {
       this.sync = markSaved(result.data.provider.etag, false);
       if (this.providerSpec)
         this.editValues = providerEditValues(result.data.provider);
-      this.busy = '';
       this.pending = null;
       this.refreshError = '';
-      this.intents.resetAll();
+      this.resetIntents();
       this.explicitReloadEpoch += 1;
       this.reloadVersion += 1;
     });
@@ -271,10 +268,24 @@ export class ProviderEditor {
     resetModelPage: this.resetModelPage
   };
 
+  private resetIntents() {
+    this.activateIntent.reset();
+    this.disableIntent.reset();
+    this.restoreIntent.reset();
+    this.revisionIntent.reset();
+    this.stageIntent.reset();
+    this.revokeIntent.reset();
+    this.networkCreateIntent.reset();
+    this.networkRevokeIntent.reset();
+    this.catalogIntent.reset();
+  }
+
   private readonly markDraftSaved = (etag: string, stillDirty: boolean) => {
     this.sync = markSaved(etag, stillDirty);
     this.savedDraftEpoch += 1;
-    this.intents.reset('activate', 'disable', 'restore');
+    this.activateIntent.reset();
+    this.disableIntent.reset();
+    this.restoreIntent.reset();
   };
 
   private readonly showReferenceConflict = (message: string) => {
@@ -295,45 +306,37 @@ export class ProviderEditor {
     });
   readonly probe = () => lifecycleActions.probe(this.write, this.sync.dirty);
   readonly activate = () =>
-    lifecycleActions.activate(
-      this.write,
-      this.intents.activate,
-      this.sync.dirty
-    );
+    lifecycleActions.activate(this.write, this.activateIntent, this.sync.dirty);
   readonly disable = () =>
     lifecycleActions.disable(
       this.write,
-      this.intents.disable,
+      this.disableIntent,
       this.showReferenceConflict
     );
   readonly restoreDraft = () =>
-    lifecycleActions.restoreAsDraft(this.write, this.intents.restore);
+    lifecycleActions.restoreAsDraft(this.write, this.restoreIntent);
 
   readonly stageCredential = (
     credential: string | ExternalCredentialReference
   ) =>
-    credentialActions.stageCredential(
-      this.write,
-      this.intents.stage,
-      credential
-    );
+    credentialActions.stageCredential(this.write, this.stageIntent, credential);
   readonly revokeCredential = (credential: ProviderCredential) =>
     credentialActions.revokeCredential(
       this.write,
-      this.intents.revoke,
+      this.revokeIntent,
       credential
     );
   readonly stageNetworkCredential = (secret: string) =>
     credentialActions.stageNetworkCredential(
       this.write,
-      this.intents.networkCreate,
+      this.networkCreateIntent,
       secret,
       this.selectNetworkCredential
     );
   readonly revokeNetworkCredential = (credentialId: string) =>
     credentialActions.retireNetworkCredential(
       this.write,
-      this.intents.networkRevoke,
+      this.networkRevokeIntent,
       credentialId
     );
 
@@ -355,15 +358,10 @@ export class ProviderEditor {
   readonly certifyModel = (provider: Provider, modelId: string) =>
     modelActions.certifyModel(this.write, provider, modelId);
   readonly acceptCatalog = (digest: string, models: string[]) =>
-    modelActions.acceptCatalog(
-      this.write,
-      this.intents.catalog,
-      digest,
-      models
-    );
+    modelActions.acceptCatalog(this.write, this.catalogIntent, digest, models);
 
   readonly restoreRevision = (revisionId: string, revision: number) =>
-    revisionActions.restoreRevision(this.write, this.intents.revision, {
+    revisionActions.restoreRevision(this.write, this.revisionIntent, {
       revisionId,
       revision
     });

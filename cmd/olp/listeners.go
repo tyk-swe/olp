@@ -33,7 +33,7 @@ func bindListeners(startup context.Context, configs []listenerConfig, c Config, 
 		socket, err := (&net.ListenConfig{}).Listen(startup, "tcp", config.address)
 		if err != nil {
 			for _, listener := range listeners {
-				listener.socket.Close()
+				_ = listener.socket.Close()
 			}
 			return nil, fmt.Errorf("bind %s listener: %w", config.name, err)
 		}
@@ -86,7 +86,7 @@ func drainListeners(ctx context.Context, listeners []boundListener, accounting *
 			}
 			// A bound socket also belongs to this cleanup if serving never
 			// started. Once serving did start, join its accept loop explicitly.
-			listener.socket.Close()
+			_ = listener.socket.Close()
 			if listener.served != nil {
 				select {
 				case <-listener.served:

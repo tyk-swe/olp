@@ -4,6 +4,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
@@ -55,17 +56,19 @@
   const queryClient = useQueryClient();
 
   let section = $state<HTMLElement>();
-  let error = $state('');
-  let notice = $state('');
-  /** The grant enrollment an operator is signing in through, and the slot
-   * whose grant it re-enrolls. */
+  const grantAction = useAction();
   const access = useRole();
   const grantPrincipal = access.user?.id;
   const grantState = new GrantEnrollmentState({
     allowed: () => canManage && access.user?.id === grantPrincipal,
-    error: (message) => (error = message),
+    error: (message) => {
+      if (message) grantAction.check(formProblem(message));
+      else grantAction.dismiss();
+    },
     completed: async (completion, { isCurrent }) => {
-      notice = `${enrollmentSlot}: grant enrolled for ${completion.principal} as credential version ${completion.credential_version}, pending activation. Validate its access, then test and activate the provider.`;
+      notify(
+        `${enrollmentSlot}: grant enrolled for ${completion.principal} as credential version ${completion.credential_version}, pending activation. Validate its access, then test and activate the provider.`
+      );
       await queryClient.invalidateQueries(
         {
           queryKey: providerKeys.credentials(provider.id)
@@ -96,7 +99,6 @@
   let keys = $state('');
   usePrincipalLifetime(() => {
     clearDraft();
-    error = notice = '';
   });
   const pool = createQuery(() => ({
     queryKey: providerKeys.slots(provider.id, provider.etag),
@@ -132,7 +134,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (!canManage || busy || !editing || !editingEtag) return;
-    notice = '';
+    grantAction.dismiss();
     const reference = validateSlotReference(useExternal, externalValue);
     if (!saveMutation.check(reference)) return focusProblem();
     const input = [
@@ -158,8 +160,9 @@
       (payload, requestId) => putCredentialSlot(...payload, requestId),
       async (_value, current) => {
         clearDraft();
-        notice =
-          'Credential staged. Validate its model access, then test and activate the completed provider draft.';
+        notify(
+          'Credential staged. Validate its model access, then test and activate the completed provider draft.'
+        );
         await onChanged();
         if (!current()) return;
         await pool.refetch({ throwOnError: true });
@@ -177,7 +180,7 @@
   }
   async function enroll(slot: Slot) {
     if (!canManage || busy || slot.id == null) return;
-    notice = '';
+    grantAction.dismiss();
     enrollmentSlot = slot.name;
     clearDraft();
     await grantState.start(provider, slot.id);
@@ -186,7 +189,7 @@
     if (!canManage || busy || !pool.data || slot.id == null) return;
     const slotId = slot.id;
     const etag = pool.data.etag;
-    notice = '';
+    grantAction.dismiss();
     await validateAction.run(
       () => validateCredentialSlot(provider.id, slotId, etag),
       async () => {
@@ -216,15 +219,14 @@
       Lower priorities are tried first, and weights split requests within a priority.
     </p>
   </div>
-  {#if saveMutation.error || validateAction.error || error}<p
+  {#if saveMutation.error || validateAction.error || grantAction.error}<p
       class="inline-problem"
       role="alert"
       tabindex="-1"
       data-error-summary
     >
-      {saveMutation.error || validateAction.error || error}
+      {saveMutation.error || validateAction.error || grantAction.error}
     </p>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
   {#if pool.isError}
     <Callout tone="danger">
       Credentials could not be loaded.

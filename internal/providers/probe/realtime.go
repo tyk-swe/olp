@@ -102,7 +102,7 @@ func (p *Prober) certifyWebSocketDial(ctx context.Context, t Target, endpoint st
 		}
 		return Classify(err)
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	if exchange != nil {
 		if err := exchange(ctx, conn); err != nil {
 			return err
@@ -232,7 +232,7 @@ func (p *Prober) certifyWebRTC(ctx context.Context, t Target, model string) erro
 		return Classify(err)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, bodyLimit))
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return statusError(t, resp.StatusCode, nil)
 	}
@@ -289,7 +289,7 @@ func (p *Prober) hangupWebRTCProbe(ctx context.Context, t Target, model, callID 
 		return Classify(err)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(hangupResp.Body, bodyLimit))
-	hangupResp.Body.Close()
+	_ = hangupResp.Body.Close()
 	if hangupResp.StatusCode < 200 || hangupResp.StatusCode > 299 {
 		return statusError(t, hangupResp.StatusCode, nil)
 	}

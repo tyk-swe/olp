@@ -244,13 +244,7 @@ func (v *View) WithRoute(route Route) *View {
 	return &View{snapshot: &snapshot}
 }
 
-func (v *View) HasGuardrails() bool  { return v.snapshot.Guardrails != nil }
 func (v *View) GuardrailWindow() int { return v.snapshot.Guardrails.Window() }
-func (v *View) GuardrailDefinition(revision string) guardrails.Revision {
-	definition := v.snapshot.Guardrails.Definitions[revision]
-	definition.Configuration = slices.Clone(definition.Configuration)
-	return definition
-}
 func (v *View) GuardrailEntries(b guardrails.Boundary) ([]guardrails.Entry, error) {
 	return v.snapshot.Guardrails.Entries(b)
 }

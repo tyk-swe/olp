@@ -1,19 +1,5 @@
-/**
- * Readiness checkpoint ages, measured against the runbook thresholds in
- * `docs/operate/operations.md`: metadata and gateway-epoch checkpoints are
- * stale after 20 seconds. The backend reports both timestamps and pre-computed
- * ages; a timestamp is turned into an age here so an operator reading the page
- * never has to subtract clocks by hand.
- *
- * The maintenance task has a longer budget, but readiness reports no per-task
- * age for it — only the backend's own stale-task count — so no maintenance
- * threshold is declared here for the page to pretend it applies.
- */
+// Runbook thresholds from docs/operate/operations.md (pending is 30s reclaim + 5s scan).
 export const CHECKPOINT_STALE_SECONDS = 20;
-/**
- * Pending metadata is reclaimable after 30 seconds and scanned every five, so
- * the runbook asks for an investigation once recovery has not begun by 35.
- */
 export const PENDING_RECOVERY_SECONDS = 35;
 
 export type AgeStatus = {
@@ -55,7 +41,6 @@ function status(seconds: number | null, threshold: number): AgeStatus {
   };
 }
 
-/** Age of a reported timestamp relative to `now`. */
 export function ageStatus(
   at: string | null | undefined,
   now: number,
@@ -64,7 +49,6 @@ export function ageStatus(
   return status(secondsSince(at, now), threshold);
 }
 
-/** Age the backend already computed, so no clock comparison is repeated. */
 export function reportedAgeStatus(
   seconds: number | null | undefined,
   threshold: number = CHECKPOINT_STALE_SECONDS
@@ -72,10 +56,6 @@ export function reportedAgeStatus(
   return status(seconds ?? null, threshold);
 }
 
-/**
- * Prefers the age the backend reported and falls back to the timestamp, so a
- * summary that carries only one of the pair is still shown as an age.
- */
 export function oldestPendingStatus(
   at: string | null | undefined,
   reportedSeconds: number | null | undefined,

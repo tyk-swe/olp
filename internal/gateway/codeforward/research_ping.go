@@ -59,7 +59,7 @@ func (f *Forwarder) answerResearchPing(r *http.Request, release *release.Release
 	if err != nil {
 		return codemode.Refuse(502, "code_research_upstream_unavailable")
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusAccepted && response.StatusCode != http.StatusNoContent && response.StatusCode != http.StatusOK {
 		return codemode.Refuse(502, "code_research_ping_refused")
 	}

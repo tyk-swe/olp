@@ -16,8 +16,7 @@
   } = $props();
 
   const protocolLabels: Record<PublicationForm['protocol'], string> = {
-    'a2a-1.0.0': 'A2A 1.0.0',
-    'a2a-0.3.0': 'A2A 0.3.0'
+    'a2a-1.0.0': 'A2A 1.0.0'
   };
 </script>
 

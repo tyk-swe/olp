@@ -17,22 +17,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
-// epochLockSeed serializes the checkpoints of one gateway instance. Two
-// processes reporting the same label must not interleave their reads and
-// writes, or one would supersede the other's epoch on stale counters.
 const epochLockSeed = int64(0x4f4c505f5545)
 
-// lossReporterInterval paces durable loss reporting. The gateway never waits
-// for it: a request is served, its event is buffered, and this loop is what
-// later admits whatever the buffer could not deliver.
 const lossReporterInterval = time.Second
 
-// ErrInvalidGap marks a gap that cannot be recorded as described.
 var ErrInvalidGap = errors.New("invalid request metadata gap")
 
-// Gap is a bounded admission that some request metadata never became usage.
-// Reports read gaps as evidence that a range is incomplete, so the window is
-// as narrow as the evidence allows.
 type Gap struct {
 	GatewayInstance string
 	EventCount      int64
@@ -47,10 +37,6 @@ const insertGapSQL = `INSERT INTO olp.request_metadata_ingestion_gaps
     VALUES ($1, $2, $3, $4, $5, $6, $7)
     ON CONFLICT (deduplication_key) WHERE deduplication_key IS NOT NULL DO NOTHING`
 
-// ReportGapOnce records a gap at most once for the given deduplication key and
-// reports whether this call is the one that recorded it. The key makes the
-// report idempotent: the same lost delivery, replayed by another consumer or
-// after a restart, must widen no total twice.
 func ReportGapOnce(ctx context.Context, pool *pgxpool.Pool, g Gap, dedupeKey string) (bool, error) {
 	if strings.TrimSpace(dedupeKey) == "" || len(dedupeKey) > 256 {
 		return false, fmt.Errorf("%w: deduplication key", ErrInvalidGap)
@@ -71,7 +57,6 @@ func insertGap(ctx context.Context, q execer, g Gap, dedupeKey *string) (bool, e
 	return tag.RowsAffected() == 1, nil
 }
 
-// LossReport is what one epoch checkpoint made durable.
 type LossReport struct {
 	ReportedEvents      int64
 	ReportedDropped     int64
@@ -79,23 +64,18 @@ type LossReport struct {
 	ProcessEpochChanged bool
 }
 
-// LossCounters are the process-wide totals of request-metadata loss the
-// reporter has durably recorded in PostgreSQL. The loss reporter owns the
-// increments and the metrics endpoint renders them.
 type LossCounters struct {
 	events    atomic.Int64
 	dropped   atomic.Int64
 	abandoned atomic.Int64
 }
 
-// Record folds one durable checkpoint into the process totals.
 func (c *LossCounters) Record(report LossReport) {
 	c.events.Add(report.ReportedEvents)
 	c.dropped.Add(report.ReportedDropped)
 	c.abandoned.Add(report.ReportedAbandoned)
 }
 
-// Totals is the durable loss this process has reported so far.
 func (c *LossCounters) Totals() (events, dropped, abandoned int64) {
 	return c.events.Load(), c.dropped.Load(), c.abandoned.Load()
 }
@@ -110,7 +90,6 @@ const markUncleanSQL = `UPDATE olp.request_metadata_gateway_epochs
      WHERE gateway_instance = $3 AND process_epoch = $4
        AND gracefully_closed_at IS NULL AND stale_detected_at IS NULL`
 
-// unclean is an epoch that stopped checkpointing without closing.
 type unclean struct {
 	gatewayInstance string
 	processEpoch    string
@@ -121,9 +100,6 @@ type unclean struct {
 	detectedAt      time.Time
 }
 
-// recordUnclean marks one epoch as lost and attaches the gap that bounds how
-// much it may have taken with it. The count is a lower bound, not a guess: only
-// the events this epoch accepted and never accounted for are claimed.
 func recordUnclean(ctx context.Context, tx pgx.Tx, epoch unclean) (int64, error) {
 	lowerBound := max(epoch.accepted-epoch.persisted-epoch.abandoned, 0)
 	gapID := ids.New()
@@ -142,9 +118,6 @@ func recordUnclean(ctx context.Context, tx pgx.Tx, epoch unclean) (int64, error)
 	return lowerBound, nil
 }
 
-// validateCheckpoint narrows a snapshot to what an epoch row may hold. The
-// label is stored and displayed, and the counters must be internally
-// consistent, because the row is later read as proof of what was delivered.
 func validateCheckpoint(gatewayInstance string, s Snapshot, graceful bool) (string, string, error) {
 	label := strings.TrimSpace(gatewayInstance)
 	hasControl := strings.ContainsFunc(label, unicode.IsControl)
@@ -175,18 +148,12 @@ const supersededSQL = `SELECT process_epoch::text, accepted, persisted, abandone
     WHERE gateway_instance = $1 AND process_epoch <> $2
       AND gracefully_closed_at IS NULL AND stale_detected_at IS NULL FOR UPDATE`
 
-// baseline is the previous checkpoint this one is measured against.
 type baseline struct {
 	dropped    int64
 	abandoned  int64
 	checkpoint time.Time
 }
 
-// loadBaseline locks this epoch's row and returns what the last checkpoint saw.
-// A missing row means this process is new: every other open epoch of the same
-// gateway instance belonged to a process that is gone, and is closed as
-// unclean here rather than waiting for the detector, because the restart is
-// already proof that it stopped.
 func loadBaseline(ctx context.Context, tx pgx.Tx, instance, processEpoch string,
 	s Snapshot, graceful bool, now time.Time) (bool, *baseline, error) {
 	var previous struct {
@@ -217,8 +184,6 @@ func loadBaseline(ctx context.Context, tx pgx.Tx, instance, processEpoch string,
 	}
 	switch {
 	case previous.staleDetectedAt != nil:
-		// The epoch was already declared lost and its gap recorded. Reviving it
-		// would contradict evidence an operator may already have acted on.
 		return false, nil, fmt.Errorf("%w: epoch was detected as stale", ErrInvalidCheckpoint)
 	case s.Accepted < previous.accepted || s.Persisted < previous.persisted ||
 		s.Dropped < previous.dropped || s.Abandoned < previous.abandoned ||
@@ -229,8 +194,6 @@ func loadBaseline(ctx context.Context, tx pgx.Tx, instance, processEpoch string,
 			s.Persisted == previous.persisted && s.Dropped == previous.dropped &&
 			s.Abandoned == previous.abandoned
 		if identical {
-			// A repeated close of an already closed epoch: nothing changed, so
-			// nothing is written and no loss is double counted.
 			return false, nil, nil
 		}
 		return false, nil, fmt.Errorf("%w: epoch was already closed", ErrInvalidCheckpoint)
@@ -277,11 +240,6 @@ const upsertEpochSQL = `INSERT INTO olp.request_metadata_gateway_epochs
             THEN COALESCE(request_metadata_gateway_epochs.gracefully_closed_at, $10::timestamptz)
             ELSE request_metadata_gateway_epochs.gracefully_closed_at END`
 
-// CheckpointEpoch makes this process's delivery accounting durable and records
-// whatever the buffer lost since the last checkpoint as an exact gap. Passing
-// `graceful` closes the epoch, which is only allowed once the writer has
-// stopped with nothing outstanding: a clean close is a promise that nothing was
-// left behind, and the stale detector never revisits it.
 func CheckpointEpoch(ctx context.Context, pool *pgxpool.Pool, gatewayInstance string,
 	s Snapshot, graceful bool) (LossReport, error) {
 	instance, processEpoch, err := validateCheckpoint(gatewayInstance, s, graceful)
@@ -342,10 +300,6 @@ func CheckpointEpoch(ctx context.Context, pool *pgxpool.Pool, gatewayInstance st
 	}, nil
 }
 
-// lossWindowStart bounds when the reported loss can have begun. Within one
-// epoch the window opens no earlier than the previous checkpoint, because
-// everything before it was already reported; across a process restart the
-// epoch's own start is the earliest it could have happened.
 func lossWindowStart(s Snapshot, processEpochChanged bool, previousCheckpoint time.Time) time.Time {
 	if processEpochChanged {
 		if s.FirstLossAt != nil {
@@ -359,11 +313,6 @@ func lossWindowStart(s Snapshot, processEpochChanged bool, previousCheckpoint ti
 	return previousCheckpoint
 }
 
-// RunLossReporter checkpoints the snapshots until ctx is done, then closes the
-// epoch. The close is retried for a few seconds with a context that outlives
-// the shutdown, because an epoch left open is later reported as an unclean
-// shutdown by the detector, and a process that shut down cleanly should not
-// leave that scar.
 func RunLossReporter(ctx context.Context, pool *pgxpool.Pool, snapshots SnapshotSource,
 	gatewayInstance string, counters *LossCounters, log *slog.Logger) {
 	ticker := time.NewTicker(lossReporterInterval)
@@ -387,8 +336,6 @@ func RunLossReporter(ctx context.Context, pool *pgxpool.Pool, snapshots Snapshot
 	}
 }
 
-// recordLossCheckpoint folds a successful checkpoint into the process's
-// durable-loss counters, which the metrics endpoint renders.
 func recordLossCheckpoint(counters *LossCounters, report LossReport) {
 	if counters != nil {
 		counters.Record(report)
@@ -425,8 +372,6 @@ func closeEpoch(ctx context.Context, pool *pgxpool.Pool, snapshots SnapshotSourc
 	}
 }
 
-// logLossReport reports loss ahead of an epoch change: a restart is routine,
-// losing events is not.
 func logLossReport(log *slog.Logger, report LossReport) {
 	switch {
 	case report.ReportedEvents > 0:
@@ -438,21 +383,12 @@ func logLossReport(log *slog.Logger, report LossReport) {
 	}
 }
 
-// ConsumerStaleAfter is the age beyond which a consumer health checkpoint
-// no longer counts as evidence that ingestion is running.
-const ConsumerStaleAfter = 20 * time.Second
-
 const (
-	// EpochStaleAfter is how long a gateway epoch may go without a checkpoint
-	// before the detector treats it as a candidate for unclean shutdown.
-	EpochStaleAfter = 60 * time.Second
-	// EpochConfirmAfter is the second-pass delay before a stale candidate is
-	// confirmed, so a paused process is not declared lost on one slow scan.
-	EpochConfirmAfter = 10 * time.Second
+	ConsumerStaleAfter = 20 * time.Second
+	EpochStaleAfter    = 60 * time.Second
+	EpochConfirmAfter  = 10 * time.Second
+	RecoveryInterval   = 5 * time.Second
 )
-
-// RecoveryInterval paces the recovery and health passes of the consumer.
-const RecoveryInterval = 5 * time.Second
 
 type execer interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)

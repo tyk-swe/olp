@@ -15,12 +15,8 @@ import (
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-// workerAgent is the user agent family of what a worker records in audit,
-// where it acts on no user's or management token's behalf.
 const workerAgent = "olp-worker"
 
-// permanent reports whether a refresh failure means the grant can no longer
-// be refreshed, which lapses it. Every other failure is transient.
 func permanent(failure error) bool {
 	if reported, ok := errors.AsType[*abi.Error](failure); ok {
 		return reported.Code == abi.CodeInvalidGrant || reported.Code == abi.CodeUnknownMethod
@@ -31,15 +27,6 @@ func permanent(failure error) bool {
 	return errors.Is(failure, errAnotherAccount) || errors.Is(failure, errRefreshInterrupted)
 }
 
-// lapse records, in tx, that a grant lapsed for reason: it can no longer be
-// refreshed. The grant's refresh token is discarded and nothing refreshes it
-// again, the lapse is audited with the worker as the actor, each
-// notification rule subscribed to grant lapses is sent one delivery of it, and
-// key authority advances, so gateways stop serving the grant's credential
-// version within one authority poll. Lapse is terminal: only a new grant
-// enrollment, which creates another credential version, replaces the grant. A
-// grant that ended meanwhile, no longer holding the refresh token the worker
-// read, is left as it is. lapse reports whether it lapsed the grant.
 func lapse(ctx context.Context, tx pgx.Tx, g *dueGrant, reason string) (bool, error) {
 	if err := serialize(ctx, tx); err != nil {
 		return false, err
@@ -84,16 +71,6 @@ func lapseNotice(ctx context.Context, tx pgx.Tx, credentialID string) (notificat
 const retireGrantSQL = `UPDATE olp.provider_grants g SET lapsed_at=now(),refresh_token_id=NULL,refresh_at=NULL,refresh_attempt_id=NULL,updated_at=now()
 	FROM olp.provider_credentials c WHERE c.id=g.credential_id`
 
-// retire retires, in tx, a due grant that no configuration or retained resource uses any more
-// (using): a superseded credential version that re-enrollment unbound, or
-// one a draft enrolled before moving to another plugin build. Refreshing it
-// would spend the upstream's refresh quota and keep an authorization alive
-// that nothing serves. Like a lapse, retirement discards the grant's refresh
-// token for good and makes its credential version ineligible, should a
-// restored revision select it again, until a new grant enrollment; but since
-// nothing served the grant, nobody is notified. It is audited, as the reason
-// the version lapsed. retire reports whether it retired the grant: one that a
-// configuration uses again is left due, for the next pass to refresh.
 func retire(ctx context.Context, tx pgx.Tx, g *dueGrant) (bool, error) {
 	if err := serialize(ctx, tx); err != nil {
 		return false, err
@@ -106,9 +83,6 @@ func retire(ctx context.Context, tx pgx.Tx, g *dueGrant) (bool, error) {
 	return true, ended(ctx, tx, g, "provider.grant.retire")
 }
 
-// RetireByPlugin retires, as a plugin build is uninstalled, the unrevoked
-// grants its grant enrollment created that have not lapsed, deletes their
-// refresh tokens, and returns their credential version IDs.
 func RetireByPlugin(ctx context.Context, tx pgx.Tx, digest string) ([]string, error) {
 	var retired, refreshTokens []string
 	err := tx.QueryRow(ctx, `WITH retired AS (`+retireGrantSQL+` AND c.plugin_digest=$1 AND c.revoked_at IS NULL AND g.lapsed_at IS NULL
@@ -120,18 +94,12 @@ func RetireByPlugin(ctx context.Context, tx pgx.Tx, digest string) ([]string, er
 	return retired, secrets.Delete(ctx, tx, secrets.ProviderGrantRefresh, refreshTokens...)
 }
 
-// serialize orders tx behind provider writes, which change what uses a
-// credential version and revoke versions, and behind every other transaction
-// that ends a grant, by holding the installation row as they do.
+// Hold the installation lock to serialize grant termination behind provider writes.
 func serialize(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, "SELECT FROM olp.installation WHERE singleton FOR UPDATE")
 	return err
 }
 
-// ended completes, in tx, the end of a due grant whose lapsed_at is now set:
-// its refresh token is deleted, action is audited with the worker as the
-// actor, and key authority advances, so gateways stop serving the grant's
-// credential version within one authority poll.
 func ended(ctx context.Context, tx pgx.Tx, g *dueGrant, action string) error {
 	if err := secrets.Delete(ctx, tx, secrets.ProviderGrantRefresh, g.refreshTokenID); err != nil {
 		return err
@@ -145,10 +113,6 @@ func ended(ctx context.Context, tx pgx.Tx, g *dueGrant, action string) error {
 	return err
 }
 
-// Revoke ends the grant beneath a credential version as an operator revokes
-// the version, in the revocation's transaction: a revoked version never
-// serves again, so the grant's refresh token is deleted and nothing refreshes
-// the grant again. A version without a grant has nothing to end.
 func Revoke(ctx context.Context, tx pgx.Tx, credentialID string) error {
 	var refreshTokenID *string
 	err := tx.QueryRow(ctx, `UPDATE olp.provider_grants SET refresh_token_id=NULL,refresh_at=NULL,refresh_attempt_id=NULL,updated_at=now()

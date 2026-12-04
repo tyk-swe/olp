@@ -12,12 +12,9 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
-
-var ErrResponseTooLarge = providerinvoke.ErrResponseTooLarge
 
 // Finish emits the terminal envelope exactly once.
 func (s *Server) Finish(x *Call, out *Outcome, status int) {

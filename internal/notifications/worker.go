@@ -88,7 +88,7 @@ func (w *deliveryWorker) claimDue(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var held bool
 	if err := tx.QueryRow(ctx, tryClaimLockSQL, claimLockKey).Scan(&held); err != nil {
 		return 0, err

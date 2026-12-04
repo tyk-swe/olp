@@ -49,7 +49,7 @@ func dispatchWithLease[Result any](ctx context.Context, hold *dispatchHold, adap
 	dispatchCtx, finish, err := hold.authorize(ctx, s, x)
 	if err != nil {
 		var result Result
-		return fact, result, &AttemptFailure{class: classLimitsUnavailable, noRetry: true}, err
+		return fact, result, &AttemptFailure{class: ClassLimitsUnavailable, noRetry: true}, err
 	}
 	completed, result, failure := adapter.dispatch(dispatchCtx, attempt, provider, slot, fact)
 	return completed, result, failure, finish()

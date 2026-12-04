@@ -21,10 +21,7 @@ import (
 
 type registrationChange struct{ id, etag, action string }
 
-func (s *Server) prepareWrite(r *http.Request, id string, retire bool) (Input, error) {
-	if retire {
-		return Input{}, nil
-	}
+func (s *Server) prepareWrite(r *http.Request, id string) (Input, error) {
 	var decoded Input
 	if err := httpwire.DecodeUnique(r, &decoded, 64<<10); err != nil {
 		return Input{}, err
@@ -54,10 +51,7 @@ func (s *Server) certificationCredential(ctx context.Context, in Input, previous
 	return material, nil
 }
 
-func (s *Server) certifyChange(ctx context.Context, in Input, previous *Definition, retire, limitsOnly bool) ([]byte, *upstream.Catalog, error) {
-	if retire {
-		return nil, nil, nil
-	}
+func (s *Server) certifyChange(ctx context.Context, in Input, previous *Definition, limitsOnly bool) ([]byte, *upstream.Catalog, error) {
 	if limitsOnly {
 		return nil, previous.Catalog, nil
 	}
@@ -124,15 +118,10 @@ func definitionFromInput(in Input, current *Definition, catalog *upstream.Catalo
 	}
 }
 
-func (s *Server) saveChange(ctx context.Context, tx pgx.Tx, actor string, in Input, current *Definition, catalog *upstream.Catalog, material []byte, retire, limitsOnly bool) (registrationChange, error) {
+func (s *Server) saveChange(ctx context.Context, tx pgx.Tx, actor string, in Input, current *Definition, catalog *upstream.Catalog, material []byte, limitsOnly bool) (registrationChange, error) {
 	if limitsOnly {
 		change := registrationChange{id: current.ID, etag: ids.New(), action: "mcp_server.update"}
 		return change, UpdateLimits(ctx, tx, change.id, inputLimits(in), change.etag)
-	}
-	if retire {
-		change := registrationChange{id: current.ID, etag: ids.New(), action: "mcp_server.retire"}
-		_, err := tx.Exec(ctx, "UPDATE olp.mcp_servers SET enabled=false,retired_at=now(),credential_id=NULL,delegation_key_id=NULL,entra_client_secret_id=NULL,etag=$2 WHERE id=$1", change.id, change.etag)
-		return change, err
 	}
 	signingID, err := s.saveDelegationKey(ctx, tx, in, current)
 	if err != nil {
@@ -166,11 +155,11 @@ func (s *Server) saveChange(ctx context.Context, tx pgx.Tx, actor string, in Inp
 
 type Replaced struct{ Credential, Delegation, EntraClient bool }
 
-func replacedBy(in Input, retire bool) Replaced {
+func replacedBy(in Input) Replaced {
 	return Replaced{
-		Credential:  retire || len(in.Credential) != 0,
-		Delegation:  retire || in.Delegation == nil || in.DelegationPrivateKey != nil,
-		EntraClient: retire || in.OAuth == nil || in.OAuth.EntraOBO == nil || in.EntraClientSecret != nil,
+		Credential:  len(in.Credential) != 0,
+		Delegation:  in.Delegation == nil || in.DelegationPrivateKey != nil,
+		EntraClient: in.OAuth == nil || in.OAuth.EntraOBO == nil || in.EntraClientSecret != nil,
 	}
 }
 

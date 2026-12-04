@@ -39,7 +39,7 @@ func newSpool(t *testing.T) *Spool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { spool.Close() })
+	t.Cleanup(func() { _ = spool.Close() })
 	return spool
 }
 
@@ -122,7 +122,7 @@ func TestParseMultipartStagesFilesAndKeepsCallerOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer opened.File.Close()
+	defer func() { _ = opened.File.Close() }()
 	staged, err := io.ReadAll(opened.File)
 	if err != nil {
 		t.Fatal(err)

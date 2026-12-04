@@ -29,8 +29,8 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 	if policy == nil {
 		return Input{}, problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
 	}
-	if in.Transport != "" && !routing.MCPTransport(in.Transport).Valid() {
-		return Input{}, problem.Invalid("transport", "Use streamable_http, sse or stdio.")
+	if in.Transport != "" && !supportedTransport(routing.MCPTransport(in.Transport)) {
+		return Input{}, problem.Invalid("transport", "Use streamable_http or stdio.")
 	}
 	if in.Stdio != nil || in.Transport == string(routing.MCPStdio) {
 		if !in.Stdio.Valid() || in.Endpoint != "" || in.OAuth != nil || len(in.Credential) != 0 {

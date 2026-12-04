@@ -2,6 +2,7 @@ package focus
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/csv"
@@ -88,7 +89,6 @@ type usageRow struct {
 	committed                          bool
 	scheduleID, commitmentPeriod       string
 	allocated                          decimal.NullDecimal
-	periodWeight, latestAmount         decimal.NullDecimal
 	component                          string
 	tier                               *string
 	unit                               string
@@ -121,16 +121,10 @@ func (d dataset) billing() map[string]string {
 }
 
 func (r usageRow) allocation(b basis) (decimal.Decimal, bool) {
-	switch {
-	case !r.committed || b.billsCallers():
-		return decimal.Decimal{}, false
-	case r.allocated.Valid:
-		return r.allocated.Decimal, true
-	case r.latestAmount.Valid && r.periodWeight.Valid && !r.periodWeight.Decimal.IsZero():
-		return r.listCost.Mul(r.latestAmount.Decimal).Div(r.periodWeight.Decimal).Round(12), true
-	default:
+	if !r.committed || b.billsCallers() || !r.allocated.Valid {
 		return decimal.Decimal{}, false
 	}
+	return r.allocated.Decimal, true
 }
 
 func render(r usageRow, d dataset) []string {
@@ -346,14 +340,7 @@ func serviceNames(configured, kind, connectionName string) (service, provider st
 	if id == "plugin" || !ok {
 		return connectionName, connectionName
 	}
-	return cmpOr(contract.Name, connectionName), cmpOr(contract.Maintainer, connectionName)
-}
-
-func cmpOr(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
+	return cmp.Or(contract.Name, connectionName), cmp.Or(contract.Maintainer, connectionName)
 }
 
 type part struct {

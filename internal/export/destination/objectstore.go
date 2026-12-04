@@ -200,7 +200,7 @@ func (s *Sender) authorize(ctx context.Context, request *http.Request, store Sto
 		if region == "" {
 			return sendError("credential", errors.New("s3 requires a region in the credential, the endpoint or the workload environment"))
 		}
-		_, err := s.auth.Apply(ctx, request, connectors.Config{Kind: connectors.KindBedrock, SigningService: "s3", CloudRegion: region, AuthMode: credential.AuthMode}, credential.Secret, body)
+		_, err := s.auth.ApplyAWSStorage(ctx, request, region, credential.AuthMode, credential.Secret, body)
 		return err
 	case contract.CreateExportSinkRequestTypeGcs:
 		_, err := s.auth.ApplyGoogleStorage(ctx, request, credential.AuthMode, credential.Secret)

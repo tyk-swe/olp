@@ -239,7 +239,7 @@ func (l agentListing) unread(ctx context.Context, resource *resources.Resource, 
 func (l agentListing) accept(ctx context.Context, resource *resources.Resource, native *kernel.PinnedResponse) ([]byte, *fault.Error) {
 	invalid := fault.ServerError(502, "provider_protocol_error", "The provider returned an invalid resource.")
 	body, readErr := native.ReadBody(l.server.kernel.RetainedResponseLimit())
-	native.Body.Close()
+	_ = native.Body.Close()
 	if readErr != nil {
 		return nil, invalid
 	}
@@ -252,7 +252,7 @@ func (l agentListing) accept(ctx context.Context, resource *resources.Resource, 
 	}
 	projected, projectErr := l.server.projectRetainedAgent(ctx, resource, rewrite)
 	if projectErr != nil {
-		return nil, kernel.RetainedProjectionError(native.Exchange, projectErr)
+		return nil, projectionError(native.Exchange, projectErr)
 	}
 	native.Exchange.CompleteRetainedControl()
 	return projected, nil

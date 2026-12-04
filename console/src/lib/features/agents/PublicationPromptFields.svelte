@@ -9,59 +9,44 @@
   > = { system: 'System', user: 'User', assistant: 'Assistant' };
 </script>
 
-<label class="form-field">
-  Prompt format <select bind:value={form.promptMode}>
-    <option value="template">Single template</option>
-    <option value="messages">Role-structured messages</option>
-  </select>
-</label>
-{#if form.promptMode === 'template'}
-  <label class="form-field">
-    Template <textarea bind:value={form.template} maxlength="65536" rows="10"
-    ></textarea>
-  </label>
-{:else}
-  {#each form.messages as message, index (index)}
-    <fieldset>
-      <legend>Message {index + 1}</legend>
-      <label class="form-field">
-        Role <select bind:value={message.role}>
-          {#each Object.entries(roleLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="form-field">
-        Content <textarea
-          bind:value={message.content}
-          maxlength="65536"
-          rows="4"></textarea>
-      </label>
-      <div class="page-actions">
-        <button
-          class="button button-quiet button-sm"
-          type="button"
-          disabled={form.messages.length <= 1}
-          onclick={() =>
-            (form.messages = form.messages.filter((_, i) => i !== index))}
-        >
-          Remove message
-        </button>
-      </div>
-    </fieldset>
-  {/each}
-  <div class="page-actions">
-    <button
-      class="button button-secondary button-sm"
-      type="button"
-      disabled={form.messages.length >= 256}
-      onclick={() =>
-        (form.messages = [...form.messages, { role: 'user', content: '' }])}
-    >
-      Add message
-    </button>
-  </div>
-{/if}
+{#each form.messages as message, index (index)}
+  <fieldset>
+    <legend>Message {index + 1}</legend>
+    <label class="form-field">
+      Role <select bind:value={message.role}>
+        {#each Object.entries(roleLabels) as [value, label] (value)}
+          <option {value}>{label}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="form-field">
+      Content <textarea bind:value={message.content} maxlength="65536" rows="4"
+      ></textarea>
+    </label>
+    <div class="page-actions">
+      <button
+        class="button button-quiet button-sm"
+        type="button"
+        disabled={form.messages.length <= 1}
+        onclick={() =>
+          (form.messages = form.messages.filter((_, i) => i !== index))}
+      >
+        Remove message
+      </button>
+    </div>
+  </fieldset>
+{/each}
+<div class="page-actions">
+  <button
+    class="button button-secondary button-sm"
+    type="button"
+    disabled={form.messages.length >= 256}
+    onclick={() =>
+      (form.messages = [...form.messages, { role: 'user', content: '' }])}
+  >
+    Add message
+  </button>
+</div>
 <label class="form-field">
   String variables (comma separated) <input bind:value={form.variables} />
 </label>

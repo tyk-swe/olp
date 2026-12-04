@@ -105,9 +105,6 @@ func (b Binding) Client(ctx context.Context) (*http.Client, error) {
 
 func (b Binding) resolveClient(ctx context.Context) (*http.Client, []byte, error) {
 	provider := b.target.Provider
-	if provider.CredentialSource != "caller" && provider.Network == nil && provider.ProfileID == "" && b.resolver.Scope == "" {
-		return b.resolver.DefaultClient, nil, nil
-	}
 	secret, err := b.NetworkSecret(ctx)
 	if err != nil {
 		return nil, nil, &ResolutionError{Cause: err}
@@ -115,6 +112,9 @@ func (b Binding) resolveClient(ctx context.Context) (*http.Client, []byte, error
 	if provider.CredentialSource == "caller" {
 		client, err := b.resolver.Policy.EphemeralClient(provider.Network, secret, b.resolver.HeaderTimeout)
 		return resolvedClient(client, secret, err)
+	}
+	if b.resolver.Connections == nil && b.resolver.DefaultClient != nil {
+		return b.resolver.DefaultClient, secret, nil
 	}
 	scope := b.target.ConnectionScope()
 	if b.resolver.Scope != "" {

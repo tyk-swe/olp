@@ -30,7 +30,7 @@ import (
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
-const providerEndpoint = `{"kind":"openai_compatible","auth_mode":"api_key","endpoint":"http://127.0.0.1:9/v1"}`
+const providerEndpoint = `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:9/v1"}`
 
 func TestProviderCredentialSlotsShowSharedQuotaFromActiveRevision(t *testing.T) {
 	t.Parallel()
@@ -114,7 +114,7 @@ func TestProviderDraftConfigurationWritesKeepEvidenceOnlyWhileItStillApplies(t *
 		p := f.certifiedDraft(t)
 		pending := p.enroll(t, false)
 		etag := p.etag(t)
-		if err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","endpoint":"http://127.0.0.1:9/v1","options":{"parameter_defaults":{"temperature":0.2}}}`); err != nil {
+		if err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:9/v1","options":{"operation_defaults":{"generation":{"dialect":"openai-chat","values":{"temperature":0.2}}}}}`); err != nil {
 			t.Fatal(err)
 		}
 		p.wantEvidence(t, "declared")
@@ -129,7 +129,7 @@ func TestProviderDraftConfigurationWritesKeepEvidenceOnlyWhileItStillApplies(t *
 		t.Parallel()
 		p := f.certifiedDraft(t)
 		pending, continued := p.enroll(t, false), p.enroll(t, true)
-		if err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","endpoint":"http://127.0.0.1:10/v1"}`); err != nil {
+		if err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:10/v1"}`); err != nil {
 			t.Fatal(err)
 		}
 		p.wantEvidence(t, "declared")
@@ -146,7 +146,7 @@ func TestProviderDraftConfigurationWritesKeepEvidenceOnlyWhileItStillApplies(t *
 		if _, err := p.pool.Exec(t.Context(), `INSERT INTO olp.provider_credentials(id,provider_id,version) VALUES($1,$2,1)`, uuid.NewString(), p.id); err != nil {
 			t.Fatal(err)
 		}
-		err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","endpoint":"http://127.0.0.1:10/v1"}`)
+		err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:10/v1"}`)
 		if problem := (*problem.Problem)(nil); !errors.As(err, &problem) || problem.Code != "credential_destination_changed" {
 			t.Fatalf("moving a stored credential to another endpoint = %v, want credential_destination_changed", err)
 		}
@@ -247,7 +247,7 @@ func (p storedProvider) transact(t *testing.T, fn func(pgx.Tx) error) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(t.Context())
+	defer func() { _ = tx.Rollback(t.Context()) }()
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -374,8 +374,8 @@ func TestProviderListingComparisonUsesThePublishedRevisionAndWritesNothing(t *te
 		server.Register(mux)
 	})
 
-	configuration := `{"kind":"anthropic","auth_mode":"api_key","endpoint":` + strconv.Quote(upstream.URL) + `,"api_version":"2023-06-01"}`
-	draftConfiguration := `{"kind":"anthropic","auth_mode":"api_key","endpoint":"http://127.0.0.1:9","api_version":"2020-01-01"}`
+	configuration := `{"kind":"anthropic","auth_mode":"api_key","profile_id":"anthropic-messages","profile_revision":"1","endpoint":` + strconv.Quote(upstream.URL) + `,"api_version":"2023-06-01"}`
+	draftConfiguration := `{"kind":"anthropic","auth_mode":"api_key","profile_id":"anthropic-messages","profile_revision":"1","endpoint":"http://127.0.0.1:9","api_version":"2020-01-01"}`
 	providerETag := uuid.NewString()
 	exec(`INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by,project_id)
 		VALUES($1,'listing-fixture','anthropic','active',$2,$3,$3,$4,$5)`, providerID, draftConfiguration, providerETag, owner, readableProject)
@@ -385,7 +385,7 @@ func TestProviderListingComparisonUsesThePublishedRevisionAndWritesNothing(t *te
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		id, version, err := server.StoreCredential(ctx, tx, providerID, secret)
 		if err != nil {
 			t.Fatal(err)
@@ -530,7 +530,7 @@ func TestProviderSlotWriteRejectsAmbiguousPastedCredentialAndVersion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	credID, _, err := env.server.StoreCredential(ctx, tx, providerID, "sk-existing")
 	if err != nil {
 		t.Fatal(err)
@@ -588,7 +588,7 @@ func TestProviderProbeKeepsNewerEvidence(t *testing.T) {
 				w.WriteHeader(http.StatusUnauthorized)
 			}))
 			t.Cleanup(upstream.Close)
-			cfg := `{"kind":"openai_compatible","auth_mode":"none","endpoint":` + strconv.Quote(upstream.URL+"/v1") + `}`
+			cfg := `{"kind":"openai_compatible","auth_mode":"none","profile_id":"compatible-chat","profile_revision":"1","endpoint":` + strconv.Quote(upstream.URL+"/v1") + `}`
 			mustExec(t, env.pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'probed','openai_compatible','draft',$2,$3,$3,$4)`, id, cfg, etag, env.ownerID)
 			mustExec(t, env.pool, `INSERT INTO olp.provider_slots(id,provider_id,is_default,position,name,enabled,priority,weight,restrictions,limits) VALUES($1,$2,true,0,'default',true,0,1,'{}','{}')`, uuid.NewString(), id)
 			result := env.call(t, http.MethodPost, "/api/v1/providers/"+id+"/probe", "", etag, "")

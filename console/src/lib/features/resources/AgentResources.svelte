@@ -13,6 +13,7 @@
   import { validateAgentDefinition } from './agentDraft';
   import {
     ResourceRequestError,
+    prepareAgentRequest,
     runAgentRequest,
     type AgentAction
   } from './lifecycle';
@@ -62,17 +63,17 @@
       if (section) await focusFormError(section);
       return;
     }
-    const owner = new AbortController();
-    controller = owner;
-    const request = {
+    const prepared = prepareAgentRequest({
       action,
       apiKey,
       route,
       id,
       body: definition,
-      pageToken,
-      signal: owner.signal
-    };
+      pageToken
+    });
+    if (!mutation.check(prepared)) return;
+    const owner = new AbortController();
+    controller = owner;
     const accept = (response: Awaited<ReturnType<typeof runAgentRequest>>) => {
       result = response.text || 'Resource deleted.';
       if (response.id) id = response.id;
@@ -93,13 +94,20 @@
     if (fingerprint) {
       await mutation.submit(
         [fingerprint.value, apiKey.trim()],
-        (_intent, requestId) =>
-          runAgentRequest({ ...request, submissionKey: requestId }),
+        (_intent, submissionKey) =>
+          runAgentRequest(prepared.value, {
+            submissionKey,
+            signal: owner.signal
+          }),
         accept,
         feedback
       );
     } else {
-      await mutation.run(() => runAgentRequest(request), accept, feedback);
+      await mutation.run(
+        () => runAgentRequest(prepared.value, { signal: owner.signal }),
+        accept,
+        feedback
+      );
     }
     if (controller === owner) controller = undefined;
   }

@@ -93,7 +93,7 @@
   }));
   const keys = createQuery(() => ({
     ...apiKeyQueries.all(),
-    enabled: access.can('api_keys.read')
+    enabled: access.allows('GET /api/v1/api-keys')
   }));
   const credentials = createQuery(() => ({
     ...providerQueries.credentials(providerId),

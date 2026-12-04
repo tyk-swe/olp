@@ -39,7 +39,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	if requestedRoute == "" {
 		requestedRoute, _ = commonModel(body)
 	}
-	route, err := s.kernel.NativeStateRoute(x, authority, r, requestedRoute)
+	route, err := s.kernel.NativeStateRoute(x, authority, r, requestedRoute, stateRouteWording)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -232,7 +232,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel
 			}
 			return kernel.UpstreamError(failure)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")

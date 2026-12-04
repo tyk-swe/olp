@@ -55,7 +55,7 @@ func (t turn) fail(e *fault.Error) {
 }
 
 func (t turn) failClose(client *websocket.Conn, ce *closeError) {
-	client.Close(ce.code, ce.reason)
+	_ = client.Close(ce.code, ce.reason)
 	t.x.Failure, t.end.status = ce.fault, ce.fault.Status
 }
 
@@ -101,7 +101,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 		t.fail(e)
 		return
 	}
-	defer client.Close(websocket.StatusNormalClosure, "")
+	defer func() { _ = client.Close(websocket.StatusNormalClosure, "") }()
 	initial, limit, ce := t.readSetup(ctx, client, route)
 	if ce != nil {
 		t.failClose(client, ce)
@@ -125,7 +125,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 	upstream, observer, ce := t.dispatchSetup(ctx, client, pin, template, initial, limit)
 	if upstream != nil {
 		defer s.kernel.EndRelay(x)
-		defer upstream.Close(websocket.StatusNormalClosure, "")
+		defer func() { _ = upstream.Close(websocket.StatusNormalClosure, "") }()
 	}
 	if ce != nil {
 		t.failClose(client, ce)

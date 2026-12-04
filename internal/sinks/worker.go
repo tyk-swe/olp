@@ -93,7 +93,7 @@ func (w *Worker) expire(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	// Mutations and settlement lock the parent before delivery rows. Expiry
 	// follows the same order, so retirement cannot form a lock inversion.
 	rows, err := tx.Query(ctx, "SELECT id FROM olp.managed_export_sinks ORDER BY id FOR NO KEY UPDATE")
@@ -134,7 +134,7 @@ func (w *Worker) settle(ctx context.Context, d *delivery, code string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err = tx.Exec(ctx, "SELECT id FROM olp.managed_export_sinks WHERE id=$1 FOR NO KEY UPDATE", d.sink); err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func (w *Worker) claim(ctx context.Context) (*delivery, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	d := &delivery{lease: ids.New()}
 	err = tx.QueryRow(ctx, `SELECT d.id::text,d.sink_id::text,d.event_id::text,d.stream,d.payload,d.created_at,d.attempts,
 	 s.destination,s.credential_id::text,d.evidence_source_id::text,d.evidence_project_id::text,s.created_by::text FROM olp.managed_export_deliveries d JOIN olp.managed_export_sinks s ON s.id=d.sink_id
@@ -228,7 +228,7 @@ func (w *Worker) send(ctx context.Context, d *delivery) string {
 	if err != nil {
 		return "delivery_unavailable"
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 2048))
 	if response.StatusCode >= 200 && response.StatusCode < 300 {
 		return ""

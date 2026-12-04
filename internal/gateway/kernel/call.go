@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -83,7 +84,7 @@ type callWork struct {
 	deadline           time.Time
 	authorize          func(*routing.Route) *fault.Error
 	historicalSnapshot *routing.View
-	workflow           *workflowCall
+	workflow           *workflow.Call
 	unary              *unaryCall
 	facts              []events.AttemptFact
 	callSemantics
@@ -297,4 +298,12 @@ func (x *Call) SensitiveRef() *egress.Sensitive { return &x.sensitive }
 
 func (x *Call) IsCallerCredential(provider *routing.Provider) bool {
 	return provider.CredentialSource == "caller" && x.origin != "probe"
+}
+
+func (x *Call) RoutingInputs() *routinginputs.Inputs { return x.routingInputs }
+
+func (x *Call) StartedAt() time.Time { return x.request.startedAt }
+
+func (x *Call) AttemptCardRevisionForRoute(providerID string, route *routing.Route, at time.Time) *rates.RoutingCardRevision {
+	return x.attemptCardRevisionForRoute(providerID, route, at)
 }

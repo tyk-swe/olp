@@ -65,11 +65,6 @@ func TestUnpricedBreakdownKeepsAttemptCausesAfterPricesChangeAndUsageRollsUp(t *
 	partial.UpstreamModel = partialModel
 	persist(fixture.event(partial))
 	persist(fixture.event(fixture.attempt(1)))
-	historical := fixture.event(missing(1))
-	persist(historical)
-	if _, err := pool.Exec(ctx, `UPDATE olp.attempt_usage_facts SET unpriced_cause = NULL WHERE event_id = $1`, historical.EventID); err != nil {
-		t.Fatal(err)
-	}
 
 	if _, err := pool.Exec(ctx, `INSERT INTO olp.prices
 		(pricing_revision_id,provider_kind,provider_id,model,operation,input_per_million,output_per_million,currency)
@@ -86,7 +81,6 @@ func TestUnpricedBreakdownKeepsAttemptCausesAfterPricesChangeAndUsageRollsUp(t *
 	}{
 		{missingModel, contract.NoApplicablePrice, 3, noPrice.RequestID},
 		{missingModel, contract.IncompleteUsage, 2, unsettled.RequestID},
-		{missingModel, contract.NotRecorded, 1, historical.RequestID},
 		{partialModel, contract.MissingPriceComponent, 1, ""},
 	}
 	assertBreakdown := func(live bool) {
@@ -129,7 +123,7 @@ func TestUnpricedBreakdownKeepsAttemptCausesAfterPricesChangeAndUsageRollsUp(t *
 	}
 
 	maintenance, err := retention.RunMaintenance(ctx, pool, hour.AddDate(0, 0, 91), maintenancePurges())
-	if err != nil || maintenance.UsageRows != 8 {
+	if err != nil || maintenance.UsageRows != 7 {
 		t.Fatalf("roll up fixture: %+v %v", maintenance, err)
 	}
 	assertBreakdown(false)
@@ -140,8 +134,8 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
 	selected, earlier, later := fixture.attempt(1), fixture.attempt(2), fixture.attempt(3)
-	ineligible, legacy, absent := fixture.attempt(4), fixture.attempt(5), fixture.attempt(6)
-	event := fixture.event(selected, earlier, later, ineligible, legacy, absent)
+	ineligible, extra := fixture.attempt(4), fixture.attempt(5)
+	event := fixture.event(selected, earlier, later, ineligible, extra)
 	accepted, err := usage.NewAccountingEvent(event)
 	if err != nil {
 		t.Fatal(err)
@@ -150,16 +144,16 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 	if err != nil || result.Outcome != ingest.PersistOutcomePersisted {
 		t.Fatalf("persist report fixture: outcome=%v error=%v", result.Outcome, err)
 	}
-	selectedIDs := []string{selected.ID, ineligible.ID, legacy.ID, absent.ID}
+	selectedIDs := []string{selected.ID, ineligible.ID, extra.ID}
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.attempt_usage_facts
-		SET estimated_cost=0,commitment_period='day',commitment_amount=6,commitment_weight=1,
+		SET estimated_cost=0,commitment_period='day',commitment_amount=1,commitment_weight=1,
 		 route_slug=CASE WHEN attempt_id=ANY($2::uuid[]) THEN 'report-selected' ELSE 'report-outside' END,
 		 container_sessions=CASE WHEN attempt_id=$3 THEN '{"small":2}'::jsonb
 		 WHEN attempt_id=$4 THEN '{}'::jsonb WHEN attempt_id=$5 THEN '{"small":3,"large":1}'::jsonb ELSE NULL END
-		WHERE event_id=$1`, event.EventID, selectedIDs, selected.ID, legacy.ID, absent.ID); err != nil {
+		WHERE event_id=$1`, event.EventID, selectedIDs, selected.ID, ineligible.ID, extra.ID); err != nil {
 		t.Fatal(err)
 	}
-	scheduleID, durablePeriodID, legacyPeriodID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	scheduleID, durablePeriodID := uuid.NewString(), uuid.NewString()
 	previousDay := fixture.observedAt.UTC().Truncate(24 * time.Hour).Add(-24 * time.Hour)
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.commitment_schedules
 		(id,provider_id,provider_revision_id,provider_name,provider_kind,amount,currency,period,effective_at)
@@ -168,10 +162,9 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.commitment_periods
-		(id,schedule_id,bucket_start,bucket_end,amount,legacy)
-		VALUES ($1,$2,$3::timestamptz,$3::timestamptz+interval '1 day',1,false),
-		 ($4,$2,$3::timestamptz+interval '1 day',$3::timestamptz+interval '2 days',6,true)`,
-		durablePeriodID, scheduleID, previousDay, legacyPeriodID); err != nil {
+		(id,schedule_id,bucket_start,bucket_end,amount)
+		VALUES ($1,$2,$3::timestamptz,$3::timestamptz+interval '1 day',1)`,
+		durablePeriodID, scheduleID, previousDay); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.commitment_usage
@@ -181,11 +174,6 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 		 CASE WHEN attempt_id=$5 THEN 10000 ELSE 1 END,attempt_id<>$5,true,'{}'
 		FROM olp.attempt_usage_facts WHERE attempt_id=ANY($1::uuid[])`,
 		[]string{selected.ID, earlier.ID, later.ID, ineligible.ID}, durablePeriodID, earlier.ID, later.ID, ineligible.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.commitment_usage
-		(attempt_id,period_id,observed_at,weight,eligible,complete,payload)
-		VALUES ($1,$2,$3,1,true,true,'{}')`, legacy.ID, legacyPeriodID, fixture.observedAt); err != nil {
 		t.Fatal(err)
 	}
 	route := "report-selected"
@@ -198,7 +186,7 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.AllocatedCommitment != "2.333333333334" || summary.RequestCount != 1 {
+	if summary.AllocatedCommitment != "0.333333333334" || summary.RequestCount != 1 {
 		t.Fatalf("selected request allocation changed: %+v", summary)
 	}
 	if len(summary.ContainerSessions) != 2 || summary.ContainerSessions["small"] != "5" || summary.ContainerSessions["large"] != "1" {
@@ -207,7 +195,7 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 	full, err := reports.ReadSummary(t.Context(), pool, reports.Filters{
 		Start: filters.Start, End: filters.End, ProviderID: filters.ProviderID, Projects: reports.AllProjects(),
 	}, now)
-	if err != nil || full.AllocatedCommitment != "3.000000000000" {
+	if err != nil || full.AllocatedCommitment != "1.000000000000" {
 		t.Fatalf("whole period lost its residual: allocation=%s error=%v", full.AllocatedCommitment, err)
 	}
 	completeness, err := reports.ReadCompleteness(t.Context(), pool, filters, now)
@@ -266,20 +254,6 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 
 func TestReconciliationContinuesExcludingCallerPaidSpendAfterRollup(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []struct {
-		name          string
-		legacy        bool
-		operatorSpend string
-	}{{"durable", false, "8.25"}, {"legacy", true, "5.75"}} {
-		t.Run(scenario.name, func(t *testing.T) {
-			t.Parallel()
-			checkCallerPaidSpendAfterRollup(t, scenario.legacy, scenario.operatorSpend)
-		})
-	}
-}
-
-func checkCallerPaidSpendAfterRollup(t *testing.T, legacy bool, operatorSpend string) {
-	t.Helper()
 	ctx := t.Context()
 	pool, _ := harness.Database(t)
 	f := newUsageFixture(t, pool)
@@ -310,12 +284,6 @@ func checkCallerPaidSpendAfterRollup(t *testing.T, legacy bool, operatorSpend st
 			t.Fatal(err)
 		}
 	}
-	if legacy {
-		result, err := pool.Exec(ctx, `UPDATE olp.commitment_periods SET legacy=true WHERE provider_id=$1 AND bucket_start=$2`, f.providerID, day)
-		if err != nil || result.RowsAffected() != 1 {
-			t.Fatalf("mark fixture period legacy: %v, %v", result, err)
-		}
-	}
 	check := func() {
 		t.Helper()
 		rows, err := reports.ReconciliationSpend(ctx, pool, day, day.Add(24*time.Hour), []string{f.providerID})
@@ -323,8 +291,8 @@ func checkCallerPaidSpendAfterRollup(t *testing.T, legacy bool, operatorSpend st
 			t.Fatalf("reconciliation returned %+v, %v", rows, err)
 		}
 		row := rows[0]
-		if strings.TrimRight(row.AttributedCost, "0") != operatorSpend || row.PricedAttempts != 2 || row.ExcludedCallerAttempts != 2 {
-			t.Fatalf("reconciliation returned %+v, want gateway spend %s and two excluded caller attempts", row, operatorSpend)
+		if strings.TrimRight(row.AttributedCost, "0") != "8.25" || row.PricedAttempts != 2 || row.ExcludedCallerAttempts != 2 {
+			t.Fatalf("reconciliation returned %+v, want gateway spend 8.25 and two excluded caller attempts", row)
 		}
 		totals, err := reports.ReadSummary(ctx, pool, reports.Filters{Start: day, End: day.Add(24 * time.Hour),
 			ProviderID: &f.providerID, Projects: reports.AllProjects()}, day.Add(24*time.Hour))

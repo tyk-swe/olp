@@ -96,8 +96,8 @@ func formatDocument(path string, check bool, stdout io.Writer) error {
 	if err := os.WriteFile(path, formatted, 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "formatted %s\n", path)
-	return nil
+	_, err = fmt.Fprintf(stdout, "formatted %s\n", path)
+	return err
 }
 
 func keygen(stdout io.Writer) error {
@@ -105,9 +105,11 @@ func keygen(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "public key (commit to internal/signing/keys.go): %s\n", base64.StdEncoding.EncodeToString(public))
-	fmt.Fprintf(stdout, "seed (store as the OLP_SIGNING_KEY secret; never commit): %s\n", base64.StdEncoding.EncodeToString(private.Seed()))
-	return nil
+	if _, err := fmt.Fprintf(stdout, "public key (commit to internal/signing/keys.go): %s\n", base64.StdEncoding.EncodeToString(public)); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "seed (store as the OLP_SIGNING_KEY secret; never commit): %s\n", base64.StdEncoding.EncodeToString(private.Seed()))
+	return err
 }
 
 func sign(args []string, stdout io.Writer) error {
@@ -178,8 +180,8 @@ func signDocument(path, id string, private ed25519.PrivateKey, stdout io.Writer)
 	if err := os.WriteFile(path+".sig", signatures, 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "signed %s with %s\n", path, id)
-	return nil
+	_, err = fmt.Fprintf(stdout, "signed %s with %s\n", path, id)
+	return err
 }
 
 func signatureFile(existing []byte, id string, private ed25519.PrivateKey, document []byte) ([]byte, error) {
@@ -219,6 +221,6 @@ func verifyDocument(path string, keys signing.Keyring, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w (trusted keys in this %s build: %v)", path, err, signing.Channel, keys.IDs())
 	}
-	fmt.Fprintf(stdout, "%s verified by %s\n", path, id)
-	return nil
+	_, err = fmt.Fprintf(stdout, "%s verified by %s\n", path, id)
+	return err
 }

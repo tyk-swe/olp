@@ -4,7 +4,6 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { captureResult } from '#lib/editing/result.js';
   import ExternalReferenceEditor from './ExternalReferenceEditor.svelte';
   import { parseExternalReference } from './externalReference';
   import { createQuery } from '@tanstack/svelte-query';
@@ -55,11 +54,11 @@
       return;
     const submitted = credentialValue;
     const external = externalValue;
-    const parsed = useExternal
-      ? captureResult(() => parseExternalReference(external))
-      : null;
+    const parsed = useExternal ? parseExternalReference(external) : null;
     if (parsed && !parsed.ok) {
-      editor.reportError(errorMessage(parsed.error));
+      editor.reportError(
+        parsed.formError ?? 'Enter a valid external credential reference.'
+      );
       return;
     }
     await rotateAction.run(

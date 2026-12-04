@@ -195,7 +195,7 @@ func (r *Resolver) json(ctx context.Context, method, endpoint string, headers ma
 	if err != nil {
 		return ErrUnavailable
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return ErrUnavailable
 	}

@@ -1,6 +1,4 @@
-import { captureResult } from '#lib/editing/result.js';
 import { validated, type Validation } from '#lib/editing/validation.js';
-import { errorMessage } from '#lib/management/http.js';
 import type { OidcConfiguration, OidcConfigurationInput } from './api';
 import { parseRoleMappings } from './mappings';
 
@@ -60,16 +58,16 @@ export function validateOidc(
   const issuer = draft.issuer.trim();
   const discoveryUrl = draft.discoveryUrl.trim();
   const clientId = draft.clientId.trim();
-  const email = captureResult(() => parseRoleMappings(draft.emailMappings));
-  const groups = captureResult(() => parseRoleMappings(draft.groupMappings));
+  const email = parseRoleMappings(draft.emailMappings);
+  const groups = parseRoleMappings(draft.groupMappings);
   const fieldErrors = {
     issuer: URL.canParse(issuer) ? undefined : 'Enter the issuer URL.',
     discoveryUrl: URL.canParse(discoveryUrl)
       ? undefined
       : 'Enter the discovery URL.',
     clientId: clientId ? undefined : 'Enter the client ID.',
-    emailMappings: email.ok ? undefined : errorMessage(email.error),
-    groupMappings: groups.ok ? undefined : errorMessage(groups.error)
+    emailMappings: email.ok ? undefined : email.formError,
+    groupMappings: groups.ok ? undefined : groups.formError
   };
   if (!email.ok || !groups.ok) return { ok: false, fieldErrors };
   return validated<OidcConfigurationInput, OidcField>(fieldErrors, () => ({

@@ -246,7 +246,7 @@ func (e azureExport) document(ctx context.Context, name string) (azureManifest, 
 	if err != nil {
 		return azureManifest{}, storageFailure(ctx, err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
 	if err != nil {
 		return azureManifest{}, storageFailure(ctx, err)
@@ -328,7 +328,7 @@ func (e azureExport) blob(ctx context.Context, run azureRun, blob azureBlob, day
 	if err != nil {
 		return storageFailure(ctx, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	limited := &io.LimitedReader{R: resp.Body, N: azureMaxCompressed - e.totals.compressed + 1}
 	contents, err := azureContents(limited, run.manifest.DeliveryConfig.CompressionMode)
 	if err != nil {
@@ -338,7 +338,7 @@ func (e azureExport) blob(ctx context.Context, run azureRun, blob azureBlob, day
 		}
 		return fail(CodeResponse, errors.New("invalid compressed export"))
 	}
-	defer contents.Close()
+	defer func() { _ = contents.Close() }()
 	decoded := &io.LimitedReader{R: contents, N: azureMaxExpanded - e.totals.expanded + 1}
 	count, err := e.csv(decoded, days, azureMaxRows-e.totals.rows)
 	readBytes := azureMaxCompressed - e.totals.compressed + 1 - limited.N

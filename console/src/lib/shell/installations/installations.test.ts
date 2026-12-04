@@ -17,7 +17,7 @@ describe('installation bookmarks', () => {
     ['http://127.0.0.1:8080', 'http://127.0.0.1:8080'],
     ['http://[::1]:8080', 'http://[::1]:8080']
   ])('accepts and normalizes the installation origin %s', (value, expected) => {
-    expect(installationOrigin(value)).toBe(expected);
+    expect(installationOrigin(value)).toEqual({ ok: true, value: expected });
   });
 
   it.each([
@@ -29,7 +29,7 @@ describe('installation bookmarks', () => {
     'file:///tmp/installation',
     'not a URL'
   ])('rejects an unsafe installation origin %s', (value) => {
-    expect(() => installationOrigin(value)).toThrow();
+    expect(installationOrigin(value).ok).toBe(false);
   });
 
   it('rejects another installation on the same hostname because cookies are shared across ports', () => {
@@ -38,16 +38,32 @@ describe('installation bookmarks', () => {
       { name: 'Other', origin: 'https://other.example.test:8443' }
     ];
 
-    expect(bookmarkOrigin(current, current, bookmarks)).toBe(current);
-    expect(bookmarkOrigin('https://new.example.test', current, bookmarks)).toBe(
-      'https://new.example.test'
+    expect(bookmarkOrigin(current, current, bookmarks)).toEqual({
+      ok: true,
+      value: current
+    });
+    expect(
+      bookmarkOrigin('https://new.example.test', current, bookmarks)
+    ).toEqual({
+      ok: true,
+      value: 'https://new.example.test'
+    });
+    const sameCurrent = bookmarkOrigin(
+      'https://current.example.test:8443',
+      current,
+      bookmarks
     );
-    expect(() =>
-      bookmarkOrigin('https://current.example.test:8443', current, bookmarks)
-    ).toThrow(/distinct hostname/i);
-    expect(() =>
-      bookmarkOrigin('https://other.example.test:9443', current, bookmarks)
-    ).toThrow(/distinct hostname/i);
+    expect(sameCurrent.ok).toBe(false);
+    if (!sameCurrent.ok)
+      expect(sameCurrent.formError).toMatch(/distinct hostname/i);
+    const sameBookmark = bookmarkOrigin(
+      'https://other.example.test:9443',
+      current,
+      bookmarks
+    );
+    expect(sameBookmark.ok).toBe(false);
+    if (!sameBookmark.ok)
+      expect(sameBookmark.formError).toMatch(/distinct hostname/i);
   });
 
   it('restores valid bookmarks with normalized names, origins and duplicate removal', () => {

@@ -520,8 +520,6 @@ describe.each([
       vi.stubGlobal('fetch', (request: Request) => {
         if (request.method === 'PATCH') return toggle.promise;
         switch (new URL(request.url).pathname) {
-          case '/api/v1/auth/capabilities':
-            return json({ notifications_active: true });
           case '/api/v1/notifications/destinations':
             return json({ items: [destination, projectDestination] });
           case '/api/v1/notifications/rules':

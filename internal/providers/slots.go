@@ -40,8 +40,8 @@ type slotInput struct {
 	routing.Supply
 }
 
-func (in slotInput) limits() connection.Limits {
-	return connection.Limits{MaxConcurrency: in.MaxConcurrency, RequestsPerMinute: in.RequestsPerMinute, TokensPerMinute: in.TokensPerMinute, InputTokensPerMinute: in.InputTokensPerMinute, OutputTokensPerMinute: in.OutputTokensPerMinute, Supply: in.Supply}
+func (in slotInput) limits() routing.Limits {
+	return routing.Limits{MaxConcurrency: in.MaxConcurrency, RequestsPerMinute: in.RequestsPerMinute, TokensPerMinute: in.TokensPerMinute, InputTokensPerMinute: in.InputTokensPerMinute, OutputTokensPerMinute: in.OutputTokensPerMinute, Supply: in.Supply}
 }
 
 type slotWrite struct {

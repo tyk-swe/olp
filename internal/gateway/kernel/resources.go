@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/providerinvoke"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -48,6 +49,13 @@ const maxResourceList = 100
 
 func (p *Pin) Timeout() time.Duration { return p.attempt.Timeout }
 
+func (p *Pin) WithModel(model string) *Pin {
+	cp := *p
+	cp.Model = model
+	cp.attempt.UpstreamModel = model
+	return &cp
+}
+
 type Pin struct {
 	Target   routing.Target
 	Provider routing.Provider
@@ -63,7 +71,7 @@ func ReadBounded(r io.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(body)) > limit {
-		return nil, ErrResponseTooLarge
+		return nil, providerinvoke.ErrResponseTooLarge
 	}
 	return body, nil
 }
@@ -272,21 +280,15 @@ func (s *Server) ReserveState(ctx context.Context, x *Call, authority keyauthori
 	return e
 }
 
-type nativeStateWording struct {
-	missingRoute string
-	strictRoute  string
+type StateRouteWording struct {
+	MissingRoute string
+	StrictRoute  string
 }
 
-var nativeStateWordings = map[string]nativeStateWording{
-	"anthropic": {missingRoute: "X-OLP-Route or params.model is required.", strictRoute: "Strict routes do not serve Anthropic files and batches."},
-	"gemini":    {missingRoute: "X-OLP-Route is required.", strictRoute: "Strict routes do not serve Gemini files."},
-}
-
-func (s *Server) NativeStateRoute(x *Call, authority keyauthority.Authority, r *http.Request, requested string) (*routing.Route, *fault.Error) {
-	wording := nativeStateWordings[x.family.Surface()]
+func (s *Server) NativeStateRoute(x *Call, authority keyauthority.Authority, r *http.Request, requested string, wording StateRouteWording) (*routing.Route, *fault.Error) {
 	slug := cmp.Or(strings.TrimSpace(r.Header.Get(StateRouteHeader)), requested)
 	if slug == "" {
-		return nil, fault.InvalidRequest("missing_required_parameter", wording.missingRoute, nil)
+		return nil, fault.InvalidRequest("missing_required_parameter", wording.MissingRoute, nil)
 	}
 	route, ok := x.Snapshot().FindRoute(slug)
 	if !ok {
@@ -300,7 +302,7 @@ func (s *Server) NativeStateRoute(x *Call, authority keyauthority.Authority, r *
 		return nil, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow batch operations.", nil)
 	}
 	if x.Strict() {
-		return nil, PolicyUnavailable("target_capability", wording.strictRoute)
+		return nil, PolicyUnavailable("target_capability", wording.StrictRoute)
 	}
 	if e := x.GuardrailSurfaceGate(&route); e != nil {
 		return nil, e

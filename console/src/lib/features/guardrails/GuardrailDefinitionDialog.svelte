@@ -6,8 +6,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_TYPES } from '#lib/management/enums.js';
   import { validateDefinitionConfiguration } from './definitionDraft';
-  import type { useAction } from '#lib/editing/action.svelte.js';
-  import type { useMutationIntent } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import {
     activateDefinition,
     saveDefinition as saveDefinitionAPI,
@@ -16,14 +15,9 @@
   import { type Definition } from '#lib/domain/guardrails/api.js';
 
   let {
-    action,
     refresh,
-    definitionIntent,
-    definitionActivationIntent,
     definitionEditor,
     selected = $bindable(),
-    busy,
-    error = $bindable(),
     external,
     projects,
     credentials,
@@ -38,14 +32,9 @@
     creatingCredential = $bindable(),
     onClose
   }: {
-    action: ReturnType<typeof useAction>;
     refresh: (current: () => boolean) => Promise<void>;
-    definitionIntent: ReturnType<typeof useMutationIntent>;
-    definitionActivationIntent: ReturnType<typeof useMutationIntent>;
     definitionEditor: number;
     selected: Definition | null;
-    busy: boolean;
-    error: string;
     external: boolean;
     projects: readonly { id: string; name: string }[];
     credentials: Credential[];
@@ -61,6 +50,11 @@
     onClose: () => void;
   } = $props();
 
+  const saveMutation = useMutation();
+  const activateMutation = useMutation();
+  const busy = $derived(saveMutation.busy || activateMutation.busy);
+  const error = $derived(saveMutation.error || activateMutation.error);
+
   const onErrorLabels: Record<NonNullable<Definition['on_error']>, string> = {
     fail_closed: 'Block the request',
     fail_open: 'Continue and record the failure'
@@ -68,43 +62,38 @@
 
   async function saveDefinition(event: SubmitEvent) {
     event.preventDefault();
+    if (busy) return;
+    activateMutation.dismiss();
     const checked = validateDefinitionConfiguration(configuration);
-    if (!action.check(checked)) {
-      error = action.error;
-      return;
-    }
+    if (!saveMutation.check(checked)) return;
     const editor = definitionEditor;
-    error = '';
-    await action.run(
-      () =>
-        definitionIntent.submit(
-          {
-            selected,
-            project,
-            type,
-            body: {
-              name,
-              configuration: {
-                ...checked.value,
-                ...(external
-                  ? {
-                      content_egress: egress,
-                      ...(credentialID ? { credential_ref: credentialID } : {})
-                    }
-                  : {})
-              },
-              timeout_ms: timeout,
-              on_error: onError
-            }
+    await saveMutation.submit(
+      {
+        selected,
+        project,
+        type,
+        body: {
+          name,
+          configuration: {
+            ...checked.value,
+            ...(external
+              ? {
+                  content_egress: egress,
+                  ...(credentialID ? { credential_ref: credentialID } : {})
+                }
+              : {})
           },
-          (input, requestId) =>
-            saveDefinitionAPI(
-              input.selected,
-              input.project,
-              input.type,
-              input.body,
-              requestId
-            )
+          timeout_ms: timeout,
+          on_error: onError
+        }
+      },
+      (input, requestId) =>
+        saveDefinitionAPI(
+          input.selected,
+          input.project,
+          input.type,
+          input.body,
+          requestId
         ),
       async (saved, current) => {
         if (!current()) return;
@@ -116,18 +105,15 @@
       },
       { key: 'definition', failure: (cause) => errorMessage(cause) }
     );
-    error = action.error;
   }
 
   async function activateDefinitionRevision() {
     const definition = selected;
-    if (!definition) return;
-    error = '';
-    await action.run(
-      () =>
-        definitionActivationIntent.submit(definition, (input, requestId) =>
-          activateDefinition(input, requestId)
-        ),
+    if (!definition || busy) return;
+    saveMutation.dismiss();
+    await activateMutation.submit(
+      definition,
+      (input, requestId) => activateDefinition(input, requestId),
       async (_, current) => {
         if (!current()) return;
         notify('Check activated');
@@ -136,7 +122,6 @@
       },
       { key: 'activate', failure: (cause) => errorMessage(cause) }
     );
-    error = action.error;
   }
 </script>
 
@@ -225,7 +210,7 @@
       <button
         class="button button-primary"
         disabled={busy}
-        aria-busy={action.key === 'definition' || undefined}
+        aria-busy={saveMutation.busy || undefined}
         type="submit"
       >
         Save draft
@@ -233,7 +218,7 @@
       {#if selected}<button
           class="button button-secondary"
           disabled={busy}
-          aria-busy={action.key === 'activate' || undefined}
+          aria-busy={activateMutation.busy || undefined}
           type="button"
           onclick={activateDefinitionRevision}
         >

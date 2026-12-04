@@ -212,7 +212,7 @@ func TestTranslatedIncompleteRateLimitFinishesClientResponse(t *testing.T) {
 		close(finished)
 	}))
 	defer server.Close()
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	type clientResult struct {
 		status int
 		length int64
@@ -226,7 +226,7 @@ func TestTranslatedIncompleteRateLimitFinishesClientResponse(t *testing.T) {
 			result <- clientResult{err: err}
 			return
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		content, err := io.ReadAll(response.Body)
 		result <- clientResult{status: response.StatusCode, length: response.ContentLength, body: content, err: err}
 	}()
@@ -536,7 +536,7 @@ func TestCodeAttemptChatTracksEveryChoice(t *testing.T) {
 			}
 			attempt.response(t.Context(), http.StatusOK, header)
 			writer := httptest.NewRecorder()
-			attempt.copyResponse(t.Context(), writer, &http.Response{Header: header, Body: io.NopCloser(strings.NewReader(body))})
+			attempt.deliverNativeResponse(t.Context(), writer, &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body))}, "", nil)
 			attempt.finish(t.Context())
 			if writer.Body.String() != body {
 				t.Fatalf("forwarded response = %q, want %q", writer.Body.String(), body)
@@ -718,7 +718,7 @@ func TestTranslatedRecoveryBoundsStalledRejection(t *testing.T) {
 			attempt.forwarder.runtime = refusalRuntime{}
 			attempt.end.dispatched = true
 			body := &stalledRejectionBody{prefix: strings.NewReader(`{"error":`), waiting: make(chan struct{}), closed: make(chan struct{})}
-			defer body.Close()
+			defer func() { _ = body.Close() }()
 			response := &http.Response{StatusCode: status, Header: http.Header{}, Body: body}
 			attempt.response(t.Context(), status, response.Header)
 			result := make(chan *codesessions.Recovery, 1)
@@ -765,8 +765,8 @@ func TestRecoveryPreservesUntranslatedRejectionBody(t *testing.T) {
 	attempt := codexAttempt(t, ledger, time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC))
 	attempt.permit.InitialRecovery = true
 	reader, writer := io.Pipe()
-	defer reader.Close()
-	defer writer.Close()
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
 	response := &http.Response{StatusCode: 429, Header: http.Header{}, Body: reader}
 	prefix := `{"error":{"type":"rate_limit_error",`
 	suffix := `"code":"unrecognized"}}`
@@ -956,14 +956,14 @@ func TestTranslatedCodexAdmissionUsesPublishedModelLimit(t *testing.T) {
 			route := codemode.Route{ID: "route", RevisionID: "revision", Revision: 1, PublishedAt: new(time.Now()), ProjectID: project, PoolID: "pool", Slug: "code", Models: []string{model}, MessagesToCodex: true, ChatToCodex: true}
 			config := routing.Configuration{
 				Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID, Endpoint: upstream.URL},
-				Options:  routing.ConfigurationOptions{Limits: &routing.Limits{OutputTokensPerMinute: tc.providerOutputTPM}, Models: map[string]json.RawMessage{model: json.RawMessage(tc.metadata)}},
+				Options:  routing.ConfigurationOptions{Options: providerconfig.Options[string]{Models: map[string]json.RawMessage{model: json.RawMessage(tc.metadata)}}, Limits: &routing.Limits{OutputTokensPerMinute: tc.providerOutputTPM}},
 			}
 			rel, err := release.NewRelease("", 0, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, CodeRoutes: map[string]codemode.Route{"code": route}, CodeConnections: map[string]routing.Configuration{"revision:" + provider: config}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			key := codeKeyFixture{authority: keyauthority.Authority{ID: keyID, LookupID: "lookup_code_key", ProjectID: &route.ProjectID, Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, TokensPerMinute: tc.callerTPM}}}
-			ledger := &fakeCodeLedger{admitPermit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt"}, Account: codemode.Account{ID: "account", ProviderID: provider, Principal: "principal"}, Pin: codemode.Pin{AccountID: "account", Principal: "principal"}, Authority: key.authority}}
+			ledger := &fakeCodeLedger{admitPermit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt"}, Account: codemode.Account{ID: "account", ProviderID: provider, Principal: "principal"}, Pin: codemode.Pin{AccountID: "account", Principal: "principal", TargetModel: model}, Authority: key.authority}}
 			log := slog.New(slog.DiscardHandler)
 			runner, err := scripts.NewRunner(translatedCodeRateCommander{}, "olp:test")
 			if err != nil {

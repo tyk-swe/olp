@@ -201,7 +201,7 @@ func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority key
 		if err != nil {
 			return quota.LimitsUnavailable()
 		}
-		debit.runID, debit.stepID = x.workflow.runID, stepID
+		debit.runID, debit.stepID = x.workflow.RunID, stepID
 		intent.Kind, intent.RunID, intent.StepID = debits.KindModel, debit.runID, debit.stepID
 	}
 	boundaries := x.AdmissionAuthority(authority).CostBoundaries(x.limitRoute())
@@ -217,7 +217,7 @@ func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority key
 	}
 	var state debits.State
 	if x.workflow != nil {
-		state, err = s.deps.WorkflowRuns.Prepare(ctx, authority, intent, x.workflow.ordinal, owners)
+		state, err = s.deps.WorkflowRuns.Prepare(ctx, authority, intent, x.workflow.Ordinal, owners)
 	} else {
 		state, err = s.deps.Debits.Prepare(ctx, intent, owners)
 	}
@@ -225,7 +225,7 @@ func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority key
 		return quota.LimitsUnavailable()
 	}
 	if x.workflow != nil {
-		x.workflow.ordinal++
+		x.workflow.Ordinal++
 	}
 	if err := s.deps.Debits.Admit(ctx, dispatchID, claimID, admissions); err != nil {
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), debitCleanupTimeout)

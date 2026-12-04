@@ -19,7 +19,7 @@ type TaskView struct {
 	MemberPrincipalID *string   `db:"member_principal_id" json:"member_principal_id"`
 	DelegationPairID  *string   `db:"delegation_pair_id" json:"delegation_pair_id"`
 	State             string    `db:"state" json:"state"`
-	CallbackAttempts  *int      `db:"callback_attempts" json:"callback_attempts"`
+	CallbackAttempts  int       `db:"callback_attempts" json:"callback_attempts"`
 	CreatedAt         time.Time `db:"created_at" json:"created_at"`
 	DeadlineAt        time.Time `db:"deadline_at" json:"deadline_at"`
 }

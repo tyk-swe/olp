@@ -2,7 +2,6 @@ import { onDestroy } from 'svelte';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { MutationIntent, MutationIntents } from './mutationIntent';
 
-/** A submission belongs to its mounted form and authenticated principal. */
 export function useMutationIntent() {
   const intent = new MutationIntent();
   usePrincipalLifetime(() => intent.reset());
@@ -15,7 +14,6 @@ export function useMutationIntents() {
   return intents;
 }
 
-/** Capture a mounted form's authority lifetime before asynchronous work. */
 export function usePrincipalLifetime(reset: () => void) {
   let epoch = 0;
   let active = true;

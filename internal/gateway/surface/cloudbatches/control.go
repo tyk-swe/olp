@@ -56,7 +56,7 @@ func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
 		s.fail(x, w, kernel.UpstreamError(attemptErr))
 		return
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := response.ReadBody(s.kernel.Config.MaxResponseBytes)
 	if err != nil {
 		s.fail(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud job response could not be read."))

@@ -324,10 +324,6 @@
     "schemas": {
       "AuthenticationCapabilities": {
         "properties": {
-          "gateway_available": {
-            "description": "Whether routing, provider configuration, and inference are available. Omitted by the reference backend.",
-            "type": "boolean"
-          },
           "limits_enforced": {
             "description": "Whether stored API key limits and cost budgets are enforced.",
             "type": "boolean"
@@ -335,15 +331,7 @@
           "local_login_enabled": {
             "type": "boolean"
           },
-          "notifications_active": {
-            "description": "Whether the installation runs the notification delivery worker, so stored rules actually notify.",
-            "type": "boolean"
-          },
           "oidc_login_enabled": {
-            "type": "boolean"
-          },
-          "retention_enforced": {
-            "description": "Whether stored retention policies are applied by workers.",
             "type": "boolean"
           },
           "management_network_restricted": {
@@ -359,16 +347,11 @@
           "response_cache_configured": {
             "type": "boolean",
             "description": "Whether this process is configured with a dedicated response cache. Does not report connection health."
-          },
-          "semantic_cache_vectors_unsealed": {
-            "type": "boolean",
-            "description": "Semantic caching indexes content-derived vectors without encryption; enabling it requires explicit acknowledgement. Response bodies remain encrypted."
           }
         },
         "required": [
           "local_login_enabled",
           "oidc_login_enabled",
-          "notifications_active",
           "payload_capture_active"
         ],
         "type": "object"

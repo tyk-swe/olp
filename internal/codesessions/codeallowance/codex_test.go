@@ -54,9 +54,6 @@ func TestParseUsageMapsPinnedWindowsAndCredits(t *testing.T) {
 	if secondary.RemainingPercent != 60 || secondary.WindowMinutes == nil || *secondary.WindowMinutes != 10080 {
 		t.Fatalf("secondary window = %+v", secondary)
 	}
-	if allowance.RemainingPercent != nil || allowance.ResetsAt != nil {
-		t.Fatalf("unqualified active evidence must not mirror to the top level, got %+v", allowance)
-	}
 	if allowance.Credits == nil || !allowance.Credits.HasCredits || allowance.Credits.Unlimited ||
 		allowance.Credits.Balance == nil || *allowance.Credits.Balance != "12.50" || !allowance.Credits.ObservedAt.Equal(usageNow) {
 		t.Fatalf("credits must stay distinct from included allowance, got %+v", allowance.Credits)

@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/providerinvoke"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -41,7 +42,7 @@ func (s surface) readRetainedBody(r *http.Request, e retainedapi.Endpoint) ([]by
 			return nil, source, "", fault.ServerError(415, "unsupported_content_encoding", "Multipart uploads require identity encoding.")
 		}
 		body, err := kernel.ReadBounded(r.Body, s.kernel.Config.MaxBodyBytes)
-		if errors.Is(err, kernel.ErrResponseTooLarge) {
+		if errors.Is(err, providerinvoke.ErrResponseTooLarge) {
 			return nil, source, "", ingress.BodyTooLarge()
 		}
 		if err != nil {
@@ -248,7 +249,7 @@ func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source
 		out = append(out, bound)
 		return nil
 	}
-	_, err := retainedapi.Rewrite(source, kernel.RetainedRequestRefsForSource(e, source), func(kind, id string) (string, error) {
+	_, err := retainedapi.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
 		if err := resolve(kind, id); err != nil {
 			return "", err
 		}
@@ -264,7 +265,7 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a k
 	if (e.Operation == "conversation" || e.Operation == "compaction") && hasItemReference(source.Root()) {
 		return oif.Document{}, errors.New("item_reference inputs are not supported")
 	}
-	rewritten, err := retainedapi.Rewrite(source, kernel.RetainedRequestRefsForSource(e, source), func(kind, id string) (string, error) {
+	rewritten, err := retainedapi.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
 		if s.store == nil {
 			return "", resources.ErrNotFound
 		}

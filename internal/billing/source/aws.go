@@ -206,7 +206,7 @@ func (r awsReport) manifest(ctx context.Context, delivery awsDelivery) (awsManif
 	if err != nil {
 		return awsManifest{}, storageFailure(ctx, err)
 	}
-	defer out.Body.Close()
+	defer func() { _ = out.Body.Close() }()
 	remaining := min(int64(maxBodyBytes), awsMaxCompressed-r.budget.compressed, awsMaxExpanded-r.budget.expanded)
 	if remaining < 0 {
 		return awsManifest{}, fail(CodeResponse, errBudget)
@@ -252,7 +252,7 @@ func (r *awsRangeReader) ReadAt(p []byte, offset int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer out.Body.Close()
+	defer func() { _ = out.Body.Close() }()
 	n, err := io.ReadFull(out.Body, p)
 	r.report.budget.compressed += int64(n)
 	return n, err
@@ -266,7 +266,7 @@ func (r awsReport) part(ctx context.Context, key string, rows *awsRows) error {
 	if err != nil {
 		return storageFailure(ctx, err)
 	}
-	defer out.Body.Close()
+	defer func() { _ = out.Body.Close() }()
 	if out.ContentLength != nil && *out.ContentLength > awsMaxCompressed {
 		return fail(CodeResponse, errors.New("AWS part exceeds size cap"))
 	}
@@ -288,7 +288,7 @@ func (r awsReport) gzipPart(input io.Reader, rows *awsRows) error {
 	if err != nil {
 		return fail(CodeResponse, err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	return r.csv(gz, rows)
 }
 
@@ -322,7 +322,7 @@ func (r awsReport) zipPart(ctx context.Context, key string, rows *awsRows) error
 	if err != nil {
 		return fail(CodeResponse, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	return r.csv(file, rows)
 }
 

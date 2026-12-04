@@ -9,13 +9,12 @@ import (
 
 func antigravityVendor() Vendor {
 	return Vendor{
-		Adapter:             codemode.AdapterAntigravity,
-		Name:                "Antigravity",
-		profiles:            []string{antigravityauth.ProfileID},
-		manifest:            antigravityauth.Manifest,
-		credential:          antigravityCredential,
-		modelProtocol:       antigravityModelProtocol,
-		defaultCloakProfile: CloakProfileAntigravity,
+		Adapter:       codemode.AdapterAntigravity,
+		Name:          "Antigravity",
+		profiles:      []string{antigravityauth.ProfileID},
+		manifest:      antigravityauth.Manifest,
+		credential:    antigravityCredential,
+		modelProtocol: antigravityModelProtocol,
 		endpoints: []Endpoint{
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1internal:generateContent", StreamUpstreamPath: "v1internal:streamGenerateContent", Protocol: codemode.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP, Target: TargetAntigravity},
 		},

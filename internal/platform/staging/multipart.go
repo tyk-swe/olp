@@ -172,7 +172,7 @@ func parseFields(ctx context.Context, spool *Spool, reader *multipart.Reader, ma
 		}
 		fieldCount++
 		failure := storePart(ctx, spool, part, fieldCount, &fileCount, &textBytes, maximumFileBytes, maximumFiles, output)
-		part.Close()
+		_ = part.Close()
 		if failure != nil {
 			return failure
 		}

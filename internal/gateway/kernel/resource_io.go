@@ -46,7 +46,7 @@ func (s *Server) DeliverStagedResponse(ctx context.Context, w http.ResponseWrite
 	contentType := cmp.Or(resp.Header.Get("Content-Type"), opts.DefaultContentType, "application/octet-stream")
 	limit := downloadLimit(opts.MaxBytes, s.Config.MaxResponseBytes)
 	label := cmp.Or(opts.Label, "file")
-	raw, err := resp.StageBody(ctx, opts.Spool, opts.Filename, contentType, limit)
+	raw, err := resp.stageBody(ctx, opts.Spool, opts.Filename, contentType, limit)
 	if err != nil {
 		return stageDownloadFault(err, label)
 	}

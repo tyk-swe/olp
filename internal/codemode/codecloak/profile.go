@@ -3,6 +3,7 @@ package codecloak
 import (
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
@@ -68,11 +69,18 @@ type CloakedRequest struct {
 	Uncloaker      ResponseUncloaker
 }
 
+type openCodeIDGenerator struct {
+	mu      sync.Mutex
+	lastMS  int64
+	counter int64
+}
+
 type Engine struct {
 	TurnStates *TurnStateStore
 	BetaGuard  *BetaSuppressionCache
 	DatePins   *DatePinStore
 	Now        func() time.Time
+	openCodeID openCodeIDGenerator
 }
 
 func NewEngine() *Engine {

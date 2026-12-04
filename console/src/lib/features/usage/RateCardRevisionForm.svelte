@@ -3,7 +3,7 @@
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { stateTitle } from '#lib/format.js';
   import PriceFields from './PriceFields.svelte';
-  import { operationKinds } from './history/api';
+  import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { emptyPriceRow } from './priceEntry.js';
   import type {
     RateCardRevisionDraft,
@@ -116,7 +116,7 @@
             bind:value={row.operation}
             disabled={!canEdit}
           >
-            {#each operationKinds as option (option)}<option value={option}>
+            {#each OPERATION_KINDS as option (option)}<option value={option}>
                 {stateTitle(option)}
               </option>{/each}
           </select>

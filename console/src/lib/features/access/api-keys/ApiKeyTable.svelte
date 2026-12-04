@@ -20,7 +20,6 @@
     items,
     canManage,
     limitsEnforced,
-    gatewayAvailable,
     busy,
     busyKey,
     refreshing = false,
@@ -32,7 +31,6 @@
     items: ApiKey[];
     canManage: boolean;
     limitsEnforced: boolean;
-    gatewayAvailable: boolean;
     busy: boolean;
     busyKey: string;
     refreshing?: boolean;
@@ -158,14 +156,13 @@
             </td>
             <td>
               <div class="row-actions">
-                {#if gatewayAvailable}<a
-                    class="button button-secondary button-sm"
-                    href={resolve(`usage?api_key_id=${key.id}`)}
-                    aria-label={`Usage for ${key.name}`}
-                  >
-                    Usage
-                  </a>
-                {/if}
+                <a
+                  class="button button-secondary button-sm"
+                  href={resolve(`usage?api_key_id=${key.id}`)}
+                  aria-label={`Usage for ${key.name}`}
+                >
+                  Usage
+                </a>
 
                 <a
                   class="button button-secondary button-sm"

@@ -34,9 +34,6 @@ type targetPreparation struct {
 	guardrailDecisions []guardrailpolicy.Evidence
 	provider           preparedProvider
 	unary              unaryAdmission
-	encoding           encodedRequest
-	output             effectiveOutput
-	hasOutput          bool
 }
 
 type unaryAdmission struct {
@@ -93,7 +90,6 @@ func (p *requestPreparation) provider(key preparationKey, payload bool, build fu
 	}
 	p.remember(key, targetPreparation{
 		guardrailDecisions: evidence, provider: prepared, unary: record.unary,
-		encoding: record.encoding, output: record.output, hasOutput: record.hasOutput,
 	})
 	return prepared, nil
 }
@@ -111,33 +107,8 @@ func (p *requestPreparation) operation(key preparationKey, payload bool, build f
 	}
 	p.remember(key, targetPreparation{
 		guardrailDecisions: evidence, unary: prepared, provider: record.provider,
-		encoding: record.encoding, output: record.output, hasOutput: record.hasOutput,
 	})
 	return prepared, nil
-}
-
-func (p *requestPreparation) encoded(key preparationKey, build func() (encodedRequest, error)) (encodedRequest, error) {
-	record := p.targets[key]
-	if record.encoding.document.Valid() {
-		return record.encoding, nil
-	}
-	encoded, err := build()
-	if err != nil {
-		return encodedRequest{}, err
-	}
-	p.remember(key, targetPreparation{
-		guardrailDecisions: record.guardrailDecisions, provider: record.provider, unary: record.unary,
-		encoding: encoded, output: encoded.output, hasOutput: true,
-	})
-	return encoded, nil
-}
-
-func (p *requestPreparation) output(key preparationKey, build func() (encodedRequest, error)) (effectiveOutput, error) {
-	if record := p.targets[key]; record.hasOutput {
-		return record.output, nil
-	}
-	encoded, err := p.encoded(key, build)
-	return encoded.output, err
 }
 
 func (p *requestPreparation) hasAttempt(attempt routing.Attempt) bool {
@@ -145,7 +116,7 @@ func (p *requestPreparation) hasAttempt(attempt routing.Attempt) bool {
 		return false
 	}
 	record, ok := p.targets[attemptPreparationKey(attempt)]
-	return ok && (record.hasOutput || record.encoding.document.Valid() || record.provider.invocation.Prepared.Document().Valid() || record.provider.demand != nil || record.unary.plan != nil)
+	return ok && (record.provider.invocation.Prepared.Document().Valid() || record.provider.demand != nil || record.unary.plan != nil)
 }
 
 func (p *requestPreparation) hasAdmitted(key preparationKey) bool {
@@ -173,8 +144,8 @@ func (p *requestPreparation) evidence(key preparationKey) preparationEvidence {
 	if record.unary.receipt.Operation != "" {
 		receipt = &record.unary.receipt
 	}
-	output := record.output.output
-	if !record.hasOutput && record.provider.demand != nil {
+	var output *int64
+	if record.provider.demand != nil {
 		output = record.provider.demand.MaxOutputTokens
 	}
 	planClass := ""
@@ -190,12 +161,11 @@ func (p *requestPreparation) evidence(key preparationKey) preparationEvidence {
 func (r targetPreparation) withEvidence(evidence []guardrailpolicy.Evidence) targetPreparation {
 	return targetPreparation{
 		guardrailDecisions: evidence, provider: r.provider, unary: r.unary,
-		encoding: r.encoding, output: r.output, hasOutput: r.hasOutput,
 	}
 }
 
 func (r targetPreparation) heavy() bool {
-	return r.encoding.document.Valid() || r.provider.plan != nil || r.provider.invocation.Prepared.Document().Valid() || r.unary.plan != nil
+	return r.provider.plan != nil || r.provider.invocation.Prepared.Document().Valid() || r.unary.plan != nil
 }
 
 func (r targetPreparation) discard(planning bool) targetPreparation {
@@ -210,7 +180,6 @@ func (r targetPreparation) discard(planning bool) targetPreparation {
 			estimate: r.unary.estimate, parameters: retainedParameters(r.unary.parameters, planning),
 			receipt: r.unary.receipt, guardrailDecisions: r.unary.guardrailDecisions,
 		},
-		output: r.output, hasOutput: r.hasOutput,
 	}
 }
 

@@ -146,7 +146,7 @@ func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded [
 		t.refuse(kernel.RetainedPublicError(kernel.UpstreamError(failure), failure.Status))
 		return
 	}
-	defer native.Body.Close()
+	defer func() { _ = native.Body.Close() }()
 	projected, e := t.result(binding, native)
 	if e != nil {
 		t.refuse(e)

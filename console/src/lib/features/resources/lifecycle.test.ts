@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Validation } from '#lib/editing/validation.js';
 import {
   agentSubmissionFingerprint,
   buildRetrievalBindingInput,
@@ -7,6 +8,7 @@ import {
   extractResourceResponseMetadata,
   isGatewayResourceId,
   parseRetainedEvidence,
+  prepareAgentRequest,
   readBoundedResponseBytes,
   ResourceRequestError,
   runAgentRequest
@@ -17,27 +19,39 @@ vi.mock('#lib/management/gateway.js', () => ({ gatewayFetch: vi.fn() }));
 
 const hex32 = (digit = 'a') => digit.repeat(32);
 
+function expectValid<T>(result: Validation<T, never>): T {
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error(result.formError ?? 'Expected valid result');
+  return result.value;
+}
+
 describe('agent resource requests', () => {
   it('keeps unresolved submission identity across equivalent JSON edits', () => {
     const body =
       '{"description":"agent","agent_config":{"seed":9007199254740993,"items":[{"b":2,"a":1}]}}';
-    const fingerprint = agentSubmissionFingerprint(' route ', body);
+    const fingerprint = expectValid(
+      agentSubmissionFingerprint(' route ', body)
+    );
     expect(
-      agentSubmissionFingerprint(
-        'route',
-        '{ "agent_config": { "items": [{ "a": 1, "b": 2 }], "seed": 9007199254740993 }, "description": "agent" }'
+      expectValid(
+        agentSubmissionFingerprint(
+          'route',
+          '{ "agent_config": { "items": [{ "a": 1, "b": 2 }], "seed": 9007199254740993 }, "description": "agent" }'
+        )
       )
     ).toBe(fingerprint);
     expect(fingerprint).toContain('9007199254740993');
     expect(
-      agentSubmissionFingerprint(
-        'route',
-        body.replace('9007199254740993', '9007199254740992')
+      expectValid(
+        agentSubmissionFingerprint(
+          'route',
+          body.replace('9007199254740993', '9007199254740992')
+        )
       )
     ).not.toBe(fingerprint);
-    expect(agentSubmissionFingerprint('another-route', body)).not.toBe(
-      fingerprint
-    );
+    expect(
+      expectValid(agentSubmissionFingerprint('another-route', body))
+    ).not.toBe(fingerprint);
   });
 
   it('bounds streamed results before buffering an entire response', async () => {
@@ -52,9 +66,10 @@ describe('agent resource requests', () => {
         })
       )
     );
-    await expect(
-      runAgentRequest({ action: 'list', apiKey: 'key' })
-    ).rejects.toThrow('too large');
+    const prepared = expectValid(
+      prepareAgentRequest({ action: 'list', apiKey: 'key' })
+    );
+    await expect(runAgentRequest(prepared)).rejects.toThrow('too large');
     expect(cancel).toHaveBeenCalledOnce();
   });
 
@@ -92,13 +107,15 @@ describe('agent resource requests', () => {
     vi.mocked(gatewayFetch).mockResolvedValue(
       new Response(`{"id":"agent_resource_${hex32()}"}`)
     );
-    await runAgentRequest({
-      action: 'create',
-      apiKey: 'key',
-      route: 'route',
-      submissionKey: 'submission',
-      body: '{"agent_config":{"seed":9007199254740993}}'
-    });
+    const prepared = expectValid(
+      prepareAgentRequest({
+        action: 'create',
+        apiKey: 'key',
+        route: 'route',
+        body: '{"agent_config":{"seed":9007199254740993}}'
+      })
+    );
+    await runAgentRequest(prepared, { submissionKey: 'submission' });
     const [path, options] = vi.mocked(gatewayFetch).mock.calls.at(-1)!;
     expect(path).toBe('/gemini/v1beta/agents');
     expect(options?.body).toContain('9007199254740993');
@@ -109,16 +126,17 @@ describe('agent resource requests', () => {
     });
   });
 
-  it('refuses native provider IDs before dispatch', async () => {
-    const before = vi.mocked(gatewayFetch).mock.calls.length;
-    await expect(
-      runAgentRequest({
-        action: 'delete',
-        apiKey: 'key',
-        id: 'agents/provider-id'
-      })
-    ).rejects.toThrow('gateway agent resource ID');
-    expect(vi.mocked(gatewayFetch).mock.calls.length).toBe(before);
+  it('refuses native provider IDs before dispatch', () => {
+    const result = prepareAgentRequest({
+      action: 'delete',
+      apiKey: 'key',
+      id: 'agents/provider-id'
+    });
+    expect(result).toEqual({
+      ok: false,
+      fieldErrors: {},
+      formError: 'Enter a gateway agent resource ID.'
+    });
   });
 
   it('retains the recovery identity without retrying a failed create', async () => {
@@ -129,14 +147,16 @@ describe('agent resource requests', () => {
       })
     );
     const before = vi.mocked(gatewayFetch).mock.calls.length;
-    try {
-      await runAgentRequest({
+    const prepared = expectValid(
+      prepareAgentRequest({
         action: 'create',
         apiKey: 'key',
         route: 'route',
-        submissionKey: 'same',
         body: '{}'
-      });
+      })
+    );
+    try {
+      await runAgentRequest(prepared, { submissionKey: 'same' });
       throw new Error('accepted');
     } catch (error) {
       expect(error).toBeInstanceOf(ResourceRequestError);
@@ -271,7 +291,8 @@ describe('resource metadata extraction and validation helpers', () => {
       buildRetrievalBindingInput({ ...base, grants: 'key-1\nkey-1' })
     ).toEqual({
       ok: false,
-      message: 'Each API-key grant must appear once.'
+      fieldErrors: {},
+      formError: 'Each API-key grant must appear once.'
     });
 
     for (const badFields of [

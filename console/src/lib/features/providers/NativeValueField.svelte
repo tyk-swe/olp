@@ -22,9 +22,7 @@
     schema?: FieldSchema;
     disabled?: boolean;
     native?: boolean;
-    /** Whether the configuration must set this value. */
     required?: boolean;
-    /** What the server reported wrong with the value, if anything. */
     problem?: string;
     onChange: () => void;
   } = $props();

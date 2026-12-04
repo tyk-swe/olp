@@ -1,13 +1,15 @@
 import { isJsonObject, parseJson } from '#lib/editing/json.js';
-import { captureResult } from '#lib/editing/result.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
-import { parseExternalReference } from '#lib/features/providers/index.js';
+import {
+  parseExternalReference,
+  type ExternalCredentialReference
+} from '#lib/features/providers/index.js';
 import { errorMessage } from '#lib/management/http.js';
 import { isCodeBindings, type CodeBindings } from './api.js';
 
 export type BindingInputs = {
   secretBindings: Record<string, string>;
-  externalBindings: Record<string, ReturnType<typeof parseExternalReference>>;
+  externalBindings: Record<string, ExternalCredentialReference>;
   codeBindings: CodeBindings;
 };
 
@@ -29,24 +31,22 @@ export function parseBindingInputs(
     return formProblem(
       'External bindings must be an object keyed by artifact credential reference.'
     );
-  const externalObject = externalParsed.value;
-  const externalBindings = captureResult(() =>
-    Object.fromEntries(
-      Object.entries(externalObject).map(([name, value]) => [
-        name,
-        parseExternalReference(JSON.stringify(value))
-      ])
-    )
-  );
-  if (!externalBindings.ok)
-    return formProblem(errorMessage(externalBindings.error));
+  const entries: [string, ExternalCredentialReference][] = [];
+  for (const [name, value] of Object.entries(externalParsed.value)) {
+    const parsed = parseExternalReference(JSON.stringify(value));
+    if (!parsed.ok)
+      return formProblem(
+        parsed.formError ?? 'Enter a valid external credential reference.'
+      );
+    entries.push([name, parsed.value]);
+  }
   return {
     ok: true,
     value: {
       secretBindings: Object.fromEntries(
         Object.entries(secrets).filter(([, value]) => value !== '')
       ),
-      externalBindings: externalBindings.value,
+      externalBindings: Object.fromEntries(entries),
       codeBindings: codeParsed.value
     }
   };

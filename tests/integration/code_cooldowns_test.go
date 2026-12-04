@@ -547,7 +547,7 @@ func codeActiveAllowanceDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool) {
 	if err := pool.QueryRow(t.Context(), `SELECT allowance FROM olp.code_accounts WHERE id=$1`, active).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	if len(stored.Windows) != 1 || stored.Windows[0].Evidence != codemode.AllowanceEvidencePassive || stored.Windows[0].RemainingPercent != 60 || stored.RemainingPercent == nil || *stored.RemainingPercent != 60 || stored.Credits == nil {
+	if len(stored.Windows) != 1 || stored.Windows[0].Evidence != codemode.AllowanceEvidencePassive || stored.Windows[0].RemainingPercent != 60 || stored.Credits == nil {
 		t.Fatalf("allowance after failed read = %+v, want passive window and credits preserved", stored)
 	}
 
@@ -685,7 +685,7 @@ func TestCodeAccountExtraUsageRoundTripsAndRefusesNonKimiAccounts(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(t.Context())
+		defer func() { _ = tx.Rollback(t.Context()) }()
 		body, err := codeaccounts.Save(t.Context(), tx, operator, id, ids.New(), input, existing)
 		if err != nil {
 			return nil, err
@@ -790,7 +790,7 @@ func TestCodeAccountPromotionCycleAnchor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer tx.Rollback(t.Context())
+			defer func() { _ = tx.Rollback(t.Context()) }()
 			document := &contract.ConfigurationCode{Accounts: nullable.NewNullableWithValue([]contract.ConfigurationCodeAccount{{Id: uuid.MustParse(account), Project: "cycle-anchor-journey", Provider: "cycle-anchor-provider", CredentialRef: "account-credential", Name: "cycle-anchor-account", Enabled: true, Models: []string{"model"}, CycleAnchor: tc.declared}})}
 			bindings := &contract.ConfigurationCodeBindings{Credentials: &map[string]openapi_types.UUID{"account-credential": uuid.MustParse(credential)}}
 			desired, err := codepromotion.Parse(document, bindings, promotion.Names{}, providerpromotion.Deps{})

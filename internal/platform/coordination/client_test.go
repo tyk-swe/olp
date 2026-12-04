@@ -25,10 +25,10 @@ func TestOpenStopsAtCallerDeadline(t *testing.T) {
 		}
 	}()
 	t.Cleanup(func() {
-		silent.Close()
+		_ = silent.Close()
 		select {
 		case conn := <-accepted:
-			conn.Close()
+			_ = conn.Close()
 		default:
 		}
 	})
@@ -77,7 +77,7 @@ func TestCommandDeadlineUsesConfiguredTimeout(t *testing.T) {
 	deadlines := make(chan time.Time, 32)
 	configuration.option.DialCtxFn = func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
 		client, server := net.Pipe()
-		t.Cleanup(func() { client.Close(); server.Close() })
+		t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
 		go answerValkey(server, "")
 		return deadlineConnection{Conn: client, deadlines: deadlines}, nil
 	}
@@ -154,7 +154,7 @@ func TestSearchRejectsPartialResultsOnTimeout(t *testing.T) {
 }
 
 func answerValkey(conn net.Conn, searchReply string) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	reader := bufio.NewReader(conn)
 	for {
 		line, err := reader.ReadString('\n')

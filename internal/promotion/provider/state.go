@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type destination struct {
@@ -153,7 +154,7 @@ func parseSlotRow(row providers.SlotSnapshot, grant bool) (storedPair, error) {
 	if err := json.Unmarshal(row.Restrictions, &restrictions); err != nil {
 		return storedPair{}, err
 	}
-	var limits connection.Limits
+	var limits routing.Limits
 	if err := json.Unmarshal(row.Limits, &limits); err != nil {
 		return storedPair{}, err
 	}

@@ -19,7 +19,8 @@ func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 	cohere := direct(KindOpenAICompatible, "cohere-v2", "https://cohere.example/compatibility/v1")
 	groqBatches := direct(KindOpenAICompatible, "groq-files-batches", "https://groq.example/openai/v1")
 	groqBatches.VendorID = "groq"
-	groq := Config{Kind: KindOpenAICompatible, VendorID: "groq", AuthMode: AuthAPIKey, Endpoint: "https://groq.example/openai/v1"}
+	groq := direct(KindOpenAICompatible, "compatible-chat", "https://groq.example/openai/v1")
+	groq.VendorID = "groq"
 	azureChat := azure("azure-legacy-chat")
 	vertexGemini := vertex("vertex-gemini")
 	vertexBatch := vertex("vertex-batch-prediction")
@@ -27,7 +28,7 @@ func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 	anthropicInvoke := amazon(KindBedrock, "bedrock-anthropic-invoke")
 	knowledge := amazon(KindBedrock, "bedrock-knowledge-bases")
 	sageMaker := amazon(KindSageMaker, "sagemaker-openai-chat")
-	watsonx := Config{Kind: KindWatsonx, AuthMode: AuthIBMIAM, CloudRegion: "us-south", CloudProject: vertexProject}
+	watsonx := Config{Kind: KindWatsonx, AuthMode: AuthIBMIAM, ProfileID: "watsonx-chat", ProfileRevision: ProfileRevision, CloudRegion: "us-south", CloudProject: vertexProject}
 
 	cases := map[string]struct {
 		config                   Config
@@ -84,10 +85,10 @@ func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 		"cohere has no openai generation":               {cohere, "generation", "openai", "unary", false},
 		"groq files and batches serve batches":          {groqBatches, "batch", "openai", "unary", true},
 		"groq files and batches have no embeddings":     {groqBatches, "embeddings", "openai", "unary", false},
-		"automatic groq transcribes":                    {groq, "transcription", "openai", "unary", true},
-		"automatic groq has no embeddings":              {groq, "embeddings", "openai", "unary", false},
-		"automatic watsonx translates anthropic":        {watsonx, "generation", "anthropic", "streaming", true},
-		"automatic watsonx has no embeddings":           {watsonx, "embeddings", "openai", "unary", false},
+		"groq compatible-chat transcribes":              {groq, "transcription", "openai", "unary", true},
+		"groq compatible-chat has no embeddings":        {groq, "embeddings", "openai", "unary", false},
+		"watsonx translates anthropic":                  {watsonx, "generation", "anthropic", "streaming", true},
+		"watsonx has no embeddings":                     {watsonx, "embeddings", "openai", "unary", false},
 		"no profile serves an unknown mode":             {openAI, "generation", "openai", "duplex", false},
 	}
 	for name, tc := range cases {
@@ -103,7 +104,7 @@ func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 func TestCompatibleTranslatedCapabilitiesFollowVendorAndProfile(t *testing.T) {
 	t.Parallel()
 	for _, vendor := range []string{"openai_compatible", "groq", "vllm", "jina", "cohere-native-v2"} {
-		for _, profile := range []string{"", "compatible-chat"} {
+		for _, profile := range []string{"compatible-chat"} {
 			config := Config{Kind: KindOpenAICompatible, VendorID: vendor, ProfileID: profile, ProfileRevision: ProfileRevision}
 			for _, surface := range []string{"anthropic", "gemini", "bedrock"} {
 				t.Run(vendor+"/"+profile+"/"+surface, func(t *testing.T) {

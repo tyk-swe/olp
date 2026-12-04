@@ -176,16 +176,15 @@ export async function simulateRouting(
   input: RoutingSimulationInput,
   signal?: AbortSignal
 ): Promise<RoutingDecision[]> {
-  const operation = {
+  const operation: Schemas['SimulationRequest']['operation'] = {
     operation: 'generation',
     request: {
       route: input.route,
-      // Provider validation requires a real message shape even for a dry run.
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
       parameters: { stream: false },
       tools: []
     }
-  } as unknown as Schemas['SimulationRequest']['operation'];
+  };
   const response = await apiClient.POST('/api/v1/routing/simulate', {
     body: {
       operation,

@@ -27,6 +27,7 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/healthprobes"
@@ -175,11 +176,9 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	credentialVersion := 1
 	slot := routing.Slot{ID: g.slotID, Name: "default", Enabled: true, Weight: 1, CredentialID: &g.credentialID, CredentialVersion: &credentialVersion}
 	kind, endpoint := cmp.Or(plan.kind, "openai"), upstream.URL+cmp.Or(plan.version, "/v1")
-	profileRevision := ""
-	if plan.profile != "" {
-		profileRevision = connectors.ProfileRevision
-	}
-	providerConfig := encoded(t, map[string]any{"kind": kind, "endpoint": endpoint, "auth_mode": "api_key", "deployment": plan.model, "profile_id": plan.profile, "profile_revision": profileRevision, "options": map[string]any{"network": network, "operation_defaults": plan.defaults}})
+	profile := cmp.Or(plan.profile, defaultStoredProfile(kind))
+	profileRevision := connectors.ProfileRevision
+	providerConfig := encoded(t, map[string]any{"kind": kind, "endpoint": endpoint, "auth_mode": "api_key", "deployment": plan.model, "profile_id": profile, "profile_revision": profileRevision, "options": map[string]any{"network": network, "operation_defaults": plan.defaults}})
 	modes := []string{"unary"}
 	if plan.streams {
 		modes = []string{"unary", "streaming"}
@@ -210,9 +209,16 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	snapshot := &routing.Snapshot{
 		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
 		Providers: map[string]routing.Provider{fixture.providerID: {
-			ID: fixture.providerID, Name: "listed", Kind: connectors.Kind(kind), VendorID: plan.vendor, Enabled: true, ProfileID: plan.profile, ProfileRevision: profileRevision, Network: network,
+			ID: fixture.providerID, Name: "listed", Enabled: true,
+			Identity: providerconfig.Identity[string]{
+				Kind: connectors.Kind(kind), ProfileID: profile, ProfileRevision: profileRevision,
+				Endpoint: endpoint, AuthMode: "api_key", Deployment: plan.model,
+			},
+			Options: providerconfig.Options[string]{
+				VendorID: plan.vendor, Network: network, OperationDefaults: plan.defaults,
+			},
 			ActiveCredential: &g.credentialID, RevisionID: g.providerRevisionID, Capabilities: capabilities,
-			Endpoint: endpoint, AuthMode: "api_key", Slots: []routing.Slot{slot}, Deployment: plan.model, HealthProbe: plan.probe, Limits: plan.limits, OperationDefaults: plan.defaults,
+			Slots: []routing.Slot{slot}, HealthProbe: plan.probe, Limits: plan.limits,
 		}},
 		Routes: map[string]routing.Route{plan.slug: {
 			ID: routeID, Slug: plan.slug, Operations: plan.operations, OverallTimeout: 5000, MaxAttempts: 3,
@@ -457,7 +463,7 @@ func (g *storedGateway) send(t *testing.T, method, path string, headers map[stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	raw, _ := io.ReadAll(response.Body)
 	if response.StatusCode != want {
 		t.Fatalf("%s %s with %v = %d, want %d: %s", method, path, headers, response.StatusCode, want, raw)
@@ -532,4 +538,25 @@ func (p *storeProvider) status(request string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.statuses[request]
+}
+
+func defaultStoredProfile(kind string) string {
+	switch connectors.Kind(kind) {
+	case connectors.KindOpenAI:
+		return "openai-responses"
+	case connectors.KindOpenAICompatible:
+		return "compatible-chat"
+	case connectors.KindAnthropic:
+		return "anthropic-messages"
+	case connectors.KindGemini:
+		return "gemini-generation"
+	case connectors.KindAzureOpenAI:
+		return "azure-legacy-responses"
+	case connectors.KindVertexAI:
+		return "vertex-gemini"
+	case connectors.KindBedrock:
+		return "bedrock-converse"
+	default:
+		return "openai-responses"
+	}
 }

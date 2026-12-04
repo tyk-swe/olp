@@ -19,9 +19,13 @@ import (
 )
 
 type identity = providerconfig.Identity[*string]
+type providerOptions = providerconfig.Options[*string]
 
 func openAI(options Options) Configuration {
-	return Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey}, Options: options}
+	return Configuration{
+		Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision},
+		Options:  options,
+	}
 }
 
 type installedPlugin []byte
@@ -47,11 +51,11 @@ func refusal(err error) (string, bool) {
 
 func TestPrepareCompletesAUsableConnection(t *testing.T) {
 	prepared, err := prepare(t, Configuration{
-		Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders},
+		Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision},
 		Options: Options{
-			CredentialHeaders: []string{" x-tenant-key "},
-			Limits:            &Limits{RequestsPerMinute: new(int64(60)), Supply: routing.Supply{PriorityShares: &routing.Shares{Critical: 40, High: 30, Normal: 20, Low: 10}, SaturationPercent: new(int64(80))}},
-			Commitment:        &routing.Commitment{Amount: "250.00", Period: "month"},
+			Options:    providerOptions{CredentialHeaders: []string{" x-tenant-key "}},
+			Limits:     &routing.Limits{RequestsPerMinute: new(int64(60)), Supply: routing.Supply{PriorityShares: &routing.Shares{Critical: 40, High: 30, Normal: 20, Low: 10}, SaturationPercent: new(int64(80))}},
+			Commitment: &routing.Commitment{Amount: "250.00", Period: "month"},
 		},
 	})
 	if err != nil {
@@ -70,7 +74,7 @@ func TestPrepareCompletesAUsableConnection(t *testing.T) {
 }
 
 func TestPrepareCarriesSplitTokenLimitsIntoServing(t *testing.T) {
-	prepared, err := prepare(t, openAI(Options{Limits: &Limits{
+	prepared, err := prepare(t, openAI(Options{Limits: &routing.Limits{
 		InputTokensPerMinute: new(int64(400_000)), OutputTokensPerMinute: new(int64(80_000)),
 	}}))
 	if err != nil {
@@ -124,30 +128,32 @@ func TestPrepareRefusesConnectionsThatCannotBeServedSafely(t *testing.T) {
 		configuration Configuration
 		refused       string
 	}{
-		"an unknown connector kind":                         {Configuration{Identity: identity{Kind: "telepathy", AuthMode: connectors.AuthAPIKey, Endpoint: new("https://upstream.example")}}, "provider_kind_unavailable"},
-		"caller credentials only the gateway could mint":    {Configuration{Identity: identity{Kind: "bedrock", AuthMode: "default_chain", CredentialSource: "caller", CloudRegion: new("us-east-1")}}, "configuration.credential_source"},
-		"an authentication mode the connector lacks":        {Configuration{Identity: identity{Kind: "openai", AuthMode: "default_chain"}}, "configuration.auth_mode"},
-		"no endpoint where the connector has no default":    {Configuration{Identity: identity{Kind: "azure_openai", AuthMode: connectors.AuthAPIKey, Deployment: new("gpt"), APIVersion: new("2024-10-21")}}, "configuration.endpoint"},
-		"a loopback endpoint":                               {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, Endpoint: new("https://127.0.0.1/v1")}}, "configuration.endpoint"},
-		"a cloud metadata endpoint":                         {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, Endpoint: new("https://169.254.169.254/v1")}}, "configuration.endpoint"},
-		"a plain HTTP endpoint":                             {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, Endpoint: new("http://upstream.example/v1")}}, "configuration.endpoint"},
-		"cloud context on a connector without one":          {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, CloudRegion: new("us-east-1")}}, "configuration"},
-		"credential headers outside the headers mode":       {openAI(Options{CredentialHeaders: []string{"X-Tenant-Key"}}), "configuration.options.credential_headers"},
-		"the headers mode without a header":                 {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders}}, "configuration.options.credential_headers"},
-		"a credential header that reframes the request":     {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders}, Options: Options{CredentialHeaders: []string{"Transfer-Encoding"}}}, "configuration.options.credential_headers"},
-		"a credential header reserved for the gateway":      {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders}, Options: Options{CredentialHeaders: []string{"X-Olp-Tenant"}}}, "configuration.options.credential_headers"},
-		"a vendor served by another connector":              {openAI(Options{VendorID: new(vendors.DefaultFor("anthropic"))}), "configuration.options.vendor_id"},
-		"a vendor nobody knows":                             {openAI(Options{VendorID: new("telepathy")}), "configuration.options.vendor_id"},
-		"model metadata that is not an object":              {openAI(Options{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`null`)}}), "configuration.options.models"},
-		"a network credential that is not a canonical UUID": {openAI(Options{Network: &egress.ConnectionOptions{CredentialID: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"}}), "configuration.options.network.credential_id"},
-		"plugin options on a built-in connector":            {openAI(Options{PluginOptions: map[string]string{"region": "eu"}}), "configuration.options.plugin_options"},
+		"an unknown connector kind":                         {Configuration{Identity: identity{Kind: "telepathy", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://upstream.example")}}, "provider_kind_unavailable"},
+		"missing profile identity":                          {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey}}, "configuration.profile_id"},
+		"missing profile revision":                          {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat"}}, "configuration.profile_revision"},
+		"caller credentials only the gateway could mint":    {Configuration{Identity: identity{Kind: "bedrock", AuthMode: "default_chain", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CredentialSource: "caller", CloudRegion: new("us-east-1")}}, "configuration.credential_source"},
+		"an authentication mode the connector lacks":        {Configuration{Identity: identity{Kind: "openai", AuthMode: "default_chain", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}}, "configuration.auth_mode"},
+		"no endpoint where the connector has no default":    {Configuration{Identity: identity{Kind: "azure_openai", AuthMode: connectors.AuthAPIKey, ProfileID: "azure-legacy-chat", ProfileRevision: connectors.ProfileRevision, Deployment: new("gpt"), APIVersion: new("2024-10-21")}}, "configuration.endpoint"},
+		"a loopback endpoint":                               {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://127.0.0.1/v1")}}, "configuration.endpoint"},
+		"a cloud metadata endpoint":                         {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://169.254.169.254/v1")}}, "configuration.endpoint"},
+		"a plain HTTP endpoint":                             {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("http://upstream.example/v1")}}, "configuration.endpoint"},
+		"cloud context on a connector without one":          {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, CloudRegion: new("us-east-1")}}, "configuration"},
+		"credential headers outside the headers mode":       {openAI(Options{Options: providerOptions{CredentialHeaders: []string{"X-Tenant-Key"}}}), "configuration.options.credential_headers"},
+		"the headers mode without a header":                 {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}}, "configuration.options.credential_headers"},
+		"a credential header that reframes the request":     {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, Options: Options{Options: providerOptions{CredentialHeaders: []string{"Transfer-Encoding"}}}}, "configuration.options.credential_headers"},
+		"a credential header reserved for the gateway":      {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, Options: Options{Options: providerOptions{CredentialHeaders: []string{"X-Olp-Tenant"}}}}, "configuration.options.credential_headers"},
+		"a vendor served by another connector":              {openAI(Options{Options: providerOptions{VendorID: new(vendors.DefaultFor("anthropic"))}}), "configuration.options.vendor_id"},
+		"a vendor nobody knows":                             {openAI(Options{Options: providerOptions{VendorID: new("telepathy")}}), "configuration.options.vendor_id"},
+		"model metadata that is not an object":              {openAI(Options{Options: providerOptions{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`null`)}}}), "configuration.options.models"},
+		"a network credential that is not a canonical UUID": {openAI(Options{Options: providerOptions{Network: &egress.ConnectionOptions{CredentialID: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"}}}), "configuration.options.network.credential_id"},
+		"plugin options on a built-in connector":            {openAI(Options{Options: providerOptions{PluginOptions: map[string]string{"region": "eu"}}}), "configuration.options.plugin_options"},
 		"a commitment that owes nothing":                    {openAI(Options{Commitment: &routing.Commitment{Amount: "0.00", Period: "month"}}), "configuration.options.commitment.amount"},
 		"a commitment over an unknown period":               {openAI(Options{Commitment: &routing.Commitment{Amount: "250.00", Period: "year"}}), "configuration.options.commitment.period"},
-		"a negative request limit":                          {openAI(Options{Limits: &Limits{RequestsPerMinute: new(int64(-1))}}), "configuration.options.limits"},
-		"a negative input token limit":                      {openAI(Options{Limits: &Limits{InputTokensPerMinute: new(int64(-1))}}), "configuration.options.limits"},
-		"a zero output token limit":                         {openAI(Options{Limits: &Limits{OutputTokensPerMinute: new(int64(0))}}), "configuration.options.limits"},
-		"priority shares with no quota to divide":           {openAI(Options{Limits: &Limits{Supply: routing.Supply{PriorityShares: shares, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
-		"priority shares that leave part of the quota out":  {openAI(Options{Limits: &Limits{RequestsPerMinute: new(int64(60)), Supply: routing.Supply{PriorityShares: &routing.Shares{Critical: 50}, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
+		"a negative request limit":                          {openAI(Options{Limits: &routing.Limits{RequestsPerMinute: new(int64(-1))}}), "configuration.options.limits"},
+		"a negative input token limit":                      {openAI(Options{Limits: &routing.Limits{InputTokensPerMinute: new(int64(-1))}}), "configuration.options.limits"},
+		"a zero output token limit":                         {openAI(Options{Limits: &routing.Limits{OutputTokensPerMinute: new(int64(0))}}), "configuration.options.limits"},
+		"priority shares with no quota to divide":           {openAI(Options{Limits: &routing.Limits{Supply: routing.Supply{PriorityShares: shares, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
+		"priority shares that leave part of the quota out":  {openAI(Options{Limits: &routing.Limits{RequestsPerMinute: new(int64(60)), Supply: routing.Supply{PriorityShares: &routing.Shares{Critical: 50}, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -164,34 +170,38 @@ func storedInputs() map[string]Configuration {
 	ends := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	return map[string]Configuration{
 		"null-rich-openai": openAI(Options{}),
-		"limits-supply": {Identity: identity{Kind: connectors.KindAnthropic, AuthMode: connectors.AuthAPIKey}, Options: Options{Limits: &Limits{
+		"limits-supply": {Identity: identity{Kind: connectors.KindAnthropic, AuthMode: connectors.AuthAPIKey, ProfileID: "anthropic-messages", ProfileRevision: connectors.ProfileRevision}, Options: Options{Limits: &routing.Limits{
 			MaxConcurrency: new(int64(4)), RequestsPerMinute: new(int64(60)), TokensPerMinute: new(int64(100000)),
 			Supply: routing.Supply{DailyCostLimit: new("10.00"), MonthlyCostLimit: new("200"), PriorityShares: &routing.Shares{Critical: 40, High: 30, Normal: 20, Low: 10}, SaturationPercent: new(int64(80))},
 		}}},
-		"commitment": {Identity: identity{Kind: connectors.KindBedrock, AuthMode: "default_chain", CloudRegion: new("us-east-1")},
+		"commitment": {Identity: identity{Kind: connectors.KindBedrock, AuthMode: "default_chain", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CloudRegion: new("us-east-1")},
 			Options: Options{Commitment: &routing.Commitment{ID: "commitment-1", EffectiveAt: &effective, EndsAt: &ends, Amount: " 1200.50 ", Period: "month"}}},
-		"health-probe": {Identity: identity{Kind: connectors.KindGemini, AuthMode: connectors.AuthAPIKey},
-			Options: Options{HealthProbe: &routing.HealthProbe{IntervalSeconds: 300}, Models: map[string]json.RawMessage{"gemini-2.5-flash": json.RawMessage(`{"context_length":1048576}`)}}},
+		"health-probe": {Identity: identity{Kind: connectors.KindGemini, AuthMode: connectors.AuthAPIKey, ProfileID: "gemini-generation", ProfileRevision: connectors.ProfileRevision},
+			Options: Options{Options: providerOptions{Models: map[string]json.RawMessage{"gemini-2.5-flash": json.RawMessage(`{"context_length":1048576}`)}}, HealthProbe: &routing.HealthProbe{IntervalSeconds: 300}}},
 		"azure-deployment": {Identity: identity{Kind: connectors.KindAzureOpenAI, AuthMode: connectors.AuthAPIKey, ProfileID: "azure-legacy-chat", ProfileRevision: connectors.ProfileRevision,
 			Endpoint: new("https://example.openai.azure.com"), Deployment: new("chat-deployment"), APIVersion: new("2024-10-21")},
 			Options: Options{
-				Network:           &egress.ConnectionOptions{CredentialID: "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f", ConnectTimeoutMS: new(int64(2000)), MaxConnsPerHost: new(8)},
-				SemanticHeaders:   map[string]string{"OpenAI-Beta": "assistants=v2"},
-				QuerySettings:     map[string]string{"api-version": "2024-10-21"},
-				OperationDefaults: map[string]connectors.DefaultSet{"generation": {Dialect: "openai-chat", Values: map[string]json.RawMessage{"temperature": json.RawMessage(`0.2`)}}},
-				Bindings:          map[string]connectors.Binding{"gpt-4o": {Deployment: "gpt-4o-deployment", PrincipalID: "principal-1", Snapshot: "2024-08-06", ResourceScope: "scope-1"}},
-				Models:            map[string]json.RawMessage{"gpt-4o": json.RawMessage(`{"context_length":128000}`)},
+				Options: providerOptions{
+					Network:           &egress.ConnectionOptions{CredentialID: "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f", ConnectTimeoutMS: new(int64(2000)), MaxConnsPerHost: new(8)},
+					SemanticHeaders:   map[string]string{"OpenAI-Beta": "assistants=v2"},
+					QuerySettings:     map[string]string{"api-version": "2024-10-21"},
+					OperationDefaults: map[string]connectors.DefaultSet{"generation": {Dialect: "openai-chat", Values: map[string]json.RawMessage{"temperature": json.RawMessage(`0.2`)}}},
+					Bindings:          map[string]connectors.Binding{"gpt-4o": {Deployment: "gpt-4o-deployment", PrincipalID: "principal-1", Snapshot: "2024-08-06", ResourceScope: "scope-1"}},
+					Models:            map[string]json.RawMessage{"gpt-4o": json.RawMessage(`{"context_length":128000}`)},
+				},
 			}},
 		"vertex-batch": {Identity: identity{Kind: connectors.KindVertexAI, AuthMode: "service_account", ProfileID: "vertex-batch-prediction", ProfileRevision: connectors.ProfileRevision,
 			CloudRegion: new("us-central1"), CloudProject: new("acme-project"), BatchStorage: &connectors.BatchStorage{InputURIPrefix: "gs://acme-batch/in/", OutputURIPrefix: "gs://acme-batch/out/"}},
 			Options: Options{
-				TuningDatasetURIPrefixes: []string{"gs://acme-tuning/datasets/"},
-				DocumentURIPrefixes:      []string{"gs://acme-docs/"},
-				QuerySettings:            map[string]string{"$xgafv": "2"},
-				Bindings:                 map[string]connectors.Binding{"gemini-2.5-pro": {Region: "us-central1"}},
+				Options: providerOptions{
+					TuningDatasetURIPrefixes: []string{"gs://acme-tuning/datasets/"},
+					DocumentURIPrefixes:      []string{"gs://acme-docs/"},
+					QuerySettings:            map[string]string{"$xgafv": "2"},
+					Bindings:                 map[string]connectors.Binding{"gemini-2.5-pro": {Region: "us-central1"}},
+				},
 			}},
-		"credential-headers": {Identity: identity{CredentialSource: "caller", Kind: connectors.KindOpenAICompatible, AuthMode: connectors.AuthHeaders, Endpoint: new("https://llm.example.com/v1")},
-			Options: Options{VendorID: new("groq"), CredentialHeaders: []string{"x-tenant-key"}, ParameterDefaults: map[string]json.RawMessage{"temperature": json.RawMessage(`0.5`)}}},
+		"credential-headers": {Identity: identity{CredentialSource: "caller", Kind: connectors.KindOpenAICompatible, AuthMode: connectors.AuthHeaders, ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://llm.example.com/v1")},
+			Options: Options{Options: providerOptions{VendorID: new("groq"), CredentialHeaders: []string{"x-tenant-key"}}}},
 	}
 }
 

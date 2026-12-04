@@ -92,7 +92,7 @@ func (s *Server) observeStreamResponseEvent(ctx context.Context, x *Call, fact *
 		}
 		local = res.ID
 		if backgroundResponseRequested(x.generation.parsed) {
-			if err := attachGenerationHTTP(x, res); err != nil {
+			if err := AttachGenerationHTTP(x, res); err != nil {
 				return &responseLocalRefusal{cause: err}
 			}
 			fact.GenerationUsageDeferred = true
@@ -100,7 +100,7 @@ func (s *Server) observeStreamResponseEvent(ctx context.Context, x *Call, fact *
 		binding.localID = local
 	}
 	commitCtx, stopCommit := ResourceCommitContext(ctx)
-	settleErr := s.ApplyResponseObservation(commitCtx, local, observation)
+	settleErr := s.ObserveStoredResponseUsage(commitCtx, local, observation.Status, observation.Usage, observation.Complete)
 	stopCommit()
 	if settleErr != nil {
 		s.Log.Warn("retained response observation persistence failed", "error", settleErr)
@@ -182,7 +182,7 @@ func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *even
 			if upstream, valid := previous.Text(); valid && upstream != "" {
 				value := "null"
 				commitCtx, stopCommit := ResourceCommitContext(ctx)
-				if local := s.previousResponseLocal(commitCtx, responseNativeIdentity(x, fact, ""), x.pin, upstream); local != "" {
+				if local := s.PreviousResponseLocal(commitCtx, responseNativeIdentity(x, fact, ""), x.pin, upstream); local != "" {
 					value = QuotedResponseID(local)
 				}
 				stopCommit()

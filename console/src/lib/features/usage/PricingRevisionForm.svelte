@@ -2,7 +2,7 @@
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { providerOptions } from '#lib/domain/providers/providerOptions.js';
   import PriceFields from './PriceFields.svelte';
-  import { operationKinds } from './history/api';
+  import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { stateTitle } from '#lib/format.js';
   import type {
     ProviderKind,
@@ -91,7 +91,7 @@
         bind:value={form.operation}
         disabled={!canEdit}
       >
-        {#each operationKinds as option (option)}<option value={option}>
+        {#each OPERATION_KINDS as option (option)}<option value={option}>
             {stateTitle(option)}
           </option>{/each}
       </select>

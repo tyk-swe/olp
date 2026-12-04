@@ -91,7 +91,7 @@ func PrepareInstallation(ctx context.Context, pool *pgxpool.Pool, installation s
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	if err = tx.QueryRow(ctx, "SELECT auth_fingerprint,active_key_version FROM olp.installation WHERE singleton FOR UPDATE").Scan(&fingerprint, &active); err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func (s *Server) begin(r *http.Request) (pgx.Tx, error) {
 		return nil, err
 	}
 	if _, err = tx.Exec(r.Context(), "SELECT id FROM olp.installation WHERE singleton FOR UPDATE"); err != nil {
-		tx.Rollback(context.WithoutCancel(r.Context()))
+		_ = tx.Rollback(context.WithoutCancel(r.Context()))
 		return nil, err
 	}
 	return tx, nil

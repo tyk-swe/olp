@@ -86,14 +86,6 @@ func (t *ToolAliasTable) AliasOf(original string) (string, bool) {
 	return a, ok
 }
 
-func (t *ToolAliasTable) OriginalOf(alias string) (string, bool) {
-	if t == nil {
-		return "", false
-	}
-	orig, ok := t.toOriginal[alias]
-	return orig, ok
-}
-
 func AliasClaudeTools(body []byte, secret string) ([]byte, *ToolAliasTable, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(body, &root); err != nil {

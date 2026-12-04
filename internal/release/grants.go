@@ -45,7 +45,7 @@ func (m *Manager) refreshGrants(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("grants: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	m.mu.RLock()
 	known := m.grants
 	m.mu.RUnlock()

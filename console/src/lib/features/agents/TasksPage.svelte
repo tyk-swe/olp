@@ -57,7 +57,7 @@
                 ?.name ?? task.project_id}
             </td>
             <td>{stateTitle(task.state)}</td>
-            <td>{task.callback_attempts ?? 'Unknown'}</td>
+            <td>{task.callback_attempts}</td>
             <td>{formatDate(task.created_at)}</td>
           </tr>
         {/each}

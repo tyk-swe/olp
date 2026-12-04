@@ -1,11 +1,11 @@
 package routes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"reflect"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -23,20 +23,23 @@ import (
 
 const policyETag = "00000000-0000-0000-0000-000000000000"
 
+type policyView struct {
+	Policy     *routing.Policy `json:"policy"`
+	ETag       string          `json:"etag"`
+	Configured bool            `json:"configured"`
+}
+
 func policyOrDefault(p *routing.Policy) *routing.Policy {
 	if p == nil {
 		return &routing.Policy{}
 	}
 	return p
 }
-func normalizedPolicy(p *routing.Policy) map[string]any {
-	body, _ := json.Marshal(policyOrDefault(p))
-	var result map[string]any
-	_ = json.Unmarshal(body, &result)
-	return result
-}
+
 func SamePolicy(a, b *routing.Policy) bool {
-	return reflect.DeepEqual(normalizedPolicy(a), normalizedPolicy(b))
+	left, _ := json.Marshal(policyOrDefault(a))
+	right, _ := json.Marshal(policyOrDefault(b))
+	return bytes.Equal(left, right)
 }
 
 // policyScope names the policy a request addresses and the operation writing
@@ -130,7 +133,7 @@ func (s *Server) policy(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	if err = s.Access.Pool.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.routing_policies WHERE scope=$1 AND scope_id=$2 AND configured)", scope, id).Scan(&configured); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.Detail(map[string]any{"policy": policyOrDefault(policy), "etag": etag, "configured": configured}, etag), nil
+	return httpkit.Detail(policyView{Policy: policyOrDefault(policy), ETag: etag, Configured: configured}, etag), nil
 }
 func (s *Server) putPolicy(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return s.writePolicy(r, false)
@@ -204,7 +207,7 @@ func (s *Server) writePolicy(r *http.Request, remove bool) (httpkit.Reply, error
 		if remove {
 			action = "routing_policy.delete"
 		}
-		reply := httpkit.Detail(map[string]any{"policy": &policy, "etag": etag, "configured": true}, etag)
+		reply := httpkit.Detail(policyView{Policy: &policy, ETag: etag, Configured: true}, etag)
 		if remove {
 			reply = httpkit.Reply{Status: http.StatusNoContent}
 		}

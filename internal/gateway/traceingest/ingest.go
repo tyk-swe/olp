@@ -171,7 +171,7 @@ func readTraceBody(body io.Reader, encoding string) ([]byte, int) {
 		if err != nil {
 			return nil, http.StatusBadRequest
 		}
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		return readTraceBytes(reader)
 	default:
 		return nil, http.StatusUnsupportedMediaType

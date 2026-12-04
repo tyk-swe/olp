@@ -27,66 +27,37 @@ import (
 )
 
 const (
-	// refreshEvery is how often a worker looks for grants due a refresh, so a
-	// grant whose access token the upstream refused is refreshed within it.
-	refreshEvery = 5 * time.Second
-	// maxRefreshLead bounds how long before its access token expires a grant
-	// is refreshed: a quarter of the token's lifetime, at most this.
-	maxRefreshLead = 10 * time.Minute
-	// A failed refresh is retried after refreshBackoff, doubled for each
-	// failure since the last refresh that succeeded, up to maxRefreshBackoff.
+	refreshEvery      = 5 * time.Second
+	maxRefreshLead    = 10 * time.Minute
 	refreshBackoff    = 30 * time.Second
 	maxRefreshBackoff = 10 * time.Minute
-	// refreshTimeout bounds one grant's refresh, loading its plugin included.
-	refreshTimeout = time.Minute
-	// refreshesPerPass bounds the grants one pass refreshes.
-	refreshesPerPass = 100
-	// maxRefreshFailure bounds the reason a failed refresh records.
+	refreshTimeout    = time.Minute
+	refreshesPerPass  = 100
 	maxRefreshFailure = 1024
-	// Recording a refreshed grant is attempted up to storeAttempts times,
-	// each within storeTimeout, storeBackoff apart and doubling.
-	storeAttempts = 5
-	storeTimeout  = 10 * time.Second
-	storeBackoff  = 250 * time.Millisecond
-	// An abandoned attempt is recoverable only by lapsing the grant, never
-	// by reusing its token. Allow the refresh and every store retry to finish,
-	// with ten seconds for the retries' backoffs and scheduling.
+	storeAttempts     = 5
+	storeTimeout      = 10 * time.Second
+	storeBackoff      = 250 * time.Millisecond
+	// Must exceed refresh + all store retries so an abandoned rotating-token attempt stays fenced until recovery.
 	refreshAttemptLifetime = refreshTimeout + storeAttempts*storeTimeout + 10*time.Second
 )
 
-// refreshLockSeed keys the advisory lock that one grant's refresh holds.
 const refreshLockSeed = int64(0x4f4c505f47524e54)
 
-// errAnotherAccount marks a refresh that renewed another upstream account's
-// authorization than the grant's.
 var errAnotherAccount = errors.New("the refresh authorizes another account than the grant's")
 
 var errRefreshInterrupted = errors.New("the previous refresh's outcome was lost; its refresh token cannot be reused")
 
 var errRefreshNotClaimed = errors.New("the grant no longer accepts a refresh attempt")
 
-// A Refresher refreshes grants ahead of their access tokens' expiry through
-// their plugins, as a worker task that every worker replica runs. A grant's
-// refresh holds a Postgres advisory lock and commits an attempt before
-// dispatch, so even losing that session cannot authorize another use of the
-// same rotating token. The new access token rewrites the secret of the grant's
-// credential version and advances the grant's generation, which gateways poll;
-// the refresh token stays under secrets.ProviderGrantRefresh. A refresh that
-// fails permanently lapses the grant, and a grant that no configuration uses
-// any more is retired rather than refreshed.
 type Refresher struct {
 	Pool         *pgxpool.Pool
 	Keys         *secrets.KeyRing
 	Installation string
-	// Plugins runs each grant's plugin.
-	Plugins *plugins.Host
-	// Egress is the policy of every provider's network path.
-	Egress *egress.Policy
-	Log    *slog.Logger
+	Plugins      *plugins.Host
+	Egress       *egress.Policy
+	Log          *slog.Logger
 }
 
-// Run refreshes the grants due a refresh every few seconds until ctx ends,
-// checkpointing each pass as the grant_refresh worker task.
 func (r *Refresher) Run(ctx context.Context) {
 	var health workerhealth.Execer
 	if r.Pool != nil {
@@ -101,13 +72,6 @@ func (r *Refresher) Run(ctx context.Context) {
 	})
 }
 
-// Pass refreshes the grants due a refresh now, or retires those no
-// configuration uses. A grant another worker is refreshing is left to it. A
-// refresh that fails is recorded on its grant and retried with backoff only
-// when its token is safe to reuse. An ambiguous attempt stays fenced until
-// its recovery deadline, and a permanent failure lapses the grant. The pass
-// fails only when it can't read or record grants. It reports whether it
-// refreshed or retired a grant or recorded a failure.
 func (r *Refresher) Pass(ctx context.Context) (workerhealth.Outcome, bool) {
 	due, err := r.due(ctx)
 	if err != nil {
@@ -126,7 +90,7 @@ func (r *Refresher) Pass(ctx context.Context) (workerhealth.Outcome, bool) {
 		return workerhealth.OutcomeFailure, false
 	}
 	conn := resource.Hijack()
-	defer conn.Close(context.WithoutCancel(ctx))
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	progress := false
 	for _, credentialID := range due {
 		refreshed, err := r.refresh(ctx, conn, credentialID)
@@ -141,11 +105,6 @@ func (r *Refresher) Pass(ctx context.Context) (workerhealth.Outcome, bool) {
 	return workerhealth.OutcomeSuccess, progress
 }
 
-// due returns the credential versions whose grants are due a refresh, the
-// longest due first, and those no configuration uses, which are retired
-// independently of when their next refresh would have been: a grant whose
-// access token carries no expiry is never due at all. In-flight attempts are
-// left alone until their recovery deadline, even if their lock session ends.
 func (r *Refresher) due(ctx context.Context) ([]string, error) {
 	rows, err := r.Pool.Query(ctx, `SELECT g.credential_id::text FROM olp.provider_grants g
 		JOIN olp.provider_credentials c ON c.id=g.credential_id
@@ -157,20 +116,12 @@ func (r *Refresher) due(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// refresh refreshes one grant under its advisory lock, unless another worker
-// holds the lock. It reports whether it refreshed the grant or recorded a
-// failure.
 func (r *Refresher) refresh(ctx context.Context, conn *pgx.Conn, credentialID string) (bool, error) {
 	return WithRefreshLock(ctx, conn, credentialID, false, func() (bool, error) {
 		return r.refreshLocked(ctx, conn, credentialID)
 	})
 }
 
-// using is the configuration a grant refreshes on behalf of, as a column of a
-// query over the grant's credential version c. Selection prefers a published
-// code route, then the provider's active revision, its draft, and finally an
-// retained resource's revision while it is accessible or owes settlement. Each must select the credential and
-// pin its enrolling build and profile. An unused grant is retired.
 const using = `coalesce(
 	(SELECT (v.connections->c.provider_id::text)::json
 	 FROM olp.code_routes r JOIN olp.code_route_revisions v ON v.id=r.latest_revision_id
@@ -195,16 +146,9 @@ const using = `coalesce(
 		AND r.slots @> jsonb_build_array(jsonb_build_object('id',x.slot_id,'credential_id',c.id))
 		ORDER BY x.created_at DESC,x.id DESC LIMIT 1))`
 
-// dueCondition is what makes a grant g, over its credential version c, due: it
-// holds a refresh token, its credential version is not revoked, and it is
-// either due a refresh or unused by any configuration (using) and not
-// mid-attempt.
 const dueCondition = `g.refresh_token_id IS NOT NULL AND c.revoked_at IS NULL
 	AND (g.refresh_at<=now() OR g.refresh_attempt_id IS NULL AND ` + using + ` IS NULL)`
 
-// dueGrant is what refreshing a grant needs: its credential version's
-// provider, plugin, principal and facts, its refresh token's secret, and the
-// configuration it refreshes on behalf of.
 type dueGrant struct {
 	credentialID, providerID, digest, profileID, principal string
 	facts                                                  map[string]string
@@ -214,8 +158,6 @@ type dueGrant struct {
 	configuration                                          refreshConfiguration
 }
 
-// refreshConfiguration is what a grant's refresh reads of its provider's
-// configuration: the profile, the option values and the network path.
 type refreshConfiguration struct {
 	ProfileID string `json:"profile_id"`
 	Options   struct {
@@ -224,10 +166,6 @@ type refreshConfiguration struct {
 	} `json:"options"`
 }
 
-// refreshLocked refreshes a grant this connection holds the lock of, if it
-// is still due or still unused: a worker that refreshed or retired it
-// meanwhile scheduled its next refresh or ended it. It records the outcome
-// on the grant. A grant no configuration uses is retired instead.
 func (r *Refresher) refreshLocked(ctx context.Context, conn *pgx.Conn, credentialID string) (bool, error) {
 	g := dueGrant{credentialID: credentialID}
 	var configuration *refreshConfiguration
@@ -268,8 +206,6 @@ func (r *Refresher) refreshLocked(ctx context.Context, conn *pgx.Conn, credentia
 	return true, r.store(ctx, &g, grant)
 }
 
-// run runs the grant's refresh through its plugin, on behalf of the provider
-// and over its network path, and checks what the refresh returns.
 func (r *Refresher) run(ctx context.Context, conn *pgx.Conn, g *dueGrant) (abi.Grant, error) {
 	token, err := r.Keys.Read(ctx, conn, r.Installation, g.refreshTokenID, secrets.ProviderGrantRefresh)
 	if err != nil {
@@ -300,8 +236,6 @@ func (r *Refresher) run(ctx context.Context, conn *pgx.Conn, g *dueGrant) (abi.G
 	return grant, checkRefreshed(g, grant)
 }
 
-// client returns an HTTP client over the provider's network path, under the
-// egress policy, with the network credential gateways would use.
 func (r *Refresher) client(ctx context.Context, conn *pgx.Conn, g *dueGrant) (*http.Client, error) {
 	network := g.configuration.Options.Network
 	var secret []byte
@@ -314,9 +248,6 @@ func (r *Refresher) client(ctx context.Context, conn *pgx.Conn, g *dueGrant) (*h
 	return r.Egress.ConnectionClient(network, secret, refreshTimeout)
 }
 
-// checkRefreshed checks what a plugin's refresh returned: an access token OLP
-// can hold and place, for the grant's own account. A refresh may leave out the
-// principal and facts, but any it reports are the grant's.
 func checkRefreshed(g *dueGrant, grant abi.Grant) error {
 	if err := validateTokens(grant); err != nil {
 		return fmt.Errorf("the plugin's refresh returned something OLP can't use: %w", err)
@@ -330,17 +261,7 @@ func checkRefreshed(g *dueGrant, grant abi.Grant) error {
 	return nil
 }
 
-// store holds a refreshed grant: its credential version's secret serves the
-// new access token with the grant's facts, a rotated refresh token replaces
-// the spent one, and the grant's generation advances, so gateways reload it
-// on their next poll. A grant that ended during its refresh, such as one an
-// operator revoked, keeps nothing of it.
-//
-// The upstream may have spent the grant's refresh token already, so a refresh
-// whose outcome is lost lapses the grant after its attempt deadline. Recording it
-// therefore outlasts the pass's cancellation, such as a worker's shutdown, and
-// is retried a few times over a new database connection each, should the
-// database or the pass's connection fail.
+// Outlasts pass cancellation so a spent rotating refresh token is not lost on shutdown.
 func (r *Refresher) store(ctx context.Context, g *dueGrant, grant abi.Grant) error {
 	ctx = context.WithoutCancel(ctx)
 	served, err := json.Marshal(connectors.GrantCredential{PluginDigest: g.digest, ProfileID: g.profileID, AccessToken: grant.AccessToken, Facts: g.facts})
@@ -370,9 +291,6 @@ func (r *Refresher) store(ctx context.Context, g *dueGrant, grant abi.Grant) err
 	return nil
 }
 
-// write records a refreshed grant in one transaction, and returns the grant's
-// new generation. It fails with pgx.ErrNoRows when the grant no longer holds
-// the attempt that dispatched its refresh token.
 func (r *Refresher) write(ctx context.Context, g *dueGrant, served []byte, refreshToken string, expires, refreshAt *time.Time) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
@@ -397,10 +315,6 @@ func (r *Refresher) write(ctx context.Context, g *dueGrant, served []byte, refre
 	return generation, err
 }
 
-// fail records a failed refresh on its grant. A transient failure is retried
-// after a backoff only when OLP knows the token was not spent. Otherwise the
-// attempt stays fenced until its recovery deadline. A permanent failure
-// lapses the grant.
 func (r *Refresher) fail(ctx context.Context, conn *pgx.Conn, g *dueGrant, failure error) error {
 	reason := clip(failure.Error(), maxRefreshFailure)
 	if !permanent(failure) {
@@ -426,8 +340,6 @@ func (r *Refresher) fail(ctx context.Context, conn *pgx.Conn, g *dueGrant, failu
 	return err
 }
 
-// endGrant runs end, which ends a due grant, lapsing or retiring it, in a
-// transaction on conn, and reports whether the grant ended.
 func endGrant(ctx context.Context, conn *pgx.Conn, g *dueGrant, end func(context.Context, pgx.Tx, *dueGrant) (bool, error)) (bool, error) {
 	var done bool
 	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) (err error) {
@@ -437,8 +349,6 @@ func endGrant(ctx context.Context, conn *pgx.Conn, g *dueGrant, end func(context
 	return done && err == nil, err
 }
 
-// backoff is how long a grant's refresh waits after its failures-th failure
-// in a row.
 func backoff(failures int) time.Duration {
 	if failures > 10 {
 		return maxRefreshBackoff
@@ -446,12 +356,6 @@ func backoff(failures int) time.Duration {
 	return min(refreshBackoff<<(failures-1), maxRefreshBackoff)
 }
 
-// schedule returns when an access token that lasts expiresIn seconds from now
-// expires, and when a refreshable grant holding it is refreshed: a quarter of
-// the token's lifetime before it expires, at most maxRefreshLead before. When
-// the upstream did not say how long the token lasts, or the grant can't be
-// refreshed, no refresh is scheduled; a gateway that sees the upstream refuse
-// the token requests one.
 func schedule(now time.Time, expiresIn int64, refreshable bool) (expires, refresh *time.Time) {
 	if expiresIn <= 0 {
 		return nil, nil
@@ -464,8 +368,6 @@ func schedule(now time.Time, expiresIn int64, refreshable bool) (expires, refres
 	return expires, refresh
 }
 
-// clip cuts text to valid UTF-8 of at most limit bytes, on a character
-// boundary.
 func clip(text string, limit int) string {
 	text = strings.ToValidUTF8(text, "")
 	if len(text) <= limit {

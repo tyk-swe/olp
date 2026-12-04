@@ -19,7 +19,15 @@ it('retries publication refresh after a saved write without submitting the write
     draft: {
       project_id: 'project',
       name: 'Original',
-      prompt: { template: 'Hello', variables: [] }
+      prompt: {
+        messages: [{ role: 'user', content: 'Hello' }],
+        variable_schema: {
+          type: 'object',
+          properties: {},
+          required: [],
+          additionalProperties: false
+        }
+      }
     }
   };
   const writes = vi.fn();

@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/providerinvoke"
 )
 
 func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) error {
@@ -59,7 +60,7 @@ func (sw *streamWriter) emit(frame []byte) error {
 func (sw *streamWriter) write(event string, data []byte, limited bool) error {
 	chunk := int64(len(event) + len(data) + len("event: \ndata: \n\n"))
 	if limited && sw.total+chunk > sw.maxTotal {
-		return kernel.ErrResponseTooLarge
+		return providerinvoke.ErrResponseTooLarge
 	}
 	if sw.rc == nil {
 		sw.rc = http.NewResponseController(sw.w)

@@ -27,7 +27,10 @@ func clonePrompt(value *prompts.Definition, normalize bool) *prompts.Definition 
 		return nil
 	}
 	cloned := value.Clone()
-	return &prompts.Definition{Template: cloned.Template, Variables: cloneSlice(cloned.Variables, normalize), Messages: cloned.Messages, VariableSchema: cloned.VariableSchema, DefaultParameters: cloned.DefaultParameters}
+	if cloned.VariableSchema != nil {
+		cloned.VariableSchema.Required = cloneSlice(cloned.VariableSchema.Required, normalize)
+	}
+	return &prompts.Definition{Messages: cloneSlice(cloned.Messages, normalize), VariableSchema: cloned.VariableSchema, DefaultParameters: cloned.DefaultParameters}
 }
 func cloneAgent(value *Definition, normalize bool) *Definition {
 	if value == nil {

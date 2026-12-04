@@ -20,8 +20,7 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run(
     ],
     invalid: [
       { code: "import './setup.js';", errors: dropped },
-      { code: "import '#lib/telemetry.js';", errors: dropped },
-      { code: "import '$lib/Widget.svelte';", errors: dropped }
+      { code: "import '#lib/telemetry.js';", errors: dropped }
     ]
   }
 );

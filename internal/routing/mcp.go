@@ -25,13 +25,11 @@ type MCPTransport string
 
 const (
 	MCPStreamableHTTP MCPTransport = "streamable_http"
-	MCPLegacySSE      MCPTransport = "sse"
 	MCPStdio          MCPTransport = "stdio"
-	MCPLegacyProtocol              = "2024-11-05"
 )
 
 func (t MCPTransport) Valid() bool {
-	return t == MCPStreamableHTTP || t == MCPLegacySSE || t == MCPStdio
+	return t == MCPStreamableHTTP || t == MCPStdio
 }
 
 func (t MCPTransport) OrDefault() MCPTransport {

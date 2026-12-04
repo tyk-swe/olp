@@ -172,7 +172,7 @@ func (s *service) seedPromotion(owner *harness.Caller, fixture canaryFixture) (*
 	}
 	bedrock := s.Want(operator, "POST", "/api/v1/providers", map[string]any{
 		"name": "promotion-bedrock", "project_id": fixture.project,
-		"configuration": map[string]any{"kind": "bedrock", "auth_mode": "default_chain", "cloud_region": "us-east-1"},
+		"configuration": map[string]any{"kind": "bedrock", "auth_mode": "default_chain", "profile_id": "bedrock-converse", "profile_revision": "1", "cloud_region": "us-east-1"},
 	}, harness.Idempotent(), http.StatusCreated)
 	s.Want(operator, "PUT", "/api/v1/providers/"+bedrock["id"].(string)+"/billing-import", map[string]any{
 		"credential": map[string]any{"auth_mode": "workload"},

@@ -1,17 +1,5 @@
-// Command oauth-client-credentials is a template for a provider plugin whose
-// upstream authenticates API calls with short-lived access tokens issued to
-// OAuth 2.0 clients by the client credentials grant (RFC 6749, section 4.4).
-//
-// The operator enrolls a grant by pasting the client's ID and secret as
-// CLIENT_ID:CLIENT_SECRET. The plugin exchanges them for an access token,
-// which OLP's gateways send as a bearer token, and exchanges them again
-// before the token expires: the client credentials are the grant's refresh
-// token, which OLP stores encrypted and never hands to a gateway.
-//
-// Copy this directory, replace the constants below with your upstream's, and
-// build it as a WASI reactor:
-//
-//	GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
+// Build as a WASI reactor:
+// GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
 package main
 
 import (
@@ -25,21 +13,13 @@ import (
 	"github.com/tyk-swe/olp/plugin"
 )
 
-// Replace these with your upstream's.
 const (
-	// api is the upstream's API base URL, which the dialect's paths extend.
-	api = "https://api.example.com/v1"
-	// tokenEndpoint is the authorization server's token endpoint.
+	api           = "https://api.example.com/v1"
 	tokenEndpoint = "https://login.example.com/oauth2/token"
-	// clientsPage is where an operator creates a client and copies its
-	// credentials, at one of the plugin's origins.
-	clientsPage = "https://login.example.com/clients"
-	// scope is the scope the access token needs, or empty for the client's
-	// default.
-	scope = "inference"
+	clientsPage   = "https://login.example.com/clients"
+	scope         = "inference"
 )
 
-// fetch reaches the authorization server; tests replace it.
 var fetch = plugin.Fetch
 
 type clientCredentials struct{}
@@ -62,27 +42,20 @@ func (clientCredentials) Manifest() plugin.Manifest {
 	}
 }
 
-// StartGrant sends the operator to the page that issues client credentials.
 func (clientCredentials) StartGrant(context.Context, plugin.GrantStart) (plugin.GrantAuthorization, error) {
 	return plugin.GrantAuthorization{URL: clientsPage}, nil
 }
 
-// ExchangeGrant exchanges the pasted CLIENT_ID:CLIENT_SECRET for a grant.
 func (clientCredentials) ExchangeGrant(ctx context.Context, exchange plugin.GrantExchange) (plugin.Grant, error) {
 	return issue(ctx, strings.TrimSpace(exchange.Input))
 }
 
-// RefreshGrant runs the client credentials grant again: the grant's refresh
-// token is the client credentials.
 func (clientCredentials) RefreshGrant(ctx context.Context, refresh plugin.GrantRefresh) (plugin.Grant, error) {
 	grant, err := issue(ctx, refresh.RefreshToken)
-	// A refresh keeps the refresh token it was given.
 	grant.RefreshToken = ""
 	return grant, err
 }
 
-// issue requests an access token for the client credentials, sent with HTTP
-// Basic authentication as RFC 6749 recommends.
 func issue(ctx context.Context, credentials string) (plugin.Grant, error) {
 	id, secret, ok := strings.Cut(credentials, ":")
 	if !ok || id == "" || secret == "" {

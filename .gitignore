@@ -5,7 +5,6 @@ __pycache__/
 /console/build/
 /console/node_modules/
 /console/.svelte-kit/
-/deploy/secrets/
 
 .env
 .env.*

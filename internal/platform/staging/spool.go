@@ -221,7 +221,7 @@ func (s *Spool) Put(ctx context.Context, upload Upload) (*Artifact, error) {
 	buffer := make([]byte, readChunkBytes)
 	for {
 		if err = ctx.Err(); err != nil {
-			file.Close()
+			_ = file.Close()
 			pending.abort(err)
 			return nil, ErrUnavailable
 		}
@@ -230,12 +230,12 @@ func (s *Spool) Put(ctx context.Context, upload Upload) (*Artifact, error) {
 			chunk := buffer[:n]
 			next := written + int64(n)
 			if next < written || next > upload.MaximumLength {
-				file.Close()
+				_ = file.Close()
 				pending.abort(nil)
 				return nil, &TooLargeError{Maximum: upload.MaximumLength}
 			}
 			if !pending.reserve(int64(n)) {
-				file.Close()
+				_ = file.Close()
 				pending.abort(nil)
 				return nil, ErrUnavailable
 			}
@@ -245,7 +245,7 @@ func (s *Spool) Put(ctx context.Context, upload Upload) (*Artifact, error) {
 				err = io.ErrShortWrite
 			}
 			if err != nil {
-				file.Close()
+				_ = file.Close()
 				pending.abort(err)
 				return nil, ErrUnavailable
 			}
@@ -256,7 +256,7 @@ func (s *Spool) Put(ctx context.Context, upload Upload) (*Artifact, error) {
 			break
 		}
 		if readErr != nil {
-			file.Close()
+			_ = file.Close()
 			pending.abort(readErr)
 			return nil, fmt.Errorf("%w: %w: %w", ErrUnavailable, ErrSourceRead, readErr)
 		}
@@ -470,6 +470,6 @@ func (s *Spool) Close() error {
 	for _, job := range pending {
 		s.releaseFile(job.bytes)
 	}
-	defer s.owner.Close()
+	defer func() { _ = s.owner.Close() }()
 	return os.RemoveAll(s.root)
 }

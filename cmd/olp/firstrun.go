@@ -94,7 +94,7 @@ func writeMissing(dir string, file generatedFile, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("cannot create %s: %w", target, err)
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, writeErr := tmp.WriteString(file.contents + "\n")
 	if err := errors.Join(writeErr, tmp.Chmod(file.mode), tmp.Sync(), tmp.Close()); err != nil {
 		return fmt.Errorf("cannot write %s: %w", target, err)
@@ -124,7 +124,7 @@ func syncSecretDirectory(path string) error {
 	if err != nil {
 		return fmt.Errorf("cannot open secret directory: %w", err)
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	if err := dir.Sync(); err != nil {
 		return fmt.Errorf("cannot sync secret directory: %w", err)
 	}

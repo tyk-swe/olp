@@ -37,7 +37,7 @@ func (a *codeAttempt) meterPaidResponse(response *http.Response) (*http.Response
 	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
 	encoding := response.Header.Get("Content-Encoding")
 	go func() {
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		defer panics.Recover(a.forwarder.log, "paid usage meter", func(error) { observed <- paidUsageObservation{} })
 		observed <- readPaidUsage(reader, a.paid.family, streaming, encoding, a.paid.route.Slug)
 	}()

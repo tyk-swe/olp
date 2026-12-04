@@ -105,12 +105,12 @@ func FreeAddresses(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer public.Close()
+	defer func() { _ = public.Close() }()
 	private, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer private.Close()
+	defer func() { _ = private.Close() }()
 	return public.Addr().String(), private.Addr().String()
 }
 
@@ -156,7 +156,7 @@ func StartProcessAttempt(t *testing.T, pool *pgxpool.Pool, env Environment, addr
 		return string(content)
 	}
 	stopChild := func() {
-		defer logFile.Close()
+		defer func() { _ = logFile.Close() }()
 		if t.Failed() {
 			t.Logf("olp log:\n%s", dumpLog())
 		}
@@ -168,8 +168,8 @@ func StartProcessAttempt(t *testing.T, pool *pgxpool.Pool, env Environment, addr
 			}
 		case <-time.After(10 * time.Second):
 			_ = command.Process.Kill()
-			<-exited
-			t.Errorf("olp did not stop within its shutdown limit")
+			err := <-exited
+			t.Errorf("olp did not stop within its shutdown limit: %v", err)
 		}
 	}
 	client := http.Client{Timeout: time.Second}
@@ -194,7 +194,7 @@ func StartProcessAttempt(t *testing.T, pool *pgxpool.Pool, env Environment, addr
 		}
 		response, err := client.Get("http://" + private + "/health/live")
 		if err == nil {
-			response.Body.Close()
+			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
 				t.Cleanup(stopChild)
 				return &Service{T: t, Pool: pool, Origin: origin, Env: env}
@@ -250,7 +250,7 @@ func (s *Service) TryDo(c *Caller, method, path string, body any, headers map[st
 	if err != nil {
 		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	raw, err := io.ReadAll(response.Body)
 	if err != nil {
 		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)

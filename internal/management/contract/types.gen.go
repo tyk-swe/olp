@@ -151,15 +151,12 @@ func (e AdmissionPriority) Valid() bool {
 
 // Defines values for AgentDefinitionProtocol.
 const (
-	A2a030 AgentDefinitionProtocol = "a2a-0.3.0"
 	A2a100 AgentDefinitionProtocol = "a2a-1.0.0"
 )
 
 // Valid indicates whether the value is a known member of the AgentDefinitionProtocol enum.
 func (e AgentDefinitionProtocol) Valid() bool {
 	switch e {
-	case A2a030:
-		return true
 	case A2a100:
 		return true
 	default:
@@ -2095,7 +2092,6 @@ func (e ConfigurationGuardrailPolicyEntryEntriesPhase) Valid() bool {
 
 // Defines values for ConfigurationMCPServerTransport.
 const (
-	ConfigurationMCPServerTransportSse            ConfigurationMCPServerTransport = "sse"
 	ConfigurationMCPServerTransportStdio          ConfigurationMCPServerTransport = "stdio"
 	ConfigurationMCPServerTransportStreamableHttp ConfigurationMCPServerTransport = "streamable_http"
 )
@@ -2103,8 +2099,6 @@ const (
 // Valid indicates whether the value is a known member of the ConfigurationMCPServerTransport enum.
 func (e ConfigurationMCPServerTransport) Valid() bool {
 	switch e {
-	case ConfigurationMCPServerTransportSse:
-		return true
 	case ConfigurationMCPServerTransportStdio:
 		return true
 	case ConfigurationMCPServerTransportStreamableHttp:
@@ -2947,7 +2941,6 @@ func (e CreateGuardrailRequestType) Valid() bool {
 
 // Defines values for CreateMCPServerRequestTransport.
 const (
-	CreateMCPServerRequestTransportSse            CreateMCPServerRequestTransport = "sse"
 	CreateMCPServerRequestTransportStdio          CreateMCPServerRequestTransport = "stdio"
 	CreateMCPServerRequestTransportStreamableHttp CreateMCPServerRequestTransport = "streamable_http"
 )
@@ -2955,8 +2948,6 @@ const (
 // Valid indicates whether the value is a known member of the CreateMCPServerRequestTransport enum.
 func (e CreateMCPServerRequestTransport) Valid() bool {
 	switch e {
-	case CreateMCPServerRequestTransportSse:
-		return true
 	case CreateMCPServerRequestTransportStdio:
 		return true
 	case CreateMCPServerRequestTransportStreamableHttp:
@@ -3380,6 +3371,33 @@ func (e GatewayExecutionToolClassification) Valid() bool {
 	case GatewayExecutionToolClassificationApprovalRequired:
 		return true
 	case GatewayExecutionToolClassificationReadOnly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GenerationDialect.
+const (
+	GenerationDialectAnthropicMessages     GenerationDialect = "anthropic-messages"
+	GenerationDialectBedrockConverse       GenerationDialect = "bedrock-converse"
+	GenerationDialectGeminiGenerateContent GenerationDialect = "gemini-generate-content"
+	GenerationDialectOpenaiChat            GenerationDialect = "openai-chat"
+	GenerationDialectOpenaiResponses       GenerationDialect = "openai-responses"
+)
+
+// Valid indicates whether the value is a known member of the GenerationDialect enum.
+func (e GenerationDialect) Valid() bool {
+	switch e {
+	case GenerationDialectAnthropicMessages:
+		return true
+	case GenerationDialectBedrockConverse:
+		return true
+	case GenerationDialectGeminiGenerateContent:
+		return true
+	case GenerationDialectOpenaiChat:
+		return true
+	case GenerationDialectOpenaiResponses:
 		return true
 	default:
 		return false
@@ -4573,7 +4591,6 @@ func (e MCPRegisteredCatalogProtocolVersion) Valid() bool {
 
 // Defines values for MCPServerResponseTransport.
 const (
-	MCPServerResponseTransportSse            MCPServerResponseTransport = "sse"
 	MCPServerResponseTransportStdio          MCPServerResponseTransport = "stdio"
 	MCPServerResponseTransportStreamableHttp MCPServerResponseTransport = "streamable_http"
 )
@@ -4581,8 +4598,6 @@ const (
 // Valid indicates whether the value is a known member of the MCPServerResponseTransport enum.
 func (e MCPServerResponseTransport) Valid() bool {
 	switch e {
-	case MCPServerResponseTransportSse:
-		return true
 	case MCPServerResponseTransportStdio:
 		return true
 	case MCPServerResponseTransportStreamableHttp:
@@ -4594,7 +4609,6 @@ func (e MCPServerResponseTransport) Valid() bool {
 
 // Defines values for MCPServerSummaryTransport.
 const (
-	MCPServerSummaryTransportSse            MCPServerSummaryTransport = "sse"
 	MCPServerSummaryTransportStdio          MCPServerSummaryTransport = "stdio"
 	MCPServerSummaryTransportStreamableHttp MCPServerSummaryTransport = "streamable_http"
 )
@@ -4602,8 +4616,6 @@ const (
 // Valid indicates whether the value is a known member of the MCPServerSummaryTransport enum.
 func (e MCPServerSummaryTransport) Valid() bool {
 	switch e {
-	case MCPServerSummaryTransportSse:
-		return true
 	case MCPServerSummaryTransportStdio:
 		return true
 	case MCPServerSummaryTransportStreamableHttp:
@@ -5072,6 +5084,63 @@ func (e ManagementTokenScope) Valid() bool {
 	}
 }
 
+// Defines values for MediaJobLifecycle.
+const (
+	MediaJobLifecycleActive               MediaJobLifecycle = "active"
+	MediaJobLifecycleCreateAmbiguous      MediaJobLifecycle = "create_ambiguous"
+	MediaJobLifecycleCreateCleanupPending MediaJobLifecycle = "create_cleanup_pending"
+	MediaJobLifecycleCreating             MediaJobLifecycle = "creating"
+	MediaJobLifecycleDeletePending        MediaJobLifecycle = "delete_pending"
+	MediaJobLifecycleDeleted              MediaJobLifecycle = "deleted"
+)
+
+// Valid indicates whether the value is a known member of the MediaJobLifecycle enum.
+func (e MediaJobLifecycle) Valid() bool {
+	switch e {
+	case MediaJobLifecycleActive:
+		return true
+	case MediaJobLifecycleCreateAmbiguous:
+		return true
+	case MediaJobLifecycleCreateCleanupPending:
+		return true
+	case MediaJobLifecycleCreating:
+		return true
+	case MediaJobLifecycleDeletePending:
+		return true
+	case MediaJobLifecycleDeleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MediaJobState.
+const (
+	MediaJobStateCancelled MediaJobState = "cancelled"
+	MediaJobStateFailed    MediaJobState = "failed"
+	MediaJobStateQueued    MediaJobState = "queued"
+	MediaJobStateRunning   MediaJobState = "running"
+	MediaJobStateSucceeded MediaJobState = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the MediaJobState enum.
+func (e MediaJobState) Valid() bool {
+	switch e {
+	case MediaJobStateCancelled:
+		return true
+	case MediaJobStateFailed:
+		return true
+	case MediaJobStateQueued:
+		return true
+	case MediaJobStateRunning:
+		return true
+	case MediaJobStateSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MeteringDeliveryLookupOutcome.
 const (
 	MeteringDeliveryLookupOutcomeAccepted              MeteringDeliveryLookupOutcome = "accepted"
@@ -5372,6 +5441,114 @@ const (
 func (e ObservabilityTraceSpanEvidenceEventVersion) Valid() bool {
 	switch e {
 	case ObservabilityTraceSpanEvidenceEventVersionN1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OperationKind.
+const (
+	OperationKindBatch           OperationKind = "batch"
+	OperationKindBedrockInvoke   OperationKind = "bedrock_invoke"
+	OperationKindContainer       OperationKind = "container"
+	OperationKindContextCache    OperationKind = "context_cache"
+	OperationKindConversation    OperationKind = "conversation"
+	OperationKindEmbeddings      OperationKind = "embeddings"
+	OperationKindEval            OperationKind = "eval"
+	OperationKindFineTuning      OperationKind = "fine_tuning"
+	OperationKindGeneration      OperationKind = "generation"
+	OperationKindImageEdit       OperationKind = "image_edit"
+	OperationKindImageGeneration OperationKind = "image_generation"
+	OperationKindImageVariation  OperationKind = "image_variation"
+	OperationKindModelGet        OperationKind = "model_get"
+	OperationKindModelList       OperationKind = "model_list"
+	OperationKindModeration      OperationKind = "moderation"
+	OperationKindOcr             OperationKind = "ocr"
+	OperationKindPassthrough     OperationKind = "passthrough"
+	OperationKindRealtime        OperationKind = "realtime"
+	OperationKindRerank          OperationKind = "rerank"
+	OperationKindRetrieval       OperationKind = "retrieval"
+	OperationKindSearch          OperationKind = "search"
+	OperationKindSkill           OperationKind = "skill"
+	OperationKindSpeech          OperationKind = "speech"
+	OperationKindTokenCount      OperationKind = "token_count"
+	OperationKindTranscription   OperationKind = "transcription"
+	OperationKindTranslation     OperationKind = "translation"
+	OperationKindVectorStore     OperationKind = "vector_store"
+	OperationKindVideoContent    OperationKind = "video_content"
+	OperationKindVideoCreate     OperationKind = "video_create"
+	OperationKindVideoDelete     OperationKind = "video_delete"
+	OperationKindVideoGet        OperationKind = "video_get"
+	OperationKindVideoList       OperationKind = "video_list"
+)
+
+// Valid indicates whether the value is a known member of the OperationKind enum.
+func (e OperationKind) Valid() bool {
+	switch e {
+	case OperationKindBatch:
+		return true
+	case OperationKindBedrockInvoke:
+		return true
+	case OperationKindContainer:
+		return true
+	case OperationKindContextCache:
+		return true
+	case OperationKindConversation:
+		return true
+	case OperationKindEmbeddings:
+		return true
+	case OperationKindEval:
+		return true
+	case OperationKindFineTuning:
+		return true
+	case OperationKindGeneration:
+		return true
+	case OperationKindImageEdit:
+		return true
+	case OperationKindImageGeneration:
+		return true
+	case OperationKindImageVariation:
+		return true
+	case OperationKindModelGet:
+		return true
+	case OperationKindModelList:
+		return true
+	case OperationKindModeration:
+		return true
+	case OperationKindOcr:
+		return true
+	case OperationKindPassthrough:
+		return true
+	case OperationKindRealtime:
+		return true
+	case OperationKindRerank:
+		return true
+	case OperationKindRetrieval:
+		return true
+	case OperationKindSearch:
+		return true
+	case OperationKindSkill:
+		return true
+	case OperationKindSpeech:
+		return true
+	case OperationKindTokenCount:
+		return true
+	case OperationKindTranscription:
+		return true
+	case OperationKindTranslation:
+		return true
+	case OperationKindVectorStore:
+		return true
+	case OperationKindVideoContent:
+		return true
+	case OperationKindVideoCreate:
+		return true
+	case OperationKindVideoDelete:
+		return true
+	case OperationKindVideoGet:
+		return true
+	case OperationKindVideoList:
 		return true
 	default:
 		return false
@@ -7453,7 +7630,6 @@ const (
 	IncompleteUsage       UnpricedBreakdownItemCause = "incomplete_usage"
 	MissingPriceComponent UnpricedBreakdownItemCause = "missing_price_component"
 	NoApplicablePrice     UnpricedBreakdownItemCause = "no_applicable_price"
-	NotRecorded           UnpricedBreakdownItemCause = "not_recorded"
 )
 
 // Valid indicates whether the value is a known member of the UnpricedBreakdownItemCause enum.
@@ -7464,8 +7640,6 @@ func (e UnpricedBreakdownItemCause) Valid() bool {
 	case MissingPriceComponent:
 		return true
 	case NoApplicablePrice:
-		return true
-	case NotRecorded:
 		return true
 	default:
 		return false
@@ -8155,10 +8329,10 @@ type A2ATask struct {
 	AgentPrincipalId nullable.Nullable[openapi_types.UUID] `json:"agent_principal_id"`
 	ApiKeyId         openapi_types.UUID                    `json:"api_key_id"`
 
-	// CallbackAttempts Admitted callbacks, or null for tasks created before callback counts were recorded.
-	CallbackAttempts nullable.Nullable[int] `json:"callback_attempts"`
-	CreatedAt        time.Time              `json:"created_at"`
-	DeadlineAt       time.Time              `json:"deadline_at"`
+	// CallbackAttempts Admitted callbacks.
+	CallbackAttempts int       `json:"callback_attempts"`
+	CreatedAt        time.Time `json:"created_at"`
+	DeadlineAt       time.Time `json:"deadline_at"`
 
 	// DelegationPairId Stable, project-scoped pair identifier, or null for an undelegated task.
 	DelegationPairId  nullable.Nullable[string]             `json:"delegation_pair_id"`
@@ -8178,8 +8352,8 @@ type A2ATaskDetail struct {
 	AgentPrincipalId nullable.Nullable[openapi_types.UUID] `json:"agent_principal_id"`
 	ApiKeyId         openapi_types.UUID                    `json:"api_key_id"`
 
-	// CallbackAttempts Admitted callbacks, or null for tasks created before callback counts were recorded.
-	CallbackAttempts nullable.Nullable[int] `json:"callback_attempts"`
+	// CallbackAttempts Admitted callbacks.
+	CallbackAttempts int                    `json:"callback_attempts"`
 	CallbackModels   []A2ATaskModelCallback `json:"callback_models"`
 	CallbackTools    []A2ATaskToolCallback  `json:"callback_tools"`
 	CreatedAt        time.Time              `json:"created_at"`
@@ -8368,7 +8542,7 @@ type AgentPublicationDraft struct {
 	// ProjectId Required owning UUID in management writes. Configuration promotion rebinds this field from its explicit project name.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
-	// Prompt Use template and variables for a single user message, or messages and variable_schema for a structured prompt.
+	// Prompt Structured prompt with role-tagged messages and a strict string variable schema.
 	Prompt  *PromptDefinition  `json:"prompt,omitempty"`
 	Toolset *ToolsetDefinition `json:"toolset,omitempty"`
 }
@@ -8423,7 +8597,7 @@ type AgentPublicationWrite struct {
 	Name              string             `json:"name"`
 	ProjectId         openapi_types.UUID `json:"project_id"`
 
-	// Prompt Use template and variables for a single user message, or messages and variable_schema for a structured prompt.
+	// Prompt Structured prompt with role-tagged messages and a strict string variable schema.
 	Prompt  *PromptDefinition  `json:"prompt,omitempty"`
 	Toolset *ToolsetDefinition `json:"toolset,omitempty"`
 }
@@ -8964,30 +9138,18 @@ type AuditListResponse struct {
 
 // AuthenticationCapabilities defines model for AuthenticationCapabilities.
 type AuthenticationCapabilities struct {
-	// GatewayAvailable Whether routing, provider configuration, and inference are available. Omitted by the reference backend.
-	GatewayAvailable *bool `json:"gateway_available,omitempty"`
-
 	// LimitsEnforced Whether stored API key limits and cost budgets are enforced.
 	LimitsEnforced    *bool `json:"limits_enforced,omitempty"`
 	LocalLoginEnabled bool  `json:"local_login_enabled"`
 
 	// ManagementNetworkRestricted Whether deployment CIDRs restrict console and management access before authentication.
 	ManagementNetworkRestricted *bool `json:"management_network_restricted,omitempty"`
-
-	// NotificationsActive Whether the installation runs the notification delivery worker, so stored rules actually notify.
-	NotificationsActive  bool `json:"notifications_active"`
-	OidcLoginEnabled     bool `json:"oidc_login_enabled"`
-	PayloadCaptureActive bool `json:"payload_capture_active"`
+	OidcLoginEnabled            bool  `json:"oidc_login_enabled"`
+	PayloadCaptureActive        bool  `json:"payload_capture_active"`
 
 	// ResponseCacheConfigured Whether this process is configured with a dedicated response cache. Does not report connection health.
 	ResponseCacheConfigured *bool `json:"response_cache_configured,omitempty"`
-
-	// RetentionEnforced Whether stored retention policies are applied by workers.
-	RetentionEnforced *bool `json:"retention_enforced,omitempty"`
-	SamlLoginEnabled  *bool `json:"saml_login_enabled,omitempty"`
-
-	// SemanticCacheVectorsUnsealed Semantic caching indexes content-derived vectors without encryption; enabling it requires explicit acknowledgement. Response bodies remain encrypted.
-	SemanticCacheVectorsUnsealed *bool `json:"semantic_cache_vectors_unsealed,omitempty"`
+	SamlLoginEnabled        *bool `json:"saml_login_enabled,omitempty"`
 }
 
 // AzureBillingScope defines model for AzureBillingScope.
@@ -9624,15 +9786,13 @@ type CodeAccountWrite struct {
 // CodeAllowance Provider-reported subscription metadata. Unknown values remain null and never become local hard budgets or billed spend.
 type CodeAllowance struct {
 	// Credits Provider-reported credits. Informational: absence of add-on credits does not imply exhaustion of subscription windows, and credits do not override an exhausted window. Balance is a bounded decimal string, not inferred spend.
-	Credits           *CodeCredits               `json:"credits,omitempty"`
-	ObservedAt        time.Time                  `json:"observed_at"`
-	RemainingPercent  nullable.Nullable[float32] `json:"remaining_percent"`
-	RemainingRequests nullable.Nullable[int64]   `json:"remaining_requests"`
-	RemainingTokens   nullable.Nullable[int64]   `json:"remaining_tokens"`
+	Credits           *CodeCredits             `json:"credits,omitempty"`
+	ObservedAt        time.Time                `json:"observed_at"`
+	RemainingRequests nullable.Nullable[int64] `json:"remaining_requests"`
+	RemainingTokens   nullable.Nullable[int64] `json:"remaining_tokens"`
 
 	// RequestObservation Observation and reset of one provider count limit, independent of other counts and percentage windows.
-	RequestObservation *CodeCountObservation        `json:"request_observation,omitempty"`
-	ResetsAt           nullable.Nullable[time.Time] `json:"resets_at"`
+	RequestObservation *CodeCountObservation `json:"request_observation,omitempty"`
 
 	// TokenObservation Observation and reset of one provider count limit, independent of other counts and percentage windows.
 	TokenObservation *CodeCountObservation `json:"token_observation,omitempty"`
@@ -10256,7 +10416,7 @@ type ConfigurationAgentDraft struct {
 	// ProjectId Optional source identity; promotion resolves the owning project by name.
 	ProjectId *openapi_types.UUID `json:"project_id,omitempty"`
 
-	// Prompt Use template and variables for a single user message, or messages and variable_schema for a structured prompt.
+	// Prompt Structured prompt with role-tagged messages and a strict string variable schema.
 	Prompt  *PromptDefinition  `json:"prompt,omitempty"`
 	Toolset *ToolsetDefinition `json:"toolset,omitempty"`
 }
@@ -11062,7 +11222,6 @@ type ConnectionOptions struct {
 
 	// OperationDefaults Defaults keyed by operation; each set names its owning profile dialect.
 	OperationDefaults *map[string]ProviderOperationDefaults `json:"operation_defaults,omitempty"`
-	ParameterDefaults *map[string]any                       `json:"parameter_defaults,omitempty"`
 
 	// PluginOptions A plugin provider's values for the options its plugin profile declares, by option name, which the profile's options_schema describes. Hosting templates and plugin calls for the provider use them. An empty value leaves an option unset.
 	PluginOptions *map[string]string `json:"plugin_options,omitempty"`
@@ -11953,7 +12112,7 @@ type FocusDataset struct {
 	BilledCost nullable.Nullable[string] `json:"billed_cost"`
 	ChargeDate openapi_types.Date        `json:"charge_date"`
 
-	// CommitmentTotals Null for legacy datasets awaiting regeneration and charge-basis datasets.
+	// CommitmentTotals Null for charge-basis datasets.
 	CommitmentTotals nullable.Nullable[CommitmentTotals] `json:"commitment_totals"`
 	Current          bool                                `json:"current"`
 	DeliveredAt      nullable.Nullable[time.Time]        `json:"delivered_at"`
@@ -12015,6 +12174,9 @@ type GatewayExecutionTool struct {
 
 // GatewayExecutionToolClassification Operator classification. An unclassified tool is reported as approval_required.
 type GatewayExecutionToolClassification string
+
+// GenerationDialect defines model for GenerationDialect.
+type GenerationDialect string
 
 // GoogleBillingScope defines model for GoogleBillingScope.
 type GoogleBillingScope struct {
@@ -13318,7 +13480,7 @@ type MediaJobItem struct {
 	ExpiresAt           nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
 	Id                  openapi_types.UUID           `json:"id"`
 	LastPolledAt        nullable.Nullable[time.Time] `json:"last_polled_at,omitempty"`
-	Lifecycle           string                       `json:"lifecycle"`
+	Lifecycle           MediaJobLifecycle            `json:"lifecycle"`
 	Operation           string                       `json:"operation"`
 	ProgressPercent     nullable.Nullable[float32]   `json:"progress_percent,omitempty"`
 	ProviderId          openapi_types.UUID           `json:"provider_id"`
@@ -13326,17 +13488,23 @@ type MediaJobItem struct {
 	ProviderName        string                       `json:"provider_name"`
 	ReconciliationError nullable.Nullable[string]    `json:"reconciliation_error,omitempty"`
 	Route               string                       `json:"route"`
-	State               string                       `json:"state"`
+	State               MediaJobState                `json:"state"`
 	Surface             string                       `json:"surface"`
 	UpdatedAt           time.Time                    `json:"updated_at"`
 	UpstreamJobId       nullable.Nullable[string]    `json:"upstream_job_id,omitempty"`
 }
+
+// MediaJobLifecycle defines model for MediaJobLifecycle.
+type MediaJobLifecycle string
 
 // MediaJobListResponse defines model for MediaJobListResponse.
 type MediaJobListResponse struct {
 	Items      []MediaJobItem            `json:"items"`
 	NextCursor nullable.Nullable[string] `json:"next_cursor,omitempty"`
 }
+
+// MediaJobState defines model for MediaJobState.
+type MediaJobState string
 
 // MeteringDeliveryLookup What OLP can prove about one priced attempt's delivery to one CloudEvents metering sink. Accepted means the sink answered 2xx and OLP recorded it. Delivery unconfirmed means retries ended after a send may have occurred without a recorded acknowledgement. No payload or destination is included.
 type MeteringDeliveryLookup struct {
@@ -13777,6 +13945,9 @@ type OperationDialect struct {
 type OperationDialectList struct {
 	Items []OperationDialect `json:"items"`
 }
+
+// OperationKind defines model for OperationKind.
+type OperationKind string
 
 // Organization defines model for Organization.
 type Organization struct {
@@ -14779,13 +14950,11 @@ type PromptDefaultParameters struct {
 	TopP            *float32 `json:"top_p,omitempty"`
 }
 
-// PromptDefinition Use template and variables for a single user message, or messages and variable_schema for a structured prompt.
+// PromptDefinition Structured prompt with role-tagged messages and a strict string variable schema.
 type PromptDefinition struct {
-	DefaultParameters *PromptDefaultParameters    `json:"default_parameters,omitempty"`
-	Messages          *[]PromptMessage            `json:"messages,omitempty"`
-	Template          *string                     `json:"template,omitempty"`
-	VariableSchema    *PromptVariableSchema       `json:"variable_schema,omitempty"`
-	Variables         nullable.Nullable[[]string] `json:"variables,omitempty"`
+	DefaultParameters *PromptDefaultParameters `json:"default_parameters,omitempty"`
+	Messages          []PromptMessage          `json:"messages"`
+	VariableSchema    PromptVariableSchema     `json:"variable_schema"`
 }
 
 // PromptLabelWrite defines model for PromptLabelWrite.
@@ -14923,11 +15092,11 @@ type ProviderConfiguration struct {
 	Kind    ProviderKind       `json:"kind"`
 	Options *ConnectionOptions `json:"options,omitempty"`
 
-	// ProfileId Versioned provider profile identity. Omit together with profile_revision for an Automatic provider, whose endpoints follow from its provider kind.
-	ProfileId *string `json:"profile_id,omitempty"`
+	// ProfileId Versioned provider profile identity.
+	ProfileId string `json:"profile_id"`
 
 	// ProfileRevision Immutable provider profile composition revision selected with profile_id. A plugin provider's profile revision is the digest of the plugin module that supplies the profile, which the provider pins.
-	ProfileRevision *string `json:"profile_revision,omitempty"`
+	ProfileRevision string `json:"profile_revision"`
 }
 
 // ProviderConfigurationCredentialSource Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and certification. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets.
@@ -16842,17 +17011,8 @@ type RouteSimulationResponse struct {
 
 // RouteSimulationTargetResponse defines model for RouteSimulationTargetResponse.
 type RouteSimulationTargetResponse struct {
-	Attempt       nullable.Nullable[int]             `json:"attempt,omitempty"`
-	Decision      nullable.Nullable[RoutingDecision] `json:"decision,omitempty"`
-	Eligible      bool                               `json:"eligible"`
-	Priority      int32                              `json:"priority"`
-	ProviderId    openapi_types.UUID                 `json:"provider_id"`
-	ProviderModel string                             `json:"provider_model"`
-	ProviderName  string                             `json:"provider_name"`
-
-	// Reason Reason the target is ineligible, including workflow toolset authority, target certification and run cost checks when gateway execution applies. Null when no refusal applies.
-	Reason   nullable.Nullable[string] `json:"reason,omitempty"`
-	TargetId openapi_types.UUID        `json:"target_id"`
+	Decision     RoutingDecision `json:"decision"`
+	ProviderName string          `json:"provider_name"`
 }
 
 // RouteTargetRequest defines model for RouteTargetRequest.
@@ -17865,7 +18025,7 @@ type TransportMode string
 type UnpricedBreakdownItem struct {
 	AttemptCount int64 `json:"attempt_count"`
 
-	// Cause Cause recorded at accounting time. not_recorded identifies older usage with no stored cause.
+	// Cause Cause recorded at accounting time.
 	Cause      UnpricedBreakdownItemCause `json:"cause"`
 	Model      string                     `json:"model"`
 	Operation  string                     `json:"operation"`
@@ -17875,7 +18035,7 @@ type UnpricedBreakdownItem struct {
 	SampleRequestId *openapi_types.UUID `json:"sample_request_id,omitempty"`
 }
 
-// UnpricedBreakdownItemCause Cause recorded at accounting time. not_recorded identifies older usage with no stored cause.
+// UnpricedBreakdownItemCause Cause recorded at accounting time.
 type UnpricedBreakdownItemCause string
 
 // UnpricedBreakdownResponse defines model for UnpricedBreakdownResponse.
@@ -19049,7 +19209,7 @@ type GetCodeClientConfigurationParams struct {
 	// SmallModel The native model for background requests; defaults to model. Codex takes none.
 	SmallModel *string `form:"small_model,omitempty" json:"small_model,omitempty"`
 
-	// Platform Developer platform, defaulting to linux for backward-compatible POSIX shell output.
+	// Platform Developer platform, defaulting to linux.
 	Platform *CodeClientPlatform `form:"platform,omitempty" json:"platform,omitempty"`
 }
 
@@ -20572,7 +20732,7 @@ type UsageBreakdownParams struct {
 	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
 	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
 
-	// Dimension Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance; unknown appears only for attempts recorded before families were. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.
+	// Dimension Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.
 	Dimension *UsageBreakdownParamsDimension `form:"dimension,omitempty" json:"dimension,omitempty"`
 
 	// Limit Maximum number of breakdown rows
@@ -20650,7 +20810,7 @@ type ExportUsageCsvParams struct {
 	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
 	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
 
-	// Dimension Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance; unknown appears only for attempts recorded before families were. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.
+	// Dimension Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.
 	Dimension *ExportUsageCsvParamsDimension `form:"dimension,omitempty" json:"dimension,omitempty"`
 
 	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.

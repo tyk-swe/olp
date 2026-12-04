@@ -4,39 +4,18 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 )
 
-type vectorIndexKey struct {
-	client cacheClient
-	name   string
-}
-
-var knownVectorIndexes sync.Map
-
-func vectorIndexCacheKey(client cacheClient, name string) (vectorIndexKey, bool) {
-	if client == nil || !reflect.TypeOf(client).Comparable() {
-		return vectorIndexKey{}, false
-	}
-	return vectorIndexKey{client: client, name: name}, true
-}
-
-// index returns the vector index for a dimension, creating it on first use.
-// Creating with IF NOT EXISTS semantics is not available, so an existing index
-// reports an error that FT.INFO confirms is benign.
 func (s *Store) index(ctx context.Context, dimension int) (string, error) {
 	name := s.prefix() + "vectors:" + strconv.Itoa(dimension)
-	if key, ok := vectorIndexCacheKey(s.Client, name); ok {
-		if _, cached := knownVectorIndexes.Load(key); cached {
-			return name, nil
-		}
+	if _, cached := s.knownVectorIndexes.Load(name); cached {
+		return name, nil
 	}
 	return s.createIndex(ctx, dimension)
 }
@@ -45,14 +24,11 @@ func (s *Store) createIndex(ctx context.Context, dimension int) (string, error) 
 	name := s.prefix() + "vectors:" + strconv.Itoa(dimension)
 	_, err := s.Client.Do(ctx, "FT.CREATE", name, "ON", "HASH", "PREFIX", "1", s.prefix()+"entry:", "SCHEMA", "bucket", "TAG", "vector", "VECTOR", "HNSW", "6", "TYPE", "FLOAT32", "DIM", strconv.Itoa(dimension), "DISTANCE_METRIC", "COSINE")
 	if err != nil {
-		// Do not inspect or log server text: it may contain cache content.
 		if _, check := s.Client.Do(ctx, "FT.INFO", name); check != nil {
 			return "", ErrUnavailable
 		}
 	}
-	if key, ok := vectorIndexCacheKey(s.Client, name); ok {
-		knownVectorIndexes.Store(key, struct{}{})
-	}
+	s.knownVectorIndexes.Store(name, struct{}{})
 	return name, nil
 }
 
@@ -127,9 +103,7 @@ func (s *Store) Nearest(ctx context.Context, ticket Ticket, vector []float32, po
 	searchArgs := []string{name, query, "PARAMS", "2", "v", vectorBytes(vector), "RETURN", "2", "__vector_score", "sealed", "LIMIT", "0", strconv.Itoa(p.MaxCandidates), "DIALECT", "2"}
 	documents, err := s.Client.Search(ctx, searchArgs...)
 	if err != nil && isMissingIndex(err) {
-		if key, ok := vectorIndexCacheKey(s.Client, name); ok {
-			knownVectorIndexes.Delete(key)
-		}
+		s.knownVectorIndexes.Delete(name)
 		name, err = s.createIndex(ctx, len(vector))
 		if err != nil {
 			return nil, 0, err

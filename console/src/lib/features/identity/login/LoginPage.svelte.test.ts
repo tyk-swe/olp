@@ -22,7 +22,6 @@ it('reports a missing credential at the input that holds it', async () => {
       logins(request.method);
     return json({
       local_login_enabled: true,
-      notifications_active: false,
       payload_capture_active: false,
       oidc_login_enabled: false
     });
@@ -51,7 +50,6 @@ it('shows progress only on the SAML option while SAML sign-in starts', async () 
     new URL(request.url).pathname === '/api/v1/auth/capabilities'
       ? json({
           local_login_enabled: false,
-          notifications_active: false,
           payload_capture_active: false,
           oidc_login_enabled: true,
           saml_login_enabled: true

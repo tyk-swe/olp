@@ -173,7 +173,10 @@ func resolutionDigest(values [][]byte) ([]byte, error) {
 			return nil, ErrConflict
 		}
 	}
-	raw, _ := json.Marshal(normalized)
+	raw, err := json.Marshal(normalized)
+	if err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(raw)
 	return sum[:], nil
 }

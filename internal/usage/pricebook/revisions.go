@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -100,7 +101,7 @@ func reserveCurrency(ctx context.Context, tx pgx.Tx, currency string) error {
 		return fmt.Errorf("read installation pricing currency: %w", err)
 	}
 	if configured != currency {
-		return invalid("prices",
+		return problem.Invalid("prices",
 			"Pricing must use the installation currency "+configured+".")
 	}
 	return nil
@@ -114,7 +115,7 @@ func insertPrice(ctx context.Context, tx pgx.Tx, revisionID string, price rates.
 		var kind string
 		err := tx.QueryRow(ctx, "SELECT kind FROM olp.providers WHERE id=$1", *price.ProviderID).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && kind != price.ProviderKind) {
-			return invalid("prices",
+			return problem.Invalid("prices",
 				"A pricing override must reference a provider of the declared kind.")
 		}
 		if err != nil {
@@ -122,12 +123,9 @@ func insertPrice(ctx context.Context, tx pgx.Tx, revisionID string, price rates.
 		}
 	}
 	if price.Windows != nil {
-		// The zone was accepted by Go's LoadLocation; confirming it here keeps
-		// a zone the database cannot resolve from ever reaching the accounting
-		// function, where it would fail on every attempt priced by this row.
 		var local time.Time
 		if err := tx.QueryRow(ctx, "SELECT now() AT TIME ZONE $1", price.Windows.TimeZone).Scan(&local); err != nil {
-			return invalid("prices", "The pricing window time zone is unknown.")
+			return problem.Invalid("prices", "The pricing window time zone is unknown.")
 		}
 	}
 	toolCalls, err := priceJSON(price.ToolCalls)

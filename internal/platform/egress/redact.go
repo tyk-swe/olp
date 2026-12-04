@@ -52,7 +52,7 @@ func (s Sensitive) Redact(text string) string {
 		var unescaped strings.Builder
 		encoder := json.NewEncoder(&unescaped)
 		encoder.SetEscapeHTML(false)
-		encoder.Encode(value)
+		_ = encoder.Encode(value)
 		encoded := unescaped.String()
 		forms = append(forms, encoded[1:len(encoded)-2]) // quotes and trailing newline
 	}

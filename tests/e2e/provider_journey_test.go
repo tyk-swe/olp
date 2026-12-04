@@ -52,7 +52,7 @@ func TestProviderLifecycleJourney(t *testing.T) {
 	project := parent.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "providers"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
 	upstream := newVendor(t).URL
 	configuration := func(extra map[string]any) map[string]any {
-		document := map[string]any{"kind": "openai_compatible", "auth_mode": "api_key", "endpoint": upstream + "/v1"}
+		document := map[string]any{"kind": "openai_compatible", "auth_mode": "api_key", "profile_id": "compatible-chat", "profile_revision": "1", "endpoint": upstream + "/v1"}
 		for field, value := range extra {
 			document[field] = value
 		}
@@ -201,7 +201,7 @@ func TestProviderLifecycleJourney(t *testing.T) {
 		}
 
 		detail := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
-		s.Want(owner, "PATCH", path, map[string]any{"name": detail["name"], "configuration": configuration(map[string]any{"options": map[string]any{"parameter_defaults": map[string]any{"temperature": 0.2}}})}, harness.ETag(detail), http.StatusOK)
+		s.Want(owner, "PATCH", path, map[string]any{"name": detail["name"], "configuration": configuration(map[string]any{"options": map[string]any{"operation_defaults": map[string]any{"generation": map[string]any{"dialect": "openai-chat", "values": map[string]any{"temperature": 0.2}}}}})}, harness.ETag(detail), http.StatusOK)
 		slots = s.Want(owner, "GET", path+"/credential-slots", nil, nil, http.StatusOK)
 		for _, slot := range items(slots["items"]) {
 			if validatedAt(t, slots, text(slot, "id")) != nil {
@@ -378,7 +378,7 @@ func TestAReplayedCredentialRotationIsRefusedOnceTheCallerNoLongerManagesItsProj
 
 	draft := s.Want(manager, "POST", "/api/v1/providers", map[string]any{
 		"name": uniqueName("rotated"), "credential": vendor.Secret, "model": vendor.Model, "project_id": projectID,
-		"configuration": map[string]any{"kind": "openai_compatible", "auth_mode": "api_key", "endpoint": newVendor(t).URL + "/v1"},
+		"configuration": map[string]any{"kind": "openai_compatible", "auth_mode": "api_key", "profile_id": "compatible-chat", "profile_revision": "1", "endpoint": newVendor(t).URL + "/v1"},
 	}, harness.Idempotent(), http.StatusCreated)
 	path := "/api/v1/providers/" + text(draft, "id") + "/credentials"
 	rotate := harness.Idempotent(harness.ETag(draft))

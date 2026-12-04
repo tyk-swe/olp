@@ -27,6 +27,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -161,16 +162,16 @@ func streamedCompletion(w http.ResponseWriter, _ *http.Request) {
 	chunk := func(rest string) string {
 		return `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"` + modelA + `",` + rest + "}\n\n"
 	}
-	io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{"role":"assistant","content":"`+answerText+`"},"finish_reason":null}]`))
-	io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]`))
-	io.WriteString(w, chunk(`"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}`))
-	io.WriteString(w, "data: [DONE]\n\n")
+	_, _ = io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{"role":"assistant","content":"`+answerText+`"},"finish_reason":null}]`))
+	_, _ = io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]`))
+	_, _ = io.WriteString(w, chunk(`"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}`))
+	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
 func failedCompletion(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
-	io.WriteString(w, `{"error":{"message":"upstream is down","type":"server_error"}}`)
+	_, _ = io.WriteString(w, `{"error":{"message":"upstream is down","type":"server_error"}}`)
 }
 
 func (m *surfaceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -381,7 +382,8 @@ func (h *surfaceHarness) pinNativeBatchProviders() {
 		route := s.Routes[routeSlug]
 		route.Operations = statefulRouteOperations
 		s.Routes[routeSlug] = route
-		a.Kind, b.Kind = "anthropic", "gemini"
+		a.Kind, a.ProfileID, a.ProfileRevision = "anthropic", "anthropic-messages", connectors.ProfileRevision
+		b.Kind, b.ProfileID, b.ProfileRevision = "gemini", "gemini-generation", connectors.ProfileRevision
 		a.Capabilities = append(a.Capabilities, routing.Capability{Model: modelA, Operation: "batch", Surface: "anthropic", Mode: "unary"})
 		b.Capabilities = append(b.Capabilities, routing.Capability{Model: modelB, Operation: "batch", Surface: "gemini", Mode: "unary"})
 		s.Providers[a.ID], s.Providers[b.ID] = a, b
@@ -423,7 +425,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	completion := func(model string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, answerText)
+			_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, answerText)
 		}
 	}
 	m := &surfaceMock{
@@ -436,12 +438,15 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	version := 1
 	provider := func(name, secretID, model string) routing.Provider {
 		return routing.Provider{
-			ID: uuid.NewString(), Name: name, Kind: "openai_compatible", Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			ID: uuid.NewString(), Name: name, Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			Identity: providerconfig.Identity[string]{
+				Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1",
+				Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
+			},
 			Capabilities: []routing.Capability{
 				{Model: model, Operation: "generation", Surface: "openai", Mode: "unary"},
 				{Model: model, Operation: "generation", Surface: "openai", Mode: "streaming"},
 			},
-			Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
 			Slots: []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &secretID, CredentialVersion: &version}},
 		}
 	}
@@ -561,7 +566,7 @@ func (h *surfaceHarness) record(t *testing.T, response *http.Response) surfaceRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
+	_ = response.Body.Close()
 	<-h.returned
 	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	record := surfaceRecord{Status: response.StatusCode, ContentType: mediaType, Upstream: h.mock.count("a") + h.mock.count("b")}

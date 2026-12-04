@@ -88,92 +88,113 @@ func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wir
 	if model, ok := valueString(root, "model"); ok {
 		c.ProviderModel = strings.Clone(model)
 	}
+	hasToolCalls, err := collectResponseOutput(output, c, collect)
+	if err != nil {
+		return nil, err
+	}
+	if usage != nil {
+		usage.ToolCalls = responseToolCallsDocument(output)
+	}
+	c.FinishReason = responseFinishReason(root, hasToolCalls)
+	return c, nil
+}
+
+func collectResponseOutput(output oif.Value, c *wire.Completion, collect bool) (bool, error) {
 	var text, reasoning strings.Builder
 	hasToolCalls := false
 	for i := range output.Len() {
 		item := output.Elem(i)
 		if item.Kind() != oif.Object {
-			return nil, &wire.ProtocolError{Detail: "output item is not an object"}
+			return false, &wire.ProtocolError{Detail: "output item is not an object"}
 		}
 		kind, _ := valueString(item, "type")
 		switch kind {
 		case "message":
-			if !collect {
-				continue
-			}
-			parts, _ := item.Lookup("content")
-			for j := range parts.Len() {
-				part := parts.Elem(j)
-				if part.Kind() != oif.Object {
-					continue
-				}
-				switch partKind, _ := valueString(part, "type"); partKind {
-				case "output_text":
-					value, _ := valueString(part, "text")
-					text.WriteString(value)
-				case "refusal":
-					if refusal, ok := valueString(part, "refusal"); ok {
-						c.Refusal = strings.Clone(refusal)
-					}
-				}
+			if collect {
+				collectResponseMessage(item, c, &text)
 			}
 		case "reasoning":
-			if !collect {
-				continue
-			}
-			summary, _ := item.Lookup("summary")
-			for j := range summary.Len() {
-				part := summary.Elem(j)
-				if part.Kind() != oif.Object {
-					continue
-				}
-				if partKind, _ := valueString(part, "type"); partKind == "summary_text" {
-					value, _ := valueString(part, "text")
-					reasoning.WriteString(value)
-				}
+			if collect {
+				collectResponseReasoning(item, &reasoning)
 			}
 		case "function_call":
 			hasToolCalls = true
-			if !collect {
-				continue
+			if collect {
+				c.ToolCalls = append(c.ToolCalls, decodeResponseToolCall(item))
 			}
-			var tc wire.ToolCall
-			if v, ok := valueString(item, "call_id"); ok {
-				tc.ID = strings.Clone(v)
-			}
-			if v, ok := valueString(item, "name"); ok {
-				tc.Name = strings.Clone(v)
-			}
-			if v, ok := valueString(item, "arguments"); ok {
-				tc.Arguments = strings.Clone(v)
-			}
-			c.ToolCalls = append(c.ToolCalls, tc)
 		}
-	}
-	if usage != nil {
-		usage.ToolCalls = responseToolCallsDocument(output)
 	}
 	if collect {
 		c.OutputText = text.String()
 		c.ReasoningText = reasoning.String()
 	}
+	return hasToolCalls, nil
+}
+
+func collectResponseMessage(item oif.Value, c *wire.Completion, text *strings.Builder) {
+	parts, _ := item.Lookup("content")
+	for j := range parts.Len() {
+		part := parts.Elem(j)
+		if part.Kind() != oif.Object {
+			continue
+		}
+		switch partKind, _ := valueString(part, "type"); partKind {
+		case "output_text":
+			value, _ := valueString(part, "text")
+			text.WriteString(value)
+		case "refusal":
+			if refusal, ok := valueString(part, "refusal"); ok {
+				c.Refusal = strings.Clone(refusal)
+			}
+		}
+	}
+}
+
+func collectResponseReasoning(item oif.Value, reasoning *strings.Builder) {
+	summary, _ := item.Lookup("summary")
+	for j := range summary.Len() {
+		part := summary.Elem(j)
+		if part.Kind() != oif.Object {
+			continue
+		}
+		if partKind, _ := valueString(part, "type"); partKind == "summary_text" {
+			value, _ := valueString(part, "text")
+			reasoning.WriteString(value)
+		}
+	}
+}
+
+func decodeResponseToolCall(item oif.Value) wire.ToolCall {
+	var tc wire.ToolCall
+	if v, ok := valueString(item, "call_id"); ok {
+		tc.ID = strings.Clone(v)
+	}
+	if v, ok := valueString(item, "name"); ok {
+		tc.Name = strings.Clone(v)
+	}
+	if v, ok := valueString(item, "arguments"); ok {
+		tc.Arguments = strings.Clone(v)
+	}
+	return tc
+}
+
+func responseFinishReason(root oif.Value, hasToolCalls bool) string {
 	status, _ := valueString(root, "status")
 	switch {
 	case status == "incomplete":
-		c.FinishReason = "length"
 		if details, present := root.Lookup("incomplete_details"); present && details.Kind() == oif.Object {
 			if reason, ok := valueString(details, "reason"); ok && reason == "content_filter" {
-				c.FinishReason = "content_filter"
+				return "content_filter"
 			}
 		}
+		return "length"
 	case hasToolCalls:
-		c.FinishReason = "tool_calls"
+		return "tool_calls"
 	case status == "completed" || status == "":
-		c.FinishReason = "stop"
+		return "stop"
 	default:
-		c.FinishReason = strings.Clone(status)
+		return strings.Clone(status)
 	}
-	return c, nil
 }
 
 func responseToolCallsDocument(output oif.Value) map[string]int64 {

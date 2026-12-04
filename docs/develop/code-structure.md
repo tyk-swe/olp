@@ -48,12 +48,6 @@ table the migrations do not create, and when non-test Go code outside the owner
 writes a table with `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE` or `COPY`,
 or names it in a `pgx.Identifier`.
 
-`scripts/check-tables.baseline` holds the cross-module writes that predate the
-check. Each line is a module, a table and the number of writes, and those writes
-are the only ones the check lets through. The numbers only go down. A new write
-fails the check, and so does a line that allows more than the code writes, so the
-change that moves SQL into the owner also lowers or deletes its line.
-
 The check searches Go source text for table names written with the `olp.`
 schema. It cannot see a name assembled at run time or writes made by database
 functions, triggers and views, so review those by hand.

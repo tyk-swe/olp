@@ -59,7 +59,9 @@
 
   const queryClient = useQueryClient();
   const access = useRole();
-  const canOperate = $derived(access.can('media.manage'));
+  const canOperate = $derived(
+    access.allows('DELETE /api/v1/media-jobs/{job_id}')
+  );
 
   const jobAction = useAction();
   let downloading = $state(false);

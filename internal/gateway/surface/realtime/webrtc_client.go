@@ -85,7 +85,7 @@ func (s surface) createWebRTCCall(ctx context.Context, x *kernel.Call, p *kernel
 	if e != nil {
 		return webrtcCallResult{Rejected: sent.Rejected, Exposure: sent.Exposure}, e
 	}
-	defer sent.Response.Body.Close()
+	defer func() { _ = sent.Response.Body.Close() }()
 	result := webrtcCallResult{Rejected: sent.Rejected, Exposure: sent.Exposure}
 	callID, ok := parseWebRTCCallID(sent.Response.Header.Get("Location"))
 	answer, readErr := io.ReadAll(io.LimitReader(sent.Response.Body, maxAnswerBytes+1))

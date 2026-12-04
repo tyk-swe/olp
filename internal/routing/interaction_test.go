@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -21,8 +22,9 @@ func TestCompileDurableSkipsNonOpenAIBatchSurfaces(t *testing.T) {
 	route := Route{Slug: "batches", Operations: []string{"batch"}, Fidelity: RouteFidelity{Mode: FidelityStrict},
 		Targets: []Target{{ID: "target-1", ProviderID: "provider-1", ProviderModel: "wire-model"}}}
 	s := &Snapshot{Providers: map[string]Provider{"provider-1": {
-		ID: "provider-1", Kind: "anthropic", VendorID: "anthropic", Enabled: true, RevisionID: "revision-1",
-		ProfileID: "anthropic-messages", ProfileRevision: "1",
+		ID: "provider-1", Enabled: true, RevisionID: "revision-1",
+		Identity:     providerconfig.Identity[string]{Kind: "anthropic", ProfileID: "anthropic-messages", ProfileRevision: "1"},
+		Options:      providerconfig.Options[string]{VendorID: "anthropic"},
 		Capabilities: []Capability{{Model: "wire-model", Operation: "batch", Surface: "anthropic", Mode: "unary"}},
 	}}}
 	templates, err := s.compileDurable(route)

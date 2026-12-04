@@ -20,18 +20,11 @@ type Windows struct {
 	MonthlyID    int64
 }
 
-func (w Windows) bounded() bool {
-	return !w.DailyStart.IsZero() || !w.MonthlyStart.IsZero() || !w.WeeklyStart.IsZero()
-}
-
 func (w Windows) validate() error {
 	for _, id := range [...]int64{w.DailyID, w.WeeklyID, w.MonthlyID} {
 		if id < 0 || id > MaxCounter {
 			return errors.New("cost snapshot window IDs exceed the Valkey Lua integer range")
 		}
-	}
-	if !w.bounded() {
-		return nil
 	}
 	for _, period := range [...][2]time.Time{{w.DailyStart, w.DailyEnd}, {w.MonthlyStart, w.MonthlyEnd}, {w.WeeklyStart, w.WeeklyEnd}} {
 		if period[0].IsZero() || !period[1].After(period[0]) || period[0].UnixMilli() < 0 || period[1].UnixMilli() > MaxCounter {
@@ -62,8 +55,8 @@ func (s Snapshot) Validate() error {
 	if err := s.Windows.validate(); err != nil {
 		return err
 	}
-	if s.WeeklyAccrued != "" && !ValidDecimal(s.WeeklyAccrued) {
-		return errors.New("invalid weekly cost snapshot")
+	if !ValidDecimal(s.WeeklyAccrued) {
+		return fmt.Errorf("weekly accrued cost %q is not a non-negative decimal with at most 12 fractional digits", s.WeeklyAccrued)
 	}
 	if !ValidDecimal(s.DailyAccrued) {
 		return fmt.Errorf("daily accrued cost %q is not a non-negative decimal with at most 12 fractional digits", s.DailyAccrued)

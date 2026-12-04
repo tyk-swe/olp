@@ -275,14 +275,6 @@ func TestScopedTransportPoolIsolatesScopesAndSupportsEviction(t *testing.T) {
 	if addrB2 != addrB1 {
 		t.Fatalf("EvictHost on account-a unexpectedly disrupted account-b: %s -> %s", addrB1, addrB2)
 	}
-
-	// EvictScope drops the cached client for account-b so the next request creates a new pool entry.
-	clientBefore, _ := pool.Client("account-b", FingerprintConfig{Profile: ProfileHTTP1Strict}, WithConnectionOptions(&ConnectionOptions{TrustRootsPEM: rootsPEM}), WithResponseHeaderTimeout(5*time.Second))
-	pool.EvictScope("account-b")
-	clientAfter, _ := pool.Client("account-b", FingerprintConfig{Profile: ProfileHTTP1Strict}, WithConnectionOptions(&ConnectionOptions{TrustRootsPEM: rootsPEM}), WithResponseHeaderTimeout(5*time.Second))
-	if clientBefore == clientAfter {
-		t.Fatal("EvictScope did not evict cached client for account-b")
-	}
 }
 
 func TestScopedTransportPoolEvictsLRUAndRejectsInvalidInputs(t *testing.T) {

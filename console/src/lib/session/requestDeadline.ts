@@ -1,4 +1,3 @@
-/** Only session verification and sign-in capability discovery use this deadline. */
 export const AUTHENTICATION_DEADLINE_MS = 10_000;
 
 export async function withAuthenticationDeadline<T>(

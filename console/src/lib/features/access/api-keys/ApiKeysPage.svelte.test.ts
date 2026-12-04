@@ -109,7 +109,6 @@ it('uses a permitted active embedding route and offers a matching connection tes
         return json({
           local_login_enabled: true,
           oidc_login_enabled: false,
-          gateway_available: true,
           limits_enforced: true
         });
       if (path === '/api/v1/api-keys') return json({ items: [key] });
@@ -210,7 +209,6 @@ const chatCatalog = {
 const capabilities = {
   local_login_enabled: true,
   oidc_login_enabled: false,
-  gateway_available: true,
   limits_enforced: true
 };
 
@@ -323,7 +321,6 @@ it('still shows the newly issued secret when no permitted SDK example exists', a
         return json({
           local_login_enabled: true,
           oidc_login_enabled: false,
-          gateway_available: true,
           limits_enforced: true
         });
       if (path === '/api/v1/api-keys' && request.method === 'POST') {
@@ -396,7 +393,6 @@ function renderEditor(
         return json({
           local_login_enabled: true,
           oidc_login_enabled: false,
-          gateway_available: true,
           limits_enforced: true
         });
       if (path === `/api/v1/api-keys/${baseKey.id}`) {

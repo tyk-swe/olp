@@ -74,6 +74,11 @@ func (s *Server) public(r *http.Request) (httpkit.Reply, error) {
 	return s.describe(r, func(route routing.Route) bool { return route.ProjectID != nil && *route.ProjectID == id }, publication.PricesPublic)
 }
 
+type catalogListReply struct {
+	Items         []Model `json:"items"`
+	PricesVisible bool    `json:"prices_visible"`
+}
+
 func (s *Server) describe(r *http.Request, visible func(routing.Route) bool, prices bool) (httpkit.Reply, error) {
 	if s.Runtime == nil {
 		return httpkit.Reply{}, problem.Fail(503, "catalog_unavailable", "The catalog is unavailable.")
@@ -116,7 +121,7 @@ func (s *Server) describe(r *http.Request, visible func(routing.Route) bool, pri
 		}
 		return 0
 	})
-	return httpkit.OK(map[string]any{"items": models, "prices_visible": prices}), nil
+	return httpkit.OK(catalogListReply{Items: models, PricesVisible: prices}), nil
 }
 
 func readPublication(ctx context.Context, q database.Queryer, id string) (Publication, error) {
@@ -155,20 +160,18 @@ func (s *Server) putPublication(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if input.Enabled == nil || input.PricesPublic == nil {
 		return httpkit.Reply{}, problem.Invalid("enabled", "Include enabled and prices_public explicitly.")
 	}
-	return access.Transact(s.Access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = p.Project(&id, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+	return access.Transact(s.Access, r, func(tx pgx.Tx, p authz.Principal) (Publication, error) {
+		if err := p.Project(&id, authz.Change); err != nil {
+			return Publication{}, err
 		}
 		var locked string
-		if err = tx.QueryRow(r.Context(), "SELECT id::text FROM olp.projects WHERE id=$1 FOR UPDATE", id).Scan(&locked); errors.Is(err, pgx.ErrNoRows) {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(404, "not_found", "The resource was not found.")
+		if err := tx.QueryRow(r.Context(), "SELECT id::text FROM olp.projects WHERE id=$1 FOR UPDATE", id).Scan(&locked); errors.Is(err, pgx.ErrNoRows) {
+			return Publication{}, problem.Fail(404, "not_found", "The resource was not found.")
 		} else if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return Publication{}, err
 		}
-		current, err := readPublication(r.Context(), tx, id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return readPublication(r.Context(), tx, id)
+	}, func(tx pgx.Tx, _ authz.Principal, current Publication) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -219,20 +222,19 @@ func (s *Server) putExposure(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if input.ExposeUpstreamModels == nil {
 		return httpkit.Reply{}, problem.Invalid("expose_upstream_models", "Include expose_upstream_models explicitly.")
 	}
-	return access.Transact(s.Access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.Access, r, func(tx pgx.Tx, p authz.Principal) (Exposure, error) {
 		var locked string
-		if err = tx.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE id=$1 AND state='active' FOR UPDATE", id).Scan(&locked); errors.Is(err, pgx.ErrNoRows) {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(404, "not_found", "The resource was not found.")
+		if err := tx.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE id=$1 AND state='active' FOR UPDATE", id).Scan(&locked); errors.Is(err, pgx.ErrNoRows) {
+			return Exposure{}, problem.Fail(404, "not_found", "The resource was not found.")
 		} else if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return Exposure{}, err
 		}
 		current, project, err := readExposure(r.Context(), tx, id)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return Exposure{}, err
 		}
-		if err = p.Project(project, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return current, p.Project(project, authz.Change)
+	}, func(tx pgx.Tx, _ authz.Principal, current Exposure) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

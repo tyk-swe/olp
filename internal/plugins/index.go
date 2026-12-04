@@ -10,9 +10,6 @@ import (
 	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
 )
 
-// index lists the reviewed plugins with whether each reviewed digest is
-// installed and approved here. It installs nothing: the digest of a module an
-// owner uploads is what ties it to an index entry.
 func (a *API) index(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if a.pluginIndex == nil {
 		return httpkit.Reply{}, problem.Fail(503, "plugin_index_unavailable", "This process holds no verified plugin index.")

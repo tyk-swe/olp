@@ -47,7 +47,10 @@ func TestVertexAndBedrockImageCodecs(t *testing.T) {
 		t.Fatalf("decode failed: %v", failure)
 	}
 
-	vertexCall, _, failure := EncodeConfigured(req, connectors.Config{Kind: connectors.KindVertexAI}, "imagen-3.0-generate-002")
+	vertexCfg := connectors.Config{Kind: connectors.KindVertexAI, AuthMode: connectors.AuthServiceAccount, ProfileID: "vertex-gemini", ProfileRevision: connectors.ProfileRevision}
+	bedrockCfg := connectors.Config{Kind: connectors.KindBedrock, AuthMode: connectors.AuthStatic, ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision}
+
+	vertexCall, _, failure := EncodeConfigured(req, vertexCfg, "imagen-3.0-generate-002")
 	if failure != nil {
 		t.Fatalf("vertex encode failed: %v", failure)
 	}
@@ -65,7 +68,7 @@ func TestVertexAndBedrockImageCodecs(t *testing.T) {
 	}
 
 	titanReq, _ := DecodeImageGeneration([]byte(`{"model":"img","prompt":"forest","n":1,"size":"512x512"}`))
-	titanCall, _, failure := EncodeConfigured(titanReq, connectors.Config{Kind: connectors.KindBedrock}, "amazon.titan-image-generator-v2:0")
+	titanCall, _, failure := EncodeConfigured(titanReq, bedrockCfg, "amazon.titan-image-generator-v2:0")
 	if failure != nil {
 		t.Fatalf("titan encode failed: %v", failure)
 	}
@@ -74,7 +77,7 @@ func TestVertexAndBedrockImageCodecs(t *testing.T) {
 	}
 
 	stabReq, _ := DecodeImageGeneration([]byte(`{"model":"img","prompt":"forest","size":"1024x1024","output_format":"webp"}`))
-	stabCall, _, failure := EncodeConfigured(stabReq, connectors.Config{Kind: connectors.KindBedrock}, "stability.sd3-5-large-v1:0")
+	stabCall, _, failure := EncodeConfigured(stabReq, bedrockCfg, "stability.sd3-5-large-v1:0")
 	if failure != nil {
 		t.Fatalf("bedrock stability encode failed: %v", failure)
 	}
@@ -94,7 +97,7 @@ func TestVertexAndBedrockImageCodecs(t *testing.T) {
 
 func TestGeminiMediaCodec(t *testing.T) {
 	withFixedClock(t, 1700000200)
-	cfg := connectors.Config{Kind: connectors.KindGemini, VendorID: "google"}
+	cfg := connectors.Config{Kind: connectors.KindGemini, AuthMode: connectors.AuthAPIKey, ProfileID: "gemini-generation", ProfileRevision: connectors.ProfileRevision, VendorID: "google"}
 
 	imgReq, _ := DecodeImageGeneration([]byte(`{"model":"gem","prompt":"sunset","size":"1792x1024"}`))
 	imgCall, _, failure := EncodeConfigured(imgReq, cfg, "gemini-2.5-flash-image")
@@ -172,8 +175,12 @@ func TestGeminiSpeechRejectsRateOutsideWAVByteRateRange(t *testing.T) {
 func TestStabilityRecraftBFLAndXAICodecs(t *testing.T) {
 	withFixedClock(t, 1700000300)
 
+	vendorCfg := func(vendor string) connectors.Config {
+		return connectors.Config{Kind: connectors.KindOpenAICompatible, AuthMode: connectors.AuthAPIKey, ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision, VendorID: vendor}
+	}
+
 	imgReq, _ := DecodeImageGeneration([]byte(`{"model":"r","prompt":"neon","size":"1024x1024","output_format":"png"}`))
-	stabCall, _, failure := EncodeConfigured(imgReq, connectors.Config{VendorID: "stability"}, "sd3.5-large")
+	stabCall, _, failure := EncodeConfigured(imgReq, vendorCfg("stability"), "sd3.5-large")
 	if failure != nil || stabCall.Endpoint.(Path).Path != "v2beta/stable-image/generate/sd3" {
 		t.Fatalf("unexpected stability call: %+v (%v)", stabCall, failure)
 	}
@@ -190,12 +197,12 @@ func TestStabilityRecraftBFLAndXAICodecs(t *testing.T) {
 		{Name: "prompt", Value: staging.Text("fix sky")},
 		{Name: "image", Value: testPart("i1", "a.png", "image/png")},
 	}, false))
-	stabEdit, _, failure := EncodeConfigured(editReq, connectors.Config{VendorID: "stability"}, "stable-image-inpaint")
+	stabEdit, _, failure := EncodeConfigured(editReq, vendorCfg("stability"), "stable-image-inpaint")
 	if failure != nil || stabEdit.Endpoint.(Path).Path != "v2beta/stable-image/edit/inpaint" {
 		t.Fatalf("unexpected stability edit call: %+v (%v)", stabEdit, failure)
 	}
 
-	recraftCall, _, failure := EncodeConfigured(imgReq, connectors.Config{VendorID: "recraft"}, "recraftv3")
+	recraftCall, _, failure := EncodeConfigured(imgReq, vendorCfg("recraft"), "recraftv3")
 	if failure != nil {
 		t.Fatalf("recraft encode failed: %v", failure)
 	}
@@ -204,7 +211,7 @@ func TestStabilityRecraftBFLAndXAICodecs(t *testing.T) {
 		t.Fatalf("unexpected recraft fields: %v", rFields)
 	}
 
-	bflCall, _, failure := EncodeConfigured(imgReq, connectors.Config{VendorID: "bfl"}, "flux-pro-1.1")
+	bflCall, _, failure := EncodeConfigured(imgReq, vendorCfg("bfl"), "flux-pro-1.1")
 	if failure != nil {
 		t.Fatalf("bfl encode failed: %v", failure)
 	}
@@ -233,12 +240,12 @@ func TestStabilityRecraftBFLAndXAICodecs(t *testing.T) {
 	}
 
 	badBFLReq, _ := DecodeImageGeneration([]byte(`{"model":"r","prompt":"neon","size":"1024x1024extra"}`))
-	if _, _, err := EncodeConfigured(badBFLReq, connectors.Config{VendorID: "bfl"}, "flux-pro-1.1"); err == nil {
+	if _, _, err := EncodeConfigured(badBFLReq, vendorCfg("bfl"), "flux-pro-1.1"); err == nil {
 		t.Fatalf("expected trailing garbage size to be rejected by BFL")
 	}
 
 	xaiReq, _ := DecodeImageGeneration([]byte(`{"model":"r","prompt":"neon","size":"1792x1024"}`))
-	xaiCall, _, failure := EncodeConfigured(xaiReq, connectors.Config{VendorID: "xai"}, "grok-2-image")
+	xaiCall, _, failure := EncodeConfigured(xaiReq, vendorCfg("xai"), "grok-2-image")
 	if failure != nil {
 		t.Fatalf("xai encode failed: %v", failure)
 	}
@@ -249,15 +256,18 @@ func TestStabilityRecraftBFLAndXAICodecs(t *testing.T) {
 }
 
 func TestSpeechAndTranscriptVendorCodecs(t *testing.T) {
+	vendorCfg := func(vendor string) connectors.Config {
+		return connectors.Config{Kind: connectors.KindOpenAICompatible, AuthMode: connectors.AuthAPIKey, ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision, VendorID: vendor}
+	}
 	speechReq, _ := DecodeSpeech([]byte(`{"model":"r","input":"hi","voice":"thalia","response_format":"wav"}`))
 
 	elReq, _ := DecodeSpeech([]byte(`{"model":"r","input":"hi","voice":"voice123","response_format":"mp3","speed":1.1}`))
-	elCall, _, failure := EncodeConfigured(elReq, connectors.Config{VendorID: "elevenlabs"}, "eleven_multilingual_v2")
+	elCall, _, failure := EncodeConfigured(elReq, vendorCfg("elevenlabs"), "eleven_multilingual_v2")
 	if failure != nil || !strings.Contains(string(elCall.Body.(JSONBody)), `"speed":1.1`) {
 		t.Fatalf("elevenlabs speech = (%+v, %v)", elCall, failure)
 	}
 
-	dgCall, _, failure := EncodeConfigured(speechReq, connectors.Config{VendorID: "deepgram"}, "aura-2-thalia-en")
+	dgCall, _, failure := EncodeConfigured(speechReq, vendorCfg("deepgram"), "aura-2-thalia-en")
 	if failure != nil {
 		t.Fatalf("deepgram speech failed: %v", failure)
 	}
@@ -268,7 +278,7 @@ func TestSpeechAndTranscriptVendorCodecs(t *testing.T) {
 	}
 
 	pollyReq, _ := DecodeSpeech([]byte(`{"model":"r","input":"hi","voice":"Joanna","response_format":"opus"}`))
-	pollyCall, _, failure := EncodeConfigured(pollyReq, connectors.Config{Kind: connectors.KindBedrock, VendorID: "amazon-bedrock", CloudRegion: "us-east-1"}, "neural")
+	pollyCall, _, failure := EncodeConfigured(pollyReq, connectors.Config{Kind: connectors.KindBedrock, AuthMode: connectors.AuthStatic, ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, VendorID: "amazon-bedrock", CloudRegion: "us-east-1"}, "neural")
 	if failure != nil {
 		t.Fatalf("polly encode failed: %v", failure)
 	}
@@ -290,7 +300,7 @@ func TestSpeechAndTranscriptVendorCodecs(t *testing.T) {
 		return req
 	}
 
-	elStt, _, failure := EncodeConfigured(sttForm("verbose_json"), connectors.Config{VendorID: "elevenlabs"}, "scribe_v1")
+	elStt, _, failure := EncodeConfigured(sttForm("verbose_json"), vendorCfg("elevenlabs"), "scribe_v1")
 	if failure != nil {
 		t.Fatalf("elevenlabs stt failed: %v", failure)
 	}
@@ -299,7 +309,7 @@ func TestSpeechAndTranscriptVendorCodecs(t *testing.T) {
 		t.Fatalf("unexpected elevenlabs transcript: %+v (%v)", elTr, failure)
 	}
 
-	dgStt, _, failure := EncodeConfigured(sttForm("verbose_json"), connectors.Config{VendorID: "deepgram"}, "nova-3")
+	dgStt, _, failure := EncodeConfigured(sttForm("verbose_json"), vendorCfg("deepgram"), "nova-3")
 	if failure != nil {
 		t.Fatalf("deepgram stt failed: %v", failure)
 	}
@@ -308,7 +318,9 @@ func TestSpeechAndTranscriptVendorCodecs(t *testing.T) {
 		t.Fatalf("unexpected deepgram transcript: %+v (%v)", dgTr, failure)
 	}
 
-	aaiCall, _, failure := EncodeConfigured(sttForm("verbose_json"), connectors.Config{VendorID: "assemblyai", Endpoint: "https://api.assemblyai.com/"}, "universal")
+	aaiCfg := vendorCfg("assemblyai")
+	aaiCfg.Endpoint = "https://api.assemblyai.com/"
+	aaiCall, _, failure := EncodeConfigured(sttForm("verbose_json"), aaiCfg, "universal")
 	if failure != nil {
 		t.Fatalf("assemblyai encode failed: %v", failure)
 	}
@@ -333,7 +345,7 @@ func TestSpeechAndTranscriptVendorCodecs(t *testing.T) {
 		t.Fatalf("unexpected assemblyai transcript: %+v (%v)", aaiTr, failure)
 	}
 
-	groqCall, _, failure := EncodeConfigured(sttForm("json"), connectors.Config{VendorID: "groq"}, "whisper-large-v3")
+	groqCall, _, failure := EncodeConfigured(sttForm("json"), vendorCfg("groq"), "whisper-large-v3")
 	if failure != nil {
 		t.Fatalf("groq encode failed: %v", failure)
 	}
@@ -345,7 +357,7 @@ func TestSpeechAndTranscriptVendorCodecs(t *testing.T) {
 
 func TestRunwayVideoCodec(t *testing.T) {
 	withFixedClock(t, 1700000400)
-	cfg := connectors.Config{VendorID: "runway"}
+	cfg := connectors.Config{Kind: connectors.KindOpenAICompatible, AuthMode: connectors.AuthAPIKey, ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision, VendorID: "runway"}
 
 	req, _ := DecodeVideoCreate(staging.FormOf([]staging.Field{
 		{Name: "model", Value: staging.Text("vid")},

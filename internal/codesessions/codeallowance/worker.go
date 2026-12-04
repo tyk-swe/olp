@@ -88,7 +88,7 @@ func Due(account codemode.Account, now time.Time) bool {
 		return true
 	}
 	for _, window := range account.Allowance.Windows {
-		if window.EffectiveEvidence() == codemode.AllowanceEvidenceActive && window.ObservedAt.After(now.Add(-ReadFreshFor)) {
+		if window.Evidence == codemode.AllowanceEvidenceActive && window.ObservedAt.After(now.Add(-ReadFreshFor)) {
 			return false
 		}
 	}
@@ -228,7 +228,7 @@ func (r *Reader) fetchJSON(ctx context.Context, entry DueAccount, targetURL stri
 		r.Log.Warn("code allowance read failed", "account_id", entry.Account.ID, "error", err)
 		return nil, false
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxUsageBytes+1))
 	if err != nil || response.StatusCode != http.StatusOK || len(body) > maxUsageBytes {
 		r.Log.Warn("code allowance read returned no usable body", "account_id", entry.Account.ID, "status", response.StatusCode)

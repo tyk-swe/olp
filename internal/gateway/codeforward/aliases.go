@@ -17,38 +17,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 )
 
-func (a *codeAttempt) copyResponse(ctx context.Context, w http.ResponseWriter, response *http.Response) {
-	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
-	if a.model != a.publicModel {
-		if streaming {
-			if err := a.copyTransformedStream(ctx, w, response, nil); err != nil {
-				a.transportFailed(ctx, err)
-			}
-			return
-		}
-		reader, err := codewire.OpenDecoder(response.Body, response.Header.Get("Content-Encoding"), codewire.MaxBody)
-		if err != nil {
-			a.transportFailed(ctx, codemode.Refuse(502, "code_upstream_invalid"))
-			return
-		}
-		defer func() { _ = reader.Close() }()
-		body, readErr := io.ReadAll(io.LimitReader(reader, codewire.MaxBody+1))
-		if readErr != nil || len(body) > codewire.MaxBody {
-			a.transportFailed(ctx, codemode.Refuse(502, "code_upstream_invalid"))
-			return
-		}
-		a.observeUnary(ctx, body)
-		if rewritten, rewriteErr := codewire.RewriteResponseModel(body, a.model, a.publicModel); rewriteErr == nil {
-			body = rewritten
-		}
-		if a.writeFlushed(ctx, http.NewResponseController(w), w, body) {
-			a.finishCodeStream(ctx)
-		}
-		return
-	}
-	a.copyRawResponse(ctx, w, response, streaming)
-}
-
 func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.ResponseWriter, response *http.Response, acceptEncoding string, uncloaker codecloak.ResponseUncloaker) {
 	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
 	needsDecode := !callerAcceptsEncoding(acceptEncoding, response.Header.Get("Content-Encoding"))

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -81,11 +80,11 @@ func (a *API) createIncreaseRequest(r *http.Request, _ authz.Principal) (httpkit
 	if err := httpkit.Decode(r, &raw); err != nil {
 		return httpkit.Reply{}, err
 	}
-	project, err := uuid.Parse(strings.TrimSpace(raw.ProjectID))
+	project, err := ids.Parse(strings.TrimSpace(raw.ProjectID))
 	if err != nil {
 		return httpkit.Reply{}, problem.Invalid("project_id", "A project UUID is required.")
 	}
-	in := increaseRequestInput{ProjectID: project.String(), Window: raw.Window, Amount: strings.TrimSpace(raw.Amount), Reason: strings.TrimSpace(raw.Reason)}
+	in := increaseRequestInput{ProjectID: project, Window: raw.Window, Amount: strings.TrimSpace(raw.Amount), Reason: strings.TrimSpace(raw.Reason)}
 	if err := validateIncreaseTerms(in.Window, in.Amount, in.Reason); err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -215,7 +214,10 @@ func grantPendingIncreaseRequest(r *http.Request, tx pgx.Tx, p authz.Principal, 
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	increaseID, increaseETag, requestETag := ids.New(), ids.New(), ids.New()
-	encoded, _ := json.Marshal(BudgetTarget{Kind: "project", ID: request.projectID})
+	encoded, err := json.Marshal(BudgetTarget{Kind: "project", ID: request.projectID})
+	if err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO olp.budget_increases(id,owner_id,project_id,target,window_kind,window_id,amount,reason,starts_at,expires_at,window_ends_at,created_by,etag) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12)`, increaseID, request.ownerID, request.projectID, encoded, request.windowKind, request.windowID, request.amount, request.reason, request.windowEndsAt.Truncate(time.Millisecond), request.windowEndsAt, p.UserID(), increaseETag); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}

@@ -33,7 +33,6 @@ type Prober struct {
 	egress      *egress.Policy
 	auth        *connectors.Auth
 	secrets     NetworkSecrets
-	client      *http.Client
 	connections *egress.ConnectionClientCache
 	slots       chan struct{}
 }
@@ -47,7 +46,6 @@ func New(policy *egress.Policy, getenv func(string) string, signer connectors.Si
 		egress:      policy,
 		auth:        auth,
 		secrets:     secrets,
-		client:      policy.Client(Timeout),
 		connections: egress.NewConnectionClientCache(128),
 		slots:       make(chan struct{}, concurrency),
 	}
@@ -71,13 +69,8 @@ func Budget(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithDeadline(ctx, deadline.Add(-max(reserve, 0)))
 }
 
-// Clients are scoped to the transport and network credential, so a changed
-// network credential never reuses a pooled connection.
 func (p *Prober) Client(ctx context.Context, t Target) (*http.Client, error) {
 	document := t.Connection.Document()
-	if document.Options.Network == nil && document.ProfileID == "" {
-		return p.client, nil
-	}
 	if t.ProviderID == "" {
 		return nil, errors.New("provider identity is required for configured connections")
 	}
@@ -161,7 +154,7 @@ func (p *Prober) do(ctx context.Context, t Target, r request) (response, error) 
 	if err != nil {
 		return response{}, Classify(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit+1))
 	if err != nil {
 		return response{status: resp.StatusCode, header: resp.Header.Clone()}, Classify(err)

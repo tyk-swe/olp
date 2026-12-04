@@ -46,7 +46,7 @@
 
   const queryClient = useQueryClient();
   const access = useRole();
-  const canEdit = $derived(access.can('pricing.update'));
+  const canEdit = $derived(access.allows('POST /api/v1/pricing/sources'));
 
   const sources = createQuery(() => ({
     queryKey: pricingKeys.sources(),

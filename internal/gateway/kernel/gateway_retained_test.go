@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -31,6 +33,9 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 )
+
+var StreamStoredResponseTest func(*Server, *resources.Store, context.Context, http.ResponseWriter, *Call, *resources.Resource, *Pin, url.Values) *fault.Error
+var RetainedDispatchTest func(*Server, *resources.Store, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
 
 type deadlineFailWriter struct {
 	*httptest.ResponseRecorder
@@ -81,7 +86,7 @@ func TestRetainedResponseStreamClassifiesDeadlineAndProtocolFailures(t *testing.
 			if tc.writeFailure {
 				writer = &deadlineFailWriter{ResponseRecorder: recorder, ctx: ctx}
 			}
-			failure := h.gateway.StreamStoredResponse(ctx, writer, x, &resources.Resource{ID: uuid.NewString(), Kind: resources.KindResponse, UpstreamID: "response-local-fixture", RouteSlug: routeSlug}, p, nil)
+			failure := StreamStoredResponseTest(h.gateway, h.gateway.deps.Resources, ctx, writer, x, &resources.Resource{ID: uuid.NewString(), Kind: resources.KindResponse, UpstreamID: "response-local-fixture", RouteSlug: routeSlug}, p, nil)
 			code, status, class := "response_stream_incomplete", http.StatusBadGateway, ClassProtocol
 			if tc.timeout {
 				code, status, class = "gateway_timeout", http.StatusGatewayTimeout, ClassTimeout
@@ -135,7 +140,7 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool)})
 			h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"native-response\",\"object\":%s,\"status\":\"completed\",\"output\":[]}}\n\n", tc.object)
+				_, _ = fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"native-response\",\"object\":%s,\"status\":\"completed\",\"output\":[]}}\n\n", tc.object)
 			})
 			p := testPinnedTarget(h, 0)
 			p.Provider.VendorID = "openai"
@@ -148,7 +153,7 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			x.Route = &routing.Route{Slug: routeSlug, Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
 			res := &resources.Resource{ID: resources.LocalID(resources.KindStrictResponse, uuid.New()), Kind: resources.KindStrictResponse, UpstreamID: "native-response", RouteSlug: routeSlug}
 			recorder := httptest.NewRecorder()
-			failure := h.gateway.StreamStoredResponse(t.Context(), recorder, x, res, p, nil)
+			failure := StreamStoredResponseTest(h.gateway, h.gateway.deps.Resources, t.Context(), recorder, x, res, p, nil)
 			if failure == nil || failure.Code != "response_stream_incomplete" {
 				t.Fatalf("unexpected stream result: %+v", failure)
 			}
@@ -215,7 +220,7 @@ func TestPinnedAcknowledgementRequiresFlush(t *testing.T) {
 		t.Fatal(failure.Fault())
 	}
 	w := failedFlushWriter{httptest.NewRecorder()}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	response.Exchange.Complete(ClassSuccess)
 	h.gateway.WriteStateJSONStatus(w, x, nil, http.StatusOK, response.Exchange)
 	env := h.sink.last(t)
@@ -270,7 +275,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/v1/resources/"+resource.ID, nil)
 			w := httptest.NewRecorder()
 			endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/resources/resource-native"
-			status := h.gateway.RetainedDispatch(w, r, RetainedDispatchRequest{
+			status := RetainedDispatchTest(h.gateway, h.gateway.deps.Resources, w, r, RetainedDispatchRequest{
 				Call: x, Pin: p, Endpoint: retainedapi.Endpoint{Family: tc.family, Method: http.MethodDelete, Action: "delete"}, Resource: resource, Parent: parent, URL: endpoint,
 				Fail: func(e *fault.Error) {
 					h.gateway.Refuse(x, w, e)
@@ -323,7 +328,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/vector_stores/"+resource.ID, nil)
 	w := httptest.NewRecorder()
 	endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/vector_stores/store-native"
-	status := h.gateway.RetainedDispatch(w, r, RetainedDispatchRequest{
+	status := RetainedDispatchTest(h.gateway, h.gateway.deps.Resources, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: resource, URL: endpoint,
 		Fail: func(e *fault.Error) {
 			h.gateway.Refuse(x, w, e)
@@ -376,7 +381,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/vector_stores/"+parent.ID+"/files", nil)
 	w := httptest.NewRecorder()
 	endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/vector_stores/store-native/files"
-	status := h.gateway.RetainedDispatch(w, r, RetainedDispatchRequest{
+	status := RetainedDispatchTest(h.gateway, h.gateway.deps.Resources, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: parent, Parent: parent, URL: endpoint,
 		Fail: func(e *fault.Error) {
 			h.gateway.Refuse(x, w, e)
@@ -406,7 +411,9 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, Dependencies{Resources: resources.New(nil)})
-			h.reissue(func(provider *routing.Provider) { provider.Kind = "openai" }, nil)
+			h.reissue(func(provider *routing.Provider) {
+				provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
+			}, nil)
 			h.rt.inputs = &routinginputs.Inputs{RefreshedAt: time.Now()}
 			authority := h.rt.keys[fullKey]
 			authority.Policy.AllowProviderState = true
@@ -415,7 +422,7 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 				_, _ = io.WriteString(w, `{"object":"response.compaction","id":"cmp-native","output":[{"type":"compaction","encrypted_content":"abc"}]`+tc.usage+`}`)
 			})
 			response := h.do(t.Context(), http.MethodPost, "/v1/responses/compact", fullKey, []byte(`{"input":"compact this"}`), map[string]string{StateRouteHeader: routeSlug})
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			body, err := io.ReadAll(response.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -443,7 +450,9 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 	}
 	pool.Close()
 	h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool)})
-	h.reissue(func(provider *routing.Provider) { provider.Kind = "openai" }, nil)
+	h.reissue(func(provider *routing.Provider) {
+		provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
+	}, nil)
 	h.rt.inputs = &routinginputs.Inputs{RefreshedAt: time.Now()}
 	authority := h.rt.keys[fullKey]
 	authority.Policy.AllowProviderState = true
@@ -452,7 +461,7 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 		_, _ = io.WriteString(w, `{"object":"response.compaction","id":"cmp-native","output":[{"type":"compaction","id":"item-native","file_id":"file-native"}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`)
 	})
 	response := h.do(t.Context(), http.MethodPost, "/v1/responses/compact", fullKey, []byte(`{"input":"compact this"}`), map[string]string{StateRouteHeader: routeSlug})
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -581,7 +590,7 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 		} {
 			t.Run(list.kind+"/"+tc.name, func(t *testing.T) {
 				response := h.do(t.Context(), http.MethodGet, list.path+"?after="+tc.cursor, fullKey, nil, nil)
-				defer response.Body.Close()
+				defer func() { _ = response.Body.Close() }()
 				var body struct {
 					Error struct {
 						Code  string `json:"code"`
@@ -598,7 +607,7 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 		}
 		t.Run(list.kind+"/trailing limit characters", func(t *testing.T) {
 			response := h.do(t.Context(), http.MethodGet, list.path+"?limit=10abc", fullKey, nil, nil)
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			var body struct {
 				Error struct {
 					Code  string `json:"code"`
@@ -729,7 +738,7 @@ func TestFileDownloadHeadersForceAttachmentForHTML(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := recorder.Result()
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if got := response.Header.Get("Content-Disposition"); got != "attachment" {
 		t.Errorf("Content-Disposition = %q, want attachment", got)
 	}

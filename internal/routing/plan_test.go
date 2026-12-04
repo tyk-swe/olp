@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 )
@@ -21,7 +22,12 @@ func planningFixture() (Snapshot, string, []string) {
 	route := Route{ID: routeID, Slug: "team-model", RoutingID: routeID, OverallTimeout: 3000, MaxAttempts: 3, Operations: []string{"generation"}, Fidelity: RouteFidelity{Mode: FidelityTransformed}}
 	for i, id := range ids {
 		target := uuid.NewString()
-		s.Providers[id] = Provider{ID: id, Name: id, Kind: "openai", VendorID: "openai", Enabled: true, RevisionID: uuid.NewString(), Capabilities: []Capability{{Model: "wire-model", Operation: "generation", Surface: "openai", Mode: "unary"}}}
+		s.Providers[id] = Provider{
+			ID: id, Name: id, Enabled: true, RevisionID: uuid.NewString(),
+			Identity:     providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+			Options:      providerconfig.Options[string]{VendorID: "openai"},
+			Capabilities: []Capability{{Model: "wire-model", Operation: "generation", Surface: "openai", Mode: "unary"}},
+		}
 		route.Targets = append(route.Targets, Target{ID: target, RoutingID: target, ProviderID: id, ProviderModel: "wire-model", Weight: int64(i + 1), Timeout: 1000})
 	}
 	s.Routes[route.Slug] = route
@@ -498,8 +504,10 @@ func TestResolvePolicyDigestAndSortedJSONRoundTrip(t *testing.T) {
 func TestCheckPreparedAndInvalidCeilingsFailClosed(t *testing.T) {
 	provider := Provider{
 		ID: "p1",
-		Models: map[string]json.RawMessage{
-			"m1": json.RawMessage(`{"context_length":100,"max_output_tokens":50,"supported_parameters":["temperature"]}`),
+		Options: providerconfig.Options[string]{
+			Models: map[string]json.RawMessage{
+				"m1": json.RawMessage(`{"context_length":100,"max_output_tokens":50,"supported_parameters":["temperature"]}`),
+			},
 		},
 	}
 	reqParams := true

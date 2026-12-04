@@ -71,17 +71,17 @@ func fail(w http.ResponseWriter, id json.RawMessage, code int, message string) {
 func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 	authority, revision, snapshot, status := s.resolve(r)
 	if status != 0 {
-		http.Error(w, http.StatusText(status), status)
+		writeStatusError(w, status)
 		return
 	}
 	version := requestProtocol(r)
 	if version == "" {
-		http.Error(w, "Unsupported A2A version", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "unsupported_a2a_version", "Unsupported A2A version")
 		return
 	}
 	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaErr != nil || mediaType != "application/json" {
-		http.Error(w, "Unsupported binding", http.StatusUnsupportedMediaType)
+		writeJSONError(w, http.StatusUnsupportedMediaType, "unsupported_binding", "Unsupported binding")
 		return
 	}
 	body, bodyErr := io.ReadAll(io.LimitReader(r.Body, maxRPCBytes+1))
@@ -102,21 +102,13 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		fail(w, request.ID, -32600, "Request payload validation error")
 		return
 	}
-	decoded, decodeErr := decodeRequest(version, request)
+	decoded, decodeErr := decodeRequest(request)
 	if decodeErr != nil {
-		if version != revision.Definition.Agent.Protocol {
-			http.Error(w, "Unsupported A2A version", http.StatusBadRequest)
-			return
-		}
 		if errors.Is(decodeErr, errMethodNotDeclared) {
 			fail(w, request.ID, -32601, "Method not found")
 			return
 		}
 		fail(w, request.ID, -32602, "Invalid parameters")
-		return
-	}
-	if send, ok := decoded.(sendCommand); ok && version != revision.Definition.Agent.Protocol && (send.params.Message == nil || send.params.Message.TaskID == "") {
-		http.Error(w, "Unsupported A2A version", http.StatusBadRequest)
 		return
 	}
 	call := agents.Call{Authority: authority, Publication: revision, Revisions: snapshot.Snapshot().AgentPublications(), ReleaseID: releaseAffinity(snapshot), Version: version, Revalidate: func(ctx context.Context, pinned agentcontract.Revision) bool {
@@ -125,7 +117,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 	switch value := decoded.(type) {
 	case sendCommand:
 		if value.streaming {
-			s.stream(w, request.ID, version, s.executor.SendStream(r.Context(), call, value.params))
+			s.stream(w, request.ID, s.executor.SendStream(r.Context(), call, value.params))
 			return
 		}
 		result, err := s.executor.Send(r.Context(), call, value.params)
@@ -133,7 +125,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 			reply(w, request.ID, nil, rpcFailure(err))
 			return
 		}
-		data, marshalErr := marshalEvent(version, result)
+		data, marshalErr := marshalEvent(result)
 		if marshalErr != nil {
 			reply(w, request.ID, nil, rpcFailure(agents.ErrInternal))
 			return
@@ -141,12 +133,12 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		reply(w, request.ID, data, nil)
 	case getCommand:
 		result, err := s.executor.Get(r.Context(), call, value.params)
-		replyTask(w, request.ID, version, result, err)
+		replyTask(w, request.ID, result, err)
 	case cancelCommand:
 		result, err := s.executor.Cancel(r.Context(), call, value.params)
-		replyTask(w, request.ID, version, result, err)
+		replyTask(w, request.ID, result, err)
 	case subscribeCommand:
-		s.stream(w, request.ID, version, s.executor.Subscribe(r.Context(), call, value.params))
+		s.stream(w, request.ID, s.executor.Subscribe(r.Context(), call, value.params))
 	}
 }
 func releaseAffinity(snapshot *release.Release) string {
@@ -155,12 +147,12 @@ func releaseAffinity(snapshot *release.Release) string {
 	}
 	return snapshot.Snapshot().Generation().ID
 }
-func replyTask(w http.ResponseWriter, id json.RawMessage, version string, task *protocol.Task, err error) {
+func replyTask(w http.ResponseWriter, id json.RawMessage, task *protocol.Task, err error) {
 	if err != nil {
 		reply(w, id, nil, rpcFailure(err))
 		return
 	}
-	data, marshalErr := marshalTask(version, task)
+	data, marshalErr := marshalTask(task)
 	if marshalErr != nil {
 		reply(w, id, nil, rpcFailure(agents.ErrInternal))
 		return
@@ -186,7 +178,7 @@ func rpcFailure(err error) *rpcError {
 	}
 	return &rpcError{-32603, "Internal error"}
 }
-func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, version string, events iter.Seq2[protocol.Event, error]) {
+func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, events iter.Seq2[protocol.Event, error]) {
 	flushing, ok := w.(flushingWriter)
 	if !ok {
 		reply(w, id, nil, rpcFailure(agents.ErrStreaming))
@@ -204,7 +196,7 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, version strin
 		return
 	}
 	streamHeaders(w)
-	if !writeStreamEvent(flushing, id, first, version) {
+	if !writeStreamEvent(flushing, id, first) {
 		return
 	}
 	for {
@@ -216,7 +208,7 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, version strin
 			writeStreamFailure(flushing, id, rpcFailure(eventErr).Message)
 			return
 		}
-		if !writeStreamEvent(flushing, id, event, version) {
+		if !writeStreamEvent(flushing, id, event) {
 			return
 		}
 	}

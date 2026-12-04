@@ -37,7 +37,7 @@ func (s *Source) IBMToken(ctx context.Context, key Key, apiKey []byte) (string, 
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:

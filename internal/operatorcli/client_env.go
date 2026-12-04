@@ -35,14 +35,6 @@ func (runner Runner) clientEnv(args []string) error {
 		}
 	}
 	clientName := args[0]
-	switch clientName {
-	case "openai-agents":
-		clientName = "agents"
-	case "ai-sdk":
-		clientName = "vercel"
-	case "llamaindex-ts":
-		clientName = "llamaindex"
-	}
 	opts, positional, err := parseOptions(args[1:])
 	if err != nil {
 		return err
@@ -80,7 +72,7 @@ func (runner Runner) clientEnv(args []string) error {
 		model = "assistant"
 	}
 	format, surface := opts.one("format"), opts.one("surface")
-	framework := clientName == "agents" || clientName == "vercel" || clientName == "langchain" || clientName == "llamaindex"
+	framework := clientName == "openai-agents" || clientName == "vercel" || clientName == "langchain" || clientName == "llamaindex"
 	if format == "" {
 		format = "shell"
 		if framework {

@@ -65,7 +65,7 @@ func (c *httpConnection) exchange(ctx context.Context, protocol string, id int, 
 	if err != nil {
 		return nil, ErrTransport
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if id == 0 {
 		if resp.StatusCode != 202 && resp.StatusCode != 204 && resp.StatusCode != 200 {
 			return nil, ErrTransport
@@ -131,6 +131,6 @@ func (c *httpConnection) close(ctx context.Context, protocol string) {
 	}
 	c.applyHeaders(r.Header, protocol)
 	if response, err := c.client.Do(r); err == nil {
-		response.Body.Close()
+		_ = response.Body.Close()
 	}
 }

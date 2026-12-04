@@ -15,11 +15,13 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/catalog"
+	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
@@ -191,7 +193,81 @@ func (s *Server) resolve(ctx context.Context, q database.Queryer, targets []rout
 	return out, rows.Err()
 }
 
-func targetJSON(t routing.PublishedTarget, live *resolved) map[string]any {
+type targetView struct {
+	ID              string                 `json:"id"`
+	ProviderModelID string                 `json:"provider_model_id"`
+	ProviderID      string                 `json:"provider_id"`
+	ProviderName    string                 `json:"provider_name"`
+	ProviderModel   string                 `json:"provider_model"`
+	Available       bool                   `json:"available"`
+	Priority        int                    `json:"priority"`
+	Weight          int64                  `json:"weight"`
+	TimeoutMS       int64                  `json:"timeout_ms"`
+	Position        int                    `json:"position"`
+	Lifecycle       *catalog.LifecycleView `json:"lifecycle"`
+	Tags            []string               `json:"tags"`
+	Shadow          *routing.Shadow        `json:"shadow"`
+}
+
+type behaviorView struct {
+	Fallbacks                []routing.Fallback         `json:"fallbacks"`
+	Selectors                []routing.Selector         `json:"selectors"`
+	Retry                    routing.Retry              `json:"retry"`
+	Affinity                 *routing.Affinity          `json:"affinity"`
+	Budget                   *routing.CostLimits        `json:"budget"`
+	MaxBodyBytes             *int64                     `json:"max_body_bytes"`
+	CallerCostExempt         bool                       `json:"caller_cost_exempt"`
+	ProviderFetchedDocuments bool                       `json:"provider_fetched_documents"`
+	Cache                    *cachepolicy.Policy        `json:"cache"`
+	PromptCache              *cachepolicy.PromptPolicy  `json:"prompt_cache"`
+	Passthrough              *routing.PassthroughConfig `json:"passthrough"`
+	ToolExecution            string                     `json:"tool_execution"`
+	Toolsets                 []string                   `json:"toolsets"`
+	ResponsesMCPItems        bool                       `json:"responses_mcp_items"`
+	RunLimits                *limits.WorkflowBounds     `json:"run_limits"`
+	Certification            string                     `json:"certification"`
+}
+
+type draftSummaryView struct {
+	ID          string          `json:"id"`
+	Slug        string          `json:"slug"`
+	State       string          `json:"state"`
+	ETag        string          `json:"etag"`
+	ProjectID   *string         `json:"project_id"`
+	ProjectName *string         `json:"project_name"`
+	Fidelity    json.RawMessage `json:"fidelity"`
+}
+
+type draftCreatedView struct {
+	ID        string          `json:"id"`
+	Slug      string          `json:"slug"`
+	State     string          `json:"state"`
+	ETag      string          `json:"etag"`
+	ProjectID *string         `json:"project_id"`
+	Fidelity  json.RawMessage `json:"fidelity"`
+}
+
+type draftDetailView struct {
+	ID               string          `json:"id"`
+	Slug             string          `json:"slug"`
+	State            string          `json:"state"`
+	OverallTimeoutMS int             `json:"overall_timeout_ms"`
+	MaxAttempts      int             `json:"max_attempts"`
+	ETag             string          `json:"etag"`
+	Operations       []string        `json:"operations"`
+	Targets          []targetView    `json:"targets"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	BasedOnRevision  *string         `json:"based_on_revision_id"`
+	CreatedByEmail   *string         `json:"created_by_email"`
+	ProjectID        *string         `json:"project_id"`
+	ProjectName      *string         `json:"project_name"`
+	RouteID          *string         `json:"route_id"`
+	Fidelity         json.RawMessage `json:"fidelity"`
+	behaviorView
+}
+
+func targetJSON(t routing.PublishedTarget, live *resolved) targetView {
 	name, model, providerID := t.ProviderName, t.ProviderModel, t.ProviderID
 	if live != nil {
 		name, model, providerID = live.ProviderName, live.ProviderModel, live.ProviderID
@@ -200,49 +276,54 @@ func targetJSON(t routing.PublishedTarget, live *resolved) map[string]any {
 	if live != nil {
 		lifecycle = live.Lifecycle
 	}
-	return map[string]any{"id": t.ID, "provider_model_id": t.ProviderModelID, "provider_id": providerID, "provider_name": name, "provider_model": model, "available": live.available(), "priority": t.Priority, "weight": t.Weight, "timeout_ms": t.TimeoutMS, "position": t.Position, "lifecycle": lifecycle, "tags": ptr.NonNil(t.Tags), "shadow": t.Shadow}
+	return targetView{
+		ID: t.ID, ProviderModelID: t.ProviderModelID, ProviderID: providerID, ProviderName: name,
+		ProviderModel: model, Available: live.available(), Priority: t.Priority, Weight: t.Weight,
+		TimeoutMS: t.TimeoutMS, Position: t.Position, Lifecycle: lifecycle, Tags: ptr.NonNil(t.Tags), Shadow: t.Shadow,
+	}
 }
 
-// behaviorJSON flattens a stored route behavior into a draft or revision
-// representation, with empty collections rather than absent fields.
-func behaviorJSON(out map[string]any, raw []byte) map[string]any {
+func decodeBehaviorView(raw []byte) behaviorView {
 	behavior, _ := routing.DecodeBehavior(raw)
 	retry := behavior.Retry
 	if retry == nil {
 		retry = routing.Retry{}
 	}
-	out["fallbacks"], out["selectors"], out["retry"] = ptr.NonNil(behavior.Fallbacks), ptr.NonNil(behavior.Selectors), retry
-	out["affinity"], out["budget"] = behavior.Affinity, behavior.Budget
-	out["max_body_bytes"] = behavior.MaxBodyBytes
-	out["caller_cost_exempt"] = behavior.CallerCostExempt
-	out["provider_fetched_documents"] = behavior.ProviderFetchedDocuments
-	out["cache"], out["prompt_cache"] = behavior.Cache, behavior.PromptCache
-	out["passthrough"] = behavior.Passthrough
-	out["tool_execution"], out["toolsets"] = behavior.ToolExecution, ptr.NonNil(behavior.Toolsets)
-	out["responses_mcp_items"] = behavior.ResponsesMCPItems
-	out["run_limits"] = behavior.RunLimits
 	certification := "certified"
 	if behavior.Passthrough != nil {
 		certification = "uncertified"
 	}
-	out["certification"] = certification
-	return out
+	return behaviorView{
+		Fallbacks: ptr.NonNil(behavior.Fallbacks), Selectors: ptr.NonNil(behavior.Selectors), Retry: retry,
+		Affinity: behavior.Affinity, Budget: behavior.Budget, MaxBodyBytes: behavior.MaxBodyBytes,
+		CallerCostExempt: behavior.CallerCostExempt, ProviderFetchedDocuments: behavior.ProviderFetchedDocuments,
+		Cache: behavior.Cache, PromptCache: behavior.PromptCache, Passthrough: behavior.Passthrough,
+		ToolExecution: behavior.ToolExecution, Toolsets: ptr.NonNil(behavior.Toolsets),
+		ResponsesMCPItems: behavior.ResponsesMCPItems, RunLimits: behavior.RunLimits, Certification: certification,
+	}
 }
 
-func targetsJSON(targets []routing.PublishedTarget, live map[string]*resolved) []map[string]any {
-	out := make([]map[string]any, 0, len(targets))
+func targetsJSON(targets []routing.PublishedTarget, live map[string]*resolved) []targetView {
+	out := make([]targetView, 0, len(targets))
 	for _, t := range targets {
 		out = append(out, targetJSON(t, live[t.ProviderModelID]))
 	}
 	return out
 }
 
-func (d *draft) summary() map[string]any {
-	return map[string]any{"id": d.ID, "slug": d.Slug, "state": d.State, "etag": d.ETag, "project_id": d.ProjectID, "project_name": d.ProjectName, "fidelity": json.RawMessage(d.Fidelity)}
+func (d *draft) summary() draftSummaryView {
+	return draftSummaryView{ID: d.ID, Slug: d.Slug, State: d.State, ETag: d.ETag, ProjectID: d.ProjectID, ProjectName: d.ProjectName, Fidelity: json.RawMessage(d.Fidelity)}
 }
 
-func (d *draft) detail(live map[string]*resolved) map[string]any {
-	return behaviorJSON(map[string]any{"id": d.ID, "slug": d.Slug, "state": d.State, "overall_timeout_ms": d.OverallTimeoutMS, "max_attempts": d.MaxAttempts, "etag": d.ETag, "operations": d.Operations, "targets": targetsJSON(d.Targets, live), "created_at": d.CreatedAt, "updated_at": d.UpdatedAt, "based_on_revision_id": d.BasedOnRevision, "created_by_email": d.CreatedByEmail, "project_id": d.ProjectID, "project_name": d.ProjectName, "route_id": d.RouteID, "fidelity": json.RawMessage(d.Fidelity)}, d.Behavior)
+func (d *draft) detail(live map[string]*resolved) draftDetailView {
+	return draftDetailView{
+		ID: d.ID, Slug: d.Slug, State: d.State, OverallTimeoutMS: d.OverallTimeoutMS, MaxAttempts: d.MaxAttempts,
+		ETag: d.ETag, Operations: d.Operations, Targets: targetsJSON(d.Targets, live),
+		CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, BasedOnRevision: d.BasedOnRevision,
+		CreatedByEmail: d.CreatedByEmail, ProjectID: d.ProjectID, ProjectName: d.ProjectName,
+		RouteID: d.RouteID, Fidelity: json.RawMessage(d.Fidelity),
+		behaviorView: decodeBehaviorView(d.Behavior),
+	}
 }
 
 func (s *Server) draftDetail(ctx context.Context, q database.Queryer, d *draft) (httpkit.Reply, error) {
@@ -281,11 +362,11 @@ func (s *Server) drafts(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items := []map[string]any{}
+	items := make([]draftDetailView, 0, len(drafts))
 	for _, d := range drafts {
 		items = append(items, d.detail(live))
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item draftDetailView) string { return item.ID }), nil
 }
 
 func (s *Server) draft(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -322,7 +403,7 @@ func (s *Server) createDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		if err = StageDraft(r.Context(), tx, NewDraft{ID: id, CreatedBy: p.UserID(), ProjectID: input.ProjectID}, etag, input.Content(targets, nil)); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		result := httpkit.Reply{Status: 201, Location: "/api/v1/route-drafts/" + id, ETag: etag, Body: map[string]any{"id": id, "slug": input.Slug, "state": "draft", "etag": etag, "project_id": input.ProjectID, "fidelity": input.Fidelity}}
+		result := httpkit.Reply{Status: 201, Location: "/api/v1/route-drafts/" + id, ETag: etag, Body: draftCreatedView{ID: id, Slug: input.Slug, State: "draft", ETag: etag, ProjectID: input.ProjectID, Fidelity: input.Fidelity}}
 		return result, access.Event{Action: "route_draft.create", Resource: "route_draft", ID: id}, nil
 	})
 }
@@ -337,14 +418,13 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		current, err := loadDraft(r.Context(), tx, id, true)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return nil, err
 		}
-		if err := p.Project(current.ProjectID, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return current, p.Project(current.ProjectID, authz.Change)
+	}, func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -377,14 +457,13 @@ func (s *Server) deleteDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		current, err := loadDraft(r.Context(), tx, id, true)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return nil, err
 		}
-		if err := p.Project(current.ProjectID, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return current, p.Project(current.ProjectID, authz.Change)
+	}, func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

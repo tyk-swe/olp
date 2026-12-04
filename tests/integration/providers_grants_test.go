@@ -108,7 +108,7 @@ func assertInstallationLockFree(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("begin lock check: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var id string
 	if err := tx.QueryRow(ctx, "SELECT id::text FROM olp.installation WHERE singleton FOR UPDATE NOWAIT").Scan(&id); err != nil {
 		return fmt.Errorf("installation lock was held during external resolution: %w", err)
@@ -126,7 +126,7 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	env := newProviderAPITestEnv(t, external)
 	providerID, slotID, modelID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	initialETag := uuid.NewString()
-	cfgJSON := `{"kind":"openai_compatible","auth_mode":"api_key","endpoint":` + strconv.Quote(upstream.URL+"/v1") + `}`
+	cfgJSON := `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":` + strconv.Quote(upstream.URL+"/v1") + `}`
 	if _, err := env.pool.Exec(ctx, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'external-fixture','openai_compatible','draft',$2,$3,$3,$4)`,
 		providerID, cfgJSON, initialETag, env.ownerID); err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	credID, _, err := env.server.StoreExternalCredential(ctx, tx, providerID, ref)
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +336,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		if err := env.client.access.Keys.Store(ctx, tx, env.client.access.Installation, id, secrets.GrantEnrollment, []byte("device-session"), &expires); err != nil {
 			t.Fatal(err)
 		}
@@ -361,7 +361,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		standing, err := enrollment.Settle(ctx, tx, failed, interrupted)
 		if err != nil {
 			return standing, err
@@ -550,7 +550,7 @@ func TestPersonalDeviceEnrollmentRetriesClientSetup(t *testing.T) {
 	t.Cleanup(provider.Close)
 	mux.HandleFunc("POST /device", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"device_code":"test-device","user_code":"test-user","verification_uri":%q,"expires_in":600,"interval":5}`, provider.URL+"/verify")
+		_, _ = fmt.Fprintf(w, `{"device_code":"test-device","user_code":"test-user","verification_uri":%q,"expires_in":600,"interval":5}`, provider.URL+"/verify")
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		issued := exchanges.Add(1)
@@ -794,7 +794,7 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	}
 
 	for _, digest := range []string{removed, unused} {
-		res := client.call(t, http.MethodDelete, "/api/v1/plugins/"+digest, `"`+etag+`"`, "", uuid.NewString())
+		res := client.call(t, http.MethodDelete, "/api/v1/plugins/"+digest, `"`+etag+`"`, "", "")
 		if res.status != http.StatusNoContent {
 			t.Fatalf("uninstall %s HTTP %d: %s", digest[:1], res.status, res.body)
 		}

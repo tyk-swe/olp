@@ -1,17 +1,7 @@
-/** The management sections, in navigation order. They edit configuration;
- * every other section only observes traffic. */
-const managementKinds = ['accounts', 'pools', 'routes', 'budgets'] as const;
-export type CodeManagementKind = (typeof managementKinds)[number];
+export type CodeManagementKind = 'accounts' | 'pools' | 'routes' | 'budgets';
 
-const diagnosticKinds = [
-  'bindings',
-  'attempts',
-  'refusals',
-  'token-windows'
-] as const;
-export type CodeDiagnosticsKind = (typeof diagnosticKinds)[number];
-
-export type CodeSection = CodeManagementKind | CodeDiagnosticsKind;
+export type CodeDiagnosticsKind =
+  'bindings' | 'attempts' | 'refusals' | 'token-windows';
 
 export const managementSections: Record<
   CodeManagementKind,
@@ -51,8 +41,6 @@ type DiagnosticFilters = {
   endUser: boolean;
 };
 
-/** Route and key filters apply to every diagnostic, except token windows,
- * which have no filter form. */
 function filters(
   overrides: Partial<DiagnosticFilters> = {}
 ): DiagnosticFilters {
@@ -95,26 +83,6 @@ export const diagnosticSections: Record<
     filters: filters({ route: false, key: false })
   }
 };
-
-/** Tab labels in page order. */
-export const codeSections: readonly { id: CodeSection; label: string }[] = [
-  ...managementKinds.map((id) => ({
-    id,
-    label: managementSections[id].label
-  })),
-  ...diagnosticKinds.map((id) => ({
-    id,
-    label: diagnosticSections[id].label
-  }))
-];
-
-const management = new Set<CodeSection>(managementKinds);
-
-export function isManagementSection(
-  section: CodeSection
-): section is CodeManagementKind {
-  return management.has(section);
-}
 
 export const emptyFilterForm = {
   attempt: '',

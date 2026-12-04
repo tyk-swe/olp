@@ -15,8 +15,7 @@ a model or prices an attempt on its own.
 ## Format
 
 The document is `openllmproxy.dev/catalog/v2`, defined by
-[`internal/catalog/schema.json`](../../internal/catalog/schema.json). A v2
-catalog is refused by older releases as an unsupported version.
+[`internal/catalog/schema.json`](../../internal/catalog/schema.json).
 
 | Member | Contents |
 | --- | --- |

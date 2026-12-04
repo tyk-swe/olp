@@ -48,7 +48,7 @@ func draftRoute(d *draft) (routing.Route, error) {
 // check verifies that every target can serve the draft's operations from its
 // provider's activated revision.
 func check(d *draft, live map[string]*resolved) error {
-	if err := ValidateFidelity(d.Fidelity); err != nil {
+	if err := validateFidelity(d.Fidelity); err != nil {
 		return err
 	}
 	route, err := draftRoute(d)
@@ -125,20 +125,32 @@ func sameBehavior(a, b []byte) bool {
 	return reflect.DeepEqual(left, right)
 }
 
+type activateDraftReply struct {
+	RouteID           string            `json:"route_id"`
+	RevisionID        string            `json:"revision_id"`
+	Revision          int               `json:"revision"`
+	DraftETag         string            `json:"draft_etag"`
+	RuntimeGeneration release.Published `json:"runtime_generation"`
+}
+
+type retireRouteReply struct {
+	ETag              string            `json:"etag"`
+	RuntimeGeneration release.Published `json:"runtime_generation"`
+}
+
 func (s *Server) validateDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.Access
 	id, err := httpkit.IDParam(r, "draft_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		current, err := loadDraft(r.Context(), tx, id, true)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return nil, err
 		}
-		if err := p.Project(current.ProjectID, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+		return current, p.Project(current.ProjectID, authz.Change)
+	}, func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -201,7 +213,7 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		}
-		result := httpkit.Detail(map[string]any{"route_id": promoted.routeID, "revision_id": promoted.revisionID, "revision": promoted.revision, "draft_etag": promoted.etag, "runtime_generation": generation}, promoted.etag)
+		result := httpkit.Detail(activateDraftReply{RouteID: promoted.routeID, RevisionID: promoted.revisionID, Revision: promoted.revision, DraftETag: promoted.etag, RuntimeGeneration: generation}, promoted.etag)
 		return result, access.Event{Action: "route.activate", Resource: "route", ID: promoted.routeID}, nil
 	})
 }
@@ -326,7 +338,7 @@ func (s *Server) retireRoute(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		result := httpkit.Detail(map[string]any{"etag": etag, "runtime_generation": generation}, etag)
+		result := httpkit.Detail(retireRouteReply{ETag: etag, RuntimeGeneration: generation}, etag)
 		return result, access.Event{Action: "route.retire", Resource: "route", ID: id}, nil
 	})
 }

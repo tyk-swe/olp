@@ -190,7 +190,7 @@ func (f *Forwarder) dispatchResearch(ctx context.Context, w http.ResponseWriter,
 		refuse(codemode.Refuse(502, "code_research_upstream_unavailable"))
 		return
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	session, err := f.applyResearchSessionResponse(ctx, w, r, in, attempt, response, upstreamSession)
 	if err != nil {
 		refuse(err)

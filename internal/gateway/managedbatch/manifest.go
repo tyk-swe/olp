@@ -193,7 +193,7 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 		_ = writer.CloseWithError(err)
 		return Manifest{}, err
 	}
-	defer writer.Close()
+	defer func() { _ = writer.Close() }()
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 64*1024), LineLimit+2)
 	seen := map[string]struct{}{}
@@ -324,9 +324,6 @@ func (t LineTarget) encodeLine(line batchLine, operation wire.LineOperation, fam
 }
 
 func (t LineTarget) lineDefaults(operation wire.LineOperation) (protocols.Object, error) {
-	if t.Provider.ProfileID == "" {
-		return t.Provider.ParameterDefaults, nil
-	}
 	defaults, _, err := t.Provider.Connector().DefaultsFor(string(operation), t.Model)
 	return defaults, err
 }

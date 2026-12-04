@@ -122,26 +122,6 @@ func (p *ScopedTransportPool) Client(scopeKey string, cfg FingerprintConfig, opt
 	return client, nil
 }
 
-func (p *ScopedTransportPool) EvictScope(scopeKey string) {
-	if p == nil || scopeKey == "" {
-		return
-	}
-	var retired []*fingerprintTransport
-	p.mu.Lock()
-	for node := p.recent.head; node != nil; {
-		next := node.next
-		if node.value.scopeKey == scopeKey {
-			retired = append(retired, node.value.transport)
-			p.recent.remove(node)
-		}
-		node = next
-	}
-	p.mu.Unlock()
-	for _, tr := range retired {
-		tr.retire()
-	}
-}
-
 func (p *ScopedTransportPool) EvictHost(scopeKey, host string) {
 	if p == nil || scopeKey == "" {
 		return

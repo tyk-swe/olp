@@ -16,6 +16,7 @@
     revokeSession
   } from '#lib/features/identity/sessions/api.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
+  import { holds } from '#lib/session/authorization.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     cursorPaginationProps,
@@ -27,7 +28,7 @@
   import { userQueries } from '#lib/domain/users/queries.js';
 
   const access = useRole();
-  const canManage = $derived(access.can('sessions.manage'));
+  const canManage = $derived(holds(access.user, 'manage_sessions'));
   let selectedUser = $state('');
   const pagination = $state(emptyCursorHistory());
   const revoke = useAction();

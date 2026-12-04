@@ -21,7 +21,6 @@ it('drops the availability failure once a retry succeeds', async () => {
     .mockReturnValue(
       json({
         local_login_enabled: true,
-        notifications_active: false,
         payload_capture_active: false,
         oidc_login_enabled: false
       })

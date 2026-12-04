@@ -3851,60 +3851,18 @@
         "type": "object"
       },
       "RouteSimulationTargetResponse": {
+        "additionalProperties": false,
         "properties": {
-          "attempt": {
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "decision": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "./shared.json#/components/schemas/RoutingDecision"
-              }
-            ]
-          },
-          "eligible": {
-            "type": "boolean"
-          },
-          "priority": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "provider_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "provider_model": {
-            "type": "string"
+            "$ref": "./shared.json#/components/schemas/RoutingDecision"
           },
           "provider_name": {
-            "type": "string"
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Reason the target is ineligible, including workflow toolset authority, target certification and run cost checks when gateway execution applies. Null when no refusal applies."
-          },
-          "target_id": {
-            "format": "uuid",
             "type": "string"
           }
         },
         "required": [
-          "target_id",
-          "provider_id",
           "provider_name",
-          "provider_model",
-          "priority",
-          "eligible"
+          "decision"
         ],
         "type": "object"
       },

@@ -6,13 +6,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/codemode"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 )
 
 func codePaidProvider(kind connectors.Kind, profile string) Provider {
 	return Provider{
-		ID: uuid.NewString(), RevisionID: uuid.NewString(), Name: "p", Kind: kind, Enabled: true,
-		Endpoint: "https://example.test/v1", AuthMode: "api_key",
-		ProfileID: profile, ProfileRevision: connectors.ProfileRevision,
+		ID: uuid.NewString(), RevisionID: uuid.NewString(), Name: "p", Enabled: true,
+		Identity: providerconfig.Identity[string]{
+			Kind: kind, Endpoint: "https://example.test/v1", AuthMode: "api_key",
+			ProfileID: profile, ProfileRevision: connectors.ProfileRevision,
+		},
 		Capabilities: []Capability{
 			{Model: "m", Operation: "generation", Surface: "anthropic", Mode: "unary"},
 			{Model: "m", Operation: "generation", Surface: "anthropic", Mode: "streaming"},

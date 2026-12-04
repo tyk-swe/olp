@@ -89,7 +89,7 @@ func (p *Prober) certifyGeminiLive(ctx context.Context, t Target, model string) 
 		}
 		return Classify(err)
 	}
-	defer conn.Close(websocket.StatusNormalClosure, "")
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 	conn.SetReadLimit(int64(bodyLimit))
 	upstream := transport.Model(model)
 	if !connectors.ModelValid(connectors.KindGemini, upstream) {

@@ -170,8 +170,8 @@ func (f *Forwarder) codeWebSocket(w http.ResponseWriter, r *http.Request, releas
 	if !ok {
 		return
 	}
-	defer upstream.CloseNow()
-	defer client.CloseNow()
+	defer func() { _ = upstream.CloseNow() }()
+	defer func() { _ = client.CloseNow() }()
 	ctx, cancel := context.WithTimeout(r.Context(), time.Hour)
 	defer cancel()
 	loop := &codeWSLoop{
@@ -469,7 +469,7 @@ func (t *codeHandshakeTransport) RoundTrip(request *http.Request) (*http.Respons
 	response, err := t.base.RoundTrip(request)
 	if err == nil && response.StatusCode != http.StatusSwitchingProtocols {
 		t.reject(response)
-		response.Body.Close()
+		_ = response.Body.Close()
 		response.Body = io.NopCloser(strings.NewReader(""))
 	}
 	return response, err

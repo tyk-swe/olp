@@ -129,8 +129,8 @@ const remainingPins = `SELECT count(*) FROM olp.code_pins pin
 	AND v.document->>'enabled'='true' AND v.connections ? x.provider_id::text
 	AND (v.document->'models' ? pin.model OR (v.document->>'model_rewriting'='true'
 		AND v.document->'models' ? (v.document->'aliases'->>pin.model)))
-	AND v.document->'models' ? coalesce(pin.target_model,pin.model)
-	AND x.models ? coalesce(pin.target_model,pin.model)`
+	AND v.document->'models' ? pin.target_model
+	AND x.models ? pin.target_model`
 
 var AccountListQuery = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id,'provider_id',x.provider_id,'credential_id',x.credential_id,'principal',x.principal,'name',x.name,'enabled',x.enabled,'models',x.models,'extra_usage_enabled',x.extra_usage_enabled,'etag',x.etag,'health',x.health,'health_observed_at',x.health_observed_at,'unavailable_until',x.unavailable_until,'cycle_anchor',x.cycle_anchor,
 	'draining',x.draining,

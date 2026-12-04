@@ -64,6 +64,10 @@ func loadToolCall(ctx context.Context, q database.Queryer, id string) (ToolCall,
 	return scanToolCall(q.QueryRow(ctx, "SELECT "+toolCallColumns+toolCallFrom+" WHERE c.id=$1", id))
 }
 
+func loadToolCallForUpdate(ctx context.Context, tx pgx.Tx, id string) (ToolCall, error) {
+	return scanToolCall(tx.QueryRow(ctx, "SELECT "+toolCallColumns+toolCallFrom+" WHERE c.id=$1 FOR UPDATE OF c", id))
+}
+
 type toolCallFilter struct {
 	principal authz.Principal
 	page      database.Pagination

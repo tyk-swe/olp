@@ -13,10 +13,10 @@
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
   import {
-    mediaJobStates,
-    mediaJobLifecycles,
-    mediaJobTone
-  } from './mediaJobListState.js';
+    MEDIA_JOB_LIFECYCLES,
+    MEDIA_JOB_STATES
+  } from '#lib/management/enums.js';
+  import { mediaJobTone } from './mediaJobListState.js';
   import type { MediaJob } from './api.js';
   import type { MediaJobListState } from './mediaJobListState.js';
 
@@ -54,9 +54,9 @@
     <select bind:value={listState.jobState}>
       <option value="">All states</option>
 
-      {#if listState.jobState && !mediaJobStates.includes(listState.jobState)}
+      {#if listState.jobState && !(MEDIA_JOB_STATES as readonly string[]).includes(listState.jobState)}
         <option value={listState.jobState}>{listState.jobState}</option>
-      {/if}{#each mediaJobStates as value (value)}
+      {/if}{#each MEDIA_JOB_STATES as value (value)}
         <option {value}>{stateTitle(value)}</option>
       {/each}
     </select>
@@ -68,9 +68,9 @@
     <select bind:value={listState.lifecycle}>
       <option value="">All lifecycles</option>
 
-      {#if listState.lifecycle && !mediaJobLifecycles.includes(listState.lifecycle)}
+      {#if listState.lifecycle && !(MEDIA_JOB_LIFECYCLES as readonly string[]).includes(listState.lifecycle)}
         <option value={listState.lifecycle}>{listState.lifecycle}</option>
-      {/if}{#each mediaJobLifecycles as value (value)}
+      {/if}{#each MEDIA_JOB_LIFECYCLES as value (value)}
         <option {value}>{stateTitle(value)}</option>
       {/each}
     </select>

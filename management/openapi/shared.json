@@ -186,14 +186,6 @@
             "description": "Defaults keyed by operation; each set names its owning profile dialect.",
             "type": "object"
           },
-          "parameter_defaults": {
-            "additionalProperties": {},
-            "default": {},
-            "propertyNames": {
-              "type": "string"
-            },
-            "type": "object"
-          },
           "plugin_options": {
             "additionalProperties": {
               "maxLength": 256,
@@ -991,7 +983,7 @@
             "$ref": "#/components/schemas/ConnectionOptions"
           },
           "profile_id": {
-            "description": "Versioned provider profile identity. Omit together with profile_revision for an Automatic provider, whose endpoints follow from its provider kind.",
+            "description": "Versioned provider profile identity.",
             "type": "string"
           },
           "profile_revision": {
@@ -1009,7 +1001,9 @@
         },
         "required": [
           "kind",
-          "auth_mode"
+          "auth_mode",
+          "profile_id",
+          "profile_revision"
         ],
         "type": "object"
       },
@@ -3776,7 +3770,6 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "a2a-0.3.0",
               "a2a-1.0.0"
             ]
           },
@@ -3855,26 +3848,12 @@
       },
       "PromptDefinition": {
         "type": "object",
-        "description": "Use template and variables for a single user message, or messages and variable_schema for a structured prompt.",
+        "description": "Structured prompt with role-tagged messages and a strict string variable schema.",
         "additionalProperties": false,
         "properties": {
-          "template": {
-            "type": "string",
-            "maxLength": 65536
-          },
-          "variables": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
-            },
-            "maxItems": 256
-          },
           "messages": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 256,
             "items": {
               "$ref": "#/components/schemas/PromptMessage"
@@ -3886,7 +3865,58 @@
           "default_parameters": {
             "$ref": "#/components/schemas/PromptDefaultParameters"
           }
-        }
+        },
+        "required": [
+          "messages",
+          "variable_schema"
+        ]
+      },
+      "GenerationDialect": {
+        "type": "string",
+        "enum": [
+          "openai-chat",
+          "openai-responses",
+          "anthropic-messages",
+          "gemini-generate-content",
+          "bedrock-converse"
+        ]
+      },
+      "OperationKind": {
+        "type": "string",
+        "enum": [
+          "generation",
+          "embeddings",
+          "rerank",
+          "token_count",
+          "image_generation",
+          "image_edit",
+          "image_variation",
+          "speech",
+          "transcription",
+          "translation",
+          "video_create",
+          "video_list",
+          "video_get",
+          "video_content",
+          "video_delete",
+          "ocr",
+          "search",
+          "moderation",
+          "model_list",
+          "model_get",
+          "batch",
+          "fine_tuning",
+          "vector_store",
+          "conversation",
+          "container",
+          "eval",
+          "skill",
+          "context_cache",
+          "retrieval",
+          "realtime",
+          "bedrock_invoke",
+          "passthrough"
+        ]
       },
       "RetrievalBindingFields": {
         "type": "object",

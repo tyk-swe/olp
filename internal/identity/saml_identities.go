@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
@@ -106,77 +105,36 @@ func (s *samlService) samlIdentities(r *http.Request, p authz.Principal) (httpki
 	}), nil
 }
 
-func (s *samlService) rotateUserSession(r *http.Request, tx pgx.Tx, userID string, strength sessionAuth) (httpkit.Reply, error) {
-	if _, err := tx.Exec(r.Context(), "UPDATE olp.users SET etag=$2,updated_at=now() WHERE id=$1", userID, ids.New()); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE user_id=$1", userID); err != nil {
-		return httpkit.Reply{}, err
-	}
-	return s.sessions.newSession(r, tx, userID, strength)
-}
-
-func (s *samlService) ensureRemainingSAMLSignIn(r *http.Request, tx pgx.Tx, p authz.Principal) error {
-	var local bool
-	var management string
-	err := tx.QueryRow(r.Context(), "SELECT password_hash IS NOT NULL AND $2 AND COALESCE((SELECT value='true' FROM olp.settings WHERE key='auth.local_login_enabled'),true), role_management FROM olp.users WHERE id=$1", p.ID, !s.access.LocalLoginDisabled()).Scan(&local, &management)
-	if err != nil {
-		return err
-	}
-	// A SAML-managed account answers to the IdP, so neither its password nor an
-	// OIDC identity is a fallback that would let it keep a mapped role once the
-	// IdP can no longer revoke it.
-	if local && management != "saml" {
-		return nil
-	}
-	if management != "saml" {
-		usableOIDC, err := usableOIDCIdentities(r, tx, p, management != "oidc")
-		if err != nil {
-			return err
-		}
-		if len(usableOIDC) > 0 {
-			return nil
-		}
-	}
-	usableSAML, err := usableSAMLIdentitiesFor(r.Context(), tx, p.ID, p.Role, management)
-	if err != nil {
-		return err
-	}
-	if len(usableSAML) == 0 {
-		return problem.Fail(409, "last_sign_in_method", "Keep at least one usable sign-in method.")
-	}
-	return nil
-}
-
 func (s *samlService) unlinkSAML(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "identity_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+		var owner string
+		err := tx.QueryRow(r.Context(), "SELECT user_id::text FROM olp.saml_identities WHERE id=$1 AND user_id=$2 FOR UPDATE", id, p.ID).Scan(&owner)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return struct{}{}, problem.Fail(404, "not_found", "The linked identity was not found.")
+		}
+		return struct{}{}, err
+	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.access.ConsumeRecent(r, tx, p, "saml_unlink", id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		result, err := tx.Exec(r.Context(), "DELETE FROM olp.saml_identities WHERE id=$1 AND user_id=$2", id, p.ID)
-		if err != nil {
+		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.saml_identities WHERE id=$1 AND user_id=$2", id, p.ID); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if result.RowsAffected() != 1 {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(404, "not_found", "The linked identity was not found.")
-		}
-		if err := s.ensureRemainingSAMLSignIn(r, tx, p); err != nil {
+		if err := ensureRemainingSignIn(r, tx, s.access, p); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		// Removing an identity is no sign-in, so the rotated session keeps the
-		// method and MFA state of the session that asked.
 		strength, err := sessionStrength(r.Context(), tx, p.SessionID)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		session, err := s.rotateUserSession(r, tx, p.ID, strength)
+		session, err := s.sessions.changeSignInMethod(r, tx, p.ID, strength)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

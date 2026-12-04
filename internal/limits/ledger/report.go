@@ -45,7 +45,7 @@ func budgetReportSQL(owner budgetOwnership, basis string) string {
 func materializedBudgetTotalsSQL(s storage, ownerID string, owner budgetOwnership, basis string) string {
 	return fmt.Sprintf(` FROM olp.budget_windows(now()) w,
  LATERAL (SELECT
-  count(*)=3 AND COALESCE(bool_or(cw.weekly_complete) FILTER (WHERE cw.window_kind='week'),false) AS ready,
+  count(*)=3 AS ready,
   COALESCE(MAX(cw.accrued) FILTER (WHERE cw.window_kind='day'),0) AS daily_accrued,
   COALESCE(MAX(cw.accrued) FILTER (WHERE cw.window_kind='week'),0) AS weekly_accrued,
   COALESCE(MAX(cw.accrued) FILTER (WHERE cw.window_kind='month'),0) AS monthly_accrued,

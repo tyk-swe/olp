@@ -53,7 +53,7 @@ function check(t, files = {}) {
 
   return spawnSync('bash', ['scripts/check-lint.sh'], {
     cwd: root,
-    env: { ...env, LINT_BASE: 'HEAD' },
+    env,
     encoding: 'utf8'
   });
 }

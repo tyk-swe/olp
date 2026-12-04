@@ -124,7 +124,7 @@ func writeField(form *multipart.Writer, field staging.Field, open OpenPart) erro
 		if err != nil {
 			return fmt.Errorf("open %s: %w", field.Name, err)
 		}
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		writer, err := form.CreatePart(partHeader(field.Name, part))
 		if err != nil {
 			return err

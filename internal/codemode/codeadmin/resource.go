@@ -37,7 +37,7 @@ func Write(s *access.Server, r *http.Request, resource Resource, project string,
 		return access.Transact(s, r, target(s, r, resource, projectID), func(tx pgx.Tx, p authz.Principal, id string) (httpkit.Reply, access.Event, error) {
 			etag := ids.New()
 			body, err := write(tx, p, id, etag, true)
-			return httpkit.Detail(body, etag), resource.written(id), err
+			return httpkit.Detail(body, etag), resource.written(id, projectID), err
 		})
 	}
 	admitted := func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
@@ -46,7 +46,7 @@ func Write(s *access.Server, r *http.Request, resource Resource, project string,
 	return access.Mutate(s, r, input, admitted, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		id, etag := ids.New(), ids.New()
 		body, err := write(tx, p, id, etag, false)
-		return httpkit.Reply{Status: http.StatusCreated, Body: body, ETag: etag, Location: r.URL.Path + "/" + id}, resource.written(id), err
+		return httpkit.Reply{Status: http.StatusCreated, Body: body, ETag: etag, Location: r.URL.Path + "/" + id}, resource.written(id, projectID), err
 	})
 }
 
@@ -73,8 +73,8 @@ func target(s *access.Server, r *http.Request, resource Resource, projectID stri
 	}
 }
 
-func (resource Resource) written(id string) access.Event {
-	return access.Event{Action: resource.audit + ".write", Resource: resource.audit, ID: id}
+func (resource Resource) written(id, projectID string) access.Event {
+	return access.Event{Action: resource.audit + ".write", Resource: resource.audit, ID: id, Project: &projectID}
 }
 
 // Match matches a listing's rows to a query field by SQL other than its

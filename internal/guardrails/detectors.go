@@ -35,18 +35,18 @@ type Pattern struct {
 	Pattern     string  `json:"pattern"`
 	Replacement *string `json:"replacement,omitempty"`
 }
-type RegexConfig struct {
+type regexConfig struct {
 	Rules []Pattern `json:"rules"`
 }
-type EntityConfig struct {
+type entityConfig struct {
 	Categories  []string  `json:"categories,omitempty"`
 	Patterns    []Pattern `json:"patterns,omitempty"`
 	Replacement string    `json:"replacement,omitempty"`
 }
-type SchemaConfig struct {
+type schemaConfig struct {
 	Schema json.RawMessage `json:"schema"`
 }
-type ToolsConfig struct {
+type toolsConfig struct {
 	Allow      []string                   `json:"allow,omitempty"`
 	Deny       []string                   `json:"deny,omitempty"`
 	Privileged []string                   `json:"privileged,omitempty"`
@@ -67,7 +67,7 @@ type entityPattern struct {
 func (p *patternDetector) width() int { return p.maxWidth }
 
 func compileRegex(raw json.RawMessage) (*patternDetector, error) {
-	var config RegexConfig
+	var config regexConfig
 	if err := decodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func compileRegex(raw json.RawMessage) (*patternDetector, error) {
 
 func compileEntities(available map[string]entityTemplate) func(json.RawMessage) (*patternDetector, error) {
 	return func(raw json.RawMessage) (*patternDetector, error) {
-		var config EntityConfig
+		var config entityConfig
 		if err := decodeConfig(raw, &config); err != nil {
 			return nil, err
 		}
@@ -109,7 +109,7 @@ func compileEntities(available map[string]entityTemplate) func(json.RawMessage) 
 }
 
 func compileSchemaDetector(raw json.RawMessage) (*schemaDetector, error) {
-	var config SchemaConfig
+	var config schemaConfig
 	if err := decodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func compileSchemaDetector(raw json.RawMessage) (*schemaDetector, error) {
 }
 
 func compileTools(raw json.RawMessage) (*toolsDetector, error) {
-	var config ToolsConfig
+	var config toolsConfig
 	if err := decodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
@@ -297,7 +297,7 @@ func (p *patternDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 	}
 	// Detectors can overlap (a national phone number may also be a card). Merge
 	// overlapping spans before applying replacements and retain every category.
-	return Redacting(mergeRedactions(redactions), categories...), nil
+	return redacting(mergeRedactions(redactions), categories...), nil
 }
 func appendCategory(categories []string, c string) []string {
 	if !slices.Contains(categories, c) {
@@ -375,7 +375,7 @@ func (d *schemaDetector) detect(ctx context.Context, e Evaluation) (Verdict, err
 }
 
 type toolsDetector struct {
-	config  ToolsConfig
+	config  toolsConfig
 	schemas map[string]*jsonschema.Schema
 }
 

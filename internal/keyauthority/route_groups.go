@@ -45,12 +45,11 @@ func (g RouteGroups) Equal(other RouteGroups) bool {
 	})
 }
 
-func (g RouteGroups) JSON() []byte {
+func (g RouteGroups) JSON() ([]byte, error) {
 	if len(g) == 0 {
-		return []byte("{}")
+		return []byte("{}"), nil
 	}
-	value, _ := json.Marshal(g)
-	return value
+	return json.Marshal(g)
 }
 
 // BindRouteGroups compiles the key's references when authority is loaded. The

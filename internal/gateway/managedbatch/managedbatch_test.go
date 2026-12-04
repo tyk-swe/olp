@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -23,9 +24,13 @@ func testDigest(value string) ([]byte, bool) {
 func testTarget(adapter connectors.BatchAdapter) LineTarget {
 	return LineTarget{
 		Provider: routing.Provider{
-			Kind:     connectors.KindOpenAI,
-			Endpoint: "https://api.openai.com/v1",
-			AuthMode: connectors.AuthAPIKey,
+			Identity: providerconfig.Identity[string]{
+				Kind:            connectors.KindOpenAI,
+				ProfileID:       "openai-chat",
+				ProfileRevision: connectors.ProfileRevision,
+				Endpoint:        "https://api.openai.com/v1",
+				AuthMode:        connectors.AuthAPIKey,
+			},
 		},
 		Model:   "gpt-4o",
 		Route:   &routing.Route{Slug: "chat-route"},

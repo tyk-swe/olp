@@ -119,7 +119,7 @@ func (s *SettlementStore) applyEvidence(ctx context.Context, sub EvidenceSubmiss
 	if err != nil {
 		return ingest.Persisted{}, err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	result, err := s.ApplyEvidenceTx(ctx, tx, sub)
 	if err != nil && !(errors.Is(err, ErrEvidenceConflict) && sub.Provenance == "provider_verified" && sub.Observation.RemoteTerminated) {
 		return result, err
@@ -141,7 +141,7 @@ func (s *SettlementStore) ApplyEvidenceTx(ctx context.Context, tx pgx.Tx, sub Ev
 	if err != nil {
 		return ingest.Persisted{}, err
 	}
-	defer financial.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = financial.Rollback(context.WithoutCancel(ctx)) }()
 	result, err := s.applyEvidenceTx(ctx, financial, sub)
 	if err == nil {
 		return result, financial.Commit(ctx)

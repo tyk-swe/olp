@@ -15,16 +15,33 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 )
 
-func (s *Server) RetainedSubmissionDigest(endpoint retainedapi.Endpoint, slug string, body []byte) ([]byte, *fault.Error) {
+type RetainedDispatchRequest struct {
+	Call        *Call
+	Pin         *Pin
+	Endpoint    retainedapi.Endpoint
+	Resource    *resources.Resource
+	Parent      *resources.Resource
+	URL         string
+	Body        []byte
+	ContentType string
+	Lifecycle   *resources.Lifecycle
+	Fail        func(*fault.Error)
+}
+
+func (s *Server) RetainedPayloadDigest(endpoint retainedapi.Endpoint, slug string, payload []byte) ([]byte, *fault.Error) {
 	digester := s.deps.Digester
 	if digester == nil {
 		return nil, fault.ServerError(503, "authority_unavailable", "Resource submission identity is unavailable.")
 	}
+	return digester.Digest(secrets.RetainedSubmissionDigest, endpoint.Operation+"\x00"+endpoint.Kind+"\x00"+slug+"\x00"+string(payload)), nil
+}
+
+func (s *Server) RetainedSubmissionDigest(endpoint retainedapi.Endpoint, slug string, body []byte) ([]byte, *fault.Error) {
 	normalized, err := httpwire.NormalizeJSON(body)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
-	return digester.Digest(secrets.RetainedSubmissionDigest, endpoint.Operation+"\x00"+endpoint.Kind+"\x00"+slug+"\x00"+string(normalized)), nil
+	return s.RetainedPayloadDigest(endpoint, slug, normalized)
 }
 
 func RetainedAffinity(resource *resources.Resource, p *Pin, route *routing.Route) bool {

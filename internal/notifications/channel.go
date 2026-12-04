@@ -210,7 +210,7 @@ func post(ctx context.Context, client *http.Client, timeout time.Duration, targe
 	if err != nil {
 		return 0, nil, transportError(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, channelDrainBytes))
 	return resp.StatusCode, answer, nil
 }

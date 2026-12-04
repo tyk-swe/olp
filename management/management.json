@@ -7400,7 +7400,7 @@
             "schema": {
               "$ref": "#/components/schemas/CodeClientPlatform"
             },
-            "description": "Developer platform, defaulting to linux for backward-compatible POSIX shell output."
+            "description": "Developer platform, defaulting to linux."
           }
         ],
         "responses": {
@@ -36909,7 +36909,7 @@
             }
           },
           {
-            "description": "Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance; unknown appears only for attempts recorded before families were. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.",
+            "description": "Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.",
             "in": "query",
             "name": "dimension",
             "required": false,
@@ -37356,7 +37356,7 @@
             }
           },
           {
-            "description": "Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance; unknown appears only for attempts recorded before families were. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.",
+            "description": "Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.",
             "in": "query",
             "name": "dimension",
             "required": false,
@@ -41714,12 +41714,9 @@
             ]
           },
           "callback_attempts": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "minimum": 0,
-            "description": "Admitted callbacks, or null for tasks created before callback counts were recorded."
+            "description": "Admitted callbacks."
           },
           "created_at": {
             "type": "string",
@@ -41802,12 +41799,9 @@
             ]
           },
           "callback_attempts": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "minimum": 0,
-            "description": "Admitted callbacks, or null for tasks created before callback counts were recorded."
+            "description": "Admitted callbacks."
           },
           "created_at": {
             "type": "string",
@@ -42183,7 +42177,6 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "a2a-0.3.0",
               "a2a-1.0.0"
             ]
           },
@@ -44560,10 +44553,6 @@
       },
       "AuthenticationCapabilities": {
         "properties": {
-          "gateway_available": {
-            "description": "Whether routing, provider configuration, and inference are available. Omitted by the reference backend.",
-            "type": "boolean"
-          },
           "limits_enforced": {
             "description": "Whether stored API key limits and cost budgets are enforced.",
             "type": "boolean"
@@ -44571,15 +44560,7 @@
           "local_login_enabled": {
             "type": "boolean"
           },
-          "notifications_active": {
-            "description": "Whether the installation runs the notification delivery worker, so stored rules actually notify.",
-            "type": "boolean"
-          },
           "oidc_login_enabled": {
-            "type": "boolean"
-          },
-          "retention_enforced": {
-            "description": "Whether stored retention policies are applied by workers.",
             "type": "boolean"
           },
           "management_network_restricted": {
@@ -44595,16 +44576,11 @@
           "response_cache_configured": {
             "type": "boolean",
             "description": "Whether this process is configured with a dedicated response cache. Does not report connection health."
-          },
-          "semantic_cache_vectors_unsealed": {
-            "type": "boolean",
-            "description": "Semantic caching indexes content-derived vectors without encryption; enabling it requires explicit acknowledgement. Response bodies remain encrypted."
           }
         },
         "required": [
           "local_login_enabled",
           "oidc_login_enabled",
-          "notifications_active",
           "payload_capture_active"
         ],
         "type": "object"
@@ -46773,21 +46749,6 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
-          "remaining_percent": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0,
-            "maximum": 100
-          },
-          "resets_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
           "observed_at": {
             "type": "string",
             "format": "date-time"
@@ -46796,8 +46757,6 @@
         "required": [
           "remaining_tokens",
           "remaining_requests",
-          "remaining_percent",
-          "resets_at",
           "observed_at"
         ]
       },
@@ -49902,7 +49861,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },
@@ -51656,14 +51614,6 @@
             "description": "Defaults keyed by operation; each set names its owning profile dialect.",
             "type": "object"
           },
-          "parameter_defaults": {
-            "additionalProperties": {},
-            "default": {},
-            "propertyNames": {
-              "type": "string"
-            },
-            "type": "object"
-          },
           "plugin_options": {
             "additionalProperties": {
               "maxLength": 256,
@@ -52612,7 +52562,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },
@@ -54643,7 +54592,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for legacy datasets awaiting regeneration and charge-basis datasets."
+            "description": "Null for charge-basis datasets."
           }
         },
         "required": [
@@ -54771,6 +54720,16 @@
           "name",
           "classification",
           "unit_price"
+        ]
+      },
+      "GenerationDialect": {
+        "type": "string",
+        "enum": [
+          "openai-chat",
+          "openai-responses",
+          "anthropic-messages",
+          "gemini-generate-content",
+          "bedrock-converse"
         ]
       },
       "GoogleBillingScope": {
@@ -57613,7 +57572,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },
@@ -57856,7 +57814,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },
@@ -59035,7 +58992,7 @@
             ]
           },
           "lifecycle": {
-            "type": "string"
+            "$ref": "#/components/schemas/MediaJobLifecycle"
           },
           "operation": {
             "type": "string"
@@ -59067,7 +59024,7 @@
             "type": "string"
           },
           "state": {
-            "type": "string"
+            "$ref": "#/components/schemas/MediaJobState"
           },
           "surface": {
             "type": "string"
@@ -59101,6 +59058,17 @@
         ],
         "type": "object"
       },
+      "MediaJobLifecycle": {
+        "enum": [
+          "creating",
+          "active",
+          "create_ambiguous",
+          "create_cleanup_pending",
+          "delete_pending",
+          "deleted"
+        ],
+        "type": "string"
+      },
       "MediaJobListResponse": {
         "properties": {
           "items": {
@@ -59120,6 +59088,16 @@
           "items"
         ],
         "type": "object"
+      },
+      "MediaJobState": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
       },
       "MeteringDeliveryLookup": {
         "description": "What OLP can prove about one priced attempt's delivery to one CloudEvents metering sink. Accepted means the sink answered 2xx and OLP recorded it. Delivery unconfirmed means retries ended after a send may have occurred without a recorded acknowledgement. No payload or destination is included.",
@@ -60609,6 +60587,43 @@
             }
           }
         }
+      },
+      "OperationKind": {
+        "type": "string",
+        "enum": [
+          "generation",
+          "embeddings",
+          "rerank",
+          "token_count",
+          "image_generation",
+          "image_edit",
+          "image_variation",
+          "speech",
+          "transcription",
+          "translation",
+          "video_create",
+          "video_list",
+          "video_get",
+          "video_content",
+          "video_delete",
+          "ocr",
+          "search",
+          "moderation",
+          "model_list",
+          "model_get",
+          "batch",
+          "fine_tuning",
+          "vector_store",
+          "conversation",
+          "container",
+          "eval",
+          "skill",
+          "context_cache",
+          "retrieval",
+          "realtime",
+          "bedrock_invoke",
+          "passthrough"
+        ]
       },
       "Organization": {
         "type": "object",
@@ -63516,26 +63531,12 @@
       },
       "PromptDefinition": {
         "type": "object",
-        "description": "Use template and variables for a single user message, or messages and variable_schema for a structured prompt.",
+        "description": "Structured prompt with role-tagged messages and a strict string variable schema.",
         "additionalProperties": false,
         "properties": {
-          "template": {
-            "type": "string",
-            "maxLength": 65536
-          },
-          "variables": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
-            },
-            "maxItems": 256
-          },
           "messages": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 256,
             "items": {
               "$ref": "#/components/schemas/PromptMessage"
@@ -63547,7 +63548,11 @@
           "default_parameters": {
             "$ref": "#/components/schemas/PromptDefaultParameters"
           }
-        }
+        },
+        "required": [
+          "messages",
+          "variable_schema"
+        ]
       },
       "PromptLabelWrite": {
         "type": "object",
@@ -63884,7 +63889,7 @@
             "$ref": "#/components/schemas/ConnectionOptions"
           },
           "profile_id": {
-            "description": "Versioned provider profile identity. Omit together with profile_revision for an Automatic provider, whose endpoints follow from its provider kind.",
+            "description": "Versioned provider profile identity.",
             "type": "string"
           },
           "profile_revision": {
@@ -63902,7 +63907,9 @@
         },
         "required": [
           "kind",
-          "auth_mode"
+          "auth_mode",
+          "profile_id",
+          "profile_revision"
         ],
         "type": "object"
       },
@@ -69942,60 +69949,18 @@
         "type": "object"
       },
       "RouteSimulationTargetResponse": {
+        "additionalProperties": false,
         "properties": {
-          "attempt": {
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "decision": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RoutingDecision"
-              }
-            ]
-          },
-          "eligible": {
-            "type": "boolean"
-          },
-          "priority": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "provider_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "provider_model": {
-            "type": "string"
+            "$ref": "#/components/schemas/RoutingDecision"
           },
           "provider_name": {
-            "type": "string"
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Reason the target is ineligible, including workflow toolset authority, target certification and run cost checks when gateway execution applies. Null when no refusal applies."
-          },
-          "target_id": {
-            "format": "uuid",
             "type": "string"
           }
         },
         "required": [
-          "target_id",
-          "provider_id",
           "provider_name",
-          "provider_model",
-          "priority",
-          "eligible"
+          "decision"
         ],
         "type": "object"
       },
@@ -73414,10 +73379,9 @@
             "enum": [
               "no_applicable_price",
               "missing_price_component",
-              "incomplete_usage",
-              "not_recorded"
+              "incomplete_usage"
             ],
-            "description": "Cause recorded at accounting time. not_recorded identifies older usage with no stored cause."
+            "description": "Cause recorded at accounting time."
           },
           "attempt_count": {
             "type": "integer",

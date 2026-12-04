@@ -198,7 +198,7 @@ func healthProbeWithEnv(ctx context.Context, getenv func(string) string) error {
 	if err != nil {
 		return errors.New("readiness probe failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
 		return readinessProbeError(resp.StatusCode, body)

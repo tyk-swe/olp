@@ -12,9 +12,6 @@ import (
 )
 
 func (c Config) DeclaresSemanticHeader(name string) bool {
-	if c.ProfileID == "" {
-		return false
-	}
 	p, err := c.profile()
 	return err == nil && slices.ContainsFunc(p.SemanticHeaders, func(declared string) bool { return strings.EqualFold(declared, name) })
 }
@@ -44,9 +41,6 @@ func (c Config) host(req *http.Request, credential []byte) ([]string, error) {
 	if err := c.ApplySemantic(req); err != nil {
 		return nil, err
 	}
-	if c.Kind == KindAnthropic && c.ProfileID == "" {
-		req.Header.Set("Anthropic-Version", anthropicMessagesRevision)
-	}
 	for name, value := range vendors.HeadersFor(c.VendorID) {
 		req.Header.Set(name, value)
 	}
@@ -57,9 +51,6 @@ func (c Config) host(req *http.Request, credential []byte) ([]string, error) {
 }
 
 func (c Config) ApplySemantic(req *http.Request) error {
-	if c.ProfileID == "" {
-		return nil
-	}
 	if err := c.ValidateProfile(); err != nil {
 		return err
 	}
@@ -92,8 +83,5 @@ func (p Profile) BindIngressSemanticHeader(name, value string) (bool, error) {
 }
 
 func (c Config) TakesAnthropicBeta() bool {
-	if c.ProfileID == "" {
-		return c.Kind == KindAnthropic
-	}
 	return c.DeclaresSemanticHeader("Anthropic-Beta")
 }

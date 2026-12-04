@@ -15,6 +15,25 @@ import (
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
+func TestKeyCreationsReplayAfterTheirExpiryPasses(t *testing.T) {
+	t.Parallel()
+	s := startService(t)
+	owner := s.Owner()
+	expiry := time.Now().Add(time.Second).UTC().Format(time.RFC3339Nano)
+	keyBody := map[string]any{"name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry}
+	tokenBody := map[string]any{"name": "short lived", "scopes": []string{"keys"}, "expires_at": expiry}
+	keyRetry, tokenRetry := harness.Idempotent(), harness.Idempotent()
+	key := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]
+	token := s.Want(owner, "POST", "/api/v1/management-tokens", tokenBody, tokenRetry, http.StatusCreated)["id"]
+	time.Sleep(1100 * time.Millisecond)
+	if replayed := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]; replayed != key {
+		t.Errorf("API key retried after expiry created %v, want replay of %v", replayed, key)
+	}
+	if replayed := s.Want(owner, "POST", "/api/v1/management-tokens", tokenBody, tokenRetry, http.StatusCreated)["id"]; replayed != token {
+		t.Errorf("management token retried after expiry created %v, want replay of %v", replayed, token)
+	}
+}
+
 func TestInstallationNotificationDeleteRequiresSettings(t *testing.T) {
 	t.Parallel()
 	s := startService(t)
@@ -333,7 +352,7 @@ func TestWorkloadIssuerWritesReplayGuardStaleKeepIssuerAndAudit(t *testing.T) {
 		t.Fatalf("stored issuer = %v", stored)
 	}
 
-	if actions, want := auditActions(t, s, id), []string{"workload_issuer.update", "workload_issuer.update"}; !slices.Equal(actions, want) {
+	if actions, want := auditActions(t, s, id), []string{"workload_issuer.create", "workload_issuer.update"}; !slices.Equal(actions, want) {
 		t.Fatalf("issuer audit = %v, want %v", actions, want)
 	}
 }

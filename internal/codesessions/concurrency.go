@@ -65,7 +65,7 @@ func lockCodeCapacity(ctx context.Context, tx pgx.Tx, account string) (bool, err
 	if err != nil {
 		return false, err
 	}
-	defer savepoint.Rollback(ctx)
+	defer func() { _ = savepoint.Rollback(ctx) }()
 	var cap *int
 	if err := savepoint.QueryRow(ctx, `SELECT max_concurrency FROM olp.code_accounts WHERE id=$1 FOR NO KEY UPDATE`, account).Scan(&cap); err != nil {
 		return false, err

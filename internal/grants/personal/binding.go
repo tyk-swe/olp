@@ -104,7 +104,10 @@ func binding(serverID, projectID, endpoint string, config routing.MCPOAuth, iden
 }
 
 func (b Binding) Digest() string {
-	encoded, _ := json.Marshal(b)
+	encoded, err := json.Marshal(b)
+	if err != nil {
+		return ""
+	}
 	digest := sha256.Sum256(encoded)
 	return hex.EncodeToString(digest[:])
 }

@@ -134,7 +134,13 @@ func TestReadSnapshotPreservesPaidTargetPerPublication(t *testing.T) {
 	publications := slices.Collect(func(yield func(codeSnapshotPublication) bool) {
 		for _, slug := range []string{"coding-first", "coding-second"} {
 			route := codemode.Route{ID: uuid.NewString(), ProjectID: project, Slug: slug, PoolID: uuid.NewString(), Models: []string{"native-model"}, Enabled: true, RevisionID: uuid.NewString(), Revision: 1, PublishedAt: new(time.Now().UTC()), PaidParticipation: true, PaidTargets: map[string]codemode.PaidTarget{"native-model": {ProviderID: providerID, SlotID: slotID}}}
-			provider := routing.Provider{ID: providerID, RevisionID: uuid.NewString(), ProjectID: &project, Name: slug, Kind: "openai", Enabled: true, Endpoint: "https://" + slug + ".example/v1", AuthMode: "api_key", ProfileID: "openai-responses", ProfileRevision: connectors.ProfileRevision, VendorID: "openai", Slots: []routing.Slot{{ID: slotID, Enabled: true, CredentialID: new(uuid.NewString()), CredentialVersion: new(1), AllowedModels: route.Models}}, Capabilities: []routing.Capability{{Model: "native-model", Operation: "generation", Surface: "openai", Mode: "unary"}}}
+			provider := routing.Provider{
+				ID: providerID, RevisionID: uuid.NewString(), ProjectID: &project, Name: slug, Enabled: true,
+				Identity:     providerconfig.Identity[string]{Kind: "openai", Endpoint: "https://" + slug + ".example/v1", AuthMode: "api_key", ProfileID: "openai-responses", ProfileRevision: connectors.ProfileRevision},
+				Options:      providerconfig.Options[string]{VendorID: "openai"},
+				Slots:        []routing.Slot{{ID: slotID, Enabled: true, CredentialID: new(uuid.NewString()), CredentialVersion: new(1), AllowedModels: route.Models}},
+				Capabilities: []routing.Capability{{Model: "native-model", Operation: "generation", Surface: "openai", Mode: "unary"}},
+			}
 			if !yield(codeSnapshotPublication{route: route, provider: provider}) {
 				return
 			}

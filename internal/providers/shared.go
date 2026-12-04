@@ -82,7 +82,7 @@ func readTx[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) (T, 
 	if err != nil {
 		return zero, err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	return fn(tx)
 }
 

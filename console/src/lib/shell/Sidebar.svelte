@@ -1,7 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
   import type { SessionUser } from '#lib/session/api.js';
-  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import InstallationSwitcher from '#lib/shell/installations/InstallationSwitcher.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
@@ -37,17 +36,14 @@
     onNavigate?: () => void;
   } = $props();
 
-  const services = useServiceCapabilities();
   const branding = useBranding();
-  const sections = $derived(visibleSections(user, services.gatewayAvailable));
+  const sections = $derived(visibleSections(user));
   const pinned = $derived(
     [OVERVIEW, PLAYGROUND]
-      .map((item) => visibleItem(item, user, services.gatewayAvailable))
+      .map((item) => visibleItem(item, user))
       .filter((item): item is VisibleItem => item !== null)
   );
-  const settings = $derived(
-    visibleItem(SETTINGS, user, services.gatewayAvailable)
-  );
+  const settings = $derived(visibleItem(SETTINGS, user));
   const current = $derived(owningItem(page.url.pathname));
   let navigation = $state<HTMLElement>();
 

@@ -20,7 +20,7 @@ func (s *Store) Models(ctx context.Context, route codemode.Route, key string) (c
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var authority keyauthority.Authority
 	if err := codeAuthorityFor(ctx, tx, Admission{Route: route, APIKeyID: key}, &authority, codeModels); err != nil {
 		return nil, err

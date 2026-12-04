@@ -67,7 +67,7 @@ func (o otlpLogs) send(ctx context.Context, s *Sender, _ Target, endpoint *url.U
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeliveryResponseBytes+1))
 	if err != nil || len(body) > maxDeliveryResponseBytes {
 		return sendError("otlp_response", nil)

@@ -2,8 +2,11 @@ import { listProviderModelInventory } from '#lib/features/providers/index.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { routeQueries } from '#lib/domain/routes/queries.js';
-import { untrack } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
+import { authLifecycle } from '#lib/session/lifecycle.js';
+import { useAction } from '#lib/editing/action.svelte.js';
+import { formProblem } from '#lib/editing/validation.js';
 import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import { notify } from '#lib/components/toasts.svelte.js';
@@ -43,9 +46,9 @@ import {
   type EditableTarget
 } from '#lib/features/routes/routeTargetModel.js';
 import {
-  EditorSession,
-  useMutationIntentGroup
-} from '#lib/editing/editorSession.svelte.js';
+  useMutationIntent,
+  usePrincipalLifetime
+} from '#lib/editing/mutationIntent.svelte.js';
 import {
   createDraft,
   openCreatedDraft,
@@ -65,12 +68,14 @@ import {
 import { validateRouteEditor } from './routeEditor';
 
 export class RouteDraftEditorState {
-  private readonly intents = useMutationIntentGroup(['activate', 'create']);
-  readonly activateRouteIntent = this.intents.activate;
-  readonly createIntent = this.intents.create;
+  readonly activateRouteIntent = useMutationIntent();
+  readonly createIntent = useMutationIntent();
+  private readonly action = useAction();
   private createdDraftId = '';
-  private readonly session = new EditorSession(() => {
-    this.intents.resetAll();
+  private disposed = false;
+  private readonly capturePrincipal = usePrincipalLifetime(() => {
+    this.activateRouteIntent.reset();
+    this.createIntent.reset();
   });
 
   readDraftId: () => string | undefined;
@@ -81,7 +86,7 @@ export class RouteDraftEditorState {
   isNew = $derived(!this.resourceId);
   queryClient = useQueryClient();
   access = useRole();
-  canManage = $derived(this.access.can('routes.manage'));
+  canManage = $derived(this.access.allows('POST /api/v1/route-drafts'));
   draft;
   providerModels;
   toolsets;
@@ -121,11 +126,15 @@ export class RouteDraftEditorState {
   policyBusy = $state(false);
   hasUnsavedChanges = $derived(this.sync.dirty || this.policyDirty);
   private editVersion = 0;
-  busy = $state('');
+  get busy() {
+    return this.action.key;
+  }
   publicationBlocked = $derived(
-    Boolean(this.busy) || this.policyBusy || this.hasUnsavedChanges
+    Boolean(this.action.key) || this.policyBusy || this.hasUnsavedChanges
   );
-  errorMessage = $state('');
+  get errorMessage() {
+    return this.action.error;
+  }
   routingPreferences = $state('{}');
   seed = $state('setup-preview');
   simulationOperation = $state('generation');
@@ -179,24 +188,34 @@ export class RouteDraftEditorState {
 
   run = async (
     label: string,
-    action: (
+    fn: (
       isCurrent: () => boolean,
       samePrincipal: () => boolean
     ) => Promise<void>
   ) => {
-    if (this.busy) return;
-    const { isCurrent, samePrincipal } = this.session.capture();
-    this.busy = label;
-    this.errorMessage = '';
-    try {
-      await action(isCurrent, samePrincipal);
-    } catch (error) {
-      if (!isCurrent()) return;
-      if (isEtagMismatch(error)) this.sync = markConflict(this.sync);
-      else this.errorMessage = errorMessage(error);
-    } finally {
-      if (isCurrent()) this.busy = '';
-    }
+    if (this.action.busy) return;
+    const principalCurrent = this.capturePrincipal();
+    const user = authLifecycle.snapshot().user;
+    const partition = user ? authLifecycle.principalPartition(user) : '';
+    const samePrincipal = () => {
+      const current = authLifecycle.snapshot().user;
+      return (
+        partition === (current ? authLifecycle.principalPartition(current) : '')
+      );
+    };
+    const isCurrent = () =>
+      principalCurrent() && samePrincipal() && !this.disposed;
+    await this.action.run(() => fn(isCurrent, samePrincipal), undefined, {
+      key: label,
+      failure: (error) => {
+        if (!isCurrent()) return '';
+        if (isEtagMismatch(error)) {
+          this.sync = markConflict(this.sync);
+          return '';
+        }
+        return errorMessage(error);
+      }
+    });
   };
 
   invalidateSimulation = () => {
@@ -221,7 +240,7 @@ export class RouteDraftEditorState {
   };
 
   policySaved = async (etag: string, previousEtag: string) => {
-    if (this.session.isDisposed) return;
+    if (this.disposed) return;
     if (this.sync.snapshotEtag === previousEtag) {
       this.sync = acceptRemote(this.sync, etag);
     }
@@ -273,7 +292,7 @@ export class RouteDraftEditorState {
 
   private rejectInvalidDraft() {
     const issue = validateRouteEditor(this.editorValues);
-    if (issue) this.errorMessage = issue;
+    if (issue) this.action.check(formProblem(issue));
     return Boolean(issue);
   }
 
@@ -293,7 +312,7 @@ export class RouteDraftEditorState {
         this.createdDraftId = id;
       },
       onRefreshFailed: (message) => {
-        this.errorMessage = message;
+        this.action.check(formProblem(message));
       }
     });
   };
@@ -301,7 +320,7 @@ export class RouteDraftEditorState {
   save = async (current: RouteDraft) => {
     if (!this.canManage || this.busy) return;
     if (!this.sync.dirty) {
-      this.errorMessage = '';
+      this.action.dismiss();
       notify('No unsaved changes.', 'info');
       return;
     }
@@ -413,5 +432,8 @@ export class RouteDraftEditorState {
       untrack(this.invalidateSimulation);
     });
     guardUnsavedChanges(() => this.sync.dirty);
+    onDestroy(() => {
+      this.disposed = true;
+    });
   }
 }

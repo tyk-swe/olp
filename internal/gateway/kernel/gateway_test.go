@@ -50,7 +50,7 @@ func TestBrowserDelegationPreflightAllowsConsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	allowed := strings.Split(resp.Header.Get("Access-Control-Allow-Headers"), ",")
 	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Access-Control-Allow-Origin") != origin ||
 		!slices.ContainsFunc(allowed, func(value string) bool {
@@ -64,9 +64,11 @@ func TestModelsFilteredByKey(t *testing.T) {
 	h := newHarness(t, Config{})
 	list := func(key, path string) (int, map[string]any) {
 		resp := h.do(t.Context(), http.MethodGet, path, key, nil, nil)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var body map[string]any
-		json.NewDecoder(resp.Body).Decode(&body)
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
 		return resp.StatusCode, body
 	}
 	if code, body := list(fullKey, "/v1/models"); code != 200 || len(body["data"].([]any)) != 1 || body["data"].([]any)[0].(map[string]any)["id"] != routeSlug {
@@ -132,7 +134,7 @@ func TestTransformedGenerationHonorsProviderFetchedDocuments(t *testing.T) {
 	})
 	for _, allow := range []bool{false, true} {
 		h.republish(func(snapshot *routing.Snapshot, provider, _ routing.Provider) {
-			provider.Kind = connectors.KindAnthropic
+			provider.Kind, provider.ProfileID, provider.ProfileRevision = connectors.KindAnthropic, "anthropic-messages", connectors.ProfileRevision
 			provider.Capabilities = []routing.Capability{{Model: modelA, Operation: "generation", Surface: "gemini", Mode: "unary"}}
 			snapshot.Providers[provider.ID] = provider
 			route := snapshot.Routes[routeSlug]
@@ -188,10 +190,10 @@ func TestTransformedRerankPreservesDocumentIdentity(t *testing.T) {
 			})
 			h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				io.WriteString(w, `{"results":[`+tc.result+`]}`)
+				_, _ = io.WriteString(w, `{"results":[`+tc.result+`]}`)
 			})
 			resp := h.do(t.Context(), http.MethodPost, "/v1/rerank", fullKey, []byte(`{"model":"team-chat","query":"q","documents":["first","second"],"top_n":1,"return_documents":true}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, _ := io.ReadAll(resp.Body)
 			if resp.StatusCode != tc.status {
 				t.Fatalf("status %d, want %d, body %s", resp.StatusCode, tc.status, body)
@@ -222,7 +224,7 @@ func TestTransformedEmbeddingsRejectIncompleteVectors(t *testing.T) {
 			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
 				strictEmbeddings(snapshot)
 				for id, provider := range snapshot.Providers {
-					provider.Kind = "gemini"
+					provider.Kind, provider.ProfileID, provider.ProfileRevision = "gemini", "gemini-generation", connectors.ProfileRevision
 					snapshot.Providers[id] = provider
 				}
 				route := snapshot.Routes[routeSlug]
@@ -231,7 +233,7 @@ func TestTransformedEmbeddingsRejectIncompleteVectors(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, tc.response))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":["a","b"],"encoding_format":"float"}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -266,7 +268,7 @@ func TestEmbeddingsRejectInvalidResultIndices(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, `{"data":[`+tc.data+`]}`))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":["a","b"],"encoding_format":"float"}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -318,7 +320,7 @@ func TestEmbeddingsCountTokenIDInputs(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, `{"data":[`+tc.data+`]}`))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":`+tc.input+`,"encoding_format":"float"}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -404,7 +406,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			resp := h.do(ctx, http.MethodPost, "/bedrock/model/team-chat/converse-stream", fullKey, []byte(`{"messages":[{"role":"user","content":[{"text":"hello"}]}],"inferenceConfig":{"maxTokens":16}}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if _, err := eventstream.NewDecoder().Decode(resp.Body, nil); err != nil || resp.StatusCode != http.StatusOK {
 				t.Fatalf("stream did not start: status=%d err=%v", resp.StatusCode, err)
 			}
@@ -434,7 +436,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 		h := newHarness(t, Config{})
 		h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
 			for id, provider := range snapshot.Providers {
-				provider.Kind, provider.VendorID, provider.ProfileID, provider.ProfileRevision = "bedrock", "", "", ""
+				provider.Kind, provider.VendorID, provider.ProfileID, provider.ProfileRevision = "bedrock", "", "bedrock-converse", connectors.ProfileRevision
 				provider.CloudRegion, provider.AuthMode = "us-east-1", "static"
 				provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "generation", Surface: "bedrock", Mode: "streaming"}}
 				snapshot.Providers[id] = provider
@@ -443,8 +445,9 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 		mux := bedrockMux(t, h)
 		var source bytes.Buffer
 		for _, frame := range []*eventstream.Message{
-			bedrockMetadata(`{"usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5}}`),
+			bedrockEvent(t, "messageStart", map[string]any{"role": "assistant"}),
 			bedrockEvent(t, "messageStop", map[string]string{"stopReason": "end_turn"}),
+			bedrockMetadata(`{"usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5}}`),
 		} {
 			if err := eventstream.NewEncoder().Encode(&source, *frame); err != nil {
 				t.Fatal(err)
@@ -465,11 +468,11 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 			t.Fatalf("terminal envelopes=%d, want 1", len(h.sink.envs))
 		}
 		env := h.sink.envs[0]
-		if env.Outcome != "cancelled" || env.ErrorClass != "client_delivery_failed" || !env.Committed || len(env.Attempts) != 1 {
+		if env.Outcome != "cancelled" || env.ErrorClass != "client_cancelled" || !env.Committed || len(env.Attempts) != 1 {
 			t.Fatalf("terminal envelope=%+v", env)
 		}
 		attempt := env.Attempts[0]
-		if attempt.Class != ClassSuccess || !attempt.UsageComplete || attempt.Usage == nil || attempt.Usage.InputTokens != 2 || attempt.Usage.OutputTokens != 3 {
+		if attempt.Class != ClassCancelled || !attempt.UsageComplete || attempt.Usage == nil || attempt.Usage.InputTokens != 2 || attempt.Usage.OutputTokens != 3 {
 			t.Fatalf("validated provider result was lost: %+v", attempt)
 		}
 	})
@@ -479,8 +482,11 @@ type bedrockFrameWriter struct {
 	*httptest.ResponseRecorder
 }
 
+func (w *bedrockFrameWriter) SetReadDeadline(time.Time) error  { return nil }
+func (w *bedrockFrameWriter) SetWriteDeadline(time.Time) error { return nil }
+
 func (w *bedrockFrameWriter) Write(body []byte) (int, error) {
-	if bytes.Contains(body, []byte("messageStop")) {
+	if bytes.Contains(body, []byte("metadata")) {
 		return 0, io.ErrClosedPipe
 	}
 	return w.ResponseRecorder.Write(body)
@@ -509,7 +515,7 @@ func TestModerationRejectsIncompleteDecisions(t *testing.T) {
 			h := newHarness(t, Config{})
 			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
 				for id, provider := range snapshot.Providers {
-					provider.Kind = "openai"
+					provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-chat", connectors.ProfileRevision
 					provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "moderation", Surface: "openai", Mode: "unary"}}
 					snapshot.Providers[id] = provider
 				}
@@ -520,7 +526,7 @@ func TestModerationRejectsIncompleteDecisions(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, `{"id":"modr-fixture","model":"model-a","results":[`+tc.results+`]}`))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/moderations", fullKey, []byte(`{"model":"team-chat","input":`+tc.input+`}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -616,7 +622,7 @@ func TestBraveSearchRejectsNonObjectResponses(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, tc.response))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/search", fullKey, []byte(`{"query":"test","max_results":1}`), map[string]string{"X-OLP-Route": routeSlug})
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -756,8 +762,8 @@ func TestRealtimeCallAdmissionHonorsRequestedPriority(t *testing.T) {
 			go func() {
 				r, e := h.server.Client().Do(req)
 				if e == nil {
-					io.Copy(io.Discard, r.Body)
-					r.Body.Close()
+					_, _ = io.Copy(io.Discard, r.Body)
+					_ = r.Body.Close()
 				}
 				done <- e
 			}()

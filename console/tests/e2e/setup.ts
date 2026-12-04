@@ -36,6 +36,9 @@ test('an operator sets up the installation and brings a route online', async ({
     await page.getByRole('textbox', { name: 'Endpoint' }).fill(vendor.endpoint);
     await page.getByRole('textbox', { name: 'Credential' }).fill(vendor.secret);
     await page
+      .getByRole('combobox', { name: 'API profile' })
+      .selectOption({ label: 'Compatible Chat Completions · revision 1' });
+    await page
       .getByRole('button', { name: 'Save and test connection' })
       .click();
     await page

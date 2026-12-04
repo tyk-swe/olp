@@ -210,7 +210,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 		t.refuse(fault.ServerError(http.StatusBadRequest, "websocket_upgrade_failed", "The WebSocket upgrade could not be completed."))
 		return
 	}
-	defer client.Close(websocket.StatusNormalClosure, "")
+	defer func() { _ = client.Close(websocket.StatusNormalClosure, "") }()
 	terminalStatus := http.StatusOK
 	if t.x.Strict() {
 		// A strict WebSocket has already committed HTTP 101 at this boundary.
@@ -219,7 +219,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 	}
 	conn, e := t.kernel.RealtimeDial(ctx, t.x, p, dialURL)
 	if e != nil {
-		client.Close(websocket.StatusInternalError, "upstream unavailable")
+		_ = client.Close(websocket.StatusInternalError, "upstream unavailable")
 		t.x.Failure = e
 		if t.x.Strict() {
 			t.kernel.Finish(t.x, &kernel.Outcome{Err: e, Committed: true}, terminalStatus)
@@ -228,7 +228,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 		}
 		return
 	}
-	defer conn.Close(websocket.StatusNormalClosure, "")
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 	limit := t.kernel.Config.MaxEventBytes
 	if limit <= 0 {
 		limit = 1 << 20

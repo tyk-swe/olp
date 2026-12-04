@@ -34,7 +34,7 @@ func Profile(ctx context.Context, q database.Queryer, digest, id string) (*conne
 }
 
 func Profiles(ctx context.Context, q database.Queryer) ([]connectors.Profile, error) {
-	rows, err := q.Query(ctx, "SELECT digest, manifest FROM olp.plugins WHERE approved_at IS NOT NULL AND abi_version=$1 ORDER BY manifest->>'name', installed_at DESC, digest", abi.Version)
+	rows, err := q.Query(ctx, "SELECT digest, manifest FROM olp.plugins WHERE approved_at IS NOT NULL ORDER BY manifest->>'name', installed_at DESC, digest")
 	if err != nil {
 		return nil, err
 	}
@@ -61,16 +61,13 @@ func usable(ctx context.Context, q database.Queryer, digest string, withModule b
 	var installed Installed
 	var manifest []byte
 	var approved bool
-	var version int32
-	err := q.QueryRow(ctx, "SELECT manifest, abi_version, approved_at IS NOT NULL, CASE WHEN $2 THEN module END FROM olp.plugins WHERE digest=$1", digest, withModule).
-		Scan(&manifest, &version, &approved, &installed.Module)
+	err := q.QueryRow(ctx, "SELECT manifest, approved_at IS NOT NULL, CASE WHEN $2 THEN module END FROM olp.plugins WHERE digest=$1", digest, withModule).
+		Scan(&manifest, &approved, &installed.Module)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return installed, refuse(CodeNotInstalled, "No plugin with this digest is installed.")
 	case err != nil:
 		return installed, err
-	case version != abi.Version:
-		return installed, unsupportedABI(version)
 	case !approved:
 		return installed, refuse(CodeNotApproved, "An owner has not approved the origins this plugin declares.")
 	}

@@ -132,9 +132,6 @@ func (s surface) planMedia(ctx context.Context, x *kernel.Call, request *media.R
 			if err != nil {
 				return nil, err
 			}
-			if p.ProfileID == "" {
-				return &routing.CandidatePreparation{Parameters: routing.Listed(request.ParameterNames())}, nil
-			}
 			parameters, err := media.OutboundParameterNames(encoded.call, encoded.effective)
 			if err != nil {
 				return nil, err

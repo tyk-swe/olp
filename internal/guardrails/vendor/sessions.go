@@ -106,7 +106,7 @@ func hiddenlayerToken(ctx context.Context, x exchange, authEndpoint string) (str
 	if err != nil {
 		return "", errUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", errUnavailable
 	}
@@ -346,7 +346,7 @@ func conductCall(ctx context.Context, x exchange, body any, workspace string) ([
 	if err != nil {
 		return nil, 0, errUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, resp.StatusCode, nil
 	}

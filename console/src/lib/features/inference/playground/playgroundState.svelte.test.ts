@@ -93,8 +93,7 @@ describe('playground composer', () => {
         if (path === '/api/v1/auth/capabilities')
           return json({
             local_login_enabled: false,
-            oidc_login_enabled: true,
-            gateway_available: true
+            oidc_login_enabled: true
           });
         if (path === '/api/v1/provider-resource-contracts')
           return json({

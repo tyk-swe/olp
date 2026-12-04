@@ -31,8 +31,12 @@
     changed: () => void;
   } = $props();
   const access = useRole();
-  const canReconcile = $derived(access.can('providers.manage'));
-  const canEvidence = $derived(access.can('settings.update'));
+  const canReconcile = $derived(
+    access.allows('POST /api/v1/provider-resources/{id}/reconcile')
+  );
+  const canEvidence = $derived(
+    access.allows('POST /api/v1/provider-resources/{id}/usage-evidence')
+  );
   let hint = $state('');
   let evidence = $state('');
   const controlAction = useAction<RetainedField>();

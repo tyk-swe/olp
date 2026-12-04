@@ -32,7 +32,7 @@ func Handler(directory string) (http.Handler, func() error, error) {
 	assets := root.FS()
 	index, err := root.ReadFile("index.html")
 	if err != nil {
-		root.Close()
+		_ = root.Close()
 		return nil, nil, errors.New("OLP_CONSOLE_DIR has no readable index.html")
 	}
 	indexVariants := map[string][]byte{}
@@ -45,14 +45,14 @@ func Handler(directory string) (http.Handler, func() error, error) {
 			continue
 		}
 		if err != nil {
-			root.Close()
+			_ = root.Close()
 			return nil, nil, errors.New("cannot read compressed console index")
 		}
 		indexVariants[variant.coding] = compressed
 	}
 	indexInfo, err := fs.Stat(assets, "index.html")
 	if err != nil {
-		root.Close()
+		_ = root.Close()
 		return nil, nil, errors.New("cannot inspect console index")
 	}
 	var scriptPolicy strings.Builder
@@ -116,11 +116,11 @@ func assetHandler(assets fs.FS, files http.Handler, index []byte, indexVariants 
 			}
 			seeker, seekable := file.(io.ReadSeeker)
 			if !seekable {
-				file.Close()
+				_ = file.Close()
 				files.ServeHTTP(w, r)
 				return
 			}
-			defer file.Close()
+			defer func() { _ = file.Close() }()
 			w.Header().Set("Content-Encoding", coding)
 			contentType := mime.TypeByExtension(path.Ext(name))
 			if contentType == "" {

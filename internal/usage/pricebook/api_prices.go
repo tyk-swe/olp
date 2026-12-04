@@ -168,7 +168,7 @@ func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(context.WithoutCancel(r.Context()))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	event := &usage.Event{Operation: input.Operation, ObservedAt: startedAt}
 	pricing, err := priceUsageQuoted(r.Context(), tx, event, quantities, startedAt,
 		successful, providerID, input.Model, routingPin{}, consumer)

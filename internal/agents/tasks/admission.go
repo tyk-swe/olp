@@ -111,7 +111,7 @@ func (l *Store) admitTask(ctx context.Context, res reservation, authority keyaut
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "a2a-task:"+authority.ID); err != nil {
 		return "", err
 	}

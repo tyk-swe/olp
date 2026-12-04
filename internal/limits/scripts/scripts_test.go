@@ -284,10 +284,15 @@ func TestSnapshotsInstallOnTheirOwnBasis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	snapshot := limits.Snapshot{
 		Basis: limits.BasisCharge, OwnerID: owner,
-		Windows:      limits.Windows{DailyID: 1, MonthlyID: 2},
-		DailyAccrued: "0.5", MonthlyAccrued: "0.6",
+		Windows: limits.Windows{
+			DailyID: 1, DailyStart: day, DailyEnd: day.Add(24 * time.Hour),
+			WeeklyID: 1, WeeklyStart: day, WeeklyEnd: day.Add(7 * 24 * time.Hour),
+			MonthlyID: 2, MonthlyStart: day, MonthlyEnd: day.AddDate(0, 1, 0),
+		},
+		DailyAccrued: "0.5", WeeklyAccrued: "0.5", MonthlyAccrued: "0.6",
 		RequestID: "0192CF87-D4AB-7F2E-A8B1-C2D3E4F50608",
 	}
 	installed, err := runner.InstallSnapshot(t.Context(), snapshot, nil)

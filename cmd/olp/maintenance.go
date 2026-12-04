@@ -25,7 +25,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
 	"github.com/tyk-swe/olp/internal/providers"
-	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/signing"
 )
 
@@ -50,7 +49,7 @@ func readPasswordFile(path string) (string, error) {
 	if err != nil {
 		return "", errors.New("password file is unreadable")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, 4098))
 	if err != nil {
 		return "", errors.New("password file is unreadable")
@@ -99,7 +98,7 @@ func Maintenance(ctx context.Context, c Config, command string, options Maintena
 		return json.NewEncoder(output).Encode(result)
 	}
 	if command == "migrate" {
-		if err = database.MigrateWithReleasePublisher(ctx, pool, release.RepublishAfterMigration); err != nil {
+		if err = database.Migrate(ctx, pool); err != nil {
 			return err
 		}
 		if c.RuntimeDatabaseRole != "" {
@@ -108,7 +107,7 @@ func Maintenance(ctx context.Context, c Config, command string, options Maintena
 			if err != nil {
 				return errors.New("cannot grant runtime privileges")
 			}
-			defer tx.Rollback(ctx)
+			defer func() { _ = tx.Rollback(ctx) }()
 			for _, statement := range []string{"GRANT USAGE ON SCHEMA olp TO " + role, "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA olp TO " + role, "GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA olp TO " + role, "REVOKE INSERT,UPDATE,DELETE ON olp.migrations FROM " + role} {
 				if _, err = tx.Exec(ctx, statement); err != nil {
 					return errors.New("cannot grant runtime privileges; the runtime role must already exist")
@@ -211,6 +210,5 @@ func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[s
 	if err != nil {
 		return err
 	}
-	spool.Close()
-	return nil
+	return spool.Close()
 }

@@ -92,15 +92,13 @@ var wirePaths = map[wire.Format]upstreamPath{
 }
 
 func (c Config) URL(encodedWire wire.Format, model string, stream bool) (string, error) {
-	if c.ProfileID != "" {
-		if err := c.ValidateProfile(); err != nil {
-			return "", err
-		}
-		expected, err := c.TargetFamily(encodedWire)
-		batch := encodedWire == wire.GeminiEmbeddingsBatch && expected == wire.GeminiEmbeddings
-		if err != nil || encodedWire != expected && !batch {
-			return "", errors.New("wire dialect does not match the selected provider profile")
-		}
+	if err := c.ValidateProfile(); err != nil {
+		return "", err
+	}
+	expected, err := c.TargetFamily(encodedWire)
+	batch := encodedWire == wire.GeminiEmbeddingsBatch && expected == wire.GeminiEmbeddings
+	if err != nil || encodedWire != expected && !batch {
+		return "", errors.New("wire dialect does not match the selected provider profile")
 	}
 	upstream := c.Model(model)
 	base, traits := c.profileBase(), c.traits()
@@ -267,7 +265,7 @@ func (c Config) realtimeSocket(model string, query url.Values) (string, error) {
 }
 
 func (c Config) RealtimeURL(model string) (string, error) {
-	if c.ProfileID != "" && !c.Supports("realtime", "openai", "realtime") {
+	if !c.Supports("realtime", "openai", "realtime") {
 		return "", errors.New("profile does not support realtime")
 	}
 	if c.traits().deployment {
@@ -279,7 +277,7 @@ func (c Config) RealtimeURL(model string) (string, error) {
 var realtimeCallID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 func (c Config) webRTCRefusal() error {
-	if c.ProfileID != "" && !c.Supports("realtime", "openai", "webrtc") {
+	if !c.Supports("realtime", "openai", "webrtc") {
 		return errors.New("profile does not support webrtc")
 	}
 	return nil

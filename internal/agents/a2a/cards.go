@@ -11,9 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	legacy "github.com/a2aproject/a2a-go/a2a"
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
-	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -40,7 +38,7 @@ func loadCard(ctx context.Context, policy *egress.Policy, definition agentcontra
 	if err != nil {
 		return protocol.AgentCard{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return protocol.AgentCard{}, errors.New("card response")
 	}
@@ -52,22 +50,22 @@ func loadCard(ctx context.Context, policy *egress.Policy, definition agentcontra
 	if hex.EncodeToString(digest[:]) != definition.CardDigest {
 		return protocol.AgentCard{}, errors.New("card changed")
 	}
-	parsed, err := parseCard(definition.Protocol, body)
+	if !supportedProtocol(definition.Protocol) {
+		return protocol.AgentCard{}, errors.New("unsupported protocol")
+	}
+	parsed, err := parseCard(body)
 	if err != nil {
 		return protocol.AgentCard{}, errors.New("invalid card")
 	}
 	for _, binding := range parsed.SupportedInterfaces {
-		if binding != nil && binding.URL == definition.Endpoint && cardBindingMatches(definition.Protocol, binding) {
+		if binding != nil && binding.URL == definition.Endpoint && cardBindingMatches(binding) {
 			return parsed, nil
 		}
 	}
 	return protocol.AgentCard{}, errors.New("interface not declared")
 }
 
-func cardBindingMatches(version string, binding *protocol.AgentInterface) bool {
-	if version == legacyProtocol {
-		return (binding.ProtocolBinding == "" || binding.ProtocolBinding == protocol.TransportProtocolJSONRPC) && (binding.ProtocolVersion == a2av0.Version || binding.ProtocolVersion == protocol.ProtocolVersion(legacy.Version))
-	}
+func cardBindingMatches(binding *protocol.AgentInterface) bool {
 	return binding.ProtocolBinding == protocol.TransportProtocolJSONRPC && binding.ProtocolVersion == protocol.Version
 }
 
@@ -81,14 +79,7 @@ func ValidateCard(ctx context.Context, policy *egress.Policy, definition agentco
 	return err
 }
 
-func parseCard(version string, body []byte) (protocol.AgentCard, error) {
-	if version == legacyProtocol {
-		var declared legacy.AgentCard
-		if json.Unmarshal(body, &declared) != nil || declared.ProtocolVersion != string(a2av0.Version) && declared.ProtocolVersion != string(legacy.Version) {
-			return protocol.AgentCard{}, errors.New("invalid card version")
-		}
-		return *a2av0.ToV1AgentCard(&declared), nil
-	}
+func parseCard(body []byte) (protocol.AgentCard, error) {
 	var parsed protocol.AgentCard
 	err := json.Unmarshal(body, &parsed)
 	return parsed, err

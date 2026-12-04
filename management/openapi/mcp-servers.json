@@ -1634,7 +1634,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },
@@ -1833,7 +1832,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },
@@ -1974,7 +1972,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },

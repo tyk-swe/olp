@@ -14,7 +14,7 @@
   import { listOidcIdentities } from '#lib/domain/profile/api.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
-  import { FIXED_ROLES } from '#lib/session/authorization.js';
+  import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -43,7 +43,7 @@
 
   const queryClient = useQueryClient();
   const access = useRole();
-  const canManage = $derived(access.can('users.manage'));
+  const canManage = $derived(access.allows('PUT /api/v1/oidc/configuration'));
   const oidc = createQuery(() => ({
     queryKey: oidcKeys.configuration(),
     queryFn: ({ signal }) => getOidcConfiguration(signal),

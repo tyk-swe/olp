@@ -31,7 +31,6 @@
   } from '#lib/editing/concurrentEdit.js';
   import { updateProfile } from '#lib/features/identity/profile/api.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { captureResult } from '#lib/editing/result.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { useProfileIdentity } from './profileIdentity.svelte.js';
@@ -125,21 +124,18 @@
     displayName = value;
     profileEditVersion += 1;
     profileSync = markDirty(profileSync);
-    const checked = captureResult(() => validateDisplayName(value));
+    const checked = validateDisplayName(value);
     displayNameError = checked.ok
       ? ''
-      : errorMessage(checked.error, 'Enter a valid display name.');
+      : (checked.formError ?? 'Enter a valid display name.');
   }
 
   async function saveProfile(event: SubmitEvent) {
     event.preventDefault();
     if (!profile.data || profileSave.busy) return;
-    const checked = captureResult(() => validateDisplayName(displayName));
+    const checked = validateDisplayName(displayName);
     if (!checked.ok) {
-      displayNameError = errorMessage(
-        checked.error,
-        'Enter a valid display name.'
-      );
+      displayNameError = checked.formError ?? 'Enter a valid display name.';
       return;
     }
     displayNameError = '';

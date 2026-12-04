@@ -43,7 +43,7 @@ func (t codeTarget) rateDemand(req codeRequest, model string, keyTokenLimited bo
 	if !keyTokenLimited && (limits == nil || limits.TokensPerMinute == nil && limits.OutputTokensPerMinute == nil) {
 		return quota.CombinedDemand(input), input, nil
 	}
-	metadata, valid := (routing.Provider{Models: t.config.Options.Models}).Metadata(model)
+	metadata, valid := (routing.Provider{Options: t.config.Options.Options}).Metadata(model)
 	output := cmp.Or(ptr.Value(metadata.MaxOutputTokens), ptr.Value(metadata.ContextLength))
 	if !valid || output < 1 {
 		return quota.TokenDemand{}, 0, codemode.Refuse(503, "code_output_limit_unavailable")

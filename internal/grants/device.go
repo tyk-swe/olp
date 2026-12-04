@@ -16,62 +16,37 @@ import (
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-// Device authorization bounds. The interval's default and its slow-down step
-// are RFC 8628's.
 const (
 	MaxDeviceTTL    = 30 * time.Minute
 	maxUserCode     = 64
 	maxInterval     = 5 * time.Minute
 	defaultInterval = 5 * time.Second
 	slowDown        = 5 * time.Second
-	// PollLease outlasts a status request, which runs one poll step: another
-	// status request polls the enrollment again only once the lease ends,
-	// should the request that holds it never record what it found.
-	PollLease = time.Minute
+	PollLease       = time.Minute
 )
 
-// Status is where a grant enrollment by device authorization stands.
 type Status string
 
 const (
-	// Pending: the operator has not approved the device upstream yet.
-	Pending Status = "pending"
-	// Completed: the operator approved the device, and the grant created a
-	// credential version.
+	Pending   Status = "pending"
 	Completed Status = "completed"
-	// Denied: the operator denied the device upstream.
-	Denied Status = "denied"
-	// Expired: the device authorization expired before the operator
-	// approved it.
-	Expired Status = "expired"
+	Denied    Status = "denied"
+	Expired   Status = "expired"
 )
 
-// A Standing is what a status request reports about a grant enrollment by
-// device authorization.
 type Standing struct {
-	Status Status
-	// Interval is how long to wait before the next status request, while the
-	// enrollment is Pending.
-	Interval time.Duration
-	// Credential is the credential version the grant created, once the
-	// enrollment Completed.
+	Status     Status
+	Interval   time.Duration
 	Credential Credential
-	// Ended is set when this status request ended the enrollment.
-	Ended bool
-	// Failure is the problem to return after a terminal poll failure settles
-	// and commits.
-	Failure error
+	Ended      bool
+	Failure    error
 }
 
-// A Credential is a credential version grant enrollment created.
 type Credential struct {
 	ID, Principal string
 	Version       int
 }
 
-// authorizeDevice checks a device authorization the plugin started and makes
-// it the enrollment's, which lasts as long as its user code, within
-// MaxDeviceTTL.
 func (e *Enrollment) authorizeDevice(manifest abi.Manifest, device abi.DeviceAuthorization) error {
 	switch {
 	case !approved(manifest, device.VerificationURL):
@@ -93,15 +68,6 @@ func (e *Enrollment) authorizeDevice(manifest abi.Manifest, device abi.DeviceAut
 	return nil
 }
 
-// Watch serves a status request for a provider's grant enrollment by device
-// authorization, by the principal that started it. When a poll is due, the
-// interval having passed since the last one, it claims the poll, so no other
-// status request, on any control replica, polls meanwhile, and returns the
-// enrollment with its session state to Poll; the caller commits the claim
-// before running the plugin. Otherwise it returns where the enrollment stands,
-// having ended one whose device authorization expired before any poll ended
-// it. An enrollment the operator continues with what the upstream returned is
-// not found.
 func Watch(ctx context.Context, tx pgx.Tx, a *access.Server, providerID, id, principal string) (*Enrollment, Standing, error) {
 	e := Enrollment{ID: id, ProviderID: providerID, StartedBy: principal}
 	var interval int64
@@ -128,10 +94,6 @@ func Watch(ctx context.Context, tx pgx.Tx, a *access.Server, providerID, id, pri
 	return &e, Standing{}, nil
 }
 
-// expire ends a device authorization that expired before any poll ended it,
-// recording that it expired and deleting its session state, and reports
-// whether it did. It does so once, for the status request that finds it
-// expired first.
 func expire(ctx context.Context, tx pgx.Tx, providerID, id, principal string) (bool, error) {
 	tag, err := tx.Exec(ctx, `UPDATE olp.grant_enrollments SET continued_at=now(),outcome='expired'
 		WHERE id=$1 AND provider_id=$2 AND started_by=$3 AND poll_interval IS NOT NULL AND continued_at IS NULL AND expires_at<=now()`, id, providerID, principal)
@@ -141,8 +103,6 @@ func expire(ctx context.Context, tx pgx.Tx, providerID, id, principal string) (b
 	return true, secrets.Delete(ctx, tx, secrets.GrantEnrollment, id)
 }
 
-// stands reads where a device authorization stands when no poll is due. One
-// that a failed poll ended is refused as used.
 func stands(ctx context.Context, q database.Queryer, providerID, id, principal string) (Standing, error) {
 	var (
 		s         Standing
@@ -168,8 +128,6 @@ func stands(ctx context.Context, q database.Queryer, providerID, id, principal s
 	return s, nil
 }
 
-// Poll runs one poll step of a device authorization Watch claimed on its
-// usable plugin.
 func Poll(ctx context.Context, host *plugins.Host, e Enrollment, options map[string]string, client *http.Client) (abi.Grant, error) {
 	var grant abi.Grant
 	call := plugins.Call{
@@ -184,16 +142,8 @@ func Poll(ctx context.Context, host *plugins.Host, e Enrollment, options map[str
 	return grant, fits(manifest, e.ProfileID, &grant)
 }
 
-// Settle records why a poll step Watch claimed obtained no grant, or why its
-// grant could not be staged, inside tx using ctx and returns where the
-// enrollment stands: Pending, polled again after the interval, which grows by
-// 5 seconds, up to 5 minutes, when the upstream asked to slow down; Denied; or
-// Expired. When interrupted is true (the caller's request ended during the
-// poll), the enrollment stays Pending since what the poll found is unknown.
-// Any other failure ends the enrollment and populates Standing.Failure with
-// err == nil so the caller's transaction commits settlement and audit
-// atomically before returning Standing.Failure. An enrollment cancelled
-// meanwhile returns pgx.ErrNoRows.
+// Terminal poll failures return Standing.Failure with err == nil so the caller
+// commits settlement and audit atomically before returning the failure.
 func (e Enrollment) Settle(ctx context.Context, tx pgx.Tx, failed error, interrupted bool) (Standing, error) {
 	var code string
 	if reported, ok := errors.AsType[*abi.Error](failed); ok {
@@ -226,8 +176,6 @@ func (e Enrollment) Settle(ctx context.Context, tx pgx.Tx, failed error, interru
 	return Standing{Ended: true, Failure: failure(failed)}, nil
 }
 
-// settle updates a pending device authorization, deleting its session state
-// once it has ended.
 func (e Enrollment) settle(ctx context.Context, tx pgx.Tx, set string, ended bool, args ...any) error {
 	tag, err := tx.Exec(ctx, "UPDATE olp.grant_enrollments SET "+set+" WHERE id=$1 AND continued_at IS NULL", append([]any{e.ID}, args...)...)
 	switch {

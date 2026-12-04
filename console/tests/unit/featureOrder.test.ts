@@ -33,7 +33,7 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run(
       {
         filename: inLib('features/providers/api.ts'),
         options,
-        code: "import { a } from '#lib/features/routes/index.js'; import type { B } from '$lib/features/usage/index.js';",
+        code: "import { a } from '#lib/features/routes/index.js'; import type { B } from '#lib/features/usage/index.js';",
         errors: [...later, ...later]
       },
       {

@@ -1,6 +1,5 @@
 import { tick } from 'svelte';
 
-/** Call after validation so the rendered field error is available to assistive technology. */
 export async function focusFormError(root: HTMLElement) {
   await tick();
   if (!root.isConnected) return;
@@ -11,7 +10,6 @@ export async function focusFormError(root: HTMLElement) {
   (invalid ?? summary)?.focus();
 }
 
-/** An error summary is also the fallback when the server cannot identify a field. */
 export function focusErrorSummary(node: HTMLElement) {
   let mounted = true;
   void tick().then(() => {

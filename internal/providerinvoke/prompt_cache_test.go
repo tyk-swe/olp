@@ -21,8 +21,25 @@ func preparedPromptCache(t testing.TB, format wire.Format, kind connectors.Kind,
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := connectors.Config{Kind: kind}
-	inv, err := Prepare(request, config, "model-a", nil, false)
+	profiles := map[connectors.Kind]string{
+		connectors.KindOpenAI:    "openai-chat",
+		connectors.KindAnthropic: "anthropic-messages",
+		connectors.KindBedrock:   "bedrock-converse",
+		connectors.KindGemini:    "gemini-generation",
+		connectors.KindVertexAI:  "vertex-gemini",
+	}
+	authModes := map[connectors.Kind]connectors.AuthMode{
+		connectors.KindOpenAI:    connectors.AuthAPIKey,
+		connectors.KindAnthropic: connectors.AuthAPIKey,
+		connectors.KindBedrock:   connectors.AuthStatic,
+		connectors.KindGemini:    connectors.AuthAPIKey,
+		connectors.KindVertexAI:  connectors.AuthServiceAccount,
+	}
+	config := connectors.Config{Kind: kind, AuthMode: authModes[kind], ProfileID: profiles[kind], ProfileRevision: connectors.ProfileRevision}
+	if format == wire.Responses && kind == connectors.KindOpenAI {
+		config.ProfileID = "openai-responses"
+	}
+	inv, err := Prepare(request, config, "model-a", false)
 	if err != nil {
 		t.Fatal(err)
 	}

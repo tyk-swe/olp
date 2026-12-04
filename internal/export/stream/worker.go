@@ -143,7 +143,7 @@ func (w *Worker) claim(ctx context.Context, p pair) (step, claim, error) {
 	if err != nil {
 		return idle, claim{}, err
 	}
-	defer tx.Rollback(claimCtx)
+	defer func() { _ = tx.Rollback(claimCtx) }()
 	var locked bool
 	if err := tx.QueryRow(claimCtx, lockStreamSQL, p.sink+":"+p.stream).Scan(&locked); err != nil || !locked {
 		return idle, claim{}, err
@@ -221,7 +221,7 @@ func (w *Worker) finish(ctx context.Context, p pair, c claim, sendErr error) err
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(finish)
+	defer func() { _ = tx.Rollback(finish) }()
 	success := sendErr == nil
 	tag, err := tx.Exec(finish, finishRecordSQL, p.sink, c.record.ID, success, destination.DeliveryErrorCode(sendErr), backoffSeconds(c.attempts+1), destination.DeliveryRejected(sendErr))
 	if err != nil {

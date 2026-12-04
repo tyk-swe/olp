@@ -1,9 +1,6 @@
 import type { Path } from '$app/types';
-import {
-  can,
-  type Capability,
-  type Grant
-} from '#lib/session/authorization.js';
+import type { ManagementRoute } from '#lib/management/requirements.js';
+import { allows, type Grant } from '#lib/session/authorization.js';
 
 type SetupInput = {
   loading: boolean;
@@ -27,14 +24,14 @@ const definitions = [
     description: 'Connect an upstream, test it, and activate the provider.',
     href: 'providers/new',
     viewHref: 'providers',
-    capability: 'providers.manage'
+    route: 'POST /api/v1/providers'
   },
   {
     label: 'Review discovered models',
     description: 'Enable the certified model capabilities your clients need.',
     href: 'models',
     viewHref: 'models',
-    capability: 'providers.manage'
+    route: 'POST /api/v1/providers'
   },
   {
     label: 'Build and activate a route',
@@ -42,21 +39,21 @@ const definitions = [
       'Choose your model targets, simulate the route, then activate it.',
     href: 'routes/new',
     viewHref: 'routes',
-    capability: 'routes.manage'
+    route: 'POST /api/v1/route-drafts'
   },
   {
     label: 'Create your first API key',
     description: 'Create a scoped key. Its secret is shown only once.',
     href: 'keys/new',
     viewHref: 'keys',
-    capability: 'api_keys.manage'
+    route: 'POST /api/v1/api-keys'
   }
 ] as const satisfies readonly {
   label: string;
   description: string;
   href: Path;
   viewHref: Path;
-  capability?: Capability;
+  route?: ManagementRoute;
 }[];
 
 export function setupProgress(input: SetupInput) {
@@ -73,7 +70,7 @@ export function setupProgress(input: SetupInput) {
   const currentIndex = completed.findIndex((value) => !value);
   const steps = definitions.map((definition, index) => {
     const allowed =
-      !('capability' in definition) || can(input.grant, definition.capability);
+      !('route' in definition) || allows(input.grant, definition.route);
     return {
       label: definition.label,
       description: definition.description,

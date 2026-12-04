@@ -251,10 +251,11 @@ func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, netw
 	}
 	configuration, err := json.Marshal(connection.Configuration{
 		Options: connection.Options{
-			Network:           network,
-			CredentialHeaders: []string{},
-			Models:            map[string]json.RawMessage{},
-			ParameterDefaults: map[string]json.RawMessage{},
+			Options: providerconfig.Options[*string]{
+				Network:           network,
+				CredentialHeaders: []string{},
+				Models:            map[string]json.RawMessage{},
+			},
 		},
 		Identity: providerconfig.Identity[*string]{Kind: "plugin", AuthMode: "grant", ProfileID: spec.profile, ProfileRevision: digest, Endpoint: &address},
 	})
@@ -278,7 +279,7 @@ func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, netw
 	if err != nil {
 		return "", "", err
 	}
-	defer tx.Rollback(s.T.Context())
+	defer func() { _ = tx.Rollback(s.T.Context()) }()
 	var installation string
 	if err := tx.QueryRow(s.T.Context(), `SELECT id::text FROM olp.installation WHERE singleton`).Scan(&installation); err != nil {
 		return "", "", err
@@ -384,12 +385,12 @@ func fixtureBridge(t *testing.T, origin string) string {
 				return
 			}
 			go func() {
-				defer client.Close()
+				defer func() { _ = client.Close() }()
 				server, err := net.Dial("tcp", strings.TrimPrefix(origin, "http://"))
 				if err != nil {
 					return
 				}
-				defer server.Close()
+				defer func() { _ = server.Close() }()
 				go func() { _, _ = io.Copy(server, client) }()
 				_, _ = io.Copy(client, server)
 			}()

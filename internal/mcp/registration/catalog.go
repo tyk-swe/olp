@@ -319,6 +319,6 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 		}
 		change := registrationChange{id: saved.ID, etag: saved.ETag, action: "mcp_server.certify"}
 		reply, publishErr := s.publishChange(r.Context(), tx, principal, change, current, Replaced{}, false)
-		return reply, access.Event{Action: change.action, Resource: "mcp_server", ID: change.id}, publishErr
+		return reply, access.Event{Action: change.action, Resource: "mcp_server", ID: change.id, Project: &current.ProjectID}, publishErr
 	})
 }

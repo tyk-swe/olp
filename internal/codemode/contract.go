@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -100,8 +99,6 @@ type Allowance struct {
 	RemainingRequests  *int64            `json:"remaining_requests"`
 	TokenObservation   *CountObservation `json:"token_observation,omitempty"`
 	RequestObservation *CountObservation `json:"request_observation,omitempty"`
-	RemainingPercent   *float64          `json:"remaining_percent"`
-	ResetsAt           *time.Time        `json:"resets_at"`
 	ObservedAt         time.Time         `json:"observed_at"`
 }
 
@@ -110,7 +107,10 @@ func (a Allowance) Validate() error {
 		remaining   *int64
 		observation *CountObservation
 	}{{a.RemainingTokens, a.TokenObservation}, {a.RemainingRequests, a.RequestObservation}} {
-		if o := count.observation; o != nil && (count.remaining == nil || o.ObservedAt.IsZero() || o.ObservedAt.After(a.ObservedAt)) {
+		if (count.remaining == nil) != (count.observation == nil) {
+			return fmt.Errorf("invalid provider count observation")
+		}
+		if o := count.observation; o != nil && (o.ObservedAt.IsZero() || o.ObservedAt.After(a.ObservedAt)) {
 			return fmt.Errorf("invalid provider count observation")
 		}
 	}
@@ -119,7 +119,7 @@ func (a Allowance) Validate() error {
 			return fmt.Errorf("invalid provider allowance")
 		}
 	}
-	if a.ObservedAt.IsZero() || a.RemainingPercent != nil && (math.IsNaN(*a.RemainingPercent) || math.IsInf(*a.RemainingPercent, 0) || *a.RemainingPercent < 0 || *a.RemainingPercent > 100) {
+	if a.ObservedAt.IsZero() {
 		return fmt.Errorf("invalid provider allowance")
 	}
 	return a.validateObservations()

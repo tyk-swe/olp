@@ -264,7 +264,7 @@ func (c *managementClient) tryCall(ctx context.Context, method, path, ifMatch, b
 	if err != nil {
 		return apiResult{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	raw, err := io.ReadAll(response.Body)
 	if err != nil {
 		return apiResult{}, err

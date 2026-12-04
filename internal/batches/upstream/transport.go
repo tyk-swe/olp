@@ -112,7 +112,7 @@ func (t transport) call(ctx context.Context, target Target, method, endpoint str
 	if err != nil {
 		return 0, nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	data, err := readLimited(response.Body, limit)
 	return response.StatusCode, data, err
 }
@@ -151,7 +151,7 @@ func stream[T any](ctx context.Context, t transport, target Target, endpoint str
 	if err != nil {
 		return zero, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return zero, fmt.Errorf("provider result file returned HTTP %d", response.StatusCode)
 	}

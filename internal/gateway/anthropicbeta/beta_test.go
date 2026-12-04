@@ -31,8 +31,7 @@ func TestCheckAndForwardMergesPublishedAndCallerBetas(t *testing.T) {
 	if err := Check(false, wire.Anthropic, caller, []connectors.Config{cfg}); err != nil {
 		t.Fatalf("Check returned unexpected error: %v", err)
 	}
-	outHeader := http.Header{}
-	updated := Forward(outHeader, wire.Anthropic, wire.Anthropic, caller, cfg)
+	updated := Forward(wire.Anthropic, wire.Anthropic, caller, cfg)
 	got, ok := updated.SemanticHeader("Anthropic-Beta")
 	if !ok || got != "prompt-caching-2024-07-31,shared-beta,token-counting-2024-11-01" {
 		t.Fatalf("merged beta = %q (%v)", got, ok)

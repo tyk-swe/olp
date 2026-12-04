@@ -109,7 +109,7 @@ func (s *Server) checkFixtures(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	d, err := loadDraft(ctx, tx, id, false)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -125,7 +125,7 @@ func (s *Server) checkFixtures(r *http.Request, p authz.Principal) (httpkit.Repl
 	if !ok || !sameProject(d.ProjectID, published.ProjectID) {
 		return httpkit.Reply{}, problem.Fail(409, "no_published_fixture_baseline", "Publish a revision for this route in the draft's project before checking fixtures.")
 	}
-	if err := ValidateFidelity(d.Fidelity); err != nil {
+	if err := validateFidelity(d.Fidelity); err != nil {
 		return httpkit.Reply{}, err
 	}
 	draftRoute, err := draftSimulationRoute(ctx, tx, d, published.ID)

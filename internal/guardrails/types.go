@@ -162,8 +162,7 @@ type Verdict struct {
 
 func Flag(categories ...string) Verdict { return Verdict{flagged: true, categories: categories} }
 
-// Redacting flags the spans it replaces and passes when there are none.
-func Redacting(redactions []Redaction, categories ...string) Verdict {
+func redacting(redactions []Redaction, categories ...string) Verdict {
 	if len(redactions) == 0 {
 		return Verdict{}
 	}

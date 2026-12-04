@@ -260,6 +260,7 @@
     values={draft}
     idPrefix="provider"
     disabled={Boolean(busy)}
+    error={plugin ? undefined : errors.profileId}
     onChange={() => {}}
   />
   <div class="form-actions is-sticky">

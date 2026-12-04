@@ -120,7 +120,7 @@ func TestClientPinsDialsToPermittedAddressesAndRefusesRedirects(t *testing.T) {
 		t.Fatalf("a permitted destination was refused: %v", err)
 	}
 	body, _ := io.ReadAll(response.Body)
-	response.Body.Close()
+	_ = response.Body.Close()
 	if string(body) != "reached" {
 		t.Fatalf("permitted destination answered %q", body)
 	}

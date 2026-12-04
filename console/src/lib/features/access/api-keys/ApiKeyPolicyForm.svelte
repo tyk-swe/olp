@@ -59,10 +59,7 @@
   let dirty = $state(false);
   let editRevision = 0;
   let initialized = $state(false);
-  const routes = createQuery(() => ({
-    ...routeQueries.all(),
-    enabled: services.gatewayAvailable
-  }));
+  const routes = createQuery(routeQueries.all);
   const groups = createQuery(budgetGroupQueries.all);
 
   const formProject = $derived(
@@ -214,7 +211,6 @@
     {canManage}
     {busy}
     {publicationBlocked}
-    {services}
     {routes}
     {toggle}
     {touch}
@@ -252,9 +248,7 @@
           : busy === 'update'
             ? 'Saving policy…'
             : editing
-              ? services.gatewayAvailable
-                ? 'Save and publish'
-                : 'Save policy'
+              ? 'Save and publish'
               : 'Create and show key'}
       </button>
     </div>{/if}

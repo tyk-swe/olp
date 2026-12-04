@@ -58,7 +58,7 @@ func (s *Store) resolveGrant(ctx context.Context, bound Binding, revisionID stri
 		return nil, acquireErr
 	}
 	conn := resource.Hijack()
-	defer conn.Close(context.WithoutCancel(ctx))
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	return grants.WithRefreshLock(ctx, conn, "mcp:"+current.ID, true, func() ([]byte, error) { return s.refreshLocked(ctx, conn, bound, current.ID, revisionID) })
 }
 
@@ -136,7 +136,7 @@ func (s *Store) saveRefresh(ctx context.Context, bound Binding, current storedGr
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(record)
+	defer func() { _ = tx.Rollback(record) }()
 	if err := refreshBinding(record, tx, bound, revisionID); err != nil {
 		return err
 	}

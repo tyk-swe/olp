@@ -787,14 +787,14 @@ func (p *contractProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.Contains(text, "outage?"):
 		w.WriteHeader(http.StatusInternalServerError)
-		io.WriteString(w, `{"type":"error","error":{"type":"api_error","message":"down"}}`)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"api_error","message":"down"}}`)
 	case strings.Contains(text, "cut?"):
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, anthropicEvents("message_start", opening,
+		_, _ = io.WriteString(w, anthropicEvents("message_start", opening,
 			"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_cut","name":"lookup","input":{}}}`))
 	case strings.Contains(text, `"stream":true`):
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, anthropicEvents("message_start", opening,
+		_, _ = io.WriteString(w, anthropicEvents("message_start", opening,
 			"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_stream","name":"lookup","input":{}}}`,
 			"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":\"x\"}"}}`,
 			"content_block_stop", `{"type":"content_block_stop","index":0}`,
@@ -802,10 +802,10 @@ func (p *contractProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"message_stop", `{"type":"message_stop"}`))
 	case answered:
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"msg_2","type":"message","role":"assistant","model":"claude-model","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":9,"output_tokens":2}}`)
+		_, _ = io.WriteString(w, `{"id":"msg_2","type":"message","role":"assistant","model":"claude-model","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":9,"output_tokens":2}}`)
 	default:
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-model","content":[{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"q":"x"}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":3}}`)
+		_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-model","content":[{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"q":"x"}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":3}}`)
 	}
 }
 
@@ -859,7 +859,7 @@ func TestANegotiatedToolContinuationKeepsTheProvidersTurnReplaysItsDeliveryAndRe
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		raw, _ := io.ReadAll(resp.Body)
 		var reply contractReply
 		_ = json.Unmarshal(raw, &reply)

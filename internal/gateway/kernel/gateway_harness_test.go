@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/keyauthority"
@@ -209,7 +210,7 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func completion(model, text string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, text)
+		_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, text)
 	}
 }
 
@@ -217,7 +218,7 @@ func status(code int, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
-		io.WriteString(w, body)
+		_, _ = io.WriteString(w, body)
 	}
 }
 
@@ -254,10 +255,13 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 	provider := func(name, secretID, model, slot string) routing.Provider {
 		id := uuid.NewString()
 		return routing.Provider{
-			ID: id, Name: name, Kind: "openai_compatible", Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			ID: id, Name: name, Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			Identity: providerconfig.Identity[string]{
+				Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1",
+				Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
+			},
 			Capabilities: []routing.Capability{{Model: model, Operation: "generation", Surface: "openai", Mode: "unary"}, {Model: model, Operation: "generation", Surface: "openai", Mode: "streaming"}},
-			Endpoint:     upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
-			Slots: []routing.Slot{{ID: slot, Name: "default", Enabled: true, Weight: 1, CredentialID: &secretID, CredentialVersion: &version}},
+			Slots:        []routing.Slot{{ID: slot, Name: "default", Enabled: true, Weight: 1, CredentialID: &secretID, CredentialVersion: &version}},
 		}
 	}
 	a := provider("a", credA, modelA, slotA)
@@ -462,7 +466,7 @@ func (h *harness) chat(key string, extra map[string]string, fields ...string) (*
 		h.t.Fatal(err)
 	}
 	resp := h.do(h.t.Context(), http.MethodPost, "/v1/chat/completions", key, encoded, extra)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var decoded map[string]any
 	data, _ := io.ReadAll(resp.Body)
 	if len(data) > 0 {

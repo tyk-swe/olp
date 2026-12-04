@@ -25,7 +25,7 @@ type promptHarness struct {
 	sent []map[string]any
 }
 
-func newPromptHarness(t *testing.T) *promptHarness {
+func newPromptHarness(t *testing.T, profiles ...string) *promptHarness {
 	t.Helper()
 	h := &promptHarness{harness: newHarness(t, Config{})}
 	project, temperature := promptProject, 0.25
@@ -34,7 +34,11 @@ func newPromptHarness(t *testing.T) *promptHarness {
 		VariableSchema:    &prompts.VariableSchema{Type: "object", Properties: map[string]prompts.VariableProperty{"name": {Type: "string"}}, Required: []string{"name"}},
 		DefaultParameters: &prompts.Parameters{Temperature: &temperature},
 	}}
-	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+	h.republish(func(s *routing.Snapshot, a, _ routing.Provider) {
+		if len(profiles) > 0 {
+			a.ProfileID = profiles[0]
+			s.Providers[a.ID] = a
+		}
 		route := s.Routes[routeSlug]
 		route.ProjectID = &project
 		s.Routes[routeSlug] = route
@@ -69,7 +73,7 @@ func (h *promptHarness) post(path, body string) (int, string) {
 func (h *promptHarness) postAs(key, path, body string) (int, string) {
 	h.t.Helper()
 	resp := h.do(h.t.Context(), http.MethodPost, path, key, []byte(body), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		h.t.Fatal(err)
@@ -95,12 +99,12 @@ func TestAPublishedPromptIsRenderedForTheProviderWithItsDefaultsAndRecordedOnThe
 		map[string]any{"role": "system", "content": "Be kind to Ada."},
 		map[string]any{"role": "user", "content": "Greet Ada."},
 	}
-	for _, test := range []struct{ name, path, body, input string }{
-		{"chat by label", "/v1/chat/completions", `{"model":"team-chat","olp_prompt":{"id":"` + promptPublication + `","label":"production","variables":{"name":"Ada"}}}`, "messages"},
-		{"responses by revision", "/v1/responses", `{"model":"team-chat","prompt":{"id":"olpp_` + promptPublication + `","revision_id":"` + promptRevision + `","variables":{"name":"Ada"}}}`, "input"},
+	for _, test := range []struct{ name, path, body, input, profile string }{
+		{"chat by label", "/v1/chat/completions", `{"model":"team-chat","olp_prompt":{"id":"` + promptPublication + `","label":"production","variables":{"name":"Ada"}}}`, "messages", "compatible-chat"},
+		{"responses by revision", "/v1/responses", `{"model":"team-chat","prompt":{"id":"olpp_` + promptPublication + `","revision_id":"` + promptRevision + `","variables":{"name":"Ada"}}}`, "input", "compatible-responses"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h := newPromptHarness(t)
+			h := newPromptHarness(t, test.profile)
 			h.post(test.path, test.body)
 			sent := h.provider()
 			if len(sent) != 1 {

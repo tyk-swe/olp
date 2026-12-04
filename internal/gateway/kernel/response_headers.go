@@ -21,27 +21,8 @@ const (
 	headerCost          = "X-Olp-Cost"
 )
 
-const headerMutationStatus = "X-OLP-Mutation-Status"
+const HeaderMutationStatus = "X-OLP-Mutation-Status"
 
-// exposedHeaders is what a browser client may read from an inference response,
-// in the spelling the headers are documented in. Header names match without
-// regard to case, so this is the list of the names above and of those a request
-// already carried.
-const exposedHeaders = "X-OLP-Cache, Age, X-OLP-Guardrails, X-Request-Id, Retry-After, X-Should-Retry, X-OLP-Delivery-Replay, X-OLP-Resource-ID, " +
-	headerMutationStatus + ", X-Goog-Upload-URL, X-Goog-Upload-Status, X-Goog-Upload-Size-Received, " +
-	"X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider, X-OLP-Cost, " +
-	"x-ratelimit-limit-requests, x-ratelimit-remaining-requests, x-ratelimit-reset-requests, " +
-	"x-ratelimit-limit-tokens, x-ratelimit-remaining-tokens, x-ratelimit-reset-tokens, " +
-	"anthropic-ratelimit-requests-limit, anthropic-ratelimit-requests-remaining, anthropic-ratelimit-requests-reset, " +
-	"anthropic-ratelimit-tokens-limit, anthropic-ratelimit-tokens-remaining, anthropic-ratelimit-tokens-reset"
-
-// exposedHeadersAnthropic adds the request id the Anthropic SDKs read.
-const exposedHeadersAnthropic = exposedHeaders + ", Request-Id"
-
-// metadata collects what the gateway tells a key that opted in: the attempts it
-// made, the route revision that served, the vendor that answered, and for a
-// response that is not a stream, its cost. A request that made no attempt, as
-// one answered from the gateway's own records is, has none of these to tell.
 func (x *Call) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) []byte {
 	if x.attemptCount == 0 && !x.cacheHit() {
 		return text

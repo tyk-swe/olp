@@ -30,7 +30,7 @@ func TestIdentityRequestsReachOnlyTheEndpointsTheEnvironmentNames(t *testing.T) 
 			t.Parallel()
 			unnamed := func(string) string { return "" }
 			if response, err := client(c.transport(unnamed)).Get(identity.URL); err == nil {
-				response.Body.Close()
+				_ = response.Body.Close()
 				t.Fatal("an endpoint the environment does not name was reached")
 			}
 			named := func(variable string) string { return map[string]string{c.variable: identity.URL}[variable] }
@@ -38,7 +38,7 @@ func TestIdentityRequestsReachOnlyTheEndpointsTheEnvironmentNames(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			response.Body.Close()
+			_ = response.Body.Close()
 			if response.StatusCode != http.StatusNoContent {
 				t.Fatalf("status %d from the named endpoint", response.StatusCode)
 			}

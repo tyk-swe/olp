@@ -8,9 +8,8 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
-  import { writable } from 'svelte/store';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { formatBytes, shortDigest } from '#lib/format.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -39,50 +38,42 @@
     enabled: canManage
   }));
 
-  type State = Readonly<{
-    review: MCPExecutablePermission | null;
-    acknowledged: boolean;
-    notice: string;
-    problem: string;
-    refreshProblem: string;
-    reauthenticating: boolean;
-    singleSignOn: boolean;
-  }>;
-  const panel = writable<State>({
-    review: null,
-    acknowledged: false,
-    notice: '',
-    problem: '',
-    refreshProblem: '',
-    reauthenticating: false,
-    singleSignOn: false
+  let review = $state<MCPExecutablePermission | null>(null);
+  let acknowledged = $state(false);
+  let reauthenticating = $state(false);
+  let singleSignOn = $state(false);
+
+  usePrincipalLifetime(() => {
+    review = null;
+    acknowledged = false;
+    reauthenticating = false;
+    singleSignOn = false;
   });
-  function patch(update: Partial<State>) {
-    panel.update((current) => ({ ...current, ...update }));
-  }
 
   onMount(() => {
     const search = new URLSearchParams(window.location.search);
     if (search.get('reauthenticated') === 'mcp_executable_permit') {
       goto(resolve('mcp-servers'), { shallow: true, replace: true });
-      patch({
-        notice:
-          'Identity verified. Review the executable and permit it within five minutes.'
-      });
+      notify(
+        'Identity verified. Review the executable and permit it within five minutes.'
+      );
     }
   });
 
   const mcpAction = useAction();
-  let readBusy = $state(false);
-  const busy = $derived(readBusy || mcpAction.busy);
+  const refreshAction = useAction();
+  const busy = $derived(mcpAction.busy || refreshAction.busy);
 
   async function inspect(name: string) {
-    patch({ problem: '', refreshProblem: '', acknowledged: false });
-    readBusy = true;
-    const result = await readResult(() => reviewMCPExecutable(name));
-    readBusy = false;
-    if (result.ok) patch({ review: result.value });
-    else patch({ problem: errorMessage(result.error) });
+    acknowledged = false;
+    refreshAction.dismiss();
+    await mcpAction.run(
+      () => reviewMCPExecutable(name),
+      (loaded) => {
+        review = loaded;
+      },
+      { key: 'inspect' }
+    );
   }
 
   async function identity() {
@@ -96,33 +87,28 @@
           redirect: await beginIdentityReauthentication('mcp_executable_permit')
         };
       },
-      (result, current) => {
-        if (!current()) return;
+      (result) => {
         if (result.kind === 'password') {
-          patch({
-            singleSignOn:
-              result.identities.oidc_reauthentication_available === true,
-            reauthenticating: true
-          });
+          singleSignOn =
+            result.identities.oidc_reauthentication_available === true;
+          reauthenticating = true;
           return;
         }
         window.location.assign(result.redirect);
       },
-      { key: 'identity', failure: (failure) => errorMessage(failure) }
+      { key: 'identity' }
     );
-    patch({ problem: mcpAction.error });
   }
 
   async function permit() {
-    const selected = $panel.review;
-    if (!selected || !$panel.acknowledged) return;
-    patch({ problem: '', notice: '' });
+    const selected = review;
+    if (!selected || !acknowledged) return;
     let failureCause: unknown;
     const committed = await mcpAction.run(
       () => permitMCPExecutable(selected),
-      (review, current) => {
-        if (!current()) return;
-        patch({ review, acknowledged: false });
+      (updated) => {
+        review = updated;
+        acknowledged = false;
       },
       {
         key: 'permit',
@@ -134,23 +120,17 @@
     );
     if (!committed && needsReauthentication(failureCause)) {
       await identity();
-      return;
     }
-    patch({ problem: mcpAction.error });
   }
 
   async function confirm(password: string) {
-    patch({ problem: '' });
     const ok = await mcpAction.run(
       () => reauthenticateWithPassword(password, 'mcp_executable_permit'),
       undefined,
-      { key: 'confirm', failure: (cause) => errorMessage(cause) }
+      { key: 'confirm' }
     );
-    if (!ok) {
-      patch({ problem: mcpAction.error });
-      return;
-    }
-    patch({ reauthenticating: false });
+    if (!ok) return;
+    reauthenticating = false;
     await permit();
   }
 
@@ -162,41 +142,34 @@
         );
       },
       undefined,
-      { key: 'sso', failure: (cause) => errorMessage(cause) }
+      { key: 'sso' }
     );
-    patch({ problem: mcpAction.error });
   }
 
   async function refreshReview(name: string) {
-    patch({ refreshProblem: '' });
-    readBusy = true;
-    const result = await readResult(() => reviewMCPExecutable(name));
-    readBusy = false;
-    if (result.ok) patch({ review: result.value });
-    else patch({ refreshProblem: errorMessage(result.error) });
+    await refreshAction.run(
+      () => reviewMCPExecutable(name),
+      (loaded) => {
+        review = loaded;
+      },
+      { key: 'refresh' }
+    );
   }
 
   async function revoke() {
-    const selected = $panel.review;
+    const selected = review;
     if (!selected) return;
-    patch({ problem: '', refreshProblem: '' });
+    refreshAction.dismiss();
     const ok = await mcpAction.run(
       () => revokeMCPExecutable(selected),
-      async (_, current) => {
-        if (!current()) return;
-        patch({
-          review: { ...selected, permitted: false },
-          acknowledged: false
-        });
+      () => {
+        review = { ...selected, permitted: false };
+        acknowledged = false;
         notify('MCP permission was revoked');
       },
-      { key: 'revoke', failure: (cause) => errorMessage(cause) }
+      { key: 'revoke' }
     );
-    if (!ok) {
-      patch({ problem: mcpAction.error });
-      return;
-    }
-    await refreshReview(selected.name);
+    if (ok) await refreshReview(selected.name);
   }
 </script>
 
@@ -210,15 +183,14 @@
       Only an owner can review, permit or revoke native MCP executable digests
     </ReadOnlyNote>
   {:else}
-    {#if $panel.notice}<Callout tone="success">{$panel.notice}</Callout>{/if}
-    {#if $panel.problem}<Callout tone="danger">{$panel.problem}</Callout>{/if}
-    {#if $panel.refreshProblem}<Callout tone="danger">
-        Status refresh failed. {$panel.refreshProblem}
+    {#if mcpAction.error}<Callout tone="danger">{mcpAction.error}</Callout>{/if}
+    {#if refreshAction.error}<Callout tone="danger">
+        Status refresh failed. {refreshAction.error}
         {#snippet actions()}<button
             class="button button-secondary button-sm"
             type="button"
             disabled={busy}
-            onclick={() => $panel.review && refreshReview($panel.review.name)}
+            onclick={() => review && refreshReview(review.name)}
           >
             Retry status refresh
           </button>{/snippet}
@@ -271,12 +243,12 @@
         </ScrollTable>
       {/if}
     </QueryView>
-    {#if $panel.review}
+    {#if review}
       <section class="review">
-        <h3>Review {$panel.review.name}</h3>
+        <h3>Review {review.name}</h3>
         <p>Metadata review does not start the executable</p>
-        <p><code>{$panel.review.digest}</code></p>
-        {#if $panel.review.permitted}<p role="status">
+        <p><code>{review.digest}</code></p>
+        {#if review.permitted}<p role="status">
             This digest is permitted for MCP execution
           </p>
           <div class="form-actions">
@@ -293,9 +265,8 @@
           <label class="check-field">
             <input
               type="checkbox"
-              checked={$panel.acknowledged}
-              onchange={(event) =>
-                patch({ acknowledged: event.currentTarget.checked })}
+              checked={acknowledged}
+              onchange={(event) => (acknowledged = event.currentTarget.checked)}
             /> I understand this executable runs natively with the gateway's privileges
           </label>
           <p class="section-help">
@@ -306,7 +277,7 @@
             <button
               class="button button-primary"
               type="button"
-              disabled={busy || !$panel.acknowledged}
+              disabled={busy || !acknowledged}
               onclick={permit}
             >
               Permit MCP executable
@@ -318,14 +289,14 @@
   {/if}
 </section>
 
-{#if $panel.reauthenticating}<ReauthenticateDialog
+{#if reauthenticating}<ReauthenticateDialog
     title="Permit native MCP execution"
     description="Confirm your identity to permit this exact executable digest"
     {busy}
-    error={$panel.problem}
-    onOidc={$panel.singleSignOn ? singleSignOnIdentity : undefined}
+    error={mcpAction.error}
+    onOidc={singleSignOn ? singleSignOnIdentity : undefined}
     onConfirm={confirm}
-    onCancel={() => patch({ reauthenticating: false })}
+    onCancel={() => (reauthenticating = false)}
   />{/if}
 
 <style>

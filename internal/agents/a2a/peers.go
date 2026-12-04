@@ -74,19 +74,18 @@ func (p *Peers) Open(ctx context.Context, definition agentcontract.Definition, o
 	}
 	base := p.egress.Client(30 * time.Second)
 	client := &http.Client{Transport: limitedTransport{Base: base.Transport}, CheckRedirect: base.CheckRedirect, Jar: base.Jar, Timeout: base.Timeout}
-	return &peer{transport: upstreamTransport(definition.Protocol, definition.Endpoint, client), version: definition.Protocol, credential: string(credential), streaming: card.Capabilities.Streaming}, nil
+	return &peer{transport: upstreamTransport(definition.Endpoint, client), credential: string(credential), streaming: card.Capabilities.Streaming}, nil
 }
 
 type peer struct {
 	transport  a2aclient.Transport
-	version    string
 	credential string
 	streaming  bool
 }
 
 func (p *peer) headers(capability string) a2aclient.ServiceParams {
 	return a2aclient.ServiceParams(maps.Collect[string, []string](func(yield func(string, []string) bool) {
-		if !yield("A2A-Version", []string{string(cardVersion(p.version))}) {
+		if !yield("A2A-Version", []string{string(protocol.Version)}) {
 			return
 		}
 		if p.credential != "" && !yield("Authorization", []string{"Bearer " + p.credential}) {
@@ -114,7 +113,7 @@ func (p *peer) Stream(ctx context.Context, request *protocol.SendMessageRequest,
 			yield(nil, err)
 			return
 		}
-		if p.version == currentProtocol && request.Message.TaskID == "" {
+		if request.Message.TaskID == "" {
 			switch event.(type) {
 			case *protocol.Task, *protocol.Message:
 			default:

@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
@@ -30,7 +31,7 @@ type Slot struct {
 	Weight        int64
 	AllowedModels []string
 	AllowedRoutes []string
-	Limits        connection.Limits
+	Limits        routing.Limits
 	Credential    SlotCredential
 }
 
@@ -89,7 +90,7 @@ func (s slotScope) parse(j int, slot contract.ConfigurationSlotEntry) (Slot, err
 	if err := s.validate(j, slot, field); err != nil {
 		return Slot{}, err
 	}
-	limits, err := promotion.Convert[connection.Limits](slot.Limits)
+	limits, err := promotion.Convert[routing.Limits](slot.Limits)
 	if err != nil {
 		return Slot{}, err
 	}
@@ -196,6 +197,9 @@ func renderSlots(entry Entry) ([]contract.ConfigurationSlotEntry, error) {
 		if err != nil {
 			return contract.ConfigurationSlotEntry{}, err
 		}
+		limits.MaxConcurrency = promotion.Nullable(slot.Limits.MaxConcurrency)
+		limits.RequestsPerMinute = promotion.Nullable(slot.Limits.RequestsPerMinute)
+		limits.TokensPerMinute = promotion.Nullable(slot.Limits.TokensPerMinute)
 		return contract.ConfigurationSlotEntry{
 			CredentialRef: promotion.Nullable(promotion.PointerIf(string(SlotRef(entry.Name, slot.Name)), referenced(slot))),
 			Enabled:       slot.Enabled,

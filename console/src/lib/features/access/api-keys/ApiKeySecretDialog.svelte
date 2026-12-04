@@ -1,7 +1,5 @@
 <script lang="ts">
   import { formatDate } from '#lib/format.js';
-  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  const services = useServiceCapabilities();
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import {
@@ -50,9 +48,7 @@
   // test makes an in-flight result stale so it cannot overwrite the new tab.
   let testRun = 0;
   const canTest = $derived(
-    services.gatewayAvailable &&
-      !policy.paused_at &&
-      policy.scopes?.includes('inference') === true
+    !policy.paused_at && policy.scopes?.includes('inference') === true
   );
   const routes = createQuery(() => ({
     ...routeQueries.all(),
@@ -187,11 +183,6 @@
             {testMessage}
           </Callout>
         {/if}
-      {:else if !services.gatewayAvailable}
-        <p class="muted">
-          The key is saved. Gateway requests are not available on this
-          installation yet.
-        </p>
       {:else if policy.paused_at}
         <p class="muted">Resume this key before sending gateway requests.</p>
       {:else if !policy.scopes?.includes('inference')}

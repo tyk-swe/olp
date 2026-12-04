@@ -33,7 +33,7 @@ func (s *service) activeProvider(owner *harness.Caller, name, endpoint string, p
 
 func (s *service) activeProviderWithModelFacts(owner *harness.Caller, name, endpoint, projectID, surface string, facts map[string]any) map[string]any {
 	s.T.Helper()
-	configuration := map[string]any{"kind": "openai_compatible", "auth_mode": "api_key", "endpoint": endpoint + "/v1"}
+	configuration := map[string]any{"kind": "openai_compatible", "auth_mode": "api_key", "profile_id": "compatible-chat", "profile_revision": "1", "endpoint": endpoint + "/v1"}
 	if facts != nil {
 		configuration["options"] = map[string]any{"models": map[string]any{vendor.Model: facts}}
 	}

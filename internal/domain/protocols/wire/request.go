@@ -1,7 +1,6 @@
 package wire
 
 import (
-	"bytes"
 	"encoding/json"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -55,27 +54,6 @@ func (r *Request) WithField(name string, value json.RawMessage) (*Request, error
 func (r *Request) WithResourceBindings(changes ...oif.Change) (*Request, error) {
 	for i := range changes {
 		changes[i].Origin = oif.ResourceBinding
-	}
-	source, err := r.source.WithChanges(changes...)
-	if err != nil {
-		return nil, err
-	}
-	out := *r
-	out.source = source
-	return &out, nil
-}
-
-func (r *Request) WithFields(fields map[string]json.RawMessage) (*Request, error) {
-	changes := []oif.Change{}
-	for name, value := range fields {
-		if !bytes.Equal(r.Field(name), value) {
-			changes = append(changes, oif.Change{Pointer: oif.Pointer("", name), Value: string(value), Origin: oif.ExplicitTransform, Reason: "explicit input policy"})
-		}
-	}
-	for _, m := range r.source.Document().Root().Members() {
-		if _, ok := fields[m.Name]; !ok {
-			changes = append(changes, oif.Change{Pointer: oif.Pointer("", m.Name), Remove: true, Origin: oif.ExplicitTransform, Reason: "explicit input policy"})
-		}
 	}
 	source, err := r.source.WithChanges(changes...)
 	if err != nil {

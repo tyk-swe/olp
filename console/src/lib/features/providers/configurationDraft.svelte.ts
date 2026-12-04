@@ -22,13 +22,6 @@ export const networkCredentialPath = [
   'credential_id'
 ] as const;
 
-export const profileScopedSettings = [
-  'semantic_headers',
-  'query_settings',
-  'operation_defaults',
-  'bindings'
-] as const;
-
 export type ConfigurationPatch = readonly [NativePath, NativeValue | undefined];
 
 /** One immutable JSON tree is authoritative for both forms and advanced JSON.
@@ -71,12 +64,6 @@ export class ConfigurationDraft {
       (options === undefined || nativeObject(options))
     );
   }
-  get hasProfileScopedSettings(): boolean {
-    return profileScopedSettings.some((name) => {
-      const value = this.at(['options', name]);
-      return nativeObject(value) && Object.keys(value).length > 0;
-    });
-  }
   get issue(): string | null {
     const issue = nativeIssue(this.root);
     if (issue) return issue;
@@ -98,7 +85,6 @@ export class ConfigurationDraft {
       'operation_defaults',
       'bindings',
       'models',
-      'parameter_defaults',
       'plugin_options'
     ]) {
       const value = this.at(['options', name]);
@@ -109,15 +95,8 @@ export class ConfigurationDraft {
     const revision = this.text(['profile_revision']);
     if (Boolean(profile) !== Boolean(revision))
       return 'Select the profile identity and revision together.';
-    const parameterDefaults = this.at(['options', 'parameter_defaults']);
-    if (
-      profile &&
-      nativeObject(parameterDefaults) &&
-      Object.keys(parameterDefaults).length
-    )
-      return 'Parameter defaults belong to Automatic providers; move or explicitly remove them before selecting a profile.';
-    if (!profile && this.hasProfileScopedSettings)
-      return 'Profile-scoped settings require an explicit versioned profile.';
+    if (this.lockedKind && (!profile || !revision))
+      return 'Configuration requires a provider profile and revision.';
     return null;
   }
   at(path: NativePath): NativeValue | undefined {
