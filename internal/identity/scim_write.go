@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -279,11 +278,10 @@ func validateSCIMGroupProjects(ctx context.Context, tx pgx.Tx, raw []SCIMGroupPr
 	projectIDs := make([]string, 0, len(raw))
 	seen := make(map[string]bool, len(raw))
 	for _, item := range raw {
-		parsed, err := uuid.Parse(item.Value)
-		if err != nil || seen[parsed.String()] || item.Role != "manager" && item.Role != "viewer" {
+		project, err := ids.Parse(item.Value)
+		if err != nil || seen[project] || item.Role != "manager" && item.Role != "viewer" {
 			return nil, scim.Invalid("Project mappings require unique UUIDs and manager or viewer roles.")
 		}
-		project := parsed.String()
 		seen[project] = true
 		projects = append(projects, SCIMGroupProjectRef{Value: project, Role: item.Role})
 		projectIDs = append(projectIDs, project)
@@ -310,11 +308,10 @@ func parseSCIMGroupMembers(ctx context.Context, tx pgx.Tx, d scim.Document) ([]s
 			if !ok {
 				return nil, scim.Invalid("Members must be objects.")
 			}
-			parsed, err := uuid.Parse(scim.String(item, "value"))
+			user, err := ids.Parse(scim.String(item, "value"))
 			if err != nil {
 				return nil, scim.Invalid("A member must identify a SCIM user by UUID.")
 			}
-			user := parsed.String()
 			if !slices.Contains(members, user) {
 				members = append(members, user)
 			}

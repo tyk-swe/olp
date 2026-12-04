@@ -145,15 +145,18 @@ func (s *accountService) retireInvitation(r *http.Request, _ authz.Principal) (h
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, nil, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		var accepted, revoked *time.Time
-		if err := tx.QueryRow(r.Context(), "SELECT accepted_at,revoked_at FROM olp.invitations WHERE id=$1", id).Scan(&accepted, &revoked); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if accepted != nil {
+	type lockedInvitation struct {
+		accepted, revoked *time.Time
+	}
+	return access.Remove(s.access, r, id, func(tx pgx.Tx, _ authz.Principal) (lockedInvitation, error) {
+		var current lockedInvitation
+		err := tx.QueryRow(r.Context(), "SELECT accepted_at,revoked_at FROM olp.invitations WHERE id=$1 FOR UPDATE", id).Scan(&current.accepted, &current.revoked)
+		return current, err
+	}, func(tx pgx.Tx, p authz.Principal, current lockedInvitation) (httpkit.Reply, access.Event, error) {
+		if current.accepted != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "invitation_accepted", "An accepted invitation cannot be revoked.")
 		}
-		if revoked != nil {
+		if current.revoked != nil {
 			record, err := invitation(r, tx, id)
 			return httpkit.OK(record), access.Event{}, err
 		}

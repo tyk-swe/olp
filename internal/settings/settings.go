@@ -125,7 +125,7 @@ func settingChangeable(r *http.Request, tx pgx.Tx, p authz.Principal, key string
 		}
 	}
 	var etag string
-	if err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.settings WHERE key=$1", key).Scan(&etag); err != nil {
+	if err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.settings WHERE key=$1 FOR UPDATE", key).Scan(&etag); err != nil {
 		return err
 	}
 	return httpkit.Match(r, etag)

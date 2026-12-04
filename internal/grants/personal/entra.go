@@ -88,7 +88,7 @@ func (s *Store) resolveEntra(ctx context.Context, bound Binding, assertion workl
 		if issueErr != nil {
 			return nil, errors.Join(ErrRequired, s.endFlow(ctx, item.ID, "failed"))
 		}
-		if err := s.completeGrant(ctx, item, attempt, issued); err != nil {
+		if _, err := s.completeGrant(ctx, item, attempt, issued); err != nil {
 			return nil, err
 		}
 		return []byte(issued.AccessToken), nil

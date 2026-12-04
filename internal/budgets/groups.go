@@ -41,7 +41,7 @@ func validateAndNormalizeBudgetGroup(input *budgetGroupInput) error {
 	if err := keyauthority.ValidateTemplateName(input.LimitTemplate); err != nil {
 		return err
 	}
-	if err := (keyauthority.AdmissionLimits{
+	normalizedLimits, err := (keyauthority.AdmissionLimits{
 		RequestsPerMinute: input.RequestsPerMinute,
 		TokensPerMinute:   input.TokensPerMinute,
 		MaxConcurrency:    input.MaxConcurrency,
@@ -49,9 +49,13 @@ func validateAndNormalizeBudgetGroup(input *budgetGroupInput) error {
 		MonthlyCostLimit:  input.MonthlyCostLimit,
 		WeeklyCostLimit:   input.WeeklyCostLimit,
 		CostBasis:         input.CostBasis,
-	}).ValidateAndNormalize(); err != nil {
+	}).Normalized()
+	if err != nil {
 		return err
 	}
+	input.DailyCostLimit = normalizedLimits.DailyCostLimit
+	input.MonthlyCostLimit = normalizedLimits.MonthlyCostLimit
+	input.WeeklyCostLimit = normalizedLimits.WeeklyCostLimit
 	if input.CostBasis == "" {
 		input.CostBasis = "cost"
 	}
@@ -112,12 +116,12 @@ func (a *API) createGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 		return httpkit.Reply{}, err
 	}
 	input.ProjectID = projectID
+	if err := validateAndNormalizeBudgetGroup(&input); err != nil {
+		return httpkit.Reply{}, err
+	}
 	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(r.Context(), tx, p, input.ProjectID)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err := validateAndNormalizeBudgetGroup(&input); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
 		if err := projects.CheckLimitTemplates(r.Context(), tx, input.ProjectID, input.LimitTemplate); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -152,7 +156,7 @@ func (a *API) updateGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (budgetGroupState, error) {
 		var etag string
 		var current budgetGroupState
-		if err := tx.QueryRow(r.Context(), "SELECT etag::text,project_id::text,jsonb_build_object('limit_template',limit_template,'requests_per_minute',requests_per_minute,'tokens_per_minute',tokens_per_minute,'max_concurrency',max_concurrency,'name',name,'daily_cost_limit',daily_cost_limit::text,'monthly_cost_limit',monthly_cost_limit::text,'weekly_cost_limit',weekly_cost_limit::text,'cost_basis',cost_basis) FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL", id).Scan(&etag, &current.projectID, &current.fields); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT etag::text,project_id::text,jsonb_build_object('limit_template',limit_template,'requests_per_minute',requests_per_minute,'tokens_per_minute',tokens_per_minute,'max_concurrency',max_concurrency,'name',name,'daily_cost_limit',daily_cost_limit::text,'monthly_cost_limit',monthly_cost_limit::text,'weekly_cost_limit',weekly_cost_limit::text,'cost_basis',cost_basis) FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL FOR UPDATE", id).Scan(&etag, &current.projectID, &current.fields); err != nil {
 			return budgetGroupState{}, err
 		}
 		if err := p.Project(current.projectID, authz.Change); err != nil {

@@ -25,6 +25,7 @@ func (b AttributionBudgets) ValidateAndNormalize() error {
 			if err := policy.ValidateAndNormalize(); err != nil {
 				return err
 			}
+			values[value] = policy
 		}
 	}
 	if count > 64 {
@@ -33,16 +34,23 @@ func (b AttributionBudgets) ValidateAndNormalize() error {
 	return nil
 }
 
-func (b AttributionBudgets) JSON() []byte {
+func (b AttributionBudgets) JSON() ([]byte, error) {
 	if b == nil {
-		return []byte("{}")
+		return []byte("{}"), nil
 	}
-	data, _ := json.Marshal(b)
-	return data
+	return json.Marshal(b)
 }
 
 func (b AttributionBudgets) Equal(other AttributionBudgets) bool {
-	return bytes.Equal(b.JSON(), other.JSON())
+	left, err := b.JSON()
+	if err != nil {
+		return false
+	}
+	right, err := other.JSON()
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(left, right)
 }
 
 // Matches avoids cost estimation for a request outside every allocation.

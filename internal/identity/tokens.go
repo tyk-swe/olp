@@ -171,21 +171,24 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		projectIDs, err := validManagementToken(input)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+	projectIDs, err := validManagementToken(input)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	allProjects := input.ProjectIDs == nil
+	return access.Mutate(s.access, r, input, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
+		if allProjects {
+			return struct{}{}, nil
 		}
-		allProjects := input.ProjectIDs == nil
-		if !allProjects {
-			var known int64
-			if err := tx.QueryRow(r.Context(), "SELECT count(*) FROM olp.projects WHERE id=ANY($1::uuid[])", projectIDs).Scan(&known); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
-			if int(known) != len(projectIDs) {
-				return httpkit.Reply{}, access.Event{}, problem.Invalid("project_ids", "Every project must exist.")
-			}
+		var known int64
+		if err := tx.QueryRow(r.Context(), "SELECT count(*) FROM olp.projects WHERE id=ANY($1::uuid[])", projectIDs).Scan(&known); err != nil {
+			return struct{}{}, err
 		}
+		if int(known) != len(projectIDs) {
+			return struct{}{}, problem.Invalid("project_ids", "Every project must exist.")
+		}
+		return struct{}{}, nil
+	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		id, lookup, etag := ids.New(), secrets.Token(), ids.New()
 		secret := "olpm_" + lookup + "_" + secrets.Token()
 		name := strings.TrimSpace(input.Name)
@@ -228,16 +231,19 @@ func (s *accountService) revokeManagementToken(r *http.Request, _ authz.Principa
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, nil, access.Unlocked, func(tx pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		var etag string
-		var revoked *time.Time
-		if err := tx.QueryRow(r.Context(), "SELECT etag::text,revoked_at FROM olp.management_tokens WHERE id=$1", id).Scan(&etag, &revoked); err != nil {
+	type lockedToken struct {
+		etag    string
+		revoked *time.Time
+	}
+	return access.Mutate(s.access, r, nil, func(tx pgx.Tx, _ authz.Principal) (lockedToken, error) {
+		var current lockedToken
+		err := tx.QueryRow(r.Context(), "SELECT etag::text,revoked_at FROM olp.management_tokens WHERE id=$1 FOR UPDATE", id).Scan(&current.etag, &current.revoked)
+		return current, err
+	}, func(tx pgx.Tx, _ authz.Principal, current lockedToken) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := httpkit.Match(r, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if revoked != nil {
+		if current.revoked != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "management_token_revoked", "This token is already revoked.")
 		}
 		nextETag := ids.New()

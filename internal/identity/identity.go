@@ -158,7 +158,7 @@ func (s *accountService) completeSetup(r *http.Request, tx pgx.Tx, input setupIn
 	if err := access.Audit(r.Context(), tx, r, authz.UserActor(id), "installation.setup", "installation", s.access.Installation, "success"); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return s.sessions.newSession(r, tx, id)
+	return s.sessions.newSession(r, tx, id, sessionAuth{Method: "local"})
 }
 
 func (s *accountService) users(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

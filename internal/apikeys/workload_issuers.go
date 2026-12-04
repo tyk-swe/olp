@@ -65,17 +65,14 @@ func (a *API) createWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	if _, replayed, err := access.Preflight(a.server, r, input, access.Unlocked); err != nil {
+		return httpkit.Reply{}, err
+	} else if replayed != nil {
+		return *replayed, nil
+	}
 	if input.Enabled {
-		// A completed creation replay must survive a later JWKS outage. Existing
-		// issuer URLs cannot be created again, so skipping the fetch cannot change trust.
-		var exists bool
-		if err := a.server.Pool.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.workload_issuers WHERE issuer=$1)", input.Issuer).Scan(&exists); err != nil {
+		if err := a.fetchWorkloadKeys(r, input); err != nil {
 			return httpkit.Reply{}, err
-		}
-		if !exists {
-			if err := a.fetchWorkloadKeys(r, input); err != nil {
-				return httpkit.Reply{}, err
-			}
 		}
 	}
 	id := ids.New()
@@ -97,16 +94,26 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if input.Enabled {
-		var keysURL string
+	needsFetch, err := access.Run(a.server, r, func(tx pgx.Tx, _ authz.Principal) (bool, access.Event, error) {
+		var etag, issuer, keysURL string
 		var enabled bool
-		if err := a.server.Pool.QueryRow(r.Context(), "SELECT document->>'jwks_url',(document->>'enabled')::boolean FROM olp.workload_issuers WHERE id=$1", id).Scan(&keysURL, &enabled); err != nil {
-			return httpkit.Reply{}, err
+		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer,document->>'jwks_url',(document->>'enabled')::boolean FROM olp.workload_issuers WHERE id=$1", id).Scan(&etag, &issuer, &keysURL, &enabled); err != nil {
+			return false, access.Event{}, err
 		}
-		if !enabled || keysURL != input.JWKSURL {
-			if err := a.fetchWorkloadKeys(r, input); err != nil {
-				return httpkit.Reply{}, err
-			}
+		if err := httpkit.Match(r, etag); err != nil {
+			return false, access.Event{}, err
+		}
+		if issuer != input.Issuer {
+			return false, access.Event{}, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
+		}
+		return input.Enabled && (!enabled || keysURL != input.JWKSURL), access.Event{}, nil
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if needsFetch {
+		if err := a.fetchWorkloadKeys(r, input); err != nil {
+			return httpkit.Reply{}, err
 		}
 	}
 	return access.Transact(a.server, r, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
@@ -135,7 +142,11 @@ func (a *API) writeWorkloadIssuer(r *http.Request, tx pgx.Tx, p authz.Principal,
 	if err := tx.QueryRow(r.Context(), "SELECT "+workloadIssuerJSON+" FROM olp.workload_issuers i WHERE id=$1", id).Scan(&output); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	return httpkit.Detail(output, etag), access.Event{Action: "workload_issuer.update", Resource: "workload_issuer", ID: id}, nil
+	action := "workload_issuer.update"
+	if create {
+		action = "workload_issuer.create"
+	}
+	return httpkit.Detail(output, etag), access.Event{Action: action, Resource: "workload_issuer", ID: id}, nil
 }
 
 // ValidateWorkloadConfig checks declared identity URLs without fetching them.
@@ -206,14 +217,20 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 			return "", err
 		}
 		for _, mapping := range input.Mappings {
-			policy, _ := json.Marshal(keyauthority.WorkloadPolicy(mapping))
+			policy, err := json.Marshal(keyauthority.WorkloadPolicy(mapping))
+			if err != nil {
+				return "", err
+			}
 			if _, err := tx.Exec(ctx, "UPDATE olp.api_keys SET policy=$3,etag=$4 WHERE workload_issuer_id=$1 AND workload_mapping=$2", id, mapping.Name, policy, ids.New()); err != nil {
 				return "", err
 			}
 		}
 	}
 	etag := ids.New()
-	data, _ := json.Marshal(input)
+	data, err := json.Marshal(input)
+	if err != nil {
+		return "", err
+	}
 	if create {
 		var count int
 		if e = tx.QueryRow(ctx, "SELECT count(*) FROM olp.workload_issuers").Scan(&count); e != nil {

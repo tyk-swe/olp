@@ -178,14 +178,19 @@ func (s *accountService) deprovisionUser(r *http.Request, _ authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (string, error) {
 		userID, mapped, err := lookupProvisionedUser(r.Context(), tx, source, external)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return "", err
 		}
 		if !mapped {
-			return httpkit.Reply{}, access.Event{}, pgx.ErrNoRows
+			return "", pgx.ErrNoRows
 		}
+		if _, err := tx.Exec(r.Context(), "SELECT id FROM olp.users WHERE id=$1 FOR UPDATE", userID); err != nil {
+			return "", err
+		}
+		return userID, nil
+	}, func(tx pgx.Tx, p authz.Principal, userID string) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.users SET active=false,etag=$1,updated_at=now() WHERE id=$2", ids.New(), userID); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

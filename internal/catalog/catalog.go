@@ -1,12 +1,3 @@
-// Package catalog is the signed reference catalog: model facts and list
-// prices by vendor, transcribed from each vendor's own documentation with the
-// page and time every entry was observed.
-//
-// The catalog is advisory. Discovery offers its facts, pricing sources map
-// its prices into snapshots an operator publishes, and route editing warns
-// about retirements; nothing in it certifies a model or prices an attempt on
-// its own. Every catalog this package hands out has verified against a
-// trusted key: Load is the only constructor of a Signed catalog.
 package catalog
 
 import (
@@ -22,59 +13,43 @@ import (
 	"github.com/tyk-swe/olp/internal/signing"
 )
 
-// APIVersion identifies the catalog document format.
 const APIVersion = "openllmproxy.dev/catalog/v2"
 
-// MaxBytes bounds a catalog document.
 const MaxBytes = 8 << 20
 
-// Catalog is a reference catalog document.
 type Catalog struct {
-	APIVersion string `json:"api_version"`
-	// PublishedAt orders catalogs: a refresh never accepts an older one.
-	PublishedAt time.Time `json:"published_at"`
-	// Currency of every price, an ISO 4217 code.
-	Currency   string       `json:"currency"`
-	Estimation []Estimation `json:"estimation"`
-	Vendors    []Vendor     `json:"vendors"`
+	APIVersion  string       `json:"api_version"`
+	PublishedAt time.Time    `json:"published_at"`
+	Currency    string       `json:"currency"`
+	Estimation  []Estimation `json:"estimation"`
+	Vendors     []Vendor     `json:"vendors"`
 }
 
-// Provenance is where and when an entry was observed.
 type Provenance struct {
 	SourceURL  string    `json:"source_url"`
 	ObservedAt time.Time `json:"observed_at"`
 }
 
-// Estimation is a token-estimation factor for a model family without a public
-// tokenizer, measured against the vendor's own token counts.
 type Estimation struct {
 	Family     string     `json:"family"`
 	Factor     Decimal    `json:"factor"`
 	Provenance Provenance `json:"provenance"`
 }
 
-// Vendor is a vendor's models. ID is an OLP vendor identifier.
 type Vendor struct {
 	ID     string  `json:"id"`
 	Name   string  `json:"name"`
 	Models []Model `json:"models"`
 }
 
-// Model is a model's documented facts and list prices.
 type Model struct {
-	// ID is the model the vendor's API is sent.
-	ID string `json:"id"`
-	// Aliases are other identifiers the vendor resolves to the same model at
-	// the same price, such as dated snapshots.
-	Aliases []string `json:"aliases,omitempty"`
-	// CanonicalModel is an organization/model identity across vendors.
-	CanonicalModel   string   `json:"canonical_model,omitempty"`
-	ContextLength    *int64   `json:"context_length,omitempty"`
-	MaxOutputTokens  *int64   `json:"max_output_tokens,omitempty"`
-	InputModalities  []string `json:"input_modalities"`
-	OutputModalities []string `json:"output_modalities"`
-	// SupportedParameters, when present, are the request parameters the
-	// vendor documents for the model.
+	ID                  string       `json:"id"`
+	Aliases             []string     `json:"aliases,omitempty"`
+	CanonicalModel      string       `json:"canonical_model,omitempty"`
+	ContextLength       *int64       `json:"context_length,omitempty"`
+	MaxOutputTokens     *int64       `json:"max_output_tokens,omitempty"`
+	InputModalities     []string     `json:"input_modalities"`
+	OutputModalities    []string     `json:"output_modalities"`
 	SupportedParameters *[]string    `json:"supported_parameters,omitempty"`
 	Capabilities        Capabilities `json:"capabilities"`
 	Lifecycle           *Lifecycle   `json:"lifecycle,omitempty"`
@@ -82,7 +57,6 @@ type Model struct {
 	Provenance          Provenance   `json:"provenance"`
 }
 
-// Capabilities are documented hints; an absent hint is unknown.
 type Capabilities struct {
 	Tools             *bool `json:"tools,omitempty"`
 	StructuredOutputs *bool `json:"structured_outputs,omitempty"`
@@ -90,7 +64,6 @@ type Capabilities struct {
 	PromptCaching     *bool `json:"prompt_caching,omitempty"`
 }
 
-// Lifecycle is a model's documented deprecation and retirement.
 type Lifecycle struct {
 	DeprecatedAt *Date      `json:"deprecated_at,omitempty"`
 	RetiresAt    *Date      `json:"retires_at,omitempty"`
@@ -98,9 +71,6 @@ type Lifecycle struct {
 	Provenance   Provenance `json:"provenance"`
 }
 
-// Price is an operation's list price in every component OLP prices. A
-// component the vendor charges that OLP cannot yet price is named in
-// Unrepresentable rather than dropped silently.
 type Price struct {
 	TrainingPerMillion              *Decimal           `json:"training_per_million,omitempty"`
 	StoragePerGiBDay                *Decimal           `json:"storage_per_gib_day,omitempty"`
@@ -119,20 +89,16 @@ type Price struct {
 	ImageInputPerMillion            *Decimal           `json:"image_input_per_million,omitempty"`
 	CachedImageInputPerMillion      *Decimal           `json:"cached_image_input_per_million,omitempty"`
 	ImageOutputPerMillion           *Decimal           `json:"image_output_per_million,omitempty"`
-	// UnitPrice is the price of one media unit the operation records: an
-	// image, a second of audio or video, a character of speech input, or a
-	// search unit.
-	UnitPrice       *Decimal           `json:"unit_price,omitempty"`
-	PerRequest      *Decimal           `json:"per_request,omitempty"`
-	ToolCalls       map[string]Decimal `json:"tool_calls,omitempty"`
-	Tiers           []Tier             `json:"tiers,omitempty"`
-	Windows         *Windows           `json:"windows,omitempty"`
-	BatchMultiplier *Decimal           `json:"batch_multiplier,omitempty"`
-	Unrepresentable []Unrepresentable  `json:"unrepresentable"`
-	Provenance      Provenance         `json:"provenance"`
+	UnitPrice                       *Decimal           `json:"unit_price,omitempty"`
+	PerRequest                      *Decimal           `json:"per_request,omitempty"`
+	ToolCalls                       map[string]Decimal `json:"tool_calls,omitempty"`
+	Tiers                           []Tier             `json:"tiers,omitempty"`
+	Windows                         *Windows           `json:"windows,omitempty"`
+	BatchMultiplier                 *Decimal           `json:"batch_multiplier,omitempty"`
+	Unrepresentable                 []Unrepresentable  `json:"unrepresentable"`
+	Provenance                      Provenance         `json:"provenance"`
 }
 
-// Tier is the per-million rate set above an input-token threshold.
 type Tier struct {
 	AboveInputTokens            int64    `json:"above_input_tokens"`
 	InputPerMillion             *Decimal `json:"input_per_million,omitempty"`
@@ -149,14 +115,11 @@ type Tier struct {
 	ImageOutputPerMillion       *Decimal `json:"image_output_per_million,omitempty"`
 }
 
-// Windows are time-of-day multipliers in a named IANA zone.
 type Windows struct {
 	TimeZone string         `json:"time_zone"`
 	Periods  []WindowPeriod `json:"periods"`
 }
 
-// WindowPeriod is one multiplier for a set of weekdays over a local
-// half-open [start, end) window; "24:00" runs through midnight.
 type WindowPeriod struct {
 	Days       []int   `json:"days"`
 	Start      string  `json:"start"`
@@ -164,8 +127,6 @@ type WindowPeriod struct {
 	Multiplier Decimal `json:"multiplier"`
 }
 
-// Unrepresentable is a price component OLP cannot yet price, in the vendor's
-// own terms.
 type Unrepresentable struct {
 	Component string `json:"component"`
 	Detail    string `json:"detail"`
@@ -182,8 +143,6 @@ var (
 		"image_edit", "speech", "transcription", "translation", "video_create"}
 )
 
-// Decode parses a catalog document strictly: unknown members, trailing data
-// and another format version are refused. Decode does not validate.
 func Decode(document []byte) (*Catalog, error) {
 	c, err := signing.DecodeDocument[Catalog](document, "the catalog", APIVersion, MaxBytes)
 	if err != nil {
@@ -192,8 +151,6 @@ func Decode(document []byte) (*Catalog, error) {
 	return &c, nil
 }
 
-// Validate checks every rule the schema states and the ones it cannot:
-// uniqueness, ordering of dates, and provenance no later than publication.
 func (c *Catalog) Validate() error {
 	if c.APIVersion != APIVersion || !pricingpolicy.ValidCurrency(c.Currency) || c.PublishedAt.IsZero() {
 		return errors.New("the catalog needs its format version, a currency and a publication time")
@@ -286,8 +243,6 @@ func (c *Catalog) validateModel(m *Model, names map[string]bool) error {
 	return c.validateProvenance(m.Provenance)
 }
 
-// perMillionRates names each per-million rate pointer in a price or tier so
-// dependency, key-set and decimal checks see exactly one list.
 func priceRates(p *Price) []*Decimal {
 	return []*Decimal{p.InputPerMillion, p.CachedInputPerMillion, p.CacheWriteInputPerMillion,
 		p.CacheWrite5MInputPerMillion, p.CacheWrite1HInputPerMillion, p.OutputPerMillion,
@@ -302,9 +257,6 @@ func tierRates(t *Tier) []*Decimal {
 		t.ImageInputPerMillion, t.CachedImageInputPerMillion, t.ImageOutputPerMillion}
 }
 
-// unrepresentableComponents is the closed vocabulary of price components OLP
-// cannot yet price. Anything representable by a revision — every per-million
-// rate, per-request, tool fees, tiers, windows and batch — may not appear.
 var unrepresentableComponents = map[string]bool{
 	"ambiguous": true, "batch_rates": true, "cache_storage": true,
 	"conditions": true, "free_allowance": true, "holiday_calendar": true,
@@ -376,9 +328,6 @@ func (c *Catalog) validatePrice(p Price) error {
 	return c.validateProvenance(p.Provenance)
 }
 
-// validateTiers applies the same rules a pricing revision does: one to eight
-// tiers, strictly increasing positive thresholds, each naming exactly the
-// entry's own per-million rate set.
 func validateTiers(p *Price) error {
 	if len(p.Tiers) == 0 {
 		return nil
@@ -406,9 +355,6 @@ func validateTiers(p *Price) error {
 	return nil
 }
 
-// validateWindows applies the pricing-revision window rules: a known IANA
-// zone, 1–32 non-overlapping periods each with unique ISO weekdays and
-// start < end ("24:00" allowed only at the end).
 func validateWindows(windows *Windows) error {
 	if windows == nil {
 		return nil

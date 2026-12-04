@@ -20,7 +20,7 @@ func TestAllowedAttributionKeysAgreeWithRequestLabels(t *testing.T) {
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			key := keyInput{Name: "key", KeyPolicy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{}, AllowedAttributionKeys: []string{tc.key}}}
-			keyErr := validateAndNormalizeKey(key, false)
+			_, keyErr := validateAndNormalizeKey(key, false)
 			labelErr := attribution.Validate(map[string]string{tc.key: "value"})
 			if (keyErr == nil) != tc.valid || (labelErr == nil) != tc.valid {
 				t.Errorf("valid %t, key error %v, label error %v", tc.valid, keyErr, labelErr)
@@ -121,7 +121,7 @@ func TestConsumerScopesWorkForKeysAndWorkloadMappings(t *testing.T) {
 					ProjectID: "00000000-0000-4000-8000-000000000001", LimitTemplate: "build",
 					RouteGroups: []string{"generation"}, Scopes: tc.scopes}},
 			}
-			if err := validateAndNormalizeKey(key, false); (err == nil) != tc.valid {
+			if _, err := validateAndNormalizeKey(key, false); (err == nil) != tc.valid {
 				t.Fatalf("key validation = %v, valid = %t", err, tc.valid)
 			}
 			if err := issuer.Validate(); (err == nil) != tc.valid {
@@ -142,7 +142,7 @@ func TestRequiredAttributionKeysAgreeWithCallerLabels(t *testing.T) {
 			if err := attribution.ValidatePolicy(&policy); (err == nil) != valid {
 				t.Errorf("project requirement for %q has error %v, caller label valid %t", label, err, valid)
 			}
-			if err := validateAndNormalizeKey(key, false); (err == nil) != valid {
+			if _, err := validateAndNormalizeKey(key, false); (err == nil) != valid {
 				t.Errorf("key requirement for %q has error %v, caller label valid %t", label, err, valid)
 			}
 		})

@@ -1,7 +1,3 @@
-// Package drift compares the reference catalog with what vendors list today,
-// so maintainers can see where the catalog has fallen behind. It proposes
-// nothing on its own: a person checks each finding against the vendor's
-// pages, edits the catalog and re-signs it.
 package drift
 
 import (
@@ -13,29 +9,16 @@ import (
 	"github.com/tyk-swe/olp/internal/catalog"
 )
 
-// StaleAfter is how old an observation may grow before it is re-checked.
 const StaleAfter = 90 * 24 * time.Hour
 
-// Report is what changed between the catalog and the vendors' listings.
 type Report struct {
-	// Unlisted are models a vendor lists that the catalog does not describe.
-	Unlisted map[string][]string
-	// Missing are catalog models a vendor no longer lists and the catalog
-	// does not mark retired.
-	Missing map[string][]string
-	// Retired are catalog models past their documented retirement that a
-	// vendor still lists, or that the catalog still describes.
-	Retired map[string][]string
-	// Stale are catalog models whose prices were observed longer ago than
-	// StaleAfter.
-	Stale map[string][]string
-	// Compared are the catalog vendors whose listing was compared, and
-	// Unchecked those with no listing to compare against.
+	Unlisted            map[string][]string
+	Missing             map[string][]string
+	Retired             map[string][]string
+	Stale               map[string][]string
 	Compared, Unchecked []string
 }
 
-// Compare reports drift between a catalog and the models each vendor lists,
-// by vendor identifier. A vendor absent from listed is not compared.
 func Compare(c *catalog.Catalog, listed map[string][]string, now time.Time) Report {
 	report := Report{Unlisted: map[string][]string{}, Missing: map[string][]string{}, Retired: map[string][]string{}, Stale: map[string][]string{}}
 	for _, vendor := range c.Vendors {
@@ -88,12 +71,10 @@ func retired(model catalog.Model, now time.Time) bool {
 	return model.Lifecycle != nil && model.Lifecycle.RetiresAt != nil && !model.Lifecycle.RetiresAt.Time().After(now)
 }
 
-// Empty reports a catalog in step with every vendor compared.
 func (r Report) Empty() bool {
 	return len(r.Unlisted) == 0 && len(r.Missing) == 0 && len(r.Retired) == 0 && len(r.Stale) == 0
 }
 
-// Markdown renders the report for a maintainer.
 func (r Report) Markdown(c *catalog.Catalog, now time.Time) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Reference catalog published %s, compared %s.\n\n", c.PublishedAt.UTC().Format(time.DateOnly), now.UTC().Format(time.DateOnly))

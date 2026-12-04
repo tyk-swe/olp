@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,7 +13,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/textfield"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -141,59 +144,33 @@ func (s *oidcService) oidcIdentities(r *http.Request, p authz.Principal) (httpki
 	}), nil
 }
 
-func (s *oidcService) ensureRemainingOIDCSignIn(r *http.Request, tx pgx.Tx, p authz.Principal) error {
-	var local, localEnabled, locallyManaged bool
-	if err := tx.QueryRow(r.Context(), "SELECT password_hash IS NOT NULL,COALESCE((SELECT value='true' FROM olp.settings WHERE key='auth.local_login_enabled'),true),role_management<>'oidc' FROM olp.users WHERE id=$1", p.ID).Scan(&local, &localEnabled, &locallyManaged); err != nil {
-		return err
-	}
-	if local && locallyManaged && localEnabled && !s.access.LocalLoginDisabled() {
-		return nil
-	}
-	usable, err := usableOIDCIdentities(r, tx, p, locallyManaged)
-	if err != nil {
-		return err
-	}
-	// An OIDC-managed account answers to the IdP, so no other sign-in method
-	// may outlive the identity through which the IdP can revoke its role.
-	var samlUsable []string
-	if locallyManaged {
-		if samlUsable, err = usableSAMLIdentities(r, tx, p); err != nil {
-			return err
-		}
-	}
-	if len(usable) == 0 && len(samlUsable) == 0 {
-		return problem.Fail(409, "last_sign_in_method", "Keep at least one usable sign-in method.")
-	}
-	return nil
-}
-
 func (s *oidcService) unlinkOIDCIdentity(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "identity_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		var owner string
-		if err := tx.QueryRow(r.Context(), "SELECT user_id::text FROM olp.oidc_identities WHERE id=$1", id).Scan(&owner); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+		if err := tx.QueryRow(r.Context(), "SELECT user_id::text FROM olp.oidc_identities WHERE id=$1 FOR UPDATE", id).Scan(&owner); err != nil {
+			return struct{}{}, err
 		}
 		if owner != p.ID {
-			return httpkit.Reply{}, access.Event{}, problem.Forbidden()
+			return struct{}{}, problem.Forbidden()
 		}
+		return struct{}{}, nil
+	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.access.ConsumeRecent(r, tx, p, "oidc_unlink", id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.oidc_identities WHERE id=$1", id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := s.ensureRemainingOIDCSignIn(r, tx, p); err != nil {
+		if err := ensureRemainingSignIn(r, tx, s.access, p); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		// Removing an identity is no sign-in, so the rotated session keeps the
-		// method and MFA state of the session that asked.
 		strength, err := sessionStrength(r.Context(), tx, p.SessionID)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -240,4 +217,110 @@ func oidcFailureRedirect(flow oidcFlow, err error) httpkit.Reply {
 		reply.Cookies = []*http.Cookie{access.ClearCookie("__Host-olp_oidc_login_" + flow.ID)}
 	}
 	return reply
+}
+
+func (s *oidcService) dispatchOIDCOutcome(r *http.Request, tx pgx.Tx, flow oidcFlow, c oidcConfiguration, p authz.Principal, linkedUserID, linkedIdentityID string, verified verifiedOIDCIdentity) (oidcOutcome, error) {
+	switch flow.Kind {
+	case "link":
+		return s.completeOIDCLink(r, tx, flow, c, p, linkedUserID, verified)
+	case "reauthenticate":
+		return s.completeOIDCReauth(r, tx, flow, p, linkedUserID, linkedIdentityID)
+	default:
+		return s.completeOIDCLogin(r, tx, flow, c, linkedUserID, linkedIdentityID, verified)
+	}
+}
+
+func (s *oidcService) completeOIDCLink(r *http.Request, tx pgx.Tx, flow oidcFlow, c oidcConfiguration, p authz.Principal, existingUserID string, verified verifiedOIDCIdentity) (oidcOutcome, error) {
+	if existingUserID != "" {
+		return oidcOutcome{}, problem.Fail(409, "oidc_identity_linked", "This identity is already linked.")
+	}
+	identityID := ids.New()
+	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.oidc_identities(id,user_id,issuer,subject,email_at_link,role_claims,last_login_at) VALUES($1,$2,$3,$4,$5,$6,now())", identityID, p.ID, c.Issuer, verified.subject, verified.email, verified.roleClaims); err != nil {
+		return oidcOutcome{}, err
+	}
+	rotated, err := s.sessions.changeSignInMethod(r, tx, p.ID, sessionAuth{Method: "oidc"})
+	if err != nil {
+		return oidcOutcome{}, err
+	}
+	return oidcOutcome{
+		userID:     p.ID,
+		identityID: identityID,
+		reply:      httpkit.Reply{Status: 303, Location: flow.ReturnTo, Cookies: rotated.Cookies, CSRF: rotated.CSRF},
+	}, nil
+}
+
+func (s *oidcService) completeOIDCReauth(r *http.Request, tx pgx.Tx, flow oidcFlow, p authz.Principal, userID, identityID string) (oidcOutcome, error) {
+	if userID != p.ID {
+		return oidcOutcome{}, problem.Fail(403, "oidc_identity_mismatch", "Use an identity already linked to this account.")
+	}
+	grant, err := s.sessions.grantRecent(r, tx, p, flow.Purpose, flow.ResourceID, false)
+	if err != nil {
+		return oidcOutcome{}, err
+	}
+	return oidcOutcome{
+		userID:     userID,
+		identityID: identityID,
+		reply:      httpkit.Reply{Status: 303, Location: reauthenticatedLocation(flow.Purpose, flow.ResourceID), Cookies: grant.Cookies},
+	}, nil
+}
+
+func provisionOIDCUser(ctx context.Context, tx pgx.Tx, c oidcConfiguration, verified verifiedOIDCIdentity) (string, string, error) {
+	var existing bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.users WHERE email=$1)", verified.email).Scan(&existing); err != nil {
+		return "", "", err
+	}
+	if existing {
+		return "", "", problem.Fail(409, "oidc_link_required", "Sign in to your existing account and link this identity from your profile.")
+	}
+	role := mappedRole(c, verified.email, verified.groups)
+	if role == "" {
+		return "", "", problem.Fail(403, "oidc_provisioning_denied", "No role mapping authorizes this identity.")
+	}
+	var complete bool
+	if err := tx.QueryRow(ctx, "SELECT setup_complete FROM olp.installation WHERE singleton").Scan(&complete); err != nil {
+		return "", "", err
+	}
+	if !complete {
+		return "", "", problem.Fail(403, "setup_required", "Complete owner setup before OIDC sign-in.")
+	}
+	userID := ids.New()
+	identityID := ids.New()
+	var name string
+	if raw := verified.claims["name"]; len(raw) == 0 || json.Unmarshal(raw, &name) != nil || textfield.Validate("display_name", name, 100) != nil {
+		name = verified.email
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO olp.users(id,email,display_name,role,etag,role_management) VALUES($1,$2,$3,$4,$5,'oidc')", userID, verified.email, name, role, ids.New()); err != nil {
+		return "", "", err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO olp.oidc_identities(id,user_id,issuer,subject,email_at_link,role_claims,last_login_at) VALUES($1,$2,$3,$4,$5,$6,now())", identityID, userID, c.Issuer, verified.subject, verified.email, verified.roleClaims); err != nil {
+		return "", "", err
+	}
+	return userID, identityID, nil
+}
+
+func (s *oidcService) completeOIDCLogin(r *http.Request, tx pgx.Tx, flow oidcFlow, c oidcConfiguration, existingUserID, existingIdentityID string, verified verifiedOIDCIdentity) (oidcOutcome, error) {
+	userID, identityID := existingUserID, existingIdentityID
+	if userID == "" {
+		var err error
+		userID, identityID, err = provisionOIDCUser(r.Context(), tx, c, verified)
+		if err != nil {
+			return oidcOutcome{}, err
+		}
+	}
+	var active bool
+	if err := tx.QueryRow(r.Context(), "SELECT active FROM olp.users WHERE id=$1", userID).Scan(&active); err != nil {
+		return oidcOutcome{}, err
+	}
+	if !active {
+		return oidcOutcome{}, problem.Fail(403, "account_disabled", "This account is disabled.")
+	}
+	session, err := s.sessions.newSession(r, tx, userID, sessionAuth{Method: "oidc"})
+	if err != nil {
+		return oidcOutcome{}, err
+	}
+	return oidcOutcome{
+		userID:     userID,
+		identityID: identityID,
+		reply:      httpkit.Reply{Status: 303, Location: flow.ReturnTo, Cookies: session.Cookies, CSRF: session.CSRF},
+	}, nil
 }

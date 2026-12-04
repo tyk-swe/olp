@@ -101,32 +101,30 @@ func (s *Server) updateProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = organizationProject(r, tx, p, authz.Change); err != nil {
+	name := strings.TrimSpace(input.Name)
+	if err := textfield.Validate("name", name, 100); err != nil {
+		return httpkit.Reply{}, err
+	}
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+		if err := organizationProject(r, tx, p, authz.Change); err != nil {
+			return "", err
+		}
+		return loadProject(r, tx, id)
+	}, func(tx pgx.Tx, _ authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		etag, err := loadProject(r, tx, id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		input.Name = strings.TrimSpace(input.Name)
-		if err = textfield.Validate("name", input.Name, 100); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		etag = ids.New()
-		if _, err = tx.Exec(r.Context(), "UPDATE olp.projects SET name=$2,etag=$3,updated_at=now() WHERE id=$1", id, input.Name, etag); duplicateName(err) {
+		nextETag := ids.New()
+		if _, err := tx.Exec(r.Context(), "UPDATE olp.projects SET name=$2,etag=$3,updated_at=now() WHERE id=$1", id, name, nextETag); duplicateName(err) {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "project_name_taken", "A project with this name already exists.")
 		} else if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var data []byte
-		if err = tx.QueryRow(r.Context(), "SELECT jsonb_build_object("+projectFields+")"+projectFrom+" WHERE p.id=$1", id).Scan(&data); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT jsonb_build_object("+projectFields+")"+projectFrom+" WHERE p.id=$1", id).Scan(&data); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(json.RawMessage(data), etag), access.Event{Action: "project.update", Resource: "project", ID: id}, nil
+		return httpkit.Detail(json.RawMessage(data), nextETag), access.Event{Action: "project.update", Resource: "project", ID: id}, nil
 	})
 }
 
@@ -211,67 +209,59 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = organizationProject(r, tx, p, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+		if err := organizationProject(r, tx, p, authz.Change); err != nil {
+			return "", err
 		}
-		etag, err := loadProject(r, tx, projectID)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
+		return loadProject(r, tx, projectID)
+	}, func(tx pgx.Tx, p authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var exists bool
-		if err = tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.users WHERE id=$1)", userID).Scan(&exists); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.users WHERE id=$1)", userID).Scan(&exists); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if !exists {
 			return httpkit.Reply{}, access.Event{}, pgx.ErrNoRows
 		}
 		if remove {
-			var memberRole *string
-			if err = tx.QueryRow(r.Context(), "DELETE FROM olp.project_members WHERE project_id=$1 AND user_id=$2 RETURNING role", projectID, userID).Scan(&memberRole); errors.Is(err, pgx.ErrNoRows) {
-				return httpkit.Reply{}, access.Event{}, pgx.ErrNoRows
-			}
+			tag, err := tx.Exec(r.Context(), "DELETE FROM olp.project_members WHERE project_id=$1 AND user_id=$2", projectID, userID)
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-
+			if tag.RowsAffected() == 0 {
+				return httpkit.Reply{}, access.Event{}, pgx.ErrNoRows
+			}
 		} else {
-
-			if _, err = tx.Exec(r.Context(), "INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role", projectID, userID, input.Role, p.UserID()); err != nil {
+			if _, err := tx.Exec(r.Context(), "INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role", projectID, userID, input.Role, p.UserID()); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		}
 		var hasManager bool
-		if err = tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.effective_project_members WHERE project_id=$1 AND role='manager')", projectID).Scan(&hasManager); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.effective_project_members WHERE project_id=$1 AND role='manager')", projectID).Scan(&hasManager); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if !hasManager {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "last_project_manager", "Keep at least one project manager.")
 		}
-		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err = identity.EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
+		if err := identity.EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		etag = ids.New()
-		if _, err = tx.Exec(r.Context(), "UPDATE olp.projects SET etag=$2,updated_at=now() WHERE id=$1", projectID, etag); err != nil {
+		nextETag := ids.New()
+		if _, err := tx.Exec(r.Context(), "UPDATE olp.projects SET etag=$2,updated_at=now() WHERE id=$1", projectID, nextETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
-		}
-		action := "project.member.assign"
-		if remove {
-			action = "project.member.remove"
 		}
 		if remove {
-			return httpkit.Reply{Status: 204}, access.Event{Action: action, Resource: "project", ID: projectID}, nil
+			return httpkit.Reply{Status: 204}, access.Event{Action: "project.member.remove", Resource: "project", ID: projectID}, nil
 		}
 		var data []byte
-		if err = tx.QueryRow(r.Context(), "SELECT jsonb_build_object("+projectMemberFields+")"+projectMemberFrom+" WHERE m.project_id=$1 AND m.user_id=$2", projectID, userID).Scan(&data); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT jsonb_build_object("+projectMemberFields+")"+projectMemberFrom+" WHERE m.project_id=$1 AND m.user_id=$2", projectID, userID).Scan(&data); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(json.RawMessage(data), etag), access.Event{Action: action, Resource: "project", ID: projectID}, nil
+		return httpkit.Detail(json.RawMessage(data), nextETag), access.Event{Action: "project.member.assign", Resource: "project", ID: projectID}, nil
 	})
 }

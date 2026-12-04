@@ -14,9 +14,11 @@ func (policies RouteLimits) ValidateAndNormalize() error {
 		if !routeidentity.ValidSlug(route) {
 			return invalid("route_limits", "Each entry must name a route slug.")
 		}
-		if err := policy.ValidateAndNormalize(); err != nil {
+		normalized, err := policy.Normalized()
+		if err != nil {
 			return err
 		}
+		policies[route] = normalized
 	}
 	return nil
 }

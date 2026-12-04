@@ -39,7 +39,7 @@ func (regions RegionalLimits) Validate() error {
 		if !routeidentity.ValidSlug(region) {
 			return invalid("regional_limits", "Use valid region names.")
 		}
-		if err := (AdmissionLimits{RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency}).ValidateAndNormalize(); err != nil {
+		if _, err := (AdmissionLimits{RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency}).Normalized(); err != nil {
 			return err
 		}
 	}

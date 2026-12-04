@@ -99,11 +99,7 @@ func (s *sessionService) sessionBody(r *http.Request, q database.Queryer, u auth
 	}, err
 }
 
-func (s *sessionService) newSession(r *http.Request, tx pgx.Tx, userID string, auth ...sessionAuth) (httpkit.Reply, error) {
-	strength := sessionAuth{Method: "local"}
-	if len(auth) > 0 {
-		strength = auth[0]
-	}
+func (s *sessionService) newSession(r *http.Request, tx pgx.Tx, userID string, strength sessionAuth) (httpkit.Reply, error) {
 	token := secrets.Token()
 	id := ids.New()
 	if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE id IN(SELECT id FROM olp.sessions WHERE expires_at<=now() LIMIT 100)"); err != nil {
@@ -216,22 +212,24 @@ func revokedSession(r *http.Request, p authz.Principal, current bool) (string, e
 }
 
 func (s *sessionService) deleteSession(r *http.Request, current bool) (httpkit.Reply, error) {
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
 		session, err := revokedSession(r, p, current)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return "", err
 		}
 		if session == "" {
-			return httpkit.Reply{}, access.Event{}, pgx.ErrNoRows
+			return "", pgx.ErrNoRows
 		}
 		var userID string
-		if err := tx.QueryRow(r.Context(), "SELECT user_id::text FROM olp.sessions WHERE id=$1", session).Scan(&userID); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+		if err := tx.QueryRow(r.Context(), "SELECT user_id::text FROM olp.sessions WHERE id=$1 FOR UPDATE", session).Scan(&userID); err != nil {
+			return "", err
 		}
 		// Another member's session is invisible to a caller who cannot manage it.
 		if userID != p.ID && p.Authorize(authz.ManageSessions) != nil {
-			return httpkit.Reply{}, access.Event{}, pgx.ErrNoRows
+			return "", pgx.ErrNoRows
 		}
+		return session, nil
+	}, func(tx pgx.Tx, p authz.Principal, session string) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE id=$1", session); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

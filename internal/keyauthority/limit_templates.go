@@ -20,7 +20,7 @@ func (t LimitTemplates) ValidateAndNormalize() error {
 		if !routeidentity.ValidSlug(name) {
 			return invalid("templates", "Use valid route-style names for templates.")
 		}
-		normalized, err := validatedTemplateLimits(limits)
+		normalized, err := limits.Normalized()
 		if err != nil {
 			return err
 		}
@@ -29,12 +29,11 @@ func (t LimitTemplates) ValidateAndNormalize() error {
 	return nil
 }
 
-func (t LimitTemplates) JSON() []byte {
+func (t LimitTemplates) JSON() ([]byte, error) {
 	if t == nil {
-		return []byte("{}")
+		return []byte("{}"), nil
 	}
-	b, _ := json.Marshal(t)
-	return b
+	return json.Marshal(t)
 }
 
 func ValidateTemplateName(name *string) error {
@@ -52,32 +51,15 @@ func (t LimitTemplates) Resolve(name *string, local AdmissionLimits) (AdmissionL
 	if !ok {
 		return AdmissionLimits{}, invalid("limit_template", "The referenced template must exist in the same project.")
 	}
-	local, err := validatedTemplateLimits(local)
+	local, err := local.Normalized()
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
-	base, err = validatedTemplateLimits(base)
+	base, err = base.Normalized()
 	if err != nil {
 		return AdmissionLimits{}, err
 	}
 	return intersectLimits(local, base), nil
-}
-
-// Validation may canonicalize decimal strings; keep cached/source pointers intact.
-func validatedTemplateLimits(l AdmissionLimits) (AdmissionLimits, error) {
-	if l.DailyCostLimit != nil {
-		value := *l.DailyCostLimit
-		l.DailyCostLimit = &value
-	}
-	if l.MonthlyCostLimit != nil {
-		value := *l.MonthlyCostLimit
-		l.MonthlyCostLimit = &value
-	}
-	if l.WeeklyCostLimit != nil {
-		value := *l.WeeklyCostLimit
-		l.WeeklyCostLimit = &value
-	}
-	return l, l.ValidateAndNormalize()
 }
 
 func intersectLimits(a, b AdmissionLimits) AdmissionLimits {

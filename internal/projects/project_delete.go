@@ -13,23 +13,19 @@ import (
 	"github.com/tyk-swe/olp/internal/identity"
 )
 
-// Deletion removes an empty project boundary. PostgreSQL foreign keys retain
-// provider, route, key and accounting history until those dependencies permit it.
 func (s *Server) deleteProject(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "project_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, map[string]string{"project_id": id}, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		var etag string
-		if err = tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.projects WHERE id=$1 FOR UPDATE", id).Scan(&etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
+	return access.Remove(s.access, r, map[string]string{"project_id": id}, func(tx pgx.Tx, _ authz.Principal) (string, error) {
+		return loadProject(r, tx, id)
+	}, func(tx pgx.Tx, _ authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var used bool
-		if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM olp.providers WHERE project_id=$1)
+		if err := tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM olp.providers WHERE project_id=$1)
 		 OR EXISTS(SELECT 1 FROM olp.routes WHERE project_id=$1)
 		 OR EXISTS(SELECT 1 FROM olp.route_drafts WHERE project_id=$1)
 		 OR EXISTS(SELECT 1 FROM olp.api_keys WHERE project_id=$1)`, id).Scan(&used); err != nil {
@@ -41,14 +37,14 @@ func (s *Server) deleteProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err := identity.TouchSCIMGroupsForProject(r.Context(), tx, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = tx.Exec(r.Context(), "DELETE FROM olp.projects WHERE id=$1", id); err != nil {
+		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.projects WHERE id=$1", id); err != nil {
 			var constraint *pgconn.PgError
 			if errors.As(err, &constraint) && constraint.Code == "23503" {
 				return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "project_in_use", "Project still has resources or retained accounting history.")
 			}
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		result := httpkit.Reply{Status: http.StatusNoContent}

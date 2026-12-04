@@ -287,7 +287,7 @@ func (s *mfaService) localSession(r *http.Request, tx pgx.Tx, userID string) (ht
 	if required {
 		return s.mfaChallenge(r, tx, userID, "bootstrap", nil, mfaFlowData{})
 	}
-	return s.sessions.newSession(r, tx, userID)
+	return s.sessions.newSession(r, tx, userID, sessionAuth{Method: "local"})
 }
 
 func formatRecoveryCode(raw [16]byte) (string, string) {

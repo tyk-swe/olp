@@ -65,74 +65,111 @@ type flowRecord struct {
 
 func readFlow(ctx context.Context, q database.Queryer, id, member string) (flowRecord, error) {
 	var item flowRecord
-	err := q.QueryRow(ctx, `SELECT id::text,binding,expires_at,claimed_by::text,coalesce(flow,''),session_secret_id::text,exchange_attempt_id::text,coalesce(poll_interval,0),coalesce(outcome,'') FROM olp.mcp_grant_enrollments WHERE id=$1 AND claimed_by=$2 AND expires_at>now()`, id, member).Scan(&item.ID, &item.Binding, &item.ExpiresAt, &item.ClaimedBy, &item.Flow, &item.SessionID, &item.AttemptID, &item.Interval, &item.Outcome)
+	err := q.QueryRow(ctx, `SELECT id::text,binding,expires_at,claimed_by::text,coalesce(flow,''),session_secret_id::text,exchange_attempt_id::text,coalesce(poll_interval,0),coalesce(outcome,'') FROM olp.mcp_grant_enrollments WHERE id=$1 AND claimed_by=$2 AND expires_at>now() FOR UPDATE`, id, member).Scan(&item.ID, &item.Binding, &item.ExpiresAt, &item.ClaimedBy, &item.Flow, &item.SessionID, &item.AttemptID, &item.Interval, &item.Outcome)
 	return item, err
 }
 
-func (s *Store) Authorize(ctx context.Context, id, member string, flow Flow, redirect string) (Authorization, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return Authorization{}, err
-	}
-	defer tx.Rollback(ctx)
+type preparedAuthorize struct {
+	item    flowRecord
+	session flowSession
+	url     string
+}
+
+func (s *Store) prepareAuthorizeTx(ctx context.Context, tx pgx.Tx, id, member string, flow Flow, redirect string) (preparedAuthorize, error) {
 	item, readErr := readFlow(ctx, tx, id, member)
 	if readErr != nil {
-		return Authorization{}, readErr
+		return preparedAuthorize{}, readErr
 	}
 	if item.Binding.OAuth.EntraOBO != nil {
-		return Authorization{}, ErrRequired
+		return preparedAuthorize{}, ErrRequired
 	}
 	if item.Flow != "" || item.Outcome != "" {
-		return Authorization{}, problem.Fail(409, "grant_enrollment_used", "This enrollment already started authorization.")
+		return preparedAuthorize{}, problem.Fail(409, "grant_enrollment_used", "This enrollment already started authorization.")
 	}
 	if _, bindingErr := liveBinding(ctx, tx, item.Binding); bindingErr != nil {
-		return Authorization{}, bindingErr
+		return preparedAuthorize{}, bindingErr
 	}
 	client, clientErr := s.oauthClient(ctx, item.Binding, redirect, "")
 	if clientErr != nil {
-		return Authorization{}, clientErr
+		return preparedAuthorize{}, clientErr
 	}
 	defer client.client.CloseIdleConnections()
 	if flow != AuthorizationCode && flow != DeviceCode {
-		return Authorization{}, problem.Invalid("flow", "Use authorization_code or device_code.")
+		return preparedAuthorize{}, problem.Invalid("flow", "Use authorization_code or device_code.")
 	}
 	if flow == DeviceCode && item.Binding.OAuth.DeviceAuthorizationEndpoint == "" {
-		return Authorization{}, problem.Invalid("flow", "This server has no declared device authorization endpoint.")
+		return preparedAuthorize{}, problem.Invalid("flow", "This server has no declared device authorization endpoint.")
 	}
 	session := flowSession{Verifier: oauth2.GenerateVerifier(), State: id + "." + oauth2.GenerateVerifier(), Redirect: redirect}
 	secretID, sealErr := s.sealFlow(ctx, tx, item, flow, session)
 	if sealErr != nil {
-		return Authorization{}, sealErr
+		return preparedAuthorize{}, sealErr
 	}
 	changed, updateErr := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET flow=$2,session_secret_id=$3 WHERE id=$1 AND flow IS NULL`, id, flow, secretID)
 	if updateErr != nil {
-		return Authorization{}, updateErr
+		return preparedAuthorize{}, updateErr
 	}
 	if changed.RowsAffected() != 1 {
-		return Authorization{}, problem.Fail(409, "grant_enrollment_used", "This enrollment already started authorization.")
+		return preparedAuthorize{}, problem.Fail(409, "grant_enrollment_used", "This enrollment already started authorization.")
 	}
-	if commitErr := tx.Commit(ctx); commitErr != nil {
-		return Authorization{}, commitErr
-	}
+	authURL := ""
 	if flow == AuthorizationCode {
-		return Authorization{State: Pending, AuthorizationURL: client.config.AuthCodeURL(session.State, oauth2.S256ChallengeOption(session.Verifier), oauth2.SetAuthURLParam("audience", item.Binding.OAuth.Audience))}, nil
+		authURL = client.config.AuthCodeURL(session.State, oauth2.S256ChallengeOption(session.Verifier), oauth2.SetAuthURLParam("audience", item.Binding.OAuth.Audience))
 	}
+	return preparedAuthorize{item: item, session: session, url: authURL}, nil
+}
+
+type deviceAuthorization struct {
+	deviceCode string
+	challenge  DeviceChallenge
+	interval   time.Duration
+}
+
+func (s *Store) requestDeviceAuthorization(ctx context.Context, item flowRecord, redirect string) (deviceAuthorization, error) {
+	client, clientErr := s.oauthClient(ctx, item.Binding, redirect, "")
+	if clientErr != nil {
+		return deviceAuthorization{}, clientErr
+	}
+	defer client.client.CloseIdleConnections()
 	device, deviceErr := client.config.DeviceAuth(client.context(ctx), oauth2.SetAuthURLParam("audience", item.Binding.OAuth.Audience))
 	if deviceErr != nil {
-		return Authorization{}, errors.Join(errOAuth, s.endFlow(ctx, id, enrollmentFailed))
+		return deviceAuthorization{}, errOAuth
 	}
 	if device.DeviceCode == "" || len(device.DeviceCode) > 16384 || device.UserCode == "" || len(device.UserCode) > 64 || strings.ContainsAny(device.UserCode, "\r\n\x00") || !device.Expiry.After(time.Now()) || device.Interval < 0 || device.Interval > 300 {
-		return Authorization{}, errors.Join(errOAuth, s.endFlow(ctx, id, enrollmentFailed))
+		return deviceAuthorization{}, errOAuth
 	}
 	if verifyErr := s.verificationURL(item.Binding, device.VerificationURI); verifyErr != nil {
-		return Authorization{}, errors.Join(verifyErr, s.endFlow(ctx, id, enrollmentFailed))
+		return deviceAuthorization{}, verifyErr
 	}
 	interval := grants.DevicePollInterval(time.Duration(device.Interval)*time.Second, false)
 	expires := minTime(item.ExpiresAt, minTime(device.Expiry, time.Now().Add(grants.MaxDeviceTTL)))
-	if saveErr := s.saveDevice(ctx, item, device.DeviceCode, expires, interval); saveErr != nil {
+	return deviceAuthorization{
+		deviceCode: device.DeviceCode,
+		interval:   interval,
+		challenge:  DeviceChallenge{VerificationURL: device.VerificationURI, UserCode: device.UserCode, Interval: int64(interval / time.Second), ExpiresAt: expires},
+	}, nil
+}
+
+func (s *Store) Authorize(ctx context.Context, id, member string, flow Flow, redirect string) (Authorization, error) {
+	var prepared preparedAuthorize
+	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var prepErr error
+		prepared, prepErr = s.prepareAuthorizeTx(ctx, tx, id, member, flow, redirect)
+		return prepErr
+	}); err != nil {
+		return Authorization{}, err
+	}
+	if flow == AuthorizationCode {
+		return Authorization{State: Pending, AuthorizationURL: prepared.url}, nil
+	}
+	device, err := s.requestDeviceAuthorization(ctx, prepared.item, redirect)
+	if err != nil {
+		return Authorization{}, errors.Join(err, s.endFlow(ctx, id, enrollmentFailed))
+	}
+	if saveErr := s.saveDevice(ctx, prepared.item, device.deviceCode, device.challenge.ExpiresAt, device.interval); saveErr != nil {
 		return Authorization{}, saveErr
 	}
-	return Authorization{State: Pending, Device: &DeviceChallenge{VerificationURL: device.VerificationURI, UserCode: device.UserCode, Interval: int64(interval / time.Second), ExpiresAt: expires}}, nil
+	return Authorization{State: Pending, Device: &device.challenge}, nil
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -143,11 +180,12 @@ func minTime(a, b time.Time) time.Time {
 }
 
 func (s *Store) saveDevice(ctx context.Context, item flowRecord, deviceCode string, expires time.Time, interval time.Duration) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.saveDeviceTx(ctx, tx, item, deviceCode, expires, interval)
+	})
+}
+
+func (s *Store) saveDeviceTx(ctx context.Context, tx pgx.Tx, item flowRecord, deviceCode string, expires time.Time, interval time.Duration) error {
 	if _, err := liveBinding(ctx, tx, item.Binding); err != nil {
 		return err
 	}
@@ -167,7 +205,7 @@ func (s *Store) saveDevice(ctx context.Context, item flowRecord, deviceCode stri
 	if tag.RowsAffected() != 1 {
 		return ErrRequired
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (s *Store) loadSession(ctx context.Context, q database.Queryer, item flowRecord) (flowSession, error) {
@@ -184,47 +222,65 @@ func (s *Store) loadSession(ctx context.Context, q database.Queryer, item flowRe
 	return session, decodeErr
 }
 
-func (s *Store) Complete(ctx context.Context, id, member, code, state string) (Authorization, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return Authorization{}, err
-	}
-	defer tx.Rollback(ctx)
+type claimedCompletion struct {
+	item    flowRecord
+	session flowSession
+	attempt string
+}
+
+func (s *Store) claimCompleteTx(ctx context.Context, tx pgx.Tx, id, member, state string) (claimedCompletion, error) {
 	item, readErr := readFlow(ctx, tx, id, member)
 	if readErr != nil {
-		return Authorization{}, readErr
+		return claimedCompletion{}, readErr
 	}
 	if item.Flow != AuthorizationCode || item.AttemptID != nil || item.Outcome != "" {
-		return Authorization{}, problem.Fail(409, "grant_enrollment_used", "This enrollment cannot exchange another code.")
+		return claimedCompletion{}, problem.Fail(409, "grant_enrollment_used", "This enrollment cannot exchange another code.")
 	}
 	session, sessionErr := s.loadSession(ctx, tx, item)
 	if sessionErr != nil {
-		return Authorization{}, sessionErr
+		return claimedCompletion{}, sessionErr
 	}
 	if subtle.ConstantTimeCompare([]byte(state), []byte(session.State)) != 1 {
-		return Authorization{}, problem.Invalid("state", "This callback belongs to another authorization.")
+		return claimedCompletion{}, problem.Invalid("state", "This callback belongs to another authorization.")
 	}
 	attempt := ids.New()
 	tag, claimErr := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET exchange_attempt_id=$2 WHERE id=$1 AND exchange_attempt_id IS NULL AND outcome IS NULL`, id, attempt)
 	if claimErr != nil {
-		return Authorization{}, claimErr
+		return claimedCompletion{}, claimErr
 	}
 	if tag.RowsAffected() != 1 {
-		return Authorization{}, problem.Fail(409, "grant_enrollment_used", "This authorization code was already exchanged.")
+		return claimedCompletion{}, problem.Fail(409, "grant_enrollment_used", "This authorization code was already exchanged.")
 	}
-	if commitErr := tx.Commit(ctx); commitErr != nil {
-		return Authorization{}, commitErr
-	}
-	client, clientErr := s.oauthClient(ctx, item.Binding, session.Redirect, "")
+	return claimedCompletion{item: item, session: session, attempt: attempt}, nil
+}
+
+func (s *Store) exchangeAuthorizationCode(ctx context.Context, claimed claimedCompletion, code string) (*oauth2.Token, error) {
+	client, clientErr := s.oauthClient(ctx, claimed.item.Binding, claimed.session.Redirect, "")
 	if clientErr != nil {
-		return Authorization{}, clientErr
+		return nil, clientErr
 	}
 	defer client.client.CloseIdleConnections()
-	token, exchangeErr := client.config.Exchange(client.context(ctx), code, oauth2.VerifierOption(session.Verifier))
+	token, exchangeErr := client.config.Exchange(client.context(ctx), code, oauth2.VerifierOption(claimed.session.Verifier))
 	if exchangeErr != nil {
-		return Authorization{}, errors.Join(errOAuth, s.endFlow(ctx, id, enrollmentFailed))
+		return nil, errOAuth
 	}
-	if storeErr := s.completeGrant(ctx, item, attempt, token); storeErr != nil {
+	return token, validToken(token)
+}
+
+func (s *Store) Complete(ctx context.Context, id, member, code, state string) (Authorization, error) {
+	var claimed claimedCompletion
+	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var claimErr error
+		claimed, claimErr = s.claimCompleteTx(ctx, tx, id, member, state)
+		return claimErr
+	}); err != nil {
+		return Authorization{}, err
+	}
+	token, exchangeErr := s.exchangeAuthorizationCode(ctx, claimed, code)
+	if exchangeErr != nil {
+		return Authorization{}, errors.Join(exchangeErr, s.endFlow(ctx, id, enrollmentFailed))
+	}
+	if _, storeErr := s.completeGrant(ctx, claimed.item, claimed.attempt, token); storeErr != nil {
 		return Authorization{}, storeErr
 	}
 	return Authorization{State: Active}, nil
@@ -237,48 +293,59 @@ func (s *Store) endFlow(ctx context.Context, id string, outcome enrollmentOutcom
 	return err
 }
 
-func (s *Store) completeGrant(ctx context.Context, item flowRecord, attempt string, token *oauth2.Token) error {
+func endFlowTx(ctx context.Context, tx pgx.Tx, id string, outcome enrollmentOutcome) error {
+	_, err := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET outcome=$2 WHERE id=$1 AND outcome IS NULL`, id, outcome)
+	return err
+}
+
+func (s *Store) completeGrant(ctx context.Context, item flowRecord, attempt string, token *oauth2.Token) (string, error) {
 	if err := validToken(token); err != nil {
-		return errors.Join(err, s.endFlow(ctx, item.ID, enrollmentFailed))
+		return "", errors.Join(err, s.endFlow(ctx, item.ID, enrollmentFailed))
 	}
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	tx, err := s.pool.Begin(record)
-	if err != nil {
-		return err
+	var grantID string
+	err := pgx.BeginFunc(record, s.pool, func(tx pgx.Tx) error {
+		var txErr error
+		grantID, txErr = s.completeGrantTx(record, tx, item, attempt, token)
+		return txErr
+	})
+	return grantID, err
+}
+
+func (s *Store) completeGrantTx(ctx context.Context, tx pgx.Tx, item flowRecord, attempt string, token *oauth2.Token) (string, error) {
+	if _, err := liveBinding(ctx, tx, item.Binding); err != nil {
+		return "", err
 	}
-	defer tx.Rollback(record)
-	if _, err := liveBinding(record, tx, item.Binding); err != nil {
-		return err
-	}
-	tag, finishErr := tx.Exec(record, `UPDATE olp.mcp_grant_enrollments SET outcome=$3 WHERE id=$1 AND exchange_attempt_id=$2 AND outcome IS NULL AND expires_at>now()`, item.ID, attempt, enrollmentCompleted)
+	tag, finishErr := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET outcome=$3 WHERE id=$1 AND exchange_attempt_id=$2 AND outcome IS NULL AND expires_at>now()`, item.ID, attempt, enrollmentCompleted)
 	if finishErr != nil {
-		return finishErr
+		return "", finishErr
 	}
 	if tag.RowsAffected() != 1 {
-		return ErrRequired
+		return "", ErrRequired
 	}
 	accessID := ids.New()
-	if err := s.keys.Store(record, tx, s.installation, accessID, item.Binding.accessPurpose(), []byte(token.AccessToken), nil); err != nil {
-		return err
+	if err := s.keys.Store(ctx, tx, s.installation, accessID, item.Binding.accessPurpose(), []byte(token.AccessToken), nil); err != nil {
+		return "", err
 	}
-	refreshID, refreshErr := s.storeRefresh(record, tx, item.Binding, token.RefreshToken)
+	refreshID, refreshErr := s.storeRefresh(ctx, tx, item.Binding, token.RefreshToken)
 	if refreshErr != nil {
-		return refreshErr
+		return "", refreshErr
 	}
-	_, insertErr := tx.Exec(record, `INSERT INTO olp.mcp_user_grants(id,enrollment_id,server_id,agent_id,project_id,binding,binding_digest,member_id,access_secret_id,refresh_secret_id,expires_at) VALUES($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(binding_digest) DO UPDATE SET id=excluded.id,enrollment_id=excluded.enrollment_id,member_id=excluded.member_id,access_secret_id=excluded.access_secret_id,refresh_secret_id=excluded.refresh_secret_id,expires_at=excluded.expires_at,revoked_at=NULL,refresh_attempt_id=NULL,failure_code=NULL`, ids.New(), item.ID, item.Binding.ServerID, item.Binding.AgentID, item.Binding.ProjectID, item.Binding, item.Binding.Digest(), item.ClaimedBy, accessID, refreshID, token.Expiry)
+	grantID := ids.New()
+	_, insertErr := tx.Exec(ctx, `INSERT INTO olp.mcp_user_grants(id,enrollment_id,server_id,agent_id,project_id,binding,binding_digest,member_id,access_secret_id,refresh_secret_id,expires_at) VALUES($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(binding_digest) DO UPDATE SET id=excluded.id,enrollment_id=excluded.enrollment_id,member_id=excluded.member_id,access_secret_id=excluded.access_secret_id,refresh_secret_id=excluded.refresh_secret_id,expires_at=excluded.expires_at,revoked_at=NULL,refresh_attempt_id=NULL,failure_code=NULL`, grantID, item.ID, item.Binding.ServerID, item.Binding.AgentID, item.Binding.ProjectID, item.Binding, item.Binding.Digest(), item.ClaimedBy, accessID, refreshID, token.Expiry)
 	if insertErr != nil {
-		return insertErr
+		return "", insertErr
 	}
 	if item.SessionID != nil {
-		if _, err := tx.Exec(record, `UPDATE olp.mcp_grant_enrollments SET session_secret_id=NULL WHERE id=$1`, item.ID); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET session_secret_id=NULL WHERE id=$1`, item.ID); err != nil {
+			return "", err
 		}
-		if err := secrets.Delete(record, tx, secrets.MCPGrantEnrollment, *item.SessionID); err != nil {
-			return err
+		if err := secrets.Delete(ctx, tx, secrets.MCPGrantEnrollment, *item.SessionID); err != nil {
+			return "", err
 		}
 	}
-	return tx.Commit(record)
+	return grantID, nil
 }
 
 func (s *Store) storeRefresh(ctx context.Context, tx pgx.Tx, binding Binding, token string) (*string, error) {

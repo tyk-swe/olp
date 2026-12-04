@@ -333,7 +333,7 @@ func TestWorkloadIssuerWritesReplayGuardStaleKeepIssuerAndAudit(t *testing.T) {
 		t.Fatalf("stored issuer = %v", stored)
 	}
 
-	if actions, want := auditActions(t, s, id), []string{"workload_issuer.update", "workload_issuer.update"}; !slices.Equal(actions, want) {
+	if actions, want := auditActions(t, s, id), []string{"workload_issuer.create", "workload_issuer.update"}; !slices.Equal(actions, want) {
 		t.Fatalf("issuer audit = %v, want %v", actions, want)
 	}
 }

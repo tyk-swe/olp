@@ -96,42 +96,49 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 	if !policy.Limited() {
 		policy = nil
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	type lockedBudget struct {
+		id, table, level, etag string
+	}
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (lockedBudget, error) {
 		id, table, column, level, err := s.budgetBoundary(r, p, project, true)
 		if err != nil {
+			return lockedBudget{}, err
+		}
+		var etag string
+		if err := tx.QueryRow(r.Context(), "SELECT "+column+"::text FROM "+table+" WHERE id=$1 FOR UPDATE", id).Scan(&etag); err != nil {
+			return lockedBudget{}, err
+		}
+		return lockedBudget{id: id, table: table, level: level, etag: etag}, nil
+	}, func(tx pgx.Tx, _ authz.Principal, target lockedBudget) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, target.etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var etag string
-		if err = tx.QueryRow(r.Context(), "SELECT "+column+"::text FROM "+table+" WHERE id=$1 FOR UPDATE", id).Scan(&etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if level == "project" {
-			current, _, readErr := ReadPolicies(r.Context(), tx, id)
+		var err error
+		if target.level == "project" {
+			current, _, readErr := ReadPolicies(r.Context(), tx, target.id)
 			if readErr != nil {
 				return httpkit.Reply{}, access.Event{}, readErr
 			}
-			etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: policy, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
+			etag, err = WritePolicies(r.Context(), tx, target.id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: policy, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-		} else if level == "organization" {
-			if etag, err = SetOrganizationBudget(r.Context(), tx, id, policy); err != nil {
+		} else if target.level == "organization" {
+			if etag, err = SetOrganizationBudget(r.Context(), tx, target.id, policy); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-		} else if etag, err = settings.SetInstallationBudget(r.Context(), tx, id, policy); err != nil {
+		} else if etag, err = settings.SetInstallationBudget(r.Context(), tx, target.id, policy); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var usage json.RawMessage
-		if err = tx.QueryRow(r.Context(), "SELECT "+aggregateReportSQL(level)+" FROM "+table+" p WHERE id=$1", id).Scan(&usage); err != nil {
+		if err = tx.QueryRow(r.Context(), "SELECT "+aggregateReportSQL(target.level)+" FROM "+target.table+" p WHERE id=$1", target.id).Scan(&usage); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(map[string]any{"policy": policy, "etag": etag, "usage": usage}, etag), access.Event{Action: level + ".budget.update", Resource: level, ID: id}, nil
+		return httpkit.Detail(map[string]any{"policy": policy, "etag": etag, "usage": usage}, etag), access.Event{Action: target.level + ".budget.update", Resource: target.level, ID: target.id}, nil
 	})
 }
 

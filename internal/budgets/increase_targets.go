@@ -1,20 +1,19 @@
 package budgets
 
 import (
+	"context"
 	"net/http"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
-// BudgetTarget identifies a single accounting boundary, never a template shared
-// by other members. Its identifiers are metadata, not raw end-user identities.
 type BudgetTarget struct {
 	Kind          string `json:"kind"`
 	ID            string `json:"id,omitempty"`
@@ -29,11 +28,11 @@ func (t *BudgetTarget) validate() error {
 		return problem.Invalid("target.kind", "Choose a supported budget boundary.")
 	}
 	if t.Kind != "installation" {
-		id, err := uuid.Parse(t.ID)
+		id, err := ids.Parse(t.ID)
 		if err != nil {
 			return problem.Invalid("target.id", "A resource UUID is required.")
 		}
-		t.ID = id.String()
+		t.ID = id
 	} else if t.ID != "" {
 		return problem.Invalid("target.id", "Installation targets have no resource ID.")
 	}
@@ -58,93 +57,100 @@ func costs(l keyauthority.AdmissionLimits) *keyauthority.BudgetPolicy {
 	return &keyauthority.BudgetPolicy{DailyCostLimit: l.DailyCostLimit, WeeklyCostLimit: l.WeeklyCostLimit, MonthlyCostLimit: l.MonthlyCostLimit}
 }
 
-func (a *API) target(r *http.Request, tx pgx.Tx, p authz.Principal, t BudgetTarget) (owner string, project *string, policy *keyauthority.BudgetPolicy, err error) {
-	if err = t.validate(); err != nil {
-		return
+func (a *API) target(r *http.Request, tx pgx.Tx, p authz.Principal, t BudgetTarget) (string, *string, *keyauthority.BudgetPolicy, error) {
+	if err := t.validate(); err != nil {
+		return "", nil, nil, err
 	}
+	ctx := r.Context()
 	if t.Kind == "installation" {
-		if err = p.Authorize(authz.Settings); err != nil {
-			return
+		if err := p.Authorize(authz.Settings); err != nil {
+			return "", nil, nil, err
 		}
-		owner = limits.AggregateBudgetID("installation", a.server.Installation)
-		err = tx.QueryRow(r.Context(), "SELECT budget_policy FROM olp.installation WHERE singleton").Scan(&policy)
-		return
+		var policy *keyauthority.BudgetPolicy
+		err := tx.QueryRow(ctx, "SELECT budget_policy FROM olp.installation WHERE singleton").Scan(&policy)
+		return limits.AggregateBudgetID("installation", a.server.Installation), nil, policy, err
 	}
 	if t.Kind == "organization" {
-		// An organization's budget belongs to whoever manages it, so a token
-		// delegated only that scope raises it without managing keys.
-		if err = p.Authorize(authz.ManageOrganization); err != nil {
-			return
+		if err := p.Authorize(authz.ManageOrganization); err != nil {
+			return "", nil, nil, err
 		}
-		if err = p.Organization(t.ID, authz.Change); err != nil {
-			return
+		if err := p.Organization(t.ID, authz.Change); err != nil {
+			return "", nil, nil, err
 		}
-		owner = limits.AggregateBudgetID("organization", t.ID)
-		err = tx.QueryRow(r.Context(), "SELECT budget_policy FROM olp.organizations WHERE id=$1", t.ID).Scan(&policy)
-		return
+		var policy *keyauthority.BudgetPolicy
+		err := tx.QueryRow(ctx, "SELECT budget_policy FROM olp.organizations WHERE id=$1", t.ID).Scan(&policy)
+		return limits.AggregateBudgetID("organization", t.ID), nil, policy, err
 	}
-	if err = p.Authorize(authz.Keys); err != nil {
-		return
+	if err := p.Authorize(authz.Keys); err != nil {
+		return "", nil, nil, err
 	}
 	switch t.Kind {
 	case "project", "project_end_user", "attribution":
-		project = &t.ID
-		if err = p.Project(project, authz.Change); err != nil {
-			return
-		}
-		var endUser *keyauthority.EndUserPolicy
-		var templates keyauthority.LimitTemplates
-		var labels keyauthority.AttributionBudgets
-		if err = tx.QueryRow(r.Context(), "SELECT budget_policy,end_user_policy,limit_templates,attribution_budgets FROM olp.projects WHERE id=$1", t.ID).Scan(&policy, &endUser, &templates, &labels); err != nil {
-			return
-		}
-		switch t.Kind {
-		case "project":
-			owner = limits.AggregateBudgetID("project", t.ID)
-		case "attribution":
-			owner = limits.AttributionBudgetID(t.ID, t.Label, t.Value)
-			v := labels[t.Label][t.Value]
-			policy = &v
-		case "project_end_user":
-			owner = limits.EndUserProjectID(t.ID, t.EndUserDigest)
-			endUser, err = templates.EndUser(endUser)
-			if err == nil {
-				policy = costs(endUser.Limits(t.EndUserDigest))
-			}
-		}
+		return projectBudgetTarget(ctx, tx, p, t)
 	case "budget_group":
-		var l keyauthority.AdmissionLimits
-		err = tx.QueryRow(r.Context(), "SELECT project_id::text,effective_limits FROM olp.budget_groups_with_limits WHERE id=$1", t.ID).Scan(&project, &l)
-		owner = t.ID
-		policy = costs(l)
+		return budgetGroupTarget(ctx, tx, p, t)
 	default:
-		var a keyauthority.Authority
-		var templates keyauthority.LimitTemplates
-		err = tx.QueryRow(r.Context(), `SELECT k.project_id::text,k.policy,COALESCE(p.limit_templates,'{}'::jsonb) FROM olp.api_keys k LEFT JOIN olp.projects p ON p.id=k.project_id WHERE k.id=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now())`, t.ID).Scan(&a.ProjectID, &a.Policy, &templates)
+		return keyBudgetTarget(ctx, tx, p, t)
+	}
+}
+
+func projectBudgetTarget(ctx context.Context, tx pgx.Tx, p authz.Principal, t BudgetTarget) (string, *string, *keyauthority.BudgetPolicy, error) {
+	project := &t.ID
+	if err := p.Project(project, authz.Change); err != nil {
+		return "", nil, nil, err
+	}
+	var policy *keyauthority.BudgetPolicy
+	var endUser *keyauthority.EndUserPolicy
+	var templates keyauthority.LimitTemplates
+	var labels keyauthority.AttributionBudgets
+	if err := tx.QueryRow(ctx, "SELECT budget_policy,end_user_policy,limit_templates,attribution_budgets FROM olp.projects WHERE id=$1", t.ID).Scan(&policy, &endUser, &templates, &labels); err != nil {
+		return "", nil, nil, err
+	}
+	switch t.Kind {
+	case "project":
+		return limits.AggregateBudgetID("project", t.ID), project, policy, nil
+	case "attribution":
+		v := labels[t.Label][t.Value]
+		return limits.AttributionBudgetID(t.ID, t.Label, t.Value), project, &v, nil
+	default:
+		resolved, err := templates.EndUser(endUser)
 		if err != nil {
-			return
+			return "", nil, nil, err
 		}
-		project = a.ProjectID
-		if err = p.Project(project, authz.Change); err != nil {
-			return
-		}
-		if err = a.BindLimitTemplates(templates); err != nil {
-			return
-		}
-		switch t.Kind {
-		case "api_key":
-			owner = t.ID
-			policy = costs(a.Policy.AdmissionLimits())
-		case "key_route":
-			owner = limits.KeyRouteBudgetID(t.ID, t.Route)
-			policy = costs(a.Policy.RouteLimits[t.Route])
-		case "key_end_user":
-			owner = limits.EndUserKeyID(t.ID, t.EndUserDigest)
-			policy = costs(a.Policy.EndUserPolicy.Limits(t.EndUserDigest))
-		}
+		return limits.EndUserProjectID(t.ID, t.EndUserDigest), project, costs(resolved.Limits(t.EndUserDigest)), nil
 	}
-	if err == nil {
-		err = p.Project(project, authz.Change)
+}
+
+func budgetGroupTarget(ctx context.Context, tx pgx.Tx, p authz.Principal, t BudgetTarget) (string, *string, *keyauthority.BudgetPolicy, error) {
+	var project *string
+	var l keyauthority.AdmissionLimits
+	if err := tx.QueryRow(ctx, "SELECT project_id::text,effective_limits FROM olp.budget_groups_with_limits WHERE id=$1", t.ID).Scan(&project, &l); err != nil {
+		return "", nil, nil, err
 	}
-	return
+	if err := p.Project(project, authz.Change); err != nil {
+		return "", nil, nil, err
+	}
+	return t.ID, project, costs(l), nil
+}
+
+func keyBudgetTarget(ctx context.Context, tx pgx.Tx, p authz.Principal, t BudgetTarget) (string, *string, *keyauthority.BudgetPolicy, error) {
+	var authority keyauthority.Authority
+	var templates keyauthority.LimitTemplates
+	if err := tx.QueryRow(ctx, `SELECT k.project_id::text,k.policy,COALESCE(p.limit_templates,'{}'::jsonb) FROM olp.api_keys k LEFT JOIN olp.projects p ON p.id=k.project_id WHERE k.id=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now())`, t.ID).Scan(&authority.ProjectID, &authority.Policy, &templates); err != nil {
+		return "", nil, nil, err
+	}
+	if err := p.Project(authority.ProjectID, authz.Change); err != nil {
+		return "", nil, nil, err
+	}
+	if err := authority.BindLimitTemplates(templates); err != nil {
+		return "", nil, nil, err
+	}
+	switch t.Kind {
+	case "api_key":
+		return t.ID, authority.ProjectID, costs(authority.Policy.AdmissionLimits()), nil
+	case "key_route":
+		return limits.KeyRouteBudgetID(t.ID, t.Route), authority.ProjectID, costs(authority.Policy.RouteLimits[t.Route]), nil
+	default:
+		return limits.EndUserKeyID(t.ID, t.EndUserDigest), authority.ProjectID, costs(authority.Policy.EndUserPolicy.Limits(t.EndUserDigest)), nil
+	}
 }

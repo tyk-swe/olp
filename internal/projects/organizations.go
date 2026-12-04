@@ -94,26 +94,26 @@ func (s *Server) updateOrganization(r *http.Request, _ authz.Principal) (httpkit
 	if err = textfield.Validate("name", in.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = p.Organization(id, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+		if err := p.Organization(id, authz.Change); err != nil {
+			return "", err
 		}
 		var etag string
-		if err = tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.organizations WHERE id=$1 FOR UPDATE", id).Scan(&etag); err != nil {
+		err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.organizations WHERE id=$1 FOR UPDATE", id).Scan(&etag)
+		return etag, err
+	}, func(tx pgx.Tx, _ authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err = httpkit.Match(r, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		etag = ids.New()
-		if _, err = tx.Exec(r.Context(), "UPDATE olp.organizations SET name=$2,etag=$3,updated_at=now() WHERE id=$1", id, in.Name, etag); err != nil {
+		nextETag := ids.New()
+		if _, err := tx.Exec(r.Context(), "UPDATE olp.organizations SET name=$2,etag=$3,updated_at=now() WHERE id=$1", id, in.Name, nextETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var data json.RawMessage
-		if err = tx.QueryRow(r.Context(), "SELECT jsonb_build_object("+organizationFields+") FROM olp.organizations o WHERE id=$1", id).Scan(&data); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT jsonb_build_object("+organizationFields+") FROM olp.organizations o WHERE id=$1", id).Scan(&data); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(data, etag), access.Event{Action: "organization.update", Resource: "organization", ID: id}, nil
+		return httpkit.Detail(data, nextETag), access.Event{Action: "organization.update", Resource: "organization", ID: id}, nil
 	})
 }
 
@@ -164,15 +164,15 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 			return httpkit.Reply{}, problem.Invalid("role", "Use manager or viewer.")
 		}
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = p.Organization(id, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+		if err := p.Organization(id, authz.Change); err != nil {
+			return "", err
 		}
 		var etag string
-		if err = tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.organizations WHERE id=$1 FOR UPDATE", id).Scan(&etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
+		err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.organizations WHERE id=$1 FOR UPDATE", id).Scan(&etag)
+		return etag, err
+	}, func(tx pgx.Tx, p authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if remove {
@@ -185,35 +185,35 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 			}
 		} else {
 			var exists bool
-			if err = tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.users WHERE id=$1)", user).Scan(&exists); err != nil {
+			if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.users WHERE id=$1)", user).Scan(&exists); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			if !exists {
 				return httpkit.Reply{}, access.Event{}, problem.Fail(404, "not_found", "The resource was not found.")
 			}
-			if _, err = tx.Exec(r.Context(), `INSERT INTO olp.organization_members(organization_id,user_id,role,added_by) VALUES($1,$2,$3,$4) ON CONFLICT(organization_id,user_id) DO UPDATE SET role=excluded.role`, id, user, in.Role, p.UserID()); err != nil {
+			if _, err := tx.Exec(r.Context(), `INSERT INTO olp.organization_members(organization_id,user_id,role,added_by) VALUES($1,$2,$3,$4) ON CONFLICT(organization_id,user_id) DO UPDATE SET role=excluded.role`, id, user, in.Role, p.UserID()); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		}
 		var managers bool
-		if err = tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.organization_members WHERE organization_id=$1 AND role='manager')", id).Scan(&managers); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.organization_members WHERE organization_id=$1 AND role='manager')", id).Scan(&managers); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if !managers {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "last_organization_manager", "Keep at least one organization manager.")
 		}
-		etag = ids.New()
-		if _, err = tx.Exec(r.Context(), "UPDATE olp.organizations SET etag=$2,updated_at=now() WHERE id=$1", id, etag); err != nil {
+		nextETag := ids.New()
+		if _, err := tx.Exec(r.Context(), "UPDATE olp.organizations SET etag=$2,updated_at=now() WHERE id=$1", id, nextETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		action := "organization.member.assign"
 		if remove {
 			action = "organization.member.remove"
 		}
-		return httpkit.Reply{Status: 204, ETag: etag}, access.Event{Action: action, Resource: "organization", ID: id}, nil
+		return httpkit.Reply{Status: 204, ETag: nextETag}, access.Event{Action: action, Resource: "organization", ID: id}, nil
 	})
 }
 

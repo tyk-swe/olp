@@ -18,15 +18,16 @@ func TestKeyValidationNormalizesCostLimits(t *testing.T) {
 		EndUserSource: &source,
 		EndUserPolicy: &keyauthority.EndUserPolicy{Defaults: keyauthority.AdmissionLimits{WeeklyCostLimit: &userAmount}},
 	}}
-	if err := validateAndNormalizeKey(input, false); err != nil {
+	normalized, err := validateAndNormalizeKey(input, false)
+	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		name, got, want string
 	}{
-		{"key", *input.DailyCostLimit, "1.25"},
-		{"route", *input.RouteLimits["route"].MonthlyCostLimit, "2.50"},
-		{"end user", *input.EndUserPolicy.Defaults.WeeklyCostLimit, "3.75"},
+		{"key", *normalized.DailyCostLimit, "1.25"},
+		{"route", *normalized.RouteLimits["route"].MonthlyCostLimit, "2.50"},
+		{"end user", *normalized.EndUserPolicy.Defaults.WeeklyCostLimit, "3.75"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s cost limit = %q, want %q", tc.name, tc.got, tc.want)
@@ -52,7 +53,7 @@ func TestKeyRejectsInvalidEndUserLimits(t *testing.T) {
 				Scopes: []string{"inference"}, AllowedRoutes: []string{},
 				EndUserSource: &source, EndUserPolicy: &tc.policy,
 			}}
-			if err := validateAndNormalizeKey(input, false); err == nil {
+			if _, err := validateAndNormalizeKey(input, false); err == nil {
 				t.Fatal("invalid end-user policy was accepted")
 			}
 		})

@@ -61,23 +61,26 @@ func (s *Server) putProjectRouteGroups(r *http.Request, _ authz.Principal) (http
 	if err = input.Groups.Validate(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = p.Project(&id, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+	type lockedPolicies struct {
+		policies Policies
+		etag     string
+	}
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (lockedPolicies, error) {
+		if err := p.Project(&id, authz.Change); err != nil {
+			return lockedPolicies{}, err
 		}
 		current, etag, err := ReadPolicies(r.Context(), tx, id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
+		return lockedPolicies{policies: current, etag: etag}, err
+	}, func(tx pgx.Tx, _ authz.Principal, locked lockedPolicies) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, locked.etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		for _, routes := range input.Groups {
-			if err = ValidateRouteReferences(r.Context(), tx, routes, &id); err != nil {
+			if err := ValidateRouteReferences(r.Context(), tx, routes, &id); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		}
-		etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: input.Groups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
+		etag, err := WritePolicies(r.Context(), tx, id, Policies{EndUser: locked.policies.EndUser, Attribution: locked.policies.Attribution, RouteGroups: input.Groups, Budget: locked.policies.Budget, Templates: locked.policies.Templates, AttributionBudgets: locked.policies.AttributionBudgets})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

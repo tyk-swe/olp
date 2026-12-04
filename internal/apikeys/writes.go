@@ -112,17 +112,18 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	input.ProjectID = project
-	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	normalizedInput, err := validateAndNormalizeKey(input, true)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return access.Mutate(a.server, r, normalizedInput, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(r.Context(), tx, p, project)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		return a.insertKey(r, tx, p, input)
+		return a.insertKey(r, tx, p, normalizedInput)
 	})
 }
 
 func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, input keyInput) (httpkit.Reply, access.Event, error) {
-	if err := validateAndNormalizeKey(input, true); err != nil {
-		return httpkit.Reply{}, access.Event{}, err
-	}
 	group, err := budgetGroup(r.Context(), tx, input.BudgetGroupID, input.ProjectID)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -211,7 +212,8 @@ func (k storedKey) patched(patch map[string]json.RawMessage) (keyInput, keyautho
 		return keyInput{}, keyauthority.KeyPolicy{}, problem.Invalid("policy", "Invalid policy value.")
 	}
 	_, expirationChanged := patch["expires_at"]
-	return input, previous, validateAndNormalizeKey(input, expirationChanged)
+	normalizedInput, err := validateAndNormalizeKey(input, expirationChanged)
+	return normalizedInput, previous, err
 }
 
 func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.RawMessage) (httpkit.Reply, access.Event, error) {
@@ -375,10 +377,11 @@ func (k storedKey) rebudgeted(input map[string]json.RawMessage) ([]byte, error) 
 	if err := json.Unmarshal(merged, &normalized); err != nil {
 		return nil, problem.Invalid("policy", "Invalid cost budget.")
 	}
-	if err := validateAndNormalizeKey(keyInput{Name: k.name, KeyPolicy: normalized}, false); err != nil {
+	validated, err := validateAndNormalizeKey(keyInput{Name: k.name, KeyPolicy: normalized}, false)
+	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(normalized)
+	return json.Marshal(validated.KeyPolicy)
 }
 
 func endUserTemplate(p *keyauthority.EndUserPolicy) *string {

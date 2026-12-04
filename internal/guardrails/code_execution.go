@@ -9,9 +9,7 @@ import (
 	"strings"
 )
 
-// CodeExecutionConfig controls fenced executable code and requests to execute
-// code. Detection does not execute or parse untrusted programs.
-type CodeExecutionConfig struct {
+type codeExecutionConfig struct {
 	BlockedLanguages      []string `json:"blocked_languages,omitempty"`
 	ConfidenceThreshold   *float64 `json:"confidence_threshold,omitempty"`
 	DetectExecutionIntent *bool    `json:"detect_execution_intent,omitempty"`
@@ -29,7 +27,7 @@ var (
 )
 
 func compileCodeExecution(raw json.RawMessage) (detector, error) {
-	var config CodeExecutionConfig
+	var config codeExecutionConfig
 	if err := decodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
@@ -117,7 +115,7 @@ func (d codeExecutionDetector) detect(ctx context.Context, evaluation Evaluation
 			redactions = append(redactions, Redaction{Segment: segment.ID, Start: 0, End: len(segment.Text), Replacement: "[CODE BLOCKED]"})
 		}
 	}
-	return Redacting(redactions, "code.execution"), nil
+	return redacting(redactions, "code.execution"), nil
 }
 
 // Execution phrases follow the pinned inventory reference. Matching these

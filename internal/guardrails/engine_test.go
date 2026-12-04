@@ -62,7 +62,7 @@ func TestRegexRuleSizesAreBounded(t *testing.T) {
 					}
 				}
 			})
-			config, err := json.Marshal(RegexConfig{Rules: patterns})
+			config, err := json.Marshal(regexConfig{Rules: patterns})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +77,7 @@ func TestRegexRuleSizesAreBounded(t *testing.T) {
 func TestToolJSONGuardrailsInspectDecodedValuesAndPreserveOtherContent(t *testing.T) {
 	const original = ` {"a/b~c":[{"sensitive":"forbid\u0064en","safe":"k\u0065ep"}],"count":3,"empty":{},"none":null} `
 	const replacement = `clean "quoted" \ path`
-	configuration, err := json.Marshal(KeywordConfig{Words: []string{"forbidden"}, Replacement: replacement})
+	configuration, err := json.Marshal(keywordConfig{Words: []string{"forbidden"}, Replacement: replacement})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestCompressionWorkflowRecoveryRespectsRedactionAndExemptions(t *testing.T)
 			return Verdict{}, nil
 		}
 		segment := evaluation.Segments[index]
-		return Redacting([]Redaction{{Segment: segment.ID, Start: 0, End: len(segment.Text), Replacement: definition.ID + " summary"}}), nil
+		return redacting([]Redaction{{Segment: segment.ID, Start: 0, End: len(segment.Text), Replacement: definition.ID + " summary"}}), nil
 	})
 	engine, err := compileBound(entries, definitions, evaluator)
 	if err != nil || !engine.HasCompression() {
@@ -360,7 +360,7 @@ func TestDetectorCorpus(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.category, func(t *testing.T) {
-			config, _ := json.Marshal(EntityConfig{Categories: []string{tc.category}})
+			config, _ := json.Marshal(entityConfig{Categories: []string{tc.category}})
 			e := testEngine(t, Kind(tc.kind), string(config), guardrailpolicy.Input, guardrailpolicy.Block, false, nil)
 			positive, err := evaluateText(t, e, tc.positive, guardrailpolicy.Input, nil)
 			if !errors.Is(err, ErrBlocked) {

@@ -1,14 +1,3 @@
-// Package grants holds grants beneath immutable credential versions and runs
-// grant enrollment through provider plugins.
-//
-// A grant is rotating upstream authorization a provider plugin obtains for an
-// operator's upstream account. Grant enrollment creates an ordinary credential
-// version that records the plugin, the observed principal and the grant facts,
-// and holds the grant beneath it. The version's secret, under the
-// provider_credential purpose, is a connectors.GrantCredential: the current
-// access token and the facts, which is all the credential source serves
-// gateways. The refresh token is kept apart under secrets.ProviderGrantRefresh,
-// which gateway code never reads.
 package grants
 
 import (
@@ -31,7 +20,6 @@ import (
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-// Bounds on what a plugin may hand OLP to hold.
 const (
 	maxToken     = 16 << 10
 	maxPrincipal = 256
@@ -39,8 +27,6 @@ const (
 	maxExpiresIn = 10 * 365 * 24 * 60 * 60
 )
 
-// Store persists the grant beneath an already-inserted provider credential
-// version, storing its served access token and optional refresh token.
 func Store(ctx context.Context, tx pgx.Tx, a *access.Server, credentialID, digest, profileID string, grant abi.Grant) error {
 	served, err := json.Marshal(connectors.GrantCredential{PluginDigest: digest, ProfileID: profileID, AccessToken: grant.AccessToken, Facts: grant.Facts})
 	if err != nil {
@@ -61,11 +47,6 @@ func Store(ctx context.Context, tx pgx.Tx, a *access.Server, credentialID, diges
 	return err
 }
 
-// RequestRefresh asks workers to refresh the grant beneath a credential
-// version at once, because the upstream refused the access token of its
-// generation. It changes nothing once a refresh replaced that token, while a
-// refresh is in flight or backs off, or when the grant can't be refreshed,
-// such as a lapsed grant.
 func RequestRefresh(ctx context.Context, db *pgxpool.Pool, credentialID string, generation int64) error {
 	_, err := db.Exec(ctx, `UPDATE olp.provider_grants SET refresh_at=now()
 		WHERE credential_id=$1 AND generation=$2 AND refresh_token_id IS NOT NULL AND refresh_attempt_id IS NULL
@@ -74,9 +55,6 @@ func RequestRefresh(ctx context.Context, db *pgxpool.Pool, credentialID string, 
 	return err
 }
 
-// validate checks that a grant a plugin reported for a profile is one OLP can
-// hold and place, and gives it an empty fact set when the profile declares
-// none.
 func validate(declared *abi.GrantAuthentication, grant *abi.Grant) error {
 	if err := validateTokens(*grant); err != nil {
 		return err
@@ -103,8 +81,6 @@ func validate(declared *abi.GrantAuthentication, grant *abi.Grant) error {
 	return nil
 }
 
-// validateTokens checks that OLP can hold a grant's tokens and place its
-// access token in a header.
 func validateTokens(grant abi.Grant) error {
 	return ValidateTokenMaterial(grant.AccessToken, grant.RefreshToken, grant.ExpiresIn)
 }

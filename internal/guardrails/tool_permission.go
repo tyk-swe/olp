@@ -17,12 +17,12 @@ import (
 // ToolPermissionConfig evaluates ordered rules against captured function tool
 // definitions and calls. The policy entry controls blocking or annotation;
 // tools and arguments are never executed or rewritten by this detector.
-type ToolPermissionConfig struct {
-	Rules         []ToolPermissionRule `json:"rules,omitempty"`
+type toolPermissionConfig struct {
+	Rules         []toolPermissionRule `json:"rules,omitempty"`
 	DefaultAction string               `json:"default_action,omitempty"`
 }
 
-type ToolPermissionRule struct {
+type toolPermissionRule struct {
 	ID                   string            `json:"id"`
 	ToolName             *string           `json:"tool_name,omitempty"`
 	ToolType             *string           `json:"tool_type,omitempty"`
@@ -42,7 +42,7 @@ type toolPermissionDetector struct {
 }
 
 func compileToolPermission(raw json.RawMessage) (detector, error) {
-	var config ToolPermissionConfig
+	var config toolPermissionConfig
 	if err := decodeConfig(raw, &config); err != nil {
 		return nil, err
 	}

@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"golang.org/x/oauth2"
 )
@@ -402,110 +401,4 @@ func (s *oidcService) finishOIDCCallback(r *http.Request, tx pgx.Tx, flow oidcFl
 	reply := outcome.reply
 	reply.Cookies = append([]*http.Cookie{access.ClearCookie("__Host-olp_oidc_login_" + flow.ID)}, reply.Cookies...)
 	return reply, true, nil
-}
-
-func (s *oidcService) dispatchOIDCOutcome(r *http.Request, tx pgx.Tx, flow oidcFlow, c oidcConfiguration, p authz.Principal, linkedUserID, linkedIdentityID string, verified verifiedOIDCIdentity) (oidcOutcome, error) {
-	switch flow.Kind {
-	case "link":
-		return s.completeOIDCLink(r, tx, flow, c, p, linkedUserID, verified)
-	case "reauthenticate":
-		return s.completeOIDCReauth(r, tx, flow, p, linkedUserID, linkedIdentityID)
-	default:
-		return s.completeOIDCLogin(r, tx, flow, c, linkedUserID, linkedIdentityID, verified)
-	}
-}
-
-func (s *oidcService) completeOIDCLink(r *http.Request, tx pgx.Tx, flow oidcFlow, c oidcConfiguration, p authz.Principal, existingUserID string, verified verifiedOIDCIdentity) (oidcOutcome, error) {
-	if existingUserID != "" {
-		return oidcOutcome{}, problem.Fail(409, "oidc_identity_linked", "This identity is already linked.")
-	}
-	identityID := ids.New()
-	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.oidc_identities(id,user_id,issuer,subject,email_at_link,role_claims,last_login_at) VALUES($1,$2,$3,$4,$5,$6,now())", identityID, p.ID, c.Issuer, verified.subject, verified.email, verified.roleClaims); err != nil {
-		return oidcOutcome{}, err
-	}
-	rotated, err := s.sessions.changeSignInMethod(r, tx, p.ID, sessionAuth{Method: "oidc"})
-	if err != nil {
-		return oidcOutcome{}, err
-	}
-	return oidcOutcome{
-		userID:     p.ID,
-		identityID: identityID,
-		reply:      httpkit.Reply{Status: 303, Location: flow.ReturnTo, Cookies: rotated.Cookies, CSRF: rotated.CSRF},
-	}, nil
-}
-
-func (s *oidcService) completeOIDCReauth(r *http.Request, tx pgx.Tx, flow oidcFlow, p authz.Principal, userID, identityID string) (oidcOutcome, error) {
-	if userID != p.ID {
-		return oidcOutcome{}, problem.Fail(403, "oidc_identity_mismatch", "Use an identity already linked to this account.")
-	}
-	grant, err := s.sessions.grantRecent(r, tx, p, flow.Purpose, flow.ResourceID, false)
-	if err != nil {
-		return oidcOutcome{}, err
-	}
-	return oidcOutcome{
-		userID:     userID,
-		identityID: identityID,
-		reply:      httpkit.Reply{Status: 303, Location: reauthenticatedLocation(flow.Purpose, flow.ResourceID), Cookies: grant.Cookies},
-	}, nil
-}
-
-func provisionOIDCUser(ctx context.Context, tx pgx.Tx, c oidcConfiguration, verified verifiedOIDCIdentity) (string, string, error) {
-	var existing bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.users WHERE email=$1)", verified.email).Scan(&existing); err != nil {
-		return "", "", err
-	}
-	if existing {
-		return "", "", problem.Fail(409, "oidc_link_required", "Sign in to your existing account and link this identity from your profile.")
-	}
-	role := mappedRole(c, verified.email, verified.groups)
-	if role == "" {
-		return "", "", problem.Fail(403, "oidc_provisioning_denied", "No role mapping authorizes this identity.")
-	}
-	var complete bool
-	if err := tx.QueryRow(ctx, "SELECT setup_complete FROM olp.installation WHERE singleton").Scan(&complete); err != nil {
-		return "", "", err
-	}
-	if !complete {
-		return "", "", problem.Fail(403, "setup_required", "Complete owner setup before OIDC sign-in.")
-	}
-	userID := ids.New()
-	identityID := ids.New()
-	var name string
-	if raw := verified.claims["name"]; len(raw) == 0 || json.Unmarshal(raw, &name) != nil || textfield.Validate("display_name", name, 100) != nil {
-		name = verified.email
-	}
-	if _, err := tx.Exec(ctx, "INSERT INTO olp.users(id,email,display_name,role,etag,role_management) VALUES($1,$2,$3,$4,$5,'oidc')", userID, verified.email, name, role, ids.New()); err != nil {
-		return "", "", err
-	}
-	if _, err := tx.Exec(ctx, "INSERT INTO olp.oidc_identities(id,user_id,issuer,subject,email_at_link,role_claims,last_login_at) VALUES($1,$2,$3,$4,$5,$6,now())", identityID, userID, c.Issuer, verified.subject, verified.email, verified.roleClaims); err != nil {
-		return "", "", err
-	}
-	return userID, identityID, nil
-}
-
-func (s *oidcService) completeOIDCLogin(r *http.Request, tx pgx.Tx, flow oidcFlow, c oidcConfiguration, existingUserID, existingIdentityID string, verified verifiedOIDCIdentity) (oidcOutcome, error) {
-	userID, identityID := existingUserID, existingIdentityID
-	if userID == "" {
-		var err error
-		userID, identityID, err = provisionOIDCUser(r.Context(), tx, c, verified)
-		if err != nil {
-			return oidcOutcome{}, err
-		}
-	}
-	var active bool
-	if err := tx.QueryRow(r.Context(), "SELECT active FROM olp.users WHERE id=$1", userID).Scan(&active); err != nil {
-		return oidcOutcome{}, err
-	}
-	if !active {
-		return oidcOutcome{}, problem.Fail(403, "account_disabled", "This account is disabled.")
-	}
-	session, err := s.sessions.newSession(r, tx, userID, sessionAuth{Method: "oidc"})
-	if err != nil {
-		return oidcOutcome{}, err
-	}
-	return oidcOutcome{
-		userID:     userID,
-		identityID: identityID,
-		reply:      httpkit.Reply{Status: 303, Location: flow.ReturnTo, Cookies: session.Cookies, CSRF: session.CSRF},
-	}, nil
 }

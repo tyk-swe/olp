@@ -28,108 +28,101 @@ type keyInput struct {
 
 const maxAttributionKeys = 8
 
-func validateAndNormalizeKey(input keyInput, expirationChanged bool) error {
-	if days := input.RotationIntervalDays; days != nil && (*days < 1 || *days > 3650) {
-		return problem.Invalid("rotation_interval_days", "Use a rotation interval of 1–3650 days, or null.")
+func validateUniqueItems(items []string, field string, minLen, maxLen int, valid func(string) bool, lenDetail, itemDetail string) error {
+	if len(items) < minLen || len(items) > maxLen {
+		return problem.Invalid(field, lenDetail)
 	}
-	if len(input.AllowedRouteGroups) > 64 {
-		return problem.Invalid("allowed_route_groups", "Use at most 64 route groups.")
-	}
-	groupNames := map[string]bool{}
-	for _, name := range input.AllowedRouteGroups {
-		if !routeidentity.ValidSlug(name) || groupNames[name] {
-			return problem.Invalid("allowed_route_groups", "Use unique valid group names.")
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		if !valid(item) || seen[item] {
+			return problem.Invalid(field, itemDetail)
 		}
-		groupNames[name] = true
-	}
-	policy := input.KeyPolicy.AttributionPolicy()
-	if err := attribution.ValidatePolicy(&policy); err != nil {
-		return err
-	}
-	if err := keyauthority.ValidateTemplateName(input.LimitTemplate); err != nil {
-		return err
-	}
-	if err := input.RouteLimits.ValidateAndNormalize(); err != nil {
-		return err
-	}
-	if err := input.RegionalLimits.Validate(); err != nil {
-		return err
-	}
-	if input.RunLimits != nil && !input.RunLimits.Valid() {
-		return problem.Invalid("run_limits", "Use valid workflow run limits.")
-	}
-	if err := validateKeyCIDRs(input.AllowedCIDRs); err != nil {
-		return err
-	}
-	if input.EndUserPolicy != nil && input.EndUserSource == nil {
-		return problem.Invalid("end_user_source", "An end-user policy requires an identifier source.")
-	}
-	if err := input.EndUserPolicy.ValidateAndNormalize(); err != nil {
-		return err
-	}
-	if input.EndUserSource != nil && *input.EndUserSource != "header" && *input.EndUserSource != "native" {
-		return problem.Invalid("end_user_source", "Use header, native, or null to disable end-user identification.")
-	}
-	if err := textfield.Validate("name", input.Name, 100); err != nil {
-		return err
-	}
-	if len(input.Scopes) < 1 || len(input.Scopes) > len(ConsumerScopes()) {
-		return problem.Invalid("scopes", "Select at least one unique scope.")
-	}
-	seen := map[string]bool{}
-	for _, scope := range input.Scopes {
-		if !slices.Contains(ConsumerScopes(), scope) || seen[scope] {
-			return problem.Invalid("scopes", "Use unique supported consumer scopes.")
-		}
-		seen[scope] = true
-	}
-	for field, ids := range map[string][]string{"allowed_toolsets": input.AllowedToolsets, "allowed_agents": input.AllowedAgents} {
-		if err := validateResourceAllowlist(field, ids); err != nil {
-			return err
-		}
-	}
-	if input.AllowedRoutes == nil {
-		return problem.Invalid("allowed_routes", "This field cannot be null.")
-	}
-	if len(input.AllowedRoutes) > 100 {
-		return problem.Invalid("allowed_routes", "Use at most 100 route slugs.")
-	}
-	seen = map[string]bool{}
-	for _, route := range input.AllowedRoutes {
-		if !routeidentity.ValidSlug(route) || seen[route] {
-			return problem.Invalid("allowed_routes", "Use unique valid route slugs.")
-		}
-		seen[route] = true
-	}
-	if len(input.AllowedAttributionKeys) > maxAttributionKeys {
-		return problem.Invalid("allowed_attribution_keys", "Use at most 8 attribution keys.")
-	}
-	seen = map[string]bool{}
-	for _, key := range input.AllowedAttributionKeys {
-		if key == attribution.DelegationPairKey || !attribution.ValidKey(key) || seen[key] {
-			return problem.Invalid("allowed_attribution_keys", "Use unique valid attribution keys.")
-		}
-		seen[key] = true
-	}
-	if err := input.KeyPolicy.AdmissionLimits().ValidateAndNormalize(); err != nil {
-		return err
-	}
-	for field, value := range map[string]*string{"priority": input.Priority, "max_priority": input.MaxPriority} {
-		if value != nil && priority.Rank(*value) < 0 {
-			return problem.Invalid(field, "Use critical, high, normal or low.")
-		}
-	}
-	if priority.Rank(input.DefaultPriority()) < priority.Rank(input.PriorityCeiling()) {
-		return problem.Invalid("priority", "The default priority cannot exceed max_priority.")
-	}
-	if expirationChanged && input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now()) {
-		return problem.Invalid("expires_at", "Choose a future expiry.")
+		seen[item] = true
 	}
 	return nil
 }
 
-// AdvanceAuthority advances key authority, so every gateway reloads API keys
-// and which credential versions may serve on its next poll.
+func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, error) {
+	if days := input.RotationIntervalDays; days != nil && (*days < 1 || *days > 3650) {
+		return keyInput{}, problem.Invalid("rotation_interval_days", "Use a rotation interval of 1–3650 days, or null.")
+	}
+	if err := validateUniqueItems(input.AllowedRouteGroups, "allowed_route_groups", 0, 64, routeidentity.ValidSlug, "Use at most 64 route groups.", "Use unique valid group names."); err != nil {
+		return keyInput{}, err
+	}
+	policy := input.KeyPolicy.AttributionPolicy()
+	if err := attribution.ValidatePolicy(&policy); err != nil {
+		return keyInput{}, err
+	}
+	if err := keyauthority.ValidateTemplateName(input.LimitTemplate); err != nil {
+		return keyInput{}, err
+	}
+	if err := input.RouteLimits.ValidateAndNormalize(); err != nil {
+		return keyInput{}, err
+	}
+	if err := input.RegionalLimits.Validate(); err != nil {
+		return keyInput{}, err
+	}
+	if input.RunLimits != nil && !input.RunLimits.Valid() {
+		return keyInput{}, problem.Invalid("run_limits", "Use valid workflow run limits.")
+	}
+	if err := validateKeyCIDRs(input.AllowedCIDRs); err != nil {
+		return keyInput{}, err
+	}
+	if input.EndUserPolicy != nil && input.EndUserSource == nil {
+		return keyInput{}, problem.Invalid("end_user_source", "An end-user policy requires an identifier source.")
+	}
+	if err := input.EndUserPolicy.ValidateAndNormalize(); err != nil {
+		return keyInput{}, err
+	}
+	if input.EndUserSource != nil && *input.EndUserSource != "header" && *input.EndUserSource != "native" {
+		return keyInput{}, problem.Invalid("end_user_source", "Use header, native, or null to disable end-user identification.")
+	}
+	if err := textfield.Validate("name", input.Name, 100); err != nil {
+		return keyInput{}, err
+	}
+	scopes := ConsumerScopes()
+	if err := validateUniqueItems(input.Scopes, "scopes", 1, len(scopes), func(s string) bool { return slices.Contains(scopes, s) }, "Select at least one unique scope.", "Use unique supported consumer scopes."); err != nil {
+		return keyInput{}, err
+	}
+	if err := validateResourceAllowlist("allowed_toolsets", input.AllowedToolsets); err != nil {
+		return keyInput{}, err
+	}
+	if err := validateResourceAllowlist("allowed_agents", input.AllowedAgents); err != nil {
+		return keyInput{}, err
+	}
+	if input.AllowedRoutes == nil {
+		return keyInput{}, problem.Invalid("allowed_routes", "This field cannot be null.")
+	}
+	if err := validateUniqueItems(input.AllowedRoutes, "allowed_routes", 0, 100, routeidentity.ValidSlug, "Use at most 100 route slugs.", "Use unique valid route slugs."); err != nil {
+		return keyInput{}, err
+	}
+	validAttr := func(key string) bool { return key != attribution.DelegationPairKey && attribution.ValidKey(key) }
+	if err := validateUniqueItems(input.AllowedAttributionKeys, "allowed_attribution_keys", 0, maxAttributionKeys, validAttr, "Use at most 8 attribution keys.", "Use unique valid attribution keys."); err != nil {
+		return keyInput{}, err
+	}
+	normalizedLimits, err := input.KeyPolicy.AdmissionLimits().Normalized()
+	if err != nil {
+		return keyInput{}, err
+	}
+	if input.Priority != nil && priority.Rank(*input.Priority) < 0 {
+		return keyInput{}, problem.Invalid("priority", "Use critical, high, normal or low.")
+	}
+	if input.MaxPriority != nil && priority.Rank(*input.MaxPriority) < 0 {
+		return keyInput{}, problem.Invalid("max_priority", "Use critical, high, normal or low.")
+	}
+	if priority.Rank(input.DefaultPriority()) < priority.Rank(input.PriorityCeiling()) {
+		return keyInput{}, problem.Invalid("priority", "The default priority cannot exceed max_priority.")
+	}
+	if expirationChanged && input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now()) {
+		return keyInput{}, problem.Invalid("expires_at", "Choose a future expiry.")
+	}
+	out := input
+	out.DailyCostLimit = normalizedLimits.DailyCostLimit
+	out.MonthlyCostLimit = normalizedLimits.MonthlyCostLimit
+	out.WeeklyCostLimit = normalizedLimits.WeeklyCostLimit
+	return out, nil
+}
+
 const keyFields = `'run_limits',k.policy->'run_limits','allowed_toolsets',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),
  'allowed_agents',COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
  'workload_issuer_id',k.workload_issuer_id,'workload_digest',k.workload_digest,'workload_mapping',k.workload_mapping,'rotation_interval_days',k.policy->'rotation_interval_days',
@@ -149,12 +142,6 @@ func keyOverlapsSQL(detailFields string) string {
  FROM olp.api_key_overlaps o WHERE o.api_key_id=k.id AND LEAST(o.expires_at,k.expires_at)>now() AND k.revoked_at IS NULL),'[]'::jsonb)`
 }
 
-// keyJSON renders one API key row, whose alias must be k, as the management
-// contract's key detail. The budget is live accounting: accrued spend and
-// unpriced attempts are summed from the recorded facts and their retained
-// rollups, the amounts they are measured against come from the stored policy,
-// and enforcement_active tells the console whether this installation admits
-// requests against them at all.
 func (a *API) keyJSON(overlapFields string) string {
 	enforcement := "false"
 	if a.server.LimitsEnforced() {

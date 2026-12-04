@@ -9,7 +9,7 @@ import (
 	"golang.org/x/text/cases"
 )
 
-type KeywordConfig struct {
+type keywordConfig struct {
 	Words       []string `json:"words"`
 	Substrings  bool     `json:"substrings,omitempty"`
 	Replacement string   `json:"replacement,omitempty"`
@@ -22,14 +22,14 @@ type keywordNode struct {
 }
 type keywordDetector struct {
 	nodes    []keywordNode
-	config   KeywordConfig
+	config   keywordConfig
 	maxWidth int
 	maxRunes int
 }
 
 func (k *keywordDetector) width() int { return k.maxWidth }
 func compileKeywords(raw json.RawMessage) (*keywordDetector, error) {
-	var config KeywordConfig
+	var config keywordConfig
 	if err := decodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
@@ -117,9 +117,28 @@ func (k *keywordDetector) emitMatches(e Evaluation, s Segment, starts []int, sta
 	}
 	return redactions, pending, nil
 }
+type keywordCursor struct {
+	starts     []int
+	state      int
+	position   int
+	pos        int
+	redactions []Redaction
+	pending    []string
+	fold       cases.Caser
+	foldReady  bool
+	source     [utf8.UTFMax]byte
+	folded     [32]byte
+}
+
+func (c *keywordCursor) advancePos() {
+	c.position++
+	c.pos++
+	if c.pos == len(c.starts) {
+		c.pos = 0
+	}
+}
+
 func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, error) {
-	var redactions []Redaction
-	var pending []string
 	// Retain only the source starts a match can reference. ASCII folding does
 	// no allocation; full Unicode folding uses reusable stack buffers.
 	var startsBuf [64]int
@@ -129,89 +148,97 @@ func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 	} else {
 		starts = make([]int, need)
 	}
-	startsLen := len(starts)
-	nodes := k.nodes
-	var fold cases.Caser
-	var foldReady bool
-	var source [utf8.UTFMax]byte
-	var folded [32]byte
+	cursor := keywordCursor{starts: starts}
 	for _, s := range e.Segments {
-		state, position, pos := 0, 0, 0
-		lastCheck := -1024
-		text := s.Text
-		for offset := 0; offset < len(text); {
-			if offset-lastCheck >= 1024 {
-				lastCheck = offset
-				if err := ctx.Err(); err != nil {
-					return Verdict{}, err
-				}
-			}
-			b := text[offset]
-			if b < utf8.RuneSelf {
-				starts[pos] = offset
-				state = int(nodes[state].ascii[b])
-				if len(nodes[state].lengths) > 0 {
-					var err error
-					var ambiguous bool
-					redactions, ambiguous, err = k.emitMatches(e, s, starts, state, position, offset+1, true, redactions)
-					if err != nil {
-						return Verdict{}, err
-					}
-					if ambiguous {
-						pending = append(pending, s.ID)
-					}
-				}
-				position++
-				pos++
-				if pos == startsLen {
-					pos = 0
-				}
-				offset++
-				continue
-			}
-			r, width := utf8.DecodeRuneInString(text[offset:])
-			if !foldReady {
-				fold = cases.Fold()
-				foldReady = true
-			}
-			n := utf8.EncodeRune(source[:], r)
-			fold.Reset()
-			size, read, err := fold.Transform(folded[:], source[:n], true)
-			if err != nil || read != n {
-				return Verdict{}, errEvaluation
-			}
-			for i := 0; i < size; {
-				foldedRune, foldedWidth := utf8.DecodeRune(folded[i:size])
-				starts[pos] = offset
-				if foldedRune >= 0 && foldedRune < utf8.RuneSelf {
-					state = int(nodes[state].ascii[foldedRune])
-				} else {
-					for state != 0 && nodes[state].next[foldedRune] == 0 {
-						state = nodes[state].fail
-					}
-					state = nodes[state].next[foldedRune]
-				}
-				if len(nodes[state].lengths) > 0 {
-					var ambiguous bool
-					redactions, ambiguous, err = k.emitMatches(e, s, starts, state, position, offset+width, i+foldedWidth == size, redactions)
-					if err != nil {
-						return Verdict{}, err
-					}
-					if ambiguous {
-						pending = append(pending, s.ID)
-					}
-				}
-				position++
-				pos++
-				if pos == startsLen {
-					pos = 0
-				}
-				i += foldedWidth
-			}
-			offset += width
+		if err := k.detectSegment(ctx, e, s, &cursor); err != nil {
+			return Verdict{}, err
 		}
 	}
-	verdict := Redacting(mergeRedactions(redactions), "keyword.match")
-	verdict.pendingWords = pending
+	verdict := redacting(mergeRedactions(cursor.redactions), "keyword.match")
+	verdict.pendingWords = cursor.pending
 	return verdict, nil
+}
+
+func (k *keywordDetector) detectSegment(ctx context.Context, e Evaluation, s Segment, c *keywordCursor) error {
+	c.state, c.position, c.pos = 0, 0, 0
+	lastCheck := -1024
+	text := s.Text
+	for offset := 0; offset < len(text); {
+		if offset-lastCheck >= 1024 {
+			lastCheck = offset
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		b := text[offset]
+		if b < utf8.RuneSelf {
+			if err := k.stepASCII(e, s, c, offset, b); err != nil {
+				return err
+			}
+			offset++
+			continue
+		}
+		width, err := k.stepUnicode(e, s, c, offset)
+		if err != nil {
+			return err
+		}
+		offset += width
+	}
+	return nil
+}
+
+func (k *keywordDetector) stepASCII(e Evaluation, s Segment, c *keywordCursor, offset int, b byte) error {
+	c.starts[c.pos] = offset
+	c.state = int(k.nodes[c.state].ascii[b])
+	if len(k.nodes[c.state].lengths) > 0 {
+		redactions, ambiguous, err := k.emitMatches(e, s, c.starts, c.state, c.position, offset+1, true, c.redactions)
+		if err != nil {
+			return err
+		}
+		c.redactions = redactions
+		if ambiguous {
+			c.pending = append(c.pending, s.ID)
+		}
+	}
+	c.advancePos()
+	return nil
+}
+
+func (k *keywordDetector) stepUnicode(e Evaluation, s Segment, c *keywordCursor, offset int) (int, error) {
+	r, width := utf8.DecodeRuneInString(s.Text[offset:])
+	if !c.foldReady {
+		c.fold = cases.Fold()
+		c.foldReady = true
+	}
+	n := utf8.EncodeRune(c.source[:], r)
+	c.fold.Reset()
+	size, read, err := c.fold.Transform(c.folded[:], c.source[:n], true)
+	if err != nil || read != n {
+		return 0, errEvaluation
+	}
+	for i := 0; i < size; {
+		foldedRune, foldedWidth := utf8.DecodeRune(c.folded[i:size])
+		c.starts[c.pos] = offset
+		if foldedRune >= 0 && foldedRune < utf8.RuneSelf {
+			c.state = int(k.nodes[c.state].ascii[foldedRune])
+		} else {
+			for c.state != 0 && k.nodes[c.state].next[foldedRune] == 0 {
+				c.state = k.nodes[c.state].fail
+			}
+			c.state = k.nodes[c.state].next[foldedRune]
+		}
+		if len(k.nodes[c.state].lengths) > 0 {
+			redactions, ambiguous, err := k.emitMatches(e, s, c.starts, c.state, c.position, offset+width, i+foldedWidth == size, c.redactions)
+			if err != nil {
+				return 0, err
+			}
+			c.redactions = redactions
+			if ambiguous {
+				c.pending = append(c.pending, s.ID)
+			}
+		}
+		c.advancePos()
+		i += foldedWidth
+	}
+	return width, nil
 }
