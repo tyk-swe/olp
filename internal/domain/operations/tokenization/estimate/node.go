@@ -16,9 +16,9 @@ type object struct {
 	members map[string]json.RawMessage
 }
 
-func valueNode(v oif.Value) node        { return node{value: v} }
-func rawNode(raw json.RawMessage) node  { return node{raw: raw} }
-func (n node) present() bool            { return n.value.Kind() != oif.Absent || len(n.raw) > 0 }
+func valueNode(v oif.Value) node       { return node{value: v} }
+func rawNode(raw json.RawMessage) node { return node{raw: raw} }
+func (n node) present() bool           { return n.value.Kind() != oif.Absent || len(n.raw) > 0 }
 
 func (n node) isNull() bool {
 	if n.value.Kind() != oif.Absent {

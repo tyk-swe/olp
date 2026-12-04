@@ -1,6 +1,6 @@
 {
   "api_version": "openllmproxy.dev/plugin-index/v1",
-  "published_at": "2026-12-03T08:19:08Z",
+  "published_at": "2026-12-04T11:44:51Z",
   "plugins": [
     {
       "name": "codex",
@@ -10,6 +10,21 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/codemode/codexauth/codex",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "c07fbc9c157c733c5d53108e02bccbf233419a06763782c884146158c1dc5e8f",
+          "abi_version": 2,
+          "size_bytes": 5351539,
+          "origins": [
+            "https://auth.openai.com",
+            "https://chatgpt.com"
+          ],
+          "profiles": [
+            "codex-subscription"
+          ],
+          "commit": "50b1d2274ebea6ece647a9e39ee0c42d871fc160",
+          "reviewed_at": "2026-12-04T11:44:51Z"
+        },
         {
           "version": "0.1.0",
           "digest": "3d09b827aec3b1840e6824f2514c961de8fcf5e8455ff4c6d449439ecc4932e5",

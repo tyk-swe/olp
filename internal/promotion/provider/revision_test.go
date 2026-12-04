@@ -26,4 +26,19 @@ func TestExportedSlotKeepsEveryLimitOfItsRevision(t *testing.T) {
 			t.Fatalf("exported limits for %s = %s, want %s (err %v)", slot.Name, exported, want[i], err)
 		}
 	}
+	rendered, err := renderSlots(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRendered := []string{
+		`{"daily_cost_limit":"2.00","input_tokens_per_minute":80,"max_concurrency":2,"monthly_cost_limit":"20.00","output_tokens_per_minute":20,"priority_shares":{"critical":40,"high":30,"low":10,"normal":20},"requests_per_minute":10,"saturation_percent":80,"tokens_per_minute":100}`,
+		`{"max_concurrency":null,"output_tokens_per_minute":10,"requests_per_minute":null,"tokens_per_minute":null}`,
+		`{"max_concurrency":null,"requests_per_minute":null,"tokens_per_minute":null}`,
+	}
+	for i, slot := range rendered {
+		wireLimits, err := json.Marshal(slot.Limits)
+		if err != nil || string(wireLimits) != wantRendered[i] {
+			t.Fatalf("rendered wire limits for %s = %s, want %s (err %v)", slot.Name, wireLimits, wantRendered[i], err)
+		}
+	}
 }

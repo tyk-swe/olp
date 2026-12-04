@@ -197,6 +197,9 @@ func renderSlots(entry Entry) ([]contract.ConfigurationSlotEntry, error) {
 		if err != nil {
 			return contract.ConfigurationSlotEntry{}, err
 		}
+		limits.MaxConcurrency = promotion.Nullable(slot.Limits.MaxConcurrency)
+		limits.RequestsPerMinute = promotion.Nullable(slot.Limits.RequestsPerMinute)
+		limits.TokensPerMinute = promotion.Nullable(slot.Limits.TokensPerMinute)
 		return contract.ConfigurationSlotEntry{
 			CredentialRef: promotion.Nullable(promotion.PointerIf(string(SlotRef(entry.Name, slot.Name)), referenced(slot))),
 			Enabled:       slot.Enabled,

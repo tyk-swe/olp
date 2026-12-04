@@ -27,16 +27,16 @@ const (
 )
 
 type Enrollment struct {
-	ID, ProviderID, SlotID string
-	ExpectedCredentialID   *string
+	ID, ProviderID, SlotID  string
+	ExpectedCredentialID    *string
 	PluginDigest, ProfileID string
-	StartedBy              string
-	ExpiresAt              time.Time
-	AuthorizationURL       string
-	Device                 *abi.DeviceAuthorization
-	Input                  string
-	session                string
-	interval               time.Duration
+	StartedBy               string
+	ExpiresAt               time.Time
+	AuthorizationURL        string
+	Device                  *abi.DeviceAuthorization
+	Input                   string
+	session                 string
+	interval                time.Duration
 }
 
 func Start(ctx context.Context, host *plugins.Host, e Enrollment, options map[string]string, client *http.Client) (Enrollment, error) {

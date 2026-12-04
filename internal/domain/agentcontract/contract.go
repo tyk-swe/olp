@@ -10,7 +10,6 @@ import (
 	"math/big"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 
 	grantconfig "github.com/tyk-swe/olp/internal/domain/grantconfig"
@@ -110,7 +109,7 @@ func (d Draft) Validate(kind string) error {
 			return invalid("agent", "Supply an agent definition.")
 		}
 		a := d.Agent
-		if !slices.Contains([]string{"a2a-0.3.0", "a2a-1.0.0"}, a.Protocol) || !hexDigest.MatchString(a.CardDigest) || !ids.Valid(a.PricingRevisionID) || !validCost(a.MaxCost) {
+		if a.Protocol != "a2a-1.0.0" || !hexDigest.MatchString(a.CardDigest) || !ids.Valid(a.PricingRevisionID) || !validCost(a.MaxCost) {
 			return invalid("agent", "Supply pinned protocol, card, pricing and a finite positive cost bound.")
 		}
 		if a.MessagePrice != "" && (!pricingpolicy.ValidAmount(a.MessagePrice) || !priceWithinBound(a.MessagePrice, a.MaxCost)) {

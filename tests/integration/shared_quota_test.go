@@ -141,6 +141,7 @@ func TestSharedTokenQuotaMoveKeepsOutstandingLeasesInTheirGroup(t *testing.T) {
 	project := fixture.projectID
 	before := sharedQuotaProvider(project, "model-a", "group-a", 1000)
 	before.Kind, before.Name, before.RevisionID = connectors.KindOpenAICompatible, "shared quota", uuid.NewString()
+	before.ProfileID, before.ProfileRevision = "compatible-chat", connectors.ProfileRevision
 	gap := before
 	gap.SharedTokenQuotas = nil
 	after := before

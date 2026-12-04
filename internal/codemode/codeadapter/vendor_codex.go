@@ -7,11 +7,11 @@ import (
 
 func codexVendor() Vendor {
 	return Vendor{
-		Adapter:             codemode.AdapterCodex,
-		Name:                "Codex",
-		profiles:            []string{codexauth.ProfileID},
-		manifest:            codexauth.Manifest,
-		credential:          codexCredential,
+		Adapter:    codemode.AdapterCodex,
+		Name:       "Codex",
+		profiles:   []string{codexauth.ProfileID},
+		manifest:   codexauth.Manifest,
+		credential: codexCredential,
 		compatibilityOriginator: func(route codemode.Route) string {
 			if route.CodexCLIIdentity {
 				return "codex_cli_rs"

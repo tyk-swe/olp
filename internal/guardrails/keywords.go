@@ -117,6 +117,7 @@ func (k *keywordDetector) emitMatches(e Evaluation, s Segment, starts []int, sta
 	}
 	return redactions, pending, nil
 }
+
 type keywordCursor struct {
 	starts     []int
 	state      int

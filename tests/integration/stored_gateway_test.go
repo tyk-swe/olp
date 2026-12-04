@@ -551,7 +551,7 @@ func defaultStoredProfile(kind string) string {
 	case connectors.KindGemini:
 		return "gemini-generation"
 	case connectors.KindAzureOpenAI:
-		return "azure-v1-responses"
+		return "azure-legacy-responses"
 	case connectors.KindVertexAI:
 		return "vertex-gemini"
 	case connectors.KindBedrock:

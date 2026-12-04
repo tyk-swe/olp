@@ -37,6 +37,16 @@ func newCache(t *testing.T) *cache.Store {
 	}
 }
 
+func cloneCacheStore(store *cache.Store) *cache.Store {
+	return &cache.Store{
+		Client:       store.Client,
+		Keys:         store.Keys,
+		Auth:         store.Auth,
+		Installation: store.Installation,
+		Now:          store.Now,
+	}
+}
+
 func newSpace() cache.Space {
 	return cache.Space{Project: uuid.NewString(), Route: uuid.NewString(), NamedRoute: uuid.NewString(), Scope: "key", Fingerprint: "caller"}
 }
@@ -73,14 +83,14 @@ func TestResponseCacheAnswersOnlyTheSpaceAndRequestThatStoredIt(t *testing.T) {
 	if got := recall(t, store, space, "request", cachepolicy.Controls{}); got != "answer" {
 		t.Fatalf("got %q for the stored request, want its answer", got)
 	}
-	otherInstallation := *store
+	otherInstallation := cloneCacheStore(store)
 	otherInstallation.Installation = uuid.NewString()
 	for name, got := range map[string]string{
 		"another request":      recall(t, store, space, "another request", cachepolicy.Controls{}),
 		"another project":      recall(t, store, cache.Space{Project: uuid.NewString(), Route: space.Route, NamedRoute: space.NamedRoute, Scope: space.Scope, Fingerprint: space.Fingerprint}, "request", cachepolicy.Controls{}),
 		"another route":        recall(t, store, cache.Space{Project: space.Project, Route: uuid.NewString(), NamedRoute: space.NamedRoute, Scope: space.Scope, Fingerprint: space.Fingerprint}, "request", cachepolicy.Controls{}),
 		"another caller":       recall(t, store, cache.Space{Project: space.Project, Route: space.Route, NamedRoute: space.NamedRoute, Scope: space.Scope, Fingerprint: "another caller"}, "request", cachepolicy.Controls{}),
-		"another installation": recall(t, &otherInstallation, space, "request", cachepolicy.Controls{}),
+		"another installation": recall(t, otherInstallation, space, "request", cachepolicy.Controls{}),
 	} {
 		if got != "" {
 			t.Errorf("%s was answered %q from the cache", name, got)
@@ -120,9 +130,9 @@ func TestResponseCacheStopsAnsweringWhenAnEntryIsTooOld(t *testing.T) {
 	space := newSpace()
 	remember(t, store, space, "request", "answer")
 	after := func(age time.Duration) *cache.Store {
-		later := *store
+		later := cloneCacheStore(store)
 		later.Now = func() time.Time { return time.Now().Add(age) }
-		return &later
+		return later
 	}
 	if got := recall(t, after(30*time.Second), space, "request", cachepolicy.Controls{MaxAge: new(40)}); got != "answer" {
 		t.Errorf("got %q for a 30 second old entry under a 40 second max-age, want its answer", got)
@@ -199,7 +209,7 @@ func TestResponseCacheRefusesEntriesItDidNotSealForThatRequest(t *testing.T) {
 	if _, entry, err := store.Lookup(t.Context(), space, []byte("another request"), cachepolicy.Controls{}); entry != nil || !errors.Is(err, cache.ErrUnavailable) {
 		t.Errorf("got entry %v and %v for an entry copied from another request, want %v", entry, err, cache.ErrUnavailable)
 	}
-	rotated := *store
+	rotated := cloneCacheStore(store)
 	rotated.Keys = keyRing(t, "02")
 	if _, entry, err := rotated.Lookup(t.Context(), space, []byte("request"), cachepolicy.Controls{}); entry != nil || !errors.Is(err, cache.ErrUnavailable) {
 		t.Errorf("got entry %v and %v under a different master key, want %v", entry, err, cache.ErrUnavailable)
