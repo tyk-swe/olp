@@ -12,7 +12,7 @@ import type {
   CodeRoute
 } from '#lib/features/code-mode/api.js';
 
-export type SubscriptionProfileMeta = {
+type SubscriptionProfileMeta = {
   readonly profileId: string;
   readonly adapter: CodeRoute['adapters'][number];
   readonly label: string;
@@ -20,7 +20,7 @@ export type SubscriptionProfileMeta = {
   readonly modelHint?: string;
 };
 
-export const SUBSCRIPTION_PROFILES: readonly SubscriptionProfileMeta[] = [
+const SUBSCRIPTION_PROFILES: readonly SubscriptionProfileMeta[] = [
   {
     profileId: 'codex-subscription',
     adapter: 'codex',
@@ -108,7 +108,7 @@ export function subscriptionProfileMeta(
   return profileId ? profileMetaById.get(profileId) : undefined;
 }
 
-export function isCodeSubscriptionProfile(
+function isCodeSubscriptionProfile(
   profile: Pick<ProviderProfile, 'kind' | 'id'>
 ): boolean {
   return profile.kind === 'plugin' && profileMetaById.has(profile.id);

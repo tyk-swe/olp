@@ -146,10 +146,33 @@ describe('playground generation limits', () => {
 });
 
 describe('playground routing preferences', () => {
-  it('accepts a JSON object', () => {
-    expect(parseRoutingPreferences('{"ignore":["provider-a"]}')).toEqual({
+  it('accepts a valid routing preferences object and applies schema defaults', () => {
+    expect(
+      parseRoutingPreferences(
+        '{"ignore":["provider-a"],"strategy":"price","max_price":{"input_per_million":"2.5"}}'
+      )
+    ).toEqual({
       ok: true,
-      value: { ignore: ['provider-a'] }
+      value: {
+        allow_fallbacks: null,
+        deny_data_collection: false,
+        ignore: ['provider-a'],
+        max_price: {
+          input_per_million: '2.5',
+          output_per_million: null,
+          unit_price: null
+        },
+        only: null,
+        order: null,
+        preferred_max_latency_ms: null,
+        preferred_min_throughput: null,
+        quantizations: null,
+        regions: null,
+        require_parameters: false,
+        require_zero_data_retention: false,
+        strategy: 'price',
+        max_cost: null
+      }
     });
   });
 
@@ -162,4 +185,17 @@ describe('playground routing preferences', () => {
       });
     }
   );
+
+  it.each([
+    ['{"unknown_key":true}', 'Unknown routing preference "unknown_key".'],
+    ['{"ignore":"provider-a"}', 'array of strings'],
+    ['{"strategy":"invalid"}', 'not a supported strategy'],
+    ['{"priority":"urgent"}', 'not a supported priority'],
+    ['{"max_price":"2.5"}', 'JSON object'],
+    ['{"preferred_max_latency_ms":1.5}', 'integer']
+  ])('rejects malformed preference field %s', (value, pattern) => {
+    const result = parseRoutingPreferences(value);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain(pattern);
+  });
 });

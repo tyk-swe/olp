@@ -39,7 +39,7 @@
   const services = useServiceCapabilities();
   const queryClient = useQueryClient();
   const access = useRole();
-  const canManage = $derived(access.can('api_keys.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/budget-groups'));
 
   const groups = createQuery(budgetGroupQueries.all);
   const items = $derived(groups.data ?? []);

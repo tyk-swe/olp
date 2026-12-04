@@ -1,7 +1,7 @@
 import type { RequestFilters } from '#lib/domain/requests/api.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { apiProblem, unwrap } from '#lib/management/http.js';
+import { unwrap } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 
 export type RequestDetail = components['schemas']['RequestDetailResponse'];
@@ -57,10 +57,10 @@ export async function getRequest(
 export async function exportRequestsCsv(
   filters: Omit<RequestFilters, 'cursor' | 'limit'>
 ): Promise<string> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/requests/export.csv',
-    { params: { query: compactQuery(filters) }, parseAs: 'text' }
-  );
-  if (!response.ok) throw apiProblem(error, response);
-  return data as string;
+  return unwrap(
+    await apiClient.GET('/api/v1/requests/export.csv', {
+      params: { query: compactQuery(filters) },
+      parseAs: 'text'
+    })
+  ) as string;
 }

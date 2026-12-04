@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Writable } from 'svelte/store';
   import Callout from '#lib/components/Callout.svelte';
   import { listServers } from './api.js';
   import type { Fields, PageState } from './grantsState.js';
@@ -13,7 +12,7 @@
     saveConfiguration,
     startEnrollment
   }: {
-    pageState: Writable<PageState>;
+    pageState: PageState;
     servers: Awaited<ReturnType<typeof listServers>>;
     working: boolean;
     setField: (field: keyof Fields, value: string) => void;
@@ -27,7 +26,7 @@
   <h2>Server authorization</h2>
   <label class="form-field">
     Registered server <select
-      value={$pageState.selection.id}
+      value={pageState.selection.id}
       onchange={(event) => void loadServer(event.currentTarget.value)}
     >
       <option value="">Select a server</option>
@@ -36,7 +35,7 @@
         </option>{/each}
     </select>
   </label>
-  {#if $pageState.server}
+  {#if pageState.server}
     <form
       class="card form-card"
       onsubmit={(event) => {
@@ -47,30 +46,30 @@
       <label class="form-field">
         Client ID <input
           required
-          value={$pageState.fields.clientID}
+          value={pageState.fields.clientID}
           oninput={(event) => setField('clientID', event.currentTarget.value)}
         />
       </label>
       <label class="form-field">
         Audience <input
           required
-          value={$pageState.fields.audience}
+          value={pageState.fields.audience}
           oninput={(event) => setField('audience', event.currentTarget.value)}
         />
       </label>
       <label class="form-field">
         Scopes <input
           required
-          value={$pageState.fields.scopes}
+          value={pageState.fields.scopes}
           oninput={(event) => setField('scopes', event.currentTarget.value)}
         />
       </label>
       <label class="form-field">
         Authorization endpoint <input
           type="url"
-          disabled={Boolean($pageState.fields.entraIssuer.trim())}
-          required={!$pageState.fields.entraIssuer.trim()}
-          value={$pageState.fields.authorizationEndpoint}
+          disabled={Boolean(pageState.fields.entraIssuer.trim())}
+          required={!pageState.fields.entraIssuer.trim()}
+          value={pageState.fields.authorizationEndpoint}
           oninput={(event) =>
             setField('authorizationEndpoint', event.currentTarget.value)}
         />
@@ -79,7 +78,7 @@
         Token endpoint <input
           type="url"
           required
-          value={$pageState.fields.tokenEndpoint}
+          value={pageState.fields.tokenEndpoint}
           oninput={(event) =>
             setField('tokenEndpoint', event.currentTarget.value)}
         />
@@ -87,8 +86,8 @@
       <label class="form-field">
         Device authorization endpoint <input
           type="url"
-          disabled={Boolean($pageState.fields.entraIssuer.trim())}
-          value={$pageState.fields.deviceEndpoint}
+          disabled={Boolean(pageState.fields.entraIssuer.trim())}
+          value={pageState.fields.deviceEndpoint}
           oninput={(event) =>
             setField('deviceEndpoint', event.currentTarget.value)}
         />
@@ -104,7 +103,7 @@
         <label class="form-field">
           Trusted Entra issuer <input
             type="url"
-            value={$pageState.fields.entraIssuer}
+            value={pageState.fields.entraIssuer}
             oninput={(event) =>
               setField('entraIssuer', event.currentTarget.value)}
           />
@@ -113,7 +112,7 @@
           Middle-tier client secret <input
             type="password"
             autocomplete="new-password"
-            value={$pageState.fields.entraClientSecret}
+            value={pageState.fields.entraClientSecret}
             oninput={(event) =>
               setField('entraClientSecret', event.currentTarget.value)}
           />
@@ -132,14 +131,14 @@
         <label class="form-field">
           Delegated issuer <input
             type="url"
-            value={$pageState.fields.delegatedIssuer}
+            value={pageState.fields.delegatedIssuer}
             oninput={(event) =>
               setField('delegatedIssuer', event.currentTarget.value)}
           />
         </label>
         <label class="form-field">
           Delegated audience <input
-            value={$pageState.fields.delegatedAudience}
+            value={pageState.fields.delegatedAudience}
             oninput={(event) =>
               setField('delegatedAudience', event.currentTarget.value)}
           />
@@ -148,7 +147,7 @@
           PKCS8 Ed25519 signing key <textarea
             autocomplete="off"
             spellcheck="false"
-            value={$pageState.fields.signingKey}
+            value={pageState.fields.signingKey}
             oninput={(event) =>
               setField('signingKey', event.currentTarget.value)}></textarea>
         </label>
@@ -159,7 +158,7 @@
         </button>
       </div>
     </form>
-    {#if $pageState.server.oauth?.entra_obo}<Callout>
+    {#if pageState.server.oauth?.entra_obo}<Callout>
         Entra grants are created by verified delegated user requests. Browser
         enrollment is unavailable for this server.
       </Callout>{/if}
@@ -173,7 +172,7 @@
       <label class="form-field">
         API key UUID <input
           required
-          value={$pageState.fields.keyID}
+          value={pageState.fields.keyID}
           oninput={(event) => setField('keyID', event.currentTarget.value)}
         />
       </label>
@@ -181,8 +180,8 @@
         <button
           class="button button-secondary"
           disabled={working ||
-            !$pageState.server.oauth ||
-            Boolean($pageState.server.oauth.entra_obo)}
+            !pageState.server.oauth ||
+            Boolean(pageState.server.oauth.entra_obo)}
         >
           Start key enrollment
         </button>

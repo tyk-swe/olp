@@ -8,7 +8,6 @@ export type AuthenticatedUser = {
   display_name: string;
   role: FixedRole;
   access_scope: components['schemas']['UserResponse']['access_scope'];
-  /** The management operations the server grants this member now. */
   operations: readonly ManagementOperation[];
 };
 
@@ -62,7 +61,6 @@ export function anonymousAuthenticationSnapshot(): PrincipalAbsentSnapshot {
   };
 }
 
-/** Pure state transition; time and side effects are supplied by the coordinator. */
 export function reduceAuthentication(
   snapshot: AuthenticationSnapshot,
   action: AuthenticationAction

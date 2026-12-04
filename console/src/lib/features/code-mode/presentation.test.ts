@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { CodeAccount, CodeAttempt } from '#lib/features/code-mode/api.js';
+import type { CodeAttempt } from '#lib/features/code-mode/api.js';
 import { ApiProblem } from '#lib/management/http.js';
+import { codeAccount } from './test/fixtures';
 import {
   accountStatusBadge,
   adapterLabel,
@@ -510,15 +511,7 @@ describe('observed allowance charge presentation', () => {
 });
 
 describe('account unavailability expiry', () => {
-  const baseAccount = {
-    enabled: true,
-    grant_state: 'active',
-    draining: false,
-    eligible: true,
-    health: 'healthy',
-    cooldowns: [],
-    allowance: null
-  } as unknown as CodeAccount;
+  const baseAccount = codeAccount();
 
   it('ignores expired unavailable_until timestamps when determining badge and summary', () => {
     const now = Date.parse('2026-06-01T12:00:00Z');

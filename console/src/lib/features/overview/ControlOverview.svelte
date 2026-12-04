@@ -10,7 +10,7 @@
   description="The gateway isn’t connected yet, so only account and access tools are available."
 />
 <div class="controls">
-  {#if access.can('users.read')}
+  {#if access.allows('GET /api/v1/users')}
     <a class="card" href={resolve('members')}>
       <h2>Members</h2>
       <p>Invite people, change their role, and see who’s signed in.</p>

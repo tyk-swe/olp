@@ -2,7 +2,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
@@ -23,10 +23,11 @@
   let accent = $state('');
   let etag = $state('');
   const saveAction = useAction();
-  let reading = $state(false);
-  const busy = $derived(saveAction.busy || reading);
-  let error = $state('');
-  const editable = $derived(access.can('settings.update') && !busy && !!etag);
+  const readAction = useAction();
+  const busy = $derived(saveAction.busy || readAction.busy);
+  const error = $derived(saveAction.error || readAction.error);
+  const canUpdateBranding = $derived(access.allows('PUT /api/v1/branding'));
+  const editable = $derived(canUpdateBranding && !busy && !!etag);
 
   function load(branding: Branding) {
     name = branding.name;
@@ -40,14 +41,16 @@
   });
 
   async function chooseLogo(file?: File) {
-    error = '';
+    saveAction.dismiss();
+    readAction.dismiss();
     if (!file) return;
     if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 65536) {
-      error = 'Choose a PNG or JPEG logo of at most 64 KiB.';
+      readAction.check(
+        formProblem('Choose a PNG or JPEG logo of at most 64 KiB.')
+      );
       return;
     }
-    reading = true;
-    const result = await readResult(
+    await readAction.run(
       () =>
         new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -55,35 +58,35 @@
           reader.onerror = () =>
             reject(new Error('The logo could not be read.'));
           reader.readAsDataURL(file);
-        })
+        }),
+      (value) => {
+        logo = value;
+      },
+      { key: 'read', failure: (cause) => errorMessage(cause) }
     );
-    reading = false;
-    if (!result.ok) error = errorMessage(result.error);
-    else logo = result.value;
   }
 
   async function reload() {
     const result = await identity.refetch();
     if (result.data) {
       load(result.data);
-      error = '';
+      saveAction.dismiss();
+      readAction.dismiss();
     }
   }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    error = '';
+    readAction.dismiss();
     await saveAction.run(
       () => updateBranding({ name, logo, accent }, etag),
-      (updated, current) => {
-        if (!current()) return;
+      (updated) => {
         queryClient.setQueryData(brandingKey, updated);
         load(updated);
         notify('Installation branding saved.');
       },
       { key: 'save', failure: (cause) => errorMessage(cause) }
     );
-    error = saveAction.error;
   }
 </script>
 
@@ -163,7 +166,7 @@
         on it, so it needs 4.5:1 contrast against white.
       </p>
       <div class="form-actions">
-        {#if access.can('settings.update')}<button
+        {#if canUpdateBranding}<button
             class="button button-primary"
             disabled={busy || !etag}
             aria-busy={busy}
@@ -174,7 +177,7 @@
           class="button button-quiet"
           type="button"
           onclick={() => (logo = '')}
-          disabled={!logo || !access.can('settings.update') || busy}
+          disabled={!logo || !canUpdateBranding || busy}
         >
           Use default logo
         </button>

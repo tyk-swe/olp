@@ -10,7 +10,7 @@ export type WizardStep = 1 | 2 | 3;
 
 export function useProviderWizard(copyFrom: string | null) {
   const access = useRole();
-  const canManage = $derived(access.can('providers.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/providers'));
   let step = $state<WizardStep>(1);
   let reviewVersion = $state(0);
   const showStep = (next: WizardStep) => {

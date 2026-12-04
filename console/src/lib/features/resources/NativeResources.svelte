@@ -5,11 +5,8 @@
   import FormField from '#lib/components/FormField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { formatInteger, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -22,9 +19,9 @@
   import {
     listNativeEndpoints,
     nativeResourceFingerprint,
+    prepareNativeResourceRequest,
     runNativeResourceRequest,
     type NativeEndpoint,
-    type NativeResourceRequest,
     type NativeResourceResult
   } from './nativeLifecycle';
   import { resourceKeys } from './resourceKeys';
@@ -34,8 +31,7 @@
     queryFn: ({ signal }) => listNativeEndpoints(signal)
   }));
   const routes = createQuery(routeQueries.all);
-  const action = useAction();
-  const intent = useMutationIntent();
+  const action = useMutation();
   let operation = $state('');
   let endpointKey = $state('');
   let apiKey = $state('');
@@ -135,9 +131,8 @@
     event.preventDefault();
     if (action.busy || !endpoint) return;
     const selected = endpoint;
-    const owner = new AbortController();
-    controller = owner;
-    const request: NativeResourceRequest = {
+    const requestedId = id.trim();
+    const prepared = prepareNativeResourceRequest({
       endpoint: selected,
       apiKey,
       route,
@@ -146,16 +141,18 @@
       body,
       query,
       multipart,
-      files: [...files],
-      signal: owner.signal
-    };
+      files: [...files]
+    });
+    if (!action.check(prepared)) return;
+    const owner = new AbortController();
+    controller = owner;
     result = '';
     clearDownload();
     const accept = (response: NativeResourceResult) => {
       captureId(response.resourceId, selected.kind);
       if (response.download) {
         downloadUrl = URL.createObjectURL(response.download);
-        downloadName = `${request.id.trim()}.bin`;
+        downloadName = `${requestedId}.bin`;
         downloadBytes = response.download.size;
         notify('File content is ready to download.');
         return;
@@ -174,7 +171,7 @@
       failure: (cause: unknown) => {
         if (owner.signal.aborted) return '';
         if (cause instanceof ResourceRequestError) {
-          if (cause.definitiveMutationRejection) intent.reset();
+          if (cause.definitiveMutationRejection) action.reset();
           captureId(cause.resourceId, selected.kind);
         }
         return errorMessage(
@@ -183,20 +180,36 @@
         );
       }
     };
-    await action.run(
-      async () => {
-        if (selected.method === 'GET') return runNativeResourceRequest(request);
-        const fingerprint = await nativeResourceFingerprint(request);
-        owner.signal.throwIfAborted();
-        return intent.submit(
-          [fingerprint, request.apiKey.trim()],
+    if (selected.method === 'GET') {
+      await action.run(
+        () =>
+          runNativeResourceRequest(prepared.value, { signal: owner.signal }),
+        accept,
+        feedback
+      );
+    } else {
+      let fingerprint: string | undefined;
+      const hashed = await action.run(
+        async () => {
+          fingerprint = await nativeResourceFingerprint(prepared.value);
+          owner.signal.throwIfAborted();
+        },
+        undefined,
+        feedback
+      );
+      if (hashed && fingerprint !== undefined) {
+        await action.submit(
+          [fingerprint, prepared.value.apiKey],
           (_input, submissionKey) =>
-            runNativeResourceRequest({ ...request, submissionKey })
+            runNativeResourceRequest(prepared.value, {
+              submissionKey,
+              signal: owner.signal
+            }),
+          accept,
+          feedback
         );
-      },
-      accept,
-      feedback
-    );
+      }
+    }
     if (controller === owner) controller = undefined;
   }
 </script>

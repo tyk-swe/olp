@@ -15,7 +15,7 @@ import {
   routeStatusBadge,
   suggestRouteSlug
 } from './presentation';
-import type { CodeAccount, CodePool, CodeRoute } from './api';
+import { codeAccount, codePool, codeRoute } from './test/fixtures';
 
 describe('code-mode draft validation', () => {
   it('rejects a budget with neither daily nor monthly token cap', () => {
@@ -152,31 +152,15 @@ describe('code-mode draft validation', () => {
     expect(adapterLabel('claude')).toBe('Claude');
     expect(suggestRouteSlug('Team Codex Pro!')).toBe('team-codex-pro');
 
-    const account = {
-      id: 'acc-1',
+    const account = codeAccount({
       name: 'Primary Codex',
-      adapter: 'codex',
-      models: ['gpt-5.4', 'gpt-5.4-mini'],
-      enabled: true,
-      eligible: true,
-      draining: false,
-      grant_state: 'active'
-    } as unknown as CodeAccount;
-    const pool = {
-      id: 'pool-1',
-      name: 'Eng Pool',
-      kind: 'personal',
-      account_ids: ['acc-1'],
-      api_key_ids: []
-    } as unknown as CodePool;
-    const route = {
-      id: 'route-1',
-      slug: 'team-coding',
-      enabled: true,
+      models: ['gpt-5.4', 'gpt-5.4-mini']
+    });
+    const pool = codePool({ name: 'Eng Pool' });
+    const route = codeRoute({
       revision: 2,
-      published_at: '2026-12-01T00:00:00Z',
       has_unpublished_changes: true
-    } as unknown as CodeRoute;
+    });
 
     expect(poolModels(pool, [account])).toEqual(['gpt-5.4', 'gpt-5.4-mini']);
     expect(poolAdapters(pool, [account])).toEqual(['codex']);

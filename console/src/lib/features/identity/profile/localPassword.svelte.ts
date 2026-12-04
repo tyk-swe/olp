@@ -72,6 +72,30 @@ function useEnrollmentVerification(expired: () => void) {
   };
 }
 
+function checkPasswordSave(
+  enrolling: boolean,
+  verified: boolean,
+  etag: string | null,
+  fields: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  }
+) {
+  if (enrolling && !verified)
+    return formProblem(
+      'Verify your linked identity before adding a local password.'
+    );
+  if (!etag) return formProblem('Reload your profile before saving.');
+  return enrolling
+    ? validateNewPassword(fields.newPassword, fields.confirmPassword)
+    : validatePassword(
+        fields.currentPassword,
+        fields.newPassword,
+        fields.confirmPassword
+      );
+}
+
 export function useLocalPassword(deps: LocalPasswordDependencies) {
   const action = useAction();
   const fields = $state({
@@ -95,27 +119,20 @@ export function useLocalPassword(deps: LocalPasswordDependencies) {
     deps.clearMessage();
     const enrolling = deps.enrollmentNeeded();
     const copy = PASSWORD_COPY[enrolling ? 'enroll' : 'change'];
-    if (enrolling && !verification.verified) {
-      action.check(
-        formProblem(
-          'Verify your linked identity before adding a local password.'
-        )
-      );
-      return;
-    }
     const etag = deps.snapshotEtag();
-    if (!etag) {
-      action.check(formProblem('Reload your profile before saving.'));
-      return;
-    }
+    const checked = checkPasswordSave(
+      enrolling,
+      verification.verified,
+      etag,
+      fields
+    );
+    if (!action.check(checked) || !etag) return;
+    const next = checked.value;
+    const currentPassword = fields.currentPassword;
     let enrollmentSubmitted = false;
     await action.run(
       () => {
         const snapshot = { ...profile, etag };
-        const { currentPassword, newPassword, confirmPassword } = fields;
-        const next = enrolling
-          ? validateNewPassword(newPassword, confirmPassword)
-          : validatePassword(currentPassword, newPassword, confirmPassword);
         if (enrolling) {
           enrollmentSubmitted = true;
           return enrollPassword(snapshot, { new_password: next });

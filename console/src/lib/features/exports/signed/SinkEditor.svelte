@@ -40,6 +40,7 @@
   let baseline = $state.raw(initial);
   let draft = $state(sinkDraft(initial));
   const access = useRole();
+  const canInstallScope = $derived(access.allows('PUT /api/v1/settings/{key}'));
   const client = useQueryClient();
   const action = useMutation<SinkField>(() =>
     client.invalidateQueries({ queryKey: sinkKeys.all })
@@ -54,7 +55,7 @@
     const form = event.currentTarget;
     const checked = validateSink(
       $state.snapshot(draft),
-      !baseline && !access.can('settings.update')
+      !baseline && !canInstallScope
     );
     if (!action.check(checked)) return focusFormError(form);
     const accepted = await action.submit(
@@ -85,12 +86,12 @@
     {#snippet control(attributes)}
       <select
         {...attributes}
-        required={!access.can('settings.update')}
+        required={!canInstallScope}
         disabled={Boolean(current)}
         bind:value={draft.project}
       >
         <option value="">
-          {access.can('settings.update') ? 'Installation' : 'Choose project'}
+          {canInstallScope ? 'Installation' : 'Choose project'}
         </option>
         {#each projects as item (item.id)}<option value={item.id}>
             {item.name}

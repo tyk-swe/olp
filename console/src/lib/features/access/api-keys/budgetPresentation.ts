@@ -6,14 +6,6 @@ type Schemas = components['schemas'];
 export type ApiKeyBudget = Schemas['ApiKeyBudgetResponse'];
 export type BudgetWindowName = 'daily' | 'weekly' | 'monthly';
 
-/**
- * What the console is allowed to claim about one budget window.
- *
- * `policy` means enforcement is inactive; recorded amounts can still exist,
- * but may omit traffic sent without accounting. `unknown` keeps the console
- * from ordering amounts it cannot compare exactly; it never claims headroom it
- * has not proven.
- */
 export type BudgetState =
   'policy' | 'unlimited' | 'within' | 'exhausted' | 'unknown';
 
@@ -25,14 +17,7 @@ function split(value: string): [string, string] | null {
   return [integer.replace(/^0+(?=\d)/, ''), fraction];
 }
 
-/**
- * Orders two exact non-negative decimal strings, or returns null when either
- * side is not one.
- *
- * Accrued spend and budget limits are exact decimals with more precision than a
- * double carries, so parsing them as numbers would decide "exhausted" from a
- * rounded value. Comparison stays on the digits the server actually sent.
- */
+// Compare decimal digits directly because accrued spend and limits exceed double precision.
 export function compareDecimalStrings(
   left: string,
   right: string
@@ -50,13 +35,10 @@ export function compareDecimalStrings(
   return firstFraction < secondFraction ? -1 : 1;
 }
 
-/** The state of one window of a key's cost budget. */
 export function budgetWindowState(
   budget: ApiKeyBudget,
   name: BudgetWindowName
 ): BudgetState {
-  // The field is optional, so only an explicit false means the amounts are
-  // stored policy instead of live accounting.
   if (budget.enforcement_active === false) return 'policy';
   const window = budget[name];
   if (!window) return 'unknown';
@@ -64,14 +46,12 @@ export function budgetWindowState(
   if (limit === null) return 'unlimited';
   const order = compareDecimalStrings(window.accrued, limit);
   if (order === null) return 'unknown';
-  // The gateway refuses a request once the window has reached its limit, so
-  // equality is already exhaustion rather than the last spendable moment.
+  // Gateway rejects once accrued reaches limit, so equality is exhausted.
   return order < 0 ? 'within' : 'exhausted';
 }
 
 const WORST_FIRST: BudgetState[] = ['policy', 'exhausted', 'unknown', 'within'];
 
-/** The state of a key's whole budget: the most restrictive of its windows. */
 export function budgetState(budget: ApiKeyBudget): BudgetState {
   const windows = [
     budgetWindowState(budget, 'daily'),
@@ -81,7 +61,6 @@ export function budgetState(budget: ApiKeyBudget): BudgetState {
   return WORST_FIRST.find((state) => windows.includes(state)) ?? 'unlimited';
 }
 
-/** A badge label for a budget state, for inventories that show one per key. */
 export function budgetStateLabel(state: BudgetState): string {
   switch (state) {
     case 'policy':
@@ -97,7 +76,6 @@ export function budgetStateLabel(state: BudgetState): string {
   }
 }
 
-/** The sentence a key or usage view shows under an unusual budget state. */
 export function budgetStateNote(state: BudgetState): string | null {
   switch (state) {
     case 'policy':

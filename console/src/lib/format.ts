@@ -1,20 +1,10 @@
-/**
- * The console ships a single English interface, so figures are formatted in one
- * fixed locale instead of the host's: a viewer in de-DE would otherwise read
- * German month names beside the hard-coded English unit suffixes below, and the
- * same byte count would group differently from one operator's machine to the
- * next. Time zone still follows the viewer, which is what a timestamp needs.
- */
 const LOCALE = 'en-US';
 
-// Constructing an Intl formatter is the expensive part, and every option here
-// is fixed, so each one is built once for the module rather than per table row.
 const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, {
   dateStyle: 'medium',
   timeStyle: 'medium'
 });
-// Daily buckets are UTC midnights. Naming them in the viewer's zone would
-// label every bucket with the previous calendar day west of UTC.
+// Daily buckets are UTC midnights; formatting locally shifts western time zones back a day.
 const dayFormat = new Intl.DateTimeFormat(LOCALE, {
   dateStyle: 'medium',
   timeZone: 'UTC'
@@ -89,11 +79,6 @@ export function formatCompact(
   return compactFormat.format(number);
 }
 
-/**
- * A signed ratio as a percentage, one decimal, with an explicit plus for a
- * positive one: `+3.2%`, `-0.4%`. A ratio that rounds to zero carries no sign,
- * and one that cannot be computed is a dash, never a zero.
- */
 export function formatSignedPercent(ratio: number | null | undefined): string {
   if (ratio === null || ratio === undefined || !Number.isFinite(ratio))
     return '—';
@@ -109,9 +94,6 @@ export function formatInteger(
   return integerFormat.format(number);
 }
 
-// Currency and precision vary per row, so cost formatters are memoized instead
-// of hoisted; a usage table repeats a handful of combinations across hundreds
-// of rows.
 const costFormats = new Map<string, Intl.NumberFormat>();
 
 function costFormat(
@@ -135,10 +117,6 @@ function costFormat(
   return format;
 }
 
-/**
- * A missing currency means the record was never priced in a known unit, so the
- * amount is grouped without a symbol rather than being labelled as dollars.
- */
 export function formatCost(
   value?: string | null,
   currency?: string | null
@@ -191,11 +169,6 @@ export function statusLabel(
   return String(status);
 }
 
-/**
- * Renders a snake_case enum from the API — a readiness state, a provider kind,
- * a media job lifecycle — as spaced words. A missing value is named rather
- * than rendered blank, because an absent state still occupies a badge.
- */
 export function stateLabel(value?: string | null): string {
   return value ? value.replaceAll('_', ' ') : 'unknown';
 }
@@ -207,10 +180,6 @@ export function stateTitle(value?: string | null): string {
 
 const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
 
-/**
- * Binary units, because every byte figure the console shows comes from a
- * capacity or a spool the operator configured in KiB/MiB/GiB.
- */
 export function formatBytes(value?: number | string | null): string {
   if (value === null || value === undefined || value === '') return '—';
   const number = typeof value === 'number' ? value : Number(value);
@@ -226,7 +195,6 @@ export function formatBytes(value?: number | string | null): string {
   return `${sign}${fixedFormats[digits].format(size)} ${BYTE_UNITS[unit]}`;
 }
 
-/** The first twelve digest characters, enough to tell installs apart. */
 export function shortDigest(digest: string): string {
   return digest.slice(0, 12);
 }

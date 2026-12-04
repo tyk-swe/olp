@@ -12,10 +12,10 @@
 
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   const access = useRole();
-  const action = useAction();
+  const action = useMutation();
   let remote = $state<Awaited<ReturnType<typeof getRemoteTask>> | null>(null);
   let observedAt = $state('');
   usePrincipalLifetime(() => {

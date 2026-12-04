@@ -19,5 +19,5 @@ export function validateEvidence(
   const parsed = parseRetainedEvidence(raw);
   return parsed.ok
     ? parsed
-    : { ok: false, fieldErrors: { evidence: parsed.message } };
+    : { ok: false, fieldErrors: { evidence: parsed.formError } };
 }

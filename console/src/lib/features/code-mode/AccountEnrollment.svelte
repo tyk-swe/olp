@@ -8,6 +8,8 @@
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { parseJson } from '#lib/editing/json.js';
   import {
     GrantEnrollmentPanel,
@@ -75,8 +77,8 @@
   const access = useRole();
   const principal = access.user?.id;
   const importAction = useAction();
-  let error = $state('');
-  let notice = $state('');
+  const grantAction = useAction();
+  const error = $derived(importAction.error || grantAction.error);
   let importInput = $state('');
 
   let importActive = true;
@@ -88,14 +90,19 @@
   const grant = new GrantEnrollmentState({
     reportTransientErrors: true,
     allowed: () => allowed && access.user?.id === principal,
-    error: (message) => (error = message),
+    error: (message) => {
+      importAction.dismiss();
+      if (message) grantAction.check(formProblem(message));
+      else grantAction.dismiss();
+    },
     completed: async (result, { secret }) => {
       onComplete(result.credential_id);
-      notice =
+      notify(
         secret &&
-        provider.data?.configuration.profile_id !== 'antigravity-subscription'
+          provider.data?.configuration.profile_id !== 'antigravity-subscription'
           ? 'Subscription key enrolled and selected.'
-          : 'Subscription grant enrolled and selected.';
+          : 'Subscription grant enrolled and selected.'
+      );
       await Promise.all([
         client.invalidateQueries(
           { queryKey: providerKeys.credentials(providerId) },
@@ -122,10 +129,11 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    error = '';
+    importAction.dismiss();
+    grantAction.dismiss();
     const result = await readTextFile(file);
     if (!result.ok) {
-      error = result.error;
+      importAction.check(formProblem(result.error));
       return;
     }
     importInput = result.text;
@@ -143,11 +151,12 @@
       return;
     const credentials = importInput;
     importInput = '';
-    error = '';
-    notice = '';
+    grantAction.dismiss();
     const parsed = parseJson(credentials);
     if (!parsed.ok) {
-      error = `Provide valid ${selectedImport.file} JSON.`;
+      importAction.check(
+        formProblem(`Provide valid ${selectedImport.file} JSON.`)
+      );
       return;
     }
     await importAction.run(
@@ -160,8 +169,9 @@
       async (completion, current) => {
         if (!importActive || !enrollmentAllowed || !current()) return;
         onComplete(completion.credential_id);
-        notice =
-          'Credentials imported and selected. Stop using the original local file because OLP now owns token refresh.';
+        notify(
+          'Credentials imported and selected. Stop using the original local file because OLP now owns token refresh.'
+        );
         await Promise.all([
           client.invalidateQueries({
             queryKey: providerKeys.credentials(providerId)
@@ -178,14 +188,12 @@
             : ''
       }
     );
-    error = importAction.error;
   }
 </script>
 
 {#snippet controls()}
   <div class="enrollment">
     {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
-    {#if notice}<Callout tone="success">{notice}</Callout>{/if}
     {#if provider.isPending || kinds.isPending}
       <Skeleton label="Loading sign-in options…" rows={2} />
     {:else if provider.isError || kinds.isError}
@@ -235,7 +243,6 @@
             importAction.busy}
           onclick={() => {
             if (provider.data) {
-              notice = '';
               void grant.start(provider.data);
             }
           }}
@@ -318,7 +325,7 @@
   </div>
 {/snippet}
 
-{#if compact && !grant.enrollment && !notice && !error}
+{#if compact && !grant.enrollment && !error}
   <Advanced label="Enroll or import a different credential">
     {@render controls()}
   </Advanced>

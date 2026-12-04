@@ -114,8 +114,8 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run(
       {
         filename: inLib('components/Tabs.ts'),
         options: ordered,
-        code: "export type A = import('#lib/shell/navigation.js').NavigationLeaf; export type B = import('$lib/shell/navigation.js').NavigationLeaf;",
-        errors: [...layer, ...layer]
+        code: "export type A = import('#lib/shell/navigation.js').NavigationLeaf;",
+        errors: layer
       },
       {
         filename: inLib('features/exports/api.ts'),

@@ -12,7 +12,13 @@
 
   const services = useServiceCapabilities();
   const access = useRole();
-  const canManage = $derived(access.can('api_keys.manage'));
+  const canManage = $derived(
+    access.allows(
+      view === 'destinations'
+        ? 'POST /api/v1/notifications/destinations'
+        : 'POST /api/v1/notifications/rules'
+    )
+  );
   const installationWide = $derived(holds(access.user, 'settings'));
 </script>
 

@@ -3,24 +3,12 @@ import { resolve } from '$app/paths';
 import { page, type ReadonlyURLSearchParams } from '$app/state';
 import type { Path } from '$app/types';
 
-/**
- * How a list page maps between its URL and its in-memory state. The URL is
- * the authority for applied filters so links are shareable; `listState` keeps
- * the draft form and cursor history between navigations.
- */
 export type ListUrlSpec<State extends object> = {
   path: Path;
-  /** The state a URL describes. */
   state: (search: ReadonlyURLSearchParams) => State;
-  /** The normalized search string for a URL, or null when it is invalid. */
   search: (search: ReadonlyURLSearchParams) => string | null;
 };
 
-/**
- * Keeps `listState` in step with the current URL: rewrites a valid but
- * unnormalized URL in place, and resets the state whenever the search string
- * changes. `detail` names the detail-route suffix to preserve when rewriting.
- */
 export function syncListWithUrl<State extends object>(
   listState: State,
   spec: ListUrlSpec<State>,
@@ -47,10 +35,6 @@ export function syncListWithUrl<State extends object>(
   });
 }
 
-/**
- * Applies a search string: navigates when the URL changes, otherwise resets
- * the state directly because no navigation will do it.
- */
 export function applyListSearch<State extends object>(
   listState: State,
   spec: ListUrlSpec<State>,

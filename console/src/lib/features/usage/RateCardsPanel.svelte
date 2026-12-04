@@ -49,7 +49,7 @@
   const publish = useMutation<RateCardRevisionField>();
   const queryClient = useQueryClient();
   const access = useRole();
-  const canEdit = $derived(access.can('pricing.update'));
+  const canEdit = $derived(access.allows('POST /api/v1/rate-cards'));
 
   const ownerKindLabels: Record<RateCardOwnerKind, string> = {
     installation: 'Installation',
@@ -62,7 +62,6 @@
     organization: '',
     project: ''
   });
-  let notice = $state('');
   const pagination = $state(emptyCursorHistory());
 
   // The revision form edits one card at a time.
@@ -121,14 +120,13 @@
     event.preventDefault();
     const form = event.currentTarget;
     if (!canEdit || create.busy) return;
-    notice = '';
     const checked = validateRateCardOwner($state.snapshot(ownerDraft));
     if (!create.check(checked)) return focusFormError(form);
     const accepted = await create.submit(
       checked.value,
       (input, requestId) => createRateCard(input, requestId),
       async () => {
-        notice = 'Rate card created. Publish a revision to charge with it.';
+        notify('Rate card created. Publish a revision to charge with it.');
         await queryClient.invalidateQueries({ queryKey: rateCardKeys.all });
       },
       { serverFields: rateCardOwnerServerFields(checked.value.kind) }
@@ -142,7 +140,6 @@
     event.preventDefault();
     const form = event.currentTarget;
     if (!canEdit || publish.busy || !publishCardId) return;
-    notice = '';
     const checked = validateRateCardRevision(
       $state.snapshot(revisionDraft),
       holdsIncompleteDateTime(form)
@@ -167,7 +164,6 @@
     publishCardId = publishCardId === card.id ? '' : card.id;
     create.dismiss();
     publish.dismiss();
-    notice = '';
   }
 </script>
 
@@ -184,7 +180,6 @@
   {#if unseenPublishError}<Callout tone="danger">
       {unseenPublishError}
     </Callout>{/if}
-  {#if notice}<Callout tone="success">{notice}</Callout>{/if}
   <form class="card stack-card" novalidate onsubmit={addCard}>
     <div class="form-grid">
       <FormField label="Owner kind" error={create.fieldErrors.kind}>

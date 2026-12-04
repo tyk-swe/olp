@@ -5,11 +5,9 @@
   import { personOptions } from '#lib/domain/users/personOptions.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import ApiKeyTable from './ApiKeyTable.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
@@ -45,11 +43,25 @@
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
 
-  const write = useAction();
-  const rotateIntent = useMutationIntent();
-  const revokeIntent = useMutationIntent();
-  const pauseIntent = useMutationIntent();
-  const resumeIntent = useMutationIntent();
+  const rotateMutation = useMutation();
+  const pauseMutation = useMutation();
+  const resumeMutation = useMutation();
+  const revokeMutation = useMutation();
+  const busy = $derived(
+    rotateMutation.busy ||
+      pauseMutation.busy ||
+      resumeMutation.busy ||
+      revokeMutation.busy
+  );
+  const busyKey = $derived(
+    rotateMutation.key ||
+      pauseMutation.key ||
+      resumeMutation.key ||
+      revokeMutation.key
+  );
+  const tableError = $derived(
+    pauseMutation.error || resumeMutation.error || revokeMutation.error
+  );
 
   let {
     listState = $bindable(),
@@ -64,14 +76,12 @@
   const queryClient = useQueryClient();
   let rotating = $state<ApiKey | null>(null);
   let overlapSeconds = $state('0');
-  let rotationError = $state('');
   let rotationAttempted = $state(false);
   let pauseSavedFor = $state('');
   usePrincipalLifetime(() => {
     rotating = null;
     overlapSeconds = '0';
     rotationAttempted = false;
-    rotationError = '';
     pauseSavedFor = '';
   });
   const pauseRollout = createQuery(() => ({
@@ -121,42 +131,34 @@
     rotating = key;
     overlapSeconds = '0';
     rotationAttempted = false;
-    rotateIntent.reset();
-    rotationError = '';
+    rotateMutation.reset();
   }
 
   async function rotate(key: ApiKey) {
+    if (busy) return;
     if (!/^\d+$/.test(overlapSeconds) || Number(overlapSeconds) > 86400) {
-      rotationError =
-        'Overlap must be a whole number of seconds from 0 to 86400.';
-
+      rotateMutation.check(
+        formProblem(
+          'Overlap must be a whole number of seconds from 0 to 86400.'
+        )
+      );
       return;
     }
     rotationAttempted = true;
-    await write.run(
-      () =>
-        rotateIntent.submit(
-          { key, seconds: Number(overlapSeconds) },
-          (input, requestId) =>
-            rotateApiKey(input.key, input.seconds, requestId)
-        ),
+    await rotateMutation.submit(
+      { key, seconds: Number(overlapSeconds) },
+      (input, requestId) => rotateApiKey(input.key, input.seconds, requestId),
       async (replacement) => {
         rotating = null;
         onSecret(replacement, key);
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
       },
-      {
-        key: `rotate-${key.id}`,
-        failure: (cause) => {
-          const message = errorMessage(cause);
-          rotationError = message;
-          return message;
-        }
-      }
+      { key: `rotate-${key.id}` }
     );
   }
 
   async function pause(key: ApiKey) {
+    if (busy) return;
     if (
       !(await confirmAction({
         title: `Pause ${key.name}?`,
@@ -165,11 +167,11 @@
       }))
     )
       return;
-    await write.run(
-      () =>
-        pauseIntent.submit({ id: key.id, etag: key.etag }, (input, requestId) =>
-          pauseApiKey(input, requestId)
-        ),
+    resumeMutation.dismiss();
+    revokeMutation.dismiss();
+    await pauseMutation.submit(
+      { id: key.id, etag: key.etag },
+      (input, requestId) => pauseApiKey(input, requestId),
       async () => {
         pauseSavedFor = key.id;
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
@@ -180,12 +182,12 @@
   }
 
   async function resume(key: ApiKey) {
-    await write.run(
-      () =>
-        resumeIntent.submit(
-          { id: key.id, etag: key.etag },
-          (input, requestId) => resumeApiKey(input, requestId)
-        ),
+    if (busy) return;
+    pauseMutation.dismiss();
+    revokeMutation.dismiss();
+    await resumeMutation.submit(
+      { id: key.id, etag: key.etag },
+      (input, requestId) => resumeApiKey(input, requestId),
       async () => {
         if (pauseSavedFor === key.id) pauseSavedFor = '';
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
@@ -196,6 +198,7 @@
   }
 
   async function revoke(key: ApiKey) {
+    if (busy) return;
     if (
       !(await confirmAction({
         title: `Revoke ${key.name}?`,
@@ -205,12 +208,11 @@
       }))
     )
       return;
-    await write.run(
-      () =>
-        revokeIntent.submit(
-          { id: key.id, etag: key.etag },
-          (input, requestId) => revokeApiKey(input, requestId)
-        ),
+    pauseMutation.dismiss();
+    resumeMutation.dismiss();
+    await revokeMutation.submit(
+      { id: key.id, etag: key.etag },
+      (input, requestId) => revokeApiKey(input, requestId),
       async () => {
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
         await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
@@ -241,8 +243,8 @@
     Your role can view API keys but not create, edit, rotate, or revoke them.
   </ReadOnlyNote>
 {/if}
-{#if write.error}<div class="key-notice">
-    <Callout tone="danger">{write.error}</Callout>
+{#if tableError}<div class="key-notice">
+    <Callout tone="danger">{tableError}</Callout>
   </div>{/if}
 {#if pauseSavedFor}<p class="muted" role="status">
     {pauseRollout.data?.paused && pauseRollout.data.enforced
@@ -302,9 +304,9 @@
     {canManage}
     limitsEnforced={services.limitsEnforced}
     gatewayAvailable={services.gatewayAvailable}
-    busy={write.busy || keys.isPlaceholderData}
+    busy={busy || keys.isPlaceholderData}
     refreshing={keys.isPlaceholderData}
-    busyKey={write.key}
+    {busyKey}
     onRotate={openRotation}
     onPause={pause}
     onResume={resume}
@@ -343,7 +345,7 @@
             data-autofocus
             inputmode="numeric"
             bind:value={overlapSeconds}
-            disabled={write.busy || rotationAttempted}
+            disabled={busy || rotationAttempted}
             aria-describedby="rotation-overlap-help"
           /><small id="rotation-overlap-help">
             0 ends all previous overlaps when gateways refresh. A positive value
@@ -351,23 +353,23 @@
             deadlines stay unchanged.
           </small>
         </div>
-        {#if rotationError}<Callout tone="danger">
-            {rotationError} Retry uses the same request and overlap to recover its
-            result. Close this dialog to start a new rotation.
+        {#if rotateMutation.error}<Callout tone="danger">
+            {rotateMutation.error} Retry uses the same request and overlap to recover
+            its result. Close this dialog to start a new rotation.
           </Callout>{/if}
         <div class="form-actions">
           <button
             class="button button-secondary"
             type="button"
             onclick={close}
-            disabled={write.busy}
+            disabled={busy}
           >
             Cancel
           </button><button
             class="button button-primary"
             type="submit"
-            disabled={write.busy}
-            aria-busy={write.busy}
+            disabled={busy}
+            aria-busy={rotateMutation.busy}
           >
             Rotate key
           </button>

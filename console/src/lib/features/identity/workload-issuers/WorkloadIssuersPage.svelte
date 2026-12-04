@@ -2,11 +2,8 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import {
@@ -39,9 +36,10 @@
   let opened = $state(false);
   let draft = $state(issuerDraft());
   let pending = $state<IssuerWrite>();
-  const write = useAction<IssuerField>();
-  const saveIntent = useMutationIntent();
-  const disableIntent = useMutationIntent();
+  const saveWrite = useMutation<IssuerField>();
+  const disableWrite = useMutation();
+  const busy = $derived(saveWrite.busy || disableWrite.busy);
+  const pageError = $derived(saveWrite.error || disableWrite.error);
   usePrincipalLifetime(() => {
     editing = pending = undefined;
     opened = false;
@@ -51,27 +49,26 @@
     editing = value;
     draft = issuerDraft(value);
     pending = undefined;
-    write.reset();
-    saveIntent.reset();
+    saveWrite.reset();
+    disableWrite.dismiss();
     opened = true;
   }
   function lock() {
     const checked = validateIssuer(draft);
-    if (!write.check(checked)) return;
+    if (!saveWrite.check(checked)) return;
     pending = checked.value;
     return checked.value;
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (write.busy || !editable) return;
+    if (busy || !editable) return;
     const form = event.currentTarget as HTMLFormElement;
     const submitted = pending ?? lock();
     if (!submitted) return focusFormError(form);
-    const accepted = await write.run(
-      () =>
-        saveIntent.submit(submitted, (input, requestId) =>
-          saveIssuer(input, requestId, editing)
-        ),
+    disableWrite.dismiss();
+    const accepted = await saveWrite.submit(
+      submitted,
+      (input, requestId) => saveIssuer(input, requestId, editing),
       async () => {
         opened = false;
         notify(editing ? 'Workload issuer saved' : 'Workload issuer added');
@@ -93,7 +90,7 @@
     if (!accepted && opened) await focusFormError(form);
   }
   async function disable(value: Issuer) {
-    if (write.busy) return;
+    if (busy) return;
     if (
       !(await confirmAction({
         title: `Disable ${value.name}?`,
@@ -103,13 +100,11 @@
       }))
     )
       return;
-    await write.run(
-      () =>
-        disableIntent.submit(
-          { input: { ...issuerInput(value), enabled: false }, current: value },
-          (attempt, attemptId) =>
-            saveIssuer(attempt.input, attemptId, attempt.current)
-        ),
+    saveWrite.dismiss();
+    await disableWrite.submit(
+      { input: { ...issuerInput(value), enabled: false }, current: value },
+      (attempt, attemptId) =>
+        saveIssuer(attempt.input, attemptId, attempt.current),
       async (saved) => {
         if (editing?.id === value.id) open(saved);
         notify('Issuer disabled');
@@ -140,15 +135,15 @@
   {#if editable}<div class="page-actions">
       <button
         class="button button-primary"
-        disabled={write.busy}
+        disabled={busy}
         onclick={() => open()}
       >
         New issuer
       </button>
     </div>{/if}
 </div>
-{#if write.error && !opened}<div class="problem">
-    <Callout tone="danger">{write.error}</Callout>
+{#if pageError && !opened}<div class="problem">
+    <Callout tone="danger">{pageError}</Callout>
   </div>{/if}
 <QueryView
   {query}
@@ -187,7 +182,7 @@
                 <button
                   class="button button-secondary button-sm"
                   type="button"
-                  disabled={write.busy}
+                  disabled={busy}
                   onclick={() => open(value)}
                   aria-label={`Edit ${value.name}`}
                 >
@@ -195,7 +190,7 @@
                 </button>{#if editable && value.enabled}<button
                     class="button button-danger button-sm"
                     type="button"
-                    disabled={write.busy}
+                    disabled={busy}
                     onclick={() => disable(value)}
                     aria-label={`Disable ${value.name}`}
                   >
@@ -223,28 +218,28 @@
       <IssuerFields
         bind:draft
         existing={Boolean(editing)}
-        disabled={!editable || write.busy || Boolean(pending)}
-        errors={write.fieldErrors}
+        disabled={!editable || busy || Boolean(pending)}
+        errors={saveWrite.fieldErrors}
       />
       {#if pending}<Callout>
           The submitted configuration is locked for a safe retry. Reopen the
           issuer to change it.
         </Callout>{/if}
-      {#if write.error}<p
+      {#if saveWrite.error}<p
           class="inline-problem"
           role="alert"
           tabindex="-1"
           data-error-summary
         >
-          {write.error}
+          {saveWrite.error}
         </p>{/if}
       <div class="form-actions">
         <button
           class="button button-primary"
-          disabled={write.busy || !editable}
-          aria-busy={write.busy}
+          disabled={busy || !editable}
+          aria-busy={saveWrite.busy}
         >
-          {write.busy
+          {saveWrite.busy
             ? 'Saving…'
             : pending
               ? 'Retry save'
@@ -252,7 +247,7 @@
         </button><button
           type="button"
           class="button button-secondary"
-          disabled={write.busy}
+          disabled={busy}
           onclick={() => {
             opened = false;
             pending = undefined;

@@ -19,7 +19,7 @@
   <RoutingPolicyEditor
     scope="installation"
     id={INSTALLATION_ID}
-    canManage={access.can('settings.update')}
+    canManage={access.allows('PUT /api/v1/settings/{key}')}
   />
 {:else}
   <Callout tone="info">

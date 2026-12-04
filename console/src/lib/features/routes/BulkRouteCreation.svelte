@@ -101,7 +101,10 @@
         )
       );
       if (!operations.length) {
-        errors.push(`${slug}: select models sharing a certified operation.`);
+        errors = [
+          ...errors,
+          `${slug}: select models sharing a certified operation.`
+        ];
         continue;
       }
       const input: Parameters<typeof createRouteDraft>[0] = {
@@ -130,7 +133,7 @@
           key: slug,
           failure: (e) => {
             if (!isCurrent()) return '';
-            errors.push(`${slug}: ${errorMessage(e)}`);
+            errors = [...errors, `${slug}: ${errorMessage(e)}`];
             return errorMessage(e);
           }
         }
@@ -166,7 +169,7 @@
             const message = isEtagMismatch(error)
               ? 'This draft changed. Open it to review and publish the current version.'
               : errorMessage(error);
-            errors.push(`${route.slug}: ${message}`);
+            errors = [...errors, `${route.slug}: ${message}`];
             return errorMessage(error);
           }
         }

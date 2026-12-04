@@ -3,6 +3,7 @@
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import { captureResult, readResult } from '#lib/editing/result.js';
   import { parseNativeJSON, stringifyNativeJSON } from '#lib/nativeJson.js';
   import { ApiProblem, errorMessage } from '#lib/management/http.js';
@@ -33,26 +34,33 @@
   let applyResult = $state<'staged' | ''>('');
   const applyMutation = useMutation();
   const busy = $derived(applyMutation.busy || planAction.busy);
-  let error = $state('');
+  const error = $derived(
+    applyMutation.error || planAction.error || exportAction.error
+  );
   let artifactRevision = 0;
   const captureOwner = usePrincipalLifetime(() => {
     retireArtifact();
     artifact = '';
     exportedJSON = exportDigest = '';
     applyResult = '';
-    error = '';
   });
 
+  function clearErrors() {
+    exportAction.dismiss();
+    planAction.dismiss();
+    applyMutation.dismiss();
+  }
+
   async function loadExport() {
-    error = '';
-    const loaded = await exportAction.run(
+    planAction.dismiss();
+    applyMutation.dismiss();
+    await exportAction.run(
       () => exportConfiguration(),
       (value) => {
         exportDigest = value.digest;
         exportedJSON = stringifyNativeJSON(value.document, 2);
       }
     );
-    if (!loaded && exportAction.error) error = exportAction.error;
   }
 
   function downloadExport() {
@@ -63,7 +71,7 @@
 
   function retireArtifact() {
     artifactRevision += 1;
-    error = '';
+    clearErrors();
     applyResult = '';
     plan = null;
     // Secret bindings answer the artifact they were entered for. OLP refuses
@@ -84,7 +92,7 @@
     else {
       artifactDocument = null;
       plan = null;
-      error = 'The artifact is not valid JSON.';
+      planAction.check(formProblem('The artifact is not valid JSON.'));
     }
   }
 
@@ -98,7 +106,7 @@
     const result = await readResult(() => file.text());
     if (!isCurrent() || artifactRevision !== revision) return;
     if (!result.ok) {
-      error = errorMessage(result.error);
+      planAction.check(formProblem(errorMessage(result.error)));
       return;
     }
     artifact = result.value;
@@ -110,17 +118,15 @@
     // A plan answers the document it reviewed; one that arrives after the
     // artifact changed must not enable Apply for the new document.
     const planned = artifactDocument;
-    error = '';
+    exportAction.dismiss();
+    applyMutation.dismiss();
     applyResult = '';
     const checked = parseBindingInputs(
       secrets,
       externalBindingsJSON,
       codeBindingsJSON
     );
-    if (!planAction.check(checked)) {
-      error = planAction.error;
-      return;
-    }
+    if (!planAction.check(checked)) return;
     const succeeded = await planAction.run(
       () =>
         planConfiguration(
@@ -133,30 +139,29 @@
       (value) => {
         if (artifactDocument !== planned) return;
         plan = value;
+      },
+      {
+        failure: (cause) =>
+          artifactDocument === planned ? errorMessage(cause) : ''
       }
     );
-    if (!succeeded && artifactDocument === planned && planAction.error) {
-      plan = null;
-      error = planAction.error;
-    }
+    if (!succeeded && artifactDocument === planned) plan = null;
   }
 
   async function apply() {
     if (busy || !artifactDocument) return;
     const applied = artifactDocument;
     const isCurrent = captureOwner();
-    error = '';
+    exportAction.dismiss();
+    planAction.dismiss();
     applyResult = '';
     const inputs = parseBindingInputs(
       secrets,
       externalBindingsJSON,
       codeBindingsJSON
     );
-    if (!applyMutation.check(inputs)) {
-      error = applyMutation.error;
-      return;
-    }
-    const committed = await applyMutation.submit(
+    if (!applyMutation.check(inputs)) return;
+    await applyMutation.submit(
       { document: applied, ...inputs.value },
       (submission, requestId) =>
         applyConfiguration(
@@ -192,10 +197,12 @@
         plan = result;
         applyResult = 'staged';
       },
-      { key: 'apply' }
+      {
+        key: 'apply',
+        failure: (cause) =>
+          isCurrent() && artifactDocument === applied ? errorMessage(cause) : ''
+      }
     );
-    if (committed || !isCurrent() || artifactDocument !== applied) return;
-    error = applyMutation.error;
   }
 
   const requiredSecrets = $derived(plan ? missingSecretBindings(plan) : []);

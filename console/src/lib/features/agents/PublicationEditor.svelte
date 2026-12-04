@@ -22,7 +22,6 @@
     unsaved,
     revisionID,
     inspected,
-    pricingNotice,
     status,
     projects,
     servers,
@@ -50,7 +49,6 @@
     unsaved: boolean;
     revisionID: string;
     inspected: Revision | null;
-    pricingNotice: string;
     status: Snippet;
     projects: readonly { id: string; name: string }[];
     servers: Awaited<ReturnType<typeof listServers>>;
@@ -115,7 +113,6 @@
           {servers}
           {busy}
           {canPrice}
-          {pricingNotice}
           {onChooseServer}
           {onSavePricing}
           {onAddTool}

@@ -6,11 +6,9 @@
   import { errorMessage } from '#lib/management/http.js';
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
   import { observabilityKeys } from './observabilityKeys';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import ExportSinkDialog from './ExportSinkDialog.svelte';
   import ExportSinkList from './ExportSinkList.svelte';
   import {
@@ -31,10 +29,9 @@
   import type { SinkOutcome } from './presentation';
   const queryClient = useQueryClient();
   let creating = $state(false);
-  let error = $state('');
-  const sinkIntent = useMutationIntent();
-  const saveAction = useAction();
+  const saveAction = useMutation();
   const rowAction = useAction();
+  const error = $derived(saveAction.error || rowAction.error);
   let {
     canManageInstallation,
     canManageProjects,
@@ -78,7 +75,8 @@
 
   function startSinkEdit(sink: ExportSink) {
     if (saveAction.busy) return;
-    sinkIntent.reset();
+    saveAction.reset();
+    rowAction.dismiss();
     editingSink = sink;
     creating = true;
     sinkName = sink.name;
@@ -95,11 +93,10 @@
     sinkStripeAdvanced =
       delivery.format === 'stripe' &&
       Boolean(delivery.stripeCustomerKey || delivery.stripeValueKey);
-    error = '';
   }
 
   function resetSinkForm() {
-    sinkIntent.reset();
+    saveAction.reset();
     editingSink = null;
     sinkName = '';
     sinkDestination = '';
@@ -131,13 +128,13 @@
       !sinkDestination.trim()
     )
       return;
-    error = '';
+    rowAction.dismiss();
     const parsed = parseSinkSettings(delivery, {
       editing: Boolean(editing),
       stripeKey: sinkStripeKey
     });
     if (parsed.kind === 'invalid') {
-      error = parsed.message;
+      saveAction.check(formProblem(parsed.message));
       return;
     }
     const settings = parsed.settings;
@@ -148,7 +145,7 @@
       json: sinkCredential
     });
     if (credential.kind === 'invalid') {
-      error = credential.message;
+      saveAction.check(formProblem(credential.message));
       return;
     }
     if (!editing && !delivery.streams.length) return;
@@ -161,70 +158,69 @@
                 ? null
                 : credential.change.value
           };
-    await saveAction.run(
-      (): Promise<unknown> =>
-        editing
-          ? updateExportSink(editing, {
-              name: sinkName.trim(),
-              destination: sinkDestination.trim(),
-              filter: sinkFilterValue(),
-              ...(settings ? { settings } : {}),
-              ...credentialFields
-            })
-          : delivery.streams.length
-            ? sinkIntent.submit(
-                {
-                  name: sinkName.trim(),
-                  type: delivery.type,
-                  destination: sinkDestination.trim(),
-                  project_id: sinkProjectId || null,
-                  streams: delivery.streams,
-                  format: delivery.format,
-                  filter: sinkFilterValue(),
-                  settings,
-                  ...credentialFields
-                } satisfies Parameters<typeof createExportSink>[0],
-                (input, requestId) => createExportSink(input, requestId)
-              )
-            : Promise.resolve(),
-      async (_, current) => {
-        creating = false;
-        notify(editing ? 'Sink updated' : 'Sink created');
-        resetSinkForm();
-        await queryClient.invalidateQueries(
-          {
-            queryKey: observabilityKeys.root
-          },
-          { throwOnError: true }
-        );
-        if (!current()) return;
-      },
-      {
-        key: 'save',
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
-            : errorMessage(
-                cause,
-                editing
-                  ? 'The sink could not be updated.'
-                  : 'The sink could not be created.'
-              )
-      }
-    );
-    error = saveAction.error;
+    const accept = async () => {
+      creating = false;
+      notify(editing ? 'Sink updated' : 'Sink created');
+      resetSinkForm();
+      await queryClient.invalidateQueries(
+        { queryKey: observabilityKeys.root },
+        { throwOnError: true }
+      );
+    };
+    const feedback = {
+      key: 'save',
+      failure: (cause: unknown, stage: 'send' | 'accept') =>
+        stage === 'accept'
+          ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
+          : errorMessage(
+              cause,
+              editing
+                ? 'The sink could not be updated.'
+                : 'The sink could not be created.'
+            )
+    };
+    if (editing) {
+      await saveAction.run(
+        () =>
+          updateExportSink(editing, {
+            name: sinkName.trim(),
+            destination: sinkDestination.trim(),
+            filter: sinkFilterValue(),
+            ...(settings ? { settings } : {}),
+            ...credentialFields
+          }),
+        accept,
+        feedback
+      );
+    } else {
+      await saveAction.submit(
+        {
+          name: sinkName.trim(),
+          type: delivery.type,
+          destination: sinkDestination.trim(),
+          project_id: sinkProjectId || null,
+          streams: delivery.streams,
+          format: delivery.format,
+          filter: sinkFilterValue(),
+          settings,
+          ...credentialFields
+        } satisfies Parameters<typeof createExportSink>[0],
+        (input, requestId) => createExportSink(input, requestId),
+        accept,
+        feedback
+      );
+    }
   }
 
   async function toggleSink(sink: ExportSink) {
     if (!canMutate(sink.project_id)) return;
-    error = '';
+    saveAction.dismiss();
     await rowAction.run(
       () => updateExportSink(sink, { enabled: !sink.enabled }),
-      async (_, current) => {
+      async () => {
         await queryClient.invalidateQueries({
           queryKey: observabilityKeys.root
         });
-        if (!current()) return;
       },
       {
         key: sink.export_sink_id,
@@ -232,7 +228,6 @@
           errorMessage(cause, 'The sink could not be updated.')
       }
     );
-    error = rowAction.error;
   }
 
   async function removeSink(sink: ExportSink) {
@@ -246,15 +241,14 @@
       }))
     )
       return;
-    error = '';
+    saveAction.dismiss();
     await rowAction.run(
       () => deleteExportSink(sink),
-      async (_, current) => {
+      async () => {
         notify('Sink deleted.');
         await queryClient.invalidateQueries({
           queryKey: observabilityKeys.root
         });
-        if (!current()) return;
       },
       {
         key: sink.export_sink_id,
@@ -262,7 +256,6 @@
           errorMessage(cause, 'The sink could not be deleted.')
       }
     );
-    error = rowAction.error;
   }
 
   let gapSinkId = $state('');
@@ -277,7 +270,6 @@
 
   usePrincipalLifetime(() => {
     resetSinkForm();
-    error = '';
   });
 </script>
 
@@ -313,7 +305,8 @@
 <ExportSinkList
   canCreate={canManageInstallation || canManageProjects}
   onCreate={() => {
-    error = '';
+    saveAction.dismiss();
+    rowAction.dismiss();
     creating = true;
   }}
   list={sinks}

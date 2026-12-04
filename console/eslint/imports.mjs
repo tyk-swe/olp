@@ -15,7 +15,7 @@ export const featureOf = (file) => {
  * @param {string} specifier
  */
 const resolve = (from, specifier) => {
-  if (/^[#$]lib\//.test(specifier)) return path.join(lib, specifier.slice(5));
+  if (specifier.startsWith('#lib/')) return path.join(lib, specifier.slice(5));
   if (specifier.startsWith('#test/'))
     return path.join(testSupport, specifier.slice(6));
   if (specifier.startsWith('.'))

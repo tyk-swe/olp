@@ -13,7 +13,7 @@ export default {
       ImportDeclaration(node) {
         if (node.specifiers.length > 0) return;
         const source = String(node.source.value);
-        if (!/^(\.|[#$]lib\/)/.test(source) || source.endsWith('.css')) return;
+        if (!/^(\.|#lib\/)/.test(source) || source.endsWith('.css')) return;
         context.report({ node: node.source, messageId: 'dropped' });
       }
     };

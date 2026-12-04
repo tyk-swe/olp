@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { useAction } from '#lib/editing/action.svelte.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -11,10 +10,7 @@
   import GuardrailEvaluation from './GuardrailEvaluation.svelte';
   import GuardrailPolicyDialog from './GuardrailPolicyDialog.svelte';
   import GuardrailPolicyTable from './GuardrailPolicyTable.svelte';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -76,12 +72,7 @@
   }));
   let credentialID = $state('');
   let creatingCredential = $state(false);
-  const definitionIntent = useMutationIntent();
-  const definitionActivationIntent = useMutationIntent();
-  const policyIntent = useMutationIntent();
-  const policyActivationIntent = useMutationIntent();
-  const attachIntent = useMutationIntent();
-  const capture = usePrincipalLifetime(() => {
+  usePrincipalLifetime(() => {
     edit(null);
     editPolicy(null);
     configuration = '{}';
@@ -109,11 +100,6 @@
     tab === 'policies' ? definitions : tab === 'attachments' ? policies : null
   );
   const choiceName = $derived(tab === 'policies' ? 'checks' : 'policies');
-  const action = useAction();
-  let evaluating = $state(false);
-  let evaluationRun = 0;
-  const busy = $derived(action.busy || evaluating);
-  let error = $state('');
   let definitionEditor = $state(0);
   let selected = $state<Definition | null>(null);
   let name = $state('');
@@ -144,20 +130,11 @@
     if (current())
       await client.invalidateQueries({ queryKey: guardrailKeys.root });
   }
-  function captureEvaluation() {
-    const current = capture();
-    const run = ++evaluationRun;
-    return () => current() && run === evaluationRun;
-  }
   function clearEvaluation() {
-    evaluationRun += 1;
-    evaluating = false;
     text = '';
     result = null;
-    error = '';
   }
   function openDefinition(value: Definition | null) {
-    error = '';
     edit(value);
     definitionOpen = true;
   }
@@ -166,7 +143,6 @@
     definitionOpen = false;
   }
   function openPolicy(value: Policy | null) {
-    error = '';
     editPolicy(value);
     policyOpen = true;
   }
@@ -204,9 +180,6 @@
 </script>
 
 <PageTitle title="Guardrails" />
-{#if error && !definitionOpen && !policyOpen}<Callout tone="danger">
-    {error}
-  </Callout>{/if}
 {#if projects.isError}<Callout tone="danger" title="Projects didn’t load">
     {errorMessage(projects.error)}
     {#snippet actions()}<button
@@ -305,15 +278,11 @@
       items={attachments.data?.items ?? []}
       policies={policies.data?.items ?? []}
       {canEdit}
-      {busy}
       bind:attachPolicy
       bind:scope
       bind:scopeID
       bind:order
-      {action}
       {refresh}
-      {attachIntent}
-      bind:error
       onChanged={async () => {
         await client.invalidateQueries({ queryKey: guardrailKeys.root });
       }}
@@ -324,23 +293,18 @@
     <GuardrailEvaluation
       policies={policies.data?.items ?? []}
       phases={GUARDRAIL_PHASES}
-      {busy}
       canEvaluate={access.allows('POST /api/v1/guardrails/evaluate')}
       bind:evaluatePolicy
       bind:phase
       bind:text
       bind:result
-      capture={captureEvaluation}
       clear={clearEvaluation}
-      bind:evaluating
-      bind:error
     />
   {/if}
 </QueryView>
 
 {#if tab === 'checks' && definitionOpen}
   <GuardrailDefinitionDialog
-    {busy}
     {external}
     projects={projects.data ?? []}
     credentials={credentials.data ?? []}
@@ -353,30 +317,21 @@
     bind:egress
     bind:onError
     bind:creatingCredential
-    {action}
     {refresh}
-    {definitionIntent}
-    {definitionActivationIntent}
     {definitionEditor}
-    bind:error
     bind:selected
     onClose={closeDefinition}
   />
 {:else if tab === 'policies' && policyOpen}
   <GuardrailPolicyDialog
-    {busy}
     phases={GUARDRAIL_PHASES}
     definitions={definitions.data ?? []}
     projects={projects.data ?? []}
     bind:policyName
     bind:project
     bind:entries
-    {action}
     {refresh}
-    {policyIntent}
-    {policyActivationIntent}
     {policyEditor}
-    bind:error
     bind:selectedPolicy
     onClose={closePolicy}
   />

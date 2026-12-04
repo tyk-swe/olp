@@ -1,98 +1,115 @@
+import { formProblem, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 
-export function optionalDecimal(value: string): string | null {
+export function optionalDecimal(
+  value: string
+): Validation<string | null, never> {
   const decimal = value.trim();
-  if (!decimal) return null;
-  if (!/^\d+(?:\.\d+)?$/.test(decimal)) {
-    throw new Error('Enter a non-negative decimal number.');
-  }
-  return decimal;
+  if (!decimal) return { ok: true, value: null };
+  if (!/^\d+(?:\.\d+)?$/.test(decimal))
+    return formProblem('Enter a non-negative decimal number.');
+  return { ok: true, value: decimal };
 }
 
 const toolNamePattern = /^[a-z][a-z0-9_]{0,63}$/;
 
-export function toolNameText(value: string): string {
+export function toolNameText(value: string): Validation<string, never> {
   const name = value.trim();
   if (!toolNamePattern.test(name)) {
-    throw new Error(
+    return formProblem(
       'Tool names are lowercase letters, digits and underscores, starting with a letter.'
     );
   }
-  return name;
+  return { ok: true, value: name };
 }
 
-/** Tool fee rows become the tool_calls map; rows with no name are dropped so an
- * untouched spare row does not block submission. */
 export function toolFeeRows(
   rows: { name: string; fee: string }[]
-): Record<string, string> | null {
+): Validation<Record<string, string> | null, never> {
   const calls: Record<string, string> = {};
   for (const row of rows) {
     if (!row.name.trim()) {
       if (row.fee.trim())
-        throw new Error('Enter a tool name for every tool fee.');
+        return formProblem('Enter a tool name for every tool fee.');
       continue;
     }
     const name = toolNameText(row.name);
-    if (Object.hasOwn(calls, name))
-      throw new Error(`Tool ${name} is listed twice.`);
+    if (!name.ok) return name;
+    if (Object.hasOwn(calls, name.value))
+      return formProblem(`Tool ${name.value} is listed twice.`);
     const fee = optionalDecimal(row.fee);
-    if (!fee) throw new Error(`Enter a fee for tool ${name}.`);
-    calls[name] = fee;
+    if (!fee.ok) return fee;
+    if (!fee.value) return formProblem(`Enter a fee for tool ${name.value}.`);
+    calls[name.value] = fee.value;
   }
-  if (Object.keys(calls).length === 0) return null;
-  if (Object.keys(calls).length > 16)
-    throw new Error('At most 16 tool fees per price.');
-  return calls;
+  const count = Object.keys(calls).length;
+  if (count === 0) return { ok: true, value: null };
+  if (count > 16) return formProblem('At most 16 tool fees per price.');
+  return { ok: true, value: calls };
 }
 
-/** A tier names the same per-million rate fields as its entry: every field the
- * entry fills is required on each tier row. */
 export function tierRows(
   rows: { threshold: string; rates: Record<string, string> }[],
   entryFields: readonly string[]
-): components['schemas']['PriceTier'][] | null {
-  if (rows.length === 0) return null;
-  if (rows.length > 8) throw new Error('At most 8 tiers per price.');
-  if (entryFields.length === 0)
-    throw new Error('Tiers replace the per-million rates; enter a rate first.');
+): Validation<components['schemas']['PriceTier'][] | null, never> {
+  if (rows.length === 0) return { ok: true, value: null };
+  if (rows.length > 8) return formProblem('At most 8 tiers per price.');
+  if (entryFields.length === 0) {
+    return formProblem(
+      'Tiers replace the per-million rates; enter a rate first.'
+    );
+  }
   let previous = 0n;
-  return rows.map((row, index) => {
+  const tiers: components['schemas']['PriceTier'][] = [];
+  for (const [index, row] of rows.entries()) {
     const threshold = row.threshold.trim();
     if (!/^\d+$/.test(threshold) || BigInt(threshold) <= 0n)
-      throw new Error(`Tier ${index + 1} needs a positive token threshold.`);
+      return formProblem(`Tier ${index + 1} needs a positive token threshold.`);
     const above = BigInt(threshold);
     if (index > 0 && above <= previous)
-      throw new Error('Tier thresholds must be strictly increasing.');
+      return formProblem('Tier thresholds must be strictly increasing.');
     previous = above;
-    const tier: components['schemas']['PriceTier'] = {
-      above_input_tokens: Number(above)
-    };
+    const rates: Record<string, string> = {};
     for (const field of entryFields) {
-      const value = optionalDecimal(row.rates[field] ?? '');
-      if (!value)
-        throw new Error(
+      const parsed = optionalDecimal(row.rates[field] ?? '');
+      if (!parsed.ok) return parsed;
+      if (!parsed.value) {
+        return formProblem(
           `Tier ${index + 1} needs a ${field.replaceAll('_', ' ')} rate.`
         );
-      (tier as Record<string, unknown>)[field] = value;
+      }
+      rates[field] = parsed.value;
     }
-    return tier;
-  });
+    tiers.push({
+      above_input_tokens: Number(above),
+      ...rates
+    } as components['schemas']['PriceTier']);
+  }
+  return { ok: true, value: tiers };
 }
 
 const dayTime = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-function windowTime(value: string, label: string): string {
+function windowTime(value: string, label: string): Validation<string, never> {
   const time = value.trim();
   if (!dayTime.test(time) && time !== '24:00')
-    throw new Error(`${label} is a HH:MM time.`);
-  return time;
+    return formProblem(`${label} is a HH:MM time.`);
+  return { ok: true, value: time };
+}
+
+function validTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function windowsDraft(
   zone: string,
   periods: { days: number[]; start: string; end: string; multiplier: string }[]
-): components['schemas']['PriceWindows'] | null {
+): Validation<components['schemas']['PriceWindows'] | null, never> {
   const kept = periods.filter(
     (period) =>
       period.days.length > 0 ||
@@ -100,36 +117,41 @@ export function windowsDraft(
       period.end.trim() ||
       period.multiplier.trim()
   );
-  if (!zone.trim() && kept.length === 0) return null;
+  if (!zone.trim() && kept.length === 0) return { ok: true, value: null };
   const timeZone = zone.trim();
-  if (!timeZone) throw new Error('Enter an IANA time zone for the windows.');
-  try {
-    new Intl.DateTimeFormat('en', { timeZone });
-  } catch {
-    throw new Error(`Unknown IANA time zone ${timeZone}.`);
+  if (!timeZone) return formProblem('Enter an IANA time zone for the windows.');
+  if (!validTimeZone(timeZone))
+    return formProblem(`Unknown IANA time zone ${timeZone}.`);
+  if (kept.length === 0) return formProblem('Add at least one window period.');
+  if (kept.length > 32) return formProblem('At most 32 window periods.');
+  const validatedPeriods: components['schemas']['PriceWindows']['periods'] = [];
+  for (const [index, period] of kept.entries()) {
+    if (period.days.length === 0)
+      return formProblem(`Window ${index + 1} needs at least one day.`);
+    const start = windowTime(period.start, `Window ${index + 1} start`);
+    if (!start.ok) return start;
+    if (start.value === '24:00')
+      return formProblem(`Window ${index + 1} starts before 24:00.`);
+    const end = windowTime(period.end, `Window ${index + 1} end`);
+    if (!end.ok) return end;
+    if (end.value !== '24:00' && end.value <= start.value)
+      return formProblem(`Window ${index + 1} ends after it starts.`);
+    const multiplier = optionalDecimal(period.multiplier);
+    if (!multiplier.ok) return multiplier;
+    if (!multiplier.value)
+      return formProblem(`Window ${index + 1} needs a multiplier.`);
+    validatedPeriods.push({
+      days: [...period.days].sort((a, b) => a - b),
+      start: start.value,
+      end: end.value,
+      multiplier: multiplier.value
+    });
   }
-  if (kept.length === 0) throw new Error('Add at least one window period.');
-  if (kept.length > 32) throw new Error('At most 32 window periods.');
   return {
-    time_zone: timeZone,
-    periods: kept.map((period, index) => {
-      if (period.days.length === 0)
-        throw new Error(`Window ${index + 1} needs at least one day.`);
-      const start = windowTime(period.start, `Window ${index + 1} start`);
-      if (start === '24:00')
-        throw new Error(`Window ${index + 1} starts before 24:00.`);
-      const end = windowTime(period.end, `Window ${index + 1} end`);
-      if (end !== '24:00' && end <= start)
-        throw new Error(`Window ${index + 1} ends after it starts.`);
-      const multiplier = optionalDecimal(period.multiplier);
-      if (!multiplier)
-        throw new Error(`Window ${index + 1} needs a multiplier.`);
-      return {
-        days: [...period.days].sort((a, b) => a - b),
-        start,
-        end,
-        multiplier
-      };
-    })
+    ok: true,
+    value: {
+      time_zone: timeZone,
+      periods: validatedPeriods
+    }
   };
 }

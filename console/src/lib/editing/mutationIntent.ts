@@ -1,9 +1,5 @@
 import { snapshotNativeJSON, stringifyNativeJSON } from '#lib/nativeJson.js';
 
-/** One form's logical submission. An unchanged retry keeps both its request
- * identity and constructed payload (including destination-generated dates).
- * Changing input starts a new submission; a committed write ends the old one.
- * No request is retried automatically and nothing is persisted. */
 export class MutationIntent {
   private pending?: { intent: unknown; input: unknown; requestId: string };
 
@@ -35,7 +31,6 @@ export class MutationIntent {
     return this.pending !== undefined;
   }
 
-  /** Own the write only. Refresh and navigation follow its successful response. */
   async submit<I, R>(
     input: I,
     send: (input: I, requestId: string) => Promise<R>
@@ -67,9 +62,6 @@ export class MutationIntent {
   }
 }
 
-/** A bulk selection can have several unresolved writes at once. Keep their
- * receipts independent and discard completed entries rather than retaining
- * a history of requests. The mounted form owns and clears this collection. */
 export class MutationIntents {
   private pending = new Map<string, MutationIntent>();
 

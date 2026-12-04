@@ -40,7 +40,9 @@
     })
   );
   const onboarding = $derived(
-    progress.settled && !progress.complete && access.can('providers.manage')
+    progress.settled &&
+      !progress.complete &&
+      access.allows('POST /api/v1/providers')
   );
 
   function refreshSetup() {
@@ -84,7 +86,7 @@
   <div class="endpoint-row">
     <code>{endpoint}</code>
     <CopyButton value={endpoint} ariaLabel="Copy OpenAI-compatible base URL" />
-    {#if access.can('playground.use')}
+    {#if access.allows('POST /api/v1/playground')}
       <a class="button button-quiet button-sm" href={resolve('playground')}>
         Open the playground
       </a>

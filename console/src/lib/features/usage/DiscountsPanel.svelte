@@ -41,7 +41,7 @@
   const queryClient = useQueryClient();
   const services = useServiceCapabilities();
   const access = useRole();
-  const canEdit = $derived(access.can('pricing.update'));
+  const canEdit = $derived(access.allows('POST /api/v1/pricing/discounts'));
 
   let draft = $state(emptyDiscountDraft());
   const pagination = $state(emptyCursorHistory());

@@ -1,12 +1,6 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import {
-  ensureOk,
-  errorMessage,
-  fieldIssues,
-  unwrap,
-  ifMatch
-} from '#lib/management/http.js';
+import { ensureOk, unwrap, ifMatch } from '#lib/management/http.js';
 
 export type Plugin = components['schemas']['Plugin'];
 export type PluginList = components['schemas']['PluginListResponse'];
@@ -62,18 +56,6 @@ export async function uninstallPlugin(plugin: Plugin): Promise<void> {
     }
   );
   ensureOk({ error, response });
-}
-
-export function pluginProblem(error: unknown): string {
-  const message = errorMessage(error);
-  const field = fieldIssues(error)[0]?.field;
-  return field ? `${message} (${field})` : message;
-}
-
-export function pluginTitle(plugin: {
-  manifest: { name: string; version: string };
-}): string {
-  return `${plugin.manifest.name} ${plugin.manifest.version}`;
 }
 
 export async function getPluginIndex(

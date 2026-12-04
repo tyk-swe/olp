@@ -1,10 +1,7 @@
 <script lang="ts" generics="T">
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
-  import { useAction } from '#lib/editing/action.svelte.js';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   let {
     label,
     description,
@@ -15,7 +12,7 @@
     danger = false,
     small = false,
     refreshOnConflict,
-    action = useAction(async () => refreshOnConflict?.())
+    action = useMutation(async () => refreshOnConflict?.())
   }: {
     label: string;
     description: string;
@@ -26,10 +23,9 @@
     danger?: boolean;
     small?: boolean;
     refreshOnConflict?: () => Promise<unknown>;
-    action?: ReturnType<typeof useAction>;
+    action?: ReturnType<typeof useMutation>;
   } = $props();
   let confirming = $state(false);
-  const intent = useMutationIntent();
   usePrincipalLifetime(() => {
     confirming = false;
   });
@@ -37,11 +33,12 @@
   function settle(confirmed: boolean) {
     if (!confirming) return;
     if (!confirmed) {
-      intent.reset();
+      action.reset();
       return;
     }
-    void action.run(
-      () => intent.submit(identity, (_, requestId) => run(requestId)),
+    void action.submit(
+      identity,
+      (_, requestId) => run(requestId),
       async (result) => {
         await done(result);
       }
@@ -77,4 +74,6 @@
     }}
   />
 {/if}
-{#if action.error}<p class="inline-problem" role="alert">{action.error}</p>{/if}
+{#if action.error}<p class="inline-problem" role="alert">
+    {action.error}
+  </p>{/if}

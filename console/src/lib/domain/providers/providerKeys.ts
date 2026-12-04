@@ -11,7 +11,6 @@ const revision = (id: string, revisionId: string) =>
 const modelsOf = (id: string) => [...root, 'models', 'of', id] as const;
 
 export const providerKeys = {
-  /** Every provider summary: the full list and each cursor page. */
   summaries,
   all: () => [...summaries, 'all'] as const,
   filteredPage: (cursor: string | undefined, applied: string) =>
@@ -28,7 +27,6 @@ export const providerKeys = {
   revision,
   revisionModels: (id: string, revisionId: string, cursor?: string) =>
     [...revision(id, revisionId), 'models', cursor ?? 'first'] as const,
-  /** Model views that change whenever any provider's models change. */
   modelCatalog,
   filteredModelInventory: (
     cursor: string | undefined,

@@ -53,7 +53,7 @@
 
   const queryClient = useQueryClient();
   const access = useRole();
-  const canManage = $derived(access.can('api_keys.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/api-keys'));
   let editing = $state<ApiKey | null>(null);
   let policyDirty = $state(false);
   let policyBusy = $state(false);

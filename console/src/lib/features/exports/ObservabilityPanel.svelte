@@ -13,7 +13,13 @@
   const canManageInstallation = $derived(
     globalScope && holds(access.user, 'settings')
   );
-  const canManageProjects = $derived(access.can('api_keys.manage'));
+  const canManageProjects = $derived(
+    access.allows(
+      view === 'telemetry'
+        ? 'POST /api/v1/observability/sinks'
+        : 'POST /api/v1/observability/capture-policies'
+    )
+  );
   const memberships = createQuery(projectQueries.memberships);
   const writableProjects = $derived(
     (memberships.data ?? [])

@@ -20,8 +20,6 @@ export type PageState = {
   agentKeyID: string;
   server: MCPServer | null;
   fields: Fields;
-
-  error: string;
 };
 export const initialState = (): PageState => ({
   selection: { id: '' },
@@ -41,7 +39,5 @@ export const initialState = (): PageState => ({
     tokenEndpoint: '',
     deviceEndpoint: '',
     keyID: ''
-  },
-
-  error: ''
+  }
 });

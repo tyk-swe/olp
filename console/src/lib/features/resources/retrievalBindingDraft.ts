@@ -39,8 +39,8 @@ export function validateRetrievalBinding(
   return {
     ok: false,
     fieldErrors: {
-      fields: mappings.ok ? undefined : mappings.message,
-      grants: grants.ok ? undefined : grants.message
+      fields: mappings.ok ? undefined : mappings.formError,
+      grants: grants.ok ? undefined : grants.formError
     }
   };
 }

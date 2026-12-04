@@ -14,8 +14,7 @@
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
-  import { useMutation } from '#lib/editing/action.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import {
     cursorPaginationProps,
     emptyCursorHistory
@@ -70,7 +69,8 @@
   let inspectedAccount = $state<CodeAccount | null>(null);
   const paging = $state(emptyCursorHistory());
   const publishMutation = useMutation();
-  let error = $state('');
+  const refreshAction = useAction();
+  const error = $derived(publishMutation.error || refreshAction.error);
   const client = useQueryClient();
   const filters = $derived({ project_id: projectId, cursor: paging.cursor });
 
@@ -107,7 +107,8 @@
   const allKeys = createQuery(() => ({
     ...apiKeyQueries.all(),
     enabled:
-      (kind === 'pools' || kind === 'budgets') && access.can('api_keys.read')
+      (kind === 'pools' || kind === 'budgets') &&
+      access.allows('GET /api/v1/api-keys')
   }));
   const allMembers = createQuery(() => ({
     ...projectQueries.allMembers(projectId),
@@ -173,15 +174,20 @@
     editing = null;
     setDirty(false);
     notify('Changes saved.');
-    const refreshed = await readResult(() =>
-      client.invalidateQueries(
-        { queryKey: codeKeys.root },
-        { throwOnError: true }
-      )
+    publishMutation.dismiss();
+    await refreshAction.run(
+      () =>
+        client.invalidateQueries(
+          { queryKey: codeKeys.root },
+          { throwOnError: true }
+        ),
+      undefined,
+      {
+        key: 'refresh',
+        failure: (cause) =>
+          `Changes saved, but refreshing failed. ${errorMessage(cause)}`
+      }
     );
-    if (!refreshed.ok) {
-      error = `Changes saved, but refreshing failed. ${errorMessage(refreshed.error)}`;
-    }
   }
 
   async function publish(route: CodeRoute) {
@@ -197,11 +203,11 @@
       }))
     )
       return;
-    error = '';
+    refreshAction.dismiss();
     await publishMutation.submit(
       { id: route.id, etag: route.etag },
       (submission, requestId) => publishCodeRoute(submission, requestId),
-      async (published, current) => {
+      async (published) => {
         notify(
           `Published /code/${published.slug} (Revision ${published.revision}).`
         );
@@ -209,7 +215,6 @@
           { queryKey: codeKeys.root },
           { throwOnError: true }
         );
-        if (!current()) return;
       },
       {
         key: route.id,
@@ -219,7 +224,6 @@
             : mutationError(cause)
       }
     );
-    error = publishMutation.error;
   }
 
   const editorTitle = $derived(

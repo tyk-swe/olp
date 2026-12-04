@@ -1,7 +1,8 @@
 <script lang="ts">
   import PublicationEditor from './PublicationEditor.svelte';
   import PublicationList from './PublicationList.svelte';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import { readResult } from '#lib/editing/result.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
@@ -12,10 +13,7 @@
   import { publicationQueries } from '#lib/domain/publications/queries.js';
   import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   import {
     getPublication,
@@ -43,7 +41,6 @@
 
   const access = useRole();
   const client = useQueryClient();
-  const intent = useMutationIntent();
   let { kind }: { kind: PublicationKind } = $props();
 
   const EMPTY: Record<PublicationKind, { title: string; body: string }> = {
@@ -63,11 +60,15 @@
   let current = $state<Publication | null>(null);
   let form = $state(publicationForm());
   let editor = $state(false);
-  let readBusy = $state(false);
-  const pubAction = useAction();
-  const busy = $derived(readBusy || pubAction.busy);
-  let error = $state('');
-  let pricingNotice = $state('');
+  const pubMutation = useMutation();
+  const pricingMutation = useMutation();
+  const readAction = useAction();
+  const busy = $derived(
+    readAction.busy || pubMutation.busy || pricingMutation.busy
+  );
+  const error = $derived(
+    pubMutation.error || pricingMutation.error || readAction.error
+  );
   let pendingReceipt = $state<PublicationReceipt | null>(null);
   let credential = $state('');
   let entraClientSecret = $state('');
@@ -90,8 +91,6 @@
     server = null;
     pricing = null;
     editor = false;
-    error = '';
-    pricingNotice = '';
     pendingReceipt = null;
   });
   const items = createQuery(() => publicationQueries.list(kind));
@@ -116,9 +115,17 @@
 
   guardUnsavedChanges(() => unsaved);
 
+  function clearErrors() {
+    pubMutation.dismiss();
+    pricingMutation.dismiss();
+    readAction.dismiss();
+  }
+
   function abandon() {
     epoch += 1;
-    intent.reset();
+    pubMutation.reset();
+    pricingMutation.reset();
+    readAction.reset();
     credential = '';
     entraClientSecret = '';
     removeCredential = false;
@@ -128,31 +135,24 @@
     server = null;
     pricing = null;
     serverID = '';
-    error = '';
     confirmRetire = false;
     pendingReceipt = null;
   }
   async function edit(id?: string) {
     abandon();
     const version = epoch;
-    const isCurrent = captureOwner();
-    error = '';
-    readBusy = true;
-    const result = await readResult(() =>
-      id ? getPublication(kind, id) : Promise.resolve(null)
+    await readAction.run(
+      () => (id ? getPublication(kind, id) : Promise.resolve(null)),
+      (value) => {
+        if (version !== epoch) return;
+        current = value;
+        form = publicationForm(value);
+        if (!value) form.project = projects.data?.[0]?.id ?? '';
+        revisionID = value?.revision_id ?? '';
+        editor = true;
+      },
+      { key: 'edit' }
     );
-    if (!isCurrent() || version !== epoch) return;
-    readBusy = false;
-    if (!result.ok) {
-      error = errorMessage(result.error);
-      return;
-    }
-    const value = result.value;
-    current = value;
-    form = publicationForm(value);
-    if (!value) form.project = projects.data?.[0]?.id ?? '';
-    revisionID = value?.revision_id ?? '';
-    editor = true;
   }
   async function chooseServer() {
     server = null;
@@ -163,7 +163,8 @@
     if (!selected) return;
     const result = await readResult(() => getServer(selected));
     if (!result.ok) {
-      if (isCurrent() && version === epoch) error = errorMessage(result.error);
+      if (isCurrent() && version === epoch)
+        readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
     if (isCurrent() && version === epoch && selected === serverID) {
@@ -172,48 +173,42 @@
     }
   }
   async function savePricing() {
-    if (!server || !pricing) return;
+    if (!server || !pricing || busy) return;
     const version = epoch;
-    const isCurrent = captureOwner();
     const observed = server;
     const draft = pricing;
-    error = '';
-    pricingNotice = '';
+    clearErrors();
     const pricingResult = serverPricingInput(observed, draft);
     if (!pricingResult.ok) {
-      error = pricingResult.message;
+      pricingMutation.check(formProblem(pricingResult.message));
       return;
     }
     const input = pricingResult.input;
-    await pubAction.run(
-      () =>
-        intent.submit(
-          { action: 'server-pricing', observed, input },
-          async (submission, requestId) =>
-            saveServer(submission.observed, submission.input, requestId)
-        ),
-      async (result, current) => {
-        if (!current() || version !== epoch) return;
+    await pricingMutation.submit(
+      { action: 'server-pricing', observed, input },
+      (submission, requestId) =>
+        saveServer(submission.observed, submission.input, requestId),
+      async (result, live) => {
+        if (!live() || version !== epoch) return;
         server = result;
         pricing = serverPricingForm(result);
         serverID = result.id;
-        pricingNotice =
-          'Server pricing and limits saved. Republish toolsets to pin new prices, and limits apply to the server now.';
-        const refreshed = await readResult(() =>
-          client.invalidateQueries(
-            { queryKey: agentKeys.servers() },
-            { throwOnError: true }
-          )
+        notify(
+          'Server pricing and limits saved. Republish toolsets to pin new prices, and limits apply to the server now.'
         );
-        if (!refreshed.ok && isCurrent() && version === epoch)
-          error = `Write saved, but refreshing failed. ${errorMessage(refreshed.error)}`;
+        await client.invalidateQueries(
+          { queryKey: agentKeys.servers() },
+          { throwOnError: true }
+        );
       },
       {
         key: 'pricing',
-        failure: (cause) => errorMessage(cause)
+        failure: (cause, stage) =>
+          stage === 'accept'
+            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
+            : errorMessage(cause)
       }
     );
-    if (version === epoch && pubAction.error) error = pubAction.error;
   }
   async function addTool(name: string) {
     if (!server) return;
@@ -222,12 +217,14 @@
     const pinned = server;
     const result = await readResult(() => toolPin(pinned, name));
     if (!result.ok) {
-      if (isCurrent() && version === epoch) error = errorMessage(result.error);
+      if (isCurrent() && version === epoch)
+        readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
     const pinnedResult = result.value;
     if (!pinnedResult.ok) {
-      if (isCurrent() && version === epoch) error = pinnedResult.message;
+      if (isCurrent() && version === epoch)
+        readAction.check(formProblem(pinnedResult.message));
       return;
     }
     const pin = pinnedResult.pin;
@@ -246,40 +243,36 @@
     const revision = revisionID;
     const result = await readResult(() => getRevision(kind, id, revision));
     if (!result.ok) {
-      if (isCurrent() && version === epoch) error = errorMessage(result.error);
+      if (isCurrent() && version === epoch)
+        readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
     if (isCurrent() && version === epoch && revision === revisionID)
       inspected = result.value;
   }
-  async function refreshReceipt(
-    receipt: PublicationReceipt,
-    isCurrent: () => boolean
-  ) {
-    pendingReceipt = receipt;
-    const result = await readResult(() =>
-      client.invalidateQueries(
-        { queryKey: publicationKeys.root },
-        { throwOnError: true }
-      )
-    );
-    if (!isCurrent()) return;
-    if (result.ok) pendingReceipt = null;
-    else
-      error = `Write saved, but refreshing failed. ${errorMessage(result.error)}`;
-  }
   async function retryRefresh() {
     const receipt = pendingReceipt;
     if (!receipt || busy) return;
     const version = epoch;
-    const owner = captureOwner();
-    const isCurrent = () => owner() && version === epoch;
-    readBusy = true;
-    error = '';
-    await refreshReceipt(receipt, isCurrent);
-    if (isCurrent()) readBusy = false;
+    clearErrors();
+    await readAction.run(
+      () =>
+        client.invalidateQueries(
+          { queryKey: publicationKeys.root },
+          { throwOnError: true }
+        ),
+      () => {
+        if (version === epoch) pendingReceipt = null;
+      },
+      {
+        key: 'refresh',
+        failure: (cause) =>
+          `Write saved, but refreshing failed. ${errorMessage(cause)}`
+      }
+    );
   }
   async function write(action: PublicationAction) {
+    if (busy) return;
     const compiled = publicationCommand({
       kind,
       current,
@@ -291,17 +284,16 @@
       revision: revisionID
     });
     if (!compiled.ok) {
-      error = compiled.message;
+      pubMutation.check(formProblem(compiled.message));
       return;
     }
     const version = epoch;
-    const owner = captureOwner();
-    const isCurrent = () => owner() && version === epoch;
-    error = '';
-    await pubAction.run(
-      () => intent.submit(compiled.command, executePublication),
+    clearErrors();
+    await pubMutation.submit(
+      compiled.command,
+      executePublication,
       async (receipt, live) => {
-        if (!isCurrent() || !live()) return;
+        if (!live() || version !== epoch) return;
         credential = '';
         entraClientSecret = '';
         removeCredential = false;
@@ -313,11 +305,21 @@
           revisionID = current.revision_id ?? '';
         } else editor = false;
         notify(receipt.notice);
-        await refreshReceipt(receipt, isCurrent);
+        pendingReceipt = receipt;
+        await client.invalidateQueries(
+          { queryKey: publicationKeys.root },
+          { throwOnError: true }
+        );
+        if (live() && version === epoch) pendingReceipt = null;
       },
-      { key: 'publication', failure: (cause) => errorMessage(cause) }
+      {
+        key: 'publication',
+        failure: (cause, stage) =>
+          stage === 'accept'
+            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
+            : errorMessage(cause)
+      }
     );
-    if (isCurrent() && pubAction.error) error = pubAction.error;
   }
 </script>
 
@@ -358,7 +360,6 @@
     {unsaved}
     {revisionID}
     {inspected}
-    {pricingNotice}
     status={problem}
     projects={projects.data ?? []}
     servers={servers.data ?? []}

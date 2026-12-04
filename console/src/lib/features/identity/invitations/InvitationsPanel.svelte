@@ -49,7 +49,7 @@
 
   const capabilities = useServiceCapabilities();
   const access = useRole();
-  const canManage = $derived(access.can('users.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/invitations'));
   const pagination = $state(emptyCursorHistory());
   let invitationSecret = $state<InvitationSecret | null>(null);
 

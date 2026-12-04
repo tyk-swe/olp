@@ -1,7 +1,6 @@
 import {
   isJsonObject,
-  parseJson as parseJsonValue,
-  parseJsonObject
+  parseJson as parseJsonValue
 } from '#lib/editing/json.js';
 import {
   nativeObject,
@@ -18,6 +17,9 @@ import type {
   PlaygroundSurface
 } from './playgroundPlan';
 import { fail, parseNativeValue, type Outcome } from './publicGateway';
+import { parseRoutingPreferences } from './routingPreferences';
+
+export { parseRoutingPreferences } from './routingPreferences';
 
 type PlaygroundTool = NonNullable<PlaygroundRequest['tools']>[number];
 type PlaygroundResponseSchema = {
@@ -26,7 +28,6 @@ type PlaygroundResponseSchema = {
   strict: true;
   schema: Record<string, unknown>;
 };
-type RoutingPreferences = NonNullable<PlaygroundRequest['routing']>;
 
 type SubmitRequestInput = {
   advanced: boolean;
@@ -139,14 +140,6 @@ export function parseMaxOutputTokens(
     return fail('Maximum output tokens must be from 1 through 1048576.');
   }
   return { ok: true, value: tokens };
-}
-
-export function parseRoutingPreferences(
-  value: string
-): Outcome<RoutingPreferences> {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return fail('Routing preferences must be a JSON object.');
-  return { ok: true, value: parsed as unknown as RoutingPreferences };
 }
 
 function playgroundRequestOperation(

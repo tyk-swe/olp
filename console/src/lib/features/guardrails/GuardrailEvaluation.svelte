@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Callout from '#lib/components/Callout.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import { stateTitle } from '#lib/format.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { useAction } from '#lib/editing/action.svelte.js';
   import {
     evaluatePolicy as evaluatePolicyAPI,
     type Entry,
@@ -10,53 +11,54 @@
   } from './api';
 
   let {
-    capture,
     clear,
     policies,
     phases,
-    busy,
     canEvaluate,
-    evaluating = $bindable(),
-    error = $bindable(),
     evaluatePolicy = $bindable(),
     phase = $bindable(),
     text = $bindable(),
     result = $bindable()
   }: {
-    capture: () => () => boolean;
     clear: () => void;
     policies: Policy[];
     phases: readonly Entry['phase'][];
-    busy: boolean;
     canEvaluate: boolean;
-    evaluating: boolean;
-    error: string;
     evaluatePolicy: string;
     phase: Entry['phase'];
     text: string;
     result: Result | null;
   } = $props();
 
+  const evaluateAction = useAction();
+
+  function resetEvaluation() {
+    evaluateAction.cancel();
+    clear();
+  }
+
   async function evaluate(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || !canEvaluate) return;
-    const current = capture();
-    evaluating = true;
-    error = '';
+    if (evaluateAction.busy || !canEvaluate) return;
     result = null;
-    const evaluated = await readResult(() =>
-      evaluatePolicyAPI({
-        policy_revision_id: evaluatePolicy,
-        phase,
-        segments: [{ id: 'text', role: 'user', text }]
-      })
+    await evaluateAction.run(
+      () =>
+        evaluatePolicyAPI({
+          policy_revision_id: evaluatePolicy,
+          phase,
+          segments: [{ id: 'text', role: 'user', text }]
+        }),
+      (value) => {
+        result = value;
+      },
+      { key: 'evaluate', failure: (cause) => errorMessage(cause) }
     );
-    if (!current()) return;
-    evaluating = false;
-    if (evaluated.ok) result = evaluated.value;
-    else error = errorMessage(evaluated.error);
   }
 </script>
+
+{#if evaluateAction.error}<Callout tone="danger">
+    {evaluateAction.error}
+  </Callout>{/if}
 
 <form class="card form-card" onsubmit={evaluate}>
   <h2>Try a policy</h2>
@@ -88,12 +90,12 @@
   <div class="page-actions">
     <button
       class="button button-primary"
-      disabled={busy || !canEvaluate}
-      aria-busy={evaluating || undefined}
+      disabled={evaluateAction.busy || !canEvaluate}
+      aria-busy={evaluateAction.busy || undefined}
     >
       Evaluate
     </button>
-    <button class="button button-quiet" type="button" onclick={clear}>
+    <button class="button button-quiet" type="button" onclick={resetEvaluation}>
       Clear content
     </button>
   </div>

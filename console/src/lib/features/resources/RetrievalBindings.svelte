@@ -37,7 +37,7 @@
     client.invalidateQueries({ queryKey })
   );
   const readAction = useAction();
-  const canManage = $derived(access.can('providers.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/retrieval-bindings'));
   const busy = $derived(readAction.busy || writeAction.busy);
   const conflict = $derived(writeAction.conflict);
   const error = $derived(readAction.error || writeAction.error);

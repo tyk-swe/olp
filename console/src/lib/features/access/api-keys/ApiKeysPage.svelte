@@ -32,6 +32,6 @@
 
 <ApiKeyInventory
   bind:listState
-  canManage={access.can('api_keys.manage')}
+  canManage={access.allows('POST /api/v1/api-keys')}
   onSecret={(secret, policy) => (rotated = { secret, policy })}
 />

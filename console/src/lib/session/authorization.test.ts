@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { FIXED_ROLES } from '#lib/management/enums.js';
 import {
   MANAGEMENT_REQUIREMENTS,
   type ManagementRoute
 } from '#lib/management/requirements.js';
-import { FIXED_ROLES, allows, can, holds, type Grant } from './authorization';
+import { allows, holds, type Grant } from './authorization';
 import { isFixedRole } from './fixedRole';
 
 function findRoute(
@@ -69,7 +70,7 @@ describe('authorization policy', () => {
     ).toBe(false);
   });
 
-  it('evaluates holds and can including the sessions.manage special case', () => {
+  it('evaluates holds for management operations', () => {
     const globalReadOnly: Grant = {
       operations: ['read'],
       access_scope: 'global'
@@ -82,10 +83,6 @@ describe('authorization policy', () => {
     expect(holds(null, 'read')).toBe(false);
     expect(holds(globalReadOnly, 'read')).toBe(true);
     expect(holds(globalReadOnly, 'manage_sessions')).toBe(false);
-
-    expect(can(globalReadOnly, 'configuration.read')).toBe(true);
-    expect(can(globalReadOnly, 'providers.manage')).toBe(false);
-    expect(can(globalReadOnly, 'sessions.manage')).toBe(false);
-    expect(can(sessionAdmin, 'sessions.manage')).toBe(true);
+    expect(holds(sessionAdmin, 'manage_sessions')).toBe(true);
   });
 });

@@ -3,11 +3,11 @@ import {
   type FieldErrors,
   type Validation
 } from '#lib/editing/validation.js';
-import { captureResult } from '#lib/editing/result.js';
 import type {
   ProviderKindCapability,
   ProviderVendor
 } from '#lib/domain/providers/api.js';
+import type { ExternalCredentialReference } from '../credentials';
 import { parseExternalReference } from '../externalReference';
 import {
   buildCreateProviderInput,
@@ -74,25 +74,29 @@ function missingKindFields(
   );
 }
 
-function credentialErrors(
+function credentialCheck(
   draft: ProviderDraft,
   spec: ProviderKindCapability,
   alreadyStored: boolean
-): FieldErrors<ConnectionField> {
-  if (!requiresCredential(spec, draft.authMode)) return {};
+): {
+  errors: FieldErrors<ConnectionField>;
+  reference?: ExternalCredentialReference;
+} {
+  if (!requiresCredential(spec, draft.authMode)) return { errors: {} };
   if (!draft.useExternalCredential)
-    return alreadyStored || draft.credential.trim()
-      ? {}
-      : { credential: 'Enter the credential.' };
-  const reference = captureResult(() =>
-    parseExternalReference(draft.externalCredentialReference)
-  );
-  if (reference.ok) return {};
+    return {
+      errors:
+        alreadyStored || draft.credential.trim()
+          ? {}
+          : { credential: 'Enter the credential.' }
+    };
+  const reference = parseExternalReference(draft.externalCredentialReference);
+  if (reference.ok) return { errors: {}, reference: reference.value };
   return {
-    externalCredentialReference:
-      reference.error instanceof Error
-        ? reference.error.message
-        : 'Enter a valid external credential reference.'
+    errors: {
+      externalCredentialReference:
+        reference.formError ?? 'Enter a valid external credential reference.'
+    }
   };
 }
 
@@ -105,6 +109,7 @@ export function validateConnection(
   if (issue) return { ok: false, fieldErrors: { configuration: issue } };
   const probeModelMissing =
     requiresProbeModel(draft, spec, profiles, vendors) && !draft.model.trim();
+  const credential = credentialCheck(draft, spec, credentialAlreadyStored);
   return validated<CreateProviderInput, ConnectionField>(
     {
       name: draft.name.trim() ? undefined : 'Enter a provider name.',
@@ -114,9 +119,9 @@ export function validateConnection(
           : undefined,
       ...(probeModelMissing ? { model: kindFields.model.missing } : {}),
       ...missingKindFields(draft, spec),
-      ...credentialErrors(draft, spec, credentialAlreadyStored)
+      ...credential.errors
     },
-    () => buildCreateProviderInput(draft, spec)
+    () => buildCreateProviderInput(draft, spec, credential.reference)
   );
 }
 

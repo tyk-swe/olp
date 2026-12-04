@@ -1,6 +1,7 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ModelInventoryTable from './ModelInventoryTable.svelte';
@@ -51,14 +52,12 @@
     gemini: 'Gemini'
   };
   const access = useRole();
-  const canManage = $derived(access.can('providers.manage'));
+  const canManage = $derived(access.allows('POST /api/v1/providers'));
   const queryClient = useQueryClient();
   const pagination = $state(emptyCursorHistory());
   let search = $state('');
   let surface = $state('all');
   let eligibility = $state('all');
-  /// The filters the current page request reflects. They move together with
-  /// the cursor reset so a request never pairs a new filter with an old page.
   const applied = $state({ search: '', surface: 'all', eligibility: 'all' });
 
   function applyFilters() {
@@ -116,7 +115,6 @@
   // from stored state; the browser already flipped them optimistically, and a
   // one-way `checked` binding will not write back an unchanged value.
   let eligibilityVersion = $state(0);
-  let notice = $state('');
 
   const inventory = $derived(models.data?.items ?? []);
   const filtering = $derived(
@@ -140,7 +138,6 @@
 
   async function toggle(entry: ProviderModelInventory, enabled: boolean) {
     if (!canManage) return;
-    notice = '';
     await toggleAction.run(
       async () => {
         const provider = await getProvider(entry.provider_id);
@@ -156,7 +153,9 @@
           }),
           queryClient.invalidateQueries({ queryKey: overviewKeys.root })
         ]);
-        notice = `Model eligibility staged. Activate ${entry.provider_name} to apply the change.`;
+        notify(
+          `Model eligibility staged. Activate ${entry.provider_name} to apply the change.`
+        );
       },
       {
         key: entry.model.id,
@@ -200,8 +199,6 @@
 {#if toggleAction.error}
   <Callout tone="danger">{toggleAction.error}</Callout>
 {/if}
-
-{#if notice}<Callout tone="success">{notice}</Callout>{/if}
 
 <div class="filter-bar" role="search">
   <label class="form-field search">

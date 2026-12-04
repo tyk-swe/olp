@@ -1,3 +1,5 @@
+import { parseJson } from '#lib/editing/json.js';
+import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { EXTERNAL_CREDENTIAL_STORES } from '#lib/management/enums.js';
 import type { ExternalCredentialReference } from './credentials';
 
@@ -107,17 +109,15 @@ function storeIssue(reference: ExternalCredentialReference): string | null {
 
 export function parseExternalReference(
   value: string
-): ExternalCredentialReference {
-  let reference: unknown;
-  try {
-    reference = JSON.parse(value);
-  } catch {
-    throw new Error(
+): Validation<ExternalCredentialReference, never> {
+  const parsed = parseJson(value);
+  if (!parsed.ok)
+    return formProblem(
       'Enter a JSON object with store, secret_id and immutable version.'
     );
-  }
+  const reference = parsed.value;
   if (!reference || typeof reference !== 'object' || Array.isArray(reference))
-    throw new Error('Enter an external credential reference object.');
+    return formProblem('Enter an external credential reference object.');
   const fields = reference as Record<string, unknown>;
   if (
     !stores.includes(String(fields.store)) ||
@@ -126,7 +126,7 @@ export function parseExternalReference(
     typeof fields.version !== 'string' ||
     !fields.version.trim()
   )
-    throw new Error(
+    return formProblem(
       'Choose a supported store, secret ID and immutable version.'
     );
   if (
@@ -135,17 +135,17 @@ export function parseExternalReference(
         !['store', 'secret_id', 'version', 'region', 'field'].includes(key)
     )
   )
-    throw new Error(
+    return formProblem(
       'References accept store, secret_id, version, region and field only.'
     );
-
   if (
     ['region', 'field'].some(
       (key) => fields[key] !== undefined && typeof fields[key] !== 'string'
     )
   )
-    throw new Error('Optional region and field must be strings.');
-  const issue = storeIssue(reference as ExternalCredentialReference);
-  if (issue) throw new Error(issue);
-  return reference as ExternalCredentialReference;
+    return formProblem('Optional region and field must be strings.');
+  const typed = reference as ExternalCredentialReference;
+  const issue = storeIssue(typed);
+  if (issue) return formProblem(issue);
+  return { ok: true, value: typed };
 }

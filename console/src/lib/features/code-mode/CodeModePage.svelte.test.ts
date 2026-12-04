@@ -9,7 +9,7 @@ import {
   mountWithState,
   setFieldValue
 } from '#test/mount.js';
-import type { CodeAccount, CodePool, CodeRoute } from './api';
+import type { CodeRoute } from './api';
 import ClientConfiguration from './ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
 import CodeManagementDialogs from './CodeManagementDialogs.svelte';
@@ -20,6 +20,7 @@ import { buildCodeDirectory } from './inventory';
 import RouteEditor from './RouteEditor.svelte';
 import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
 import { runWizardProvision, validateWizardStep2 } from './setupWizard';
+import { codeAccount, codePool, codeRoute } from './test/fixtures';
 
 function controlForLabel<T extends HTMLElement>(
   root: HTMLElement,
@@ -201,42 +202,32 @@ it('offers Quick setup in the empty routes state', async () => {
 });
 
 it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex pools', async () => {
-  const glmAccount = {
+  const glmAccount = codeAccount({
     id: 'acc-glm',
-    project_id: 'atlas',
     name: 'Team GLM',
     adapter: 'zai_coding',
     models: ['glm-5.4'],
-    enabled: true,
-    eligible: true,
     research_eligible: false
-  } as unknown as CodeAccount;
-  const codexAccount = {
+  });
+  const codexAccount = codeAccount({
     id: 'acc-codex',
-    project_id: 'atlas',
     name: 'Team Codex',
     adapter: 'codex',
     models: ['gpt-5.4'],
-    enabled: true,
-    eligible: true,
     research_eligible: false
-  } as unknown as CodeAccount;
-  const glmPool = {
+  });
+  const glmPool = codePool({
     id: 'pool-glm',
-    project_id: 'atlas',
     name: 'GLM Pool',
     kind: 'shared',
-    account_ids: ['acc-glm'],
-    api_key_ids: []
-  } as unknown as CodePool;
-  const codexPool = {
+    account_ids: ['acc-glm']
+  });
+  const codexPool = codePool({
     id: 'pool-codex',
-    project_id: 'atlas',
     name: 'Codex Pool',
     kind: 'personal',
-    account_ids: ['acc-codex'],
-    api_key_ids: []
-  } as unknown as CodePool;
+    account_ids: ['acc-codex']
+  });
 
   const { target } = mountWithState(
     RouteEditor,
@@ -294,13 +285,7 @@ it('renders the olp code-setup CLI command with the route slug for Codex', async
     return json({ title: 'Not Found', status: 404 }, 404);
   });
 
-  const route = {
-    id: 'route-1',
-    slug: 'team-coding',
-    revision: 1,
-    revision_id: 'rev-1',
-    published_at: '2026-12-01T00:00:00Z'
-  } as unknown as CodeRoute;
+  const route = codeRoute();
 
   const { target } = mountWithState(
     ClientConfiguration,
@@ -325,13 +310,7 @@ it('keeps gateway address editable when client config generation fails', async (
       400
     )
   );
-  const route = {
-    id: 'route-1',
-    slug: 'team-coding',
-    revision: 1,
-    revision_id: 'rev-1',
-    published_at: '2026-12-01T00:00:00Z'
-  } as unknown as CodeRoute;
+  const route = codeRoute();
   const onGatewayURLChange = vi.fn();
   const { target } = mountWithState(
     ClientConfiguration,
@@ -397,33 +376,9 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
     ['read', 'configure']
   );
 
-  const codexAccount = {
-    id: 'acc-1',
-    project_id: 'atlas',
-    name: 'Codex',
-    adapter: 'codex',
-    models: ['gpt-5.4'],
-    enabled: true,
-    eligible: true
-  } as unknown as CodeAccount;
-  const pool = {
-    id: 'pool-1',
-    project_id: 'atlas',
-    name: 'Pool',
-    kind: 'personal',
-    account_ids: ['acc-1'],
-    api_key_ids: []
-  } as unknown as CodePool;
-  const current = {
-    id: 'route-1',
-    project_id: 'atlas',
-    slug: 'team-coding',
-    pool_id: 'pool-1',
-    models: ['gpt-5.4'],
-    enabled: true,
-    codex_cli_identity: true,
-    etag: 'etag-1'
-  } as unknown as CodeRoute;
+  const codexAccount = codeAccount();
+  const pool = codePool();
+  const current = codeRoute({ codex_cli_identity: true });
 
   const onDraftChange = vi.fn();
   const onSaved = vi.fn(async () => undefined);
@@ -738,16 +693,7 @@ it('disables account-mode switching while enrollment is active', () => {
       accountName: '',
       accountModels: [],
       enrolling: true,
-      eligibleAccounts: [
-        {
-          id: 'acc-1',
-          project_id: 'atlas',
-          name: 'Codex One',
-          adapter: 'codex',
-          models: ['gpt-5.4'],
-          enabled: true
-        } as unknown as CodeAccount
-      ],
+      eligibleAccounts: [codeAccount({ name: 'Codex One' })],
       enrolledCredentials: [],
       error: '',
       onContinue: vi.fn(),
@@ -880,32 +826,9 @@ it('retries pending RouteEditor publication with the same idempotency key withou
     ['read', 'configure']
   );
 
-  const codexAccount = {
-    id: 'acc-1',
-    project_id: 'atlas',
-    name: 'Codex',
-    adapter: 'codex',
-    models: ['gpt-5.4'],
-    enabled: true,
-    eligible: true
-  } as unknown as CodeAccount;
-  const pool = {
-    id: 'pool-1',
-    project_id: 'atlas',
-    name: 'Pool',
-    kind: 'personal',
-    account_ids: ['acc-1'],
-    api_key_ids: []
-  } as unknown as CodePool;
-  const current = {
-    id: 'route-1',
-    project_id: 'atlas',
-    slug: 'team-coding',
-    pool_id: 'pool-1',
-    models: ['gpt-5.4'],
-    enabled: true,
-    etag: 'etag-1'
-  } as unknown as CodeRoute;
+  const codexAccount = codeAccount();
+  const pool = codePool();
+  const current = codeRoute();
   const onSaved = vi.fn(async () => undefined);
 
   const { target } = mountWithState(
@@ -943,20 +866,11 @@ it('retries pending RouteEditor publication with the same idempotency key withou
 
 it('keeps Republish available for published routes with unchanged drafts', () => {
   const onPublish = vi.fn();
-  const route = {
-    id: 'route-1',
-    project_id: 'atlas',
-    slug: 'team-coding',
-    pool_id: 'pool-1',
-    models: ['gpt-5.4'],
-    enabled: true,
-    adapters: ['codex'],
+  const route = codeRoute({
     revision: 2,
     revision_id: 'rev-2',
-    published_at: '2026-12-01T00:00:00Z',
-    has_unpublished_changes: false,
-    etag: 'etag-1'
-  } as unknown as CodeRoute;
+    has_unpublished_changes: false
+  });
   const { target } = mountWithState(
     CodeRouteList,
     {
@@ -1001,32 +915,9 @@ it('blocks resource editor dialog dismissal while a write is in flight', async (
     ['read', 'configure']
   );
 
-  const account = {
-    id: 'acc-1',
-    project_id: 'atlas',
-    name: 'Codex',
-    adapter: 'codex',
-    models: ['gpt-5.4'],
-    enabled: true,
-    eligible: true
-  } as unknown as CodeAccount;
-  const pool = {
-    id: 'pool-1',
-    project_id: 'atlas',
-    name: 'Pool',
-    kind: 'personal',
-    account_ids: ['acc-1'],
-    api_key_ids: []
-  } as unknown as CodePool;
-  const route = {
-    id: 'route-1',
-    project_id: 'atlas',
-    slug: 'team-coding',
-    pool_id: 'pool-1',
-    models: ['gpt-5.4'],
-    enabled: true,
-    etag: 'etag-1'
-  } as unknown as CodeRoute;
+  const account = codeAccount();
+  const pool = codePool();
+  const route = codeRoute();
   const onCloseEditor = vi.fn();
   const onSaved = vi.fn(async () => undefined);
 

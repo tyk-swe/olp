@@ -9,11 +9,9 @@
   import { observabilityKeys } from './observabilityKeys';
   import CapturePolicyDialog from './CapturePolicyDialog.svelte';
   import CapturePolicyList from './CapturePolicyList.svelte';
-  import {
-    useMutationIntent,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem } from '#lib/editing/validation.js';
   import {
     createCapturePolicy,
     deleteCapturePolicy,
@@ -27,11 +25,12 @@
   import { guardrailQueries } from '#lib/domain/guardrails/queries.js';
   const queryClient = useQueryClient();
   let creating = $state(false);
-  let error = $state('');
-  const policyIntent = useMutationIntent();
-  const saveAction = useAction();
+  const saveAction = useMutation();
   const rowAction = useAction();
   const masterAction = useAction();
+  const error = $derived(
+    saveAction.error || rowAction.error || masterAction.error
+  );
   let {
     canManageInstallation,
     canManageProjects,
@@ -91,7 +90,9 @@
 
   function startPolicyEdit(policy: CapturePolicy) {
     if (saveAction.busy) return;
-    policyIntent.reset();
+    saveAction.reset();
+    rowAction.dismiss();
+    masterAction.dismiss();
     editingPolicy = policy;
     creating = true;
     policyProjectId = policy.project_id ?? '';
@@ -107,11 +108,10 @@
     policyMaxBytes = String(policy.max_bytes);
     policyEnabled = policy.enabled;
     policyExpiry = undefined;
-    error = '';
   }
 
   function resetPolicyForm() {
-    policyIntent.reset();
+    saveAction.reset();
     editingPolicy = null;
     policyRedactors = [];
     refreshRedactors = false;
@@ -133,27 +133,25 @@
 
   usePrincipalLifetime(() => {
     resetPolicyForm();
-    error = '';
   });
 
   async function toggleMaster() {
     if (!ownerOnly || !captureConfig.data) return;
-    error = '';
+    saveAction.dismiss();
+    rowAction.dismiss();
     const config = captureConfig.data;
     await masterAction.run(
       () => updateCaptureConfiguration(config, { enabled: !config.enabled }),
-      async (_, current) => {
+      async () => {
         await queryClient.invalidateQueries({
           queryKey: observabilityKeys.capture()
         });
-        if (!current()) return;
       },
       {
         key: 'master',
         failure: (cause) => errorMessage(cause, 'Capture could not be changed.')
       }
     );
-    error = masterAction.error;
   }
 
   async function submitPolicy(event: SubmitEvent) {
@@ -172,10 +170,11 @@
       return;
     const maxBytes = Number(policyMaxBytes);
     if (!Number.isInteger(maxBytes) || maxBytes < 1) {
-      error = 'Max bytes must be a positive integer.';
+      saveAction.check(formProblem('Max bytes must be a positive integer.'));
       return;
     }
-    error = '';
+    rowAction.dismiss();
+    masterAction.dismiss();
     const fields = {
       ...(!editing ||
       refreshRedactors ||
@@ -197,56 +196,57 @@
       enabled: policyEnabled,
       ...(policyExpiry !== undefined ? { expires_at: policyExpiry } : {})
     };
-    await saveAction.run(
-      () =>
-        editing
-          ? updateCapturePolicy(editing, fields)
-          : policyIntent.submit(
-              {
-                project_id: policyProjectId || null,
-                route_slug: policyRoute.trim() || null,
-                ...fields
-              } satisfies Parameters<typeof createCapturePolicy>[0],
-              (input, requestId) => createCapturePolicy(input, requestId)
-            ),
-      async (_, current) => {
-        creating = false;
-        notify(editing ? 'Capture policy updated' : 'Capture policy created');
-        resetPolicyForm();
-        await queryClient.invalidateQueries(
-          {
-            queryKey: observabilityKeys.capturePolicies()
-          },
-          { throwOnError: true }
-        );
-        if (!current()) return;
-      },
-      {
-        key: 'save',
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
-            : errorMessage(
-                cause,
-                editing
-                  ? 'The capture policy could not be updated.'
-                  : 'The capture policy could not be created.'
-              )
-      }
-    );
-    error = saveAction.error;
+    const accept = async () => {
+      creating = false;
+      notify(editing ? 'Capture policy updated' : 'Capture policy created');
+      resetPolicyForm();
+      await queryClient.invalidateQueries(
+        { queryKey: observabilityKeys.capturePolicies() },
+        { throwOnError: true }
+      );
+    };
+    const feedback = {
+      key: 'save',
+      failure: (cause: unknown, stage: 'send' | 'accept') =>
+        stage === 'accept'
+          ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
+          : errorMessage(
+              cause,
+              editing
+                ? 'The capture policy could not be updated.'
+                : 'The capture policy could not be created.'
+            )
+    };
+    if (editing) {
+      await saveAction.run(
+        () => updateCapturePolicy(editing, fields),
+        accept,
+        feedback
+      );
+    } else {
+      await saveAction.submit(
+        {
+          project_id: policyProjectId || null,
+          route_slug: policyRoute.trim() || null,
+          ...fields
+        } satisfies Parameters<typeof createCapturePolicy>[0],
+        (input, requestId) => createCapturePolicy(input, requestId),
+        accept,
+        feedback
+      );
+    }
   }
 
   async function togglePolicy(policy: CapturePolicy) {
     if (!canMutate(policy.project_id)) return;
-    error = '';
+    saveAction.dismiss();
+    masterAction.dismiss();
     await rowAction.run(
       () => updateCapturePolicy(policy, { enabled: !policy.enabled }),
-      async (_, current) => {
+      async () => {
         await queryClient.invalidateQueries({
           queryKey: observabilityKeys.capturePolicies()
         });
-        if (!current()) return;
       },
       {
         key: policy.id,
@@ -254,7 +254,6 @@
           errorMessage(cause, 'The capture policy could not be updated.')
       }
     );
-    error = rowAction.error;
   }
 
   async function removePolicy(policy: CapturePolicy) {
@@ -268,15 +267,15 @@
       }))
     )
       return;
-    error = '';
+    saveAction.dismiss();
+    masterAction.dismiss();
     await rowAction.run(
       () => deleteCapturePolicy(policy),
-      async (_, current) => {
+      async () => {
         notify('Capture policy deleted.');
         await queryClient.invalidateQueries({
           queryKey: observabilityKeys.capturePolicies()
         });
-        if (!current()) return;
       },
       {
         key: policy.id,
@@ -284,7 +283,6 @@
           errorMessage(cause, 'The capture policy could not be deleted.')
       }
     );
-    error = rowAction.error;
   }
 
   function sinkOptionLabel(id: string) {
@@ -368,7 +366,9 @@
 <CapturePolicyList
   canCreate={canManageProjects || canManageInstallation}
   onCreate={() => {
-    error = '';
+    saveAction.dismiss();
+    rowAction.dismiss();
+    masterAction.dismiss();
     creating = true;
   }}
   list={policies}

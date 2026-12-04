@@ -11,16 +11,12 @@ export type RouteEditorValues = {
   maxAttempts: number;
   targets: EditableTarget[];
   projectId?: string;
-  /** Every draft the console saves states its fidelity; strict is the default. */
   fidelity: components['schemas']['RouteFidelity'];
-  /** Fallbacks, selectors, retry policy, session affinity and spend cap. */
   behavior?: RouteBehavior;
-  /** Why the selectors the operator typed cannot be read, if they cannot. */
   selectorsError?: string | null;
 };
 
 export function validateRouteEditor(values: RouteEditorValues): string | null {
-  // Matches the server's route slug format.
   if (!validRouteSlug(values.slug)) {
     return 'Use 1–100 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit.';
   }
@@ -58,7 +54,6 @@ const targetTag = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const attributionLabel = /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/;
 const costLimit = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/;
 
-/** Tags and shadow sampling, matching the server's target rules. */
 export function validateTargetRoles(targets: EditableTarget[]): string | null {
   for (const target of targets) {
     const tags = target.tags ?? [];
@@ -80,7 +75,6 @@ export function validateTargetRoles(targets: EditableTarget[]): string | null {
   return null;
 }
 
-/** The route behavior rules the server enforces, checked before saving. */
 export function validateRouteBehavior(
   values: RouteEditorValues
 ): string | null {

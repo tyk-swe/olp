@@ -6,7 +6,7 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { FIXED_ROLES } from '#lib/session/authorization.js';
+  import { FIXED_ROLES } from '#lib/management/enums.js';
   import type {
     InvitationDraft,
     InvitationField

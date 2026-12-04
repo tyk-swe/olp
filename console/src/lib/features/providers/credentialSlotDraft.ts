@@ -1,7 +1,5 @@
 import type { CredentialSlot } from '#lib/domain/providers/api.js';
-import { captureResult } from '#lib/editing/result.js';
 import type { Validation } from '#lib/editing/validation.js';
-import { errorMessage } from '#lib/management/http.js';
 import type { ExternalCredentialReference } from './credentials';
 import { parseExternalReference } from './externalReference';
 
@@ -57,11 +55,14 @@ export function validateSlotReference(
   value: string
 ): Validation<ExternalCredentialReference | null, SlotField> {
   if (!useExternal) return { ok: true, value: null };
-  const parsed = captureResult(() => parseExternalReference(value));
+  const parsed = parseExternalReference(value);
   return parsed.ok
     ? parsed
     : {
         ok: false,
-        fieldErrors: { reference: errorMessage(parsed.error) }
+        fieldErrors: {
+          reference:
+            parsed.formError ?? 'Enter a valid external credential reference.'
+        }
       };
 }

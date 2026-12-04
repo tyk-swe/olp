@@ -7,7 +7,6 @@ const modeLabels: Record<FidelityMode, string> = {
   transformed: 'Transformed · translate or redact deliberately'
 };
 
-/** Route fidelity choices. Routes are strict unless declared transformed. */
 export const fidelityOptions = (Object.keys(modeLabels) as FidelityMode[]).map(
   (value) => ({ value, label: modeLabels[value] })
 );

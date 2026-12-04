@@ -39,12 +39,12 @@
 
   const create = useMutation();
 
-  let problem = $state('');
-
   const queryClient = useQueryClient();
   const services = useServiceCapabilities();
   const access = useRole();
-  const canEditPricing = $derived(access.can('pricing.update'));
+  const canEditPricing = $derived(
+    access.allows('POST /api/v1/pricing/revisions')
+  );
   let form = $state<PricingRevisionFormValues>({
     providerKind: null,
     vendorId: '',
@@ -82,13 +82,9 @@
   async function addPricing(event: SubmitEvent) {
     event.preventDefault();
     if (!canEditPricing || create.busy) return;
-    problem = '';
     const submitted = $state.snapshot(form);
     const prepared = preparePricingRevision(submitted);
-    if (!prepared.ok) {
-      problem = errorMessage(prepared.error, CREATE_FAILED);
-      return;
-    }
+    if (!create.check(prepared)) return;
     await create.submit(
       prepared.value,
       (input, requestId) =>
@@ -102,18 +98,13 @@
           pricingFormResets($state.snapshot(form), submitted, new Date())
         );
         resetCursor(pricingPagination);
-        // The query observes the first page only once its options update, so
-        // mark every cached page stale rather than refetching the current one.
         await queryClient.invalidateQueries({ queryKey: pricingKeys.pages() });
       },
       {
-        failure: (cause, stage) => {
-          problem =
-            stage === 'accept'
-              ? `Pricing revision created, but refreshing failed. ${errorMessage(cause)}`
-              : errorMessage(cause, CREATE_FAILED);
-          return '';
-        }
+        failure: (cause, stage) =>
+          stage === 'accept'
+            ? `Pricing revision created, but refreshing failed. ${errorMessage(cause)}`
+            : errorMessage(cause, CREATE_FAILED)
       }
     );
   }
@@ -130,7 +121,7 @@
     {#if !canEditPricing}<ReadOnlyNote>
         Your role can view pricing revisions but not create them.
       </ReadOnlyNote>{/if}
-    {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
+    {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
     <PricingRevisionForm
       bind:form
       canEdit={canEditPricing}

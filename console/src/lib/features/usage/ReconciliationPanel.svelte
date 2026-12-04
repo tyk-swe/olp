@@ -17,7 +17,7 @@
   let { start, end }: { start: string; end: string } = $props();
 
   const access = useRole();
-  const canRead = $derived(access.can('usage.read'));
+  const canRead = $derived(access.allows('GET /api/v1/usage/reconciliation'));
 
   const DAY_MS = 24 * 60 * 60 * 1000;
   const MAX_DAYS = 93;

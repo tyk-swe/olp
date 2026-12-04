@@ -18,14 +18,17 @@
   } from '#lib/features/settings/api.js';
   import { settingsKeys } from '#lib/features/settings/settingsKeys.js';
   import {
+    LIMITS_OUTAGE_KEY,
     LIMITS_OUTAGE_POLICIES,
     RETENTION_MAX_DAYS,
     RETENTION_MIN_DAYS,
+    settingHelp,
+    settingLabel,
     validateTraceURLTemplate,
     isLimitsOutagePolicy,
     isRetentionKey
   } from '#lib/features/settings/validation.js';
-  import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import {
     applyServerFieldErrors,
     errorMessage,
@@ -35,7 +38,6 @@
   type View = 'general' | 'security' | 'retention';
   let { view }: { view: View } = $props();
 
-  const LIMITS_OUTAGE_KEY = 'limits.valkey_unavailable';
   const SIGN_IN_KEYS = ['auth.local_login_enabled', 'auth.mfa_required'];
   const OUTAGE_LABELS: Record<(typeof LIMITS_OUTAGE_POLICIES)[number], string> =
     {
@@ -56,7 +58,6 @@
   const saveAction = useAction<'value'>();
   const savingKey = $derived(saveAction.key);
   let conflictKey = $state('');
-  let problem = $state('');
 
   const viewOf = (key: string): View =>
     SIGN_IN_KEYS.includes(key)
@@ -68,56 +69,14 @@
     (settings.data ?? []).filter((setting) => viewOf(setting.key) === view)
   );
   const editable = (setting: Setting) =>
-    access.can('settings.update') &&
-    (!SIGN_IN_KEYS.includes(setting.key) || access.can('users.manage'));
+    access.allows('PUT /api/v1/settings/{key}') &&
+    (!SIGN_IN_KEYS.includes(setting.key) ||
+      access.allows('PATCH /api/v1/users/{user_id}'));
   const valueOf = (setting: Setting) =>
     drafts[setting.key]?.value ?? setting.value;
 
-  function label(key: string) {
-    switch (key) {
-      case 'trace_url_template':
-        return 'Trace URL template';
-      case 'auth.local_login_enabled':
-        return 'Email and password sign-in';
-      case 'auth.mfa_required':
-        return 'Require two-factor sign-in';
-      case 'budgets.time_zone':
-        return 'Budget time zone';
-      case LIMITS_OUTAGE_KEY:
-        return 'When rate limits can’t be checked';
-      case 'retention.audit_days':
-        return 'Keep audit log for';
-      case 'retention.requests_days':
-        return 'Keep request details for';
-      case 'retention.usage_days':
-        return 'Keep usage details for';
-    }
-    return stateLabel(key).replace(/^\w/, (character) =>
-      character.toUpperCase()
-    );
-  }
-
-  function help(key: string) {
-    switch (key) {
-      case 'trace_url_template':
-        return 'Use {trace_id} in the HTTPS link to your trace viewer. Leave this empty to show the ID as text.';
-      case 'auth.local_login_enabled':
-        return 'Members can sign in with a password set in this console. Keep at least one owner able to sign in before turning this off. Only owners can change it.';
-      case 'auth.mfa_required':
-        return 'Password sign-ins must also use an authenticator app or security key. Single sign-on follows your identity provider instead. Only owners can change it.';
-      case 'budgets.time_zone':
-        return 'Daily, weekly and monthly budgets reset at midnight in this zone, for example America/New_York. Changing it never resets current spend.';
-      case LIMITS_OUTAGE_KEY:
-        return services.limitsEnforced
-          ? 'Applies to keys with rate or concurrency limits only. Keys with a budget are always rejected. Gateways pick up a change within 15 seconds.'
-          : 'Saved for later. Request limits aren’t enforced on this installation yet.';
-    }
-    if (isRetentionKey(key))
-      return services.retentionEnforced
-        ? `Older records are deleted. Hourly totals are always kept. Between ${RETENTION_MIN_DAYS} and ${RETENTION_MAX_DAYS} days.`
-        : 'Saved for later. Automatic cleanup isn’t enabled on this installation yet.';
-    return '';
-  }
+  const label = settingLabel;
+  const help = (key: string) => settingHelp(key, services);
 
   function edit(setting: Setting, value: string) {
     drafts[setting.key] = {
@@ -135,14 +94,15 @@
     const result = await settings.refetch();
     if (!result.isSuccess) return;
     discard(conflictKey);
-    conflictKey = problem = '';
+    conflictKey = '';
+    saveAction.reset();
   }
 
   async function save(event: SubmitEvent, setting: Setting) {
     event.preventDefault();
     const draft = drafts[setting.key];
     if (!draft || !editable(setting) || savingKey) return;
-    problem = '';
+    saveAction.dismiss();
     delete fieldErrors[setting.key];
     if (
       setting.key === 'trace_url_template' &&
@@ -171,14 +131,19 @@
       {
         key: setting.key,
         failure: (cause) => {
-          if (isEtagMismatch(cause)) conflictKey = setting.key;
+          if (isEtagMismatch(cause)) {
+            conflictKey = setting.key;
+            return '';
+          }
           const fields = applyServerFieldErrors(cause, {
             request: 'value',
             value: 'value'
           });
-          if (fields.value) fieldErrors[setting.key] = fields.value;
-          else if (!isEtagMismatch(cause)) problem = errorMessage(cause);
-          return '';
+          if (fields.value) {
+            fieldErrors[setting.key] = fields.value;
+            return '';
+          }
+          return errorMessage(cause);
         }
       }
     );
@@ -212,8 +177,8 @@
     </Callout>
   </div>
 {/if}
-{#if problem}<div class="notice">
-    <Callout tone="danger">{problem}</Callout>
+{#if saveAction.error}<div class="notice">
+    <Callout tone="danger">{saveAction.error}</Callout>
   </div>{/if}
 {#if settings.isRefetchError}<div class="notice">
     <Callout tone="danger" title="Settings didn’t refresh">

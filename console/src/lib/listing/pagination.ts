@@ -1,8 +1,5 @@
 import { createContext } from 'svelte';
 
-/// Back/forward cursor pagination state shared by the list pages. `history`
-/// holds the cursor of every previous page (undefined = first page) so the
-/// "previous" control can pop back without a server round-trip.
 export type CursorHistory = {
   cursor: string | undefined;
   history: Array<string | undefined>;
@@ -27,17 +24,11 @@ export function resetCursor(state: CursorHistory) {
   state.history = [];
 }
 
-/**
- * Page state shared through Svelte context so a list keeps its cursor (and
- * filters) while the operator visits a detail route and comes back. The
- * console layout owns one instance per list for the whole session.
- */
 export function listState<T extends object>(empty: () => T) {
   const [get, set] = createContext<T>();
   return { get, set, empty };
 }
 
-/** A list's cursor history plus the filter form and the query last applied. */
 export type FilteredListState<Form, Query> = CursorHistory &
   Form & { applied: Query };
 

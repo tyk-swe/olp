@@ -5,17 +5,10 @@ import type { Provider } from '#lib/domain/providers/api.js';
 
 type Schemas = components['schemas'];
 
-/** A grant enrollment in progress: the operator signs in upstream at its
- * authorization URL, then continues it with what the upstream returned; or
- * approves its device authorization upstream while the console polls it. */
 export type GrantEnrollment = Schemas['GrantEnrollment'];
-/** The credential version a completed grant enrollment staged on the draft. */
 export type GrantEnrollmentCompletion = Schemas['GrantEnrollmentCompletion'];
-/** Where a grant enrollment by device authorization stands. */
 export type GrantEnrollmentStatus = Schemas['GrantEnrollmentStatus'];
 
-/** Starts grant enrollment for the provider draft the operator sees, for its
- * default credential slot or, to re-enroll a slot's grant, the slot named. */
 export async function startGrantEnrollment(
   provider: Pick<Provider, 'id' | 'etag'>,
   slotId?: string
@@ -33,7 +26,6 @@ export async function startGrantEnrollment(
   return unwrap(response);
 }
 
-/** Continues a grant enrollment with the pasted callback URL or code. */
 export async function continueGrantEnrollment(
   enrollment: Pick<GrantEnrollment, 'id' | 'provider_id'>,
   input: string
@@ -53,8 +45,6 @@ export async function continueGrantEnrollment(
   return unwrap(response);
 }
 
-/** Asks where a grant enrollment by device authorization stands. Once its
- * interval has passed, the request polls the upstream through the plugin. */
 export async function pollGrantEnrollment(
   enrollment: Pick<GrantEnrollment, 'id' | 'provider_id'>
 ): Promise<GrantEnrollmentStatus> {

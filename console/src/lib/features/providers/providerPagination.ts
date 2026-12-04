@@ -5,9 +5,7 @@ import {
 } from '#lib/listing/pagination.js';
 
 export type ProviderListState = CursorHistory & {
-  /** Draft text in the search box. */
   search: string;
-  /** The search the current page request reflects. */
   applied: string;
 };
 
