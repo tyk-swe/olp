@@ -22,7 +22,6 @@
   import { errorMessage } from '#lib/management/http.js';
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import {
@@ -39,17 +38,13 @@
 
   const create = useMutation<DiscountField>();
   const queryClient = useQueryClient();
-  const services = useServiceCapabilities();
   const access = useRole();
   const canEdit = $derived(access.allows('POST /api/v1/pricing/discounts'));
 
   let draft = $state(emptyDiscountDraft());
   const pagination = $state(emptyCursorHistory());
 
-  const providerKinds = createQuery(() => ({
-    ...providerQueries.kinds(),
-    enabled: services.gatewayAvailable
-  }));
+  const providerKinds = createQuery(providerQueries.kinds);
   const providerVendors = createQuery(providerQueries.vendors);
 
   $effect(() => {

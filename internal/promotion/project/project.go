@@ -110,7 +110,11 @@ func (p Project) validate(routes []contract.ConfigurationRouteEntry) error {
 		return problem.Invalid("projects.attribution_policy", "Use at most four distinct valid attribution labels.")
 	}
 	if p.EndUserDefaults != nil {
-		return p.EndUserDefaults.ValidateAndNormalize()
+		normalized, err := p.EndUserDefaults.Normalized()
+		if err != nil {
+			return err
+		}
+		*p.EndUserDefaults = normalized
 	}
 	return nil
 }

@@ -408,9 +408,6 @@ export function allowanceShortSummary(
         return `${first.remaining_percent}% remaining`;
       }
     }
-    if (allowance.remaining_percent != null) {
-      return `${allowance.remaining_percent}% remaining`;
-    }
     if (allowance.remaining_tokens != null) {
       return `${formatInteger(allowance.remaining_tokens)} tokens left`;
     }

@@ -12,7 +12,6 @@ type CreateRequest = components['schemas']['CreateMCPServerRequest'];
 
 export const transportLabels: Record<MCPServer['transport'], string> = {
   streamable_http: 'Streamable HTTP',
-  sse: 'SSE',
   stdio: 'Local stdio'
 };
 

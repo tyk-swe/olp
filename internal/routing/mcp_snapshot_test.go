@@ -36,12 +36,12 @@ func TestAmountSyntaxAcrossToolAgentRoutingCacheAndBudgets(t *testing.T) {
 			budgetAmount := tc.amount
 			budget := keyauthority.AdmissionLimits{DailyCostLimit: &budgetAmount}
 			agentErr, preferenceErr, cacheErr := draft.Validate("agent"), preference.Validate("preferences"), cache.Validate()
-			budgetErr := budget.ValidateAndNormalize()
+			normalizedBudget, budgetErr := budget.Normalized()
 			if ValidToolPrice(tc.amount) != tc.valid || (agentErr == nil) != tc.valid || (preferenceErr == nil) != tc.valid || (cacheErr == nil) != tc.valid {
 				t.Errorf("valid %t, agent %v, routing %v, cache %v", tc.valid, agentErr, preferenceErr, cacheErr)
 			}
-			if (budgetErr == nil) != tc.budgetValid || tc.budgetValid && budgetAmount != strings.TrimSpace(tc.amount) {
-				t.Errorf("budget valid %t, amount %q, error %v", tc.budgetValid, budgetAmount, budgetErr)
+			if (budgetErr == nil) != tc.budgetValid || tc.budgetValid && (normalizedBudget.DailyCostLimit == nil || *normalizedBudget.DailyCostLimit != strings.TrimSpace(tc.amount)) {
+				t.Errorf("budget valid %t, normalized %v, error %v", tc.budgetValid, normalizedBudget.DailyCostLimit, budgetErr)
 			}
 		})
 	}
@@ -426,7 +426,6 @@ func TestSnapshotChecksNativeTransportAndSupportedCatalogBounds(t *testing.T) {
 		valid      bool
 	}{
 		{name: "implicit modern", endpoint: endpoint, tools: []MCPTool{tool}, valid: true},
-		{name: "explicit legacy", transport: MCPLegacySSE, endpoint: endpoint, tools: []MCPTool{tool}, valid: true},
 		{name: "native", transport: MCPStdio, native: native, tools: []MCPTool{tool}, valid: true},
 		{name: "native with endpoint", transport: MCPStdio, native: native, endpoint: endpoint, tools: []MCPTool{tool}},
 		{name: "native with credential", transport: MCPStdio, native: native, credential: &credential, tools: []MCPTool{tool}},
@@ -449,13 +448,7 @@ func TestSnapshotChecksNativeTransportAndSupportedCatalogBounds(t *testing.T) {
 		{name: "per-key rate overflow", endpoint: endpoint, tools: []MCPTool{tool}, limits: ToolLimits{PerKeyCallsPerMinute: MaxToolCallsPerMinute + 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			protocol := func() string {
-				if tc.transport == MCPLegacySSE {
-					return MCPLegacyProtocol
-				}
-				return "2025-11-25"
-			}()
-			snapshot := Snapshot{Generation: fidelitySnapshot(t).Generation, Providers: map[string]Provider{}, Routes: map[string]Route{}, MCPServers: []MCPServer{{ID: mcpServerID, ProjectID: mcpProject, RevisionID: mcpServerRv, Digest: strings.Repeat("a", 64), Protocol: protocol, Transport: tc.transport, Endpoint: tc.endpoint, Stdio: tc.native, CredentialID: tc.credential, OAuth: tc.oauth, Tools: tc.tools, CallsPerMinute: tc.limits.CallsPerMinute, MaxConcurrency: tc.limits.MaxConcurrency, PerKeyCallsPerMinute: tc.limits.PerKeyCallsPerMinute, PerKeyMaxConcurrency: tc.limits.PerKeyMaxConcurrency}}}
+			snapshot := Snapshot{Generation: fidelitySnapshot(t).Generation, Providers: map[string]Provider{}, Routes: map[string]Route{}, MCPServers: []MCPServer{{ID: mcpServerID, ProjectID: mcpProject, RevisionID: mcpServerRv, Digest: strings.Repeat("a", 64), Protocol: "2025-11-25", Transport: tc.transport, Endpoint: tc.endpoint, Stdio: tc.native, CredentialID: tc.credential, OAuth: tc.oauth, Tools: tc.tools, CallsPerMinute: tc.limits.CallsPerMinute, MaxConcurrency: tc.limits.MaxConcurrency, PerKeyCallsPerMinute: tc.limits.PerKeyCallsPerMinute, PerKeyMaxConcurrency: tc.limits.PerKeyMaxConcurrency}}}
 			err := snapshot.Compile()
 			if (err == nil) != tc.valid {
 				t.Fatalf("catalog validity=%v, expected %v: %v", err == nil, tc.valid, err)

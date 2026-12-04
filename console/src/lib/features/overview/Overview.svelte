@@ -22,7 +22,7 @@
   }));
   const recentRequests = createQuery(() => ({
     ...requestQueries.overview(),
-    enabled: services.retentionEnforced
+    enabled: services.limitsEnforced
   }));
   const activeProviders = $derived(overview.data?.active_providers ?? 0);
   const readyRoutes = $derived(overview.data?.active_routes ?? 0);

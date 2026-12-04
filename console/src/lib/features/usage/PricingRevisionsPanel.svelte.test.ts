@@ -26,7 +26,6 @@ function mountPanel(
       return json({
         local_login_enabled: true,
         oidc_login_enabled: false,
-        gateway_available: true,
         limits_enforced: true
       });
     if (path === '/api/v1/provider-kinds')

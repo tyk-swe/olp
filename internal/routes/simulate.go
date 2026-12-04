@@ -155,9 +155,8 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 			}
 		}
 		targets = append(targets, simulatedDraftTarget{
-			TargetID: decision.TargetID, ProviderID: decision.ProviderID, ProviderName: name,
-			ProviderModel: decision.UpstreamModel, Priority: decision.Priority, Eligible: decision.Eligible,
-			Attempt: decision.Attempt, Reason: decision.Reason, Decision: decision,
+			ProviderName: name,
+			Decision:     decision,
 		})
 	}
 	return httpkit.OK(simulatedDraftReply{
@@ -168,15 +167,8 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 }
 
 type simulatedDraftTarget struct {
-	TargetID      string            `json:"target_id"`
-	ProviderID    string            `json:"provider_id"`
-	ProviderName  string            `json:"provider_name"`
-	ProviderModel string            `json:"provider_model"`
-	Priority      int               `json:"priority"`
-	Eligible      bool              `json:"eligible"`
-	Attempt       *int              `json:"attempt"`
-	Reason        *string           `json:"reason"`
-	Decision      inspectedDecision `json:"decision"`
+	ProviderName string            `json:"provider_name"`
+	Decision     inspectedDecision `json:"decision"`
 }
 
 type simulatedDraftReply struct {

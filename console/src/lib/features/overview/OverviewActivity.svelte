@@ -47,7 +47,7 @@
           Try again
         </button>{/snippet}
     </Callout>
-  {:else if !services.retentionEnforced}
+  {:else if !services.limitsEnforced}
     <EmptyState title="Request history is not retained yet">
       This installation does not store request metadata, so recent requests
       cannot be listed here.

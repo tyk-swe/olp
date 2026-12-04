@@ -4,7 +4,6 @@ import type { IconName } from '#lib/components/icons.js';
 
 export type NavigationLeaf = TabLink & {
   readonly route?: ManagementRoute;
-  readonly controlPlane?: true;
 };
 
 export type NavigationItem = NavigationLeaf & {

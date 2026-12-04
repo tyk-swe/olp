@@ -58,7 +58,6 @@ it('marks paused keys and offers the matching pause or resume action', () => {
       items: [active, paused],
       canManage: true,
       limitsEnforced: true,
-      gatewayAvailable: true,
       busy: false,
       busyKey: '',
       onRotate: vi.fn(),

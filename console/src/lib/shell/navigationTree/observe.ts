@@ -34,20 +34,17 @@ export const OBSERVE_SECTION: NavigationSection = {
         {
           label: 'Destinations',
           href: resolve('notifications/destinations'),
-          route: 'GET /api/v1/notifications/destinations',
-          controlPlane: true
+          route: 'GET /api/v1/notifications/destinations'
         },
         {
           label: 'Rules',
           href: resolve('notifications/rules'),
-          route: 'GET /api/v1/notifications/rules',
-          controlPlane: true
+          route: 'GET /api/v1/notifications/rules'
         },
         {
           label: 'Delivery log',
           href: resolve('notifications/deliveries'),
-          route: 'GET /api/v1/notifications/deliveries',
-          controlPlane: true
+          route: 'GET /api/v1/notifications/deliveries'
         }
       ]
     },
@@ -61,14 +58,12 @@ export const OBSERVE_SECTION: NavigationSection = {
         {
           label: 'Telemetry',
           href: resolve('exports/telemetry'),
-          route: 'GET /api/v1/observability/sinks',
-          controlPlane: true
+          route: 'GET /api/v1/observability/sinks'
         },
         {
           label: 'Prompt capture',
           href: resolve('exports/capture'),
-          route: 'GET /api/v1/observability/capture-policies',
-          controlPlane: true
+          route: 'GET /api/v1/observability/capture-policies'
         },
         {
           label: 'Signed usage records',
@@ -89,7 +84,6 @@ export const OBSERVE_SECTION: NavigationSection = {
       href: resolve('audit'),
       icon: 'audit',
       route: 'GET /api/v1/audit',
-      controlPlane: true,
       description: 'Who changed what, and when'
     }
   ]

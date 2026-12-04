@@ -1,5 +1,9 @@
 import type { ReadonlyURLSearchParams } from '$app/state';
 import type { MediaJobFilters } from '#lib/features/media/api.js';
+import {
+  MEDIA_JOB_LIFECYCLES,
+  MEDIA_JOB_STATES
+} from '#lib/management/enums.js';
 import { MEDIA_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import {
   filteredListState,
@@ -68,22 +72,6 @@ export const mediaJobList = filteredListState({
   toQuery: mediaJobFilters
 });
 
-export const mediaJobStates = [
-  'queued',
-  'running',
-  'succeeded',
-  'failed',
-  'cancelled'
-];
-export const mediaJobLifecycles = [
-  'creating',
-  'active',
-  'create_ambiguous',
-  'create_cleanup_pending',
-  'delete_pending',
-  'deleted'
-];
-
 export function mediaJobTone(state: string): 'success' | 'warning' | 'danger' {
   if (state === 'succeeded') return 'success';
   if (state === 'failed' || state === 'cancelled') return 'danger';
@@ -125,9 +113,15 @@ export function mediaJobProblem(
     [form.apiKeyId, 'API key ID']
   ]);
   if (ids) return ids;
-  if (form.jobState && !mediaJobStates.includes(form.jobState))
+  if (
+    form.jobState &&
+    !(MEDIA_JOB_STATES as readonly string[]).includes(form.jobState)
+  )
     return `Unknown media-job state: ${form.jobState}`;
-  if (form.lifecycle && !mediaJobLifecycles.includes(form.lifecycle))
+  if (
+    form.lifecycle &&
+    !(MEDIA_JOB_LIFECYCLES as readonly string[]).includes(form.lifecycle)
+  )
     return `Unknown media-job lifecycle: ${form.lifecycle}`;
   const times = timeProblem(
     [

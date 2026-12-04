@@ -120,7 +120,10 @@ func TestToolsetAgentAndPromptDraftValidation(t *testing.T) {
 	}
 
 	bothDefs := NormalizeDraft(toolsetDraft)
-	bothDefs.Prompt = &prompts.Definition{Template: "hi"}
+	bothDefs.Prompt = &prompts.Definition{
+		Messages:       []prompts.Message{{Role: "user", Content: "hi"}},
+		VariableSchema: &prompts.VariableSchema{Type: "object", Properties: map[string]prompts.VariableProperty{}, Required: []string{}},
+	}
 	if err := bothDefs.Validate("toolset"); err == nil {
 		t.Fatal("draft supplying multiple resource definitions accepted")
 	}
@@ -133,7 +136,14 @@ func TestValidateRevisionsEnforcesDigestProjectUniquenessAndPromptLabels(t *test
 	promptDraft := Draft{
 		ProjectID: projectID,
 		Name:      "greeting",
-		Prompt:    &prompts.Definition{Template: "Hello {{who}}", Variables: []string{"who"}},
+		Prompt: &prompts.Definition{
+			Messages: []prompts.Message{{Role: "user", Content: "Hello {{who}}"}},
+			VariableSchema: &prompts.VariableSchema{
+				Type:       "object",
+				Properties: map[string]prompts.VariableProperty{"who": {Type: "string"}},
+				Required:   []string{"who"},
+			},
+		},
 	}
 	rev1 := Revision{
 		ID:            ids.New(),

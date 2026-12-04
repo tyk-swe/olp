@@ -65,16 +65,14 @@ const CREATE_ACTIONS: readonly (PaletteEntry & NavigationLeaf)[] = [
     href: resolve('keys/new'),
     group: 'Create',
     icon: 'key',
-    route: 'POST /api/v1/api-keys',
-    controlPlane: true
+    route: 'POST /api/v1/api-keys'
   },
   {
     label: 'Invite a member',
     href: resolve('members/invitations'),
     group: 'Create',
     icon: 'access',
-    route: 'POST /api/v1/invitations',
-    controlPlane: true
+    route: 'POST /api/v1/invitations'
   },
   {
     label: 'Start an investigation',
@@ -85,33 +83,22 @@ const CREATE_ACTIONS: readonly (PaletteEntry & NavigationLeaf)[] = [
   }
 ];
 
-const leafVisible = (
-  leaf: NavigationLeaf,
-  grant: Grant,
-  gatewayAvailable: boolean
-) =>
-  (gatewayAvailable || leaf.controlPlane === true) &&
-  (!leaf.route || allows(grant, leaf.route));
+const leafVisible = (leaf: NavigationLeaf, grant: Grant) =>
+  !leaf.route || allows(grant, leaf.route);
 
 export function visibleItem(
   item: NavigationItem,
-  grant: Grant,
-  gatewayAvailable: boolean
+  grant: Grant
 ): VisibleItem | null {
-  const tabs = (item.tabs ?? [item]).filter((leaf) =>
-    leafVisible(leaf, grant, gatewayAvailable)
-  );
+  const tabs = (item.tabs ?? [item]).filter((leaf) => leafVisible(leaf, grant));
   if (!tabs.length) return null;
   return { item, href: tabs[0].href, tabs: item.tabs ? tabs : [] };
 }
 
-export function visibleSections(
-  grant: Grant,
-  gatewayAvailable: boolean
-): readonly VisibleSection[] {
+export function visibleSections(grant: Grant): readonly VisibleSection[] {
   return NAVIGATION_SECTIONS.flatMap((section) => {
     const items = section.items
-      .map((item) => visibleItem(item, grant, gatewayAvailable))
+      .map((item) => visibleItem(item, grant))
       .filter((item): item is VisibleItem => item !== null);
     return items.length ? [{ label: section.label, items }] : [];
   });
@@ -145,15 +132,11 @@ export function owningItem(path: string): NavigationItem | undefined {
 
 export type Crumb = { readonly label: string; readonly href?: string };
 
-export function breadcrumbs(
-  path: string,
-  grant: Grant,
-  gatewayAvailable: boolean
-): readonly Crumb[] {
+export function breadcrumbs(path: string, grant: Grant): readonly Crumb[] {
   const item = owningItem(path);
   if (!item || item === OVERVIEW) return [];
   const section = sectionOf(item);
-  const visible = visibleItem(item, grant, gatewayAvailable);
+  const visible = visibleItem(item, grant);
   const tab = activeTab(path, visible?.tabs ?? []);
   const leafHref = tab?.href ?? item.tabs?.[0].href ?? item.href;
   const normalized = path === '/' ? '/' : path.replace(/\/+$/, '');
@@ -180,16 +163,13 @@ export function breadcrumbs(
   ];
 }
 
-export function paletteEntries(
-  grant: Grant,
-  gatewayAvailable: boolean
-): readonly PaletteEntry[] {
+export function paletteEntries(grant: Grant): readonly PaletteEntry[] {
   const pinned = [OVERVIEW, PLAYGROUND, SETTINGS, PROFILE]
-    .map((item) => visibleItem(item, grant, gatewayAvailable))
+    .map((item) => visibleItem(item, grant))
     .filter((item): item is VisibleItem => item !== null);
   const pages = [
     ...pinned.map((visible) => ({ section: 'Go to', visible })),
-    ...visibleSections(grant, gatewayAvailable).flatMap((section) =>
+    ...visibleSections(grant).flatMap((section) =>
       section.items.map((visible) => ({ section: section.label, visible }))
     )
   ].flatMap(({ section, visible }) => [
@@ -209,7 +189,7 @@ export function paletteEntries(
       }))
   ]);
   const actions = CREATE_ACTIONS.filter((action) =>
-    leafVisible(action, grant, gatewayAvailable)
+    leafVisible(action, grant)
   ).map(({ label, href, group, icon }) => ({ label, href, group, icon }));
   return [...actions, ...pages];
 }

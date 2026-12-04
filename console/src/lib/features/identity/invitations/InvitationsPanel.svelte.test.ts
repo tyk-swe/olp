@@ -12,7 +12,6 @@ import InvitationsPanel from './InvitationsPanel.svelte';
 
 const capabilities = {
   local_login_enabled: true,
-  notifications_active: false,
   payload_capture_active: false,
   oidc_login_enabled: false
 };

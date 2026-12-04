@@ -130,42 +130,13 @@ export function decisionRows(
 }
 
 export function simulationRows(targets: SimulationTarget[]): ExplanationRow[] {
-  return targets.map((target) => {
-    const title = `${target.provider_name} · ${target.provider_model}`;
-    if (target.decision) {
-      return {
-        ...decisionRow(target.decision, title, target.provider_name),
-        attempt: target.attempt ?? target.decision.attempt ?? null,
-        eligible: target.eligible,
-        reason: target.reason ?? target.decision.reason ?? null,
-        priority: target.priority
-      };
-    }
-    return {
-      key: `${target.target_id}:connection`,
-      title,
-      attempt: target.attempt ?? null,
-      eligible: target.eligible,
-      reason: target.reason ?? null,
-      priority: target.priority,
-      vendorId: null,
-      strategy: null,
-      providerLabel: target.provider_name,
-      credentialSlotId: null,
-      price: null,
-      performance: null,
-      metadataObservedAt: null,
-      estimate: null,
-      contextWindow: undefined,
-      contextLimit: null,
-      contextOutput: null,
-      estimatedCost: null,
-      maxCost: undefined,
-      interaction: undefined,
-      incompatibility: undefined,
-      notes: []
-    };
-  });
+  return targets.map((target) =>
+    decisionRow(
+      target.decision,
+      `${target.provider_name} · ${target.decision.upstream_model}`,
+      target.provider_name
+    )
+  );
 }
 
 export function orderedRows(rows: ExplanationRow[]): ExplanationRow[] {

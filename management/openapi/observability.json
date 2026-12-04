@@ -2257,7 +2257,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for legacy datasets awaiting regeneration and charge-basis datasets."
+            "description": "Null for charge-basis datasets."
           }
         },
         "required": [

@@ -43,17 +43,13 @@ type Parameters struct {
 }
 
 type Definition struct {
-	Template          string          `json:"template"`
-	Variables         []string        `json:"variables"`
-	Messages          []Message       `json:"messages,omitempty"`
-	VariableSchema    *VariableSchema `json:"variable_schema,omitempty"`
+	Messages          []Message       `json:"messages"`
+	VariableSchema    *VariableSchema `json:"variable_schema"`
 	DefaultParameters *Parameters     `json:"default_parameters,omitempty"`
 }
 
 func (d Definition) Clone() Definition {
 	return Definition{
-		Template:          d.Template,
-		Variables:         slices.Clone(d.Variables),
 		Messages:          slices.Clone(d.Messages),
 		VariableSchema:    cloneSchema(d.VariableSchema),
 		DefaultParameters: cloneParameters(d.DefaultParameters),
@@ -75,12 +71,12 @@ func cloneParameters(parameters *Parameters) *Parameters {
 }
 
 func (d Definition) variableNames() ([]string, error) {
-	if d.VariableSchema == nil {
-		return d.Variables, nil
-	}
 	schema := d.VariableSchema
+	if schema == nil {
+		return nil, ErrTemplate
+	}
 	encoded, err := json.Marshal(schema)
-	if err != nil || len(encoded) > MaxTemplateBytes || schema.Type != "object" || schema.AdditionalProperties || len(schema.Properties) > 256 || len(schema.Required) != len(schema.Properties) || len(d.Variables) != 0 {
+	if err != nil || len(encoded) > MaxTemplateBytes || schema.Type != "object" || schema.AdditionalProperties || len(schema.Properties) > 256 || len(schema.Required) != len(schema.Properties) {
 		return nil, ErrTemplate
 	}
 	for i, name := range schema.Required {
@@ -99,13 +95,6 @@ func validParameters(p *Parameters) bool {
 	return (p.Temperature == nil || !math.IsNaN(*p.Temperature) && *p.Temperature >= 0 && *p.Temperature <= 2) &&
 		(p.TopP == nil || !math.IsNaN(*p.TopP) && *p.TopP >= 0 && *p.TopP <= 1) &&
 		(p.MaxOutputTokens == nil || *p.MaxOutputTokens > 0 && *p.MaxOutputTokens <= 2147483647)
-}
-
-func (d Definition) promptMessages() []Message {
-	if len(d.Messages) == 0 {
-		return []Message{{Role: "user", Content: d.Template}}
-	}
-	return d.Messages
 }
 
 func validMessages(messages []Message, names []string, remaining int, first bool) bool {
@@ -146,15 +135,14 @@ func (d Definition) validate(names []string) error {
 			return ErrTemplate
 		}
 	}
-	if len(d.Messages) > 0 && (d.Template != "" || d.VariableSchema == nil || len(d.Messages) > 256) {
+	if len(d.Messages) == 0 || len(d.Messages) > 256 {
 		return ErrTemplate
 	}
-	messages := d.promptMessages()
-	if !validMessages(messages, names, MaxTemplateBytes, true) {
+	if !validMessages(d.Messages, names, MaxTemplateBytes, true) {
 		return ErrTemplate
 	}
 	for _, name := range names {
-		if !slices.ContainsFunc(messages, func(message Message) bool { return strings.Contains(message.Content, "{{"+name+"}}") }) {
+		if !slices.ContainsFunc(d.Messages, func(message Message) bool { return strings.Contains(message.Content, "{{"+name+"}}") }) {
 			return ErrTemplate
 		}
 	}
@@ -203,14 +191,11 @@ func (d Definition) RenderMessages(vars map[string]string, limit int64) ([]Messa
 		return nil, ErrTemplate
 	}
 	for name, value := range vars {
-		if !slices.Contains(names, name) || !utf8.ValidString(value) || len(d.Messages) == 0 && len(value) > MaxTemplateBytes {
+		if !slices.Contains(names, name) || !utf8.ValidString(value) {
 			return nil, ErrTemplate
 		}
 	}
-	if len(d.Messages) == 0 {
-		return d.renderLegacyMessages(vars, limit)
-	}
-	return collectMessages(d.promptMessages(), vars, limit)
+	return collectMessages(d.Messages, vars, limit)
 }
 
 func collectMessages(messages []Message, vars map[string]string, limit int64) ([]Message, error) {
@@ -225,12 +210,4 @@ func collectMessages(messages []Message, vars map[string]string, limit int64) ([
 			}
 		}
 	}), nil
-}
-
-func (d Definition) renderLegacyMessages(vars map[string]string, limit int64) ([]Message, error) {
-	messages, err := collectMessages(d.promptMessages(), vars, min(limit, MaxTemplateBytes))
-	if err != nil && limit >= MaxTemplateBytes {
-		return nil, ErrTemplate
-	}
-	return messages, err
 }

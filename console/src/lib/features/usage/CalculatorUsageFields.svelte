@@ -1,7 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import { stateTitle } from '#lib/format.js';
-  import { operationKinds } from './history/api.js';
+  import { OPERATION_KINDS } from '#lib/management/enums.js';
   import {
     additionalTokenFields,
     primaryTokenFields,
@@ -47,7 +47,7 @@
     <label class="form-field">
       Operation
       <select bind:value={form.operation}>
-        {#each operationKinds as option (option)}<option value={option}>
+        {#each OPERATION_KINDS as option (option)}<option value={option}>
             {stateTitle(option)}
           </option>{/each}
       </select>

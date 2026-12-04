@@ -30,13 +30,6 @@ const items = [
 const pages = items.flatMap((item) =>
   (item.tabs ?? [item]).map((leaf) => [item.label, leaf.href] as const)
 );
-const hrefs = (grant: Grant, gatewayAvailable: boolean) =>
-  visibleSections(grant, gatewayAvailable).flatMap((section) =>
-    section.items.flatMap(({ href, tabs }) => [
-      href,
-      ...tabs.map((tab) => tab.href)
-    ])
-  );
 
 describe('navigation', () => {
   it.each(pages)('highlights %s on %s and its detail pages', (label, href) => {
@@ -56,7 +49,7 @@ describe('navigation', () => {
         apiKey: complete,
         grant: fullGrant
       });
-      const entries = paletteEntries(fullGrant, true);
+      const entries = paletteEntries(fullGrant);
       const destination = (label: string) =>
         entries.find((entry) => entry.label === label)?.href;
 
@@ -74,10 +67,10 @@ describe('navigation', () => {
   });
 
   it('opens an item on the first tab the grant can read', () => {
-    const members = visibleSections(
-      { operations: ['access_read'], access_scope: 'global' },
-      true
-    )
+    const members = visibleSections({
+      operations: ['access_read'],
+      access_scope: 'global'
+    })
       .flatMap((section) => section.items)
       .find(({ item }) => item.label === 'Members');
 
@@ -85,22 +78,11 @@ describe('navigation', () => {
     expect(members?.tabs.length).toBeGreaterThan(0);
   });
 
-  it('hides gateway pages when the gateway is unavailable', () => {
-    const available = hrefs(fullGrant, false);
-
-    expect(available).toContain('/plugins');
-    expect(available).toContain('/keys');
-    expect(available).not.toContain('/providers');
-    expect(available).not.toContain('/activity/runs');
-  });
-
   it('names the section, page and tab in breadcrumbs', () => {
     expect(
-      breadcrumbs('/pricing/discounts', fullGrant, true).map(
-        ({ label }) => label
-      )
+      breadcrumbs('/pricing/discounts', fullGrant).map(({ label }) => label)
     ).toEqual(['Spend', 'Pricing', 'Discounts']);
-    expect(breadcrumbs('/', fullGrant, true)).toEqual([]);
+    expect(breadcrumbs('/', fullGrant)).toEqual([]);
   });
 
   it('links Members to Sessions for a viewer', () => {
@@ -108,24 +90,24 @@ describe('navigation', () => {
       operations: ['read', 'usage', 'self'],
       access_scope: 'global'
     };
-    expect(breadcrumbs('/members/sessions', viewer, true)).toContainEqual({
+    expect(breadcrumbs('/members/sessions', viewer)).toContainEqual({
       label: 'Members',
       href: '/members/sessions'
     });
   });
 
   it('appends a detail crumb with a clickable parent link on nested routes', () => {
-    expect(breadcrumbs('/providers/prov_1', fullGrant, true)).toEqual([
+    expect(breadcrumbs('/providers/prov_1', fullGrant)).toEqual([
       { label: 'Build' },
       { label: 'Providers', href: '/providers' },
       { label: 'Details' }
     ]);
-    expect(breadcrumbs('/keys/new', fullGrant, true)).toEqual([
+    expect(breadcrumbs('/keys/new', fullGrant)).toEqual([
       { label: 'Access' },
       { label: 'API keys', href: '/keys' },
       { label: 'New' }
     ]);
-    expect(breadcrumbs('/routes/rt_1/revisions', fullGrant, true)).toEqual([
+    expect(breadcrumbs('/routes/rt_1/revisions', fullGrant)).toEqual([
       { label: 'Build' },
       { label: 'Routes', href: '/routes' },
       { label: 'Revisions' }
@@ -134,7 +116,7 @@ describe('navigation', () => {
 
   it('only offers create actions the grant can perform', () => {
     const labels = (grant: Grant) =>
-      paletteEntries(grant, true)
+      paletteEntries(grant)
         .filter((entry) => entry.group === 'Create')
         .map(({ label }) => label);
 

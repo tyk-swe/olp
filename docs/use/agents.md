@@ -26,7 +26,7 @@ An agent draft defines a remote A2A peer under `agent` with the following pinned
 
 | Field | Constraints and behavior |
 | --- | --- |
-| `protocol` | Required. Either `"a2a-0.3.0"` or `"a2a-1.0.0"`. |
+| `protocol` | Required. `"a2a-1.0.0"`. |
 | `endpoint` | Required. Canonical URL permitted by the installation's provider egress policy. |
 | `card_digest` | Required. Lowercase 64-character SHA-256 hex digest of the upstream `/.well-known/agent-card.json` body. |
 | `toolset_revisions` | Up to 100 distinct published toolset revision UUIDs in the same project for callback calls. |
@@ -47,7 +47,7 @@ When publishing an agent, OLP fetches `/.well-known/agent-card.json` from the en
 
 A prompt draft stores bounded template text (at most 64 KiB total across all messages) with `{{variable_name}}` placeholders where each variable name matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$` and at most 256 variables are declared. Every declared variable must appear at least once in the prompt, and every placeholder in the prompt must be declared.
 
-Prompts use one of two shapes. The single-message shape sets `template` and `variables` (rendered as one `user` message). The structured multi-message shape sets `messages` (up to 256 items with roles `"system"`, `"user"`, or `"assistant"`, where `"system"` may appear only as the first message) together with a strict `variable_schema` (`type: "object"`, `additionalProperties: false`, every property `type: "string"`, and every property listed in `required`) while leaving `template` and `variables` empty.
+Prompts store structured `messages` (up to 256 items with roles `"system"`, `"user"`, or `"assistant"`, where `"system"` may appear only as the first message) together with a strict `variable_schema` (`type: "object"`, `additionalProperties: false`, every property `type: "string"`, and every property listed in `required`).
 
 Optional `default_parameters` sets `temperature` (0 to 2), `top_p` (0 to 1), and `max_output_tokens` (1 to 2147483647). After publishing revisions, operators point the `"staging"` or `"production"` label at any published revision of an active prompt through `PUT /api/v1/prompts/{publication_id}/labels/{label}` with `{"revision_id": "<UUID>"}`.
 
@@ -148,17 +148,17 @@ On resume, OLP unseals the `olpa_` token and verifies the expiry timestamp, exac
 
 Published agents are exposed to callers holding the `agents` scope with the agent publication UUID in their allowlist inside the owning project.
 
-`GET /a2a/{agent}/.well-known/agent-card.json` verifies the upstream peer's card against the pinned `card_digest`, rewrites `supportedInterfaces` to `{public_origin}/a2a/{agent}` with Bearer authentication, and serves the card as `application/a2a+json` with `Cache-Control: no-store` formatted for either A2A `0.3.0` or A2A `1.0.0` to match the published agent protocol.
+`GET /a2a/{agent}/.well-known/agent-card.json` verifies the upstream peer's card against the pinned `card_digest`, rewrites `supportedInterfaces` to `{public_origin}/a2a/{agent}` with Bearer authentication, and serves the A2A `1.0.0` card as `application/a2a+json` with `Cache-Control: no-store`.
 
-`POST /a2a/{agent}` serves JSON-RPC 2.0 (`Content-Type: application/json`) with a 1 MiB limit on request bodies, unary responses, and individual SSE stream events. Callers select the A2A protocol version with the `A2A-Version` HTTP header or query parameter (`0.3` or `0.3.0` selects `a2a-0.3.0` and is the default when omitted, while `1.0` or `1.0.0` selects `a2a-1.0.0`). Conflicting header and query values or unsupported versions return HTTP 400.
+`POST /a2a/{agent}` serves JSON-RPC 2.0 (`Content-Type: application/json`) with a 1 MiB limit on request bodies, unary responses, and individual SSE stream events. Requests target A2A `1.0.0` by default, and an optional `A2A-Version` HTTP header or query parameter accepts `1.0` or `1.0.0`. Conflicting header and query values or unsupported versions return HTTP 400.
 
-| Action | A2A `0.3.0` method | A2A `1.0.0` method | Transport |
-| --- | --- | --- | --- |
-| Send message | `message/send` | `SendMessage` | JSON-RPC unary response |
-| Stream message | `message/stream` | `SendStreamingMessage` | JSON-RPC over SSE (`text/event-stream`) |
-| Get task | `tasks/get` | `GetTask` | JSON-RPC unary response |
-| Cancel task | `tasks/cancel` | `CancelTask` | JSON-RPC unary response |
-| Resubscribe to task | `tasks/resubscribe` | `SubscribeToTask` | JSON-RPC over SSE (`text/event-stream`) |
+| Action | A2A `1.0.0` method | Transport |
+| --- | --- | --- |
+| Send message | `SendMessage` | JSON-RPC unary response |
+| Stream message | `SendStreamingMessage` | JSON-RPC over SSE (`text/event-stream`) |
+| Get task | `GetTask` | JSON-RPC unary response |
+| Cancel task | `CancelTask` | JSON-RPC unary response |
+| Resubscribe to task | `SubscribeToTask` | JSON-RPC over SSE (`text/event-stream`) |
 
 Send requests must supply a user message with a nonempty message ID and at least one part, and must omit `pushNotificationConfig`, `referenceTasks`, and `tenant` (otherwise JSON-RPC error `-32602`).
 

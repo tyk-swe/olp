@@ -1992,7 +1992,6 @@
             "type": "string",
             "enum": [
               "streamable_http",
-              "sse",
               "stdio"
             ]
           },

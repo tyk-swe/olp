@@ -6,7 +6,6 @@
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
   import type { ApiKeyFormState, EndUserSource } from './apiKeyPolicy.js';
-  import type { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import type { ActiveRoute } from '#lib/domain/routes/api.js';
   import type { components } from '#lib/management/schema.js';
 
@@ -16,7 +15,6 @@
     canManage,
     busy,
     publicationBlocked,
-    services,
     routes,
     toggle,
     touch
@@ -26,7 +24,6 @@
     canManage: boolean;
     busy: string;
     publicationBlocked: boolean;
-    services: ReturnType<typeof useServiceCapabilities>;
     routes: {
       isPending: boolean;
       isError: boolean;
@@ -81,33 +78,9 @@
   <fieldset class="checks routes">
     <legend>Routes</legend>
     <p class="section-help">
-      {services.gatewayAvailable
-        ? 'Leave every route unchecked to allow all current and future routes.'
-        : 'Leave blank to allow all current and future routes.'}
+      Leave every route unchecked to allow all current and future routes.
     </p>
-    {#if services.pending}<Skeleton label="Loading routes…" rows={2} />
-    {:else if !services.gatewayAvailable}
-      <label for="allowed-routes">Route slugs (comma separated)</label>
-      <input
-        id="allowed-routes"
-        value={form.allowedRoutes.join(', ')}
-        disabled={!canManage}
-        onchange={(event) => {
-          form.allowedRoutes = [
-            ...new Set(
-              event.currentTarget.value
-                .split(',')
-                .map((slug) => slug.trim())
-                .filter(Boolean)
-            )
-          ];
-          touch();
-        }}
-      />
-      <span>
-        Save planned route restrictions. Routing is not available yet.
-      </span>
-    {:else if routes.isPending}<Skeleton
+    {#if routes.isPending}<Skeleton
         label="Loading routes…"
         rows={2}
       />{:else if routes.isError}<Callout tone="danger">

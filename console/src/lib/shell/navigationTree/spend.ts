@@ -41,14 +41,12 @@ export const SPEND_SECTION: NavigationSection = {
         {
           label: 'Installation limit',
           href: resolve('budgets/limit'),
-          route: 'GET /api/v1/budgets/installation',
-          controlPlane: true
+          route: 'GET /api/v1/budgets/installation'
         },
         {
           label: 'Budget groups',
           href: resolve('budgets/groups'),
-          route: 'GET /api/v1/budget-groups',
-          controlPlane: true
+          route: 'GET /api/v1/budget-groups'
         },
         {
           label: 'Increase requests',
@@ -86,8 +84,7 @@ export const SPEND_SECTION: NavigationSection = {
         {
           label: 'Price changes',
           href: resolve('pricing/revisions'),
-          route: 'GET /api/v1/pricing/revisions',
-          controlPlane: true
+          route: 'GET /api/v1/pricing/revisions'
         }
       ]
     }

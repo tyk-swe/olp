@@ -89,10 +89,7 @@ func (f *Forwarder) prepareCode(req codeRequest, recovery *codesessions.Recovery
 }
 
 func (f *Forwarder) finalizePreparedCode(req codeRequest, permit codesessions.Permit, authority keyauthority.Authority, labels map[string]string, operation codemode.Operation, initialLease *admission.Lease, recovery *codesessions.Recovery) (*codeAttempt, error) {
-	model := operation.Model
-	if permit.Pin.TargetModel != "" {
-		model = permit.Pin.TargetModel
-	}
+	model := permit.Pin.TargetModel
 	cleanup := &codeAttempt{
 		attemptSpec: attemptSpec{forwarder: f, permit: permit, model: model, publicModel: operation.PublicModel()},
 		end:         attemptEnd{lease: initialLease},

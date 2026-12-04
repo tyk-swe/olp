@@ -1,6 +1,6 @@
 import type { ReadonlyURLSearchParams } from '$app/state';
 import type { RequestFilters } from '#lib/domain/requests/api.js';
-import { operationKinds } from '#lib/features/usage/history/api.js';
+import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import {
   filteredListState,
@@ -112,7 +112,7 @@ export function requestProblem(
   if (session && attributionValue && attributionValue !== session)
     return 'The session filter conflicts with the attribution value.';
   const operation = form.operation.trim();
-  if (operation && !(operationKinds as readonly string[]).includes(operation))
+  if (operation && !(OPERATION_KINDS as readonly string[]).includes(operation))
     return `Unknown operation: ${form.operation}`;
   if (
     form.statusCode &&

@@ -280,7 +280,7 @@ During planned maintenance, edit a project-scoped `route.latency` webhook rule v
 
 Silenced rules continue evaluating measurements in the background. New triggers and cooldown repeats are suppressed during the window, whereas already queued deliveries and recoveries for previously announced incidents still send. Once the silence expires, a fresh breaching measurement announces any incident still open, while incidents that opened and recovered strictly inside the silence send neither a trigger nor a recovery.
 
-Notifications depend on Valkey only for limiter-backed signals. Capability `notifications_active` reflects configuration rather than live worker health, so monitor `notification_delivery` task checkpoints and delivery status counts.
+Notifications depend on Valkey only for limiter-backed signals. Monitor `notification_delivery` task checkpoints and delivery status counts to track live delivery health.
 
 | Event | Fires when |
 | --- | --- |

@@ -9,7 +9,6 @@ export const ACCESS_SECTION: NavigationSection = {
       href: resolve('keys'),
       icon: 'key',
       route: 'GET /api/v1/api-keys',
-      controlPlane: true,
       description: 'Keys that applications use to call the gateway'
     },
     {
@@ -17,7 +16,6 @@ export const ACCESS_SECTION: NavigationSection = {
       href: resolve('projects'),
       icon: 'folder',
       route: 'GET /api/v1/project-memberships',
-      controlPlane: true,
       description: 'Groups of keys, routes and budgets owned by one team'
     },
     {
@@ -25,7 +23,6 @@ export const ACCESS_SECTION: NavigationSection = {
       href: resolve('organizations'),
       icon: 'building',
       route: 'GET /api/v1/organizations',
-      controlPlane: true,
       description: 'The top level that projects belong to'
     },
     {
@@ -37,20 +34,17 @@ export const ACCESS_SECTION: NavigationSection = {
         {
           label: 'People',
           href: resolve('members/people'),
-          route: 'GET /api/v1/users',
-          controlPlane: true
+          route: 'GET /api/v1/users'
         },
         {
           label: 'Invitations',
           href: resolve('members/invitations'),
-          route: 'GET /api/v1/invitations',
-          controlPlane: true
+          route: 'GET /api/v1/invitations'
         },
         {
           label: 'Sessions',
           href: resolve('members/sessions'),
-          route: 'GET /api/v1/sessions',
-          controlPlane: true
+          route: 'GET /api/v1/sessions'
         }
       ]
     },
@@ -63,8 +57,7 @@ export const ACCESS_SECTION: NavigationSection = {
         {
           label: 'Single sign-on',
           href: resolve('identity/sso'),
-          route: 'GET /api/v1/oidc/configuration',
-          controlPlane: true
+          route: 'GET /api/v1/oidc/configuration'
         },
         {
           label: 'Directory sync',
@@ -79,8 +72,7 @@ export const ACCESS_SECTION: NavigationSection = {
         {
           label: 'Management tokens',
           href: resolve('identity/tokens'),
-          route: 'GET /api/v1/management-tokens',
-          controlPlane: true
+          route: 'GET /api/v1/management-tokens'
         }
       ]
     }

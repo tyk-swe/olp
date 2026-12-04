@@ -45,7 +45,7 @@ export function settingLabel(key: string): string {
 
 export function settingHelp(
   key: string,
-  capabilities: { limitsEnforced: boolean; retentionEnforced: boolean }
+  capabilities: { limitsEnforced: boolean }
 ): string {
   switch (key) {
     case 'trace_url_template':
@@ -62,7 +62,7 @@ export function settingHelp(
         : 'Saved for later. Request limits aren’t enforced on this installation yet.';
   }
   if (isRetentionKey(key))
-    return capabilities.retentionEnforced
+    return capabilities.limitsEnforced
       ? `Older records are deleted. Hourly totals are always kept. Between ${RETENTION_MIN_DAYS} and ${RETENTION_MAX_DAYS} days.`
       : 'Saved for later. Automatic cleanup isn’t enabled on this installation yet.';
   return '';

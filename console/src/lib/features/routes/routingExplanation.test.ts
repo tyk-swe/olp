@@ -116,26 +116,36 @@ describe('routing explanations', () => {
     });
   });
 
-  it('includes excluded targets and lets simulation verdicts override decisions', () => {
+  it('formats simulation targets from provider_name and decision', () => {
     const included: Schemas['RouteSimulationTargetResponse'] = {
-      target_id: 'target-a',
-      provider_id: 'provider-a',
       provider_name: 'Provider A',
-      provider_model: 'model-a',
-      eligible: false,
-      reason: 'policy denied',
-      priority: 5,
-      attempt: 1,
-      decision
+      decision: {
+        ...decision,
+        eligible: false,
+        reason: 'policy denied',
+        priority: 5,
+        attempt: 1
+      }
     };
     const excluded: Schemas['RouteSimulationTargetResponse'] = {
-      target_id: 'target-b',
-      provider_id: 'provider-b',
       provider_name: 'Provider B',
-      provider_model: 'model-b',
-      eligible: false,
-      reason: 'not selected',
-      priority: 3
+      decision: {
+        ...decision,
+        target_id: 'target-b',
+        provider_id: 'provider-b',
+        upstream_model: 'model-b',
+        credential_slot_id: null,
+        eligible: false,
+        reason: 'not selected',
+        priority: 3,
+        attempt: null,
+        estimated_input_tokens: null,
+        selector: null,
+        shadow: false,
+        unhealthy: false,
+        headroom: null,
+        bounded_cost_fallback_reason: null
+      }
     };
     expect(simulationRows([included, excluded])).toMatchObject([
       {

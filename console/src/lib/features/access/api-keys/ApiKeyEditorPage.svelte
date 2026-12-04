@@ -1,6 +1,5 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { apiKeyKeys } from '#lib/domain/api-keys/apiKeyKeys.js';
   import { overviewKeys } from '#lib/features/overview/index.js';
   import { goto } from '$app/navigation';
@@ -28,7 +27,6 @@
   import type { Component } from 'svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
-  const services = useServiceCapabilities();
   const write = useMutation();
 
   let {
@@ -128,9 +126,7 @@
                 : {})
             };
           notify(
-            services.gatewayAvailable
-              ? `Saved ${keyName}. Gateways pick up the change within a few seconds.`
-              : `Saved ${keyName}`
+            `Saved ${keyName}. Gateways pick up the change within a few seconds.`
           );
           await refreshSaved(current);
         },
@@ -189,7 +185,7 @@
   />
 {/if}
 
-{#if editing && services.gatewayAvailable}<RoutingPolicyEditor
+{#if editing}<RoutingPolicyEditor
     scope="api-key"
     id={editing.id}
     resourceEtag={editing.etag}

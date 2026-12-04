@@ -127,9 +127,7 @@ export type PublicationForm = {
   project: string;
   name: string;
   tools: ToolPin[];
-  template: string;
   variables: string;
-  promptMode: 'template' | 'messages';
   messages: components['schemas']['PromptMessage'][];
   temperature: string;
   topP: string;
@@ -164,16 +162,10 @@ export function publicationForm(
     project: d?.project_id ?? '',
     name: d?.name ?? '',
     tools: (d?.toolset?.tools ?? []).map((tool) => ({ ...tool })),
-    template: d?.prompt?.template ?? '',
-    variables: (
-      d?.prompt?.variable_schema?.required ??
-      d?.prompt?.variables ??
-      []
-    ).join(', '),
-    promptMode: d?.prompt?.messages?.length ? 'messages' : 'template',
+    variables: (d?.prompt?.variable_schema?.required ?? []).join(', '),
     messages: d?.prompt?.messages?.length
       ? d.prompt.messages.map((message) => ({ ...message }))
-      : [{ role: 'user', content: d?.prompt?.template ?? '' }],
+      : [{ role: 'user', content: '' }],
     temperature: d?.prompt?.default_parameters?.temperature?.toString() ?? '',
     topP: d?.prompt?.default_parameters?.top_p?.toString() ?? '',
     maxOutputTokens:
@@ -230,29 +222,18 @@ export function publicationInput(
         ? { max_output_tokens: Number(form.maxOutputTokens) }
         : {})
     };
-    const prompt: NonNullable<Draft['prompt']> =
-      form.promptMode === 'messages'
-        ? {
-            messages: form.messages.map((message) => ({ ...message })),
-            variable_schema: {
-              type: 'object',
-              properties: Object.fromEntries(
-                names.map((name) => [name, { type: 'string' as const }])
-              ),
-              required: names,
-              additionalProperties: false
-            },
-            ...(Object.keys(defaults).length
-              ? { default_parameters: defaults }
-              : {})
-          }
-        : {
-            template: form.template,
-            variables: names,
-            ...(Object.keys(defaults).length
-              ? { default_parameters: defaults }
-              : {})
-          };
+    const prompt: NonNullable<Draft['prompt']> = {
+      messages: form.messages.map((message) => ({ ...message })),
+      variable_schema: {
+        type: 'object',
+        properties: Object.fromEntries(
+          names.map((name) => [name, { type: 'string' as const }])
+        ),
+        required: names,
+        additionalProperties: false
+      },
+      ...(Object.keys(defaults).length ? { default_parameters: defaults } : {})
+    };
     return { ...base, prompt };
   }
   return {

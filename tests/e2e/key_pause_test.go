@@ -30,7 +30,11 @@ func TestPausedAPIKeyRefusesEverySecretUntilResume(t *testing.T) {
 			"operation": "generation", "surface": "openai", "mode": "unary", "api_key_id": id,
 		}, nil, http.StatusOK)
 		targets := items(sim["targets"])
-		if len(targets) != 1 || targets[0]["eligible"] != eligible || !eligible && targets[0]["reason"] != "api_key_not_authorized" {
+		if len(targets) != 1 {
+			t.Fatalf("simulation targets = %v, want one with eligible=%t", targets, eligible)
+		}
+		decision, ok := targets[0]["decision"].(map[string]any)
+		if !ok || decision["eligible"] != eligible || !eligible && decision["reason"] != "api_key_not_authorized" {
 			t.Fatalf("simulation targets = %v, want one with eligible=%t", targets, eligible)
 		}
 	}

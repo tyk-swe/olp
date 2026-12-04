@@ -118,23 +118,6 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	}, nil
 }
 
-func (policy AdmissionLimits) ValidateAndNormalize() error {
-	normalized, err := policy.Normalized()
-	if err != nil {
-		return err
-	}
-	if policy.DailyCostLimit != nil {
-		*policy.DailyCostLimit = *normalized.DailyCostLimit
-	}
-	if policy.MonthlyCostLimit != nil {
-		*policy.MonthlyCostLimit = *normalized.MonthlyCostLimit
-	}
-	if policy.WeeklyCostLimit != nil {
-		*policy.WeeklyCostLimit = *normalized.WeeklyCostLimit
-	}
-	return nil
-}
-
 func (p *EndUserPolicy) ValidateAndNormalize() error {
 	if p == nil {
 		return nil

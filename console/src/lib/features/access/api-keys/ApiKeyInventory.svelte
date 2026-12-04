@@ -303,7 +303,6 @@
     items={keys.data?.items ?? []}
     {canManage}
     limitsEnforced={services.limitsEnforced}
-    gatewayAvailable={services.gatewayAvailable}
     busy={busy || keys.isPlaceholderData}
     refreshing={keys.isPlaceholderData}
     {busyKey}

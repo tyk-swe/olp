@@ -114,7 +114,6 @@ describe('publication configuration', () => {
       ...publicationForm(),
       project: id,
       name: 'Greeting',
-      promptMode: 'messages',
       messages: [
         { role: 'system', content: 'Help {{name}}' },
         { role: 'user', content: 'Hello {{name}}' }
@@ -161,13 +160,21 @@ describe('publication configuration', () => {
     Object.assign(form, {
       project: id,
       name: ' Greeting ',
-      template: 'Hello {{name}}',
+      messages: [{ role: 'user', content: 'Hello {{name}}' }],
       variables: 'name'
     });
     expect(publicationInput('prompts', form)).toEqual({
       project_id: id,
       name: 'Greeting',
-      prompt: { template: 'Hello {{name}}', variables: ['name'] }
+      prompt: {
+        messages: [{ role: 'user', content: 'Hello {{name}}' }],
+        variable_schema: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: false
+        }
+      }
     });
     form.toolsetRevisions = `${id},\n${id}`;
     const agent = publicationInput('agents', form);
@@ -307,7 +314,7 @@ describe('publication editor boundaries', () => {
       project: '',
       name: '',
       tools: [],
-      template: '',
+      messages: [{ role: 'user', content: '' }],
       variables: '',
       protocol: 'a2a-1.0.0',
       endpoint: '',
@@ -320,62 +327,60 @@ describe('publication editor boundaries', () => {
     });
   });
 
-  it.each(['a2a-0.3.0', 'a2a-1.0.0'] as const)(
-    'round trips %s agent bindings and trims edited identifiers',
-    (protocol) => {
-      const draft: Publication['draft'] = {
-        project_id: id,
-        name: 'Agent',
-        agent: {
-          protocol,
-          endpoint: 'https://agent.example.test',
-          card_digest: 'catalog',
-          pricing_revision_id: 'price-revision',
-          max_cost: '12.34',
-          message_price: '1.50',
-          toolset_revisions: ['tool-a', 'tool-b'],
-          route_revisions: ['route-a', 'route-b']
-        }
-      };
-      const current: Publication = {
-        id,
-        project_id: id,
-        kind: 'agent',
-        name: 'Agent',
-        etag: id,
-        revision_id: id,
-        retired: false,
-        draft
-      };
-      const form = publicationForm(current);
-      expect(publicationInput('agents', form)).toEqual(draft);
-      const edited = {
-        ...form,
-        name: ' Edited ',
-        endpoint: ' https://other.example.test ',
-        cardDigest: ' new-catalog ',
-        pricingRevision: ' new-pricing ',
-        maxCost: ' 0.25 ',
-        messagePrice: ' 0 ',
-        toolsetRevisions: ' tool-c,\ntool-d ',
-        routeRevisions: ' route-c\t route-d '
-      };
-      expect(publicationInput('agents', edited)).toEqual({
-        project_id: id,
-        name: 'Edited',
-        agent: {
-          protocol,
-          endpoint: 'https://other.example.test',
-          card_digest: 'new-catalog',
-          pricing_revision_id: 'new-pricing',
-          max_cost: '0.25',
-          message_price: '0',
-          toolset_revisions: ['tool-c', 'tool-d'],
-          route_revisions: ['route-c', 'route-d']
-        }
-      });
-    }
-  );
+  it('round trips a2a-1.0.0 agent bindings and trims edited identifiers', () => {
+    const protocol = 'a2a-1.0.0' as const;
+    const draft: Publication['draft'] = {
+      project_id: id,
+      name: 'Agent',
+      agent: {
+        protocol,
+        endpoint: 'https://agent.example.test',
+        card_digest: 'catalog',
+        pricing_revision_id: 'price-revision',
+        max_cost: '12.34',
+        message_price: '1.50',
+        toolset_revisions: ['tool-a', 'tool-b'],
+        route_revisions: ['route-a', 'route-b']
+      }
+    };
+    const current: Publication = {
+      id,
+      project_id: id,
+      kind: 'agent',
+      name: 'Agent',
+      etag: id,
+      revision_id: id,
+      retired: false,
+      draft
+    };
+    const form = publicationForm(current);
+    expect(publicationInput('agents', form)).toEqual(draft);
+    const edited = {
+      ...form,
+      name: ' Edited ',
+      endpoint: ' https://other.example.test ',
+      cardDigest: ' new-catalog ',
+      pricingRevision: ' new-pricing ',
+      maxCost: ' 0.25 ',
+      messagePrice: ' 0 ',
+      toolsetRevisions: ' tool-c,\ntool-d ',
+      routeRevisions: ' route-c\t route-d '
+    };
+    expect(publicationInput('agents', edited)).toEqual({
+      project_id: id,
+      name: 'Edited',
+      agent: {
+        protocol,
+        endpoint: 'https://other.example.test',
+        card_digest: 'new-catalog',
+        pricing_revision_id: 'new-pricing',
+        max_cost: '0.25',
+        message_price: '0',
+        toolset_revisions: ['tool-c', 'tool-d'],
+        route_revisions: ['route-c', 'route-d']
+      }
+    });
+  });
 
   it('keeps an omitted agent message price absent and includes a declared price for new agents', () => {
     const form = publicationForm();
@@ -424,8 +429,16 @@ describe('publication editor boundaries', () => {
       project_id: id,
       name: 'Prompt',
       prompt: {
-        template: 'Hello {{name}} in {{language}}',
-        variables: ['name', 'language']
+        messages: [{ role: 'user', content: 'Hello {{name}} in {{language}}' }],
+        variable_schema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            language: { type: 'string' }
+          },
+          required: ['name', 'language'],
+          additionalProperties: false
+        }
       }
     };
     const current: Publication = {
@@ -444,37 +457,8 @@ describe('publication editor boundaries', () => {
       publicationInput('prompts', {
         ...form,
         variables: ' , name,\n\tlanguage , '
-      }).prompt?.variables
+      }).prompt?.variable_schema.required
     ).toEqual(['name', 'language']);
-  });
-
-  it('preserves a legacy template when switching to structured messages', () => {
-    const current: Publication = {
-      id,
-      project_id: id,
-      kind: 'prompt',
-      name: 'Prompt',
-      etag: id,
-      revision_id: id,
-      retired: false,
-      draft: {
-        project_id: id,
-        name: 'Prompt',
-        prompt: {
-          template: 'Hello {{name}}',
-          variables: ['name'],
-          messages: []
-        }
-      }
-    };
-    const converted = publicationInput('prompts', {
-      ...publicationForm(current),
-      promptMode: 'messages'
-    });
-    expect(converted.prompt?.messages).toEqual([
-      { role: 'user', content: 'Hello {{name}}' }
-    ]);
-    expect(converted.prompt?.variable_schema?.required).toEqual(['name']);
   });
 
   it('allows a catalog member when other certified tools have different names', async () => {
@@ -600,7 +584,7 @@ it('compiles publication actions without carrying form credentials into publicat
     ...publicationForm(),
     project: id,
     name: 'Prompt',
-    template: 'Original'
+    messages: [{ role: 'user', content: 'Original' }]
   });
   const current: Publication = {
     id,
@@ -616,7 +600,10 @@ it('compiles publication actions without carrying form credentials into publicat
     kind: 'prompts',
     current,
     action: 'publish',
-    form: { ...publicationForm(current), template: 'Unsaved' },
+    form: {
+      ...publicationForm(current),
+      messages: [{ role: 'user', content: 'Unsaved' }]
+    },
     credential: 'private-bearer',
     entraClientSecret: 'private-client-secret',
     removeCredential: false,
@@ -643,5 +630,16 @@ it('compiles publication actions without carrying form credentials into publicat
   const saved = publicationCommand({ ...edits, action: 'save' });
   expect(
     saved.ok && saved.command.action === 'update' && saved.command.input
-  ).toEqual({ ...draft, prompt: { template: 'Unsaved', variables: [] } });
+  ).toEqual({
+    ...draft,
+    prompt: {
+      messages: [{ role: 'user', content: 'Unsaved' }],
+      variable_schema: {
+        type: 'object',
+        properties: {},
+        required: [],
+        additionalProperties: false
+      }
+    }
+  });
 });

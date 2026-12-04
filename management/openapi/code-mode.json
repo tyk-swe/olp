@@ -3132,7 +3132,7 @@
             "schema": {
               "$ref": "#/components/schemas/CodeClientPlatform"
             },
-            "description": "Developer platform, defaulting to linux for backward-compatible POSIX shell output."
+            "description": "Developer platform, defaulting to linux."
           }
         ],
         "responses": {
@@ -5573,21 +5573,6 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
-          "remaining_percent": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0,
-            "maximum": 100
-          },
-          "resets_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
           "observed_at": {
             "type": "string",
             "format": "date-time"
@@ -5596,8 +5581,6 @@
         "required": [
           "remaining_tokens",
           "remaining_requests",
-          "remaining_percent",
-          "resets_at",
           "observed_at"
         ]
       },

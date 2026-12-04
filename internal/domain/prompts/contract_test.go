@@ -9,14 +9,6 @@ import (
 
 func TestDefinitionValidationEnforcesSchemaMessageRolesAndVariableCoverage(t *testing.T) {
 	t.Parallel()
-	legacy := Definition{
-		Template:  "Hello {{user_name}}, welcome to {{topic}}.",
-		Variables: []string{"user_name", "topic"},
-	}
-	if err := legacy.Validate(); err != nil {
-		t.Fatalf("valid legacy prompt rejected: %v", err)
-	}
-
 	temp := 0.7
 	topP := 0.9
 	maxOut := int64(512)
@@ -49,49 +41,48 @@ func TestDefinitionValidationEnforcesSchemaMessageRolesAndVariableCoverage(t *te
 	nan := math.NaN()
 	tooHighTemp := 2.1
 	zeroTokens := int64(0)
+	emptySchema := &VariableSchema{Type: "object", Properties: map[string]VariableProperty{}, Required: []string{}}
+	nameSchema := &VariableSchema{Type: "object", Properties: map[string]VariableProperty{"name": {Type: "string"}}, Required: []string{"name"}}
 	invalidDefs := map[string]Definition{
-		"messages combined with legacy template": {
-			Template:       "hi",
-			Messages:       []Message{{Role: "user", Content: "hi"}},
-			VariableSchema: &VariableSchema{Type: "object"},
+		"empty messages": {
+			VariableSchema: emptySchema,
 		},
 		"messages without variable_schema": {
 			Messages: []Message{{Role: "user", Content: "hi"}},
-		},
-		"variable_schema combined with legacy variables": {
-			Template:       "hi {{x}}",
-			Variables:      []string{"x"},
-			VariableSchema: &VariableSchema{Type: "object", Properties: map[string]VariableProperty{"x": {Type: "string"}}, Required: []string{"x"}},
 		},
 		"system message after first turn": {
 			Messages: []Message{
 				{Role: "user", Content: "hi"},
 				{Role: "system", Content: "late system"},
 			},
-			VariableSchema: &VariableSchema{Type: "object"},
+			VariableSchema: emptySchema,
 		},
-		"undeclared placeholder in template": {
-			Template:  "Hello {{undeclared}}",
-			Variables: []string{},
+		"undeclared placeholder in message": {
+			Messages:       []Message{{Role: "user", Content: "Hello {{undeclared}}"}},
+			VariableSchema: emptySchema,
 		},
 		"declared variable never referenced": {
-			Template:  "Static prompt",
-			Variables: []string{"unused"},
+			Messages:       []Message{{Role: "user", Content: "Static prompt"}},
+			VariableSchema: nameSchema,
 		},
 		"unclosed opening braces": {
-			Template:  "Hello {{name",
-			Variables: []string{"name"},
+			Messages:       []Message{{Role: "user", Content: "Hello {{name"}},
+			VariableSchema: nameSchema,
 		},
 		"stray closing braces": {
-			Template:  "Hello }} world {{name}}",
-			Variables: []string{"name"},
+			Messages:       []Message{{Role: "user", Content: "Hello }} world {{name}}"}},
+			VariableSchema: nameSchema,
 		},
 		"duplicate variable names": {
-			Template:  "Hello {{name}}",
-			Variables: []string{"name", "name"},
+			Messages: []Message{{Role: "user", Content: "Hello {{name}}"}},
+			VariableSchema: &VariableSchema{
+				Type:       "object",
+				Properties: map[string]VariableProperty{"name": {Type: "string"}},
+				Required:   []string{"name", "name"},
+			},
 		},
 		"additionalProperties allowed in schema": {
-			Template: "Hello {{name}}",
+			Messages: []Message{{Role: "user", Content: "Hello {{name}}"}},
 			VariableSchema: &VariableSchema{
 				Type:                 "object",
 				Properties:           map[string]VariableProperty{"name": {Type: "string"}},
@@ -100,15 +91,18 @@ func TestDefinitionValidationEnforcesSchemaMessageRolesAndVariableCoverage(t *te
 			},
 		},
 		"NaN temperature": {
-			Template:          "Hi",
+			Messages:          []Message{{Role: "user", Content: "Hi"}},
+			VariableSchema:    emptySchema,
 			DefaultParameters: &Parameters{Temperature: &nan},
 		},
 		"temperature above 2": {
-			Template:          "Hi",
+			Messages:          []Message{{Role: "user", Content: "Hi"}},
+			VariableSchema:    emptySchema,
 			DefaultParameters: &Parameters{Temperature: &tooHighTemp},
 		},
 		"zero max_output_tokens": {
-			Template:          "Hi",
+			Messages:          []Message{{Role: "user", Content: "Hi"}},
+			VariableSchema:    emptySchema,
 			DefaultParameters: &Parameters{MaxOutputTokens: &zeroTokens},
 		},
 	}
@@ -159,10 +153,5 @@ func TestRenderMessagesPreventsSecondPassInjectionAndEnforcesCumulativeLimit(t *
 
 	if _, err := def.RenderMessages(map[string]string{"a": strings.Repeat("x", 20), "b": strings.Repeat("y", 20)}, 30); !errors.Is(err, ErrRenderTooLarge) {
 		t.Fatalf("cumulative limit error = %v, want ErrRenderTooLarge", err)
-	}
-
-	legacy := Definition{Template: "Hi {{x}}", Variables: []string{"x"}}
-	if _, err := legacy.RenderMessages(map[string]string{"x": strings.Repeat("z", MaxTemplateBytes)}, MaxTemplateBytes*2); !errors.Is(err, ErrTemplate) {
-		t.Fatalf("legacy MaxTemplateBytes overflow error = %v, want ErrTemplate", err)
 	}
 }

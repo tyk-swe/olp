@@ -963,7 +963,7 @@ func TestTranslatedCodexAdmissionUsesPublishedModelLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			key := codeKeyFixture{authority: keyauthority.Authority{ID: keyID, LookupID: "lookup_code_key", ProjectID: &route.ProjectID, Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, TokensPerMinute: tc.callerTPM}}}
-			ledger := &fakeCodeLedger{admitPermit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt"}, Account: codemode.Account{ID: "account", ProviderID: provider, Principal: "principal"}, Pin: codemode.Pin{AccountID: "account", Principal: "principal"}, Authority: key.authority}}
+			ledger := &fakeCodeLedger{admitPermit: codesessions.Permit{Attempt: codemode.Attempt{ID: "attempt"}, Account: codemode.Account{ID: "account", ProviderID: provider, Principal: "principal"}, Pin: codemode.Pin{AccountID: "account", Principal: "principal", TargetModel: model}, Authority: key.authority}}
 			log := slog.New(slog.DiscardHandler)
 			runner, err := scripts.NewRunner(translatedCodeRateCommander{}, "olp:test")
 			if err != nil {

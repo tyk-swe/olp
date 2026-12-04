@@ -4,8 +4,7 @@ import type { NavigationItem } from './types.js';
 export const OVERVIEW: NavigationItem = {
   label: 'Overview',
   href: resolve(''),
-  icon: 'overview',
-  controlPlane: true
+  icon: 'overview'
 };
 
 export const PLAYGROUND: NavigationItem = {
@@ -24,20 +23,17 @@ export const SETTINGS: NavigationItem = {
     {
       label: 'General',
       href: resolve('settings/general'),
-      route: 'GET /api/v1/settings',
-      controlPlane: true
+      route: 'GET /api/v1/settings'
     },
     {
       label: 'Sign-in & security',
       href: resolve('settings/security'),
-      route: 'GET /api/v1/settings',
-      controlPlane: true
+      route: 'GET /api/v1/settings'
     },
     {
       label: 'Data retention',
       href: resolve('settings/retention'),
-      route: 'GET /api/v1/settings',
-      controlPlane: true
+      route: 'GET /api/v1/settings'
     },
     {
       label: 'Default routing',
@@ -47,8 +43,7 @@ export const SETTINGS: NavigationItem = {
     {
       label: 'Import & export',
       href: resolve('settings/configuration'),
-      route: 'GET /api/v1/configuration/export',
-      controlPlane: true
+      route: 'GET /api/v1/configuration/export'
     }
   ]
 };
@@ -56,6 +51,5 @@ export const SETTINGS: NavigationItem = {
 export const PROFILE: NavigationItem = {
   label: 'Your profile',
   href: resolve('settings/profile'),
-  icon: 'access',
-  controlPlane: true
+  icon: 'access'
 };

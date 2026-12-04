@@ -24,7 +24,7 @@ func transportOf(flat wire) Transport {
 	if flat.transport == routing.MCPStdio {
 		return Stdio{Binding: ptr.Value(flat.stdio)}
 	}
-	return HTTP{Endpoint: flat.endpoint, SSE: flat.transport == routing.MCPLegacySSE, OAuth: flat.oauth, Delegation: flat.delegation, Bearer: flat.bearer}
+	return HTTP{Endpoint: flat.endpoint, OAuth: flat.oauth, Delegation: flat.delegation, Bearer: flat.bearer}
 }
 
 func flatten(transport Transport) wire {
@@ -32,16 +32,9 @@ func flatten(transport Transport) wire {
 	case Stdio:
 		return wire{transport: routing.MCPStdio, stdio: &transport.Binding}
 	case HTTP:
-		return wire{transport: transport.mode(), endpoint: transport.Endpoint, oauth: transport.OAuth, delegation: transport.Delegation, bearer: transport.Bearer}
+		return wire{transport: routing.MCPStreamableHTTP, endpoint: transport.Endpoint, oauth: transport.OAuth, delegation: transport.Delegation, bearer: transport.Bearer}
 	}
 	return wire{}
-}
-
-func (h HTTP) mode() routing.MCPTransport {
-	if h.SSE {
-		return routing.MCPLegacySSE
-	}
-	return routing.MCPStreamableHTTP
 }
 
 func Render(servers []Server) *[]contract.ConfigurationMCPServer {

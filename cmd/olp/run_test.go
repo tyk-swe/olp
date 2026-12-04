@@ -31,8 +31,6 @@ func TestControlNeverAnswersConsumerProtocolPathsWithTheConsole(t *testing.T) {
 	reservePublicPaths(public, Control)
 	for _, request := range []struct{ method, path string }{
 		{http.MethodPost, "/mcp?toolset_id=ts"},
-		{http.MethodGet, "/mcp/sse?toolset_id=ts"},
-		{http.MethodPost, "/mcp/messages?session_id=s"},
 		{http.MethodPost, "/a2a/agent"},
 		{http.MethodGet, "/a2a/agent/.well-known/agent-card.json"},
 	} {

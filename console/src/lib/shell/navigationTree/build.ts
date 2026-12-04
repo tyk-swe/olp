@@ -126,7 +126,6 @@ export const BUILD_SECTION: NavigationSection = {
       href: resolve('plugins'),
       icon: 'plugin',
       route: 'GET /api/v1/plugins',
-      controlPlane: true,
       description: 'Extensions that add providers, guardrails and tools'
     }
   ]

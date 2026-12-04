@@ -106,13 +106,14 @@
       <dt>Provider-reported allowance</dt>
       <dd>
         {#if account.allowance}
-          {#each [{ label: 'Tokens', value: account.allowance.remaining_tokens, observation: account.allowance.token_observation ?? account.allowance }, { label: 'Requests', value: account.allowance.remaining_requests, observation: account.allowance.request_observation ?? account.allowance }] as count (count.label)}
+          {#each [{ label: 'Tokens', value: account.allowance.remaining_tokens, observation: account.allowance.token_observation }, { label: 'Requests', value: account.allowance.remaining_requests, observation: account.allowance.request_observation }] as count (count.label)}
             {#if count.value != null}
               <p>
                 {count.label}: {tokenCount(count.value)} · Observed {formatDate(
-                  count.observation.observed_at
+                  count.observation?.observed_at ??
+                    account.allowance.observed_at
                 )}
-                {#if count.observation.resets_at}
+                {#if count.observation?.resets_at}
                   · Resets {formatDate(count.observation.resets_at)}
                 {/if}
               </p>
@@ -133,15 +134,6 @@
                 {/if}
               </p>
             {/each}
-          {:else if account.allowance.remaining_percent != null}
-            <p>
-              {account.allowance.remaining_percent}% remaining · Observed {formatDate(
-                account.allowance.observed_at
-              )}
-              {#if account.allowance.resets_at}
-                · Resets {formatDate(account.allowance.resets_at)}
-              {/if}
-            </p>
           {/if}
         {:else}
           No provider observation yet

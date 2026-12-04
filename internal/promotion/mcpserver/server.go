@@ -38,7 +38,6 @@ type Stdio struct{ Binding routing.MCPStdioBinding }
 
 type HTTP struct {
 	Endpoint   string
-	SSE        bool
 	OAuth      *routing.MCPOAuth
 	Delegation *routing.MCPDelegation
 	Bearer     *promotion.Ref

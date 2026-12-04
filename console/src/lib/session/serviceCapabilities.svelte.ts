@@ -12,12 +12,6 @@ export function useServiceCapabilities() {
     get localLoginEnabled() {
       return capabilities.data?.local_login_enabled === true;
     },
-    get gatewayAvailable() {
-      return (
-        capabilities.data !== undefined &&
-        capabilities.data.gateway_available !== false
-      );
-    },
     get managementNetworkRestricted() {
       return capabilities.data?.management_network_restricted === true;
     },
@@ -25,15 +19,6 @@ export function useServiceCapabilities() {
       return (
         capabilities.data !== undefined &&
         capabilities.data.limits_enforced !== false
-      );
-    },
-    get notificationsActive() {
-      return capabilities.data?.notifications_active === true;
-    },
-    get retentionEnforced() {
-      return (
-        capabilities.data !== undefined &&
-        capabilities.data.retention_enforced !== false
       );
     },
     get pending() {

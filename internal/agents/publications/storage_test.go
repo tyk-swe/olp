@@ -30,8 +30,11 @@ func (row revisionRow) Scan(dest ...any) error { *dest[0].(*string) = string(row
 func TestSavingAndPublishingOwnTheirDrafts(t *testing.T) {
 	project := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
 	priorRevision := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608"
-	current := agentcontract.Publication{ID: project, ProjectID: project, Kind: "prompt", Name: "greeting", ETag: "original", RevisionID: &priorRevision, Draft: agentcontract.Draft{ProjectID: project, Name: "greeting", Prompt: &prompts.Definition{Template: "Hello {{name}}", Variables: []string{"name"}}}}
-	input := agentcontract.Draft{ProjectID: project, Name: "welcome", Prompt: &prompts.Definition{Template: "Welcome {{name}}", Variables: []string{"name"}}}
+	nameSchema := func() *prompts.VariableSchema {
+		return &prompts.VariableSchema{Type: "object", Properties: map[string]prompts.VariableProperty{"name": {Type: "string"}}, Required: []string{"name"}}
+	}
+	current := agentcontract.Publication{ID: project, ProjectID: project, Kind: "prompt", Name: "greeting", ETag: "original", RevisionID: &priorRevision, Draft: agentcontract.Draft{ProjectID: project, Name: "greeting", Prompt: &prompts.Definition{Messages: []prompts.Message{{Role: "user", Content: "Hello {{name}}"}}, VariableSchema: nameSchema()}}}
+	input := agentcontract.Draft{ProjectID: project, Name: "welcome", Prompt: &prompts.Definition{Messages: []prompts.Message{{Role: "user", Content: "Welcome {{name}}"}}, VariableSchema: nameSchema()}}
 	tx := publicationTx{revision: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50609"}
 	saved, err := publications.SaveDraft(t.Context(), tx, "actor", &current, "prompt", input, nil)
 	if err != nil {
@@ -50,12 +53,12 @@ func TestSavingAndPublishingOwnTheirDrafts(t *testing.T) {
 	if *published.RevisionID != tx.revision || *saved.RevisionID != priorRevision || published.ETag == saved.ETag {
 		t.Fatal("publishing did not return the new revision independently")
 	}
-	published.Draft.Prompt.Variables[0] = "changed"
-	if saved.Draft.Prompt.Variables[0] != "name" || input.Prompt.Variables[0] != "name" {
+	published.Draft.Prompt.VariableSchema.Required[0] = "changed"
+	if saved.Draft.Prompt.VariableSchema.Required[0] != "name" || input.Prompt.VariableSchema.Required[0] != "name" {
 		t.Fatal("published and editable drafts share mutable state")
 	}
-	input.Prompt.Variables[0] = "different"
-	if saved.Draft.Prompt.Variables[0] != "name" {
+	input.Prompt.VariableSchema.Required[0] = "different"
+	if saved.Draft.Prompt.VariableSchema.Required[0] != "name" {
 		t.Fatal("saved draft retained caller-owned input")
 	}
 }

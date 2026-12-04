@@ -58,10 +58,7 @@
   const pricingPagination = $state(emptyCursorHistory());
 
   const providerVendors = createQuery(providerQueries.vendors);
-  const providerKinds = createQuery(() => ({
-    ...providerQueries.kinds(),
-    enabled: services.gatewayAvailable
-  }));
+  const providerKinds = createQuery(providerQueries.kinds);
 
   $effect(() => {
     if (!form.providerKind && providerKinds.data?.[0])
@@ -110,149 +107,145 @@
   }
 </script>
 
-{#if services.gatewayAvailable}
-  <section aria-labelledby="pricing-title">
-    <h2 class="sr-only" id="pricing-title">Pricing revisions</h2>
-    <p class="section-help">
-      Prices are exact decimals, and a missing price stays visibly unpriced
-      instead of counting as zero. An empty cached input rate bills cached
-      tokens at the full input rate.
-    </p>
-    {#if !canEditPricing}<ReadOnlyNote>
-        Your role can view pricing revisions but not create them.
-      </ReadOnlyNote>{/if}
-    {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
-    <PricingRevisionForm
-      bind:form
-      canEdit={canEditPricing}
-      busy={create.busy}
-      limitsEnforced={services.limitsEnforced}
-      kindsPending={providerKinds.isPending}
-      kindsError={providerKinds.isError}
-      kinds={providerKinds.data ?? []}
-      vendors={providerVendors.data ?? []}
-      onSubmit={addPricing}
-    />
+<section aria-labelledby="pricing-title">
+  <h2 class="sr-only" id="pricing-title">Pricing revisions</h2>
+  <p class="section-help">
+    Prices are exact decimals, and a missing price stays visibly unpriced
+    instead of counting as zero. An empty cached input rate bills cached tokens
+    at the full input rate.
+  </p>
+  {#if !canEditPricing}<ReadOnlyNote>
+      Your role can view pricing revisions but not create them.
+    </ReadOnlyNote>{/if}
+  {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
+  <PricingRevisionForm
+    bind:form
+    canEdit={canEditPricing}
+    busy={create.busy}
+    limitsEnforced={services.limitsEnforced}
+    kindsPending={providerKinds.isPending}
+    kindsError={providerKinds.isError}
+    kinds={providerKinds.data ?? []}
+    vendors={providerVendors.data ?? []}
+    onSubmit={addPricing}
+  />
 
-    {#if services.pending}
-      <Skeleton label="Loading installation capabilities…" />
-    {:else if services.error}<Callout tone="danger">
-        Installation capabilities are unavailable, so pricing revisions cannot
-        be listed.
-        {#snippet actions()}<button
-            class="button button-secondary"
-            type="button"
-            onclick={() => services.retry()}
-          >
-            Try again
-          </button>{/snippet}
-      </Callout>
-    {:else if !services.limitsEnforced}<EmptyState
-        title="Pricing revisions unavailable"
-      >
-        Pricing revisions become available once limits and accounting are
-        enforced by this installation.
-      </EmptyState>
-    {:else}
-      <QueryView
-        query={pricing}
-        loading="Loading revisions…"
-        failure={errorMessage(pricing.error)}
-        retryLabel="Try again"
-        updating={pricing.isPlaceholderData}
-        emptyWhen={!pricing.isPlaceholderData &&
-          pricing.data?.items.length === 0 &&
-          pricingPagination.history.length === 0}
-      >
-        {#snippet empty()}
-          <EmptyState title="No pricing revisions">
-            Usage cost will be marked unpriced.
-          </EmptyState>
-        {/snippet}
-        <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
-          {#each pricing.data?.items ?? [] as revision (revision.id)}
-            <details class="card">
-              <summary>
-                <span>
-                  <strong>Revision {revision.revision}</strong><small>
-                    Effective {formatDate(revision.effective_at)}
-                  </small><small>
-                    Created {formatDate(revision.created_at)} by
-                    <span class="mono">{revision.created_by}</span>
-                  </small>{#if revision.source_name}<small>
-                      Published from
-                      <span class="mono">{revision.source_name}</span>
-                    </small>{/if}
-                </span><span class="badge">
-                  {revision.prices.length} entries
-                </span>
-              </summary>
-              <ScrollTable label={`Prices in revision ${revision.revision}`}>
-                <table class="data-table">
-                  <caption class="sr-only">
-                    Prices in revision {revision.revision}
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Provider / model</th><th scope="col">
-                        Operation
-                      </th><th scope="col">Input / million</th><th scope="col">
-                        Cached input / million
-                      </th><th scope="col">Cache write / million</th><th
-                        scope="col"
-                      >
-                        Write 5m / million
-                      </th><th scope="col">Write 1h / million</th><th
-                        scope="col"
-                      >
-                        Output / million
-                      </th><th scope="col">Unit</th><th scope="col">
-                        Components
-                      </th><th scope="col">Currency</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {#each revision.prices as price, priceIndex (`${price.provider_kind}:${price.model}:${price.operation}:${priceIndex}`)}<tr>
-                        <td>
-                          <strong>
-                            {price.vendor_id ?? price.provider_kind}
-                          </strong>{#if price.provider_id}<small>
-                              {price.provider_id}
-                            </small>{/if}<small>{price.model}</small>
-                        </td><td>{stateTitle(price.operation)}</td><td>
-                          {price.input_per_million ?? '—'}
-                        </td><td>
-                          {price.cached_input_per_million ?? 'Billed as input'}
-                        </td><td>
-                          {price.cache_write_input_per_million ??
-                            'Billed as input'}
-                        </td><td>
-                          {price.cache_write_5m_input_per_million ?? '—'}
-                        </td><td>
-                          {price.cache_write_1h_input_per_million ?? '—'}
-                        </td><td>{price.output_per_million ?? '—'}</td><td>
-                          {price.unit_price ?? '—'}
-                        </td><td>{extraComponents(price) || '—'}</td><td>
-                          {price.currency}
-                        </td>
-                      </tr>{/each}
-                  </tbody>
-                </table>
-              </ScrollTable>
-            </details>
-          {/each}
-        </div>
-        <CursorPagination
-          {...cursorPaginationProps(
-            pricingPagination,
-            pricing.isPlaceholderData ? null : pricing.data?.nextCursor
-          )}
-          label="Pricing revision pages"
-        />
-      </QueryView>
-    {/if}
-  </section>
-{/if}
+  {#if services.pending}
+    <Skeleton label="Loading installation capabilities…" />
+  {:else if services.error}<Callout tone="danger">
+      Installation capabilities are unavailable, so pricing revisions cannot be
+      listed.
+      {#snippet actions()}<button
+          class="button button-secondary"
+          type="button"
+          onclick={() => services.retry()}
+        >
+          Try again
+        </button>{/snippet}
+    </Callout>
+  {:else if !services.limitsEnforced}<EmptyState
+      title="Pricing revisions unavailable"
+    >
+      Pricing revisions become available once limits and accounting are enforced
+      by this installation.
+    </EmptyState>
+  {:else}
+    <QueryView
+      query={pricing}
+      loading="Loading revisions…"
+      failure={errorMessage(pricing.error)}
+      retryLabel="Try again"
+      updating={pricing.isPlaceholderData}
+      emptyWhen={!pricing.isPlaceholderData &&
+        pricing.data?.items.length === 0 &&
+        pricingPagination.history.length === 0}
+    >
+      {#snippet empty()}
+        <EmptyState title="No pricing revisions">
+          Usage cost will be marked unpriced.
+        </EmptyState>
+      {/snippet}
+      <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
+        {#each pricing.data?.items ?? [] as revision (revision.id)}
+          <details class="card">
+            <summary>
+              <span>
+                <strong>Revision {revision.revision}</strong><small>
+                  Effective {formatDate(revision.effective_at)}
+                </small><small>
+                  Created {formatDate(revision.created_at)} by
+                  <span class="mono">{revision.created_by}</span>
+                </small>{#if revision.source_name}<small>
+                    Published from
+                    <span class="mono">{revision.source_name}</span>
+                  </small>{/if}
+              </span><span class="badge">
+                {revision.prices.length} entries
+              </span>
+            </summary>
+            <ScrollTable label={`Prices in revision ${revision.revision}`}>
+              <table class="data-table">
+                <caption class="sr-only">
+                  Prices in revision {revision.revision}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Provider / model</th><th scope="col">
+                      Operation
+                    </th><th scope="col">Input / million</th><th scope="col">
+                      Cached input / million
+                    </th><th scope="col">Cache write / million</th><th
+                      scope="col"
+                    >
+                      Write 5m / million
+                    </th><th scope="col">Write 1h / million</th><th scope="col">
+                      Output / million
+                    </th><th scope="col">Unit</th><th scope="col">
+                      Components
+                    </th><th scope="col">Currency</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each revision.prices as price, priceIndex (`${price.provider_kind}:${price.model}:${price.operation}:${priceIndex}`)}<tr>
+                      <td>
+                        <strong>
+                          {price.vendor_id ?? price.provider_kind}
+                        </strong>{#if price.provider_id}<small>
+                            {price.provider_id}
+                          </small>{/if}<small>{price.model}</small>
+                      </td><td>{stateTitle(price.operation)}</td><td>
+                        {price.input_per_million ?? '—'}
+                      </td><td>
+                        {price.cached_input_per_million ?? 'Billed as input'}
+                      </td><td>
+                        {price.cache_write_input_per_million ??
+                          'Billed as input'}
+                      </td><td>
+                        {price.cache_write_5m_input_per_million ?? '—'}
+                      </td><td>
+                        {price.cache_write_1h_input_per_million ?? '—'}
+                      </td><td>{price.output_per_million ?? '—'}</td><td>
+                        {price.unit_price ?? '—'}
+                      </td><td>{extraComponents(price) || '—'}</td><td>
+                        {price.currency}
+                      </td>
+                    </tr>{/each}
+                </tbody>
+              </table>
+            </ScrollTable>
+          </details>
+        {/each}
+      </div>
+      <CursorPagination
+        {...cursorPaginationProps(
+          pricingPagination,
+          pricing.isPlaceholderData ? null : pricing.data?.nextCursor
+        )}
+        label="Pricing revision pages"
+      />
+    </QueryView>
+  {/if}
+</section>
 
 <style>
   summary .mono {
