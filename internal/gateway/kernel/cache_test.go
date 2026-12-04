@@ -392,7 +392,9 @@ func TestExactCacheUsesEffectiveChatChoiceCount(t *testing.T) {
 			t.Parallel()
 			h, memory := cacheHarness(t)
 			h.republish(func(s *routing.Snapshot, a, _ routing.Provider) {
-				a.ParameterDefaults = map[string]json.RawMessage{"n": json.RawMessage(tc.defaultN)}
+				a.OperationDefaults = map[string]connectors.DefaultSet{
+					"generation": {Dialect: "openai-chat", Values: map[string]json.RawMessage{"n": json.RawMessage(tc.defaultN)}},
+				}
 				s.Providers[a.ID] = a
 			})
 			choices := [...]string{

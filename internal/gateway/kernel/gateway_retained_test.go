@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -410,7 +411,9 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, Dependencies{Resources: resources.New(nil)})
-			h.reissue(func(provider *routing.Provider) { provider.Kind = "openai" }, nil)
+			h.reissue(func(provider *routing.Provider) {
+				provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
+			}, nil)
 			h.rt.inputs = &routinginputs.Inputs{RefreshedAt: time.Now()}
 			authority := h.rt.keys[fullKey]
 			authority.Policy.AllowProviderState = true
@@ -447,7 +450,9 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 	}
 	pool.Close()
 	h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool)})
-	h.reissue(func(provider *routing.Provider) { provider.Kind = "openai" }, nil)
+	h.reissue(func(provider *routing.Provider) {
+		provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
+	}, nil)
 	h.rt.inputs = &routinginputs.Inputs{RefreshedAt: time.Now()}
 	authority := h.rt.keys[fullKey]
 	authority.Policy.AllowProviderState = true

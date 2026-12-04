@@ -80,9 +80,7 @@ func Check(strict bool, sourceFamily wire.Format, semanticHeaders http.Header, t
 	return nil
 }
 
-// Forward applies a caller's Anthropic-Beta header to a compatible upstream
-// target, merging it with any provider-published betas on profiled connectors.
-func Forward(header http.Header, sourceFamily, encodedWire wire.Format, semanticHeaders http.Header, cfg connectors.Config) connectors.Config {
+func Forward(sourceFamily, encodedWire wire.Format, semanticHeaders http.Header, cfg connectors.Config) connectors.Config {
 	if encodedWire != sourceFamily || !isAnthropicSource(sourceFamily) || len(semanticHeaders.Values("Anthropic-Beta")) == 0 || !cfg.TakesAnthropicBeta() {
 		return cfg
 	}
@@ -92,10 +90,6 @@ func Forward(header http.Header, sourceFamily, encodedWire wire.Format, semantic
 	}
 	beta, ok := mergeFor(cfg, caller)
 	if !ok {
-		return cfg
-	}
-	if cfg.ProfileID == "" {
-		header.Set("Anthropic-Beta", beta)
 		return cfg
 	}
 	return cfg.WithSemanticHeader("Anthropic-Beta", beta)

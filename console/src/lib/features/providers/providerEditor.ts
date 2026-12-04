@@ -55,7 +55,6 @@ export function emptyProviderOptions(): NonNullable<
     vendor_id: null,
     limits: null,
     credential_headers: [],
-    parameter_defaults: {},
     models: {},
     shared_token_quotas: []
   };
@@ -69,6 +68,8 @@ export function createProviderDraft(
     configuration ?? {
       kind: spec.kind,
       auth_mode: spec.default_auth_mode,
+      profile_id: '',
+      profile_revision: '',
       endpoint: null,
       api_version: null,
       cloud_region: null,

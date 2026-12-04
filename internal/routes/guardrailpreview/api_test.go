@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -61,8 +62,12 @@ func (f fixture) api(t *testing.T, visible bool, hidden int) api {
 	snapshot := &routing.Snapshot{
 		Generation: routing.Generation{ID: f.release},
 		Guardrails: registry,
-		Providers: map[string]routing.Provider{f.provider: {ID: f.provider, RevisionID: uuid.NewString(), Name: "Preview provider", Kind: "openai",
-			Enabled: true, VendorID: "openai", Capabilities: []routing.Capability{{Model: model, Operation: "generation", Surface: "openai", Mode: "unary"}}}},
+		Providers: map[string]routing.Provider{f.provider: {
+			ID: f.provider, RevisionID: uuid.NewString(), Name: "Preview provider", Enabled: true,
+			Identity:     providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+			Options:      providerconfig.Options[string]{VendorID: "openai"},
+			Capabilities: []routing.Capability{{Model: model, Operation: "generation", Surface: "openai", Mode: "unary"}},
+		}},
 		Routes: map[string]routing.Route{"preview": {ID: f.route, RoutingID: f.route, Slug: "preview", ProjectID: &f.project,
 			OverallTimeout: 3000, MaxAttempts: 1, Operations: []string{"generation"}, Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
 			Targets: []routing.Target{{ID: f.target, RoutingID: f.target, ProviderID: f.provider, ProviderModel: model, Weight: 1, Timeout: 1000}}}},

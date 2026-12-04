@@ -419,6 +419,8 @@ func newTestEnv(t *testing.T, handler http.HandlerFunc) *testEnv {
 			"revision_id":       env.revID,
 			"name":              "video",
 			"kind":              "openai_compatible",
+			"profile_id":        "compatible-chat",
+			"profile_revision":  "1",
 			"active_credential": env.credID,
 			"endpoint":          srv.URL,
 			"slots":             []map[string]any{{"id": env.slotID, "credential_id": env.credID}},

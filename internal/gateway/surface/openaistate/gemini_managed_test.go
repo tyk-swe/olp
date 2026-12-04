@@ -27,6 +27,7 @@ func TestGeminiManagedFileRejectsOversizedProviderLine(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = spool.Close() })
 	p := newPinnedProvider(t, spool, `{"key":"huge","error":{"message":"`+strings.Repeat("a", managedbatch.LineLimit+2)+`"}}`+"\n")
+	p.pin.Provider.Kind, p.pin.Provider.ProfileID = "gemini", "gemini-generation"
 	res := &resources.Resource{UpstreamID: "files/result", RouteSlug: "route", Metadata: json.RawMessage(`{"role":"error"}`)}
 	failure, attempt := p.onlyAttempt(t, func(ctx context.Context, w http.ResponseWriter, x *kernel.Call) *fault.Error {
 		return p.surface.geminiManagedFileContent(ctx, w, x, res, p.pin)
@@ -53,6 +54,7 @@ func TestGeminiManagedFileDownloadBoundsBeforeSettingHeaders(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = spool.Close() })
 	p := newPinnedProvider(t, spool, `{"key":"k1","response":{"candidates":[]}}`+"\n")
+	p.pin.Provider.Kind, p.pin.Provider.ProfileID = "gemini", "gemini-generation"
 	res := &resources.Resource{UpstreamID: "files/input", RouteSlug: "route", Metadata: json.RawMessage(`{"role":"input"}`)}
 	recorder := failingDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	x := p.surface.kernel.SessionCall(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/files/file-local/content", nil), wire.File, "unary")

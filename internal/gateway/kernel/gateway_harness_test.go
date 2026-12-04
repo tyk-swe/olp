@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/keyauthority"
@@ -254,10 +255,13 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 	provider := func(name, secretID, model, slot string) routing.Provider {
 		id := uuid.NewString()
 		return routing.Provider{
-			ID: id, Name: name, Kind: "openai_compatible", Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			ID: id, Name: name, Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			Identity: providerconfig.Identity[string]{
+				Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1",
+				Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
+			},
 			Capabilities: []routing.Capability{{Model: model, Operation: "generation", Surface: "openai", Mode: "unary"}, {Model: model, Operation: "generation", Surface: "openai", Mode: "streaming"}},
-			Endpoint:     upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
-			Slots: []routing.Slot{{ID: slot, Name: "default", Enabled: true, Weight: 1, CredentialID: &secretID, CredentialVersion: &version}},
+			Slots:        []routing.Slot{{ID: slot, Name: "default", Enabled: true, Weight: 1, CredentialID: &secretID, CredentialVersion: &version}},
 		}
 	}
 	a := provider("a", credA, modelA, slotA)

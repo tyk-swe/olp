@@ -28,7 +28,15 @@ func prober(policy egress.Policy) *Prober {
 
 func upstreamConnection(t *testing.T, kind connectors.Kind, endpoint string) Target {
 	t.Helper()
-	stored, err := json.Marshal(connection.Configuration{Identity: providerconfig.Identity[*string]{Kind: kind, AuthMode: connectors.AuthAPIKey, Endpoint: new(endpoint)}})
+	profiles := map[connectors.Kind]string{
+		connectors.KindOpenAI:           "openai-chat",
+		connectors.KindOpenAICompatible: "compatible-chat",
+		connectors.KindAnthropic:        "anthropic-messages",
+		connectors.KindGemini:           "gemini-generation",
+	}
+	stored, err := json.Marshal(connection.Configuration{Identity: providerconfig.Identity[*string]{
+		Kind: kind, AuthMode: connectors.AuthAPIKey, ProfileID: profiles[kind], ProfileRevision: connectors.ProfileRevision, Endpoint: new(endpoint),
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +44,7 @@ func upstreamConnection(t *testing.T, kind connectors.Kind, endpoint string) Tar
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Target{Connection: prepared, Credential: []byte("sk-test")}
+	return Target{ProviderID: "provider-fixture", Connection: prepared, Credential: []byte("sk-test")}
 }
 
 func answer(status int, body string) http.HandlerFunc {

@@ -58,8 +58,6 @@ function isKindField(field: string): field is keyof typeof kindFields {
   return Object.hasOwn(kindFields, field);
 }
 
-// Versioned profiles own connection requirements and the server validates their
-// hosting adapter. Kind fields describe Automatic providers, not profiles.
 function missingKindFields(
   draft: ProviderDraft,
   spec: ProviderKindCapability
@@ -114,8 +112,10 @@ export function validateConnection(
     {
       name: draft.name.trim() ? undefined : 'Enter a provider name.',
       profileId:
-        draft.kind === 'plugin' && !draft.profileId
-          ? 'Choose a plugin profile.'
+        !draft.profileId || !draft.profileRevision
+          ? draft.kind === 'plugin'
+            ? 'Choose a plugin profile.'
+            : 'Choose an API profile.'
           : undefined,
       ...(probeModelMissing ? { model: kindFields.model.missing } : {}),
       ...missingKindFields(draft, spec),
@@ -134,14 +134,10 @@ export function connectionServerFields(
     model: 'model',
     display_name: 'name',
     'configuration.auth_mode': 'authMode',
+    'configuration.profile_id': 'profileId',
+    'configuration.profile_revision': 'profileId',
     ...(showsEndpoint(draft, spec)
       ? { 'configuration.endpoint': 'endpoint' }
-      : {}),
-    ...(draft.kind === 'plugin'
-      ? {
-          'configuration.profile_id': 'profileId',
-          'configuration.profile_revision': 'profileId'
-        }
       : {}),
     ...(draft.authMode === 'headers'
       ? { 'configuration.options.credential_headers': 'credentialHeaders' }

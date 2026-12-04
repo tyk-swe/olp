@@ -140,7 +140,9 @@ func TestDiffRevisionsReportsChangesAndPropagatesErrors(t *testing.T) {
 					APIVersion: new("2025-01-01"),
 				},
 				Options: connection.Options{
-					PluginOptions: map[string]string{"tier": "enterprise"},
+					Options: providerconfig.Options[*string]{
+						PluginOptions: map[string]string{"tier": "enterprise"},
+					},
 				},
 			},
 			Models: []routing.RevisionModel{
@@ -189,8 +191,10 @@ func TestDiffRevisionsReportsChangesAndPropagatesErrors(t *testing.T) {
 			Revision: 1,
 			Configuration: connection.Configuration{
 				Options: connection.Options{
-					OperationDefaults: map[string]connectors.DefaultSet{
-						"generation": {Values: map[string]json.RawMessage{"temperature": json.RawMessage("{invalid")}},
+					Options: providerconfig.Options[*string]{
+						OperationDefaults: map[string]connectors.DefaultSet{
+							"generation": {Values: map[string]json.RawMessage{"temperature": json.RawMessage("{invalid")}},
+						},
 					},
 				},
 			},

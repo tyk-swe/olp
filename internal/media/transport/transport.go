@@ -219,16 +219,10 @@ func (t *Transport) do(ctx context.Context, target Target, sensitive *egress.Sen
 }
 
 func (t *Transport) client(target Target) (*http.Client, error) {
-	switch {
-	case target.CallerCredential:
+	if target.CallerCredential {
 		return t.deps.Egress.EphemeralClient(target.Config.Network, target.NetworkSecret, connectionTimeout)
-	case target.Config.Network != nil || target.Config.ProfileID != "":
-		return t.connections.ClientScoped(target.ConnectionScope, *t.deps.Egress, target.Config.Network, target.NetworkSecret, connectionTimeout)
 	}
-	if t.deps.Client == nil {
-		return nil, errors.New("media http client is not configured")
-	}
-	return t.deps.Client, nil
+	return t.connections.ClientScoped(target.ConnectionScope, *t.deps.Egress, target.Config.Network, target.NetworkSecret, connectionTimeout)
 }
 
 type outbound struct {

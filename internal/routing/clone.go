@@ -134,7 +134,7 @@ func cloneSlot(s Slot) Slot {
 }
 func cloneProvider(provider Provider) Provider {
 	p := provider
-	p.applyProviderOptions(p.providerOptions().Clone())
+	p.Options = p.Options.Clone()
 	p.BatchStorage = ptr.Clone(p.BatchStorage)
 	p.Plugin = ptr.Clone(p.Plugin)
 	p.metadata = nil
@@ -257,13 +257,13 @@ func cloneCodeRoute(route codemode.Route) codemode.Route {
 func cloneConfiguration(c Configuration) Configuration {
 	out := c
 	out.BatchStorage = ptr.Clone(c.BatchStorage)
-	out.Options = ConfigurationOptionsFrom(
-		c.Options.ProviderOptions().Clone(),
-		cloneLimits(c.Options.Limits),
-		cloneCommitment(c.Options.Commitment),
-		ptr.Clone(c.Options.HealthProbe),
-		slices.Clone(c.Options.SharedTokenQuotas),
-	)
+	out.Options = ConfigurationOptions{
+		Options:           c.Options.Options.Clone(),
+		Limits:            cloneLimits(c.Options.Limits),
+		Commitment:        cloneCommitment(c.Options.Commitment),
+		HealthProbe:       ptr.Clone(c.Options.HealthProbe),
+		SharedTokenQuotas: slices.Clone(c.Options.SharedTokenQuotas),
+	}
 	return out
 }
 

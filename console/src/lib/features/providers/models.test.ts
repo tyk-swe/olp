@@ -19,7 +19,12 @@ const provider: Provider = {
   id: 'provider-fixture',
   etag: 'provider-version',
   name: 'Fixture provider',
-  configuration: { kind: 'openai_compatible', auth_mode: 'api_key' },
+  configuration: {
+    kind: 'openai_compatible',
+    auth_mode: 'api_key',
+    profile_id: 'compatible-chat',
+    profile_revision: '1'
+  },
   state: 'draft',
   connector_ready: true,
   pending_activation: false,

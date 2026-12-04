@@ -389,7 +389,7 @@ func TestSharedTokenQuotaRefusalMovesOnToTheNextTarget(t *testing.T) {
 	upstream := &retainedUpstream{replies: func(string, int) map[string]string {
 		return map[string]string{"POST /chat/completions": `{"id":"chatcmpl-1","object":"chat.completion","created":1700000000,"model":"` + open + `","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`}
 	}}
-	g := newStoredGateway(t, fixture, storedPlan{slug: slug, model: grouped, operations: []string{"generation"}, upstream: upstream})
+	g := newStoredGateway(t, fixture, storedPlan{slug: slug, model: grouped, profile: "openai-chat", operations: []string{"generation"}, upstream: upstream})
 	g.key(t, "owner")
 
 	before := g.runtime.release.Load().Snapshot()

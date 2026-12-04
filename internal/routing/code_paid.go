@@ -9,7 +9,7 @@ import (
 
 func CodePaidProtocol(provider Provider, model string, modes ...string) (codemode.Protocol, bool) {
 	connector := provider.Connector()
-	if connector.CredentialSource == "caller" || len(provider.ParameterDefaults) > 0 || len(provider.OperationDefaults) > 0 || len(provider.Models) > 0 || provider.Plugin != nil {
+	if connector.CredentialSource == "caller" || len(provider.OperationDefaults) > 0 || len(provider.Models) > 0 || provider.Plugin != nil {
 		return "", false
 	}
 	if connector.EnvelopsMessages() {

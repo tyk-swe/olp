@@ -193,8 +193,6 @@ func (c Config) Supports(operation, surface, mode string) bool {
 		return !slices.Contains(withoutRetainedFamilies, c.ProfileID) && retainedapi.Supports(string(c.Kind), operation, surface, mode)
 	case operation == "batch":
 		return mode == "unary" && c.servesBatches(surface)
-	case c.ProfileID == "" && c.Kind != KindPlugin:
-		return Supports(c.Kind, c.VendorID, operation, surface, mode)
 	}
 	p, err := c.profile()
 	if err != nil || !slices.Contains(p.Operations, operation) {
@@ -218,9 +216,9 @@ func (c Config) servesBatches(surface string) bool {
 	case "openai":
 		return c.SupportsFilesBatches()
 	case "anthropic":
-		return c.Kind == KindAnthropic && (c.ProfileID == "" || c.selects("anthropic-messages"))
+		return c.Kind == KindAnthropic && c.selects("anthropic-messages")
 	case "gemini":
-		return c.Kind == KindGemini && (c.ProfileID == "" || c.selects("gemini-generation"))
+		return c.Kind == KindGemini && c.selects("gemini-generation")
 	}
 	return false
 }
@@ -242,10 +240,11 @@ func (c Config) servesThrough(p Profile, operation, surface, mode string) bool {
 	}
 	codec, ok := operationregistry.Lookup(p.OperationDialect(operation))
 	if ok && codec.Operation.ID == operation {
+		_, dedicated := operationregistry.Lookup(p.Dialect)
 		if operationregistry.Catalog().SupportsTarget(codec.Identity, surface, mode) {
-			return true
+			return dedicated || vendors.Serves(c.VendorID, operation)
 		}
-		if _, dedicated := operationregistry.Lookup(p.Dialect); dedicated {
+		if dedicated {
 			return false
 		}
 	}
@@ -273,7 +272,7 @@ func (c Config) SupportsFilesBatches() bool {
 		_, ok := c.vendorBatchAdapter()
 		return ok
 	case KindGemini:
-		return c.ProfileID == "" && c.ProfileRevision == "" || c.selects("gemini-generation")
+		return c.selects("gemini-generation")
 	}
 	return false
 }

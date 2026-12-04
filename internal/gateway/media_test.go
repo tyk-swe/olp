@@ -465,7 +465,12 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 }
 
 func mediaVendor(kind connectors.Kind, vendorID string) func(*routing.Provider) {
-	return func(p *routing.Provider) { p.Kind, p.VendorID = kind, vendorID }
+	return func(p *routing.Provider) {
+		p.Kind, p.VendorID = kind, vendorID
+		if kind == connectors.KindGemini {
+			p.ProfileID, p.ProfileRevision = "gemini-generation", connectors.ProfileRevision
+		}
+	}
 }
 
 func mediaReplyOK(contentType, body string) []mediaReply {

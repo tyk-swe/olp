@@ -132,7 +132,7 @@ func TestTransformedGenerationHonorsProviderFetchedDocuments(t *testing.T) {
 	})
 	for _, allow := range []bool{false, true} {
 		h.republish(func(snapshot *routing.Snapshot, provider, _ routing.Provider) {
-			provider.Kind = connectors.KindAnthropic
+			provider.Kind, provider.ProfileID, provider.ProfileRevision = connectors.KindAnthropic, "anthropic-messages", connectors.ProfileRevision
 			provider.Capabilities = []routing.Capability{{Model: modelA, Operation: "generation", Surface: "gemini", Mode: "unary"}}
 			snapshot.Providers[provider.ID] = provider
 			route := snapshot.Routes[routeSlug]
@@ -222,7 +222,7 @@ func TestTransformedEmbeddingsRejectIncompleteVectors(t *testing.T) {
 			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
 				strictEmbeddings(snapshot)
 				for id, provider := range snapshot.Providers {
-					provider.Kind = "gemini"
+					provider.Kind, provider.ProfileID, provider.ProfileRevision = "gemini", "gemini-generation", connectors.ProfileRevision
 					snapshot.Providers[id] = provider
 				}
 				route := snapshot.Routes[routeSlug]
@@ -434,7 +434,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 		h := newHarness(t, Config{})
 		h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
 			for id, provider := range snapshot.Providers {
-				provider.Kind, provider.VendorID, provider.ProfileID, provider.ProfileRevision = "bedrock", "", "", ""
+				provider.Kind, provider.VendorID, provider.ProfileID, provider.ProfileRevision = "bedrock", "", "bedrock-converse", connectors.ProfileRevision
 				provider.CloudRegion, provider.AuthMode = "us-east-1", "static"
 				provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "generation", Surface: "bedrock", Mode: "streaming"}}
 				snapshot.Providers[id] = provider
@@ -513,7 +513,7 @@ func TestModerationRejectsIncompleteDecisions(t *testing.T) {
 			h := newHarness(t, Config{})
 			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
 				for id, provider := range snapshot.Providers {
-					provider.Kind = "openai"
+					provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-chat", connectors.ProfileRevision
 					provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "moderation", Surface: "openai", Mode: "unary"}}
 					snapshot.Providers[id] = provider
 				}

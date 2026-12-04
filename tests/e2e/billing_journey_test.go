@@ -18,7 +18,7 @@ func TestBillingImportJourney(t *testing.T) {
 	project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "billing"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
 	provider := s.Want(owner, "POST", "/api/v1/providers", map[string]any{
 		"name":          "openai-billing",
-		"configuration": map[string]any{"kind": "openai", "auth_mode": "api_key"},
+		"configuration": map[string]any{"kind": "openai", "auth_mode": "api_key", "profile_id": "openai-chat", "profile_revision": "1"},
 		"credential":    "sk-provider-key-0123456789",
 		"project_id":    project,
 	}, harness.Idempotent(), http.StatusCreated)

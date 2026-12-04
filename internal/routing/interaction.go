@@ -224,9 +224,6 @@ func (s *Snapshot) compileRealtime(route Route) (map[string]*RealtimeTemplate, e
 			}
 			return nil, fmt.Errorf("target %s has no certified OpenAI realtime capability", target.ID)
 		}
-		if len(provider.ParameterDefaults) > 0 {
-			return nil, fmt.Errorf("target %s has unqualified realtime parameter defaults", target.ID)
-		}
 		template, err := compileRealtimeContract(realtimeContractConfig{Provider: provider.Connector(), Model: target.ProviderModel})
 		if err != nil {
 			return nil, err
@@ -257,9 +254,6 @@ func (s *Snapshot) compileWebRTC(route Route) (map[string]*RealtimeTemplate, err
 		if !provider.Supports(target.ProviderModel, "realtime", "openai", "webrtc") {
 			continue
 		}
-		if len(provider.ParameterDefaults) > 0 {
-			return nil, fmt.Errorf("target %s has unqualified realtime parameter defaults", target.ID)
-		}
 		template, err := compileWebRTCContract(realtimeContractConfig{Provider: provider.Connector(), Model: target.ProviderModel})
 		if err != nil {
 			return nil, err
@@ -289,9 +283,6 @@ func (s *Snapshot) compileDuplex(route Route) (map[string]*duplex.Template, erro
 		}
 		if !provider.Supports(target.ProviderModel, "realtime", "native", "realtime") {
 			return nil, fmt.Errorf("target %s has no certified native duplex capability", target.ID)
-		}
-		if len(provider.ParameterDefaults) > 0 {
-			return nil, fmt.Errorf("target %s has unqualified duplex parameter defaults", target.ID)
 		}
 		template, err := duplex.Compile(duplex.Config{Provider: provider.Connector(), Model: target.ProviderModel})
 		if err != nil {

@@ -18,8 +18,8 @@ func (c Config) ValidateProfile() error {
 	if c.Plugin == nil && len(c.PluginOptions) > 0 {
 		return errors.New("only plugin profiles declare options")
 	}
-	if c.ProfileID == "" {
-		return c.validateUnprofiledSettings()
+	if c.ProfileID == "" || c.ProfileRevision == "" {
+		return errors.New("provider configuration requires profile_id and profile_revision")
 	}
 	p, err := c.profile()
 	if err != nil {
@@ -44,13 +44,6 @@ func (c Config) ValidateProfile() error {
 		if err := check(p); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (c Config) validateUnprofiledSettings() error {
-	if c.ProfileRevision != "" || len(c.SemanticHeaders) > 0 || len(c.QuerySettings) > 0 || len(c.OperationDefaults) > 0 || len(c.Bindings) > 0 {
-		return errors.New("semantic configuration and serving bindings require an explicit versioned profile")
 	}
 	return nil
 }
@@ -90,8 +83,10 @@ func (c Config) validateProfileVendor(p Profile) error {
 	if required, pinned := p.reviewedVendor(); pinned && c.VendorID != required {
 		return errors.New(p.vendorFamily() + " profile requires its reviewed vendor")
 	}
-	if _, generation := generationFamily(p.Dialect); generation && !vendors.Speaks(c.VendorID, p.Dialect) {
-		return errors.New("the vendor's reviewed contract does not include the profile's dialect")
+	if _, generation := generationFamily(p.Dialect); generation {
+		if contract, ok := vendors.Lookup(c.VendorID); ok && len(contract.Dialects) > 0 && !contract.Speaks(p.Dialect) {
+			return errors.New("the vendor's reviewed contract does not include the profile's dialect")
+		}
 	}
 	return nil
 }
@@ -149,7 +144,7 @@ func (c Config) validateProfileEndpoint(u *url.URL) error {
 		strings.EqualFold(u.Hostname(), "api.cohere.ai") && strings.TrimRight(u.Path, "/") != "/v2" {
 		return errors.New("Cohere native v2 requires the /v2 endpoint; the compatibility/v1 preset is a separate API")
 	}
-	if traits := c.traits(); c.ProfileID != "" && traits.googleService != "" {
+	if traits := c.traits(); traits.googleService != "" {
 		if u.Path != "/v1/"+vertexResource(c.CloudProject, c.CloudRegion)+traits.vertexPath {
 			return errors.New(traits.misplaced)
 		}

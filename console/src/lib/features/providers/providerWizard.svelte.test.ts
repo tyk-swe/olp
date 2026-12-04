@@ -33,6 +33,8 @@ const provider: Provider = {
   configuration: {
     kind: 'openai_compatible',
     auth_mode: 'api_key',
+    profile_id: 'compatible-chat',
+    profile_revision: '1',
     endpoint: 'https://example.test/v1'
   },
   capability_count: 0,
@@ -114,6 +116,29 @@ function serveWizard({
     if (response) return response;
     const path = new URL(request.url).pathname;
     if (path === '/api/v1/provider-kinds') return json({ items: [kind] });
+    if (path === '/api/v1/provider-profiles')
+      return json({
+        items: [
+          {
+            id: 'compatible-chat',
+            revision: '1',
+            label: 'OpenAI-compatible Chat',
+            kind: kind.kind,
+            dialect: 'openai-chat',
+            dialect_revision: 'v1',
+            hosting: 'direct-openai',
+            authentication: [kind.default_auth_mode],
+            transport: 'http',
+            operations: ['generation'],
+            semantic_headers: [],
+            query_settings: [],
+            documentation: '',
+            strict: true,
+            operation_dialects: {},
+            default_schemas: {}
+          }
+        ]
+      });
     if (path === '/api/v1/providers' && request.method === 'POST')
       return create(request);
     if (path === `/api/v1/providers/${provider.id}/models`)
@@ -168,10 +193,23 @@ async function openWizard() {
       );
       clickButton(target, label);
     },
+    async selectProfile(value = 'compatible-chat@1') {
+      const select = target.querySelector<HTMLSelectElement>(
+        '#provider-profile'
+      );
+      if (!select) throw new Error('Missing API profile select');
+      await eventually(() =>
+        expect(
+          [...select.options].some((option) => option.value === value)
+        ).toBe(true)
+      );
+      setFieldValue(select, value);
+    },
     async fill(credential = 'secret') {
       wizard.type('Provider name', 'Service');
       wizard.type('Endpoint', 'https://example.test/v1');
       wizard.type('Credential', credential);
+      await wizard.selectProfile();
     },
     async save() {
       await wizard.fill();
@@ -288,6 +326,7 @@ describe('provider wizard', () => {
     const wizard = await openWizard();
     wizard.type('Provider name', 'Service');
     wizard.type('Endpoint', 'https://example.test/v1');
+    await wizard.selectProfile();
 
     submitForm(wizard.target);
 

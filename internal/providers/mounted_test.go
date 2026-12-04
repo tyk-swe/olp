@@ -26,7 +26,7 @@ func TestLoadMountedRefusesACredentialItCouldNotSend(t *testing.T) {
 				t.Fatal(err)
 			}
 			mounted := filepath.Join(dir, "connectors.json")
-			document := `{"providers":[{"provider_id":"018f1f77-9823-7b8a-b847-3658e91e4d01","configuration":{"kind":"openai","auth_mode":"api_key","endpoint":"https://api.openai.com/v1/"},"credential_file":"` + credential + `"}]}`
+			document := `{"providers":[{"provider_id":"018f1f77-9823-7b8a-b847-3658e91e4d01","configuration":{"kind":"openai","auth_mode":"api_key","profile_id":"openai-chat","profile_revision":"1","endpoint":"https://api.openai.com/v1/"},"credential_file":"` + credential + `"}]}`
 			if err := os.WriteFile(mounted, []byte(document), 0o600); err != nil {
 				t.Fatal(err)
 			}

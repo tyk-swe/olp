@@ -10,6 +10,8 @@
         "id": "018f0000-0000-7000-8000-000000000101",
         "name": "alpha",
         "kind": "openai",
+        "profile_id": "openai-chat",
+        "profile_revision": "1",
         "enabled": true,
         "active_credential": null,
         "capabilities": [
@@ -32,6 +34,8 @@
         "id": "018f0000-0000-7000-8000-000000000102",
         "name": "beta",
         "kind": "openai",
+        "profile_id": "openai-chat",
+        "profile_revision": "1",
         "enabled": true,
         "active_credential": null,
         "capabilities": [
@@ -54,6 +58,8 @@
         "id": "018f0000-0000-7000-8000-000000000103",
         "name": "fallback",
         "kind": "anthropic",
+        "profile_id": "anthropic-messages",
+        "profile_revision": "1",
         "enabled": true,
         "active_credential": null,
         "capabilities": [
@@ -70,6 +76,8 @@
         "id": "018f0000-0000-7000-8000-000000000104",
         "name": "disabled-heavyweight",
         "kind": "openai",
+        "profile_id": "openai-chat",
+        "profile_revision": "1",
         "enabled": false,
         "active_credential": null,
         "capabilities": [

@@ -27,6 +27,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -381,7 +382,8 @@ func (h *surfaceHarness) pinNativeBatchProviders() {
 		route := s.Routes[routeSlug]
 		route.Operations = statefulRouteOperations
 		s.Routes[routeSlug] = route
-		a.Kind, b.Kind = "anthropic", "gemini"
+		a.Kind, a.ProfileID, a.ProfileRevision = "anthropic", "anthropic-messages", connectors.ProfileRevision
+		b.Kind, b.ProfileID, b.ProfileRevision = "gemini", "gemini-generation", connectors.ProfileRevision
 		a.Capabilities = append(a.Capabilities, routing.Capability{Model: modelA, Operation: "batch", Surface: "anthropic", Mode: "unary"})
 		b.Capabilities = append(b.Capabilities, routing.Capability{Model: modelB, Operation: "batch", Surface: "gemini", Mode: "unary"})
 		s.Providers[a.ID], s.Providers[b.ID] = a, b
@@ -436,12 +438,15 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	version := 1
 	provider := func(name, secretID, model string) routing.Provider {
 		return routing.Provider{
-			ID: uuid.NewString(), Name: name, Kind: "openai_compatible", Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			ID: uuid.NewString(), Name: name, Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
+			Identity: providerconfig.Identity[string]{
+				Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1",
+				Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
+			},
 			Capabilities: []routing.Capability{
 				{Model: model, Operation: "generation", Surface: "openai", Mode: "unary"},
 				{Model: model, Operation: "generation", Surface: "openai", Mode: "streaming"},
 			},
-			Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
 			Slots: []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &secretID, CredentialVersion: &version}},
 		}
 	}

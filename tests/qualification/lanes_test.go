@@ -251,10 +251,11 @@ func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, netw
 	}
 	configuration, err := json.Marshal(connection.Configuration{
 		Options: connection.Options{
-			Network:           network,
-			CredentialHeaders: []string{},
-			Models:            map[string]json.RawMessage{},
-			ParameterDefaults: map[string]json.RawMessage{},
+			Options: providerconfig.Options[*string]{
+				Network:           network,
+				CredentialHeaders: []string{},
+				Models:            map[string]json.RawMessage{},
+			},
 		},
 		Identity: providerconfig.Identity[*string]{Kind: "plugin", AuthMode: "grant", ProfileID: spec.profile, ProfileRevision: digest, Endpoint: &address},
 	})

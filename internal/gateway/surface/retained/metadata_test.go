@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -27,9 +28,12 @@ func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpen
 		Model: judge,
 		Slot:  routing.Slot{Enabled: true},
 		Provider: routing.Provider{
-			ID: "provider-1", Kind: "openai_compatible", Capabilities: capable(judge, sampler, "alias-model"),
-			TuningDatasetURIPrefixes: []string{"gs://tuning/owned/"},
-			Bindings:                 map[string]connectors.Binding{"alias-model": {Model: judge}},
+			ID: "provider-1", Capabilities: capable(judge, sampler, "alias-model"),
+			Identity: providerconfig.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1"},
+			Options: providerconfig.Options[string]{
+				TuningDatasetURIPrefixes: []string{"gs://tuning/owned/"},
+				Bindings:                 map[string]connectors.Binding{"alias-model": {Model: judge}},
+			},
 		},
 	}
 	route := &routing.Route{Slug: "retained", Operations: []string{"generation", "eval"}, Targets: []routing.Target{

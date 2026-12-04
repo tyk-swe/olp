@@ -47,12 +47,6 @@ var hostings = map[string]hostingTraits{
 		model: regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$`)},
 }
 
-var automaticHostings = map[Kind]string{
-	KindAzureOpenAI: "azure-deployment",
-	KindBedrock:     "bedrock-invoke",
-	KindSageMaker:   "sagemaker-openai",
-}
-
 func envelopsMessages(hosting string) bool {
 	return hostings[hosting].messages != upstreamPath{}
 }
@@ -60,9 +54,6 @@ func envelopsMessages(hosting string) bool {
 func (c Config) EnvelopsMessages() bool { return envelopsMessages(c.Hosting()) }
 
 func (c Config) traits() hostingTraits {
-	if c.ProfileID == "" {
-		return hostings[automaticHostings[c.Kind]]
-	}
 	return hostings[c.Hosting()]
 }
 

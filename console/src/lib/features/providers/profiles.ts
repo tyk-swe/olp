@@ -58,6 +58,7 @@ export function vendorSpeaks(
 ): boolean {
   return (
     !dialects ||
+    dialects.length === 0 ||
     !GENERATION_DIALECTS.includes(profile.dialect) ||
     dialects.includes(profile.dialect)
   );

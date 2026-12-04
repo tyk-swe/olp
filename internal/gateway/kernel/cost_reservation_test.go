@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -56,7 +58,11 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			id := uuid.NewString()
 			snapshot := &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, Providers: map[string]routing.Provider{
-				id: {ID: id, Name: "provider", Kind: "openai", RevisionID: id, Models: map[string]json.RawMessage{"model": json.RawMessage(tc.metadata)}},
+				id: {
+					ID: id, Name: "provider", RevisionID: id,
+					Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+					Options:  providerconfig.Options[string]{Models: map[string]json.RawMessage{"model": json.RawMessage(tc.metadata)}},
+				},
 			}}
 			for _, compile := range []bool{false, true} {
 				if compile {
@@ -94,7 +100,9 @@ func costExecution(t *testing.T, body string, family wire.Format, budget int, at
 			attempts[index].UpstreamModel = "model-a"
 		}
 		snapshot.Providers[id] = routing.Provider{
-			ID: id, AuthMode: "none", Slots: []routing.Slot{{ID: uuid.NewString(), Enabled: true}},
+			ID:       id,
+			Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", AuthMode: "none"},
+			Slots:    []routing.Slot{{ID: uuid.NewString(), Enabled: true}},
 		}
 	}
 	return &Call{
@@ -110,7 +118,7 @@ func budgeted() keyauthority.Authority {
 	return admissionAuthority(keyauthority.KeyPolicy{DailyCostLimit: costText("5.00")})
 }
 
-func TestAutomaticReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
+func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
 	const chat = `"model":"team-chat","messages":[{"role":"user","content":"hello"}]`
 	const gemini = `"contents":[{"role":"user","parts":[{"text":"hello"}]}]`
 	for _, tc := range []struct {
@@ -141,7 +149,11 @@ func TestAutomaticReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
 				snapshot := x.Snapshot().Clone()
 				provider := snapshot.Providers[attempt.ProviderID]
 				provider.Kind = "gemini"
-				provider.ParameterDefaults = protocols.Object{"generationConfig": json.RawMessage(`{"maxOutputTokens":32768,"candidateCount":4}`)}
+				provider.ProfileID = "gemini-generation"
+				provider.ProfileRevision = connectors.ProfileRevision
+				provider.OperationDefaults = map[string]connectors.DefaultSet{
+					"generation": {Dialect: "gemini-generate-content", Values: protocols.Object{"generationConfig": json.RawMessage(`{"maxOutputTokens":32768,"candidateCount":4}`)}},
+				}
 				snapshot.Providers[provider.ID] = provider
 				x.historicalSnapshot = snapshot.ReadOnly()
 				if preparation == "body not kept" {
@@ -381,7 +393,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 
 func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 	now := time.Now()
-	provider := routing.Provider{ID: uuid.NewString(), Kind: "openai"}
+	provider := routing.Provider{ID: uuid.NewString(), Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
 	x := &Call{
 		callIdentity: callIdentity{actor: "api_key_resource"},
 		retained:     retainedOperation{use: RetainedHousekeeping, usage: retainedTokenlessUsage},
@@ -441,7 +453,7 @@ func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 
 func TestPreparationFollowsSourceChanges(t *testing.T) {
 	for _, transformed := range []bool{false, true} {
-		name := "automatic"
+		name := "direct"
 		if transformed {
 			name = "transformed"
 		}
@@ -449,7 +461,7 @@ func TestPreparationFollowsSourceChanges(t *testing.T) {
 			x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"first"}],"max_tokens":8}`, wire.Chat, 1, routing.Attempt{})
 			attempt := x.attempts[0]
 			provider := x.Snapshot().Provider(attempt.ProviderID)
-			provider.Kind = "openai_compatible"
+			provider.Kind, provider.ProfileID = "openai_compatible", "compatible-chat"
 			if transformed {
 				engine, err := guardrails.Compile(
 					[]guardrails.Entry{{GuardrailID: "guard", RevisionID: "revision", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Redact}},

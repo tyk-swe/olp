@@ -32,6 +32,8 @@ const provider: Provider = {
   configuration: {
     kind: 'openai_compatible',
     auth_mode: 'api_key',
+    profile_id: 'compatible-chat',
+    profile_revision: '1',
     endpoint: 'https://provider.example.test'
   },
   capability_count: 0,

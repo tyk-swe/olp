@@ -186,14 +186,6 @@
             "description": "Defaults keyed by operation; each set names its owning profile dialect.",
             "type": "object"
           },
-          "parameter_defaults": {
-            "additionalProperties": {},
-            "default": {},
-            "propertyNames": {
-              "type": "string"
-            },
-            "type": "object"
-          },
           "plugin_options": {
             "additionalProperties": {
               "maxLength": 256,
@@ -991,7 +983,7 @@
             "$ref": "#/components/schemas/ConnectionOptions"
           },
           "profile_id": {
-            "description": "Versioned provider profile identity. Omit together with profile_revision for an Automatic provider, whose endpoints follow from its provider kind.",
+            "description": "Versioned provider profile identity.",
             "type": "string"
           },
           "profile_revision": {
@@ -1009,7 +1001,9 @@
         },
         "required": [
           "kind",
-          "auth_mode"
+          "auth_mode",
+          "profile_id",
+          "profile_revision"
         ],
         "type": "object"
       },

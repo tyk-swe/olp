@@ -7,7 +7,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 // RevisionModel is the published shape of one enabled model inside a provider
@@ -49,63 +48,12 @@ type RevisionSlot struct {
 	ObservedPrincipal string `json:"observed_principal,omitempty"`
 }
 
-// ConfigurationOptions holds the options block of a serving provider
-// configuration. Field declaration order matches the published snapshot schema.
 type ConfigurationOptions struct {
-	TuningDatasetURIPrefixes []string                         `json:"tuning_dataset_uri_prefixes,omitempty"`
-	DocumentURIPrefixes      []string                         `json:"document_uri_prefixes,omitempty"`
-	Network                  *egress.ConnectionOptions        `json:"network,omitempty"`
-	SemanticHeaders          map[string]string                `json:"semantic_headers,omitempty"`
-	QuerySettings            map[string]string                `json:"query_settings,omitempty"`
-	OperationDefaults        map[string]connectors.DefaultSet `json:"operation_defaults,omitempty"`
-	Bindings                 map[string]connectors.Binding    `json:"bindings,omitempty"`
-	Models                   map[string]json.RawMessage       `json:"models"`
-	CredentialHeaders        []string                         `json:"credential_headers"`
-	Limits                   *Limits                          `json:"limits"`
-	ParameterDefaults        map[string]json.RawMessage       `json:"parameter_defaults"`
-	VendorID                 string                           `json:"vendor_id"`
-	PluginOptions            map[string]string                `json:"plugin_options,omitempty"`
-	Commitment               *Commitment                      `json:"commitment,omitempty"`
-	HealthProbe              *HealthProbe                     `json:"health_probe,omitempty"`
-	SharedTokenQuotas        []SharedTokenQuota               `json:"shared_token_quotas,omitempty"`
-}
-
-func (o ConfigurationOptions) ProviderOptions() providerconfig.Options {
-	return providerconfig.Options{
-		TuningDatasetURIPrefixes: o.TuningDatasetURIPrefixes,
-		DocumentURIPrefixes:      o.DocumentURIPrefixes,
-		Network:                  o.Network,
-		SemanticHeaders:          o.SemanticHeaders,
-		QuerySettings:            o.QuerySettings,
-		OperationDefaults:        o.OperationDefaults,
-		Bindings:                 o.Bindings,
-		CredentialHeaders:        o.CredentialHeaders,
-		Models:                   o.Models,
-		ParameterDefaults:        o.ParameterDefaults,
-		VendorID:                 o.VendorID,
-		PluginOptions:            o.PluginOptions,
-	}
-}
-
-func ConfigurationOptionsFrom(opts providerconfig.Options, limits *Limits, commitment *Commitment, healthProbe *HealthProbe, quotas []SharedTokenQuota) ConfigurationOptions {
-	return ConfigurationOptions{
-		TuningDatasetURIPrefixes: opts.TuningDatasetURIPrefixes,
-		DocumentURIPrefixes:      opts.DocumentURIPrefixes,
-		Network:                  opts.Network,
-		SemanticHeaders:          opts.SemanticHeaders,
-		QuerySettings:            opts.QuerySettings,
-		OperationDefaults:        opts.OperationDefaults,
-		Bindings:                 opts.Bindings,
-		Models:                   opts.Models,
-		CredentialHeaders:        opts.CredentialHeaders,
-		Limits:                   limits,
-		ParameterDefaults:        opts.ParameterDefaults,
-		VendorID:                 opts.VendorID,
-		PluginOptions:            opts.PluginOptions,
-		Commitment:               commitment,
-		HealthProbe:              healthProbe,
-		SharedTokenQuotas:        quotas,
-	}
+	providerconfig.Options[string]
+	Limits            *Limits            `json:"limits"`
+	Commitment        *Commitment        `json:"commitment,omitempty"`
+	HealthProbe       *HealthProbe       `json:"health_probe,omitempty"`
+	SharedTokenQuotas []SharedTokenQuota `json:"shared_token_quotas,omitempty"`
 }
 
 // Configuration is the subset of a provider configuration the gateway needs.
@@ -163,17 +111,17 @@ func DecodeProviderRevision(revision ProviderRevision) (Provider, error) {
 		return Provider{}, fmt.Errorf("provider %s revision: %w", revision.ID, err)
 	}
 	provider := Provider{
-		ID: revision.ID, RevisionID: revision.RevisionID, Name: revision.Name,
-		Enabled: revision.State == "active", ProjectID: revision.ProjectID,
-		Network: cfg.Options.Network, Plugin: plugin, PluginOptions: cfg.Options.PluginOptions,
-		ProfileID: cfg.ProfileID, ProfileRevision: cfg.ProfileRevision,
-		SemanticHeaders: cfg.Options.SemanticHeaders, QuerySettings: cfg.Options.QuerySettings,
-		OperationDefaults: cfg.Options.OperationDefaults, Bindings: cfg.Options.Bindings,
-		CredentialSource: cfg.CredentialSource, Kind: cfg.Kind, AuthMode: cfg.AuthMode, Endpoint: cfg.Endpoint,
-		CloudRegion: cfg.CloudRegion, CloudProject: cfg.CloudProject, BatchStorage: cfg.BatchStorage, TuningDatasetURIPrefixes: cfg.Options.TuningDatasetURIPrefixes, DocumentURIPrefixes: cfg.Options.DocumentURIPrefixes, Deployment: cfg.Deployment, APIVersion: cfg.APIVersion,
-		Models: cfg.Options.Models, CredentialHeaders: cfg.Options.CredentialHeaders,
-		ParameterDefaults: cfg.Options.ParameterDefaults, VendorID: cfg.Options.VendorID,
-		Limits: cfg.Options.Limits, HealthProbe: cfg.Options.HealthProbe, Commitment: cfg.Options.Commitment,
+		Identity:          cfg.Identity,
+		Options:           cfg.Options.Options,
+		Plugin:            plugin,
+		ID:                revision.ID,
+		RevisionID:        revision.RevisionID,
+		Name:              revision.Name,
+		Enabled:           revision.State == "active",
+		ProjectID:         revision.ProjectID,
+		Limits:            cfg.Options.Limits,
+		HealthProbe:       cfg.Options.HealthProbe,
+		Commitment:        cfg.Options.Commitment,
 		SharedTokenQuotas: cfg.Options.SharedTokenQuotas,
 		Capabilities:      []Capability{},
 	}

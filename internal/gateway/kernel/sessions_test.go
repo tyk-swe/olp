@@ -48,7 +48,7 @@ func sessionSurfaces() []sessionSurface {
 		{
 			name: "openai realtime", path: "/v1/realtime?model=" + routeSlug, final: "response.done", mock: "a", budgeted: true,
 			configure: func(p *routing.Provider, _ string) {
-				p.Kind = "azure_openai"
+				p.Kind, p.ProfileID, p.ProfileRevision = "azure_openai", "azure-v1-chat", connectors.ProfileRevision
 				p.Capabilities = []routing.Capability{{Model: modelA, Operation: "realtime", Surface: "openai", Mode: "realtime"}}
 			},
 			upstream: []sessionStep{{write: done}},

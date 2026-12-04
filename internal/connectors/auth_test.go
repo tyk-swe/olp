@@ -55,15 +55,15 @@ func TestApplySendsTheCredentialInOneHeaderAndReportsItForRedaction(t *testing.T
 		secret string
 		hidden []string
 	}{
-		"an API key":           {Config{Kind: "openai", AuthMode: "api_key"}, credential, []string{credential}},
-		"an Anthropic API key": {Config{Kind: "anthropic", AuthMode: "api_key"}, credential, []string{credential}},
-		"a Gemini API key":     {Config{Kind: "gemini", AuthMode: "api_key"}, credential, []string{credential}},
-		"an Azure API key":     {Config{Kind: "azure_openai", AuthMode: "api_key"}, credential, []string{credential}},
-		"a caller's API key":   {Config{Kind: "openai", AuthMode: "api_key", CredentialSource: "caller"}, credential, []string{credential}},
-		"declared headers":     {Config{Kind: "openai", AuthMode: "headers", CredentialHeaders: []string{"X-Tenant-Key", "X-Tenant"}}, `{"X-Tenant-Key":"` + credential + `","X-Tenant":"tenant-7f3a"}`, []string{credential, "tenant-7f3a"}},
-		"static AWS keys":      {Config{Kind: "bedrock", AuthMode: "static", CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `"}`, []string{credential, "AKIDFIXTURE000000001", "Signature="}},
-		"temporary AWS keys":   {Config{Kind: "bedrock", AuthMode: "static", CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `","session_token":"session-token-fixture-value"}`, []string{credential, "session-token-fixture-value"}},
-		"no credential at all": {Config{Kind: "openai", AuthMode: "none"}, "", nil},
+		"an API key":           {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential, []string{credential}},
+		"an Anthropic API key": {Config{Kind: "anthropic", AuthMode: "api_key", ProfileID: "anthropic-messages", ProfileRevision: ProfileRevision}, credential, []string{credential}},
+		"a Gemini API key":     {Config{Kind: "gemini", AuthMode: "api_key", ProfileID: "gemini-generation", ProfileRevision: ProfileRevision}, credential, []string{credential}},
+		"an Azure API key":     {Config{Kind: "azure_openai", AuthMode: "api_key", ProfileID: "azure-legacy-chat", ProfileRevision: ProfileRevision}, credential, []string{credential}},
+		"a caller's API key":   {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision, CredentialSource: "caller"}, credential, []string{credential}},
+		"declared headers":     {Config{Kind: "openai", AuthMode: "headers", ProfileID: "openai-chat", ProfileRevision: ProfileRevision, CredentialHeaders: []string{"X-Tenant-Key", "X-Tenant"}}, `{"X-Tenant-Key":"` + credential + `","X-Tenant":"tenant-7f3a"}`, []string{credential, "tenant-7f3a"}},
+		"static AWS keys":      {Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `"}`, []string{credential, "AKIDFIXTURE000000001", "Signature="}},
+		"temporary AWS keys":   {Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `","session_token":"session-token-fixture-value"}`, []string{credential, "session-token-fixture-value"}},
+		"no credential at all": {Config{Kind: "openai", AuthMode: "none", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, "", nil},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -102,23 +102,23 @@ func TestApplySendsTheCredentialInOneHeaderAndReportsItForRedaction(t *testing.T
 
 func TestApplyRefusesCredentialsItCannotSendSafely(t *testing.T) {
 	auth := NewAuth(&egress.Policy{}, unset)
-	aws := Config{Kind: "bedrock", AuthMode: "static", CloudRegion: "us-east-1"}
+	aws := Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1"}
 	cases := map[string]struct {
 		config Config
 		secret string
 	}{
-		"an empty API key":                      {Config{Kind: "openai", AuthMode: "api_key"}, ""},
-		"an API key that ends its header":       {Config{Kind: "openai", AuthMode: "api_key"}, credential + "\r\nX-Forged: 1"},
-		"an API key with a NUL":                 {Config{Kind: "anthropic", AuthMode: "api_key"}, credential + "\x00"},
-		"an auth mode nobody implements":        {Config{Kind: "openai", AuthMode: "telepathy"}, credential},
-		"no auth mode":                          {Config{Kind: "openai"}, credential},
-		"headers missing a declared name":       {Config{Kind: "openai", AuthMode: "headers", CredentialHeaders: []string{"X-Tenant-Key"}}, `{"X-Other":"x"}`},
+		"an empty API key":                      {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, ""},
+		"an API key that ends its header":       {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential + "\r\nX-Forged: 1"},
+		"an API key with a NUL":                 {Config{Kind: "anthropic", AuthMode: "api_key", ProfileID: "anthropic-messages", ProfileRevision: ProfileRevision}, credential + "\x00"},
+		"an auth mode nobody implements":        {Config{Kind: "openai", AuthMode: "telepathy", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential},
+		"no auth mode":                          {Config{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential},
+		"headers missing a declared name":       {Config{Kind: "openai", AuthMode: "headers", ProfileID: "openai-chat", ProfileRevision: ProfileRevision, CredentialHeaders: []string{"X-Tenant-Key"}}, `{"X-Other":"x"}`},
 		"AWS keys with an unknown field":        {aws, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `","role":"admin"}`},
 		"AWS keys followed by more data":        {aws, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `"}{}`},
 		"an AWS key too short to be one":        {aws, `{"access_key_id":"AKID","secret_access_key":"` + credential + `"}`},
 		"an AWS key with a space in it":         {aws, `{"access_key_id":"AKIDFIXTURE 00000001","secret_access_key":"` + credential + `"}`},
-		"a caller using the gateway's AWS role": {Config{Kind: "bedrock", AuthMode: "default_chain", CloudRegion: "us-east-1", CredentialSource: "caller"}, ""},
-		"a caller using the gateway's identity": {Config{Kind: "azure_openai", AuthMode: "azure_default", CredentialSource: "caller"}, ""},
+		"a caller using the gateway's AWS role": {Config{Kind: "bedrock", AuthMode: "default_chain", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1", CredentialSource: "caller"}, ""},
+		"a caller using the gateway's identity": {Config{Kind: "azure_openai", AuthMode: "azure_default", ProfileID: "azure-v1-chat", ProfileRevision: ProfileRevision, CredentialSource: "caller"}, ""},
 		"a caller credential on a plugin":       {Config{Kind: KindPlugin, AuthMode: "api_key", CredentialSource: "caller"}, credential},
 	}
 	for name, c := range cases {
@@ -137,7 +137,7 @@ func TestApplyRefusesCredentialsItCannotSendSafely(t *testing.T) {
 
 func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) {
 	auth := NewAuth(&egress.Policy{}, unset)
-	config := Config{Kind: "vertex_ai", AuthMode: "service_account", CloudRegion: "us-central1", CloudProject: "fixture-project"}
+	config := Config{Kind: "vertex_ai", AuthMode: "service_account", ProfileID: "vertex-gemini", ProfileRevision: ProfileRevision, CloudRegion: "us-central1", CloudProject: "fixture-project"}
 	google, err := url.Parse(DefaultEndpoint(config.Kind, config.CloudRegion, config.CloudProject))
 	if err != nil {
 		t.Fatal(err)

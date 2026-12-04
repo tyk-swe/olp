@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/catalog"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
 
@@ -107,8 +108,10 @@ func TestCatalogMetadataHelpersPropagateMalformedJSON(t *testing.T) {
 		vendorID := signed.Catalog.Vendors[0].ID
 		cfg := connection.Configuration{
 			Options: connection.Options{
-				VendorID: &vendorID,
-				Models:   map[string]json.RawMessage{"unmatched-model": json.RawMessage(`{broken`)},
+				Options: providerconfig.Options[*string]{
+					VendorID: &vendorID,
+					Models:   map[string]json.RawMessage{"unmatched-model": json.RawMessage(`{broken`)},
+				},
 			},
 		}
 		if _, err := suggestionsFor(signed, cfg, []storedModel{{ID: "m-1", UpstreamModel: "unmatched-model"}}); err == nil {

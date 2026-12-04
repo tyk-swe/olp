@@ -1,10 +1,14 @@
 package routing
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+)
 
 func TestRetainedAgentRoutePublication(t *testing.T) {
 	route := Route{Slug: "agents", Operations: []string{"agent_resource"}, Targets: []Target{{ID: "target", ProviderID: "provider", ProviderModel: "gemini-model"}}}
-	snapshot := Snapshot{Providers: map[string]Provider{"provider": {Kind: "gemini", ProfileID: "gemini-agents", ProfileRevision: "1", Endpoint: "https://generativelanguage.googleapis.com/v1beta", AuthMode: "api_key"}}}
+	snapshot := Snapshot{Providers: map[string]Provider{"provider": {Identity: providerconfig.Identity[string]{Kind: "gemini", ProfileID: "gemini-agents", ProfileRevision: "1", Endpoint: "https://generativelanguage.googleapis.com/v1beta", AuthMode: "api_key"}}}}
 	if templates, err := snapshot.compileOperations(route); err != nil || len(templates) != 0 {
 		t.Fatalf("retained route incorrectly compiled as unary: %v %v", templates, err)
 	}

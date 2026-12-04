@@ -2,7 +2,11 @@ package upstream
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -167,11 +171,31 @@ func TestVertexReconcilePagination(t *testing.T) {
 		{"stalled cursor", []page{{Next: token}, {Next: token}}, nil, errListCursor},
 		{"page limit with a partial match", capped, nil, errListPageLimit},
 	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	secret, err := json.Marshal(map[string]string{
+		"type": "service_account", "client_email": "batch@test-project.iam.gserviceaccount.com",
+		"private_key": string(privateKey), "token_uri": "https://oauth2.googleapis.com/token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := &egress.Policy{}
+	tokenClient := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"access_token":"vertex-test-token","token_type":"Bearer","expires_in":3600}`)),
+		}, nil
+	})}
+	auth := connectors.NewBillingAuth(policy, tokenClient, func(string) string { return "" })
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			policy := &egress.Policy{}
-			reader, _ := New(connectors.NewAuth(policy, func(string) string { return "" }), policy).For(connectors.BatchVertex)
+			reader, _ := New(auth, policy).For(connectors.BatchVertex)
 			calls := 0
 			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				if calls >= len(tc.pages) {
@@ -193,9 +217,9 @@ func TestVertexReconcilePagination(t *testing.T) {
 				calls++
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
 			})}
-			config := connectors.Config{Kind: connectors.KindVertexAI, AuthMode: connectors.AuthNone, CloudProject: "test-project", CloudRegion: "us-central1"}
+			config := connectors.Config{Kind: connectors.KindVertexAI, ProfileID: "vertex-batch-prediction", ProfileRevision: connectors.ProfileRevision, AuthMode: connectors.AuthServiceAccount, CloudProject: "test-project", CloudRegion: "us-central1"}
 			settlement := batches.Settlement{Intent: batches.Intent{Submission: batches.VertexSubmission{Label: label}}}
-			matches, err := reader.Reconcile(t.Context(), settlement, Target{Client: client, Config: config}, nil)
+			matches, err := reader.Reconcile(t.Context(), settlement, Target{Client: client, Config: config, Secret: secret}, nil)
 			var ids []string
 			for _, match := range matches {
 				ids = append(ids, match.ID)
@@ -253,7 +277,7 @@ func TestBatchOutputAppearsAfterAnErrorFile(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(file)), ContentLength: int64(len(file))}, nil
 	})}
-	target := Target{Config: connectors.Config{Kind: connectors.KindOpenAI, AuthMode: connectors.AuthNone, Endpoint: "https://example.com/v1"}, Client: client}
+	target := Target{Config: connectors.Config{Kind: connectors.KindOpenAI, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: connectors.AuthNone, Endpoint: "https://example.com/v1"}, Client: client}
 	var cursor batches.Cursor
 	var results []string
 	commit := func(page []batches.Result, next batches.Cursor) error {

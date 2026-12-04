@@ -85,11 +85,15 @@ func newTestTransport(t *testing.T, server *httptest.Server, spool *staging.Spoo
 	})
 	target := Target{
 		Config: connectors.Config{
-			Endpoint: server.URL,
-			AuthMode: connectors.AuthAPIKey,
+			Kind:            connectors.KindOpenAI,
+			ProfileID:       "openai-chat",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        server.URL,
+			AuthMode:        connectors.AuthAPIKey,
 		},
-		Model:  "test-model",
-		Secret: []byte("sk-test-secret-12345"),
+		ConnectionScope: "provider/revision/slot/cred",
+		Model:           "test-model",
+		Secret:          []byte("sk-test-secret-12345"),
 	}
 	return tr, target
 }
@@ -423,7 +427,16 @@ func TestFormOutboundPanicRecovery(t *testing.T) {
 	}
 
 	ob2 := tr.formOutbound(fields, panickingOpen)
-	target := Target{Config: connectors.Config{Endpoint: "http://127.0.0.1:8080", AuthMode: connectors.AuthNone}}
+	target := Target{
+		Config: connectors.Config{
+			Kind:            connectors.KindOpenAI,
+			ProfileID:       "openai-chat",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        "http://127.0.0.1:8080",
+			AuthMode:        connectors.AuthNone,
+		},
+		ConnectionScope: "provider/revision/slot/none",
+	}
 	call := &media.UpstreamCall{Method: http.MethodPost, Endpoint: media.Path{Path: "upload"}, Response: media.VideoJobReply{}}
 	response, _, _, fail := tr.send(t.Context(), client, target, call, Options{}, "http://127.0.0.1:8080/upload", ob2)
 	if response != nil {
@@ -981,7 +994,16 @@ func TestCollectBoundAndContextCancellation(t *testing.T) {
 		Egress:           policy,
 		MaxResponseBytes: 32,
 	})
-	target := Target{Config: connectors.Config{Endpoint: srv.URL, AuthMode: connectors.AuthNone}}
+	target := Target{
+		Config: connectors.Config{
+			Kind:            connectors.KindOpenAI,
+			ProfileID:       "openai-chat",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        srv.URL,
+			AuthMode:        connectors.AuthNone,
+		},
+		ConnectionScope: "provider/revision/slot/none",
+	}
 	_, fail := tr.Do(t.Context(), target, &media.UpstreamCall{
 		Method:   http.MethodGet,
 		Endpoint: media.Path{Path: "big"},

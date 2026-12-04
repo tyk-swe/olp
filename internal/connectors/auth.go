@@ -47,13 +47,13 @@ func (a *Auth) Apply(ctx context.Context, req *http.Request, c Config, secret, b
 			return egress.Sensitive{}, ErrCredentialRejected
 		}
 	}
-	placed, err := c.host(req, secret)
-	if err != nil {
-		return egress.Sensitive{}, err
-	}
 	authenticator, ok := authenticators[c.AuthMode]
 	if !ok {
 		return egress.Sensitive{}, ErrCredentialRejected
+	}
+	placed, err := c.host(req, secret)
+	if err != nil {
+		return egress.Sensitive{}, err
 	}
 	authorized, err := authenticator.authenticate(a, ctx, req, c, secret)
 	if err != nil {
@@ -236,6 +236,24 @@ func (a *Auth) ApplyAzureStorage(ctx context.Context, req *http.Request, mode Au
 	req.Header.Set("Authorization", "Bearer "+token)
 	var sensitive egress.Sensitive
 	sensitive.Add(string(secret), token)
+	return sensitive, nil
+}
+
+func (a *Auth) ApplyAWSStorage(ctx context.Context, req *http.Request, region string, mode AuthMode, secret, body []byte) (egress.Sensitive, error) {
+	if mode != AuthStatic && mode != AuthDefaultChain {
+		return egress.Sensitive{}, ErrCredentialRejected
+	}
+	cfg := Config{Kind: "s3", SigningService: "s3", CloudRegion: region, AuthMode: mode}
+	authorized, err := a.authenticateAWS(ctx, req, cfg, secret)
+	if err != nil {
+		return egress.Sensitive{}, err
+	}
+	signed, err := authorized.sign(ctx, req, body)
+	if err != nil {
+		return egress.Sensitive{}, err
+	}
+	var sensitive egress.Sensitive
+	sensitive.Add(append(append([]string{string(secret)}, authorized.sensitive...), signed...)...)
 	return sensitive, nil
 }
 

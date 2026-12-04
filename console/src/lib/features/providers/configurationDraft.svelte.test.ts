@@ -4,7 +4,12 @@ import { ConfigurationDraft } from './configurationDraft.svelte';
 
 function draft(lockedKind?: string) {
   return new ConfigurationDraft(
-    { kind: 'openai_compatible', auth_mode: 'api_key' },
+    {
+      kind: 'openai_compatible',
+      auth_mode: 'api_key',
+      profile_id: 'compatible-chat',
+      profile_revision: '1'
+    },
     lockedKind
   );
 }
@@ -13,7 +18,7 @@ describe('provider configuration draft', () => {
   it('keeps advanced JSON and form edits in one lossless configuration', () => {
     const configuration = draft();
     configuration.source =
-      '{"kind":"openai_compatible","auth_mode":"api_key","options":{"parameter_defaults":{"seed":9007199254740993}}}';
+      '{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","options":{"operation_defaults":{"generation":{"dialect":"openai-chat","values":{"seed":9007199254740993}}}}}';
     expect(configuration.issue).toBeNull();
     expect(configuration.fieldsAvailable).toBe(true);
     configuration.set(['endpoint'], 'https://example.test');
@@ -30,7 +35,8 @@ describe('provider configuration draft', () => {
     expect(configuration.fieldsAvailable).toBe(false);
     expect(configuration.issue).toBeTruthy();
     expect(() => configuration.configuration()).toThrow();
-    configuration.source = '{"kind":"openai_compatible","auth_mode":"none"}';
+    configuration.source =
+      '{"kind":"openai_compatible","auth_mode":"none","profile_id":"compatible-chat","profile_revision":"1"}';
     expect(configuration.issue).toBeNull();
     expect(configuration.configuration().auth_mode).toBe('none');
   });
@@ -72,31 +78,21 @@ describe('provider configuration draft', () => {
     expect(configuration.issue).toBeNull();
   });
 
-  it('requires a profile identity and revision together', () => {
+  it('requires a profile identity and revision together and forbids clearing them on saved providers', () => {
     const configuration = draft();
     configuration.set(['profile_id'], 'profile-a');
+    configuration.set(['profile_revision'], undefined);
     expect(configuration.issue).toBe(
       'Select the profile identity and revision together.'
     );
     configuration.set(['profile_revision'], 'version-1');
     expect(configuration.issue).toBeNull();
-  });
 
-  it('requires a profile for profile-specific settings and rejects automatic defaults with a profile', () => {
-    const configuration = draft();
-    configuration.set(['options', 'semantic_headers'], { tenant: 'example' });
-    expect(configuration.hasProfileScopedSettings).toBe(true);
-    expect(configuration.issue).toBe(
-      'Profile-scoped settings require an explicit versioned profile.'
+    const saved = draft('openai_compatible');
+    saved.set(['profile_id'], undefined);
+    saved.set(['profile_revision'], undefined);
+    expect(saved.issue).toBe(
+      'Configuration requires a provider profile and revision.'
     );
-    configuration.set(['profile_id'], 'profile-a');
-    configuration.set(['profile_revision'], 'version-1');
-    expect(configuration.issue).toBeNull();
-    configuration.set(['options', 'parameter_defaults'], { temperature: 1 });
-    expect(configuration.issue).toContain(
-      'Parameter defaults belong to Automatic providers'
-    );
-    configuration.set(['options', 'parameter_defaults'], undefined);
-    expect(configuration.issue).toBeNull();
   });
 });

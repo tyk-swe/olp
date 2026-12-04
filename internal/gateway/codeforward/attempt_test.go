@@ -956,7 +956,7 @@ func TestTranslatedCodexAdmissionUsesPublishedModelLimit(t *testing.T) {
 			route := codemode.Route{ID: "route", RevisionID: "revision", Revision: 1, PublishedAt: new(time.Now()), ProjectID: project, PoolID: "pool", Slug: "code", Models: []string{model}, MessagesToCodex: true, ChatToCodex: true}
 			config := routing.Configuration{
 				Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID, Endpoint: upstream.URL},
-				Options:  routing.ConfigurationOptions{Limits: &routing.Limits{OutputTokensPerMinute: tc.providerOutputTPM}, Models: map[string]json.RawMessage{model: json.RawMessage(tc.metadata)}},
+				Options:  routing.ConfigurationOptions{Options: providerconfig.Options[string]{Models: map[string]json.RawMessage{model: json.RawMessage(tc.metadata)}}, Limits: &routing.Limits{OutputTokensPerMinute: tc.providerOutputTPM}},
 			}
 			rel, err := release.NewRelease("", 0, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, CodeRoutes: map[string]codemode.Route{"code": route}, CodeConnections: map[string]routing.Configuration{"revision:" + provider: config}}, nil)
 			if err != nil {

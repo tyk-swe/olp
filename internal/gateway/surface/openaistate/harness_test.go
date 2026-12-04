@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -58,9 +59,9 @@ func newPinnedProvider(t *testing.T, spool *staging.Spool, answer string) pinned
 	t.Cleanup(upstream.Close)
 	credential, version := uuid.NewString(), 1
 	provider := routing.Provider{
-		ID: uuid.NewString(), Name: "pinned", Kind: "openai_compatible", Enabled: true, ActiveCredential: &credential, RevisionID: uuid.NewString(),
-		Endpoint: upstream.URL + "/v1", AuthMode: "api_key",
-		Slots: []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &credential, CredentialVersion: &version}},
+		ID: uuid.NewString(), Name: "pinned", Enabled: true, ActiveCredential: &credential, RevisionID: uuid.NewString(),
+		Identity: providerconfig.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1", Endpoint: upstream.URL + "/v1", AuthMode: "api_key"},
+		Slots:    []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &credential, CredentialVersion: &version}},
 	}
 	published, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{
 		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},

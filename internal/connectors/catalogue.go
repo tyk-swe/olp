@@ -96,7 +96,7 @@ var hostedProfiles = []Profile{
 	{
 		ID: "gemini-generation", Label: "Gemini GenerateContent", Kind: KindGemini,
 		Dialect: "gemini-generate-content", DialectRevision: "v1beta", Hosting: "direct-gemini",
-		Authentication: keyHeadersOrNone, Operations: []string{"generation", "token_count", "embeddings", "context_cache", "batch"},
+		Authentication: keyHeadersOrNone, Operations: []string{"generation", "token_count", "embeddings", "image_generation", "speech", "transcription", "context_cache", "batch"},
 		QuerySettings: xgafv, Documentation: geminiGuide, Strict: true,
 	},
 	{
@@ -160,7 +160,7 @@ var hostedProfiles = []Profile{
 	{
 		ID: "vertex-gemini", Label: "Vertex Google publisher", Kind: KindVertexAI,
 		Dialect: "gemini-generate-content", DialectRevision: "v1", Hosting: "vertex-google",
-		Authentication: googleIdentities, Operations: []string{"generation", "token_count", "embeddings", "fine_tuning", "image_generation"},
+		Authentication: googleIdentities, Operations: []string{"generation", "token_count", "embeddings", "fine_tuning", "image_generation", "speech", "transcription"},
 		QuerySettings: xgafv, Documentation: geminiGuide, Strict: true,
 	},
 	{
@@ -197,7 +197,7 @@ var hostedProfiles = []Profile{
 	},
 	{
 		ID: "bedrock-converse", Label: "Bedrock Converse", Kind: KindBedrock, Dialect: "bedrock-converse", Hosting: "bedrock-converse",
-		Authentication: awsIdentities, Operations: []string{"generation", "token_count", "embeddings", "image_generation"},
+		Authentication: awsIdentities, Operations: []string{"generation", "token_count", "embeddings", "image_generation", "rerank", "speech"},
 		Documentation: "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html", Strict: true,
 	},
 	{
@@ -222,6 +222,12 @@ var hostedProfiles = []Profile{
 		Dialect: "openai-chat", DialectRevision: "v1", Hosting: "sagemaker-openai",
 		Authentication: awsIdentities, Operations: []string{"generation"},
 		Documentation: "https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-openai-compatible.html", Strict: true,
+	},
+	{
+		ID: "watsonx-chat", Label: "IBM watsonx.ai Chat", Kind: KindWatsonx,
+		Dialect: "openai-chat", DialectRevision: watsonxVersion, Hosting: "watsonx-chat",
+		Authentication: []AuthMode{AuthIBMIAM}, Operations: []string{"generation"},
+		Documentation: "https://dataplatform.cloud.ibm.com/docs/content/wsj/analyze-data/fm-api-chat.html?context=wx",
 	},
 }
 

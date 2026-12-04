@@ -57,10 +57,14 @@ func newPollHarness(t *testing.T, rt roundTripFunc, endpoint string, targetFn fu
 	})
 	target := Target{
 		Config: connectors.Config{
-			Endpoint: endpoint,
-			AuthMode: connectors.AuthAPIKey,
+			Kind:            connectors.KindOpenAI,
+			ProfileID:       "openai-chat",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        endpoint,
+			AuthMode:        connectors.AuthAPIKey,
 		},
-		Secret: []byte("sk-poll-secret"),
+		ConnectionScope: "provider/revision/slot/poll",
+		Secret:          []byte("sk-poll-secret"),
 	}
 	if targetFn != nil {
 		targetFn(&target)

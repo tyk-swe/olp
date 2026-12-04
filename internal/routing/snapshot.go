@@ -23,7 +23,6 @@ import (
 	"github.com/tyk-swe/olp/internal/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 // Generation identifies one published runtime configuration.
@@ -71,16 +70,12 @@ func (s *Slot) AllowsModelRoute(model, route string) bool {
 		(len(s.AllowedRoutes) == 0 || slices.Contains(s.AllowedRoutes, route))
 }
 
-// Limits is the quota published for a provider connection or credential slot.
-// A nil member means that dimension is unbounded.
-// Every member is omitted from the serving JSON when unset so a snapshot
-// published before connection quotas existed keeps its digest.
 type Limits struct {
+	MaxConcurrency        *int64 `json:"max_concurrency,omitempty"`
 	RequestsPerMinute     *int64 `json:"requests_per_minute,omitempty"`
 	TokensPerMinute       *int64 `json:"tokens_per_minute,omitempty"`
 	InputTokensPerMinute  *int64 `json:"input_tokens_per_minute,omitempty"`
 	OutputTokensPerMinute *int64 `json:"output_tokens_per_minute,omitempty"`
-	MaxConcurrency        *int64 `json:"max_concurrency,omitempty"`
 	Supply
 }
 
@@ -99,66 +94,27 @@ type Commitment struct {
 	Period      string     `json:"period"`
 }
 
-// Provider is the serving view of one active provider revision.
 type Provider struct {
-	metadata         map[string]decodedMetadata
-	capabilitySet    map[capabilityKey]struct{}
-	CredentialSource string                    `json:"credential_source,omitempty"`
-	Network          *egress.ConnectionOptions `json:"network,omitempty"`
-	// Plugin is the plugin profile a plugin provider pins as its profile
-	// revision, which publication resolves from the installed plugin. A
-	// gateway serves the provider from its release and loads the plugin only
-	// to run its signing hook.
-	Plugin                   *connectors.PluginProfile        `json:"plugin,omitempty"`
-	ProfileID                string                           `json:"profile_id,omitempty"`
-	ProfileRevision          string                           `json:"profile_revision,omitempty"`
-	SemanticHeaders          map[string]string                `json:"semantic_headers,omitempty"`
-	QuerySettings            map[string]string                `json:"query_settings,omitempty"`
-	OperationDefaults        map[string]connectors.DefaultSet `json:"operation_defaults,omitempty"`
-	Bindings                 map[string]connectors.Binding    `json:"bindings,omitempty"`
-	PluginOptions            map[string]string                `json:"plugin_options,omitempty"`
-	ID                       string                           `json:"id"`
-	Name                     string                           `json:"name"`
-	Kind                     connectors.Kind                  `json:"kind"`
-	Enabled                  bool                             `json:"enabled"`
-	DefaultSlotID            string                           `json:"default_slot_id,omitempty"`
-	ActiveCredential         *string                          `json:"active_credential"`
-	Capabilities             []Capability                     `json:"capabilities"`
-	RevisionID               string                           `json:"revision_id"`
-	Endpoint                 string                           `json:"endpoint,omitempty"`
-	AuthMode                 connectors.AuthMode              `json:"auth_mode,omitempty"`
-	CredentialHeaders        []string                         `json:"credential_headers,omitempty"`
-	ParameterDefaults        map[string]json.RawMessage       `json:"parameter_defaults,omitempty"`
-	CloudRegion              string                           `json:"cloud_region,omitempty"`
-	CloudProject             string                           `json:"cloud_project,omitempty"`
-	TuningDatasetURIPrefixes []string                         `json:"tuning_dataset_uri_prefixes,omitempty"`
-	DocumentURIPrefixes      []string                         `json:"document_uri_prefixes,omitempty"`
-	BatchStorage             *connectors.BatchStorage         `json:"batch_storage,omitempty"`
-	Deployment               string                           `json:"deployment,omitempty"`
-	APIVersion               string                           `json:"api_version,omitempty"`
-	Models                   map[string]json.RawMessage       `json:"models,omitempty"`
-	// VendorID is the upstream vendor this connection speaks to. It groups
-	// connections that share one upstream account for accounting and limits.
-	VendorID  string  `json:"vendor_id,omitempty"`
-	ProjectID *string `json:"project_id,omitempty"`
-	// Limits is the quota shared by every slot of this connection.
-	Limits *Limits `json:"limits,omitempty"`
-	// Commitment is the provisioned capacity this connection pays for: its
-	// attempts price at zero marginal cost and share the commitment amount
-	// across each calendar period by list-cost weight.
-	Commitment        *Commitment `json:"commitment,omitempty"`
-	PendingCommitment *Commitment `json:"pending_commitment,omitempty"`
-	// HealthProbe, when set, opts the connection into active probing.
-	HealthProbe *HealthProbe `json:"health_probe,omitempty"`
-	// SharedTokenQuotas assigns deployment models of this connection to
-	// named groups whose tokens per minute ceiling every member connection
-	// of the same project shares.
-	SharedTokenQuotas []SharedTokenQuota `json:"shared_token_quotas,omitempty"`
-	Slots             []Slot             `json:"slots,omitempty"`
-	// ObservedPrincipal is the upstream principal every slot of a provider
-	// authenticated by a grant observes, which its serving identity carries;
-	// empty for any other provider.
-	ObservedPrincipal string `json:"observed_principal,omitempty"`
+	metadata      map[string]decodedMetadata
+	capabilitySet map[capabilityKey]struct{}
+	providerconfig.Identity[string]
+	providerconfig.Options[string]
+	Plugin            *connectors.PluginProfile `json:"plugin,omitempty"`
+	ID                string                    `json:"id"`
+	Name              string                    `json:"name"`
+	Enabled           bool                      `json:"enabled"`
+	DefaultSlotID     string                    `json:"default_slot_id,omitempty"`
+	ActiveCredential  *string                   `json:"active_credential"`
+	Capabilities      []Capability              `json:"capabilities"`
+	RevisionID        string                    `json:"revision_id"`
+	ProjectID         *string                   `json:"project_id,omitempty"`
+	Limits            *Limits                   `json:"limits,omitempty"`
+	Commitment        *Commitment               `json:"commitment,omitempty"`
+	PendingCommitment *Commitment               `json:"pending_commitment,omitempty"`
+	HealthProbe       *HealthProbe              `json:"health_probe,omitempty"`
+	SharedTokenQuotas []SharedTokenQuota        `json:"shared_token_quotas,omitempty"`
+	Slots             []Slot                    `json:"slots,omitempty"`
+	ObservedPrincipal string                    `json:"observed_principal,omitempty"`
 }
 
 // Target is one route attempt candidate.
@@ -425,41 +381,12 @@ func validUUID(value string) bool {
 	return err == nil && len(value) == 36
 }
 
-func (p *Provider) providerOptions() providerconfig.Options {
-	return providerconfig.Options{
-		Network: p.Network, SemanticHeaders: p.SemanticHeaders, QuerySettings: p.QuerySettings,
-		OperationDefaults: p.OperationDefaults, Bindings: p.Bindings, PluginOptions: p.PluginOptions,
-		TuningDatasetURIPrefixes: p.TuningDatasetURIPrefixes, DocumentURIPrefixes: p.DocumentURIPrefixes,
-		VendorID: p.VendorID, CredentialHeaders: p.CredentialHeaders, Models: p.Models, ParameterDefaults: p.ParameterDefaults,
-	}
-}
-
-func (p *Provider) applyProviderOptions(opts providerconfig.Options) {
-	p.Network = opts.Network
-	p.SemanticHeaders = opts.SemanticHeaders
-	p.QuerySettings = opts.QuerySettings
-	p.OperationDefaults = opts.OperationDefaults
-	p.Bindings = opts.Bindings
-	p.PluginOptions = opts.PluginOptions
-	p.TuningDatasetURIPrefixes = opts.TuningDatasetURIPrefixes
-	p.DocumentURIPrefixes = opts.DocumentURIPrefixes
-	p.VendorID = opts.VendorID
-	p.CredentialHeaders = opts.CredentialHeaders
-	p.Models = opts.Models
-	p.ParameterDefaults = opts.ParameterDefaults
-}
-
 func (p *Provider) Connector() connectors.Config {
-	mode := p.AuthMode
-	if mode == "" {
-		mode = connectors.AuthAPIKey
+	identity := p.Identity
+	if identity.AuthMode == "" {
+		identity.AuthMode = connectors.AuthAPIKey
 	}
-	identity := providerconfig.Identity[string]{
-		CredentialSource: p.CredentialSource, ProfileID: p.ProfileID, ProfileRevision: p.ProfileRevision,
-		Kind: p.Kind, AuthMode: mode, Endpoint: p.Endpoint, CloudRegion: p.CloudRegion,
-		CloudProject: p.CloudProject, BatchStorage: p.BatchStorage, Deployment: p.Deployment, APIVersion: p.APIVersion,
-	}
-	return identity.Connector(p.providerOptions(), p.Plugin, p.CredentialSource, p.ObservedPrincipal)
+	return identity.Connector(p.Options, p.Plugin, p.CredentialSource, p.ObservedPrincipal)
 }
 
 // HasBodyLimits reports whether ingress needs byte measurements for ordinary routes.

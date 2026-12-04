@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type slotRow struct {
@@ -34,7 +35,7 @@ type slotRow struct {
 	CredentialPrincipal  string
 	CredentialFacts      map[string]string
 	Restrictions         SlotRestrictions
-	Limits               connection.Limits
+	Limits               routing.Limits
 	ValidatedAt          *time.Time
 	ValidatedFingerprint *string
 }

@@ -50,7 +50,7 @@ func TestCodexCodeAccountAuthorizesConnectionWithModelMetadata(t *testing.T) {
 	token := "fixture." + base64.RawURLEncoding.EncodeToString(claims) + ".fixture"
 	configuration := routing.Configuration{
 		Identity: providerconfig.Identity[string]{Kind: connectors.KindPlugin, AuthMode: connectors.AuthGrant, ProfileID: codexauth.ProfileID, ProfileRevision: digest},
-		Options:  routing.ConfigurationOptions{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`{"max_output_tokens":512}`)}},
+		Options:  routing.ConfigurationOptions{Options: providerconfig.Options[string]{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`{"max_output_tokens":512}`)}}},
 	}
 	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1,'owner@example.test','Owner','owner',$1)`, owner)
 	mustExec(t, pool, `INSERT INTO olp.projects(id,name,etag,created_by) VALUES($1,'model-limits',$1,$2)`, project, owner)

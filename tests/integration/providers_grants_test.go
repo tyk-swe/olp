@@ -126,7 +126,7 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	env := newProviderAPITestEnv(t, external)
 	providerID, slotID, modelID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	initialETag := uuid.NewString()
-	cfgJSON := `{"kind":"openai_compatible","auth_mode":"api_key","endpoint":` + strconv.Quote(upstream.URL+"/v1") + `}`
+	cfgJSON := `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":` + strconv.Quote(upstream.URL+"/v1") + `}`
 	if _, err := env.pool.Exec(ctx, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'external-fixture','openai_compatible','draft',$2,$3,$3,$4)`,
 		providerID, cfgJSON, initialETag, env.ownerID); err != nil {
 		t.Fatal(err)

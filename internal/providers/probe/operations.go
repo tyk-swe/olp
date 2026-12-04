@@ -28,9 +28,6 @@ const (
 )
 
 func configuredOperation(transport connectors.Config, operation string) (operations.Dialect, bool) {
-	if transport.ProfileID == "" {
-		return operations.Dialect{}, false
-	}
 	profile, err := transport.Profile()
 	if err != nil {
 		return operations.Dialect{}, false
@@ -55,8 +52,7 @@ func ConfigurationCertifiable(transport connectors.Config, tuple connection.Capa
 		return transport.Supports(tuple.Operation, tuple.Surface, tuple.Mode)
 	}
 	if tuple.Operation == "generation" && tuple.Surface == "native" {
-		// Only a profile in a native generation dialect serves this surface.
-		return transport.ProfileID != "" && transport.Supports(tuple.Operation, tuple.Surface, tuple.Mode)
+		return transport.Supports(tuple.Operation, tuple.Surface, tuple.Mode)
 	}
 	return certifiable(transport.Kind, transport.VendorID, tuple)
 }
@@ -75,7 +71,7 @@ func DefaultTuple(transport connectors.Config) connection.Capability {
 		operation = "token_count"
 	}
 	tuple := connection.Capability{Operation: operation, Surface: "openai", Mode: "unary"}
-	if transport.ProfileID == "" || Probeable(transport, tuple) {
+	if Probeable(transport, tuple) {
 		return tuple
 	}
 	if codec, ok := configuredOperation(transport, "decision"); ok {
@@ -110,12 +106,9 @@ func Probeable(transport connectors.Config, tuple connection.Capability) bool {
 }
 
 func InitialCapabilities(transport connectors.Config) []connection.Capability {
-	surface, operation := initialSurface(transport), Operation(transport)
-	if transport.ProfileID != "" {
-		surface, operation = profileInitialTuple(transport, surface, operation)
-	}
+	surface, operation := profileInitialTuple(transport, initialSurface(transport), Operation(transport))
 	mode := "unary"
-	if transport.ProfileID != "" && !Probeable(transport, connection.Capability{Operation: operation, Surface: surface, Mode: mode}) {
+	if !Probeable(transport, connection.Capability{Operation: operation, Surface: surface, Mode: mode}) {
 		if tuple := DefaultTuple(transport); Probeable(transport, tuple) {
 			operation, surface, mode = tuple.Operation, tuple.Surface, tuple.Mode
 		}
@@ -261,8 +254,6 @@ func (p *Prober) cancelOperationPoll(ctx context.Context, t Target, plan *unary.
 	_, _, _ = p.call(cancelCtx, t, method, target, nil)
 }
 
-// Kind options include tuples available through an explicit profile, even
-// when the kind's Automatic connector cannot serve them.
 func OptionsForKind(kind connectors.Kind) []connection.Capability {
 	var profiles []connectors.Config
 	for _, profile := range connectors.Profiles() {
@@ -273,10 +264,9 @@ func OptionsForKind(kind connectors.Kind) []connection.Capability {
 	}
 	out := []connection.Capability{}
 	for _, tuple := range connection.Vocabulary() {
-		profiled := slices.ContainsFunc(profiles, func(transport connectors.Config) bool {
+		if slices.ContainsFunc(profiles, func(transport connectors.Config) bool {
 			return Probeable(transport, tuple)
-		})
-		if certifiable(kind, vendors.DefaultFor(string(kind)), tuple) || profiled {
+		}) {
 			out = append(out, tuple)
 		}
 	}

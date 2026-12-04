@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -46,7 +47,7 @@ func TestBindingResolvesPinnedCredentialsBeforeNetwork(t *testing.T) {
 			return nil, refusal
 		},
 	}}
-	bound := resolver.Bind(pinned, Target{Provider: routing.Provider{ID: "provider", Network: &egress.ConnectionOptions{CredentialID: "network-version"}}, Slot: routing.Slot{CredentialID: &credentialID}}, nil)
+	bound := resolver.Bind(pinned, Target{Provider: routing.Provider{ID: "provider", Options: providerconfig.Options[string]{Network: &egress.ConnectionOptions{CredentialID: "network-version"}}}, Slot: routing.Slot{CredentialID: &credentialID}}, nil)
 	resolved, err := bound.Resolve(t.Context())
 	var resolution *ResolutionError
 	if !errors.As(err, &resolution) || resolution.Connection {
@@ -72,7 +73,7 @@ func TestBindingCallerCredentialDoesNotUseOwnedSecret(t *testing.T) {
 			return nil, nil
 		},
 	}}
-	bound := resolver.Bind(nil, Target{Provider: routing.Provider{ID: "provider", CredentialSource: "caller"}, Slot: routing.Slot{CredentialID: &credentialID}, Model: "served-model"}, func(provider, model string) ([]byte, error) {
+	bound := resolver.Bind(nil, Target{Provider: routing.Provider{ID: "provider", Identity: providerconfig.Identity[string]{CredentialSource: "caller"}}, Slot: routing.Slot{CredentialID: &credentialID}, Model: "served-model"}, func(provider, model string) ([]byte, error) {
 		if provider != "provider" || model != "served-model" {
 			t.Fatal("caller credential scope changed")
 		}

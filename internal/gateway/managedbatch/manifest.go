@@ -324,9 +324,6 @@ func (t LineTarget) encodeLine(line batchLine, operation wire.LineOperation, fam
 }
 
 func (t LineTarget) lineDefaults(operation wire.LineOperation) (protocols.Object, error) {
-	if t.Provider.ProfileID == "" {
-		return t.Provider.ParameterDefaults, nil
-	}
 	defaults, _, err := t.Provider.Connector().DefaultsFor(string(operation), t.Model)
 	return defaults, err
 }

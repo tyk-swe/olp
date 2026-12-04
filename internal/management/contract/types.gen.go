@@ -11222,7 +11222,6 @@ type ConnectionOptions struct {
 
 	// OperationDefaults Defaults keyed by operation; each set names its owning profile dialect.
 	OperationDefaults *map[string]ProviderOperationDefaults `json:"operation_defaults,omitempty"`
-	ParameterDefaults *map[string]any                       `json:"parameter_defaults,omitempty"`
 
 	// PluginOptions A plugin provider's values for the options its plugin profile declares, by option name, which the profile's options_schema describes. Hosting templates and plugin calls for the provider use them. An empty value leaves an option unset.
 	PluginOptions *map[string]string `json:"plugin_options,omitempty"`
@@ -15093,11 +15092,11 @@ type ProviderConfiguration struct {
 	Kind    ProviderKind       `json:"kind"`
 	Options *ConnectionOptions `json:"options,omitempty"`
 
-	// ProfileId Versioned provider profile identity. Omit together with profile_revision for an Automatic provider, whose endpoints follow from its provider kind.
-	ProfileId *string `json:"profile_id,omitempty"`
+	// ProfileId Versioned provider profile identity.
+	ProfileId string `json:"profile_id"`
 
 	// ProfileRevision Immutable provider profile composition revision selected with profile_id. A plugin provider's profile revision is the digest of the plugin module that supplies the profile, which the provider pins.
-	ProfileRevision *string `json:"profile_revision,omitempty"`
+	ProfileRevision string `json:"profile_revision"`
 }
 
 // ProviderConfigurationCredentialSource Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and certification. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets.

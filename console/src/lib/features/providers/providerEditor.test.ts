@@ -60,7 +60,6 @@ const emptyOptions = {
   vendor_id: null,
   limits: null,
   credential_headers: [],
-  parameter_defaults: {},
   models: {},
   shared_token_quotas: []
 };
@@ -75,15 +74,18 @@ function connectionErrors(
 }
 
 describe('provider editing', () => {
-  it('requires the name, endpoint, and credential before creating a provider', () => {
+  it('requires the name, profile, endpoint, and credential before creating a provider', () => {
     const draft = createProviderDraft(spec);
     expect(connectionErrors(draft)).toEqual({
       name: 'Enter a provider name.',
+      profileId: 'Choose an API profile.',
       endpoint: 'Enter the endpoint.',
       credential: 'Enter the credential.'
     });
 
     draft.name = '  Service  ';
+    draft.profileId = 'compatible-chat';
+    draft.profileRevision = '1';
     draft.endpoint = '  https://example.test/v1  ';
     draft.credential = 'secret';
     draft.model = '  model-id  ';
@@ -98,6 +100,8 @@ describe('provider editing', () => {
       display_name: 'Service',
       configuration: {
         kind: 'openai_compatible',
+        profile_id: 'compatible-chat',
+        profile_revision: '1',
         endpoint: 'https://example.test/v1',
         auth_mode: 'api_key',
         options: { credential_headers: ['X-Token', 'X-Tenant', 'X-Other'] }
@@ -120,6 +124,7 @@ describe('provider editing', () => {
     draft.name = 'Search';
 
     expect(connectionErrors(draft, search, true)).toEqual({
+      profileId: 'Choose an API profile.',
       cloudRegion: 'Enter the cloud region.',
       model: 'Enter the model the connection test uses.'
     });
@@ -128,6 +133,8 @@ describe('provider editing', () => {
   it('sends an external credential reference instead of a pasted secret', () => {
     const draft = createProviderDraft(spec);
     draft.name = 'Service';
+    draft.profileId = 'compatible-chat';
+    draft.profileRevision = '1';
     draft.endpoint = 'https://example.test/v1';
     draft.useExternalCredential = true;
     draft.credential = 'secret from an earlier selection';
@@ -176,6 +183,8 @@ describe('provider editing', () => {
   ])('accepts a version-pinned $store reference', (reference) => {
     const draft = createProviderDraft(spec);
     draft.name = 'Service';
+    draft.profileId = 'compatible-chat';
+    draft.profileRevision = '1';
     draft.endpoint = 'https://example.test/v1';
     draft.useExternalCredential = true;
     draft.externalCredentialReference = JSON.stringify(reference);
@@ -238,6 +247,8 @@ describe('provider editing', () => {
     (reference, issue) => {
       const draft = createProviderDraft(spec);
       draft.name = 'Service';
+      draft.profileId = 'compatible-chat';
+      draft.profileRevision = '1';
       draft.endpoint = 'https://example.test/v1';
       draft.useExternalCredential = true;
       draft.externalCredentialReference = reference;
@@ -308,11 +319,13 @@ describe('provider editing', () => {
       configuration: {
         kind: 'openai_compatible',
         auth_mode: 'api_key',
+        profile_id: 'compatible-chat',
+        profile_revision: '1',
         endpoint: 'https://old.example.test',
         options: {
           ...emptyOptions,
           vendor_id: 'hosted',
-          parameter_defaults: { response_format: 'json' }
+          semantic_headers: { 'X-Tenant': 'acme' }
         }
       }
     });
@@ -323,10 +336,12 @@ describe('provider editing', () => {
       name: 'Renamed',
       configuration: {
         kind: 'openai_compatible',
+        profile_id: 'compatible-chat',
+        profile_revision: '1',
         endpoint: 'https://new.example.test/v1',
         options: {
           vendor_id: 'hosted',
-          parameter_defaults: { response_format: 'json' }
+          semantic_headers: { 'X-Tenant': 'acme' }
         }
       }
     });

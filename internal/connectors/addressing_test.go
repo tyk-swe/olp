@@ -91,7 +91,8 @@ func TestConfigAddressesEachUpstreamAtTheURLItsHostingDocuments(t *testing.T) {
 	bedrockBatch := amazon(KindBedrock, "bedrock-batch-inference")
 	sageMaker := amazon(KindSageMaker, "sagemaker-openai-chat")
 	watsonx := Config{
-		Kind: KindWatsonx, AuthMode: AuthIBMIAM, CloudRegion: "us-south", CloudProject: vertexProject,
+		Kind: KindWatsonx, AuthMode: AuthIBMIAM, ProfileID: "watsonx-chat", ProfileRevision: ProfileRevision,
+		CloudRegion: "us-south", CloudProject: vertexProject,
 		Endpoint: "https://us-south.ml.cloud.ibm.example",
 	}
 	arn := "arn:aws:bedrock:us-east-1::foundation-model/nova"

@@ -165,12 +165,13 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 				snapshot.Routes[routeSlug] = route
 				for id, provider := range snapshot.Providers {
 					provider.Endpoint, provider.Kind = tc.endpoint, connectors.KindAnthropic
-					provider.ProfileID, provider.ProfileRevision = "", ""
+					provider.ProfileID, provider.ProfileRevision = "anthropic-messages", connectors.ProfileRevision
 					provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "generation", Surface: "anthropic", Mode: "unary"}}
 					snapshot.Providers[id] = provider
 				}
 			})
 			var calls atomic.Int32
+			h.gateway.connections = nil
 			h.gateway.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
 				if r.URL.String() != tc.endpoint+"/messages" {
 					return nil, fmt.Errorf("unexpected upstream URL %s", r.URL)

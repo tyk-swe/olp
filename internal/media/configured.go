@@ -18,11 +18,9 @@ func EncodeConfigured(request *Request, cfg connectors.Config, model string) (*U
 	c, vendor := codecFor(cfg, request.Op())
 	upstreamModel := cfg.Model(model)
 	if vendor {
-		if defaults, _, err := cfg.DefaultsFor(string(request.Op()), model); cfg.ProfileID != "" && (err != nil || len(defaults) > 0) {
+		if defaults, _, err := cfg.DefaultsFor(string(request.Op()), model); err != nil || len(defaults) > 0 {
 			return nil, nil, invalidMedia("Native media defaults do not apply to the vendor's translated media API.")
 		}
-	}
-	if vendor || cfg.ProfileID == "" {
 		call, failure := c.encode(request, cfg, upstreamModel)
 		return call, request, failure
 	}
@@ -40,7 +38,8 @@ func EncodeConfigured(request *Request, cfg connectors.Config, model string) (*U
 	}
 	source, native := effective.Source().(JSONSource)
 	if cloud {
-		if failure := cloudRepresentable(source.Document); failure != nil {
+		allowOutputFormat := cfg.Kind == "bedrock" && slices.ContainsFunc(bedrockStabilityImageModels, func(prefix string) bool { return strings.HasPrefix(upstreamModel, prefix) })
+		if failure := cloudRepresentable(source.Document, allowOutputFormat); failure != nil {
 			return nil, nil, failure
 		}
 	}
@@ -139,7 +138,7 @@ func placeable(op Operation, name string, raw json.RawMessage, present []string,
 	return nil
 }
 
-func cloudRepresentable(document oif.Document) *Error {
+func cloudRepresentable(document oif.Document, allowOutputFormat bool) *Error {
 	fields := document.Fields()
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		raw := fields[name]
@@ -147,6 +146,7 @@ func cloudRepresentable(document oif.Document) *Error {
 		case name == "model", name == "prompt":
 		case name == "stream" && isJSON(raw, "false"):
 		case (name == "n" || name == "size" || name == "response_format") && !isJSON(raw, "null"):
+		case allowOutputFormat && name == "output_format" && !isJSON(raw, "null"):
 		default:
 			return configuredFailure(name, "has no qualified representation in the native image wrapper")
 		}

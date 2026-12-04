@@ -2,10 +2,8 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import { nativeEntries, nativeObject } from '#lib/nativeJson.js';
   import type { ProviderEditValues } from './providerEditor';
   import type { ProviderEditor } from './providerEditor.svelte';
-  import { profileScopedSettings } from './configurationDraft.svelte';
   import {
     getConfigurationSchemas,
     listProviderProfiles
@@ -23,12 +21,14 @@
     idPrefix,
     disabled = false,
     editor,
+    error,
     onChange
   }: {
     values: ProviderEditValues;
     idPrefix: string;
     disabled?: boolean;
     editor?: ProviderEditor;
+    error?: string;
     onChange: () => void;
   } = $props();
   const profiles = createQuery(() => ({
@@ -66,19 +66,6 @@
     )
   );
   const editDisabled = $derived(disabled || !draft.fieldsAvailable);
-  const parameterDefaults = $derived(
-    draft.at(['options', 'parameter_defaults'])
-  );
-  const conflictingParameterDefaults = $derived(
-    Boolean(
-      values.profileId &&
-      nativeObject(parameterDefaults) &&
-      nativeEntries(parameterDefaults).length
-    )
-  );
-  const conflictingScoped = $derived(
-    !values.profileId && draft.hasProfileScopedSettings
-  );
   const networkFields = $derived(
     Object.entries(
       schemas.data?.ProviderNetworkOptions?.properties ?? {}
@@ -115,8 +102,10 @@
           : ''}
         onchange={(event) => chooseProfile(event.currentTarget.value)}
         disabled={editDisabled || profiles.isPending || profiles.isError}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${idPrefix}-profile-error` : undefined}
       >
-        <option value="">Automatic provider · no profile selected</option>
+        <option value="" disabled>Select an API profile</option>
         {#if values.profileId && !selected}<option
             value={`${values.profileId}@${values.profileRevision}`}
           >
@@ -128,6 +117,13 @@
             {profile.label} · revision {profile.revision}
           </option>{/each}
       </select>
+      {#if error}<p
+          id={`${idPrefix}-profile-error`}
+          class="inline-problem"
+          role="alert"
+        >
+          {error}
+        </p>{/if}
       <small>
         Profiles select the API dialect, hosting and supported configuration.
         They do not establish model quality or complete interaction
@@ -153,49 +149,7 @@
       <strong>{selected.label}</strong><span>
         {selected.hosting} · {selected.dialect} · API {selected.dialect_revision}
       </span>
-    </p>{:else if !values.profileId && !plugin}<p class="profile-summary">
-      <strong>Automatic provider</strong><span>
-        Endpoints follow the connector kind. Only transformed routes can use
-        this provider.
-      </span>
     </p>{/if}
-  {#if conflictingParameterDefaults}
-    <Callout tone="danger">
-      Parameter defaults belong to Automatic providers and cannot be used with
-      an explicit profile. Move their values into operation defaults in the
-      advanced document, or explicitly remove them.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          disabled={editDisabled}
-          onclick={() => {
-            draft.set(['options', 'parameter_defaults'], undefined);
-            onChange();
-          }}
-        >
-          Remove parameter defaults
-        </button>{/snippet}
-    </Callout>
-  {/if}
-  {#if conflictingScoped}
-    <Callout tone="danger">
-      Profile-scoped settings remain in this draft. Select a profile again, move
-      their values deliberately, or explicitly remove them before saving an
-      Automatic provider.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          disabled={editDisabled}
-          onclick={() => {
-            for (const name of profileScopedSettings)
-              draft.set(['options', name], undefined);
-            onChange();
-          }}
-        >
-          Remove profile-scoped settings
-        </button>{/snippet}
-    </Callout>
-  {/if}
   {#if selected}
     <Advanced label="Semantic headers and query settings">
       <NativeMapEditor
@@ -235,17 +189,6 @@
         profile={selected}
         schema={schemas.data?.ProviderServingBinding ?? {}}
         idPrefix={`${idPrefix}-bindings`}
-        disabled={editDisabled}
-        {onChange}
-      />
-    </Advanced>
-  {:else if !values.profileId && !plugin}
-    <Advanced label="Parameter defaults">
-      <NativeMapEditor
-        {draft}
-        path={['options', 'parameter_defaults']}
-        title="Parameter defaults"
-        idPrefix={`${idPrefix}-parameter-defaults`}
         disabled={editDisabled}
         {onChange}
       />

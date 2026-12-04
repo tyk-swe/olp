@@ -15,7 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	pluginidentity "github.com/tyk-swe/olp/internal/domain/pluginidentity"
 	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -27,7 +26,6 @@ const (
 	maxCredentialHeaders = 16
 	maxModelEntries      = 2000
 	maxModelNameLength   = 200
-	maxParameterDefaults = 64
 )
 
 type PluginSource interface {
@@ -123,14 +121,14 @@ func (c Configuration) addressedBy(plugin *connectors.PluginProfile) Configurati
 type rule func(Prepared) error
 
 func validate(policy *egress.Policy, p Prepared) (Prepared, error) {
-	if err := firstViolation(p, credentialSource, optionsFit, networkCredentialID, knownKind, pinnedPlugin, pluginOptions, offeredAuthMode, endpointGiven); err != nil {
+	if err := firstViolation(p, credentialSource, optionsFit, networkCredentialID, knownKind, explicitProfile, pinnedPlugin, pluginOptions, offeredAuthMode, endpointGiven); err != nil {
 		return Prepared{}, err
 	}
 	scoped, err := withStorageScopes(p)
 	if err != nil {
 		return Prepared{}, err
 	}
-	if err := firstViolation(scoped, allowedEndpoint(policy), credentialHeaders, servableTransport(policy), servingVendor, modelMetadata, parameterDefaults); err != nil {
+	if err := firstViolation(scoped, allowedEndpoint(policy), credentialHeaders, servingVendor, servableTransport(policy), modelMetadata); err != nil {
 		return Prepared{}, err
 	}
 	committed, err := withNormalCommitment(scoped)
@@ -185,6 +183,16 @@ func networkCredentialID(p Prepared) error {
 func knownKind(p Prepared) error {
 	if _, ok := LookupKind(p.document.Kind); !ok {
 		return &routing.Refusal{Code: "provider_kind_unavailable", Message: "Unknown provider connector kind."}
+	}
+	return nil
+}
+
+func explicitProfile(p Prepared) error {
+	if p.document.ProfileID == "" {
+		return invalid("configuration.profile_id", "Select a provider profile.")
+	}
+	if p.document.ProfileRevision == "" {
+		return invalid("configuration.profile_revision", "Provide the revision of the selected provider profile.")
 	}
 	return nil
 }
@@ -311,20 +319,6 @@ func modelMetadata(p Prepared) error {
 	return nil
 }
 
-func parameterDefaults(p Prepared) error {
-	defaults := p.document.Options.ParameterDefaults
-	if len(defaults) > maxParameterDefaults {
-		return invalid("configuration.options.parameter_defaults", fmt.Sprintf("Use at most %d parameter defaults.", maxParameterDefaults))
-	}
-	if p.document.ProfileID != "" && len(defaults) != 0 {
-		return invalid("configuration.options.parameter_defaults", "Explicit profiles use operation_defaults; parameter_defaults belong to Automatic providers.")
-	}
-	if err := openai.ValidateDefaults(defaults); err != nil {
-		return invalid("configuration.options.parameter_defaults", err.Error())
-	}
-	return nil
-}
-
 func withNormalCommitment(p Prepared) (Prepared, error) {
 	commitment := p.document.Options.Commitment
 	if commitment == nil {
@@ -375,7 +369,7 @@ func sharedQuotas(p Prepared) error {
 	return nil
 }
 
-func ValidLimits(field string, q Limits) error {
+func ValidLimits(field string, q routing.Limits) error {
 	if !validQuota(q) {
 		return invalid(field, fmt.Sprintf("Use positive limits: requests and concurrency at most %d, tokens at most %d.", math.MaxInt32, limits.MaxCounter))
 	}
@@ -388,7 +382,7 @@ func ValidLimits(field string, q Limits) error {
 	return nil
 }
 
-func validQuota(q Limits) bool {
+func validQuota(q routing.Limits) bool {
 	return limits.ValidRequestLimit(q.RequestsPerMinute) && limits.ValidRequestLimit(q.MaxConcurrency) &&
 		limits.ValidTokenLimit(q.TokensPerMinute) && limits.ValidTokenLimit(q.InputTokensPerMinute) && limits.ValidTokenLimit(q.OutputTokensPerMinute)
 }

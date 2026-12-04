@@ -2,12 +2,10 @@ package routing
 
 import (
 	"encoding/json"
-	"errors"
 	"maps"
 	"slices"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/tests/fixtures"
 )
 
@@ -26,21 +24,27 @@ func fidelitySnapshot(t *testing.T) Snapshot {
 	return corpus.Snapshot
 }
 
-func TestStrictSnapshotRequiresCompiledProfiles(t *testing.T) {
+func TestSnapshotCompileRequiresExplicitProfiles(t *testing.T) {
 	snapshot := fidelitySnapshot(t)
 	slugs := slices.Sorted(maps.Keys(snapshot.Routes))
 	if len(slugs) == 0 {
 		t.Fatal("routing fixture has no routes")
 	}
+	if err := snapshot.Clone().Compile(); err != nil {
+		t.Fatalf("profiled snapshot refused: %v", err)
+	}
 	for _, slug := range slugs {
 		candidate := snapshot.Clone()
+		for id, provider := range candidate.Providers {
+			provider.ProfileID = ""
+			provider.ProfileRevision = ""
+			candidate.Providers[id] = provider
+		}
 		route := candidate.Routes[slug]
 		route.Fidelity = RouteFidelity{Mode: FidelityStrict}
 		candidate.Routes[slug] = route
-		err := candidate.Compile()
-		var incompatible *oif.Incompatibility
-		if !errors.As(err, &incompatible) || incompatible.Code != "target_capability" || incompatible.Requirement != "explicit_profile" {
-			t.Fatalf("strict snapshot for route %q installed without explicit compiled profiles: %v", slug, err)
+		if err := candidate.Compile(); err == nil {
+			t.Fatalf("snapshot for route %q compiled without explicit profiles", slug)
 		}
 	}
 }
