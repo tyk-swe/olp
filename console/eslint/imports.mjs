@@ -2,7 +2,7 @@ import path from 'node:path';
 
 export const root = path.resolve(import.meta.dirname, '..');
 export const lib = path.join(root, 'src/lib');
-export const features = path.join(lib, 'features');
+const features = path.join(lib, 'features');
 const testSupport = path.join(root, 'tests/unit/support');
 
 /** @param {string} file */

@@ -159,6 +159,4 @@ reports an obligation that a strict route target cannot meet.
 `internal/access/httpkit` owns the HTTP side. `httpkit.ProblemFor` maps an error
 to a problem, including database and routing errors that are not problem values
 themselves, and turns an error it does not recognize into a 503.
-`httpkit.WriteProblem` writes the result as `application/problem+json`. The
-`store_worker_validation` [structure rule](code-structure.md#structure-rules)
-keeps httpkit out of store, worker and validation files.
+`httpkit.WriteProblem` writes the result as `application/problem+json`.

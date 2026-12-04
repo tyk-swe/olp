@@ -34,9 +34,9 @@ PostgreSQL migrations live under `internal/platform/database/migrations/`.
 
 | Guide | Covers |
 | --- | --- |
-| [Code structure](code-structure.md) | [Structure rules](code-structure.md#structure-rules) and [table ownership](code-structure.md#table-ownership) |
+| [Code structure](code-structure.md) | [Structure rules](code-structure.md#structure-rules) |
 | [Management features](management.md) | [Adding a management endpoint](management.md#adding-a-management-endpoint) and [contracts and feature ownership](management.md#contracts-and-feature-ownership) |
-| [Gateway packages](gateway-packages.md) | The execution kernel, the surfaces and what each gateway package may import |
+| [Gateway packages](gateway-packages.md) | The execution kernel, the surfaces and what each gateway package owns |
 | [Requests and responses](request-path.md) | [Request path](request-path.md#request-path), [response headers](request-path.md#response-headers) and [diagnostics](request-path.md#diagnostics) |
 | [Execution](execution.md) | [Ordinary](execution.md#ordinary-execution), [code-mode](execution.md#code-mode-forwarding-boundary), [media](execution.md#media-and-durable-video-jobs) and [agent](execution.md#agent-execution) execution |
 | [Runtime](runtime.md) | [Immutable sources](runtime.md#runtime-and-immutable-sources), [process modes](runtime.md#process-modes) and [publication and authority](runtime.md#runtime-publication-and-authority) |
@@ -52,8 +52,7 @@ need goes in the [domain layer](../../console/README.md#domain-layer). A new
 gateway surface is a package under
 `internal/gateway/surface/`, work every surface shares belongs in the kernel,
 and a gateway handler that can be built from its own collaborators belongs in
-its own package under `internal/gateway/`. Each declares its allowed imports in
-its own [`imports.txt`](gateway-packages.md). Process wiring belongs in
+its own package under `internal/gateway/`. Process wiring belongs in
 `cmd/olp`, where each plane is assembled by one constructor and `Run` owns mode
 selection, listeners and shutdown ordering. Each `cmd/olp/management_<area>.go`
 registers the management routes of one area, and each

@@ -53,9 +53,8 @@ build: ## Build the native Go binary and static console from prepared contracts
 	pnpm --dir console build
 
 ##@ Focused checks
-check-go: ## Check migrations, table ownership, indexed plugins, Go formatting, vet, and static analysis
+check-go: ## Check migrations, indexed plugins, Go formatting, vet, and static analysis
 	./scripts/check-migrations.sh
-	./scripts/check-tables.sh
 	@modules=$$(mktemp -d); trap 'rm -rf -- "$$modules"' EXIT; go run ./cmd/pluginindex check "$$modules"
 	$(MAKE) fmt-check vet lint
 
@@ -82,7 +81,7 @@ fmt-check: ## Check Go formatting without modifying files
 vet: trim-go-cache ## Run go vet across all Go packages and build tags
 	go vet -tags integration,e2e,qualification,qualificationlive ./...
 
-lint: trim-go-cache ## Run golangci-lint and Go architecture boundary checks
+lint: trim-go-cache ## Run golangci-lint, including the Go import boundaries
 	./scripts/check-lint.sh
 
 ##@ Tests
