@@ -1,11 +1,13 @@
 package reports
 
 import (
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -74,31 +76,27 @@ func scopeFor(f Filters) countScope {
 	}
 }
 
-// validate rejects a range that cannot be answered exactly. The report window
-// must be positive and bounded, and an operation filter must name a real
-// operation rather than silently matching nothing.
 func (f Filters) validate() error {
 	if !f.End.After(f.Start) || f.End.Sub(f.Start) > MaxUsageRangeDays*24*time.Hour {
-		return fail(FailureInvalidRange,
+		return problem.Fail(http.StatusBadRequest, "invalid_range",
 			"Use a positive usage range no longer than 366 days.")
 	}
 	if f.Operation != nil && !usage.ValidOperation(*f.Operation) {
-		return fail(FailureInvalidOperation, "The operation filter is invalid.")
+		return problem.Fail(http.StatusBadRequest, "invalid_operation", "The operation filter is invalid.")
 	}
 	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
 }
 
-// validateAttributionFilter checks an attribution key and value filter pair.
 func validateAttributionFilter(key, value *string) error {
 	if value != nil && key == nil {
-		return fail(FailureInvalidFilter,
+		return problem.Fail(http.StatusBadRequest, "invalid_filter",
 			"The attribution_value filter requires attribution_key.")
 	}
 	if key != nil && !attribution.ValidKey(*key) {
-		return fail(FailureInvalidFilter, "The attribution_key filter is invalid.")
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "The attribution_key filter is invalid.")
 	}
 	if value != nil && !attribution.ValidValue(*value) {
-		return fail(FailureInvalidFilter, "The attribution_value filter is invalid.")
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "The attribution_value filter is invalid.")
 	}
 	return nil
 }
@@ -197,7 +195,7 @@ func (f Filters) usageRows(q *filterQuery, scope countScope) {
 	q.push("), live_commitments AS (" +
 		" SELECT u.attempt_id, u.period_id FROM live_facts f" +
 		" JOIN olp.commitment_usage u USING (attempt_id)" +
-		" JOIN olp.commitment_periods p ON p.id = u.period_id AND NOT p.legacy" +
+		" JOIN olp.commitment_periods p ON p.id = u.period_id" +
 		"), durable_periods AS (SELECT DISTINCT period_id FROM live_commitments)," +
 		" durable_weights AS (SELECT u.attempt_id, u.weight, p.amount," +
 		" SUM(u.weight) OVER (PARTITION BY u.period_id) AS total_weight," +
@@ -210,7 +208,7 @@ func (f Filters) usageRows(q *filterQuery, scope countScope) {
 		" round(w.amount * (w.running_weight - w.weight) / w.total_weight, 12)" +
 		" ELSE 0 END AS allocated_cost" +
 		" FROM live_commitments c LEFT JOIN durable_weights w USING (attempt_id)" +
-		"), usage_rows AS (SELECT f.*, da.allocated_cost AS durable_allocation" +
+		"), report_rows AS (SELECT f.*, da.allocated_cost AS allocated_commitment" +
 		" FROM live_facts f LEFT JOIN durable_allocations da USING (attempt_id)")
 	q.push(" UNION ALL SELECT NULL::uuid, bucket AS observed_at, route_slug, provider_id, upstream_model," +
 		" api_key_id, operation, surface, attribution, end_user_digest, model_family, estimate_provenance, " +
@@ -225,68 +223,15 @@ func (f Filters) usageRows(q *filterQuery, scope countScope) {
 		" commitment_amount, commitment_period," +
 		" CASE WHEN commitment_period IS NOT NULL THEN date_trunc(commitment_period, bucket AT TIME ZONE 'UTC')" +
 		" END, budget_exempt, caller_credential," +
-		// Hourly rows keep only request-grain counts beyond unpriced attempts:
-		// the priced and incomplete attempt counts reconciliation reports for
-		// rolled-up hours approximate them with provider-scope request counts.
 		" GREATEST(0::bigint, provider_request_count - provider_cache_hit_count - provider_unpriced_count - provider_incomplete_count)," +
 		" unpriced_attempt_count, provider_incomplete_count," +
-		" COALESCE(reconcil_caller_attempts, CASE WHEN budget_exempt THEN provider_request_count - provider_cache_hit_count ELSE 0 END)," +
+		" reconcil_caller_attempts," +
 		" olp.commitment_hourly_allocation(attempt_usage_hourly)" +
 		" FROM olp.attempt_usage_hourly WHERE true")
 	q.pushBind(" AND bucket >= ", ceilHour(f.Start))
 	q.pushBind(" AND bucket + interval '1 hour' <= ", f.End)
 	f.dimensions(q)
 	q.push(")")
-	// A committed row shares its commitment period's amount by list-cost weight.
-	// The divisor is the whole period's weight — every fact and hourly row the
-	// (provider, period) bucket holds, whether or not this report's filters
-	// select it — and the amount is the one the bucket's latest row recorded.
-	q.push(", commitment_periods AS (" +
-		" SELECT DISTINCT provider_id, commitment_period, commitment_bucket FROM usage_rows" +
-		" WHERE commitment_period IS NOT NULL AND durable_allocation IS NULL)")
-	q.push(", commitment_shares AS (" +
-		" SELECT p.provider_id, p.commitment_period, p.commitment_bucket, w.period_weight, w.latest_amount" +
-		" FROM commitment_periods p" +
-		" CROSS JOIN LATERAL (" + CommitmentSharesLateral(reportCommitmentDriver) + ") w)")
-	q.push(", report_rows AS (" +
-		" SELECT usage_rows.*," +
-		" COALESCE(usage_rows.durable_allocation,round(shares.latest_amount * usage_rows.commitment_weight / NULLIF(shares.period_weight, 0), 12))" +
-		" AS allocated_commitment" +
-		" FROM usage_rows" +
-		" LEFT JOIN commitment_shares shares" +
-		"   ON usage_rows.durable_allocation IS NULL AND shares.provider_id = usage_rows.provider_id" +
-		"  AND shares.commitment_period = usage_rows.commitment_period" +
-		"  AND shares.commitment_bucket = usage_rows.commitment_bucket)")
-}
-
-var reportCommitmentDriver = CommitmentDriver{Provider: "p.provider_id", Period: "p.commitment_period", Bucket: "p.commitment_bucket"}
-
-// CommitmentDriver names the SQL columns of the row a commitment share is
-// computed for.
-type CommitmentDriver struct {
-	Provider, Period, Bucket string
-}
-
-// CommitmentSharesLateral is the bucket-scoped commitment aggregation used by
-// both the usage reports' shares CTE and the FOCUS generator: per driver row it
-// sums the whole bucket's commitment weight across facts and retained hourly
-// rows and takes the latest row's amount.
-func CommitmentSharesLateral(driver CommitmentDriver) string {
-	return "   SELECT SUM(rows.weight) AS period_weight," +
-		"          (ARRAY_AGG(rows.amount ORDER BY rows.at DESC, rows.amount DESC))[1] AS latest_amount" +
-		"   FROM (" +
-		"     SELECT f.commitment_weight AS weight, f.commitment_amount AS amount, f.observed_at AS at" +
-		"     FROM olp.attempt_usage_facts f" +
-		"     WHERE f.provider_id = " + driver.Provider + " AND f.commitment_period = " + driver.Period + "" +
-		"       AND f.observed_at >= " + driver.Bucket + " AT TIME ZONE 'UTC'" +
-		"       AND f.observed_at < (" + driver.Bucket + " + ('1 ' || " + driver.Period + ")::interval) AT TIME ZONE 'UTC'" +
-		"     UNION ALL" +
-		"     SELECT h.commitment_weight, h.commitment_amount, h.bucket" +
-		"     FROM olp.attempt_usage_hourly h" +
-		"     WHERE h.provider_id = " + driver.Provider + " AND h.commitment_period = " + driver.Period + "" +
-		"       AND h.bucket >= " + driver.Bucket + " AT TIME ZONE 'UTC'" +
-		"       AND h.bucket < (" + driver.Bucket + " + ('1 ' || " + driver.Period + ")::interval) AT TIME ZONE 'UTC'" +
-		"   ) rows"
 }
 
 var (

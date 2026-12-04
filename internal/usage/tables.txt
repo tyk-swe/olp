@@ -2,7 +2,6 @@ async_worker_counters
 attempt_usage_facts
 attempt_usage_hourly
 attempts
-commitment_cutover
 commitment_periods
 commitment_schedules
 commitment_usage

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"time"
 
@@ -202,43 +201,18 @@ func (c Credential) Seal() ([]byte, error) {
 	return json.Marshal(sealed{Source: c.kind, Credential: json.RawMessage(c.body)})
 }
 
-type storedDocument struct {
-	Source     Kind            `json:"source"`
-	Credential json.RawMessage `json:"credential"`
-	APIKey     *string         `json:"api_key"`
-}
-
 var errIncompatible = errors.New("the stored credential belongs to another billing source")
 
 func (s Source) unwrap(data []byte) (string, error) {
-	var stored storedDocument
+	var stored sealed
 	if err := json.Unmarshal(data, &stored); err != nil {
-		return string(data), nil
+		return "", err
 	}
 	if sources[stored.Source].family != s.family {
 		return "", errIncompatible
 	}
-	switch {
-	case stored.Credential != nil:
-		return s.input(stored.Credential)
-	case stored.APIKey != nil:
-		return *stored.APIKey, nil
-	default:
-		return withoutSource(data)
+	if len(stored.Credential) == 0 {
+		return "", errors.New("stored billing credential is missing")
 	}
-}
-
-func withoutSource(data []byte) (string, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return "", err
-	}
-	body, err := json.Marshal(maps.Collect(func(yield func(string, json.RawMessage) bool) {
-		for key, value := range fields {
-			if key != "source" && !yield(key, value) {
-				return
-			}
-		}
-	}))
-	return string(body), err
+	return s.input(stored.Credential)
 }

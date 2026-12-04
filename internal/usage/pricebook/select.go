@@ -33,8 +33,6 @@ type AttemptPricing struct {
 	ContractedCost       *string
 	CostLines            []byte
 	ChargeLines          []byte
-	unguardedCostLines   []byte
-	unguardedChargeLines []byte
 	DiscountID           *string
 	Charge               *string
 	RateCardRevisionID   *string
@@ -358,7 +356,6 @@ func evaluateDecodedPricingInputs(in pricingInputs, price, explicit *rates.Price
 		if costLines, err = marshalPriceLines(priced.Lines); err != nil {
 			return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 		}
-		pricing.unguardedCostLines = costLines
 		pricing.CostLines = costLinesKept(costLines, pricing.ListCost, pricing.ContractedCost)
 	}
 
@@ -366,7 +363,6 @@ func evaluateDecodedPricingInputs(in pricingInputs, price, explicit *rates.Price
 	if err != nil {
 		return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 	}
-	pricing.unguardedChargeLines = chargeLines
 	if !u.Evidence.Complete() {
 		charge = nil
 		chargeLines = nil

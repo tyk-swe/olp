@@ -25,7 +25,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
 	"github.com/tyk-swe/olp/internal/providers"
-	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/signing"
 )
 
@@ -99,7 +98,7 @@ func Maintenance(ctx context.Context, c Config, command string, options Maintena
 		return json.NewEncoder(output).Encode(result)
 	}
 	if command == "migrate" {
-		if err = database.MigrateWithReleasePublisher(ctx, pool, release.RepublishAfterMigration); err != nil {
+		if err = database.Migrate(ctx, pool); err != nil {
 			return err
 		}
 		if c.RuntimeDatabaseRole != "" {

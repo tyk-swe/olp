@@ -15,18 +15,9 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-// Published identifies a recorded release.
 type Published struct {
 	ID       string `json:"id"`
 	Sequence int64  `json:"sequence"`
-}
-
-func RepublishAfterMigration(ctx context.Context, tx pgx.Tx, actor string) error {
-	if _, _, err := database.AdvanceInstallationAuthority(ctx, tx, ids.New()); err != nil {
-		return err
-	}
-	_, err := Publish(ctx, tx, actor)
-	return err
 }
 
 // Publish compiles the serving snapshot from active provider revisions and

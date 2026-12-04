@@ -47,7 +47,7 @@ const (
  WHERE fd.sink_id=$3::uuid AND fd.delivered_at IS NOT NULL
   AND fd.delivered_at <= now() - interval '1 hour'
   AND fd.next_attempt_at <= now()
-  AND (COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version OR ($5::boolean AND fd.commitment_totals IS NULL) OR
+  AND (COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version OR
    (fd.commitment_totals->>'provisional'='true' AND NOT EXISTS(
     SELECT 1 FROM olp.commitment_periods p WHERE p.bucket_start<fd.charge_date+1 AND p.bucket_end>fd.charge_date
      AND p.bucket_end>now()-interval '2 hours')))
@@ -205,7 +205,7 @@ func (w *Worker) deliverSink(ctx context.Context, s sink, now time.Time) (bool, 
 	if last.Before(s.first) {
 		return false, nil
 	}
-	rows, err := w.Pool.Query(ctx, dueDaysSQL, s.first, last, s.id, daysPerSink, !s.basis.billsCallers())
+	rows, err := w.Pool.Query(ctx, dueDaysSQL, s.first, last, s.id, daysPerSink)
 	if err != nil {
 		return false, fmt.Errorf("sink %s due days: %w", s.id, err)
 	}

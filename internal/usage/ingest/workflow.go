@@ -151,50 +151,76 @@ func PersistWorkflowAttempt(ctx context.Context, pool *pgxpool.Pool, event *usag
 	if err != nil {
 		return nil, err
 	}
-	identity := sessionDebitResult(ref.DispatchID, event, payload, "0", "0", false)
+	replayed, err := replayWorkflowDebitResult(ctx, tx, ref.DispatchID, event, payload)
+	if replayed || err != nil {
+		return nil, err
+	}
+	allSnapshots, complete, err := settleWorkflowAttemptTx(ctx, tx, event, validated, attempt, ref.DispatchID, payload, currency, owners)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if !complete {
+		return allSnapshots, fmt.Errorf("workflow model usage is incomplete")
+	}
+	return allSnapshots, nil
+}
+
+func replayWorkflowDebitResult(ctx context.Context, tx pgx.Tx, dispatchID string, event *usage.Event, payload []byte) (bool, error) {
+	identity := sessionDebitResult(dispatchID, event, payload, "0", "0", false)
 	var retainedCost, retainedCharge string
 	var retainedComplete bool
-	replayErr := tx.QueryRow(ctx, `SELECT cost::text,charge::text,complete FROM olp.execution_debit_results WHERE dispatch_id=$1 AND result_digest=$2`, ref.DispatchID, identity.ResultDigest).Scan(&retainedCost, &retainedCharge, &retainedComplete)
-	if replayErr != nil && !errors.Is(replayErr, pgx.ErrNoRows) {
-		return nil, replayErr
+	err := tx.QueryRow(ctx, `SELECT cost::text,charge::text,complete FROM olp.execution_debit_results WHERE dispatch_id=$1 AND result_digest=$2`,
+		dispatchID, identity.ResultDigest).Scan(&retainedCost, &retainedCharge, &retainedComplete)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
 	}
-	if replayErr == nil {
-		retained := sessionDebitResult(ref.DispatchID, event, payload, retainedCost, retainedCharge, retainedComplete)
-		if _, err := debits.ResultReplayTx(ctx, tx, retained); err != nil {
-			return nil, err
-		}
-		if !retainedComplete {
-			return nil, fmt.Errorf("workflow model usage is incomplete")
-		}
-		return nil, nil
+	if err != nil {
+		return false, err
 	}
+	retained := sessionDebitResult(dispatchID, event, payload, retainedCost, retainedCharge, retainedComplete)
+	if _, err := debits.ResultReplayTx(ctx, tx, retained); err != nil {
+		return true, err
+	}
+	if !retainedComplete {
+		return true, fmt.Errorf("workflow model usage is incomplete")
+	}
+	return true, nil
+}
+
+func settleWorkflowAttemptTx(ctx context.Context, tx pgx.Tx, event *usage.Event, validated *usage.Validated,
+	attempt usage.ValidatedAttempt, dispatchID string, payload []byte, currency string, owners []string) ([]limits.Snapshot, bool, error) {
 	if err := insertRequestRows(ctx, tx, event, validated); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE olp.requests SET completed_at=NULL,status_code=NULL,error_class=NULL,total_latency_ms=NULL,first_byte_ms=NULL,attempt_count=$3 WHERE id=$1 AND started_at=$2`, event.RequestID, event.RequestStartedAt, validated.AttemptCount); err != nil {
-		return nil, err
+	if _, err := tx.Exec(ctx, `UPDATE olp.requests SET completed_at=NULL,status_code=NULL,error_class=NULL,total_latency_ms=NULL,first_byte_ms=NULL,attempt_count=$3 WHERE id=$1 AND started_at=$2`,
+		event.RequestID, event.RequestStartedAt, validated.AttemptCount); err != nil {
+		return nil, false, err
 	}
 	if _, err := tx.Exec(ctx, insertAnchorSQL, event.RequestID, event.RequestStartedAt); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.attempt_usage_facts WHERE attempt_id=$1 OR (request_id=$2 AND attempt_ordinal=$3))`, attempt.Attempt.ID, event.RequestID, attempt.Ordinal).Scan(&exists); err != nil {
-		return nil, err
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.attempt_usage_facts WHERE attempt_id=$1 OR (request_id=$2 AND attempt_ordinal=$3))`,
+		attempt.Attempt.ID, event.RequestID, attempt.Ordinal).Scan(&exists); err != nil {
+		return nil, false, err
 	}
 	if exists {
-		return nil, debits.ErrConflict
+		return nil, false, debits.ErrConflict
 	}
 	charge, err := insertFact(ctx, tx, event, attempt, false)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	supply := map[string]limits.Snapshot{}
 	if err := chargeSupply(ctx, tx, event, attempt, charge, supply, owners); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	snapshots, err := applyAttemptCostDelta(ctx, tx, event, &attempt.Attempt.ID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	supplySnapshots := slices.Collect(func(yield func(limits.Snapshot) bool) {
 		for _, owner := range slices.Sorted(maps.Keys(supply)) {
@@ -205,23 +231,18 @@ func PersistWorkflowAttempt(ctx context.Context, pool *pgxpool.Pool, event *usag
 	})
 	allSnapshots := slices.Concat(snapshots, supplySnapshots)
 	if _, err := tx.Exec(ctx, recomputeMarkersSQL, event.RequestID); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var cost, billed string
 	var factsComplete bool
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(estimated_cost,0)::text,COALESCE(charge,0)::text,charge_status='not_billable' OR (usage_complete AND NOT unpriced AND estimated_cost IS NOT NULL AND charge IS NOT NULL AND (currency=$2 OR (estimated_cost=0 AND charge=0))) FROM olp.attempt_usage_facts WHERE attempt_id=$1`, attempt.Attempt.ID, currency).Scan(&cost, &billed, &factsComplete); err != nil {
-		return nil, err
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(estimated_cost,0)::text,COALESCE(charge,0)::text,charge_status='not_billable' OR (usage_complete AND NOT unpriced AND estimated_cost IS NOT NULL AND charge IS NOT NULL AND (currency=$2 OR (estimated_cost=0 AND charge=0))) FROM olp.attempt_usage_facts WHERE attempt_id=$1`,
+		attempt.Attempt.ID, currency).Scan(&cost, &billed, &factsComplete); err != nil {
+		return nil, false, err
 	}
 	complete := factsComplete && attempt.Attempt.Usage != nil && attempt.Attempt.Usage.Evidence.Complete() && !attempt.Attempt.Usage.Evidence.Uncertain()
-	result := sessionDebitResult(ref.DispatchID, event, payload, cost, billed, complete)
+	result := sessionDebitResult(dispatchID, event, payload, cost, billed, complete)
 	if err := debits.SettleTx(ctx, tx, result, allSnapshots); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	if !complete {
-		return allSnapshots, fmt.Errorf("workflow model usage is incomplete")
-	}
-	return allSnapshots, nil
+	return allSnapshots, complete, nil
 }

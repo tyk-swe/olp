@@ -94,7 +94,7 @@ func openSupplyWindows(ctx context.Context, tx pgx.Tx, ownerID string, now time.
 		return err
 	}
 	for _, window := range currentWindows(w) {
-		if _, err := tx.Exec(ctx, `INSERT INTO olp.supply_cost_windows(owner_id,window_kind,window_id,accrued,unpriced_attempts,weekly_complete) SELECT $1,$2,$3,0,0,true WHERE EXISTS(SELECT 1 FROM olp.supply_budgets WHERE owner_id=$1) ON CONFLICT(owner_id,window_kind,window_id) DO NOTHING`, ownerID, window.kind, window.id); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO olp.supply_cost_windows(owner_id,window_kind,window_id,accrued,unpriced_attempts) SELECT $1,$2,$3,0,0 WHERE EXISTS(SELECT 1 FROM olp.supply_budgets WHERE owner_id=$1) ON CONFLICT(owner_id,window_kind,window_id) DO NOTHING`, ownerID, window.kind, window.id); err != nil {
 			return err
 		}
 	}
@@ -123,7 +123,7 @@ func openOwnerWindows(ctx context.Context, tx pgx.Tx, s storage, ownerID string,
 		return limits.ErrUninitializedCost
 	}
 	for _, window := range currentWindows(w) {
-		if _, err := tx.Exec(ctx, `INSERT INTO `+s.table+`(`+s.column+`,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts,weekly_complete) VALUES($1,$2,$3,0,0,0,0,true) ON CONFLICT(`+s.column+`,window_kind,window_id) DO NOTHING`, ownerID, window.kind, window.id); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO `+s.table+`(`+s.column+`,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts) VALUES($1,$2,$3,0,0,0,0) ON CONFLICT(`+s.column+`,window_kind,window_id) DO NOTHING`, ownerID, window.kind, window.id); err != nil {
 			return err
 		}
 	}

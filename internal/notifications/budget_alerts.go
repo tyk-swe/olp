@@ -24,9 +24,7 @@ JOIN current_windows cw ON cw.window_kind=r.window_kind
 LEFT JOIN olp.api_keys_with_limits k ON r.subject_kind='api_key' AND k.id=r.subject_id
 LEFT JOIN olp.budget_groups_with_limits g ON r.subject_kind='budget_group' AND g.id=r.subject_id
 LEFT JOIN olp.api_key_cost_windows kw ON kw.api_key_id=k.id AND kw.window_kind=cw.window_kind AND kw.window_id=cw.window_id
- AND (cw.window_kind<>'week' OR kw.weekly_complete)
 LEFT JOIN olp.budget_group_cost_windows gw ON gw.budget_group_id=g.id AND gw.window_kind=cw.window_kind AND gw.window_id=cw.window_id
- AND (cw.window_kind<>'week' OR gw.weekly_complete)
 WHERE r.event=$1 AND r.enabled AND d.enabled AND (kw.window_id IS NOT NULL OR gw.window_id IS NOT NULL)`
 
 const insertBudgetDeliverySQL = `INSERT INTO olp.notification_deliveries (id, rule_id, window_id, threshold_percent, accrued, limit_amount, currency, status, budget_subject_kind, budget_subject_id, budget_window_kind)

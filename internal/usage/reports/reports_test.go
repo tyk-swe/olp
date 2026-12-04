@@ -65,17 +65,10 @@ func TestOversizedExportIsUnprocessable(t *testing.T) {
 	}
 }
 
-func TestInternalFailuresKeepTheirCause(t *testing.T) {
-	cause := errors.New("database went away")
-	if !errors.Is(reportProblem(cause), cause) {
-		t.Fatal("an internal failure was rewritten as a report failure")
-	}
-}
-
 func usageProblem(t *testing.T, err error) *problem.Problem {
 	t.Helper()
 	var mapped *problem.Problem
-	if !errors.As(reportProblem(err), &mapped) {
+	if !errors.As(err, &mapped) {
 		t.Fatalf("error %v is not a management problem", err)
 	}
 	return mapped

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
@@ -275,7 +277,7 @@ func ReadBreakdown(ctx context.Context, q database.Queryer, f Filters, dimension
 func ReadBreakdownExport(ctx context.Context, q database.Queryer, f Filters, dimension Dimension) (Breakdown, error) {
 	report, err := readBreakdown(ctx, q, f, dimension, 10001, 10001)
 	if err == nil && len(report.Items) > 10000 {
-		return Breakdown{}, fail(FailureExportTooLarge, "Narrow the usage filters to at most 10000 groups.")
+		return Breakdown{}, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the usage filters to at most 10000 groups.")
 	}
 	return report, err
 }

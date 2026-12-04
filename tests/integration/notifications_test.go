@@ -77,9 +77,9 @@ func TestBudgetThresholdNotificationsUseBudgetBasis(t *testing.T) {
 				if kind == "budget_group" {
 					table, owner = "olp.budget_group_cost_windows", "budget_group_id"
 				}
-				if _, err := pool.Exec(t.Context(), `INSERT INTO `+table+`(`+owner+`,window_kind,window_id,accrued,charged,unpriced_attempts,weekly_complete)
-     SELECT $1::uuid,$2::text,current.window_id,$3::numeric,$4::numeric,0,true FROM olp.budget_window($2,now()) current
-     UNION ALL SELECT $1::uuid,$2::text,prior.window_id,95,95,0,true FROM olp.budget_window($2,now()-$5::interval) prior`,
+				if _, err := pool.Exec(t.Context(), `INSERT INTO `+table+`(`+owner+`,window_kind,window_id,accrued,charged,unpriced_attempts)
+     SELECT $1::uuid,$2::text,current.window_id,$3::numeric,$4::numeric,0 FROM olp.budget_window($2,now()) current
+     UNION ALL SELECT $1::uuid,$2::text,prior.window_id,95,95,0 FROM olp.budget_window($2,now()-$5::interval) prior`,
 					subject, window, budget.cost, budget.charge, "1 "+window); err != nil {
 					t.Fatal(err)
 				}
@@ -632,29 +632,28 @@ func TestNotificationRuleRecoversMissingSubjectWhenAnotherBreachesAtCapacity(t *
 	f := newUsageFixture(t, pool)
 	receiver, bodies := notificationReceiver(t)
 	destination, rule := uuid.NewString(), uuid.NewString()
-	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
-		VALUES($1,'budget',$2,$3,$1,$4)`, destination, receiver.URL, f.projectID, f.ownerID)
-	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,project_id,destination_id,etag,created_by)
-		VALUES($1,'budget','budget.exhausted',$2,$3,$1,$4)`, rule, f.projectID, destination, f.ownerID)
-	mustExec(t, pool, `UPDATE olp.budget_calendar_changes SET time_zone='Etc/GMT+12'
-		WHERE extract(hour FROM now() AT TIME ZONE 'UTC') NOT BETWEEN 6 AND 17`)
-	mustExec(t, pool, `UPDATE olp.projects SET end_user_policy='{"defaults":{"weekly_cost_limit":"1"}}' WHERE id=$1`, f.projectID)
-	mustExec(t, pool, `INSERT INTO olp.end_user_accounts(id,project_id,end_user_digest)
-		SELECT uuidv7(),$1,encode(sha256(convert_to(n::text,'UTF-8')),'hex') FROM generate_series(1,9999) n`, f.projectID)
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,etag,created_by)
+		VALUES($1,'errors',$2,$1,$3)`, destination, receiver.URL, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,configuration,destination_id,etag,created_by)
+		VALUES($1,'errors','provider.error_rate','{"minimum_samples":1}',$2,$1,$3)`, rule, destination, f.ownerID)
+	mustExec(t, pool, `UPDATE olp.providers SET state='active' WHERE id=$1`, f.providerID)
+	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+		SELECT uuidv7(),'idle-'||n,'openai','active','{"kind":"openai"}',uuidv7(),uuidv7(),$1 FROM generate_series(1,9999) n`, f.ownerID)
 	mustExec(t, pool, `INSERT INTO olp.notification_signal_states(rule_id,subject,active,incident)
-		SELECT $1::uuid,'end_user:'||a.id||':week:'||w.window_id,true,1
-		FROM olp.end_user_accounts a CROSS JOIN LATERAL olp.budget_window('week',now()) w WHERE a.project_id=$2
-		UNION ALL SELECT $1,'missing-subject',true,1`, rule, f.projectID)
-	mustExec(t, pool, `UPDATE olp.api_keys SET policy='{"daily_cost_limit":"1"}' WHERE id=$1`, f.keyID)
-	mustExec(t, pool, `INSERT INTO olp.api_key_cost_windows(api_key_id,window_kind,window_id,accrued,unpriced_attempts)
-		SELECT $1,'day',window_id,1,0 FROM olp.budget_window('day',now())`, f.keyID)
+		SELECT $1::uuid,p.id::text,true,1 FROM olp.providers p WHERE p.id<>$2
+		UNION ALL SELECT $1,'missing-subject',true,1`, rule, f.providerID)
+	requestID, startedAt := uuid.NewString(), time.Now().UTC()
+	mustExec(t, pool, `INSERT INTO olp.requests(id,runtime_generation_id,api_key_id,route_slug,operation,surface,started_at,completed_at,status_code,attempt_count)
+		VALUES($1,$2,$3,'error-rate','generation','openai',$4,$4,500,1)`, requestID, f.generationID, f.keyID, startedAt)
+	mustExec(t, pool, `INSERT INTO olp.attempts(id,request_id,request_started_at,ordinal,provider_id,upstream_model,started_at,completed_at,status_code,error_class,committed)
+		VALUES($1,$2,$3,1,$4,'gpt-test',$3,$3,500,'upstream_5xx',false)`, uuid.NewString(), requestID, startedAt, f.providerID)
 
 	deliverNotifications(t, pool, nil)
 	var missingActive bool
 	if err := pool.QueryRow(t.Context(), `SELECT active FROM olp.notification_signal_states WHERE rule_id=$1 AND subject='missing-subject'`, rule).Scan(&missingActive); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(bodies); missingActive || !slices.Equal(got, []string{"budget.exhausted resolved=false", "budget.exhausted resolved=true"}) {
+	if got := received(bodies); missingActive || !slices.Equal(got, []string{"provider.error_rate resolved=false", "provider.error_rate resolved=true"}) {
 		t.Errorf("expected one breach and one recovery, got %v with missing subject active=%t", got, missingActive)
 	}
 }
@@ -882,7 +881,7 @@ func TestNotificationRetryPreservesBudgetSubject(t *testing.T) {
 				args []any
 			}{
 				{`UPDATE olp.api_keys SET policy='{"daily_cost_limit":"100"}' WHERE id=$1`, []any{f.keyID}},
-				{`INSERT INTO olp.api_key_cost_windows(api_key_id,window_kind,window_id,accrued,unpriced_attempts,weekly_complete) SELECT $1,'day',window_id,80,0,true FROM olp.budget_window('day',now())`, []any{f.keyID}},
+				{`INSERT INTO olp.api_key_cost_windows(api_key_id,window_kind,window_id,accrued,unpriced_attempts) SELECT $1,'day',window_id,80,0 FROM olp.budget_window('day',now())`, []any{f.keyID}},
 				{`INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by) VALUES($1,'retry',$2,$3,$1,$4)`, []any{destination, receiver.URL, f.projectID, f.ownerID}},
 				{`INSERT INTO olp.notification_rules(id,name,project_id,event,subject_kind,subject_id,window_kind,threshold_percent,destination_id,etag,created_by) VALUES($1,'retry',$2,'budget.threshold','api_key',$3,'day',75,$4,$1,$5)`, []any{rule, f.projectID, f.keyID, destination, f.ownerID}},
 			} {

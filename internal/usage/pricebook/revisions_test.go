@@ -2,17 +2,12 @@ package pricebook
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -138,36 +133,6 @@ func TestCardRevisionRespectsCurrencyFailures(t *testing.T) {
 			var invalid *problem.Problem
 			if !errors.As(err, &invalid) || invalid.Status != 422 || invalid.Code != "validation_failed" || invalid.Field == "" {
 				t.Fatalf("currency conflict = %v, want a 422 validation_failed problem", err)
-			}
-		})
-	}
-}
-
-func TestPriceBookFailuresKeepTheirPublicForm(t *testing.T) {
-	cases := []struct {
-		name        string
-		err         error
-		status      int
-		code, field string
-	}{
-		{"validation", invalid("prices", "Use a supported provider kind."), 422, "validation_failed", "prices"},
-		{"owner already carded", fmt.Errorf("create: %w", ErrRateCardExists), 409, "rate_card_exists", ""},
-		{"catalog replay", ErrCatalogOutdated, 422, "catalog_outdated", ""},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			recorder := httptest.NewRecorder()
-			httpkit.WriteProblem(recorder, Problem(test.err))
-			var body struct {
-				Type   string                     `json:"type"`
-				Errors map[string]json.RawMessage `json:"errors"`
-			}
-			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
-			_, carriesField := body.Errors[test.field]
-			if recorder.Code != test.status || !strings.HasSuffix(body.Type, "/"+test.code) || carriesField != (test.field != "") {
-				t.Fatalf("response = %d %s %v, want %d %s %q", recorder.Code, body.Type, body.Errors, test.status, test.code, test.field)
 			}
 		})
 	}

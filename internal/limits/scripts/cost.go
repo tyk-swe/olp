@@ -92,7 +92,7 @@ func (r Runner) decided(ctx context.Context, c call, basis limits.Basis) error {
 func decodeCost(value any, basis limits.Basis) error {
 	items, _ := value.([]any)
 	h, ok := decodeHead(items, costResponseVersion)
-	if !ok || len(items) != headFields || h.first < 1 || h.second < 1 {
+	if !ok || len(items) != headFields {
 		return limits.ErrUnexpectedResponse
 	}
 	failed := h.status == -1 && h.retry == 0
@@ -196,8 +196,8 @@ func (r Runner) InstallSnapshot(ctx context.Context, s limits.Snapshot, durable 
 	if err := s.Validate(); err != nil {
 		return limits.Installed{}, err
 	}
-	if durable != nil && (durable.Version < 0 || durable.Version > limits.MaxCounter || !limits.ValidDecimal(durable.Open) || s.Windows.DailyStart.IsZero()) {
-		return limits.Installed{}, &limits.InvalidRequestError{Reason: "a durable projection needs a version, an open amount and calendar bounds"}
+	if durable != nil && (durable.Version < 0 || durable.Version > limits.MaxCounter || !limits.ValidDecimal(durable.Open)) {
+		return limits.Installed{}, &limits.InvalidRequestError{Reason: "a durable projection needs a version and an open amount"}
 	}
 	value, err := r.run(ctx, r.snapshotCall(s, durable))
 	if err != nil {
@@ -247,21 +247,17 @@ func snapshotArgs(s limits.Snapshot, durable *Durable) []string {
 		requestID = limits.HyphenatedUUID(s.RequestID)
 	}
 	w := s.Windows
-	accrued := []string{
+	args := []string{
 		strconv.FormatInt(w.DailyID, 10), s.DailyAccrued, strconv.FormatInt(w.MonthlyID, 10), s.MonthlyAccrued,
 		strconv.FormatInt(s.UnpricedAttempts, 10), requestID, strconv.FormatInt(w.WeeklyID, 10), s.WeeklyAccrued,
-	}
-	if w.DailyStart.IsZero() {
-		return accrued
-	}
-	bounded := accrued
-	for _, instant := range [...]time.Time{w.DailyStart, w.DailyEnd, w.MonthlyStart, w.MonthlyEnd, w.WeeklyStart, w.WeeklyEnd} {
-		bounded = append(bounded, strconv.FormatInt(instant.UnixMilli(), 10))
+		strconv.FormatInt(w.DailyStart.UnixMilli(), 10), strconv.FormatInt(w.DailyEnd.UnixMilli(), 10),
+		strconv.FormatInt(w.MonthlyStart.UnixMilli(), 10), strconv.FormatInt(w.MonthlyEnd.UnixMilli(), 10),
+		strconv.FormatInt(w.WeeklyStart.UnixMilli(), 10), strconv.FormatInt(w.WeeklyEnd.UnixMilli(), 10),
 	}
 	if durable == nil {
-		return bounded
+		return args
 	}
-	return append(bounded, strconv.FormatInt(durable.Version, 10), durable.Open, switchArg(durable.Blocked))
+	return append(args, strconv.FormatInt(durable.Version, 10), durable.Open, switchArg(durable.Blocked))
 }
 
 type SupplyQuery struct {

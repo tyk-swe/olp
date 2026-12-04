@@ -45,23 +45,24 @@ func TestScopesKeepNormalizedFormBehindStoredDigests(t *testing.T) {
 	}
 }
 
-func TestStoredCredentialsFromEarlierReleasesOpenOnlyForTheirFamily(t *testing.T) {
-	googleStored := `{"source":"google_bigquery","auth_mode":"adc"}`
+func TestStoredCredentialsOpenOnlyForTheirFamily(t *testing.T) {
+	googleStored := `{"source":"google_bigquery","credential":{"auth_mode":"adc"}}`
 	for _, tc := range []struct {
 		reader source.Kind
 		stored string
 		input  string
 	}{
-		{contract.OpenaiCosts, "{\n  \"source\": \"openai_costs\",\n  \"api_key\": \"" + pollingKey + "\"\n}", `"` + pollingKey + `"`},
-		{contract.AnthropicCostReport, "{\n  \"source\": \"openai_costs\",\n  \"api_key\": \"" + pollingKey + "\"\n}", `"` + pollingKey + `"`},
-		{contract.OpenaiCosts, pollingKey, `"` + pollingKey + `"`},
-		{contract.AwsCur, "{\n  \"source\": \"aws_cur\",\n  \"auth_mode\": \"static\",\n  \"access_key_id\": \"BILLINGKEY1234567890\",\n  \"secret_access_key\": \"billing-secret-example\"\n}", `{"auth_mode":"static","access_key_id":"BILLINGKEY1234567890","secret_access_key":"billing-secret-example"}`},
-		{contract.AzureCostManagement, "{\n  \"source\": \"azure_cost_management\",\n  \"credential\": {\n    \"auth_mode\": \"azure_client_secret\",\n    \"tenant_id\": \"tenant\",\n    \"client_id\": \"client\",\n    \"client_secret\": \"secret\"\n  }\n}", `{"auth_mode":"azure_client_secret","tenant_id":"tenant","client_id":"client","client_secret":"secret"}`},
+		{contract.OpenaiCosts, `{"source":"openai_costs","credential":"` + pollingKey + `"}`, `"` + pollingKey + `"`},
+		{contract.AnthropicCostReport, `{"source":"openai_costs","credential":"` + pollingKey + `"}`, `"` + pollingKey + `"`},
+		{contract.AwsCur, `{"source":"aws_cur","credential":{"auth_mode":"static","access_key_id":"BILLINGKEY1234567890","secret_access_key":"billing-secret-example"}}`, `{"auth_mode":"static","access_key_id":"BILLINGKEY1234567890","secret_access_key":"billing-secret-example"}`},
+		{contract.AzureCostManagement, `{"source":"azure_cost_management","credential":{"auth_mode":"azure_client_secret","tenant_id":"tenant","client_id":"client","client_secret":"secret"}}`, `{"auth_mode":"azure_client_secret","tenant_id":"tenant","client_id":"client","client_secret":"secret"}`},
 		{contract.GoogleBigquery, googleStored, `"{\"auth_mode\":\"adc\"}"`},
 		{contract.OpenaiCosts, googleStored, ""},
-		{contract.AzureCostManagement, "{\n  \"source\": \"aws_cur\",\n  \"auth_mode\": \"workload\"\n}", ""},
-		{contract.AwsCur, pollingKey, ""},
-		{contract.GoogleBigquery, pollingKey, ""},
+		{contract.AzureCostManagement, `{"source":"aws_cur","credential":{"auth_mode":"workload"}}`, ""},
+		{contract.OpenaiCosts, pollingKey, ""},
+		{contract.OpenaiCosts, `{"source":"openai_costs","api_key":"` + pollingKey + `"}`, ""},
+		{contract.AwsCur, `{"source":"aws_cur","auth_mode":"static","access_key_id":"BILLINGKEY1234567890","secret_access_key":"billing-secret-example"}`, ""},
+		{contract.GoogleBigquery, `{"source":"google_bigquery","auth_mode":"adc"}`, ""},
 	} {
 		reader := lookup(t, tc.reader)
 		opened, err := reader.Stored([]byte(tc.stored))

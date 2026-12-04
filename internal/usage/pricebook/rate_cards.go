@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -90,11 +92,11 @@ func cardPrices(ctx context.Context, tx pgx.Tx, prices []rates.Price, currency s
 	}
 	for i := range prices {
 		if prices[i].ProviderID != nil {
-			return nil, invalid("prices", "Rate card prices cannot scope a provider.")
+			return nil, problem.Invalid("prices", "Rate card prices cannot scope a provider.")
 		}
 		if declared := strings.TrimSpace(prices[i].Currency); declared != "" &&
 			!strings.EqualFold(declared, currency) {
-			return nil, invalid("prices",
+			return nil, problem.Invalid("prices",
 				"Rate card prices keep the installation currency.")
 		}
 		prices[i].Currency = currency
@@ -107,7 +109,7 @@ func cardPrices(ctx context.Context, tx pgx.Tx, prices []rates.Price, currency s
 		if price.Windows != nil {
 			var local time.Time
 			if err := tx.QueryRow(ctx, "SELECT now() AT TIME ZONE $1", price.Windows.TimeZone).Scan(&local); err != nil {
-				return nil, invalid("prices", "The pricing window time zone is unknown.")
+				return nil, problem.Invalid("prices", "The pricing window time zone is unknown.")
 			}
 		}
 	}
@@ -230,7 +232,7 @@ func CreateCardRevision(ctx context.Context, tx pgx.Tx, actor, cardID, markup st
 	normalizer Normalizer) (CardRevision, error) {
 	normalizedMarkup, err := normalizePriceAmount(markup)
 	if err != nil {
-		return CardRevision{}, invalid("markup", "Use a non-negative decimal.")
+		return CardRevision{}, problem.Invalid("markup", "Use a non-negative decimal.")
 	}
 	normalized, err := cardPrices(ctx, tx, prices, currency, normalizer)
 	if err != nil {
@@ -332,7 +334,7 @@ func CreateRateCard(ctx context.Context, tx pgx.Tx, actor string, owner Owner) (
 	case err == nil:
 		return id, nil
 	case errors.As(err, &pgErr) && pgErr.Code == "23505":
-		return "", ErrRateCardExists
+		return "", problem.Fail(http.StatusConflict, "rate_card_exists", "The owner already has a rate card.")
 	default:
 		return "", fmt.Errorf("store rate card: %w", err)
 	}

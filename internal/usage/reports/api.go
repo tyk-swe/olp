@@ -13,42 +13,24 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/param"
 )
 
-// Server exposes the read side of accounting — usage reports, request history,
-// pricing revisions, and the gateway epochs that bound what was lost — over the
-// management API. Every route admits the console session or management token
-// its contract requirement names; nothing here is reachable with a gateway API
-// key.
 type API struct {
 	Access *access.Server
 }
 
 func (s *API) Register(mux *http.ServeMux) {
 	s.registerCodeMode(mux)
-	s.route(mux, "GET /api/v1/usage/summary", s.usageSummary)
-	s.route(mux, "GET /api/v1/usage/breakdown", s.usageBreakdown)
-	s.route(mux, "GET /api/v1/usage/unpriced-breakdown", s.unpricedBreakdown)
-	s.route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
-	s.route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
-	s.route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
-	s.route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
-	s.route(mux, "GET /api/v1/usage/shadow-experiments", s.shadowExperiments)
-	s.stream(mux, "GET /api/v1/requests/export.csv", s.exportRequestsCSV)
-	s.stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
-	s.route(mux, "GET /api/v1/requests", s.listRequests)
-	s.route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
-}
-
-func (s *API) route(mux *http.ServeMux, pattern string, handler access.Handler) {
-	s.Access.Route(mux, pattern, func(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
-		reply, err := handler(r, principal)
-		return reply, reportProblem(err)
-	})
-}
-
-func (s *API) stream(mux *http.ServeMux, pattern string, handler access.StreamHandler) {
-	s.Access.Stream(mux, pattern, func(w http.ResponseWriter, r *http.Request, principal authz.Principal) error {
-		return reportProblem(handler(w, r, principal))
-	})
+	s.Access.Route(mux, "GET /api/v1/usage/summary", s.usageSummary)
+	s.Access.Route(mux, "GET /api/v1/usage/breakdown", s.usageBreakdown)
+	s.Access.Route(mux, "GET /api/v1/usage/unpriced-breakdown", s.unpricedBreakdown)
+	s.Access.Route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
+	s.Access.Route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
+	s.Access.Route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
+	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
+	s.Access.Route(mux, "GET /api/v1/usage/shadow-experiments", s.shadowExperiments)
+	s.Access.Stream(mux, "GET /api/v1/requests/export.csv", s.exportRequestsCSV)
+	s.Access.Stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
+	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
+	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
 }
 
 func (s *API) usageSummary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -206,8 +188,6 @@ func visibleProjects(p authz.Principal) ProjectScope {
 	return OnlyProjects(p.ProjectIDs()...)
 }
 
-// sessionAttribution folds session_id into the attribution filters, which is
-// how a session is stored.
 func sessionAttribution(query url.Values, key, value *string) (*string, *string, error) {
 	session := param.Text(query, "session_id")
 	if session == nil {
@@ -220,8 +200,6 @@ func sessionAttribution(query url.Values, key, value *string) (*string, *string,
 	return &sessionKey, session, nil
 }
 
-// usageFilters reads the shared usage query. Times are required and the range
-// is validated here so every report refuses the same impossible windows.
 func usageFilters(r *http.Request, p authz.Principal) (Filters, error) {
 	query := r.URL.Query()
 	start, err := param.RequiredTime(query, "start")

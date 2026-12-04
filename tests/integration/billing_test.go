@@ -178,7 +178,7 @@ func TestReplacingAndRemovingABillingImportDiscardTheStoredCredential(t *testing
 	ctx := t.Context()
 	f := newBillingFixture(t, "openai", `{"kind":"openai"}`)
 	const scope = `{"project_ids":["proj_abc123"]}`
-	f.enable(t, "openai_costs", scope, "sk-admin-billing-fixture-0123456789")
+	f.enable(t, "openai_costs", scope, `{"source":"openai_costs","credential":"sk-admin-billing-fixture-0123456789"}`)
 	src, ok := source.Lookup("openai_costs")
 	if !ok {
 		t.Fatal("the OpenAI costs source is not registered")
@@ -236,7 +236,7 @@ func TestBillingImportStoresEachInvoicedDayAndRefreshesTheLastWeek(t *testing.T)
 	}))
 	t.Cleanup(server.Close)
 	f := newBillingFixture(t, "openai", fmt.Sprintf(`{"kind":"openai","endpoint":%q}`, server.URL+"/v1"))
-	f.enable(t, "openai_costs", `{"project_ids":["proj_abc123"]}`, "{\n  \"source\": \"openai_costs\",\n  \"api_key\": \""+key+"\"\n}")
+	f.enable(t, "openai_costs", `{"project_ids":["proj_abc123"]}`, `{"source":"openai_costs","credential":"`+key+`"}`)
 
 	f.importDue(t, today, "")
 	status := f.status(t)
@@ -302,7 +302,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 	}))
 	f := newBillingFixture(t, "vertex_ai", fmt.Sprintf(`{"kind":"vertex_ai","options":{"network":{"proxy_url":%q,"trust_roots_pem":%q}}}`, proxy, roots))
 	const scope = `{"billing_account_id":"123456-ABCDEF-123456","bigquery_project_id":"fixture-project","dataset_id":"billing_export","table_id":"export"}`
-	credential := fmt.Sprintf(`{"source":"google_bigquery","auth_mode":"service_account","service_account":{"type":"service_account","client_email":"billing@fixture-project.iam.gserviceaccount.com","private_key":%q,"token_uri":"https://oauth2.googleapis.com/token"}}`, key)
+	credential := fmt.Sprintf(`{"source":"google_bigquery","credential":{"auth_mode":"service_account","service_account":{"type":"service_account","client_email":"billing@fixture-project.iam.gserviceaccount.com","private_key":%q,"token_uri":"https://oauth2.googleapis.com/token"}}}`, key)
 	f.enable(t, "google_bigquery", scope, credential)
 	for _, at := range []time.Time{today.AddDate(0, 0, -4), watermark} {
 		if _, err := f.pool.Exec(t.Context(), `INSERT INTO olp.provider_billing_days(provider_id,day,source,scope,last_success_at)
@@ -363,7 +363,7 @@ func TestBillingImportStopsUsingARevokedNetworkCredential(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.enable(t, "openai_costs", `{}`, "sk-admin-billing-fixture-0123456789")
+	f.enable(t, "openai_costs", `{}`, `{"source":"openai_costs","credential":"sk-admin-billing-fixture-0123456789"}`)
 	today := billingImportDate()
 	f.importDue(t, today, "")
 	wantBillingStatus(t, f.status(t), "", 0, 55*time.Minute, 65*time.Minute)
@@ -423,9 +423,9 @@ func googleBillingProxy(t *testing.T, handler http.Handler) (string, string, str
 		string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 }
 
-func TestBillingImportBacksOffWhenTheVendorRejectsALegacyRawKey(t *testing.T) {
+func TestBillingImportBacksOffWhenTheVendorRejectsACredential(t *testing.T) {
 	t.Parallel()
-	const rawKey = "sk-ant-admin-legacy-raw-key-0123456789"
+	const key = "sk-ant-admin-fixture-key-0123456789"
 	var sent sync.Map
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sent.Store(r.Header.Get("x-api-key"), true)
@@ -433,12 +433,12 @@ func TestBillingImportBacksOffWhenTheVendorRejectsALegacyRawKey(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	f := newBillingFixture(t, "anthropic", fmt.Sprintf(`{"kind":"anthropic","endpoint":%q}`, server.URL))
-	f.enable(t, "anthropic_cost_report", `{}`, rawKey)
+	f.enable(t, "anthropic_cost_report", `{}`, `{"source":"anthropic_cost_report","credential":"`+key+`"}`)
 
 	f.importDue(t, billingImportDate(), "")
 	wantBillingStatus(t, f.status(t), "credential", 1, 4*time.Minute, 6*time.Minute)
-	if _, ok := sent.Load(rawKey); !ok {
-		t.Fatal("the importer did not send the stored legacy key to the vendor")
+	if _, ok := sent.Load(key); !ok {
+		t.Fatal("the importer did not send the stored key to the vendor")
 	}
 	if got := f.invoiced(t); len(got) != 0 {
 		t.Fatalf("a rejected import stored %q", got)
@@ -500,7 +500,7 @@ func TestBillingImportRereadsOnlyTheOpenMonthsOnceOlderMonthsAreCovered(t *testi
 	}
 }
 
-const staticAWSCredential = "{\n  \"source\": \"aws_cur\",\n  \"auth_mode\": \"static\",\n  \"access_key_id\": \"AKIAIOSFODNN7EXAMPLE\",\n  \"secret_access_key\": \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\n}"
+const staticAWSCredential = `{"source":"aws_cur","credential":{"auth_mode":"static","access_key_id":"AKIAIOSFODNN7EXAMPLE","secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}}`
 
 func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, today time.Time) (http.Handler, func() []string) {
 	t.Helper()

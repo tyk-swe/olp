@@ -17,10 +17,6 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const baseline = "0001_schema.sql"
-
-var errPreBaseline = errors.New("olp database predates the " + baseline + " baseline and cannot be upgraded; migrate a new empty database")
-
 type migrationRecord struct {
 	Version  string
 	Checksum []byte
@@ -28,17 +24,6 @@ type migrationRecord struct {
 
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-}
-
-// Migrate takes a transaction-scoped installation lock. PostgreSQL rolls back
-// both DDL and history on failure; rerunning the same migration is the recovery
-// path.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	return migrate(ctx, pool, nil)
-}
-
-func MigrateWithReleasePublisher(ctx context.Context, pool *pgxpool.Pool, publish func(context.Context, pgx.Tx, string) error) error {
-	return migrate(ctx, pool, publish)
 }
 
 type embeddedMigration struct {
@@ -74,7 +59,7 @@ var loadEmbeddedMigrations = sync.OnceValues(func() (embeddedMigrations, error) 
 	return out, nil
 })
 
-func migrate(ctx context.Context, pool *pgxpool.Pool, publish func(context.Context, pgx.Tx, string) error) error {
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	embedded, err := loadEmbeddedMigrations()
 	if err != nil {
 		return err
@@ -123,18 +108,6 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, publish func(context.Conte
 	if _, err = tx.Exec(ctx, "INSERT INTO olp.installation(singleton,id,authority_id) VALUES(true,$1,$2) ON CONFLICT DO NOTHING", uuid.NewString(), uuid.NewString()); err != nil {
 		return err
 	}
-	var actor *string
-	if err := tx.QueryRow(ctx, "SELECT NULLIF(current_setting('olp.plugin_upgrade_publish_actor', true), '')").Scan(&actor); err != nil {
-		return err
-	}
-	if actor != nil {
-		if publish == nil {
-			return errors.New("plugin bindings changed during migration; run olp migrate to publish the updated release")
-		}
-		if err := publish(ctx, tx, *actor); err != nil {
-			return fmt.Errorf("publish release after plugin upgrade, transaction rolled back: %w", err)
-		}
-	}
 	return tx.Commit(ctx)
 }
 
@@ -146,9 +119,6 @@ func verifiedHistory(ctx context.Context, q querier, embedded embeddedMigrations
 	records, err := pgx.CollectRows(rows, pgx.RowToStructByPos[migrationRecord])
 	if err != nil {
 		return nil, errors.New("cannot read olp migration history")
-	}
-	if len(records) > 0 && !slices.ContainsFunc(records, func(r migrationRecord) bool { return r.Version == baseline }) {
-		return nil, errPreBaseline
 	}
 	versions := make([]string, 0, len(records))
 	for _, record := range records {

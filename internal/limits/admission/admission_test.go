@@ -548,13 +548,19 @@ func TestLimiterInstallSnapshotsPipelinesInChunks(t *testing.T) {
 		"reserve_cost": {value: []any{int64(1), int64(1), "ok", int64(1), int64(1)}},
 	}}
 	lim := limiterOn(t, inner)
+	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	windows := limits.Windows{
+		DailyID: 20_000, DailyStart: day, DailyEnd: day.Add(24 * time.Hour),
+		WeeklyID: 3_000, WeeklyStart: day, WeeklyEnd: day.Add(7 * 24 * time.Hour),
+		MonthlyID: 24_000, MonthlyStart: day, MonthlyEnd: day.AddDate(0, 1, 0),
+	}
 	const total = 300
 	snapshots := make([]limits.Snapshot, total)
 	for i := range snapshots {
 		snapshots[i] = limits.Snapshot{
 			OwnerID:        owner,
 			Basis:          limits.BasisCost,
-			Windows:        limits.Windows{DailyID: 20_000, WeeklyID: 3_000, MonthlyID: 24_000},
+			Windows:        windows,
 			DailyAccrued:   "1",
 			WeeklyAccrued:  "2",
 			MonthlyAccrued: "3",

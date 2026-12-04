@@ -49,7 +49,7 @@ type daySpend struct {
 	ExcludedCallerAttempts int64
 }
 
-func visibleImports(ctx context.Context, q database.Queryer, p authz.Principal, provider uuid.NullUUID) ([]providerImport, error) {
+func visibleImports(ctx context.Context, q database.Queryer, p authz.Principal, provider *string) ([]providerImport, error) {
 	rows, err := q.Query(ctx, `SELECT pr.id,
 		CASE WHEN bi.provider_id IS NOT NULL THEN bi.last_success_at ELSE bc.last_success_at END,
 		bi.last_error_code, bi.provider_id IS NOT NULL

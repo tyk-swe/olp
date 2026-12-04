@@ -89,9 +89,8 @@ func TestSignalMeasurementsKeepUnknownSeparateFromRecovery(t *testing.T) {
 		{"unknown worker", "future_task", scan(scanWorkerStale, signalTestRow{"future_task", "", "1000"}), "unknown"},
 		{"runtime failed", "gateway", scan(scanRuntimeInstall, signalTestRow{"gateway", int64(4), int64(3), true}), "observed active=true"},
 		{"runtime installed", "gateway", scan(scanRuntimeInstall, signalTestRow{"gateway", int64(4), int64(4), true}), "observed active=false"},
-		{"budget exact limit", "project:id:day:7", scan(scanBudgetExhausted, signalTestRow{"project", "id", &project, "Project", "day", int64(7), "20", "20", true}), "observed active=true"},
-		{"budget under limit", "project:id:day:7", scan(scanBudgetExhausted, signalTestRow{"project", "id", &project, "Project", "day", int64(7), "19.999999999999", "20", true}), "observed active=false"},
-		{"weekly unknown", "project:id:week:8", scan(scanBudgetExhausted, signalTestRow{"project", "id", &project, "Project", "week", int64(8), "0", "20", false}), "unknown"},
+		{"budget exact limit", "project:id:day:7", scan(scanBudgetExhausted, signalTestRow{"project", "id", &project, "Project", "day", int64(7), "20", "20"}), "observed active=true"},
+		{"budget under limit", "project:id:day:7", scan(scanBudgetExhausted, signalTestRow{"project", "id", &project, "Project", "day", int64(7), "19.999999999999", "20"}), "observed active=false"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			signal, err := test.signal(t)

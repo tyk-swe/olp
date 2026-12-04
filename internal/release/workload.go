@@ -22,43 +22,65 @@ type workloadIssuer struct {
 	bindings              map[string]keyauthority.Authority
 }
 
+type workloadProjectPolicy struct {
+	templates   keyauthority.LimitTemplates
+	groups      keyauthority.RouteGroups
+	users       *keyauthority.EndUserPolicy
+	attribution attribution.Policy
+}
+
 func (m *Manager) loadWorkloadAuthority(ctx context.Context, tx pgx.Tx, state *authorityState) error {
-	rows, e := tx.Query(ctx, "SELECT id::text,created_by::text,document,etag::text FROM olp.workload_issuers")
-	if e != nil {
-		return e
+	issuers, err := queryWorkloadIssuers(ctx, tx)
+	if err != nil {
+		return err
 	}
+	projects, err := queryWorkloadProjectPolicies(ctx, tx, issuers)
+	if err != nil {
+		return err
+	}
+	state.workloadIssuers = map[string]workloadIssuer{}
+	for _, issuer := range issuers {
+		if !issuer.Config.Enabled {
+			state.workloadIssuers[issuer.Config.Issuer] = issuer
+			continue
+		}
+		bindings, err := m.compileWorkloadBindings(issuer, state, projects)
+		if err != nil {
+			return err
+		}
+		issuer.bindings = bindings
+		state.workloadIssuers[issuer.Config.Issuer] = issuer
+	}
+	return nil
+}
+
+func queryWorkloadIssuers(ctx context.Context, tx pgx.Tx) ([]workloadIssuer, error) {
+	rows, err := tx.Query(ctx, "SELECT id::text,created_by::text,document,etag::text FROM olp.workload_issuers")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	var issuers []workloadIssuer
 	for rows.Next() {
 		var issuer workloadIssuer
 		var doc []byte
-		if e = rows.Scan(&issuer.ID, &issuer.Creator, &doc, &issuer.Revision); e != nil {
-			rows.Close()
-			return e
+		if err = rows.Scan(&issuer.ID, &issuer.Creator, &doc, &issuer.Revision); err != nil {
+			return nil, err
 		}
-		if e = json.Unmarshal(doc, &issuer.Config); e != nil {
-			rows.Close()
-			return e
+		if err = json.Unmarshal(doc, &issuer.Config); err != nil {
+			return nil, err
 		}
-		if e = issuer.Config.Validate(); e != nil {
-			rows.Close()
-			return e
+		if err = issuer.Config.Validate(); err != nil {
+			return nil, err
 		}
 		issuers = append(issuers, issuer)
 	}
-	rows.Close()
-	if e = rows.Err(); e != nil {
-		return e
-	}
-	state.workloadIssuers = map[string]workloadIssuer{}
-	type projectPolicy struct {
-		templates   keyauthority.LimitTemplates
-		groups      keyauthority.RouteGroups
-		users       *keyauthority.EndUserPolicy
-		attribution attribution.Policy
-	}
-	projects := map[string]projectPolicy{}
+	return issuers, rows.Err()
+}
+
+func queryWorkloadProjectPolicies(ctx context.Context, tx pgx.Tx, issuers []workloadIssuer) (map[string]workloadProjectPolicy, error) {
 	needed := map[string]bool{}
-	ids := []string{}
+	var projectIDs []string
 	for _, issuer := range issuers {
 		if !issuer.Config.Enabled {
 			continue
@@ -66,64 +88,63 @@ func (m *Manager) loadWorkloadAuthority(ctx context.Context, tx pgx.Tx, state *a
 		for _, mapping := range issuer.Config.Mappings {
 			if !needed[mapping.ProjectID] {
 				needed[mapping.ProjectID] = true
-				ids = append(ids, mapping.ProjectID)
+				projectIDs = append(projectIDs, mapping.ProjectID)
 			}
 		}
 	}
-	if len(ids) > 0 {
-		rows, err := tx.Query(ctx, "SELECT id::text,limit_templates,route_groups,end_user_policy,COALESCE(attribution_policy,'{}'::jsonb) FROM olp.projects WHERE id=ANY($1::uuid[])", ids)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var id string
-			var p projectPolicy
-			if err = rows.Scan(&id, &p.templates, &p.groups, &p.users, &p.attribution); err != nil {
-				rows.Close()
-				return err
-			}
-			projects[id] = p
-		}
-		rows.Close()
-		if err = rows.Err(); err != nil {
-			return err
-		}
+	projects := make(map[string]workloadProjectPolicy, len(projectIDs))
+	if len(projectIDs) == 0 {
+		return projects, nil
 	}
+	rows, err := tx.Query(ctx, "SELECT id::text,limit_templates,route_groups,end_user_policy,COALESCE(attribution_policy,'{}'::jsonb) FROM olp.projects WHERE id=ANY($1::uuid[])", projectIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var p workloadProjectPolicy
+		if err = rows.Scan(&id, &p.templates, &p.groups, &p.users, &p.attribution); err != nil {
+			return nil, err
+		}
+		projects[id] = p
+	}
+	return projects, rows.Err()
+}
 
-	for _, issuer := range issuers {
-		// Disabled trust must remain revocable even when its serving references
-		// are unavailable. Only enabled issuers need compiled mapping authority.
-		if !issuer.Config.Enabled {
-			state.workloadIssuers[issuer.Config.Issuer] = issuer
-			continue
+func (m *Manager) compileWorkloadBindings(issuer workloadIssuer, state *authorityState, projects map[string]workloadProjectPolicy) (map[string]keyauthority.Authority, error) {
+	bindings := make(map[string]keyauthority.Authority, len(issuer.Config.Mappings))
+	for _, mapping := range issuer.Config.Mappings {
+		project := mapping.ProjectID
+		a := keyauthority.Authority{
+			Issuer:                    issuer.Creator,
+			ProjectID:                 &project,
+			InstallationID:            m.installation,
+			InstallationBudget:        state.installationBudget,
+			ProjectBudget:             state.projectBudgets[project],
+			ProjectAttributionBudgets: state.projectAttributionBudgets[project],
+			BudgetIncreases:           state.budgetIncreases,
+			Policy:                    keyauthority.WorkloadPolicy(mapping).InRegion(m.region),
 		}
-		issuer.bindings = map[string]keyauthority.Authority{}
-		for _, mapping := range issuer.Config.Mappings {
-			project := mapping.ProjectID
-			a := keyauthority.Authority{Issuer: issuer.Creator, ProjectID: &project, InstallationID: m.installation, InstallationBudget: state.installationBudget, ProjectBudget: state.projectBudgets[project], ProjectAttributionBudgets: state.projectAttributionBudgets[project], BudgetIncreases: state.budgetIncreases, Policy: keyauthority.WorkloadPolicy(mapping)}
-			a.Policy = a.Policy.InRegion(m.region)
-			if org, ok := state.projectOrganizations[project]; ok {
-				a.OrganizationID = &org
-				a.OrganizationBudget = state.organizationBudgets[org]
-			}
-			p, exists := projects[project]
-			if !exists {
-				return fmt.Errorf("workload mapping project is unavailable")
-			}
-			a.ProjectEndUserPolicy = p.users
-			a.ProjectAttributionPolicy = p.attribution
-			if e = a.BindRouteGroups(p.groups); e != nil {
-				return e
-			}
-			if e = a.BindLimitTemplates(p.templates); e != nil {
-				return e
-			}
-
-			issuer.bindings[mapping.Name] = a
+		if org, ok := state.projectOrganizations[project]; ok {
+			a.OrganizationID = &org
+			a.OrganizationBudget = state.organizationBudgets[org]
 		}
-		state.workloadIssuers[issuer.Config.Issuer] = issuer
+		p, exists := projects[project]
+		if !exists {
+			return nil, fmt.Errorf("workload mapping project is unavailable")
+		}
+		a.ProjectEndUserPolicy = p.users
+		a.ProjectAttributionPolicy = p.attribution
+		if err := a.BindRouteGroups(p.groups); err != nil {
+			return nil, err
+		}
+		if err := a.BindLimitTemplates(p.templates); err != nil {
+			return nil, err
+		}
+		bindings[mapping.Name] = a
 	}
-	return nil
+	return bindings, nil
 }
 
 func (m *Manager) authenticateWorkload(raw string) (*keyauthority.Authority, error) {

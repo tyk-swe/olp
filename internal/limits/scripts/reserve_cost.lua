@@ -1,6 +1,5 @@
 local RESPONSE_VERSION = 1
 local MAX_SAFE_INTEGER_TEXT = "9007199254740991"
-local DAY_MS = 86400000
 local PENDING_RETRY_MS = 1000
 
 local function failure(reason)
@@ -26,32 +25,6 @@ local function parse_safe_unsigned_integer(raw)
   return tonumber(normalized)
 end
 
-local function days_from_civil(year, month, day)
-  year = year - (month <= 2 and 1 or 0)
-  local era = math.floor(year / 400)
-  local year_of_era = year - era * 400
-  local adjusted_month = month + (month > 2 and -3 or 9)
-  local day_of_year = math.floor((153 * adjusted_month + 2) / 5) + day - 1
-  local day_of_era = year_of_era * 365 + math.floor(year_of_era / 4)
-    - math.floor(year_of_era / 100) + day_of_year
-  return era * 146097 + day_of_era - 719468
-end
-
-local function civil_month(days)
-  local shifted = days + 719468
-  local era = math.floor(shifted / 146097)
-  local day_of_era = shifted - era * 146097
-  local year_of_era = math.floor((day_of_era - math.floor(day_of_era / 1460)
-    + math.floor(day_of_era / 36524) - math.floor(day_of_era / 146096)) / 365)
-  local year = year_of_era + era * 400
-  local day_of_year = day_of_era
-    - (365 * year_of_era + math.floor(year_of_era / 4) - math.floor(year_of_era / 100))
-  local adjusted_month = math.floor((5 * day_of_year + 2) / 153)
-  local month = adjusted_month + (adjusted_month < 10 and 3 or -9)
-  year = year + (month <= 2 and 1 or 0)
-  return year, month
-end
-
 local function current_time()
   local server_time = redis.call("TIME")
   if type(server_time) ~= "table" or #server_time ~= 2 then
@@ -64,20 +37,6 @@ local function current_time()
     return nil
   end
   return seconds * 1000 + math.floor(microseconds / 1000)
-end
-
-local function windows(now_ms)
-  local day = math.floor(now_ms / DAY_MS)
-  local year, month = civil_month(day)
-  local month_id = year * 12 + month - 1
-  local next_year = year + (month == 12 and 1 or 0)
-  local next_month = month == 12 and 1 or month + 1
-  local day_remaining = (day + 1) * DAY_MS - now_ms
-  local month_remaining = days_from_civil(next_year, next_month, 1) * DAY_MS - now_ms
-  if day_remaining < 1 or month_remaining < 1 then
-    return nil
-  end
-  return day, month_id, day_remaining, month_remaining
 end
 
 
@@ -296,49 +255,41 @@ local function release_lease(pending_key, expiry_key, lease_id)
 end
 -- END cost_pending
 
-local function read_state(key, expected_fields, current_window, now_ms, fallback_ttl)
-  local base_window = current_window
+local function read_state(key, expected_fields, now_ms)
   local count = #expected_fields
   expected_fields[count+1] = "starts_at"
   expected_fields[count+2] = "ends_at"
   local values = redis.pcall("HMGET", key, unpack(expected_fields))
   -- A key of another type answers with an error, not an array.
   if values.err ~= nil then
-    return nil,0,0,fallback_ttl,base_window
+    return nil, 0, 0, 0, 0
   end
   local present = 0
-  for index = 1, count do
+  for index = 1, count + 2 do
     if values[index] ~= false then
       present = present + 1
     end
   end
   if present == 0 then
-    return "missing", 0, 0, fallback_ttl, current_window
+    return "missing", 0, 0, 0, 0
   end
-  if present ~= count then
-    return nil,0,0,fallback_ttl,base_window
-  end
-  local ttl = fallback_ttl
-  if values[count+1] ~= false or values[count+2] ~= false then
-    local first = parse_safe_unsigned_integer(values[count+1])
-    local last = parse_safe_unsigned_integer(values[count+2])
-    if first == nil or last == nil or first >= last then return nil,0,0,fallback_ttl,base_window end
-    if now_ms < first or now_ms >= last then return "stale", 0, 0, fallback_ttl, current_window end
-    current_window = parse_safe_unsigned_integer(values[1])
-    ttl = last - now_ms
+  if present ~= count + 2 then
+    return nil, 0, 0, 0, 0
   end
   local stored_window = parse_safe_unsigned_integer(values[1])
   local accrued_hi, accrued_lo = parse_amount(values[2])
-  if stored_window == nil or accrued_hi == nil or stored_window > current_window then
-    return nil,0,0,fallback_ttl,base_window
+  local first = parse_safe_unsigned_integer(values[count+1])
+  local last = parse_safe_unsigned_integer(values[count+2])
+  if stored_window == nil or accrued_hi == nil or first == nil or last == nil or first >= last then
+    return nil, 0, 0, 0, 0
   end
   if count == 3 and parse_safe_unsigned_integer(values[3]) == nil then
-    return nil,0,0,fallback_ttl,base_window
+    return nil, 0, 0, 0, 0
   end
-  if stored_window ~= current_window then
-    return "stale", 0, 0, fallback_ttl, current_window
+  if now_ms < first or now_ms >= last then
+    return "stale", 0, 0, 0, stored_window
   end
-  return "current", accrued_hi, accrued_lo, ttl, current_window
+  return "current", accrued_hi, accrued_lo, last - now_ms, stored_window
 end
 
 -- KEYS: day balance, month balance, pending reservations, reservation expiries, week balance,
@@ -391,16 +342,12 @@ local now_ms = current_time()
 if now_ms == nil then
   return failure("invalid_server_time")
 end
-local day_window, month_window, day_ttl, month_ttl = windows(now_ms)
-local week_window = math.floor((math.floor(now_ms / DAY_MS) + 3) / 7)
-local week_ttl = (week_window * 7 + 4) * DAY_MS - now_ms
-if day_window == nil then
-  return failure("invalid_server_time")
-end
+local day_window, month_window, week_window = 0, 0, 0
+local day_ttl, month_ttl, week_ttl = 0, 0, 0
 
 local daily_state, daily_spent_hi, daily_spent_lo = "disabled", 0, 0
 if daily_hi ~= nil then
-  daily_state, daily_spent_hi, daily_spent_lo, day_ttl, day_window = read_state(KEYS[1], {"window", "accrued"}, day_window, now_ms, day_ttl)
+  daily_state, daily_spent_hi, daily_spent_lo, day_ttl, day_window = read_state(KEYS[1], {"window", "accrued"}, now_ms)
   if daily_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_daily_cost_state", 0, day_window, month_window}
   end
@@ -408,7 +355,7 @@ end
 local monthly_state, monthly_spent_hi, monthly_spent_lo = "disabled", 0, 0
 if monthly_hi ~= nil then
   monthly_state, monthly_spent_hi, monthly_spent_lo, month_ttl, month_window = read_state(
-    KEYS[2], {"window", "accrued", "unpriced"}, month_window, now_ms, month_ttl
+    KEYS[2], {"window", "accrued", "unpriced"}, now_ms
   )
   if monthly_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_monthly_cost_state", 0, day_window, month_window}
@@ -418,7 +365,7 @@ end
 local weekly_state, weekly_spent_hi, weekly_spent_lo = "disabled", 0, 0
 if weekly_hi ~= nil then
   weekly_state, weekly_spent_hi, weekly_spent_lo, week_ttl, week_window = read_state(
-    KEYS[5], {"window", "accrued"}, week_window, now_ms, week_ttl
+    KEYS[5], {"window", "accrued"}, now_ms
   )
   if weekly_state == nil then
     return {RESPONSE_VERSION, -1, "malformed_weekly_cost_state", 0, day_window, month_window}
@@ -438,11 +385,11 @@ if ARGV[7] ~= "" then
       return failure("invalid_arguments")
     end
     if grant.starts_at <= now_ms and now_ms < grant.expires_at then
-      if grant.window == "day" and grant.window_id == day_window and daily_hi ~= nil then
+      if grant.window == "day" and daily_state == "current" and grant.window_id == day_window then
         daily_hi, daily_lo = add_amount(daily_hi, daily_lo, hi, lo)
-      elseif grant.window == "week" and grant.window_id == week_window and weekly_hi ~= nil then
+      elseif grant.window == "week" and weekly_state == "current" and grant.window_id == week_window then
         weekly_hi, weekly_lo = add_amount(weekly_hi, weekly_lo, hi, lo)
-      elseif grant.window == "month" and grant.window_id == month_window and monthly_hi ~= nil then
+      elseif grant.window == "month" and monthly_state == "current" and grant.window_id == month_window then
         monthly_hi, monthly_lo = add_amount(monthly_hi, monthly_lo, hi, lo)
       end
     end
@@ -462,13 +409,13 @@ daily_spent_hi,daily_spent_lo=add_amount(daily_spent_hi,daily_spent_lo,durable_h
 weekly_spent_hi,weekly_spent_lo=add_amount(weekly_spent_hi,weekly_spent_lo,durable_hi,durable_lo)
 monthly_spent_hi,monthly_spent_lo=add_amount(monthly_spent_hi,monthly_spent_lo,durable_hi,durable_lo)
 
-if daily_hi ~= nil and compare_amount(daily_spent_hi, daily_spent_lo, daily_hi, daily_lo) > (verify and 0 or -1) then
+if daily_state == "current" and compare_amount(daily_spent_hi, daily_spent_lo, daily_hi, daily_lo) > (verify and 0 or -1) then
   return {RESPONSE_VERSION, 0, "daily_cost", day_ttl, day_window, month_window}
 end
-if monthly_hi ~= nil and compare_amount(monthly_spent_hi, monthly_spent_lo, monthly_hi, monthly_lo) > (verify and 0 or -1) then
+if monthly_state == "current" and compare_amount(monthly_spent_hi, monthly_spent_lo, monthly_hi, monthly_lo) > (verify and 0 or -1) then
   return {RESPONSE_VERSION, 0, "monthly_cost", month_ttl, day_window, month_window}
 end
-if weekly_hi ~= nil and compare_amount(weekly_spent_hi, weekly_spent_lo, weekly_hi, weekly_lo) > (verify and 0 or -1) then
+if weekly_state == "current" and compare_amount(weekly_spent_hi, weekly_spent_lo, weekly_hi, weekly_lo) > (verify and 0 or -1) then
   return {RESPONSE_VERSION, 0, "weekly_cost", week_ttl, day_window, month_window}
 end
 

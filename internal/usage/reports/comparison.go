@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/param"
 )
@@ -58,7 +59,7 @@ func comparisonBaseline(f Filters, now time.Time) (Filters, error) {
 	if duration < comparisonDay || duration > 31*comparisonDay ||
 		!f.Start.Equal(f.Start.Truncate(comparisonDay)) || !f.End.Equal(f.End.Truncate(comparisonDay)) ||
 		f.End.After(now.Truncate(comparisonDay)) {
-		return Filters{}, fail(FailureInvalidRange, "Choose 1 to 31 closed UTC days with midnight boundaries.")
+		return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_range", "Choose 1 to 31 closed UTC days with midnight boundaries.")
 	}
 	return f.withRange(f.Start.Add(-duration), f.Start), nil
 }
@@ -66,7 +67,7 @@ func comparisonBaseline(f Filters, now time.Time) (Filters, error) {
 func (s *API) usageComparison(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	query := r.URL.Query()
 	if len(query["project_id"]) != 1 || param.Text(query, "project_id") == nil {
-		return httpkit.Reply{}, fail(FailureInvalidFilter, "Select one project to compare its usage.")
+		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "Select one project to compare its usage.")
 	}
 	filters, err := usageFilters(r, p)
 	if err != nil {

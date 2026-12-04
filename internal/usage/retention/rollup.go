@@ -91,8 +91,8 @@ const rollupSQL = `WITH candidates AS (
              COUNT(*) FILTER (WHERE ` + reports.EstimatePaired + `),
              COALESCE(SUM(commitment_weight), 0), commitment_amount, commitment_period,
              SUM(charge), COUNT(*) FILTER (WHERE charge_status <> 'not_billable' AND charge IS NULL),
-             SUM(COALESCE(list_cost, estimated_cost + COALESCE(commitment_weight, 0))),
-             SUM(COALESCE(contracted_cost, estimated_cost + COALESCE(commitment_weight, 0))),
+             SUM(list_cost),
+             SUM(contracted_cost),
              SUM(cache_budget_cost), SUM(cache_budget_charge),
              COUNT(*) FILTER (WHERE response_cache AND provider_request_counted),
  COALESCE(SUM(training_tokens),0),COALESCE(SUM(storage_byte_seconds),0),COALESCE(SUM(cache_token_seconds),0),COALESCE(olp.container_session_totals(jsonb_agg(container_sessions)),'{}'::jsonb),
@@ -112,9 +112,7 @@ const rollupSQL = `WITH candidates AS (
         focus_charge_detail_missing = attempt_usage_hourly.focus_charge_detail_missing OR EXCLUDED.focus_charge_detail_missing,
         request_count = attempt_usage_hourly.request_count + EXCLUDED.request_count,
         provider_request_count = attempt_usage_hourly.provider_request_count + EXCLUDED.provider_request_count,
-        reconcil_caller_attempts = COALESCE(attempt_usage_hourly.reconcil_caller_attempts,
-          CASE WHEN attempt_usage_hourly.budget_exempt THEN attempt_usage_hourly.provider_request_count - attempt_usage_hourly.provider_cache_hit_count ELSE 0 END)
-          + EXCLUDED.reconcil_caller_attempts,
+        reconcil_caller_attempts = attempt_usage_hourly.reconcil_caller_attempts + EXCLUDED.reconcil_caller_attempts,
         model_request_count = attempt_usage_hourly.model_request_count + EXCLUDED.model_request_count,
         target_request_count = attempt_usage_hourly.target_request_count + EXCLUDED.target_request_count,
         training_tokens=attempt_usage_hourly.training_tokens+EXCLUDED.training_tokens,
@@ -161,20 +159,14 @@ const rollupSQL = `WITH candidates AS (
           ELSE COALESCE(attempt_usage_hourly.charge, 0) + COALESCE(EXCLUDED.charge, 0) END,
         uncharged_attempt_count = attempt_usage_hourly.uncharged_attempt_count + EXCLUDED.uncharged_attempt_count,
         list_cost = CASE
-          WHEN attempt_usage_hourly.list_cost IS NULL AND attempt_usage_hourly.estimated_cost IS NULL
-               AND EXCLUDED.list_cost IS NULL THEN NULL
-          ELSE COALESCE(attempt_usage_hourly.list_cost,
-                        attempt_usage_hourly.estimated_cost + attempt_usage_hourly.commitment_weight, 0)
-               + COALESCE(EXCLUDED.list_cost, 0) END,
+          WHEN attempt_usage_hourly.list_cost IS NULL AND EXCLUDED.list_cost IS NULL THEN NULL
+          ELSE COALESCE(attempt_usage_hourly.list_cost, 0) + COALESCE(EXCLUDED.list_cost, 0) END,
         cache_budget_cost = attempt_usage_hourly.cache_budget_cost + EXCLUDED.cache_budget_cost,
         cache_budget_charge = attempt_usage_hourly.cache_budget_charge + EXCLUDED.cache_budget_charge,
         provider_cache_hit_count = attempt_usage_hourly.provider_cache_hit_count + EXCLUDED.provider_cache_hit_count,
         contracted_cost = CASE
-          WHEN attempt_usage_hourly.contracted_cost IS NULL AND attempt_usage_hourly.estimated_cost IS NULL
-               AND EXCLUDED.contracted_cost IS NULL THEN NULL
-          ELSE COALESCE(attempt_usage_hourly.contracted_cost,
-                        attempt_usage_hourly.estimated_cost + attempt_usage_hourly.commitment_weight, 0)
-               + COALESCE(EXCLUDED.contracted_cost, 0) END
+          WHEN attempt_usage_hourly.contracted_cost IS NULL AND EXCLUDED.contracted_cost IS NULL THEN NULL
+          ELSE COALESCE(attempt_usage_hourly.contracted_cost, 0) + COALESCE(EXCLUDED.contracted_cost, 0) END
       RETURNING 1
     ), paid AS (
       INSERT INTO olp.retained_paid_code_usage (request_id, charge_complete)

@@ -127,8 +127,7 @@ func scanBudgetExhausted(row pgx.Row) (notificationSignal, error) {
 	var kind, id, name, window, accrued, limit string
 	var project *string
 	var windowID int64
-	var known bool
-	if err := row.Scan(&kind, &id, &project, &name, &window, &windowID, &accrued, &limit, &known); err != nil {
+	if err := row.Scan(&kind, &id, &project, &name, &window, &windowID, &accrued, &limit); err != nil {
 		return notificationSignal{}, err
 	}
 	accruedValue, err := decimal.NewFromString(accrued)
@@ -141,7 +140,7 @@ func scanBudgetExhausted(row pgx.Row) (notificationSignal, error) {
 	}
 	return notificationSignal{
 		subject: kind + ":" + id + ":" + window + ":" + strconv.FormatInt(windowID, 10),
-		reading: observation(known, accruedValue.Cmp(limitValue) >= 0),
+		reading: observed{active: accruedValue.Cmp(limitValue) >= 0},
 		evidence: budgetExhaustedEvidence{
 			SubjectKind: kind, SubjectID: id, SubjectName: name, ProjectID: project,
 			WindowKind: window, WindowID: windowID, Accrued: accrued, Limit: limit,
@@ -411,16 +410,15 @@ const exhaustedBudgetSignalsSQL = `WITH end_users AS (
  FROM end_users e
  ), current AS (
  SELECT s.*,k.window_kind,b.window_id,COALESCE(w.accrued,0) AS accrued,
- s.policy->>CASE k.window_kind WHEN 'day' THEN 'daily_cost_limit' WHEN 'week' THEN 'weekly_cost_limit' ELSE 'monthly_cost_limit' END AS base_limit,
- (k.window_kind<>'week' OR COALESCE(w.weekly_complete,false)) AS known
+ s.policy->>CASE k.window_kind WHEN 'day' THEN 'daily_cost_limit' WHEN 'week' THEN 'weekly_cost_limit' ELSE 'monthly_cost_limit' END AS base_limit
  FROM subjects s CROSS JOIN unnest(ARRAY['day','week','month']) AS k(window_kind)
  CROSS JOIN LATERAL olp.budget_window(k.window_kind,now()) b
  LEFT JOIN LATERAL (
- SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END,weekly_complete FROM olp.api_key_cost_windows WHERE s.kind='api_key' AND api_key_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
- UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END,weekly_complete FROM olp.budget_group_cost_windows WHERE s.kind='budget_group' AND budget_group_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
- UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END,weekly_complete FROM olp.end_user_cost_windows WHERE s.kind='end_user' AND account_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
- UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END,weekly_complete FROM olp.aggregate_cost_windows WHERE s.kind IN ('organization','project','installation') AND account_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
+ SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END AS accrued FROM olp.api_key_cost_windows WHERE s.kind='api_key' AND api_key_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
+ UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.budget_group_cost_windows WHERE s.kind='budget_group' AND budget_group_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
+ UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.end_user_cost_windows WHERE s.kind='end_user' AND account_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
+ UNION ALL SELECT CASE WHEN s.policy->>'cost_basis'='charge' THEN charged ELSE accrued END FROM olp.aggregate_cost_windows WHERE s.kind IN ('organization','project','installation') AND account_id=s.owner_id AND window_kind=k.window_kind AND window_id=b.window_id
  ) w ON true WHERE ($2::uuid IS NULL OR s.project_id=$2)
  ) SELECT c.kind,c.id::text,c.project_id::text,c.name,c.window_kind,c.window_id,c.accrued::text,
- (c.base_limit::numeric+olp.active_budget_increase(c.owner_id,c.window_kind,c.window_id,now()))::text,c.known
+ (c.base_limit::numeric+olp.active_budget_increase(c.owner_id,c.window_kind,c.window_id,now()))::text
  FROM current c WHERE c.base_limit IS NOT NULL AND c.base_limit::numeric>0 ORDER BY c.kind,c.id,c.window_kind LIMIT $1`

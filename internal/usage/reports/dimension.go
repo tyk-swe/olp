@@ -1,6 +1,11 @@
 package reports
 
-// Dimension is a grouping the breakdown report can answer.
+import (
+	"net/http"
+
+	"github.com/tyk-swe/olp/internal/domain/problem"
+)
+
 type Dimension string
 
 const (
@@ -17,11 +22,6 @@ const (
 	DimensionEstimateProvenance Dimension = "estimate_provenance"
 )
 
-// Requests count once under the family of their first attempt, so the rows
-// still sum to the range's requests, while tokens follow each attempt into its
-// own family. Every attempt is recorded with the family of its model, estimated
-// or not, so unknown is only the rows recorded before families were, and stays
-// apart from the catch-all family "other".
 const modelFamilyExpression = "COALESCE(NULLIF(model_family, ''), 'unknown')"
 
 // dimensionExpressions leaves attribution empty because its key is a bound
@@ -46,11 +46,11 @@ func parseDimension(raw string, f Filters) (Dimension, error) {
 	}
 	dimension := Dimension(raw)
 	if _, known := dimensionExpressions[dimension]; !known {
-		return "", fail(FailureInvalidDimension,
+		return "", problem.Fail(http.StatusBadRequest, "invalid_dimension",
 			"Dimension must be route, provider, model, model_family, estimate_provenance, api_key, end_user, project, session, operation, or attribution.")
 	}
 	if dimension == DimensionAttribution && f.AttributionKey == nil {
-		return "", fail(FailureInvalidFilter, "The attribution breakdown requires the attribution_key filter.")
+		return "", problem.Fail(http.StatusBadRequest, "invalid_filter", "The attribution breakdown requires the attribution_key filter.")
 	}
 	return dimension, nil
 }
@@ -81,7 +81,7 @@ func parseGranularity(raw string) (Granularity, error) {
 	case GranularityHour, GranularityDay:
 		return granularity, nil
 	default:
-		return "", fail(FailureInvalidGranularity, "Granularity must be hour or day.")
+		return "", problem.Fail(http.StatusBadRequest, "invalid_granularity", "Granularity must be hour or day.")
 	}
 }
 

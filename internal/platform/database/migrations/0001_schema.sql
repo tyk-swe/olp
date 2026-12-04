@@ -18,42 +18,6 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION olp.backfill_commitment_hours(p_limit integer DEFAULT 512, p_cutoff timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE rec record; s olp.commitment_schedules; pid uuid; n integer:=0; consumer uuid; cname text;
-BEGIN
- FOR rec IN SELECT h.ctid row_ctid,h.*,md5('commitment-hour/'||to_jsonb(h)::text)::uuid identity
-  FROM olp.attempt_usage_hourly h WHERE h.commitment_backfill_pending AND h.commitment_period IS NOT NULL
-   AND h.bucket>=olp.commitment_bucket(h.commitment_period,COALESCE(p_cutoff,now()-make_interval(days=>COALESCE(
-    (SELECT value::integer FROM olp.settings WHERE key='retention.usage_days'),90))))
-   AND NOT EXISTS(SELECT 1 FROM olp.commitment_usage u WHERE u.attempt_id=md5('commitment-hour/'||to_jsonb(h)::text)::uuid)
-   AND EXISTS(SELECT 1 FROM olp.commitment_schedules cs WHERE cs.historical AND cs.provider_id=h.provider_id AND cs.period=h.commitment_period
-    AND cs.effective_at<olp.commitment_end(h.commitment_period,olp.commitment_bucket(h.commitment_period,h.bucket))
-    AND (cs.ends_at IS NULL OR cs.ends_at>h.bucket))
-  ORDER BY h.bucket LIMIT p_limit FOR UPDATE OF h SKIP LOCKED
- LOOP
-  SELECT * INTO s FROM olp.commitment_schedules cs WHERE cs.provider_id=rec.provider_id AND cs.period=rec.commitment_period
-   AND cs.effective_at<olp.commitment_end(rec.commitment_period,olp.commitment_bucket(rec.commitment_period,rec.bucket))
-   AND (cs.ends_at IS NULL OR cs.ends_at>rec.bucket) ORDER BY cs.effective_at DESC LIMIT 1;
-  pid:=olp.ensure_commitment_period(s.id,olp.commitment_bucket(rec.commitment_period,rec.bucket));
-  SELECT COALESCE(k.project_id,s.project_id,r.project_id) INTO consumer FROM (SELECT 1) x
-   LEFT JOIN olp.api_keys k ON k.id=rec.api_key_id LEFT JOIN olp.routes r ON r.slug=rec.route_slug;
-  SELECT name INTO cname FROM olp.projects WHERE id=consumer;
-  INSERT INTO olp.commitment_usage(attempt_id,period_id,observed_at,weight,eligible,complete,payload)
-  VALUES(rec.identity,pid,rec.bucket,rec.commitment_weight,NOT rec.budget_exempt,false,
-   (to_jsonb(rec)-'identity'-'row_ctid')||jsonb_build_object('attempt_id',rec.identity,'observed_at',rec.bucket,'charge_status','billable',
-    'usage_complete',true,'caller_credential',false,'commitment_schedule_id',s.id,
-    'consumer',consumer,'consumer_name',cname,'connection_name',s.provider_name,
-    'provider_kind',s.provider_kind,'vendor_id',s.vendor_id,'provider_project',s.project_id)) ON CONFLICT DO NOTHING;
-  UPDATE olp.commitment_periods SET complete=false WHERE id=pid;
-  PERFORM olp.dirty_commitment(olp.commitment_bucket(rec.commitment_period,rec.bucket),olp.commitment_end(rec.commitment_period,olp.commitment_bucket(rec.commitment_period,rec.bucket)));
-  UPDATE olp.attempt_usage_hourly SET commitment_backfill_pending=false WHERE ctid=rec.row_ctid;
-  n:=n+1;
- END LOOP;
- RETURN n;
-END $$;
-
 SET default_table_access_method = heap;
 
 CREATE TABLE olp.batch_pending_subjects (
@@ -206,7 +170,7 @@ BEGIN
 END $$;
 
 CREATE FUNCTION olp.budget_window(kind text, instant timestamp with time zone) RETURNS TABLE(window_id bigint, start_at timestamp with time zone, end_at timestamp with time zone, time_zone text)
-    LANGUAGE plpgsql STABLE STRICT
+    LANGUAGE plpgsql STABLE STRICT ROWS 1
     AS $$
 DECLARE change_at timestamptz; next_change timestamptz; civil_date date; next_date date;
 BEGIN
@@ -220,13 +184,7 @@ BEGIN
  next_date:=CASE kind WHEN 'day' THEN civil_date+1 WHEN 'week' THEN civil_date+7 ELSE (civil_date+interval '1 month')::date END;
  start_at:=GREATEST(olp.budget_civil_boundary(civil_date,time_zone),change_at);
  end_at:=LEAST(olp.budget_civil_boundary(next_date,time_zone),next_change);
- -- Preserve pre-feature UTC identifiers. Subsequent windows use their exact
- -- start instant, which is monotone and cannot collide with legacy labels.
- IF change_at='1970-01-01 00:00:00+00'::timestamptz THEN
-  window_id:=CASE kind WHEN 'day' THEN floor(extract(epoch FROM start_at)/86400)::bigint
-   WHEN 'week' THEN floor((floor(extract(epoch FROM start_at)/86400)+3)/7)::bigint
-   ELSE extract(year FROM civil_date)::bigint*12+extract(month FROM civil_date)::bigint-1 END;
- ELSE window_id:=extract(epoch FROM start_at)::bigint; END IF;
+ window_id:=extract(epoch FROM start_at)::bigint;
  RETURN NEXT;
 END $$;
 
@@ -242,6 +200,10 @@ CREATE FUNCTION olp.capture_commitment_usage() RETURNS trigger
     AS $$
 DECLARE s olp.commitment_schedules; pid uuid; started timestamptz; consumer uuid; cname text; doc jsonb;
 BEGIN
+ IF NEW.commitment_schedule_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM olp.commitment_schedules WHERE provider_id=NEW.provider_id) THEN
+  RETURN NEW;
+ END IF;
  SELECT COALESCE(a.started_at,NEW.observed_at) INTO started FROM olp.attempts a WHERE a.id=NEW.attempt_id;
  started:=COALESCE(started,NEW.observed_at);
  SELECT * INTO s FROM olp.commitment_schedules WHERE id=NEW.commitment_schedule_id;
@@ -515,6 +477,7 @@ CREATE TABLE olp.attempt_usage_facts (
     CONSTRAINT attempt_usage_facts_tool_calls_check CHECK (((jsonb_typeof(tool_calls) = 'object'::text) AND (octet_length((tool_calls)::text) <= 1024))),
     CONSTRAINT attempt_usage_facts_training_tokens_check CHECK ((training_tokens >= 0)),
     CONSTRAINT attempt_usage_facts_unpriced_cause_check CHECK ((unpriced_cause = ANY (ARRAY['no_applicable_price'::text, 'missing_price_component'::text, 'incomplete_usage'::text]))),
+    CONSTRAINT attempt_usage_facts_unpriced_cause_required_check CHECK (((NOT unpriced) OR (unpriced_cause IS NOT NULL))),
     CONSTRAINT attempt_usage_modality_subset CHECK ((((input_tokens IS NOT NULL) OR ((audio_input_tokens IS NULL) AND (cached_audio_input_tokens IS NULL) AND (image_input_tokens IS NULL) AND (cached_image_input_tokens IS NULL))) AND ((output_tokens IS NOT NULL) OR ((audio_output_tokens IS NULL) AND (image_output_tokens IS NULL))) AND (COALESCE(cached_audio_input_tokens, (0)::bigint) <= COALESCE(audio_input_tokens, (0)::bigint)) AND (COALESCE(cached_image_input_tokens, (0)::bigint) <= COALESCE(image_input_tokens, (0)::bigint)) AND ((COALESCE(cached_audio_input_tokens, (0)::bigint) + COALESCE(cached_image_input_tokens, (0)::bigint)) <= COALESCE(cached_input_tokens, (0)::bigint)) AND ((input_tokens IS NULL) OR ((((COALESCE(cached_input_tokens, (0)::bigint) + COALESCE(cache_write_input_tokens, (0)::bigint)) + (COALESCE(audio_input_tokens, (0)::bigint) - COALESCE(cached_audio_input_tokens, (0)::bigint))) + (COALESCE(image_input_tokens, (0)::bigint) - COALESCE(cached_image_input_tokens, (0)::bigint))) <= input_tokens)) AND ((output_tokens IS NULL) OR ((COALESCE(audio_output_tokens, (0)::bigint) + COALESCE(image_output_tokens, (0)::bigint)) <= output_tokens)))),
     CONSTRAINT retained_container_sessions_object CHECK (((container_sessions IS NULL) OR (jsonb_typeof(container_sessions) = 'object'::text)))
 );
@@ -611,7 +574,6 @@ CREATE TABLE olp.attempt_usage_hourly (
     cache_budget_cost numeric(24,12) DEFAULT 0 NOT NULL,
     cache_budget_charge numeric(24,12) DEFAULT 0 NOT NULL,
     provider_cache_hit_count bigint DEFAULT 0 NOT NULL,
-    commitment_backfill_pending boolean DEFAULT false NOT NULL,
     training_tokens numeric DEFAULT 0 NOT NULL,
     storage_byte_seconds numeric DEFAULT 0 NOT NULL,
     cache_token_seconds numeric DEFAULT 0 NOT NULL,
@@ -624,7 +586,7 @@ CREATE TABLE olp.attempt_usage_hourly (
     missing_price_component_count bigint DEFAULT 0 NOT NULL,
     incomplete_usage_unpriced_count bigint DEFAULT 0 NOT NULL,
     caller_credential boolean DEFAULT false NOT NULL,
-    reconcil_caller_attempts bigint,
+    reconcil_caller_attempts bigint DEFAULT 0 NOT NULL,
     CONSTRAINT attempt_usage_hourly_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
     CONSTRAINT attempt_usage_hourly_audio_input_tokens_check CHECK ((audio_input_tokens >= (0)::numeric)),
     CONSTRAINT attempt_usage_hourly_audio_output_tokens_check CHECK ((audio_output_tokens >= (0)::numeric)),
@@ -675,7 +637,7 @@ CREATE TABLE olp.attempt_usage_hourly (
 CREATE FUNCTION olp.commitment_hourly_allocation(h olp.attempt_usage_hourly) RETURNS numeric
     LANGUAGE sql STABLE
     AS $$
- SELECT SUM(COALESCE(a.allocated_cost,0)) FROM olp.commitment_usage u JOIN olp.commitment_periods cp ON cp.id=u.period_id AND NOT cp.legacy LEFT JOIN olp.commitment_allocations a ON a.attempt_id=u.attempt_id
+ SELECT SUM(COALESCE(a.allocated_cost,0)) FROM olp.commitment_usage u JOIN olp.commitment_periods cp ON cp.id=u.period_id LEFT JOIN olp.commitment_allocations a ON a.attempt_id=u.attempt_id
  WHERE u.observed_at >= (h).bucket AND u.observed_at < (h).bucket+interval '1 hour'
  AND NOT EXISTS(SELECT 1 FROM olp.attempt_usage_facts f WHERE f.attempt_id=u.attempt_id)
  AND u.payload->>'provider_id' IS NOT DISTINCT FROM (h).provider_id::text
@@ -690,10 +652,9 @@ CREATE FUNCTION olp.commitment_hourly_allocation(h olp.attempt_usage_hourly) RET
  AND u.payload->>'model_family' IS NOT DISTINCT FROM (h).model_family
  AND u.payload->>'estimate_provenance' IS NOT DISTINCT FROM (h).estimate_provenance
  AND (u.payload->>'budget_exempt')::boolean=(h).budget_exempt
- AND ((h).reconcil_caller_attempts IS NULL
-      OR COALESCE((u.payload->>'caller_credential')::boolean,false)=(h).caller_credential)
+ AND COALESCE((u.payload->>'caller_credential')::boolean,false)=(h).caller_credential
  AND (u.payload->>'commitment_amount')::numeric IS NOT DISTINCT FROM (h).commitment_amount
- AND u.payload->>'commitment_period' IS NOT DISTINCT FROM (h).commitment_period
+ AND (u.payload->>'commitment_period' IS NOT DISTINCT FROM (h).commitment_period)
 $$;
 
 CREATE FUNCTION olp.commitment_period_dirty() RETURNS trigger
@@ -759,6 +720,44 @@ BEGIN
   SELECT (observed_at AT TIME ZONE 'UTC')::date FROM olp.commitment_usage
    WHERE period_id=NEW.period_id AND observed_at>=after_last_day
  ) affected ORDER BY affected.day
+ ON CONFLICT(day) DO UPDATE SET version=EXCLUDED.version;
+ RETURN NEW;
+END $$;
+
+CREATE FUNCTION olp.dirty_disabled_focus_day() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE affected date := (NEW.observed_at AT TIME ZONE 'UTC')::date;
+BEGIN
+ IF EXISTS (SELECT 1 FROM olp.export_sinks WHERE enabled AND 'focus'=ANY(streams)) THEN
+  RETURN NEW;
+ END IF;
+ INSERT INTO olp.focus_dirty_days(day,version)
+ SELECT affected,nextval('olp.focus_dirty_version')
+ WHERE EXISTS (SELECT 1 FROM olp.export_sinks s JOIN olp.focus_datasets d ON d.sink_id=s.id
+               WHERE 'focus'=ANY(s.streams) AND d.charge_date=affected)
+ ON CONFLICT(day) DO UPDATE SET version=EXCLUDED.version;
+ RETURN NEW;
+END $$;
+
+CREATE FUNCTION olp.dirty_focus_gap() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ WITH affected_periods AS (
+  SELECT id,bucket_start,bucket_end FROM olp.commitment_periods
+  WHERE bucket_end>NEW.first_observed_at AND bucket_start<=NEW.last_observed_at
+ ), days AS (
+  SELECT DISTINCT d.charge_date FROM olp.focus_datasets d
+  WHERE d.charge_date BETWEEN (NEW.first_observed_at AT TIME ZONE 'UTC')::date
+                          AND (NEW.last_observed_at AT TIME ZONE 'UTC')::date
+   OR EXISTS (SELECT 1 FROM affected_periods p
+              WHERE d.charge_date+1>p.bucket_start AND d.charge_date<p.bucket_end)
+   OR EXISTS (SELECT 1 FROM affected_periods p JOIN olp.commitment_usage u ON u.period_id=p.id
+              WHERE u.observed_at>=d.charge_date AND u.observed_at<d.charge_date+1)
+ )
+ INSERT INTO olp.focus_dirty_days(day,version)
+ SELECT charge_date,nextval('olp.focus_dirty_version') FROM days ORDER BY charge_date
  ON CONFLICT(day) DO UPDATE SET version=EXCLUDED.version;
  RETURN NEW;
 END $$;
@@ -858,19 +857,32 @@ END;
 $$;
 
 CREATE FUNCTION olp.enqueue_export(p_stream text, p_source uuid, p_project uuid, p_route text, p_outcome text, p_occurred timestamp with time zone, p_payload jsonb) RETURNS void
+    LANGUAGE sql
+    AS $$
+ SELECT olp.enqueue_export(p_stream,p_source,p_project,p_route,p_outcome,p_occurred,p_payload,false)
+$$;
+
+CREATE FUNCTION olp.enqueue_export(p_stream text, p_source uuid, p_project uuid, p_route text, p_outcome text, p_occurred timestamp with time zone, p_payload jsonb, filtered_only boolean) RETURNS void
     LANGUAGE plpgsql
     AS $$
-DECLARE v_record uuid := gen_random_uuid();
+DECLARE record_id uuid;
 BEGIN
  INSERT INTO olp.export_records(id,stream,source_id,project_id,route,outcome,occurred_at,payload)
- SELECT v_record,p_stream,p_source,p_project,p_route,p_outcome,p_occurred,p_payload
- WHERE EXISTS(SELECT 1 FROM olp.export_sinks s
-  WHERE olp.export_sink_accepts(s,p_stream,p_project,p_route,p_outcome,p_payload))
- ON CONFLICT(stream,source_id) DO NOTHING;
- IF NOT FOUND THEN RETURN; END IF;
- INSERT INTO olp.export_pending(sink_id,record_id)
- SELECT s.id,v_record FROM olp.export_sinks s
- WHERE olp.export_sink_accepts(s,p_stream,p_project,p_route,p_outcome,p_payload);
+ SELECT gen_random_uuid(),p_stream,p_source,p_project,p_route,p_outcome,p_occurred,p_payload
+ WHERE EXISTS (SELECT 1 FROM olp.export_sinks s WHERE (NOT filtered_only OR s.filter?'outcome')
+              AND olp.export_sink_accepts(s,p_stream,p_project,p_route,p_outcome,p_payload))
+ ON CONFLICT(stream,source_id) DO NOTHING RETURNING id INTO record_id;
+ IF record_id IS NULL THEN
+  IF NOT filtered_only THEN RETURN; END IF;
+  SELECT r.id INTO record_id FROM olp.export_records r
+   WHERE r.stream=p_stream AND r.source_id=p_source AND r.outcome='pending';
+  IF record_id IS NULL THEN RETURN; END IF;
+ END IF;
+ INSERT INTO olp.export_pending(sink_id,record_id,resolved_outcome)
+ SELECT s.id,record_id,CASE WHEN filtered_only THEN p_outcome END FROM olp.export_sinks s
+ WHERE (NOT filtered_only OR s.filter?'outcome')
+   AND olp.export_sink_accepts(s,p_stream,p_project,p_route,p_outcome,p_payload)
+ ON CONFLICT DO NOTHING;
 END $$;
 
 CREATE FUNCTION olp.enqueue_managed_export(stream_name text, owning_project uuid, body jsonb) RETURNS void
@@ -918,17 +930,8 @@ CREATE FUNCTION olp.ensure_commitment_period(p_schedule uuid, p_bucket timestamp
     AS $$
 DECLARE result uuid;
 BEGIN
- INSERT INTO olp.commitment_periods(schedule_id,bucket_start,bucket_end,amount,complete,legacy)
- SELECT id,p_bucket,olp.commitment_end(period,p_bucket),
- CASE WHEN historical AND p_bucket<(SELECT at FROM olp.commitment_cutover) THEN COALESCE((
- SELECT e.amount FROM (
-  SELECT f.commitment_amount amount,f.observed_at at FROM olp.attempt_usage_facts f
-  WHERE f.provider_id=cs.provider_id AND f.commitment_period=cs.period AND f.observed_at>=p_bucket AND f.observed_at<olp.commitment_end(cs.period,p_bucket)
-  UNION ALL SELECT h.commitment_amount,h.bucket FROM olp.attempt_usage_hourly h
-  WHERE h.provider_id=cs.provider_id AND h.commitment_period=cs.period AND h.bucket>=p_bucket AND h.bucket<olp.commitment_end(cs.period,p_bucket)
- ) e WHERE e.amount IS NOT NULL ORDER BY e.at DESC,e.amount DESC LIMIT 1),amount) ELSE amount END,
-  NOT (historical AND p_bucket < (SELECT at FROM olp.commitment_cutover)),
-  historical AND p_bucket < (SELECT at FROM olp.commitment_cutover)
+ INSERT INTO olp.commitment_periods(schedule_id,bucket_start,bucket_end,amount,complete)
+ SELECT id,p_bucket,olp.commitment_end(period,p_bucket),amount,true
  FROM olp.commitment_schedules cs WHERE id=p_schedule
  ON CONFLICT(provider_id,period,bucket_start) DO NOTHING;
  SELECT p.id INTO result FROM olp.commitment_periods p JOIN olp.commitment_schedules s ON s.id=p_schedule
@@ -939,60 +942,12 @@ END $$;
 CREATE FUNCTION olp.export_accounted_request() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
-DECLARE v_request olp.requests%ROWTYPE; v_project uuid; v_outcome text; v_attempt record; v_rollup record; v_meter record;
+DECLARE v_request olp.requests%ROWTYPE;
 BEGIN
  IF NEW.status<>'fact_persisted' OR OLD.status='fact_persisted' THEN RETURN NEW; END IF;
- IF NOT EXISTS(SELECT 1 FROM olp.export_sinks WHERE enabled AND streams && ARRAY['requests','attempts','usage_rollups','guardrail_decisions','metering','focus']::text[]) THEN RETURN NEW; END IF;
- SELECT r.* INTO v_request FROM olp.requests r WHERE r.id=NEW.request_id;
- IF NOT FOUND THEN RETURN NEW; END IF;
- SELECT COALESCE(k.project_id,rt.project_id) INTO v_project FROM olp.requests r
- LEFT JOIN olp.api_keys k ON k.id=r.api_key_id LEFT JOIN olp.routes rt ON rt.slug=r.route_slug WHERE r.id=NEW.request_id;
- v_outcome := CASE WHEN v_request.error_class IS NULL AND v_request.status_code BETWEEN 200 AND 299 THEN 'success' ELSE 'failure' END;
- PERFORM olp.enqueue_export('requests',v_request.id,v_project,v_request.route_slug,v_outcome,COALESCE(v_request.completed_at,v_request.started_at),to_jsonb(v_request));
- IF jsonb_array_length(v_request.guardrail_decisions)>0 THEN
-  PERFORM olp.enqueue_export('guardrail_decisions',v_request.id,v_project,v_request.route_slug,v_outcome,COALESCE(v_request.completed_at,v_request.started_at),
-   jsonb_build_object('request_id',v_request.id,'decisions',v_request.guardrail_decisions));
- END IF;
- FOR v_attempt IN SELECT a.* FROM olp.attempts a WHERE a.request_id=NEW.request_id ORDER BY a.ordinal LOOP
-  PERFORM olp.enqueue_export('attempts',v_attempt.id,v_project,v_request.route_slug,
-   CASE WHEN v_attempt.error_class IS NULL AND v_attempt.status_code BETWEEN 200 AND 299 THEN 'success' ELSE 'failure' END,
-   COALESCE(v_attempt.completed_at,v_attempt.started_at),to_jsonb(v_attempt));
- END LOOP;
- FOR v_meter IN
-  SELECT f.attempt_id,f.route_slug,f.observed_at,
-   COALESCE(k.project_id,pr.project_id,rt.project_id) AS consumer,
-   CASE WHEN a.id IS NULL OR (a.error_class IS NULL AND a.status_code BETWEEN 200 AND 299)
-        THEN 'success' ELSE 'failure' END AS attempt_outcome,
-   jsonb_build_object(
-    'attempt_id',f.attempt_id,'request_id',f.request_id,'observed_at',f.observed_at,
-    'project_id',COALESCE(k.project_id,pr.project_id,rt.project_id),
-    'api_key_id',f.api_key_id,'route',f.route_slug,'provider_id',f.provider_id,
-    'upstream_model',f.upstream_model,'operation',f.operation,'surface',f.surface,
-    'input_tokens',f.input_tokens,'output_tokens',f.output_tokens,
-    'cached_input_tokens',f.cached_input_tokens,'cache_write_input_tokens',f.cache_write_input_tokens,
-    'cache_write_5m_input_tokens',f.cache_write_5m_input_tokens,'cache_write_1h_input_tokens',f.cache_write_1h_input_tokens,
-    'audio_input_tokens',f.audio_input_tokens,'cached_audio_input_tokens',f.cached_audio_input_tokens,
-    'audio_output_tokens',f.audio_output_tokens,
-    'image_input_tokens',f.image_input_tokens,'cached_image_input_tokens',f.cached_image_input_tokens,
-    'image_output_tokens',f.image_output_tokens,
-    'invocation_count',f.invocation_count,'training_tokens',f.training_tokens,'storage_byte_seconds',f.storage_byte_seconds::text,'cache_token_seconds',f.cache_token_seconds::text,'container_sessions',f.container_sessions,
-    'media_units',f.media_units::text,'tool_calls',f.tool_calls,'batch',f.batch,
-    'cost',f.estimated_cost::text,'charge',f.charge::text,'list_cost',f.list_cost::text,
-    'currency',btrim(f.currency),'pricing_revision_id',f.pricing_revision_id,
-    'rate_card_revision_id',f.rate_card_revision_id,'discount_id',f.discount_id,
-    'commitment_weight',f.commitment_weight::text,
-    'attribution',f.attribution,'end_user_digest',f.end_user_digest) AS payload
-  FROM olp.attempt_usage_facts f
-  LEFT JOIN olp.attempts a ON a.id=f.attempt_id
-  LEFT JOIN olp.api_keys k ON k.id=f.api_key_id
-  LEFT JOIN olp.providers pr ON pr.id=f.provider_id
-  LEFT JOIN olp.routes rt ON rt.slug=f.route_slug
-  WHERE f.event_id=NEW.event_id AND f.charge_status='billable' AND f.usage_complete
-   AND (f.estimated_cost IS NOT NULL OR f.charge IS NOT NULL)
- LOOP
-  PERFORM olp.enqueue_export('metering',v_meter.attempt_id,v_meter.consumer,v_meter.route_slug,
-   v_meter.attempt_outcome,v_meter.observed_at,v_meter.payload);
- END LOOP;
+ IF NOT EXISTS(SELECT 1 FROM olp.export_sinks WHERE enabled AND streams && ARRAY['requests','attempts','usage_rollups','guardrail_decisions','metering','focus']::text[])
+    AND NOT EXISTS(SELECT 1 FROM olp.managed_export_sinks WHERE enabled AND retired_at IS NULL AND streams && ARRAY['requests','guardrail_decisions']::text[])
+ THEN RETURN NEW; END IF;
  IF EXISTS(SELECT 1 FROM olp.export_sinks WHERE enabled AND 'focus' = ANY(streams)) THEN
   INSERT INTO olp.focus_dirty_days(day,version)
   SELECT dirty.day,nextval('olp.focus_dirty_version')
@@ -1013,59 +968,24 @@ BEGIN
   ) dirty ORDER BY dirty.day
   ON CONFLICT (day) DO UPDATE SET version=nextval('olp.focus_dirty_version');
  END IF;
- FOR v_rollup IN
-  SELECT md5(jsonb_build_array(NEW.event_id,f.provider_id,f.route_slug,f.upstream_model,f.operation,f.surface,f.api_key_id,
-   f.budget_group_id,f.attribution,f.model_family,f.estimate_provenance,f.end_user_digest,f.budget_exempt,f.currency,
-   f.commitment_amount,f.commitment_period,
-   date_trunc('hour',f.observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',olp.budget_bucket(f.observed_at))::text)::uuid AS source_id,
-   max(f.observed_at) AS observed_at,
-   jsonb_build_object('kind','delta','event_id',NEW.event_id,'bucket',date_trunc('hour',f.observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
-    'budget_bucket',olp.budget_bucket(f.observed_at),'project_id',v_project,'route',f.route_slug,'provider_id',f.provider_id,
-    'upstream_model',f.upstream_model,'operation',f.operation,'surface',f.surface,'api_key_id',f.api_key_id,'budget_group_id',f.budget_group_id,
-    'model_family',f.model_family,'estimate_provenance',f.estimate_provenance,
-    'attribution',f.attribution,'end_user_digest',f.end_user_digest,'budget_exempt',f.budget_exempt,
-    'commitment_amount',f.commitment_amount::text,'commitment_period',f.commitment_period,
-    'request_count',sum(f.request_counted::integer),'provider_request_count',sum(f.provider_request_counted::integer),
-    'model_request_count',sum(f.model_request_counted::integer),'target_request_count',sum(f.target_request_counted::integer),
-    'request_unpriced_count',sum(f.request_unpriced_counted::integer),'provider_unpriced_count',sum(f.provider_unpriced_counted::integer),
-    'model_unpriced_count',sum(f.model_unpriced_counted::integer),'target_unpriced_count',sum(f.target_unpriced_counted::integer),
-    'request_incomplete_count',sum(f.request_incomplete_counted::integer),'provider_incomplete_count',sum(f.provider_incomplete_counted::integer),
-    'model_incomplete_count',sum(f.model_incomplete_counted::integer),'target_incomplete_count',sum(f.target_incomplete_counted::integer),
-    'attempt_count',count(*),'input_tokens',sum(f.input_tokens),'output_tokens',sum(f.output_tokens),
-    'cached_input_tokens',sum(f.cached_input_tokens),'cache_write_input_tokens',sum(f.cache_write_input_tokens),
-    'cache_write_5m_input_tokens',sum(f.cache_write_5m_input_tokens),'cache_write_1h_input_tokens',sum(f.cache_write_1h_input_tokens),
-    'audio_input_tokens',sum(f.audio_input_tokens),'cached_audio_input_tokens',sum(f.cached_audio_input_tokens),
-    'audio_output_tokens',sum(f.audio_output_tokens),
-    'image_input_tokens',sum(f.image_input_tokens),'cached_image_input_tokens',sum(f.cached_image_input_tokens),
-    'image_output_tokens',sum(f.image_output_tokens),
-    'media_units',sum(f.media_units)::text,'estimated_cost',sum(f.estimated_cost)::text,'currency',f.currency,
-    'commitment_weight',sum(f.commitment_weight)::text) ||
-   jsonb_build_object('training_tokens',sum(f.training_tokens),'storage_byte_seconds',sum(f.storage_byte_seconds)::text,'cache_token_seconds',sum(f.cache_token_seconds)::text,'container_sessions',olp.container_session_totals(jsonb_agg(f.container_sessions))) ||
-   jsonb_build_object('charge',sum(f.charge)::text,
-    'uncharged_attempt_count',count(*) FILTER(WHERE f.charge_status<>'not_billable' AND f.charge IS NULL),
-    'estimated_input_tokens',sum(CASE WHEN f.usage_observed AND f.input_tokens IS NOT NULL AND f.estimated_input_tokens IS NOT NULL THEN f.estimated_input_tokens ELSE 0 END)::text,
-    'estimate_reported_input_tokens',sum(CASE WHEN f.usage_observed AND f.input_tokens IS NOT NULL AND f.estimated_input_tokens IS NOT NULL THEN f.input_tokens ELSE 0 END)::text,
-    'estimate_attempt_count',sum(CASE WHEN f.usage_observed AND f.input_tokens IS NOT NULL AND f.estimated_input_tokens IS NOT NULL THEN 1 ELSE 0 END),
-    'unpriced_attempt_count',count(*) FILTER(WHERE f.charge_status<>'not_billable' AND f.unpriced),
-    'incomplete_attempt_count',count(*) FILTER(WHERE f.charge_status<>'not_billable' AND NOT f.usage_complete)) AS payload
-  FROM olp.attempt_usage_facts f WHERE f.event_id=NEW.event_id
-  GROUP BY f.provider_id,f.route_slug,f.upstream_model,f.operation,f.surface,f.api_key_id,f.budget_group_id,f.attribution,
-   f.model_family,f.estimate_provenance,f.end_user_digest,f.budget_exempt,f.currency,f.commitment_amount,f.commitment_period,
-   date_trunc('hour',f.observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',olp.budget_bucket(f.observed_at)
- LOOP
-  PERFORM olp.enqueue_export('usage_rollups',v_rollup.source_id,v_project,v_request.route_slug,v_outcome,v_rollup.observed_at,v_rollup.payload);
- END LOOP;
+ SELECT r.* INTO v_request FROM olp.requests r WHERE r.id=NEW.request_id;
+ IF FOUND THEN PERFORM olp.export_request_streams(v_request, NEW.event_id, false); END IF;
  RETURN NEW;
 END $$;
 
 CREATE FUNCTION olp.export_attempt_metadata() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
-DECLARE owning_project uuid;
+DECLARE owning_project uuid; trace_id_hex text;
 BEGIN
+    IF NOT EXISTS (SELECT 1 FROM olp.managed_export_sinks WHERE enabled AND retired_at IS NULL) THEN
+        RETURN NEW;
+    END IF;
     SELECT project_id INTO owning_project FROM olp.api_keys WHERE id=NEW.api_key_id;
+    SELECT encode(trace_id,'hex') INTO trace_id_hex FROM olp.requests
+      WHERE id=NEW.request_id AND started_at=NEW.request_started_at;
     PERFORM olp.enqueue_managed_export('attempts',owning_project,jsonb_build_object(
-      'attempt_id',NEW.attempt_id,'request_id',NEW.request_id,'route',NEW.route_slug,
+      'trace_id',trace_id_hex,'attempt_id',NEW.attempt_id,'request_id',NEW.request_id,'route',NEW.route_slug,
       'operation',NEW.operation,'surface',NEW.surface,'observed_at',NEW.observed_at,
       'charge_status',NEW.charge_status,'usage_complete',NEW.usage_complete,
       'input_tokens',NEW.input_tokens,'output_tokens',NEW.output_tokens,'cached_input_tokens',NEW.cached_input_tokens,
@@ -1110,23 +1030,160 @@ BEGIN
  RETURN NEW;
 END $$;
 
-CREATE FUNCTION olp.export_request_metadata() RETURNS trigger
+CREATE TABLE olp.requests (
+    id uuid NOT NULL,
+    runtime_generation_id uuid NOT NULL,
+    api_key_id uuid,
+    route_slug text NOT NULL,
+    operation text NOT NULL,
+    surface text NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    completed_at timestamp with time zone,
+    status_code integer,
+    error_class text,
+    total_latency_ms integer,
+    first_byte_ms integer,
+    attempt_count smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    budget_group_id uuid,
+    attribution jsonb DEFAULT '{}'::jsonb NOT NULL,
+    origin text DEFAULT 'caller'::text NOT NULL,
+    parent_request_id uuid,
+    end_user_digest text DEFAULT ''::text NOT NULL,
+    budget_boundary text DEFAULT ''::text NOT NULL,
+    payload_captured boolean DEFAULT false NOT NULL,
+    guardrail_decisions jsonb DEFAULT '[]'::jsonb NOT NULL,
+    evaluator_guardrail_id uuid,
+    cache_result text,
+    cache_lookup_reason text,
+    trace_id bytea,
+    CONSTRAINT requests_attempt_count_check CHECK ((attempt_count >= 0)),
+    CONSTRAINT requests_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
+    CONSTRAINT requests_budget_boundary_check CHECK ((budget_boundary = ANY (ARRAY[''::text, 'api_key'::text, 'budget_group'::text, 'key_route'::text, 'key_end_user'::text, 'project_end_user'::text, 'attribution'::text, 'project'::text, 'organization'::text, 'installation'::text]))),
+    CONSTRAINT requests_cache_result_check CHECK ((cache_result = ANY (ARRAY['hit'::text, 'semantic-hit'::text, 'miss'::text, 'bypass'::text]))),
+    CONSTRAINT requests_check CHECK (((cache_lookup_reason IS NULL) OR ((cache_lookup_reason = 'refresh'::text) AND (NOT (cache_result IS DISTINCT FROM 'miss'::text))) OR ((cache_lookup_reason = ANY (ARRAY['no_store'::text, 'multiple_choices'::text, 'backend_unavailable'::text])) AND (NOT (cache_result IS DISTINCT FROM 'bypass'::text))))),
+    CONSTRAINT requests_end_user_digest_check CHECK (((end_user_digest = ''::text) OR (end_user_digest ~ '^[0-9a-f]{64}$'::text))),
+    CONSTRAINT requests_first_byte_ms_check CHECK (((first_byte_ms IS NULL) OR (first_byte_ms >= 0))),
+    CONSTRAINT requests_guardrail_decisions_check CHECK (((jsonb_typeof(guardrail_decisions) = 'array'::text) AND (octet_length((guardrail_decisions)::text) <= 262144))),
+    CONSTRAINT requests_origin_check CHECK ((origin = ANY (ARRAY['caller'::text, 'shadow'::text, 'classifier'::text, 'probe'::text, 'playground'::text, 'cache_embedding'::text, 'batch_settlement'::text, 'retained_settlement'::text]))),
+    CONSTRAINT requests_origin_key_check CHECK (((api_key_id IS NULL) = (origin = ANY (ARRAY['shadow'::text, 'probe'::text, 'playground'::text])))),
+    CONSTRAINT requests_origin_parent_check CHECK (((parent_request_id IS NOT NULL) = ((origin = ANY (ARRAY['shadow'::text, 'classifier'::text, 'cache_embedding'::text, 'batch_settlement'::text, 'retained_settlement'::text])) OR (evaluator_guardrail_id IS NOT NULL)))),
+    CONSTRAINT requests_status_code_check CHECK (((status_code IS NULL) OR ((status_code >= 100) AND (status_code <= 599)))),
+    CONSTRAINT requests_total_latency_ms_check CHECK (((total_latency_ms IS NULL) OR (total_latency_ms >= 0))),
+    CONSTRAINT requests_trace_id_check CHECK ((octet_length(trace_id) = 16))
+)
+PARTITION BY RANGE (started_at);
+
+CREATE FUNCTION olp.export_request_streams(v_request olp.requests, p_event_id uuid, finalizing boolean) RETURNS void
     LANGUAGE plpgsql
     AS $$
-DECLARE owning_project uuid; body jsonb;
+DECLARE owning_project uuid; body jsonb; v_project uuid; v_outcome text; v_attempt record; v_rollup record; v_meter record;
 BEGIN
-    SELECT project_id INTO owning_project FROM olp.api_keys WHERE id=NEW.api_key_id;
-    body := jsonb_build_object('request_id',NEW.id,'route',NEW.route_slug,'operation',NEW.operation,
-      'surface',NEW.surface,'started_at',NEW.started_at,'completed_at',NEW.completed_at,
-      'status_code',NEW.status_code,'error_class',NEW.error_class,'latency_ms',NEW.total_latency_ms,
-      'first_byte_ms',NEW.first_byte_ms,'attempt_count',NEW.attempt_count,'origin',NEW.origin);
+ IF v_request.completed_at IS NOT NULL AND EXISTS (SELECT 1 FROM olp.managed_export_sinks WHERE enabled AND retired_at IS NULL AND streams && ARRAY['requests','guardrail_decisions']::text[]) THEN
+    SELECT project_id INTO owning_project FROM olp.api_keys WHERE id=v_request.api_key_id;
+    body := jsonb_build_object('trace_id',encode(v_request.trace_id,'hex'),'request_id',v_request.id,'route',v_request.route_slug,'operation',v_request.operation,
+      'surface',v_request.surface,'started_at',v_request.started_at,'completed_at',v_request.completed_at,
+      'status_code',v_request.status_code,'error_class',v_request.error_class,'latency_ms',v_request.total_latency_ms,
+      'first_byte_ms',v_request.first_byte_ms,'attempt_count',v_request.attempt_count,'origin',v_request.origin);
     PERFORM olp.enqueue_managed_export('requests',owning_project,body);
-    IF jsonb_array_length(NEW.guardrail_decisions)>0 THEN
-      PERFORM olp.enqueue_managed_export('guardrail_decisions',owning_project,jsonb_build_object('request_id',NEW.id,'decisions',NEW.guardrail_decisions));
+    IF jsonb_array_length(v_request.guardrail_decisions)>0 THEN
+      PERFORM olp.enqueue_managed_export('guardrail_decisions',owning_project,jsonb_build_object('request_id',v_request.id,'decisions',v_request.guardrail_decisions));
     END IF;
-    RETURN NEW;
-END;
-$$;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM olp.export_sinks WHERE enabled AND streams && ARRAY['requests','attempts','guardrail_decisions','metering','usage_rollups']::text[]) THEN RETURN; END IF;
+ SELECT COALESCE((SELECT project_id FROM olp.api_keys WHERE id=v_request.api_key_id),
+                 (SELECT project_id FROM olp.routes WHERE slug=v_request.route_slug)) INTO v_project;
+ v_outcome := CASE WHEN v_request.completed_at IS NULL THEN 'pending' WHEN v_request.error_class IS NULL AND v_request.status_code BETWEEN 200 AND 299 THEN 'success' ELSE 'failure' END;
+ IF v_request.completed_at IS NOT NULL AND EXISTS (SELECT 1 FROM olp.export_sinks WHERE enabled AND streams && ARRAY['requests','attempts','guardrail_decisions']::text[]) THEN
+ PERFORM olp.enqueue_export('requests',v_request.id,v_project,v_request.route_slug,v_outcome,v_request.completed_at,to_jsonb(v_request) || jsonb_build_object('trace_id', encode(v_request.trace_id,'hex')));
+ IF jsonb_array_length(v_request.guardrail_decisions)>0 THEN
+  PERFORM olp.enqueue_export('guardrail_decisions',v_request.id,v_project,v_request.route_slug,v_outcome,v_request.completed_at,
+   jsonb_build_object('request_id',v_request.id,'decisions',v_request.guardrail_decisions));
+ END IF;
+ FOR v_attempt IN SELECT a.* FROM olp.attempts a WHERE a.request_id=v_request.id AND a.request_started_at=v_request.started_at ORDER BY a.ordinal LOOP
+  PERFORM olp.enqueue_export('attempts',v_attempt.id,v_project,v_request.route_slug,
+   CASE WHEN v_attempt.error_class IS NULL AND v_attempt.status_code BETWEEN 200 AND 299 THEN 'success' ELSE 'failure' END,
+   COALESCE(v_attempt.completed_at,v_attempt.started_at),to_jsonb(v_attempt) || jsonb_build_object('trace_id', encode(v_request.trace_id,'hex')));
+ END LOOP;
+ END IF;
+ FOR v_meter IN
+  SELECT f.attempt_id,f.route_slug,f.observed_at,
+   COALESCE(k.project_id,pr.project_id,rt.project_id) AS consumer,
+   CASE WHEN v_request.completed_at IS NULL THEN 'pending' WHEN a.id IS NULL OR (a.error_class IS NULL AND a.status_code BETWEEN 200 AND 299)
+        THEN 'success' ELSE 'failure' END AS attempt_outcome,
+   jsonb_build_object(
+    'attempt_id',f.attempt_id,'request_id',f.request_id,'observed_at',f.observed_at,
+    'project_id',COALESCE(k.project_id,pr.project_id,rt.project_id),
+    'api_key_id',f.api_key_id,'route',f.route_slug,'provider_id',f.provider_id,
+    'upstream_model',f.upstream_model,'operation',f.operation,'surface',f.surface,
+    'input_tokens',f.input_tokens,'output_tokens',f.output_tokens,
+    'cached_input_tokens',f.cached_input_tokens,'cache_write_input_tokens',f.cache_write_input_tokens,
+    'cache_write_5m_input_tokens',f.cache_write_5m_input_tokens,'cache_write_1h_input_tokens',f.cache_write_1h_input_tokens,
+    'audio_input_tokens',f.audio_input_tokens,'cached_audio_input_tokens',f.cached_audio_input_tokens,
+    'audio_output_tokens',f.audio_output_tokens,
+    'image_input_tokens',f.image_input_tokens,'cached_image_input_tokens',f.cached_image_input_tokens,
+    'image_output_tokens',f.image_output_tokens,
+    'invocation_count',f.invocation_count,'training_tokens',f.training_tokens,'storage_byte_seconds',f.storage_byte_seconds::text,'cache_token_seconds',f.cache_token_seconds::text,'container_sessions',f.container_sessions,
+    'media_units',f.media_units::text,'tool_calls',f.tool_calls,'batch',f.batch,
+    'cost',f.estimated_cost::text,'charge',f.charge::text,'list_cost',f.list_cost::text,
+    'currency',btrim(f.currency),'pricing_revision_id',f.pricing_revision_id,
+    'rate_card_revision_id',f.rate_card_revision_id,'discount_id',f.discount_id,
+    'commitment_weight',f.commitment_weight::text,
+    'attribution',f.attribution,'end_user_digest',f.end_user_digest) AS payload
+  FROM olp.attempt_usage_facts f
+  LEFT JOIN olp.attempts a ON a.id=f.attempt_id
+  LEFT JOIN olp.api_keys k ON k.id=f.api_key_id
+  LEFT JOIN olp.providers pr ON pr.id=f.provider_id
+  LEFT JOIN olp.routes rt ON rt.slug=f.route_slug
+  WHERE f.event_id=p_event_id AND f.charge_status='billable' AND f.usage_complete
+   AND (f.estimated_cost IS NOT NULL OR f.charge IS NOT NULL)
+ LOOP
+  PERFORM olp.enqueue_export('metering',v_meter.attempt_id,v_meter.consumer,v_meter.route_slug,
+   v_meter.attempt_outcome,v_meter.observed_at,v_meter.payload,finalizing);
+ END LOOP;
+ FOR v_rollup IN
+  SELECT md5(jsonb_build_array(p_event_id,f.provider_id,f.route_slug,f.upstream_model,f.operation,f.surface,f.api_key_id,
+   f.budget_group_id,f.attribution,f.model_family,f.estimate_provenance,f.end_user_digest,f.budget_exempt,f.currency,
+   f.commitment_amount,f.commitment_period,
+   date_trunc('hour',f.observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',olp.budget_bucket(f.observed_at))::text)::uuid AS source_id,
+   max(f.observed_at) AS observed_at,
+   jsonb_build_object('kind','delta','event_id',p_event_id,'bucket',date_trunc('hour',f.observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
+    'budget_bucket',olp.budget_bucket(f.observed_at),'project_id',v_project,'route',f.route_slug,'provider_id',f.provider_id,
+    'upstream_model',f.upstream_model,'operation',f.operation,'surface',f.surface,'api_key_id',f.api_key_id,'budget_group_id',f.budget_group_id,
+    'model_family',f.model_family,'estimate_provenance',f.estimate_provenance,
+    'attribution',f.attribution,'end_user_digest',f.end_user_digest,'budget_exempt',f.budget_exempt,
+    'commitment_amount',f.commitment_amount::text,'commitment_period',f.commitment_period,
+    'request_count',sum(f.request_counted::integer),'provider_request_count',sum(f.provider_request_counted::integer),
+    'model_request_count',sum(f.model_request_counted::integer),'target_request_count',sum(f.target_request_counted::integer),
+    'request_unpriced_count',sum(f.request_unpriced_counted::integer),'provider_unpriced_count',sum(f.provider_unpriced_counted::integer),
+    'model_unpriced_count',sum(f.model_unpriced_counted::integer),'target_unpriced_count',sum(f.target_unpriced_counted::integer),
+    'request_incomplete_count',sum(f.request_incomplete_counted::integer),'provider_incomplete_count',sum(f.provider_incomplete_counted::integer),
+    'model_incomplete_count',sum(f.model_incomplete_counted::integer),'target_incomplete_count',sum(f.target_incomplete_counted::integer),
+    'attempt_count',count(*),'input_tokens',sum(f.input_tokens),'output_tokens',sum(f.output_tokens),
+    'cached_input_tokens',sum(f.cached_input_tokens),'cache_write_input_tokens',sum(f.cache_write_input_tokens),
+    'cache_write_5m_input_tokens',sum(f.cache_write_5m_input_tokens),'cache_write_1h_input_tokens',sum(f.cache_write_1h_input_tokens),
+    'audio_input_tokens',sum(f.audio_input_tokens),'cached_audio_input_tokens',sum(f.cached_audio_input_tokens),
+    'audio_output_tokens',sum(f.audio_output_tokens),
+    'image_input_tokens',sum(f.image_input_tokens),'cached_image_input_tokens',sum(f.cached_image_input_tokens),
+    'image_output_tokens',sum(f.image_output_tokens),
+    'media_units',sum(f.media_units)::text,'estimated_cost',sum(f.estimated_cost)::text,'currency',f.currency,
+    'commitment_weight',sum(f.commitment_weight)::text) ||
+   jsonb_build_object('training_tokens',sum(f.training_tokens),'storage_byte_seconds',sum(f.storage_byte_seconds)::text,'cache_token_seconds',sum(f.cache_token_seconds)::text,'container_sessions',olp.container_session_totals(jsonb_agg(f.container_sessions))) ||
+   jsonb_build_object('charge',sum(f.charge)::text,
+    'uncharged_attempt_count',count(*) FILTER(WHERE f.charge_status<>'not_billable' AND f.charge IS NULL),
+    'estimated_input_tokens',sum(CASE WHEN f.usage_observed AND f.input_tokens IS NOT NULL AND f.estimated_input_tokens IS NOT NULL THEN f.estimated_input_tokens ELSE 0 END)::text,
+    'estimate_reported_input_tokens',sum(CASE WHEN f.usage_observed AND f.input_tokens IS NOT NULL AND f.estimated_input_tokens IS NOT NULL THEN f.input_tokens ELSE 0 END)::text,
+    'estimate_attempt_count',sum(CASE WHEN f.usage_observed AND f.input_tokens IS NOT NULL AND f.estimated_input_tokens IS NOT NULL THEN 1 ELSE 0 END),
+    'unpriced_attempt_count',count(*) FILTER(WHERE f.charge_status<>'not_billable' AND f.unpriced),
+    'incomplete_attempt_count',count(*) FILTER(WHERE f.charge_status<>'not_billable' AND NOT f.usage_complete)) AS payload
+  FROM olp.attempt_usage_facts f WHERE f.event_id=p_event_id
+  GROUP BY f.provider_id,f.route_slug,f.upstream_model,f.operation,f.surface,f.api_key_id,f.budget_group_id,f.attribution,
+   f.model_family,f.estimate_provenance,f.end_user_digest,f.budget_exempt,f.currency,f.commitment_amount,f.commitment_period,
+   date_trunc('hour',f.observed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',olp.budget_bucket(f.observed_at)
+ LOOP
+  PERFORM olp.enqueue_export('usage_rollups',v_rollup.source_id,v_project,v_request.route_slug,v_outcome,v_rollup.observed_at,v_rollup.payload,finalizing);
+ END LOOP;
+END $$;
 
 CREATE TABLE olp.export_sinks (
     id uuid NOT NULL,
@@ -1254,6 +1311,15 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION olp.has_metadata_gap(window_start timestamp with time zone, window_end timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+ SELECT EXISTS (SELECT 1 FROM olp.request_metadata_ingestion_gaps
+                 WHERE last_observed_at >= window_start AND first_observed_at < window_end)
+     OR EXISTS (SELECT 1 FROM olp.request_metadata_gap_hourly
+                 WHERE last_observed_at >= window_start AND first_observed_at < window_end)
+$$;
+
 CREATE FUNCTION olp.has_pending_resource_usage(owner uuid) RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
@@ -1261,6 +1327,8 @@ CREATE FUNCTION olp.has_pending_resource_usage(owner uuid) RETURNS boolean
         OR EXISTS(SELECT 1 FROM olp.code_attempts a
             WHERE paid_binding_id IS NOT NULL AND state NOT IN ('prepared','aborted')
                 AND paid_cost_owners @> ARRAY[owner]
+                AND NOT EXISTS(SELECT 1 FROM olp.retained_paid_code_usage r WHERE r.request_id=a.id
+                    AND (owner IN (a.paid_provider_id,a.paid_slot_id) OR r.charge_complete))
                 AND NOT EXISTS(SELECT 1 FROM olp.attempt_usage_facts f WHERE f.request_id=a.id
                     AND f.usage_complete AND f.estimated_cost IS NOT NULL
                     AND (owner IN (a.paid_provider_id,a.paid_slot_id) OR (f.charge_status<>'billing_uncertain' AND f.charge IS NOT NULL))))
@@ -1268,149 +1336,179 @@ $$;
 
 CREATE FUNCTION olp.has_pending_resource_usage_before_code_paid(owner uuid) RETURNS boolean
     LANGUAGE plpgsql STABLE
-    AS $_$
+    AS $$
 DECLARE
-    pending boolean;
+    has_resource boolean;
+    has_batch boolean;
     a olp.aggregate_budget_accounts;
     e olp.end_user_accounts;
     projects uuid[];
-    column_name text;
+    attr jsonb;
 BEGIN
-    SELECT EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.provider_resource_pending_usage p ON p.api_key_id=k.id WHERE k.budget_group_id=owner)
-     OR EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.batch_pending_subjects p ON p.api_key_id=k.id WHERE k.budget_group_id=owner) INTO pending;
-    IF pending THEN RETURN true; END IF;
-    FOREACH column_name IN ARRAY ARRAY[
-        'api_key_id', 'budget_group_id', 'provider_id', 'slot_id',
-        'route_id', 'pinned_route_id', 'leg_route_id'
-    ] LOOP
-        EXECUTE format(
-            'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE %1$I=$1)
-             OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE %1$I=$1)',
-            column_name
-        ) INTO pending USING owner;
-        IF pending THEN RETURN true; END IF;
-    END LOOP;
-    EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.pending_resource_recorded_owners WHERE budget_owner_id=$1)
-             OR EXISTS(SELECT 1 FROM olp.batch_pending_recorded_owners WHERE budget_owner_id=$1)'
-        INTO pending USING owner;
-    IF pending THEN RETURN true; END IF;
+    has_resource := EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage);
+    has_batch := EXISTS(SELECT 1 FROM olp.batch_pending_subjects);
+    IF NOT has_resource AND NOT has_batch THEN
+        RETURN false;
+    END IF;
+    IF has_resource AND (
+        EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.provider_resource_pending_usage p ON p.api_key_id = k.id WHERE k.budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE api_key_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE provider_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE slot_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE pinned_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE leg_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.pending_resource_recorded_owners WHERE budget_owner_id = owner)
+    ) THEN
+        RETURN true;
+    END IF;
+    IF has_batch AND (
+        EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.batch_pending_subjects p ON p.api_key_id = k.id WHERE k.budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE provider_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE slot_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE pinned_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE leg_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_recorded_owners WHERE budget_owner_id = owner)
+    ) THEN
+        RETURN true;
+    END IF;
     SELECT * INTO a FROM olp.aggregate_budget_accounts WHERE id = owner;
     IF FOUND THEN
         IF a.installation_id IS NOT NULL THEN
-            EXECUTE 'SELECT
-                (SELECT resource_id FROM olp.provider_resource_pending_usage ORDER BY resource_id, ordinal LIMIT 1) IS NOT NULL
-                OR
-                (SELECT resource_id FROM olp.batch_pending_subjects ORDER BY resource_id, ordinal LIMIT 1) IS NOT NULL'
-                INTO pending;
+            RETURN true;
         ELSIF a.organization_id IS NOT NULL THEN
             SELECT array_agg(id) INTO projects FROM olp.projects WHERE organization_id = a.organization_id;
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE project_id = ANY($1))
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = ANY($1))'
-                INTO pending USING projects;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE project_id = ANY(projects)))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = ANY(projects))) THEN
+                RETURN true;
+            END IF;
         ELSIF a.project_id IS NOT NULL AND a.attribution_key IS NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE project_id = $1)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = $1)'
-                INTO pending USING a.project_id;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE project_id = a.project_id))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = a.project_id)) THEN
+                RETURN true;
+            END IF;
         ELSIF a.project_id IS NOT NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE project_id = $1 AND attribution @> $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = $1 AND attribution @> $2)'
-                INTO pending USING a.project_id, jsonb_build_object(a.attribution_key, a.attribution_value);
+            attr := jsonb_build_object(a.attribution_key, a.attribution_value);
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE project_id = a.project_id AND attribution @> attr))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = a.project_id AND attribution @> attr)) THEN
+                RETURN true;
+            END IF;
         ELSIF a.api_key_id IS NOT NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE api_key_id = $1 AND route_slug = $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = $1 AND route_slug = $2)'
-                INTO pending USING a.api_key_id, a.route_slug;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE api_key_id = a.api_key_id AND route_slug = a.route_slug))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = a.api_key_id AND route_slug = a.route_slug)) THEN
+                RETURN true;
+            END IF;
         END IF;
-        IF pending THEN RETURN true; END IF;
     END IF;
     SELECT * INTO e FROM olp.end_user_accounts WHERE id = owner;
     IF FOUND THEN
         IF e.api_key_id IS NOT NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE api_key_id = $1 AND end_user_digest = $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = $1 AND end_user_digest = $2)'
-                INTO pending USING e.api_key_id, e.end_user_digest;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE api_key_id = e.api_key_id AND end_user_digest = e.end_user_digest))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = e.api_key_id AND end_user_digest = e.end_user_digest)) THEN
+                RETURN true;
+            END IF;
         ELSE
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE api_key_project_id = $1 AND end_user_digest = $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_project_id = $1 AND end_user_digest = $2)'
-                INTO pending USING e.project_id, e.end_user_digest;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_usage WHERE api_key_project_id = e.project_id AND end_user_digest = e.end_user_digest))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_project_id = e.project_id AND end_user_digest = e.end_user_digest)) THEN
+                RETURN true;
+            END IF;
         END IF;
-        IF pending THEN RETURN true; END IF;
     END IF;
     RETURN false;
 END
-$_$;
+$$;
 
 CREATE FUNCTION olp.has_pending_retained_tokens(owner uuid) RETURNS boolean
     LANGUAGE plpgsql STABLE
-    AS $_$
+    AS $$
 DECLARE
-    pending boolean;
+    has_resource boolean;
+    has_batch boolean;
     a olp.aggregate_budget_accounts;
     e olp.end_user_accounts;
     projects uuid[];
-    column_name text;
+    attr jsonb;
 BEGIN
-    SELECT EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.provider_resource_pending_tokens p ON p.api_key_id=k.id WHERE k.budget_group_id=owner)
-     OR EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.batch_pending_subjects p ON p.api_key_id=k.id WHERE k.budget_group_id=owner) INTO pending;
-    IF pending THEN RETURN true; END IF;
-    FOREACH column_name IN ARRAY ARRAY[
-        'api_key_id', 'budget_group_id', 'provider_id', 'slot_id',
-        'route_id', 'pinned_route_id', 'leg_route_id'
-    ] LOOP
-        EXECUTE format(
-            'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE %1$I=$1)
-             OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE %1$I=$1)',
-            column_name
-        ) INTO pending USING owner;
-        IF pending THEN RETURN true; END IF;
-    END LOOP;
-    EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.pending_token_recorded_owners WHERE budget_owner_id=$1)
-             OR EXISTS(SELECT 1 FROM olp.batch_pending_recorded_owners WHERE budget_owner_id=$1)'
-        INTO pending USING owner;
-    IF pending THEN RETURN true; END IF;
+    has_resource := EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens);
+    has_batch := EXISTS(SELECT 1 FROM olp.batch_pending_subjects);
+    IF NOT has_resource AND NOT has_batch THEN
+        RETURN false;
+    END IF;
+    IF has_resource AND (
+        EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.provider_resource_pending_tokens p ON p.api_key_id = k.id WHERE k.budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE api_key_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE provider_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE slot_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE pinned_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE leg_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.pending_token_recorded_owners WHERE budget_owner_id = owner)
+    ) THEN
+        RETURN true;
+    END IF;
+    IF has_batch AND (
+        EXISTS(SELECT 1 FROM olp.api_keys k JOIN olp.batch_pending_subjects p ON p.api_key_id = k.id WHERE k.budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE budget_group_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE provider_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE slot_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE pinned_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE leg_route_id = owner)
+        OR EXISTS(SELECT 1 FROM olp.batch_pending_recorded_owners WHERE budget_owner_id = owner)
+    ) THEN
+        RETURN true;
+    END IF;
     SELECT * INTO a FROM olp.aggregate_budget_accounts WHERE id = owner;
     IF FOUND THEN
         IF a.installation_id IS NOT NULL THEN
-            EXECUTE 'SELECT
-                (SELECT resource_id FROM olp.provider_resource_pending_tokens ORDER BY resource_id, ordinal LIMIT 1) IS NOT NULL
-                OR
-                (SELECT resource_id FROM olp.batch_pending_subjects ORDER BY resource_id, ordinal LIMIT 1) IS NOT NULL'
-                INTO pending;
+            RETURN true;
         ELSIF a.organization_id IS NOT NULL THEN
             SELECT array_agg(id) INTO projects FROM olp.projects WHERE organization_id = a.organization_id;
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE project_id = ANY($1))
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = ANY($1))'
-                INTO pending USING projects;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE project_id = ANY(projects)))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = ANY(projects))) THEN
+                RETURN true;
+            END IF;
         ELSIF a.project_id IS NOT NULL AND a.attribution_key IS NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE project_id = $1)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = $1)'
-                INTO pending USING a.project_id;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE project_id = a.project_id))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = a.project_id)) THEN
+                RETURN true;
+            END IF;
         ELSIF a.project_id IS NOT NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE project_id = $1 AND attribution @> $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = $1 AND attribution @> $2)'
-                INTO pending USING a.project_id, jsonb_build_object(a.attribution_key, a.attribution_value);
+            attr := jsonb_build_object(a.attribution_key, a.attribution_value);
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE project_id = a.project_id AND attribution @> attr))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE project_id = a.project_id AND attribution @> attr)) THEN
+                RETURN true;
+            END IF;
         ELSIF a.api_key_id IS NOT NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE api_key_id = $1 AND route_slug = $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = $1 AND route_slug = $2)'
-                INTO pending USING a.api_key_id, a.route_slug;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE api_key_id = a.api_key_id AND route_slug = a.route_slug))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = a.api_key_id AND route_slug = a.route_slug)) THEN
+                RETURN true;
+            END IF;
         END IF;
-        IF pending THEN RETURN true; END IF;
     END IF;
     SELECT * INTO e FROM olp.end_user_accounts WHERE id = owner;
     IF FOUND THEN
         IF e.api_key_id IS NOT NULL THEN
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE api_key_id = $1 AND end_user_digest = $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = $1 AND end_user_digest = $2)'
-                INTO pending USING e.api_key_id, e.end_user_digest;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE api_key_id = e.api_key_id AND end_user_digest = e.end_user_digest))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_id = e.api_key_id AND end_user_digest = e.end_user_digest)) THEN
+                RETURN true;
+            END IF;
         ELSE
-            EXECUTE 'SELECT EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE api_key_project_id = $1 AND end_user_digest = $2)
-                     OR EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_project_id = $1 AND end_user_digest = $2)'
-                INTO pending USING e.project_id, e.end_user_digest;
+            IF (has_resource AND EXISTS(SELECT 1 FROM olp.provider_resource_pending_tokens WHERE api_key_project_id = e.project_id AND end_user_digest = e.end_user_digest))
+               OR (has_batch AND EXISTS(SELECT 1 FROM olp.batch_pending_subjects WHERE api_key_project_id = e.project_id AND end_user_digest = e.end_user_digest)) THEN
+                RETURN true;
+            END IF;
         END IF;
-        IF pending THEN RETURN true; END IF;
     END IF;
     RETURN false;
 END
-$_$;
+$$;
 
 CREATE FUNCTION olp.immutable_credential_reference() RETURNS trigger
     LANGUAGE plpgsql
@@ -1676,7 +1774,7 @@ CREATE FUNCTION olp.preserve_code_pin() RETURNS trigger
     AS $$ BEGIN
     IF TG_OP='UPDATE' AND olp.code_initial_recovery_safe(OLD.root_id)
        AND to_jsonb(NEW)-ARRAY['account_id','principal','adapter','target_model'] IS NOT DISTINCT FROM to_jsonb(OLD)-ARRAY['account_id','principal','adapter','target_model']
-       AND (NEW.target_model IS NOT DISTINCT FROM OLD.target_model OR NEW.target_model=coalesce(OLD.target_model,OLD.model) OR EXISTS(
+       AND (NEW.target_model = OLD.target_model OR EXISTS(
            SELECT 1 FROM olp.code_bindings b JOIN olp.code_routes r ON r.id=b.route_id JOIN olp.code_route_revisions v ON v.id=r.latest_revision_id
            WHERE b.id=OLD.root_id AND v.document->>'model_rewriting'='true'
              AND v.document->'model_pools'->OLD.model ? NEW.target_model AND v.document->'models' ? NEW.target_model)) THEN
@@ -1704,534 +1802,6 @@ CREATE FUNCTION olp.preserve_route_slug() RETURNS trigger
             USING ERRCODE = '23514', CONSTRAINT = 'route_slug_identity';
     END IF;
     RETURN NEW;
-END $$;
-
-CREATE FUNCTION olp.price_first_rate(rates jsonb, VARIADIC names text[]) RETURNS TABLE(rate numeric, field text)
-    LANGUAGE sql IMMUTABLE
-    AS $$
-    SELECT (rates->>name)::numeric(24,12), name FROM unnest(names) AS name
-    WHERE rates->>name IS NOT NULL LIMIT 1
-$$;
-
-CREATE FUNCTION olp.price_usage(price jsonb, usage jsonb, started_at timestamp with time zone, successful boolean, discount numeric DEFAULT 1) RETURNS TABLE(complete boolean, list_cost numeric, cost numeric, components text[])
-    LANGUAGE plpgsql STABLE
-    AS $$
-DECLARE
-    rates jsonb := price;
-    tier jsonb;
-    v_input bigint := (usage->>'input_tokens')::bigint;
-    v_output bigint := (usage->>'output_tokens')::bigint;
-    v_cached bigint := COALESCE((usage->>'cached_input_tokens')::bigint, 0);
-    v_write bigint := COALESCE((usage->>'cache_write_input_tokens')::bigint, 0);
-    v_w5m bigint := COALESCE((usage->>'cache_write_5m_input_tokens')::bigint, 0);
-    v_w1h bigint := COALESCE((usage->>'cache_write_1h_input_tokens')::bigint, 0);
-    v_audio bigint := COALESCE((usage->>'audio_input_tokens')::bigint, 0);
-    v_caudio bigint := COALESCE((usage->>'cached_audio_input_tokens')::bigint, 0);
-    v_image bigint := COALESCE((usage->>'image_input_tokens')::bigint, 0);
-    v_cimage bigint := COALESCE((usage->>'cached_image_input_tokens')::bigint, 0);
-    v_aout bigint := COALESCE((usage->>'audio_output_tokens')::bigint, 0);
-    v_iout bigint := COALESCE((usage->>'image_output_tokens')::bigint, 0);
-    v_media numeric := (usage->>'media_units')::numeric;
-    v_batch boolean := COALESCE((usage->>'batch')::boolean, false);
-    v_invocations bigint := COALESCE((usage->>'invocation_count')::bigint,CASE WHEN COALESCE((usage->>'deferred')::boolean,false) THEN 0 ELSE 1 END);
-    v_ok boolean := price IS NOT NULL;
-    v_in_charge numeric := 0;
-    v_out_charge numeric := 0;
-    v_charge numeric := 0;
-    v_multiplier numeric := 1;
-    v_comp text[] := '{}';
-    share record;
-    tool record;
-    share_rate numeric;
-    share_field text;
-    fee numeric;
-    local_ts timestamp;
-    dow int;
-    tod int;
-    window_multiplier numeric;
-BEGIN
-    IF price IS NULL THEN
-        RETURN QUERY SELECT false, NULL::numeric, NULL::numeric, NULL::text[];
-        RETURN;
-    END IF;
-    -- Aggregate eval totals cannot choose each invocation's input tier.
-    IF COALESCE((usage->>'deferred')::boolean,false) AND v_invocations>1
-       AND jsonb_typeof(price->'tiers')='array' THEN
-        IF jsonb_array_length(price->'tiers')>0 THEN
-            RETURN QUERY SELECT false, NULL::numeric, NULL::numeric, NULL::text[];
-            RETURN;
-        END IF;
-    END IF;
-
-    -- A tier replaces the whole per-million rate set for the attempt whose
-    -- input exceeds its threshold; the highest exceeded threshold wins.
-    IF v_input IS NOT NULL AND jsonb_typeof(price->'tiers') = 'array' THEN
-        SELECT t INTO tier FROM jsonb_array_elements(price->'tiers') AS t
-        WHERE (t->>'above_input_tokens')::bigint < v_input
-        ORDER BY (t->>'above_input_tokens')::bigint DESC LIMIT 1;
-        IF FOUND THEN
-            rates := tier;
-            v_comp := v_comp || 'tiers'::text;
-        END IF;
-    END IF;
-
-    -- Input side: every share bills at the first rate its chain carries, and
-    -- a nonzero share with no rate leaves the attempt unpriced.
-    IF v_input IS NULL THEN
-        IF usage->>'cached_input_tokens' IS NOT NULL OR usage->>'cache_write_input_tokens' IS NOT NULL
-            OR usage->>'cache_write_5m_input_tokens' IS NOT NULL OR usage->>'cache_write_1h_input_tokens' IS NOT NULL
-            OR usage->>'audio_input_tokens' IS NOT NULL OR usage->>'cached_audio_input_tokens' IS NOT NULL
-            OR usage->>'image_input_tokens' IS NOT NULL OR usage->>'cached_image_input_tokens' IS NOT NULL THEN
-            v_ok := false;
-        END IF;
-    ELSE
-        IF rates->>'input_per_million' IS NULL AND rates->>'audio_input_per_million' IS NULL
-            AND rates->>'image_input_per_million' IS NULL THEN
-            v_ok := false;
-        END IF;
-        FOR share IN
-            SELECT * FROM (VALUES
-                (v_input - v_cached - v_write - (v_audio - v_caudio) - (v_image - v_cimage),
-                    ARRAY['input_per_million']),
-                (v_cached - v_caudio - v_cimage,
-                    ARRAY['cached_input_per_million','input_per_million']),
-                (v_caudio,
-                    ARRAY['cached_audio_input_per_million','cached_input_per_million','input_per_million']),
-                (v_cimage,
-                    ARRAY['cached_image_input_per_million','cached_input_per_million','input_per_million']),
-                (v_audio - v_caudio,
-                    ARRAY['audio_input_per_million','input_per_million']),
-                (v_image - v_cimage,
-                    ARRAY['image_input_per_million','input_per_million']),
-                (v_write - v_w5m - v_w1h,
-                    ARRAY['cache_write_input_per_million','input_per_million']),
-                (v_w5m,
-                    ARRAY['cache_write_5m_input_per_million','cache_write_input_per_million','input_per_million']),
-                (v_w1h,
-                    ARRAY['cache_write_1h_input_per_million','cache_write_input_per_million','input_per_million'])
-            ) AS s(tokens, chain)
-        LOOP
-            IF share.tokens < 0 THEN
-                v_ok := false;
-                CONTINUE;
-            END IF;
-            share_rate := NULL;
-            share_field := NULL;
-            SELECT r.rate, r.field INTO share_rate, share_field
-                FROM olp.price_first_rate(rates, VARIADIC share.chain) r;
-            IF share_rate IS NULL THEN
-                IF share.tokens > 0 THEN
-                    v_ok := false;
-                END IF;
-            ELSE
-                v_in_charge := v_in_charge + share.tokens * share_rate;
-                IF share.tokens > 0 AND NOT share_field = ANY(v_comp) THEN
-                    v_comp := v_comp || share_field;
-                END IF;
-            END IF;
-        END LOOP;
-    END IF;
-
-    -- Output side, with the same share and fallback rules.
-    IF v_output IS NULL THEN
-        IF usage->>'audio_output_tokens' IS NOT NULL OR usage->>'image_output_tokens' IS NOT NULL THEN
-            v_ok := false;
-        END IF;
-    ELSE
-        IF rates->>'output_per_million' IS NULL AND rates->>'audio_output_per_million' IS NULL
-            AND rates->>'image_output_per_million' IS NULL THEN
-            v_ok := false;
-        END IF;
-        FOR share IN
-            SELECT * FROM (VALUES
-                (v_output - v_aout - v_iout, ARRAY['output_per_million']),
-                (v_aout, ARRAY['audio_output_per_million','output_per_million']),
-                (v_iout, ARRAY['image_output_per_million','output_per_million'])
-            ) AS s(tokens, chain)
-        LOOP
-            IF share.tokens < 0 THEN
-                v_ok := false;
-                CONTINUE;
-            END IF;
-            share_rate := NULL;
-            share_field := NULL;
-            SELECT r.rate, r.field INTO share_rate, share_field
-                FROM olp.price_first_rate(rates, VARIADIC share.chain) r;
-            IF share_rate IS NULL THEN
-                IF share.tokens > 0 THEN
-                    v_ok := false;
-                END IF;
-            ELSE
-                v_out_charge := v_out_charge + share.tokens * share_rate;
-                IF share.tokens > 0 AND NOT share_field = ANY(v_comp) THEN
-                    v_comp := v_comp || share_field;
-                END IF;
-            END IF;
-        END LOOP;
-    END IF;
-
-    -- Each side is divided by a million once, the way the rates read.
-    v_charge := COALESCE(v_in_charge / 1000000, 0) + COALESCE(v_out_charge / 1000000, 0);
-
-    IF v_media IS NOT NULL THEN
-        IF price->>'unit_price' IS NULL THEN
-            v_ok := false;
-        ELSE
-            v_charge := v_charge + v_media * (price->>'unit_price')::numeric;
-            IF v_media > 0 THEN
-                v_comp := v_comp || 'unit_price'::text;
-            END IF;
-        END IF;
-    END IF;
-
-    IF successful AND v_invocations>0 AND price->>'per_request' IS NOT NULL THEN
-        v_charge := v_charge + v_invocations*(price->>'per_request')::numeric;
-        v_comp := v_comp || 'per_request'::text;
-    END IF;
-
-    IF jsonb_typeof(usage->'tool_calls') = 'object' THEN
-        FOR tool IN SELECT key, value::bigint AS calls
-            FROM jsonb_each_text(usage->'tool_calls') WHERE value::bigint > 0
-        LOOP
-            fee := (price->'tool_calls'->>tool.key)::numeric;
-            IF fee IS NULL THEN
-                v_ok := false;
-            ELSE
-                v_charge := v_charge + tool.calls * fee;
-                v_comp := v_comp || ('tool_calls.' || tool.key);
-            END IF;
-        END LOOP;
-    END IF;
-
-    -- Exact retained units. Omitted quantities remain unknown, never zero.
-    FOR share IN SELECT * FROM (VALUES
-      ('training_tokens','training_per_million',1000000::numeric,'1000000 Training Tokens'),
-      ('storage_byte_seconds','storage_per_gib_day',1073741824::numeric*86400,'GiB Day'),
-      ('cache_token_seconds','cache_storage_per_million_token_hour',1000000::numeric*3600,'1000000 Token Hours')
-    ) AS dimensions(quantity,rate,divisor,unit) LOOP
-      IF usage->>share.quantity IS NOT NULL THEN
-        fee:=(price->>share.rate)::numeric;
-        IF fee IS NULL THEN v_ok:=false;
-        ELSE v_charge:=v_charge+((usage->>share.quantity)::numeric*fee)::numeric(600,300)/share.divisor;
-          v_comp:=v_comp||share.rate;
-        END IF;
-      END IF;
-    END LOOP;
-    FOR tool IN SELECT key,value::bigint AS calls FROM jsonb_each_text(COALESCE(usage->'container_sessions','{}'::jsonb)) LOOP
-      fee:=(price->'container_per_session'->>tool.key)::numeric;
-      IF fee IS NULL THEN v_ok:=false;
-      ELSE v_charge:=v_charge+tool.calls*fee; v_comp:=v_comp||('container_per_session.'||tool.key);
-      END IF;
-    END LOOP;
-
-    -- The window multiplier that holds at the attempt's start in the zone the
-    -- price names; periods never overlap on a shared day, so at most one does.
-    IF jsonb_typeof(price->'windows') = 'object' THEN
-        local_ts := started_at AT TIME ZONE (price->'windows'->>'time_zone');
-        dow := EXTRACT(ISODOW FROM local_ts)::int;
-        tod := EXTRACT(HOUR FROM local_ts)::int * 60 + EXTRACT(MINUTE FROM local_ts)::int;
-        window_multiplier := NULL;
-        SELECT (p->>'multiplier')::numeric INTO window_multiplier
-        FROM jsonb_array_elements(price->'windows'->'periods') AS p
-        WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(p->'days') d
-                      WHERE d::int = dow)
-          AND tod >= split_part(p->>'start', ':', 1)::int * 60 + split_part(p->>'start', ':', 2)::int
-          AND tod < split_part(p->>'end', ':', 1)::int * 60 + split_part(p->>'end', ':', 2)::int
-        LIMIT 1;
-        IF FOUND THEN
-            v_multiplier := v_multiplier * window_multiplier;
-            v_comp := v_comp || 'windows'::text;
-        END IF;
-    END IF;
-
-    IF v_batch THEN
-        IF price->>'batch_multiplier' IS NULL THEN
-            v_ok := false;
-        ELSE
-            v_multiplier := v_multiplier * (price->>'batch_multiplier')::numeric;
-            v_comp := v_comp || 'batch_multiplier'::text;
-        END IF;
-    END IF;
-
-    IF COALESCE(discount, 1) <> 1 THEN
-        v_comp := v_comp || 'discount'::text;
-    END IF;
-    v_ok := v_ok AND COALESCE((usage->>'complete')::boolean, false);
-    IF NOT v_ok THEN
-        RETURN QUERY SELECT false, NULL::numeric, NULL::numeric, NULL::text[];
-        RETURN;
-    END IF;
-    RETURN QUERY SELECT true,
-        round(v_charge * v_multiplier, 12),
-        round(v_charge * v_multiplier * COALESCE(discount, 1), 12),
-        (SELECT array_agg(c ORDER BY c) FROM (SELECT DISTINCT unnest(v_comp) AS c) sorted);
-END $$;
-
-CREATE FUNCTION olp.price_usage_lines(price jsonb, usage jsonb, started_at timestamp with time zone, successful boolean, discount numeric DEFAULT 1) RETURNS jsonb
-    LANGUAGE plpgsql STABLE
-    AS $$
-DECLARE
-    rates jsonb := price;
-    tier jsonb;
-    v_tier text;
-    v_input bigint := (usage->>'input_tokens')::bigint;
-    v_output bigint := (usage->>'output_tokens')::bigint;
-    v_cached bigint := COALESCE((usage->>'cached_input_tokens')::bigint, 0);
-    v_write bigint := COALESCE((usage->>'cache_write_input_tokens')::bigint, 0);
-    v_w5m bigint := COALESCE((usage->>'cache_write_5m_input_tokens')::bigint, 0);
-    v_w1h bigint := COALESCE((usage->>'cache_write_1h_input_tokens')::bigint, 0);
-    v_audio bigint := COALESCE((usage->>'audio_input_tokens')::bigint, 0);
-    v_caudio bigint := COALESCE((usage->>'cached_audio_input_tokens')::bigint, 0);
-    v_image bigint := COALESCE((usage->>'image_input_tokens')::bigint, 0);
-    v_cimage bigint := COALESCE((usage->>'cached_image_input_tokens')::bigint, 0);
-    v_aout bigint := COALESCE((usage->>'audio_output_tokens')::bigint, 0);
-    v_iout bigint := COALESCE((usage->>'image_output_tokens')::bigint, 0);
-    v_media numeric := (usage->>'media_units')::numeric;
-    v_batch boolean := COALESCE((usage->>'batch')::boolean, false);
-    v_invocations bigint := COALESCE((usage->>'invocation_count')::bigint,CASE WHEN COALESCE((usage->>'deferred')::boolean,false) THEN 0 ELSE 1 END);
-    v_ok boolean := price IS NOT NULL;
-    v_multiplier numeric := 1;
-    v_base jsonb := '[]'::jsonb;
-    v_result jsonb;
-    share record;
-    tool record;
-    share_rate numeric;
-    share_field text;
-    fee numeric;
-    local_ts timestamp;
-    dow int;
-    tod int;
-    window_multiplier numeric;
-BEGIN
-    IF price IS NULL THEN
-        RETURN NULL;
-    END IF;
-    -- Aggregate eval totals cannot choose each invocation's input tier.
-    IF COALESCE((usage->>'deferred')::boolean,false) AND v_invocations>1
-       AND jsonb_typeof(price->'tiers')='array' THEN
-        IF jsonb_array_length(price->'tiers')>0 THEN
-            RETURN NULL;
-        END IF;
-    END IF;
-
-    -- A tier replaces the whole per-million rate set for the attempt whose
-    -- input exceeds its threshold; the highest exceeded threshold wins.
-    IF v_input IS NOT NULL AND jsonb_typeof(price->'tiers') = 'array' THEN
-        SELECT t INTO tier FROM jsonb_array_elements(price->'tiers') AS t
-        WHERE (t->>'above_input_tokens')::bigint < v_input
-        ORDER BY (t->>'above_input_tokens')::bigint DESC LIMIT 1;
-        IF FOUND THEN
-            rates := tier;
-            v_tier := tier->>'above_input_tokens';
-        END IF;
-    END IF;
-
-    -- Input side: every share bills at the first rate its chain carries, and
-    -- a nonzero share with no rate leaves the attempt unpriced.
-    IF v_input IS NULL THEN
-        IF usage->>'cached_input_tokens' IS NOT NULL OR usage->>'cache_write_input_tokens' IS NOT NULL
-            OR usage->>'cache_write_5m_input_tokens' IS NOT NULL OR usage->>'cache_write_1h_input_tokens' IS NOT NULL
-            OR usage->>'audio_input_tokens' IS NOT NULL OR usage->>'cached_audio_input_tokens' IS NOT NULL
-            OR usage->>'image_input_tokens' IS NOT NULL OR usage->>'cached_image_input_tokens' IS NOT NULL THEN
-            v_ok := false;
-        END IF;
-    ELSE
-        IF rates->>'input_per_million' IS NULL AND rates->>'audio_input_per_million' IS NULL
-            AND rates->>'image_input_per_million' IS NULL THEN
-            v_ok := false;
-        END IF;
-        FOR share IN
-            SELECT * FROM (VALUES
-                (v_input - v_cached - v_write - (v_audio - v_caudio) - (v_image - v_cimage),
-                    ARRAY['input_per_million']),
-                (v_cached - v_caudio - v_cimage,
-                    ARRAY['cached_input_per_million','input_per_million']),
-                (v_caudio,
-                    ARRAY['cached_audio_input_per_million','cached_input_per_million','input_per_million']),
-                (v_cimage,
-                    ARRAY['cached_image_input_per_million','cached_input_per_million','input_per_million']),
-                (v_audio - v_caudio,
-                    ARRAY['audio_input_per_million','input_per_million']),
-                (v_image - v_cimage,
-                    ARRAY['image_input_per_million','input_per_million']),
-                (v_write - v_w5m - v_w1h,
-                    ARRAY['cache_write_input_per_million','input_per_million']),
-                (v_w5m,
-                    ARRAY['cache_write_5m_input_per_million','cache_write_input_per_million','input_per_million']),
-                (v_w1h,
-                    ARRAY['cache_write_1h_input_per_million','cache_write_input_per_million','input_per_million'])
-            ) AS s(tokens, chain)
-        LOOP
-            IF share.tokens < 0 THEN
-                v_ok := false;
-                CONTINUE;
-            END IF;
-            share_rate := NULL;
-            share_field := NULL;
-            SELECT r.rate, r.field INTO share_rate, share_field
-                FROM olp.price_first_rate(rates, VARIADIC share.chain) r;
-            IF share_rate IS NULL THEN
-                IF share.tokens > 0 THEN
-                    v_ok := false;
-                END IF;
-            ELSIF share.tokens > 0 THEN
-                v_base := v_base || jsonb_build_object('component', share_field, 'tier', v_tier,
-                    'unit', '1000000 Tokens', 'quantity', (share.tokens::numeric / 1000000)::text,
-                    'base', share_rate::text);
-            END IF;
-        END LOOP;
-    END IF;
-
-    -- Output side, with the same share and fallback rules.
-    IF v_output IS NULL THEN
-        IF usage->>'audio_output_tokens' IS NOT NULL OR usage->>'image_output_tokens' IS NOT NULL THEN
-            v_ok := false;
-        END IF;
-    ELSE
-        IF rates->>'output_per_million' IS NULL AND rates->>'audio_output_per_million' IS NULL
-            AND rates->>'image_output_per_million' IS NULL THEN
-            v_ok := false;
-        END IF;
-        FOR share IN
-            SELECT * FROM (VALUES
-                (v_output - v_aout - v_iout, ARRAY['output_per_million']),
-                (v_aout, ARRAY['audio_output_per_million','output_per_million']),
-                (v_iout, ARRAY['image_output_per_million','output_per_million'])
-            ) AS s(tokens, chain)
-        LOOP
-            IF share.tokens < 0 THEN
-                v_ok := false;
-                CONTINUE;
-            END IF;
-            share_rate := NULL;
-            share_field := NULL;
-            SELECT r.rate, r.field INTO share_rate, share_field
-                FROM olp.price_first_rate(rates, VARIADIC share.chain) r;
-            IF share_rate IS NULL THEN
-                IF share.tokens > 0 THEN
-                    v_ok := false;
-                END IF;
-            ELSIF share.tokens > 0 THEN
-                v_base := v_base || jsonb_build_object('component', share_field, 'tier', v_tier,
-                    'unit', '1000000 Tokens', 'quantity', (share.tokens::numeric / 1000000)::text,
-                    'base', share_rate::text);
-            END IF;
-        END LOOP;
-    END IF;
-
-    -- Media, per-request and tool lines bill from the entry itself: a tier
-    -- never rewrites them, so their tier member stays null.
-    IF v_media IS NOT NULL THEN
-        IF price->>'unit_price' IS NULL THEN
-            v_ok := false;
-        ELSE
-            IF v_media > 0 THEN
-                v_base := v_base || jsonb_build_object('component', 'unit_price', 'tier', NULL,
-                    'unit', 'Units', 'quantity', v_media::text,
-                    'base', (price->>'unit_price')::numeric::text);
-            END IF;
-        END IF;
-    END IF;
-
-    IF successful AND v_invocations>0 AND price->>'per_request' IS NOT NULL THEN
-        v_base := v_base || jsonb_build_object('component', 'per_request', 'tier', NULL,
-            'unit', 'Requests', 'quantity', v_invocations::text,
-            'base', (price->>'per_request')::numeric::text);
-    END IF;
-
-    IF jsonb_typeof(usage->'tool_calls') = 'object' THEN
-        FOR tool IN SELECT key, value::bigint AS calls
-            FROM jsonb_each_text(usage->'tool_calls') WHERE value::bigint > 0
-        LOOP
-            fee := (price->'tool_calls'->>tool.key)::numeric;
-            IF fee IS NULL THEN
-                v_ok := false;
-            ELSE
-                v_base := v_base || jsonb_build_object('component', 'tool_calls.' || tool.key, 'tier', NULL,
-                    'unit', 'Calls', 'quantity', tool.calls::text,
-                    'base', fee::text);
-            END IF;
-        END LOOP;
-    END IF;
-
-    -- Exact retained units. Omitted quantities remain unknown, never zero.
-    FOR share IN SELECT * FROM (VALUES
-      ('training_tokens','training_per_million',1000000::numeric,'1000000 Training Tokens'),
-      ('storage_byte_seconds','storage_per_gib_day',1073741824::numeric*86400,'GiB Day'),
-      ('cache_token_seconds','cache_storage_per_million_token_hour',1000000::numeric*3600,'1000000 Token Hours')
-    ) AS dimensions(quantity,rate,divisor,unit) LOOP
-      IF usage->>share.quantity IS NOT NULL THEN
-        fee:=(price->>share.rate)::numeric;
-        IF fee IS NULL THEN v_ok:=false;
-        ELSIF (usage->>share.quantity)::numeric>0 THEN
-          v_base:=v_base||jsonb_build_object('component',share.rate,'tier',NULL,'unit',share.unit,
-            'quantity',((usage->>share.quantity)::numeric(600,300)/share.divisor)::text,'base',fee::text);
-        END IF;
-      END IF;
-    END LOOP;
-    FOR tool IN SELECT key,value::bigint AS calls FROM jsonb_each_text(COALESCE(usage->'container_sessions','{}'::jsonb)) LOOP
-      fee:=(price->'container_per_session'->>tool.key)::numeric;
-      IF fee IS NULL THEN v_ok:=false;
-      ELSIF tool.calls>0 THEN v_base:=v_base||jsonb_build_object('component','container_per_session.'||tool.key,'tier',tool.key,
-        'unit','Session','quantity',tool.calls::text,'base',fee::text);
-      END IF;
-    END LOOP;
-
-    -- The window multiplier that holds at the attempt's start in the zone the
-    -- price names; periods never overlap on a shared day, so at most one does.
-    IF jsonb_typeof(price->'windows') = 'object' THEN
-        local_ts := started_at AT TIME ZONE (price->'windows'->>'time_zone');
-        dow := EXTRACT(ISODOW FROM local_ts)::int;
-        tod := EXTRACT(HOUR FROM local_ts)::int * 60 + EXTRACT(MINUTE FROM local_ts)::int;
-        window_multiplier := NULL;
-        SELECT (p->>'multiplier')::numeric INTO window_multiplier
-        FROM jsonb_array_elements(price->'windows'->'periods') AS p
-        WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(p->'days') d
-                      WHERE d::int = dow)
-          AND tod >= split_part(p->>'start', ':', 1)::int * 60 + split_part(p->>'start', ':', 2)::int
-          AND tod < split_part(p->>'end', ':', 1)::int * 60 + split_part(p->>'end', ':', 2)::int
-        LIMIT 1;
-        IF FOUND THEN
-            v_multiplier := v_multiplier * window_multiplier;
-        END IF;
-    END IF;
-
-    IF v_batch THEN
-        IF price->>'batch_multiplier' IS NULL THEN
-            v_ok := false;
-        ELSE
-            v_multiplier := v_multiplier * (price->>'batch_multiplier')::numeric;
-        END IF;
-    END IF;
-
-    v_ok := v_ok AND COALESCE((usage->>'complete')::boolean, false);
-    IF NOT v_ok THEN
-        RETURN NULL;
-    END IF;
-
-    -- Rates become unit prices under the window and batch multipliers and the
-    -- consumer discount; equal lines merge on summed quantity, and the result
-    -- orders deterministically so equal inputs marshal to identical bytes.
-    SELECT jsonb_agg(jsonb_build_object(
-               'component', g.component, 'tier', g.tier, 'unit', g.unit,
-               'quantity', trim_scale(g.quantity)::text,
-               'list_unit_price', g.list_price::text,
-               'contracted_unit_price', g.contracted_price::text)
-           ORDER BY g.component, g.tier, g.list_price)
-    INTO v_result
-    FROM (
-        SELECT x.component, x.tier, x.unit, sum(x.quantity) AS quantity,
-               x.list_price, x.contracted_price
-        FROM (
-            SELECT l->>'component' AS component, l->>'tier' AS tier, l->>'unit' AS unit,
-                   (l->>'quantity')::numeric AS quantity,
-                   trim_scale((l->>'base')::numeric * v_multiplier) AS list_price,
-                   trim_scale((l->>'base')::numeric * v_multiplier * COALESCE(discount, 1)) AS contracted_price
-            FROM jsonb_array_elements(v_base) l
-        ) x
-        GROUP BY x.component, x.tier, x.unit, x.list_price, x.contracted_price
-    ) g;
-    RETURN COALESCE(v_result, '[]'::jsonb);
 END $$;
 
 CREATE FUNCTION olp.project_batch_pending_recorded_owners() RETURNS trigger
@@ -2388,34 +1958,6 @@ CREATE FUNCTION olp.resource_owns_pending_usage(kind text) RETURNS boolean
     SELECT kind IN ('response','strict_response','interaction');
 $$;
 
-CREATE FUNCTION olp.scale_price_lines(lines jsonb, factor numeric) RETURNS jsonb
-    LANGUAGE plpgsql IMMUTABLE
-    AS $$
-DECLARE v_result jsonb;
-BEGIN
-    IF lines IS NULL OR factor IS NULL THEN
-        RETURN NULL;
-    END IF;
-    SELECT jsonb_agg(jsonb_build_object(
-               'component', g.component, 'tier', g.tier, 'unit', g.unit,
-               'quantity', trim_scale(g.quantity)::text,
-               'list_unit_price', g.price::text,
-               'contracted_unit_price', g.price::text)
-           ORDER BY g.component, g.tier, g.price)
-    INTO v_result
-    FROM (
-        SELECT x.component, x.tier, x.unit, sum(x.quantity) AS quantity, x.price
-        FROM (
-            SELECT l->>'component' AS component, l->>'tier' AS tier, l->>'unit' AS unit,
-                   (l->>'quantity')::numeric AS quantity,
-                   trim_scale((l->>'contracted_unit_price')::numeric * factor) AS price
-            FROM jsonb_array_elements(lines) l
-        ) x
-        GROUP BY x.component, x.tier, x.unit, x.price
-    ) g;
-    RETURN COALESCE(v_result, '[]'::jsonb);
-END $$;
-
 CREATE FUNCTION olp.schedule_budget_zone(zone_name text, instant timestamp with time zone) RETURNS void
     LANGUAGE plpgsql
     AS $$
@@ -2526,7 +2068,7 @@ CREATE TABLE olp.a2a_tasks (
     delegation_agent_id uuid,
     delegation_member_id uuid,
     delegation_token_digest text DEFAULT ''::text NOT NULL,
-    callback_attempts integer DEFAULT 0,
+    callback_attempts integer DEFAULT 0 NOT NULL,
     CONSTRAINT a2a_tasks_callback_attempts_check CHECK (((callback_attempts >= 0) AND (callback_attempts <= 128))),
     CONSTRAINT a2a_tasks_continuations_check CHECK (((continuations >= 0) AND (continuations <= 128))),
     CONSTRAINT a2a_tasks_oauth_binding_digest_check CHECK (((oauth_binding_digest IS NULL) OR (oauth_binding_digest ~ '^[0-9a-f]{64}$'::text))),
@@ -2646,7 +2188,6 @@ CREATE TABLE olp.aggregate_cost_windows (
     window_id bigint NOT NULL,
     accrued numeric(28,12) DEFAULT 0 NOT NULL,
     unpriced_attempts bigint DEFAULT 0 NOT NULL,
-    weekly_complete boolean DEFAULT false NOT NULL,
     charged numeric(28,12) DEFAULT 0 NOT NULL,
     uncharged_attempts bigint DEFAULT 0 NOT NULL,
     CONSTRAINT aggregate_cost_windows_accrued_check CHECK ((accrued >= (0)::numeric)),
@@ -2665,7 +2206,6 @@ CREATE TABLE olp.api_key_cost_windows (
     window_id bigint NOT NULL,
     accrued numeric(28,12) NOT NULL,
     unpriced_attempts bigint NOT NULL,
-    weekly_complete boolean DEFAULT false NOT NULL,
     charged numeric(28,12) DEFAULT 0 NOT NULL,
     uncharged_attempts bigint DEFAULT 0 NOT NULL,
     CONSTRAINT api_key_cost_windows_accrued_check CHECK ((accrued >= (0)::numeric)),
@@ -2850,7 +2390,6 @@ CREATE TABLE olp.budget_group_cost_windows (
     window_id bigint NOT NULL,
     accrued numeric(28,12) NOT NULL,
     unpriced_attempts bigint NOT NULL,
-    weekly_complete boolean DEFAULT false NOT NULL,
     charged numeric(28,12) DEFAULT 0 NOT NULL,
     uncharged_attempts bigint DEFAULT 0 NOT NULL,
     CONSTRAINT budget_group_cost_windows_accrued_check CHECK ((accrued >= (0)::numeric)),
@@ -3145,7 +2684,7 @@ CREATE TABLE olp.code_pins (
     principal text NOT NULL,
     adapter text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    target_model text,
+    target_model text NOT NULL,
     CONSTRAINT code_pins_model_check CHECK (((octet_length(model) >= 1) AND (octet_length(model) <= 200))),
     CONSTRAINT code_pins_target_model_check CHECK (((octet_length(target_model) >= 1) AND (octet_length(target_model) <= 200)))
 );
@@ -3282,7 +2821,6 @@ CREATE TABLE olp.commitment_periods (
     schedule_id uuid NOT NULL,
     provider_id uuid NOT NULL,
     period text NOT NULL,
-    legacy boolean DEFAULT false NOT NULL,
     bucket_start timestamp with time zone NOT NULL,
     bucket_end timestamp with time zone NOT NULL,
     amount numeric(24,12) NOT NULL,
@@ -3330,12 +2868,6 @@ CREATE VIEW olp.commitment_allocations AS
              JOIN olp.commitment_periods p ON ((p.id = u_1.period_id)))
           WHERE u_1.eligible) u;
 
-CREATE TABLE olp.commitment_cutover (
-    singleton boolean DEFAULT true NOT NULL,
-    at timestamp with time zone NOT NULL,
-    CONSTRAINT commitment_cutover_singleton_check CHECK (singleton)
-);
-
 CREATE TABLE olp.commitment_schedules (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     provider_id uuid NOT NULL,
@@ -3351,7 +2883,6 @@ CREATE TABLE olp.commitment_schedules (
     effective_at timestamp with time zone NOT NULL,
     ends_at timestamp with time zone,
     materialized_through timestamp with time zone,
-    historical boolean DEFAULT false NOT NULL,
     CONSTRAINT commitment_schedules_amount_check CHECK ((amount > (0)::numeric)),
     CONSTRAINT commitment_schedules_check CHECK (((ends_at IS NULL) OR (ends_at > effective_at))),
     CONSTRAINT commitment_schedules_period_check CHECK ((period = ANY (ARRAY['hour'::text, 'day'::text, 'month'::text])))
@@ -3457,7 +2988,6 @@ CREATE TABLE olp.end_user_cost_windows (
     window_id bigint NOT NULL,
     accrued numeric(28,12) NOT NULL,
     unpriced_attempts bigint NOT NULL,
-    weekly_complete boolean DEFAULT false NOT NULL,
     charged numeric(28,12) DEFAULT 0 NOT NULL,
     uncharged_attempts bigint DEFAULT 0 NOT NULL,
     CONSTRAINT end_user_cost_windows_accrued_check CHECK ((accrued >= (0)::numeric)),
@@ -3569,7 +3099,6 @@ CREATE TABLE olp.supply_cost_windows (
     window_id bigint NOT NULL,
     accrued numeric(28,12) NOT NULL,
     unpriced_attempts bigint NOT NULL,
-    weekly_complete boolean DEFAULT false NOT NULL,
     CONSTRAINT supply_cost_windows_accrued_check CHECK ((accrued >= (0)::numeric)),
     CONSTRAINT supply_cost_windows_unpriced_attempts_check CHECK ((unpriced_attempts >= 0)),
     CONSTRAINT supply_cost_windows_unpriced_scope_check CHECK (((window_kind = 'month'::text) OR (unpriced_attempts = 0))),
@@ -3584,8 +3113,7 @@ CREATE VIEW olp.execution_owner_spend AS
     api_key_cost_windows.accrued,
     api_key_cost_windows.charged,
     api_key_cost_windows.unpriced_attempts,
-    api_key_cost_windows.uncharged_attempts,
-    api_key_cost_windows.weekly_complete
+    api_key_cost_windows.uncharged_attempts
    FROM olp.api_key_cost_windows
 UNION ALL
  SELECT budget_group_cost_windows.budget_group_id AS owner_id,
@@ -3594,8 +3122,7 @@ UNION ALL
     budget_group_cost_windows.accrued,
     budget_group_cost_windows.charged,
     budget_group_cost_windows.unpriced_attempts,
-    budget_group_cost_windows.uncharged_attempts,
-    budget_group_cost_windows.weekly_complete
+    budget_group_cost_windows.uncharged_attempts
    FROM olp.budget_group_cost_windows
 UNION ALL
  SELECT aggregate_cost_windows.account_id AS owner_id,
@@ -3604,8 +3131,7 @@ UNION ALL
     aggregate_cost_windows.accrued,
     aggregate_cost_windows.charged,
     aggregate_cost_windows.unpriced_attempts,
-    aggregate_cost_windows.uncharged_attempts,
-    aggregate_cost_windows.weekly_complete
+    aggregate_cost_windows.uncharged_attempts
    FROM olp.aggregate_cost_windows
 UNION ALL
  SELECT end_user_cost_windows.account_id AS owner_id,
@@ -3614,8 +3140,7 @@ UNION ALL
     end_user_cost_windows.accrued,
     end_user_cost_windows.charged,
     end_user_cost_windows.unpriced_attempts,
-    end_user_cost_windows.uncharged_attempts,
-    end_user_cost_windows.weekly_complete
+    end_user_cost_windows.uncharged_attempts
    FROM olp.end_user_cost_windows
 UNION ALL
  SELECT supply_cost_windows.owner_id,
@@ -3624,8 +3149,7 @@ UNION ALL
     supply_cost_windows.accrued,
     supply_cost_windows.accrued AS charged,
     supply_cost_windows.unpriced_attempts,
-    supply_cost_windows.unpriced_attempts AS uncharged_attempts,
-    supply_cost_windows.weekly_complete
+    supply_cost_windows.unpriced_attempts AS uncharged_attempts
    FROM olp.supply_cost_windows;
 
 CREATE TABLE olp.export_cursors (
@@ -3666,6 +3190,7 @@ CREATE TABLE olp.export_pending (
     rejected_at timestamp with time zone,
     delivery_settings jsonb,
     send_may_have_occurred boolean DEFAULT false NOT NULL,
+    resolved_outcome text,
     CONSTRAINT export_pending_attempts_check CHECK ((attempts >= 0)),
     CONSTRAINT export_pending_delivery_settings_check CHECK (((delivery_settings IS NULL) OR (jsonb_typeof(delivery_settings) = 'object'::text)))
 );
@@ -4443,18 +3968,15 @@ CREATE TABLE olp.plugins (
     digest text NOT NULL,
     abi_version integer NOT NULL,
     manifest jsonb NOT NULL,
-    module bytea,
+    module bytea NOT NULL,
     etag uuid NOT NULL,
     installed_by uuid NOT NULL,
     installed_at timestamp with time zone DEFAULT now() NOT NULL,
     approved_by uuid,
     approved_at timestamp with time zone,
-    executable text,
     size_bytes bigint NOT NULL,
     CONSTRAINT plugins_approval_check CHECK (((approved_by IS NULL) = (approved_at IS NULL))),
-    CONSTRAINT plugins_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT plugins_executable_check CHECK ((executable ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'::text)),
-    CONSTRAINT plugins_tier_check CHECK (((module IS NULL) = (executable IS NOT NULL)))
+    CONSTRAINT plugins_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text))
 );
 
 CREATE TABLE olp.prices (
@@ -4818,7 +4340,7 @@ CREATE TABLE olp.recent_auth (
     purpose text NOT NULL,
     resource_id uuid,
     expires_at timestamp with time zone NOT NULL,
-    CONSTRAINT recent_auth_purpose_check CHECK ((purpose = ANY (ARRAY['password_enrollment'::text, 'oidc_link'::text, 'oidc_unlink'::text, 'saml_link'::text, 'saml_unlink'::text, 'plugin_permit'::text, 'mfa_manage'::text, 'agent_delegation'::text])))
+    CONSTRAINT recent_auth_purpose_check CHECK ((purpose = ANY (ARRAY['password_enrollment'::text, 'oidc_link'::text, 'oidc_unlink'::text, 'saml_link'::text, 'saml_unlink'::text, 'mcp_executable_permit'::text, 'mfa_manage'::text, 'agent_delegation'::text])))
 );
 
 CREATE TABLE olp.regional_worker_task_health (
@@ -4847,16 +4369,65 @@ CREATE TABLE olp.replays (
 );
 
 CREATE TABLE olp.request_metadata_consumer_health (
-    singleton boolean DEFAULT true NOT NULL,
     pending_events bigint NOT NULL,
     lag_events bigint NOT NULL,
     oldest_pending_at timestamp with time zone,
     checked_at timestamp with time zone NOT NULL,
     oldest_lagged_at timestamp with time zone,
+    region text NOT NULL,
     CONSTRAINT request_metadata_consumer_health_lag_events_check CHECK ((lag_events >= 0)),
-    CONSTRAINT request_metadata_consumer_health_pending_events_check CHECK ((pending_events >= 0)),
-    CONSTRAINT request_metadata_consumer_health_singleton_check CHECK (singleton)
+    CONSTRAINT request_metadata_consumer_health_pending_events_check CHECK ((pending_events >= 0))
 );
+
+CREATE TABLE olp.request_metadata_gateway_epochs (
+    gateway_instance text NOT NULL,
+    process_epoch uuid NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    accepted bigint NOT NULL,
+    persisted bigint NOT NULL,
+    dropped bigint NOT NULL,
+    abandoned bigint NOT NULL,
+    retrying boolean NOT NULL,
+    writer_closed boolean NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    gracefully_closed_at timestamp with time zone,
+    stale_candidate_at timestamp with time zone,
+    stale_detected_at timestamp with time zone,
+    acknowledged_at timestamp with time zone,
+    acknowledged_by uuid,
+    uncertainty_gap_id uuid,
+    region text,
+    CONSTRAINT request_metadata_gateway_epochs_abandoned_check CHECK ((abandoned >= 0)),
+    CONSTRAINT request_metadata_gateway_epochs_accepted_check CHECK ((accepted >= 0)),
+    CONSTRAINT request_metadata_gateway_epochs_acknowledged_check CHECK (((acknowledged_at IS NULL) OR ((stale_detected_at IS NOT NULL) AND (acknowledged_at >= stale_detected_at)))),
+    CONSTRAINT request_metadata_gateway_epochs_candidate_check CHECK (((stale_candidate_at IS NULL) OR (stale_candidate_at >= started_at))),
+    CONSTRAINT request_metadata_gateway_epochs_closed_check CHECK (((gracefully_closed_at IS NULL) OR (gracefully_closed_at >= started_at))),
+    CONSTRAINT request_metadata_gateway_epochs_detected_check CHECK (((stale_detected_at IS NULL) OR (stale_detected_at >= started_at))),
+    CONSTRAINT request_metadata_gateway_epochs_dropped_check CHECK ((dropped >= 0)),
+    CONSTRAINT request_metadata_gateway_epochs_persisted_check CHECK ((persisted >= 0)),
+    CONSTRAINT request_metadata_gateway_epochs_resolution_check CHECK ((NOT ((gracefully_closed_at IS NOT NULL) AND (stale_detected_at IS NOT NULL)))),
+    CONSTRAINT request_metadata_gateway_epochs_updated_check CHECK ((updated_at >= started_at))
+);
+
+CREATE VIEW olp.request_metadata_consumer_coverage AS
+ WITH publishers AS (
+         SELECT request_metadata_gateway_epochs.region,
+            bool_or(((request_metadata_gateway_epochs.gracefully_closed_at IS NULL) AND (request_metadata_gateway_epochs.stale_detected_at IS NULL))) AS producing,
+            max(GREATEST(request_metadata_gateway_epochs.gracefully_closed_at, request_metadata_gateway_epochs.stale_detected_at)) FILTER (WHERE ((request_metadata_gateway_epochs.persisted > 0) OR (request_metadata_gateway_epochs.stale_detected_at IS NOT NULL))) AS last_stop
+           FROM olp.request_metadata_gateway_epochs
+          WHERE (request_metadata_gateway_epochs.region IS NOT NULL)
+          GROUP BY request_metadata_gateway_epochs.region
+        )
+ SELECT region,
+    h.pending_events,
+    h.lag_events,
+    h.oldest_pending_at,
+    h.oldest_lagged_at,
+    h.checked_at,
+    p.last_stop,
+    (COALESCE(p.producing, false) OR ((p.last_stop IS NOT NULL) AND ((h.checked_at IS NULL) OR (h.checked_at < p.last_stop)))) AS needs_checkpoint
+   FROM (olp.request_metadata_consumer_health h
+     FULL JOIN publishers p USING (region));
 
 CREATE TABLE olp.request_metadata_event_receipts (
     event_id uuid NOT NULL,
@@ -4884,35 +4455,6 @@ CREATE TABLE olp.request_metadata_gap_hourly (
     CONSTRAINT request_metadata_gap_hourly_window_check CHECK ((last_observed_at >= first_observed_at))
 );
 
-CREATE TABLE olp.request_metadata_gateway_epochs (
-    gateway_instance text NOT NULL,
-    process_epoch uuid NOT NULL,
-    started_at timestamp with time zone NOT NULL,
-    accepted bigint NOT NULL,
-    persisted bigint NOT NULL,
-    dropped bigint NOT NULL,
-    abandoned bigint NOT NULL,
-    retrying boolean NOT NULL,
-    writer_closed boolean NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    gracefully_closed_at timestamp with time zone,
-    stale_candidate_at timestamp with time zone,
-    stale_detected_at timestamp with time zone,
-    acknowledged_at timestamp with time zone,
-    acknowledged_by uuid,
-    uncertainty_gap_id uuid,
-    CONSTRAINT request_metadata_gateway_epochs_abandoned_check CHECK ((abandoned >= 0)),
-    CONSTRAINT request_metadata_gateway_epochs_accepted_check CHECK ((accepted >= 0)),
-    CONSTRAINT request_metadata_gateway_epochs_acknowledged_check CHECK (((acknowledged_at IS NULL) OR ((stale_detected_at IS NOT NULL) AND (acknowledged_at >= stale_detected_at)))),
-    CONSTRAINT request_metadata_gateway_epochs_candidate_check CHECK (((stale_candidate_at IS NULL) OR (stale_candidate_at >= started_at))),
-    CONSTRAINT request_metadata_gateway_epochs_closed_check CHECK (((gracefully_closed_at IS NULL) OR (gracefully_closed_at >= started_at))),
-    CONSTRAINT request_metadata_gateway_epochs_detected_check CHECK (((stale_detected_at IS NULL) OR (stale_detected_at >= started_at))),
-    CONSTRAINT request_metadata_gateway_epochs_dropped_check CHECK ((dropped >= 0)),
-    CONSTRAINT request_metadata_gateway_epochs_persisted_check CHECK ((persisted >= 0)),
-    CONSTRAINT request_metadata_gateway_epochs_resolution_check CHECK ((NOT ((gracefully_closed_at IS NOT NULL) AND (stale_detected_at IS NOT NULL)))),
-    CONSTRAINT request_metadata_gateway_epochs_updated_check CHECK ((updated_at >= started_at))
-);
-
 CREATE TABLE olp.request_metadata_ingestion_gaps (
     id uuid NOT NULL,
     gateway_instance text NOT NULL,
@@ -4929,48 +4471,6 @@ CREATE TABLE olp.request_metadata_ingestion_gaps (
     CONSTRAINT request_metadata_ingestion_gaps_event_count_check CHECK ((event_count >= 0)),
     CONSTRAINT request_metadata_ingestion_gaps_window_check CHECK ((last_observed_at >= first_observed_at))
 );
-
-CREATE TABLE olp.requests (
-    id uuid NOT NULL,
-    runtime_generation_id uuid NOT NULL,
-    api_key_id uuid,
-    route_slug text NOT NULL,
-    operation text NOT NULL,
-    surface text NOT NULL,
-    started_at timestamp with time zone NOT NULL,
-    completed_at timestamp with time zone,
-    status_code integer,
-    error_class text,
-    total_latency_ms integer,
-    first_byte_ms integer,
-    attempt_count smallint DEFAULT 0 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    budget_group_id uuid,
-    attribution jsonb DEFAULT '{}'::jsonb NOT NULL,
-    origin text DEFAULT 'caller'::text NOT NULL,
-    parent_request_id uuid,
-    end_user_digest text DEFAULT ''::text NOT NULL,
-    budget_boundary text DEFAULT ''::text NOT NULL,
-    payload_captured boolean DEFAULT false NOT NULL,
-    guardrail_decisions jsonb DEFAULT '[]'::jsonb NOT NULL,
-    evaluator_guardrail_id uuid,
-    cache_result text,
-    cache_lookup_reason text,
-    CONSTRAINT requests_attempt_count_check CHECK ((attempt_count >= 0)),
-    CONSTRAINT requests_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
-    CONSTRAINT requests_budget_boundary_check CHECK ((budget_boundary = ANY (ARRAY[''::text, 'api_key'::text, 'budget_group'::text, 'key_route'::text, 'key_end_user'::text, 'project_end_user'::text, 'attribution'::text, 'project'::text, 'organization'::text, 'installation'::text]))),
-    CONSTRAINT requests_cache_result_check CHECK ((cache_result = ANY (ARRAY['hit'::text, 'semantic-hit'::text, 'miss'::text, 'bypass'::text]))),
-    CONSTRAINT requests_check CHECK (((cache_lookup_reason IS NULL) OR ((cache_lookup_reason = 'refresh'::text) AND (NOT (cache_result IS DISTINCT FROM 'miss'::text))) OR ((cache_lookup_reason = ANY (ARRAY['no_store'::text, 'multiple_choices'::text, 'backend_unavailable'::text])) AND (NOT (cache_result IS DISTINCT FROM 'bypass'::text))))),
-    CONSTRAINT requests_end_user_digest_check CHECK (((end_user_digest = ''::text) OR (end_user_digest ~ '^[0-9a-f]{64}$'::text))),
-    CONSTRAINT requests_first_byte_ms_check CHECK (((first_byte_ms IS NULL) OR (first_byte_ms >= 0))),
-    CONSTRAINT requests_guardrail_decisions_check CHECK (((jsonb_typeof(guardrail_decisions) = 'array'::text) AND (octet_length((guardrail_decisions)::text) <= 262144))),
-    CONSTRAINT requests_origin_check CHECK ((origin = ANY (ARRAY['caller'::text, 'shadow'::text, 'classifier'::text, 'probe'::text, 'playground'::text, 'cache_embedding'::text, 'batch_settlement'::text, 'retained_settlement'::text]))),
-    CONSTRAINT requests_origin_key_check CHECK (((api_key_id IS NULL) = (origin = ANY (ARRAY['shadow'::text, 'probe'::text, 'playground'::text])))),
-    CONSTRAINT requests_origin_parent_check CHECK (((parent_request_id IS NOT NULL) = ((origin = ANY (ARRAY['shadow'::text, 'classifier'::text, 'cache_embedding'::text, 'batch_settlement'::text, 'retained_settlement'::text])) OR (evaluator_guardrail_id IS NOT NULL)))),
-    CONSTRAINT requests_status_code_check CHECK (((status_code IS NULL) OR ((status_code >= 100) AND (status_code <= 599)))),
-    CONSTRAINT requests_total_latency_ms_check CHECK (((total_latency_ms IS NULL) OR (total_latency_ms >= 0)))
-)
-PARTITION BY RANGE (started_at);
 
 CREATE TABLE olp.requests_default (
     id uuid NOT NULL,
@@ -4998,6 +4498,7 @@ CREATE TABLE olp.requests_default (
     evaluator_guardrail_id uuid,
     cache_result text,
     cache_lookup_reason text,
+    trace_id bytea,
     CONSTRAINT requests_attempt_count_check CHECK ((attempt_count >= 0)),
     CONSTRAINT requests_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
     CONSTRAINT requests_budget_boundary_check CHECK ((budget_boundary = ANY (ARRAY[''::text, 'api_key'::text, 'budget_group'::text, 'key_route'::text, 'key_end_user'::text, 'project_end_user'::text, 'attribution'::text, 'project'::text, 'organization'::text, 'installation'::text]))),
@@ -5010,7 +4511,8 @@ CREATE TABLE olp.requests_default (
     CONSTRAINT requests_origin_key_check CHECK (((api_key_id IS NULL) = (origin = ANY (ARRAY['shadow'::text, 'probe'::text, 'playground'::text])))),
     CONSTRAINT requests_origin_parent_check CHECK (((parent_request_id IS NOT NULL) = ((origin = ANY (ARRAY['shadow'::text, 'classifier'::text, 'cache_embedding'::text, 'batch_settlement'::text, 'retained_settlement'::text])) OR (evaluator_guardrail_id IS NOT NULL)))),
     CONSTRAINT requests_status_code_check CHECK (((status_code IS NULL) OR ((status_code >= 100) AND (status_code <= 599)))),
-    CONSTRAINT requests_total_latency_ms_check CHECK (((total_latency_ms IS NULL) OR (total_latency_ms >= 0)))
+    CONSTRAINT requests_total_latency_ms_check CHECK (((total_latency_ms IS NULL) OR (total_latency_ms >= 0))),
+    CONSTRAINT requests_trace_id_check CHECK ((octet_length(trace_id) = 16))
 );
 
 CREATE TABLE olp.retained_mutations (
@@ -5025,6 +4527,11 @@ CREATE TABLE olp.retained_mutations (
     CONSTRAINT retained_mutations_request_digest_check CHECK ((octet_length(request_digest) = 32)),
     CONSTRAINT retained_mutations_state_check CHECK ((state = ANY (ARRAY['prepared'::text, 'dispatched'::text, 'accepted'::text, 'submission_unknown'::text, 'not_accepted'::text]))),
     CONSTRAINT retained_mutations_submission_key_check CHECK (((octet_length(submission_key) >= 1) AND (octet_length(submission_key) <= 128)))
+);
+
+CREATE TABLE olp.retained_paid_code_usage (
+    request_id uuid NOT NULL,
+    charge_complete boolean NOT NULL
 );
 
 CREATE TABLE olp.retained_submissions (
@@ -5631,9 +5138,6 @@ ALTER TABLE ONLY olp.code_token_reservations
 ALTER TABLE ONLY olp.code_token_windows
     ADD CONSTRAINT code_token_windows_pkey PRIMARY KEY (budget_id, period, starts_at);
 
-ALTER TABLE ONLY olp.commitment_cutover
-    ADD CONSTRAINT commitment_cutover_pkey PRIMARY KEY (singleton);
-
 ALTER TABLE ONLY olp.commitment_periods
     ADD CONSTRAINT commitment_periods_pkey PRIMARY KEY (id);
 
@@ -6016,7 +5520,7 @@ ALTER TABLE ONLY olp.replays
     ADD CONSTRAINT replays_pkey PRIMARY KEY (actor, key);
 
 ALTER TABLE ONLY olp.request_metadata_consumer_health
-    ADD CONSTRAINT request_metadata_consumer_health_pkey PRIMARY KEY (singleton);
+    ADD CONSTRAINT request_metadata_consumer_health_pkey PRIMARY KEY (region);
 
 ALTER TABLE ONLY olp.request_metadata_event_receipts
     ADD CONSTRAINT request_metadata_event_receipts_pkey PRIMARY KEY (event_id, request_id);
@@ -6038,6 +5542,9 @@ ALTER TABLE ONLY olp.requests_default
 
 ALTER TABLE ONLY olp.retained_mutations
     ADD CONSTRAINT retained_mutations_pkey PRIMARY KEY (api_key_id, operation, submission_key);
+
+ALTER TABLE ONLY olp.retained_paid_code_usage
+    ADD CONSTRAINT retained_paid_code_usage_pkey PRIMARY KEY (request_id);
 
 ALTER TABLE ONLY olp.retained_settlements
     ADD CONSTRAINT retained_settlements_pkey PRIMARY KEY (resource_id);
@@ -6221,7 +5728,11 @@ CREATE INDEX api_key_overlaps_owner ON olp.api_key_overlaps USING btree (api_key
 
 CREATE UNIQUE INDEX api_key_workload_subject ON olp.api_keys USING btree (workload_digest) WHERE (workload_digest IS NOT NULL);
 
+CREATE INDEX attempt_usage_facts_agent_principal_idx ON olp.attempt_usage_facts USING btree (agent_principal_id, observed_at DESC) WHERE (agent_principal_id IS NOT NULL);
+
 CREATE INDEX attempt_usage_facts_api_key_observed_at_idx ON olp.attempt_usage_facts USING btree (api_key_id, observed_at DESC);
+
+CREATE INDEX attempt_usage_facts_budget_group_idx ON olp.attempt_usage_facts USING btree (budget_group_id, observed_at DESC) WHERE (budget_group_id IS NOT NULL);
 
 CREATE INDEX attempt_usage_facts_end_user ON olp.attempt_usage_facts USING btree (end_user_digest, observed_at) WHERE (end_user_digest <> ''::text);
 
@@ -6241,7 +5752,9 @@ CREATE INDEX attempt_usage_hourly_agent_budget ON olp.attempt_usage_hourly USING
 
 CREATE INDEX attempt_usage_hourly_api_key_bucket_idx ON olp.attempt_usage_hourly USING btree (api_key_id, bucket DESC) WHERE (api_key_id IS NOT NULL);
 
-CREATE INDEX attempt_usage_hourly_commitment_backfill ON olp.attempt_usage_hourly USING btree (bucket) WHERE (commitment_backfill_pending AND (commitment_period IS NOT NULL));
+CREATE INDEX attempt_usage_hourly_bucket_idx ON olp.attempt_usage_hourly USING btree (bucket DESC);
+
+CREATE INDEX attempt_usage_hourly_budget_group_idx ON olp.attempt_usage_hourly USING btree (budget_group_id, budget_bucket) WHERE (budget_group_id IS NOT NULL);
 
 CREATE INDEX attempt_usage_hourly_end_user ON olp.attempt_usage_hourly USING btree (end_user_digest, bucket) WHERE (end_user_digest <> ''::text);
 
@@ -6353,6 +5866,8 @@ CREATE INDEX execution_debits_owner ON olp.execution_debits USING btree (api_key
 
 CREATE INDEX execution_debits_prepared ON olp.execution_debits USING btree (prepared_until, id) WHERE (state = ANY (ARRAY['prepared'::text, 'ready'::text]));
 
+CREATE INDEX execution_debits_settled_closed_at_idx ON olp.execution_debits USING btree (closed_at) WHERE ((kind = ANY (ARRAY['tool'::text, 'agent'::text])) AND (state = 'settled'::text));
+
 CREATE INDEX export_gaps_sink ON olp.export_gaps USING btree (sink_id, recorded_at DESC, id DESC);
 
 CREATE INDEX export_pending_due ON olp.export_pending USING btree (sink_id, next_attempt_at, record_id) WHERE ((delivered_at IS NULL) AND (rejected_at IS NULL));
@@ -6457,6 +5972,8 @@ CREATE INDEX pending_usage_route ON olp.provider_resource_pending_usage USING bt
 
 CREATE INDEX pending_usage_slot ON olp.provider_resource_pending_usage USING btree (slot_id);
 
+CREATE INDEX prices_lookup_idx ON olp.prices USING btree (provider_kind, model, operation);
+
 CREATE INDEX prices_provider_override_idx ON olp.prices USING btree (provider_id, model, operation) WHERE (provider_id IS NOT NULL);
 
 CREATE INDEX pricing_discounts_scope_effective ON olp.pricing_discounts USING btree (provider_kind, vendor_id, provider_id, effective_at DESC);
@@ -6495,6 +6012,8 @@ CREATE INDEX rate_card_revisions_effective ON olp.rate_card_revisions USING btre
 
 CREATE UNIQUE INDEX rate_cards_owner_key ON olp.rate_cards USING btree (COALESCE((organization_id)::text, ''::text), COALESCE((project_id)::text, ''::text));
 
+CREATE INDEX replays_expires_at_idx ON olp.replays USING btree (expires_at);
+
 CREATE UNIQUE INDEX request_metadata_event_receipts_event_identity_idx ON olp.request_metadata_event_receipts USING btree (event_id);
 
 CREATE INDEX request_metadata_event_receipts_recorded_at_idx ON olp.request_metadata_event_receipts USING brin (recorded_at);
@@ -6507,15 +6026,23 @@ CREATE UNIQUE INDEX request_metadata_gateway_epochs_one_open_idx ON olp.request_
 
 CREATE UNIQUE INDEX request_metadata_gateway_epochs_process_epoch_idx ON olp.request_metadata_gateway_epochs USING btree (process_epoch);
 
+CREATE INDEX request_metadata_gateway_epochs_region_idx ON olp.request_metadata_gateway_epochs USING btree (region) WHERE (region IS NOT NULL);
+
 CREATE INDEX request_metadata_gateway_epochs_stale_scan_idx ON olp.request_metadata_gateway_epochs USING btree (updated_at) WHERE ((gracefully_closed_at IS NULL) AND (stale_detected_at IS NULL));
 
 CREATE INDEX request_metadata_gateway_epochs_unresolved_idx ON olp.request_metadata_gateway_epochs USING btree (stale_detected_at) WHERE ((stale_detected_at IS NOT NULL) AND (acknowledged_at IS NULL));
 
 CREATE UNIQUE INDEX request_metadata_ingestion_gaps_deduplication_key_idx ON olp.request_metadata_ingestion_gaps USING btree (deduplication_key) WHERE (deduplication_key IS NOT NULL);
 
+CREATE INDEX request_metadata_ingestion_gaps_observed_idx ON olp.request_metadata_ingestion_gaps USING btree (last_observed_at DESC, first_observed_at);
+
+CREATE INDEX requests_api_key_started_at_idx ON ONLY olp.requests USING btree (api_key_id, started_at DESC) WHERE (api_key_id IS NOT NULL);
+
 CREATE INDEX requests_cache_result_idx ON ONLY olp.requests USING btree (started_at, cache_result) WHERE (cache_result IS NOT NULL);
 
 CREATE INDEX requests_completed_route_idx ON ONLY olp.requests USING btree (completed_at, route_slug) WHERE (completed_at IS NOT NULL);
+
+CREATE INDEX requests_default_api_key_id_started_at_idx ON olp.requests_default USING btree (api_key_id, started_at DESC) WHERE (api_key_id IS NOT NULL);
 
 CREATE INDEX requests_default_completed_at_route_slug_idx ON olp.requests_default USING btree (completed_at, route_slug) WHERE (completed_at IS NOT NULL);
 
@@ -6528,6 +6055,10 @@ CREATE INDEX requests_route_idx ON ONLY olp.requests USING btree (route_slug, st
 CREATE INDEX requests_default_route_slug_started_at_idx ON olp.requests_default USING btree (route_slug, started_at DESC);
 
 CREATE INDEX requests_default_started_at_cache_result_idx ON olp.requests_default USING btree (started_at, cache_result) WHERE (cache_result IS NOT NULL);
+
+CREATE INDEX requests_started_at_id_idx ON ONLY olp.requests USING btree (started_at DESC, id DESC);
+
+CREATE INDEX requests_default_started_at_id_idx ON olp.requests_default USING btree (started_at DESC, id DESC);
 
 CREATE INDEX requests_started_at_idx ON ONLY olp.requests USING btree (started_at DESC);
 
@@ -6583,6 +6114,8 @@ CREATE INDEX usage_request_anchors_started_at_idx ON olp.usage_request_anchors U
 
 CREATE INDEX workflow_model_leases_expiry_idx ON olp.workflow_model_leases USING btree (expires_at);
 
+ALTER INDEX olp.requests_api_key_started_at_idx ATTACH PARTITION olp.requests_default_api_key_id_started_at_idx;
+
 ALTER INDEX olp.requests_completed_route_idx ATTACH PARTITION olp.requests_default_completed_at_route_slug_idx;
 
 ALTER INDEX olp.requests_parent_idx ATTACH PARTITION olp.requests_default_parent_request_id_idx;
@@ -6592,6 +6125,8 @@ ALTER INDEX olp.requests_pkey ATTACH PARTITION olp.requests_default_pkey;
 ALTER INDEX olp.requests_route_idx ATTACH PARTITION olp.requests_default_route_slug_started_at_idx;
 
 ALTER INDEX olp.requests_cache_result_idx ATTACH PARTITION olp.requests_default_started_at_cache_result_idx;
+
+ALTER INDEX olp.requests_started_at_id_idx ATTACH PARTITION olp.requests_default_started_at_id_idx;
 
 ALTER INDEX olp.requests_started_at_idx ATTACH PARTITION olp.requests_default_started_at_idx;
 
@@ -6621,6 +6156,10 @@ CREATE TRIGGER default_budget_bucket BEFORE INSERT ON olp.attempt_usage_hourly F
 
 CREATE TRIGGER dirty_commitment_observed_days AFTER INSERT OR UPDATE OF weight, eligible, complete, payload ON olp.commitment_usage FOR EACH ROW EXECUTE FUNCTION olp.dirty_commitment_observed_days();
 
+CREATE TRIGGER dirty_disabled_focus_day AFTER INSERT ON olp.attempt_usage_facts FOR EACH ROW EXECUTE FUNCTION olp.dirty_disabled_focus_day();
+
+CREATE TRIGGER dirty_focus_gap AFTER INSERT ON olp.request_metadata_ingestion_gaps FOR EACH ROW EXECUTE FUNCTION olp.dirty_focus_gap();
+
 CREATE TRIGGER execution_debit_owners_immutable BEFORE DELETE OR UPDATE ON olp.execution_debit_owners FOR EACH ROW EXECUTE FUNCTION olp.reject_execution_evidence_mutation();
 
 CREATE TRIGGER execution_debit_resolution_immutable BEFORE DELETE OR UPDATE ON olp.execution_debit_resolutions FOR EACH ROW EXECUTE FUNCTION olp.reject_execution_evidence_mutation();
@@ -6644,8 +6183,6 @@ CREATE TRIGGER export_client_trace_span AFTER INSERT ON olp.trace_spans FOR EACH
 CREATE TRIGGER export_managed_run_evidence AFTER INSERT ON olp.agent_runs FOR EACH ROW EXECUTE FUNCTION olp.enqueue_managed_workflow_evidence();
 
 CREATE TRIGGER export_managed_trace_evidence AFTER INSERT ON olp.trace_spans FOR EACH ROW EXECUTE FUNCTION olp.enqueue_managed_workflow_evidence();
-
-CREATE TRIGGER export_request_metadata AFTER INSERT ON olp.requests FOR EACH ROW EXECUTE FUNCTION olp.export_request_metadata();
 
 CREATE TRIGGER export_workflow_run AFTER INSERT ON olp.agent_runs FOR EACH ROW EXECUTE FUNCTION olp.export_workflow_run();
 
@@ -7728,6 +7265,9 @@ ALTER TABLE ONLY olp.retained_mutations
 ALTER TABLE ONLY olp.retained_mutations
     ADD CONSTRAINT retained_mutations_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES olp.provider_resources(id);
 
+ALTER TABLE ONLY olp.retained_paid_code_usage
+    ADD CONSTRAINT retained_paid_code_usage_request_id_fkey FOREIGN KEY (request_id) REFERENCES olp.code_attempts(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY olp.retained_settlements
     ADD CONSTRAINT retained_settlements_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES olp.provider_resources(id);
 
@@ -7856,7 +7396,6 @@ ALTER TABLE ONLY olp.workload_issuers
 
 INSERT INTO olp.async_worker_counters(singleton) VALUES(true);
 INSERT INTO olp.capture_configuration(singleton) VALUES(true);
-INSERT INTO olp.commitment_cutover(at) VALUES(now());
 INSERT INTO olp.budget_calendar_changes SELECT kind,'1970-01-01 00:00:00+00','UTC' FROM unnest(ARRAY['day','week','month']) kind;
 
 SET LOCAL check_function_bodies TO DEFAULT;

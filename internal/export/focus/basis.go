@@ -2,7 +2,6 @@ package focus
 
 import (
 	"github.com/tyk-swe/olp/internal/export/destination"
-	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
 type basis struct {
@@ -20,7 +19,7 @@ func (b basis) billsCallers() bool {
 type pricingSQL struct {
 	included, callerPaid, total, lines string
 	listFallback, contractedFallback   string
-	source, shares                     string
+	source                             string
 }
 
 var bases = map[destination.CostBasis]basis{
@@ -35,11 +34,6 @@ var bases = map[destination.CostBasis]basis{
  UNION ALL SELECT u.payload,COALESCE(a.allocated_cost,0),p.schedule_id FROM olp.commitment_usage u
  JOIN olp.commitment_periods p ON p.id=u.period_id LEFT JOIN olp.commitment_allocations a ON a.attempt_id=u.attempt_id
  WHERE u.observed_at >= $1::date AND u.observed_at < $1::date+1`,
-		shares: `, focus_buckets AS (
- SELECT DISTINCT provider_id, commitment_period, commitment_bucket FROM facts WHERE commitment_period IS NOT NULL),
- commitment_shares AS (
- SELECT p.provider_id, p.commitment_period, p.commitment_bucket, w.period_weight, w.latest_amount
- FROM focus_buckets p CROSS JOIN LATERAL (` + reports.CommitmentSharesLateral(reports.CommitmentDriver{Provider: "p.provider_id", Period: "p.commitment_period", Bucket: "p.commitment_bucket"}) + `) w)`,
 	}),
 	destination.Charge: newBasis(destination.Charge, pricingSQL{
 		included:           `f.charge IS NOT NULL`,
@@ -49,8 +43,6 @@ var bases = map[destination.CostBasis]basis{
 		listFallback:       `f.charge`,
 		contractedFallback: `f.charge`,
 		source:             factsSourceSQL,
-		shares: `, commitment_shares AS (SELECT NULL::uuid AS provider_id, NULL::text AS commitment_period,
- NULL::timestamp AS commitment_bucket, NULL::numeric AS period_weight, NULL::numeric AS latest_amount WHERE false)`,
 	}),
 }
 
@@ -114,7 +106,7 @@ func newBasis(name destination.CostBasis, p pricingSQL) basis {
    'list_unit_price', trim_scale(` + p.listFallback + `)::text,
    'contracted_unit_price', trim_scale(` + p.contractedFallback + `)::text))) AS lines
  ` + factsFromSQL + `
- LEFT JOIN olp.projects pj ON pj.id=` + ownerSQL + scopeSQL + included + `)` + p.shares + `, expanded AS (
+ LEFT JOIN olp.projects pj ON pj.id=` + ownerSQL + scopeSQL + included + `), expanded AS (
  SELECT f.*,line,
   CASE WHEN allocated IS NOT NULL THEN CASE WHEN SUM(` + lineListCostSQL + `) OVER (PARTITION BY attempt_id)>0 THEN
    round(allocated*SUM(` + lineListCostSQL + `) OVER (PARTITION BY attempt_id ORDER BY ord)/SUM(` + lineListCostSQL + `) OVER (PARTITION BY attempt_id),12)
@@ -132,16 +124,13 @@ SELECT f.consumer, COALESCE(f.consumer_name,''), f.provider_id::text, COALESCE(f
  trim_scale(SUM((line->>'quantity')::numeric))::text,
  trim_scale(SUM(` + lineListCostSQL + `))::text,
  trim_scale(SUM((line->>'quantity')::numeric * (line->>'contracted_unit_price')::numeric))::text,
- s.period_weight::text, s.latest_amount::text,
  count(DISTINCT f.attempt_id), COALESCE(f.schedule_id::text,''), SUM(f.line_allocation)::text
 FROM expanded f
-LEFT JOIN commitment_shares s ON s.provider_id=f.provider_id AND s.commitment_period=f.commitment_period
- AND s.commitment_bucket=f.commitment_bucket
 GROUP BY f.consumer, f.consumer_name, f.provider_id, f.connection_name, f.vendor_id, f.kind,
  f.provider_project, f.upstream_model, f.operation, f.route_slug, f.api_key_id, f.attribution,
  f.commitment_period IS NOT NULL, f.commitment_period, f.commitment_bucket,
  line->>'component', line->>'tier', line->>'unit',
- line->>'list_unit_price', line->>'contracted_unit_price', s.period_weight, s.latest_amount, f.schedule_id
+ line->>'list_unit_price', line->>'contracted_unit_price', f.schedule_id
 ORDER BY 1,3,7,8,9,10,11,12,13,14,15,16,17,18,19,20`,
 		countsSQL: withSource + ` SELECT
  count(*) FILTER (WHERE f.usage_complete AND (` + p.included + `)),
