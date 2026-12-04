@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,9 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 )
+
+var StreamStoredResponseTest func(*Server, *resources.Store, context.Context, http.ResponseWriter, *Call, *resources.Resource, *Pin, url.Values) *fault.Error
+var RetainedDispatchTest func(*Server, *resources.Store, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
 
 type deadlineFailWriter struct {
 	*httptest.ResponseRecorder
@@ -81,7 +85,7 @@ func TestRetainedResponseStreamClassifiesDeadlineAndProtocolFailures(t *testing.
 			if tc.writeFailure {
 				writer = &deadlineFailWriter{ResponseRecorder: recorder, ctx: ctx}
 			}
-			failure := h.gateway.StreamStoredResponse(ctx, writer, x, &resources.Resource{ID: uuid.NewString(), Kind: resources.KindResponse, UpstreamID: "response-local-fixture", RouteSlug: routeSlug}, p, nil)
+			failure := StreamStoredResponseTest(h.gateway, h.gateway.deps.Resources, ctx, writer, x, &resources.Resource{ID: uuid.NewString(), Kind: resources.KindResponse, UpstreamID: "response-local-fixture", RouteSlug: routeSlug}, p, nil)
 			code, status, class := "response_stream_incomplete", http.StatusBadGateway, ClassProtocol
 			if tc.timeout {
 				code, status, class = "gateway_timeout", http.StatusGatewayTimeout, ClassTimeout
@@ -148,7 +152,7 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			x.Route = &routing.Route{Slug: routeSlug, Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
 			res := &resources.Resource{ID: resources.LocalID(resources.KindStrictResponse, uuid.New()), Kind: resources.KindStrictResponse, UpstreamID: "native-response", RouteSlug: routeSlug}
 			recorder := httptest.NewRecorder()
-			failure := h.gateway.StreamStoredResponse(t.Context(), recorder, x, res, p, nil)
+			failure := StreamStoredResponseTest(h.gateway, h.gateway.deps.Resources, t.Context(), recorder, x, res, p, nil)
 			if failure == nil || failure.Code != "response_stream_incomplete" {
 				t.Fatalf("unexpected stream result: %+v", failure)
 			}
@@ -270,7 +274,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/v1/resources/"+resource.ID, nil)
 			w := httptest.NewRecorder()
 			endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/resources/resource-native"
-			status := h.gateway.RetainedDispatch(w, r, RetainedDispatchRequest{
+			status := RetainedDispatchTest(h.gateway, h.gateway.deps.Resources, w, r, RetainedDispatchRequest{
 				Call: x, Pin: p, Endpoint: retainedapi.Endpoint{Family: tc.family, Method: http.MethodDelete, Action: "delete"}, Resource: resource, Parent: parent, URL: endpoint,
 				Fail: func(e *fault.Error) {
 					h.gateway.Refuse(x, w, e)
@@ -323,7 +327,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/vector_stores/"+resource.ID, nil)
 	w := httptest.NewRecorder()
 	endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/vector_stores/store-native"
-	status := h.gateway.RetainedDispatch(w, r, RetainedDispatchRequest{
+	status := RetainedDispatchTest(h.gateway, h.gateway.deps.Resources, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: resource, URL: endpoint,
 		Fail: func(e *fault.Error) {
 			h.gateway.Refuse(x, w, e)
@@ -376,7 +380,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/vector_stores/"+parent.ID+"/files", nil)
 	w := httptest.NewRecorder()
 	endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/vector_stores/store-native/files"
-	status := h.gateway.RetainedDispatch(w, r, RetainedDispatchRequest{
+	status := RetainedDispatchTest(h.gateway, h.gateway.deps.Resources, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: parent, Parent: parent, URL: endpoint,
 		Fail: func(e *fault.Error) {
 			h.gateway.Refuse(x, w, e)

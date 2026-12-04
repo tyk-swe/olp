@@ -20,14 +20,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/export/capture"
-	"github.com/tyk-swe/olp/internal/gateway/delegation"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
-	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/traceingest"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -226,31 +223,11 @@ func (s *Server) BindWorkflow(runs WorkflowRunStore, tools WorkflowToolRunner) {
 	s.deps.WorkflowTools = tools
 }
 
-// GeminiActions are the Gemini model actions a surface serves, keyed by the
-// name after the colon in /models/{model}:{action}.
-type GeminiActions map[string]http.HandlerFunc
-
-func (s *Server) RegisterKernel(mux *http.ServeMux, actions GeminiActions) {
-	mux.Handle("POST /v1/delegations", delegation.New(delegation.Dependencies{Gate: s.Gate, Keys: s.deps.Runtime, Begin: func(w http.ResponseWriter, r *http.Request) { s.begin(w, r) }}))
-	mux.Handle("POST /v1/traces", traceingest.New(s.deps.Runtime, s.Config.TrustedProxies, s.deps.Traces))
-	catalog := models.New(models.Dependencies{
-		Gate:     s.Gate,
-		Begin:    func(w http.ResponseWriter, r *http.Request) *release.Release { return s.begin(w, r).release },
-		Now:      s.Now,
-		Workflow: s.workflowCapability,
-	})
-	s.registerNative(mux, catalog, actions)
-	mux.HandleFunc("POST /v1/chat/completions", s.inference(wire.Chat))
-	mux.HandleFunc("POST /v1/responses", s.inference(wire.Responses))
-	mux.HandleFunc("GET /v1/models", catalog.List)
-	mux.HandleFunc("GET /v1/models/{model}", catalog.Get)
-	mux.HandleFunc("OPTIONS /v1/", s.Preflight)
-	mux.HandleFunc("OPTIONS /bedrock/", s.Preflight)
-	mux.HandleFunc("/v1/", s.unknown)
-	mux.HandleFunc("/bedrock/", s.unknown)
+func (s *Server) BeginRelease(w http.ResponseWriter, r *http.Request) *release.Release {
+	return s.begin(w, r).release
 }
 
-func (s *Server) workflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
+func (s *Server) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
 	return mcp.DescribeReachableWorkflow(ctx, s.deps.WorkflowTools, authority, rel, route, surface, s.deps.WorkflowRuns != nil && s.deps.Debits != nil, s.Now())
 }
 
@@ -306,10 +283,7 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
 	}
 	h := w.Header()
 	h.Set("X-Request-Id", id)
-	if fault.RequestSurface(r) == "anthropic" {
-		// The Anthropic SDKs report the request id of an error from this header.
-		h.Set("Request-Id", id)
-	}
+	fault.SetSurfaceRequestID(h, r, id)
 	h.Set("Cache-Control", "no-store")
 	s.cors(w, r)
 	release := s.deps.Runtime.Release()
@@ -340,11 +314,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
 	h.Add("Vary", "Origin")
-	expose := exposedHeaders
-	if fault.RequestSurface(r) == "anthropic" {
-		expose = exposedHeadersAnthropic
-	}
-	h.Set("Access-Control-Expose-Headers", expose)
+	h.Set("Access-Control-Expose-Headers", fault.ExposedHeaders(r))
 }
 
 func (s *Server) Preflight(w http.ResponseWriter, r *http.Request) {
@@ -356,9 +326,14 @@ func (s *Server) Preflight(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) unknown(w http.ResponseWriter, r *http.Request) {
+func (s *Server) Unknown(w http.ResponseWriter, r *http.Request) {
 	s.begin(w, r)
 	fault.WriteError(w, fault.NotFoundError("not_found", "Unknown endpoint "+r.Method+" "+r.URL.Path+"."))
+}
+
+func (s *Server) UnknownSurface(w http.ResponseWriter, r *http.Request) {
+	s.begin(w, r)
+	fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown endpoint."), fault.RequestSurface(r))
 }
 
 func (s *Server) GatewayOrigin(r *http.Request) string {

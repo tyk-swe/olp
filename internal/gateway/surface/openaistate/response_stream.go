@@ -1,4 +1,4 @@
-package kernel
+package openaistate
 
 import (
 	"bytes"
@@ -16,16 +16,22 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
+type localStreamRefusal struct{ cause error }
+
+func (e *localStreamRefusal) Error() string { return e.cause.Error() }
+func (e *localStreamRefusal) Unwrap() error { return e.cause }
+
 type storedStream struct {
-	server     *Server
-	x          *Call
+	surface    surface
+	x          *kernel.Call
 	resource   *resources.Resource
-	projection ResponseProjection
-	exchange   *PinnedExchange
+	projection kernel.ResponseProjection
+	exchange   *kernel.PinnedExchange
 	limit      int
 }
 
@@ -37,40 +43,46 @@ func (seen storedStreamStatus) after(status string) storedStreamStatus {
 	return storedStreamStatus{incomplete: seen.incomplete || status == "incomplete", failed: seen.failed || status == "failed"}
 }
 
-func (s *Server) StoredResponseUpstreamError(ctx context.Context, localID string, failure *AttemptFailure) *fault.Error {
+func (s surface) applyResponseObservation(ctx context.Context, localID string, observation openai.ResponseUsageObservation) *fault.Error {
+	return s.kernel.ObserveStoredResponseUsage(ctx, localID, observation.Status, observation.Usage, observation.Complete)
+}
+
+func (s surface) storedResponseUpstreamError(ctx context.Context, localID string, failure *kernel.AttemptFailure) *fault.Error {
 	if failure.Status != http.StatusNotFound {
-		return UpstreamError(failure)
+		return kernel.UpstreamError(failure)
 	}
-	commitCtx, stopCommit := ResourceCommitContext(ctx)
+	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 	defer stopCommit()
-	if err := s.deps.Resources.Tombstone(commitCtx, localID); err != nil && !errors.Is(err, resources.ErrNotFound) {
+	if err := s.store.Tombstone(commitCtx, localID); err != nil && !errors.Is(err, resources.ErrNotFound) {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The missing response state could not be recorded.")
 	}
 	return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")
 }
 
-func (s *Server) StreamStoredResponse(ctx context.Context, w http.ResponseWriter, x *Call, res *resources.Resource, p *Pin, query url.Values) *fault.Error {
+func StreamStoredResponse(k *kernel.Server, store *resources.Store, ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, p *kernel.Pin, query url.Values) *fault.Error {
+	return (surface{kernel: k, store: store}).streamStoredResponse(ctx, w, x, res, p, query)
+}
+
+func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, p *kernel.Pin, query url.Values) *fault.Error {
 	projection, refusal := storedStreamProjection(x, res, p)
 	if refusal != nil {
 		return refusal
 	}
-	endpoint, err := ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), query)
+	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), query)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	x.mode = "streaming"
-	resp, failure := s.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+	x.SetMode("streaming")
+	resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
-		return s.StoredResponseUpstreamError(ctx, res.ID, failure)
+		return s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || mediaType != "text/event-stream" {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider did not return a Responses event stream.")
 	}
-	stream := storedStream{server: s, x: x, resource: res, projection: projection, exchange: resp.Exchange, limit: s.storedEventLimit()}
-	// The codec reports each event through a callback, so the two results the
-	// ending needs are folded here and nowhere else.
+	stream := storedStream{surface: s, x: x, resource: res, projection: projection, exchange: resp.Exchange, limit: s.storedEventLimit()}
 	var committed bool
 	var seen storedStreamStatus
 	_, streamErr := protocols.StreamWithEvents(wire.Responses, wire.Responses,
@@ -88,23 +100,23 @@ func (s *Server) StreamStoredResponse(ctx context.Context, w http.ResponseWriter
 	return stream.end(ctx, streamErr, committed, seen)
 }
 
-func storedStreamProjection(x *Call, res *resources.Resource, p *Pin) (ResponseProjection, *fault.Error) {
-	projection := ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
+func storedStreamProjection(x *kernel.Call, res *resources.Resource, p *kernel.Pin) (kernel.ResponseProjection, *fault.Error) {
+	projection := kernel.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
 	if res.Kind != resources.KindStrictResponse {
 		return projection, nil
 	}
 	if !p.Provider.Supports(p.Model, "generation", "openai", "streaming") || !p.Provider.Connector().Supports("generation", "openai", "streaming") {
-		return ResponseProjection{}, fault.InvalidRequest("target_capability", "The retained provider has no qualified Responses stream contract.", nil)
+		return kernel.ResponseProjection{}, fault.InvalidRequest("target_capability", "The retained provider has no qualified Responses stream contract.", nil)
 	}
-	previousUpstream, previousLocal, err := ResponseParentProjection(res, x.generation.responseContract)
+	previousUpstream, previousLocal, err := kernel.ResponseParentProjection(res, x.ResponseContract())
 	if err != nil {
-		return ResponseProjection{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
+		return kernel.ResponseProjection{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
 	}
-	return ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug, PreviousUpstream: previousUpstream, PreviousLocal: previousLocal}, nil
+	return kernel.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug, PreviousUpstream: previousUpstream, PreviousLocal: previousLocal}, nil
 }
 
-func (s *Server) storedEventLimit() int {
-	if limit := int(s.Config.MaxEventBytes); limit > 0 {
+func (s surface) storedEventLimit() int {
+	if limit := int(s.kernel.Config.MaxEventBytes); limit > 0 {
 		return limit
 	}
 	return 1 << 20
@@ -127,17 +139,17 @@ func (t storedStream) observe(ctx context.Context, event oif.Event, seen storedS
 	}
 	now := seen.after(observation.Status)
 	t.settle(now, observation.Status)
-	commitCtx, stopCommit := ResourceCommitContext(ctx)
+	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 	defer stopCommit()
-	if t.server.ApplyResponseObservation(commitCtx, t.resource.ID, observation) != nil {
-		return now, &responseLocalRefusal{cause: errors.New("retained response observation could not be committed")}
+	if t.surface.applyResponseObservation(commitCtx, t.resource.ID, observation) != nil {
+		return now, &localStreamRefusal{cause: errors.New("retained response observation could not be committed")}
 	}
 	return now, nil
 }
 
 func (t storedStream) identified(event oif.Event) error {
 	if t.strict() {
-		_, err := ValidateNativeResponse(event.Source(), "/response", t.resource.UpstreamID)
+		_, err := kernel.ValidateNativeResponse(event.Source(), "/response", t.resource.UpstreamID)
 		return err
 	}
 	id, present := event.Source().Lookup("/response/id")
@@ -151,11 +163,11 @@ func (t storedStream) identified(event oif.Event) error {
 func (t storedStream) settle(seen storedStreamStatus, status string) {
 	switch {
 	case seen.failed:
-		t.exchange.Complete(ClassUpstreamServer)
+		t.exchange.Complete(kernel.ClassUpstreamServer)
 	case seen.incomplete && t.strict():
-		t.exchange.Complete(ClassProtocol)
+		t.exchange.Complete(kernel.ClassProtocol)
 	case wire.ResponseStatusFinished(status):
-		t.exchange.Complete(ClassSuccess)
+		t.exchange.Complete(kernel.ClassSuccess)
 	}
 }
 
@@ -184,31 +196,31 @@ func (t storedStream) emit(ctx context.Context, w http.ResponseWriter, frame []b
 	if err := http.NewResponseController(w).Flush(); err != nil {
 		return true, fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
 	}
-	t.x.Delivered(t.server.Now())
+	t.x.Delivered(t.surface.kernel.Now())
 	t.exchange.Delivery(usage.ClientPartial)
 	return true, nil
 }
 
 func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error) {
-	projected, _, err := projectStoredResponseFrame(frame, t.projection, t.strict(), func(upstream string) string {
-		lookupCtx, stopLookup := ResourceCommitContext(ctx)
+	projected, _, err := kernel.ProjectStoredResponseFrame(frame, t.projection, t.strict(), func(upstream string) string {
+		lookupCtx, stopLookup := kernel.ResourceCommitContext(ctx)
 		defer stopLookup()
-		return t.server.previousResponseLocal(lookupCtx, t.resource.NativeIdentity(), nil, upstream)
+		return t.surface.kernel.PreviousResponseLocal(lookupCtx, t.resource.NativeIdentity(), nil, upstream)
 	})
 	if err != nil || len(projected) > t.limit {
 		return nil, errors.New("retained response event could not be projected")
 	}
-	mapped, err := t.server.mapGenerationReferenceFrame(ctx, t.x, storedResult(t.resource), projected)
+	mapped, err := t.surface.kernel.MapStoredGenerationReferenceFrame(ctx, t.x, t.resource, projected)
 	if err != nil {
-		return nil, &responseLocalRefusal{cause: err}
+		return nil, &localStreamRefusal{cause: err}
 	}
 	if len(mapped) > t.limit {
-		return nil, &responseLocalRefusal{cause: errors.New("projected retained response event exceeds byte limit")}
+		return nil, &localStreamRefusal{cause: errors.New("projected retained response event exceeds byte limit")}
 	}
 	if !bytes.Contains(mapped, []byte("event: response.failed\n")) && !bytes.Contains(mapped, []byte("event: error\n")) {
 		return mapped, nil
 	}
-	redacted, err := redactFailedResponseFrame(mapped, t.x.sensitive)
+	redacted, err := kernel.RedactFailedResponseFrame(mapped, t.x.Sensitive())
 	if err != nil {
 		return nil, err
 	}
@@ -221,14 +233,13 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 func (t storedStream) end(ctx context.Context, streamErr error, committed bool, seen storedStreamStatus) *fault.Error {
 	switch {
 	case streamErr != nil && (errors.Is(streamErr, fault.ErrClientWrite) || errors.Is(ctx.Err(), context.Canceled)):
-		// The client left; the provider is not at fault.
-		t.x.Failure = (&AttemptFailure{class: ClassCancelled}).Fault()
-		t.exchange.Interrupt(ClassCancelled, true)
-		t.server.Finish(t.x, &Outcome{Err: t.x.Failure, Committed: committed, Cancelled: true}, 0)
+		t.x.Failure = kernel.ClassFailure(kernel.ClassCancelled)
+		t.exchange.Interrupt(kernel.ClassCancelled, true)
+		t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: committed, Cancelled: true}, 0)
 		return nil
 	case streamErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-		t.x.Failure = (&AttemptFailure{class: ClassTimeout}).Fault()
-		t.exchange.Interrupt(ClassTimeout, false)
+		t.x.Failure = kernel.ClassFailure(kernel.ClassTimeout)
+		t.exchange.Interrupt(kernel.ClassTimeout, false)
 		return t.undelivered(committed)
 	case streamErr != nil:
 		t.x.Failure = t.broken(streamErr, seen)
@@ -236,12 +247,12 @@ func (t storedStream) end(ctx context.Context, streamErr error, committed bool, 
 	case seen.incomplete && t.strict():
 		t.x.Failure = fault.ServerError(http.StatusBadGateway, "response_incomplete", "The retained provider response ended incomplete.")
 		t.exchange.Delivery(usage.ClientTerminal)
-		t.server.Finish(t.x, &Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
+		t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
 		return nil
 	}
-	t.exchange.Complete(ClassSuccess)
+	t.exchange.Complete(kernel.ClassSuccess)
 	t.exchange.Delivery(usage.ClientTerminal)
-	t.server.Finish(t.x, &Outcome{Committed: true}, http.StatusOK)
+	t.surface.kernel.Finish(t.x, &kernel.Outcome{Committed: true}, http.StatusOK)
 	return nil
 }
 
@@ -249,8 +260,8 @@ func (t storedStream) broken(streamErr error, seen storedStreamStatus) *fault.Er
 	if _, upstream := errors.AsType[*wire.UpstreamError](streamErr); upstream && seen.failed {
 		return fault.ServerError(http.StatusBadGateway, "upstream_response_failed", "The retained provider reported a failed response.")
 	}
-	_, local := errors.AsType[*responseLocalRefusal](streamErr)
-	t.exchange.Interrupt(ClassProtocol, local)
+	_, local := errors.AsType[*localStreamRefusal](streamErr)
+	t.exchange.Interrupt(kernel.ClassProtocol, local)
 	return fault.ServerError(http.StatusBadGateway, "response_stream_incomplete", "The retained response stream ended before its terminal contract.")
 }
 
@@ -258,6 +269,6 @@ func (t storedStream) undelivered(committed bool) *fault.Error {
 	if !committed {
 		return t.x.Failure
 	}
-	t.server.Finish(t.x, &Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
+	t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
 	return nil
 }

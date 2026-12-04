@@ -50,7 +50,7 @@ func (q retainedRequest) change() {
 		return
 	}
 	defer s.kernel.SettleFence(ctx, mutation.Close)
-	end.status = s.kernel.RetainedDispatch(q.reply.w, q.r.WithContext(ctx), kernel.RetainedDispatchRequest{
+	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), kernel.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: q.endpoint, Resource: resource, Parent: q.parent, URL: endpoint, Body: body, ContentType: q.input.contentType, Lifecycle: mutation, Fail: q.reply.fail,
 	})
 }

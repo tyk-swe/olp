@@ -27,7 +27,7 @@ func (s surface) refuse(x *kernel.Call, w http.ResponseWriter, e *fault.Error) {
 }
 
 func (s surface) serve(w http.ResponseWriter, r *http.Request) {
-	x, authority, ok := s.kernel.EnterPassthrough(w, r)
+	x, authority, ok := s.enter(w, r)
 	if !ok {
 		return
 	}

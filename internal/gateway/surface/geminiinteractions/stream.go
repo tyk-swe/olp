@@ -182,7 +182,7 @@ func (r relay) bind(ctx context.Context, event geminilifecycle.InteractionEvent,
 		return seen, nil
 	}
 	t := r.turn
-	local, err := t.kernel.StoreInteraction(ctx, r.exchange, r.pin, t.authority.ID, r.state.ID, cmp.Or(event.Status, "created"), r.binding.parent, !r.state.Done)
+	local, err := t.storeInteraction(ctx, r.exchange, r.pin, t.authority.ID, r.state.ID, cmp.Or(event.Status, "created"), r.binding.parent, !r.state.Done)
 	if err != nil {
 		return seen, err
 	}

@@ -343,13 +343,13 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 	if observeErr != nil {
 		return retainedAccepted{}, uncommitted
 	}
-	rewrite, referenceErr := retainedapi.PrepareRewrite(source, kernel.RetainedResponseRefs(object, source))
+	rewrite, referenceErr := retainedapi.PrepareRewrite(source, responseRefs(object, source))
 	if referenceErr != nil {
 		return retainedAccepted{}, invalid
 	}
-	projected, projectErr := s.kernel.ProjectRetainedGeneric(ctx, resource, object, source, rewrite)
+	projected, projectErr := s.projectGeneric(ctx, resource, object, source, rewrite)
 	if projectErr != nil {
-		return retainedAccepted{}, kernel.RetainedProjectionError(native.Exchange, projectErr)
+		return retainedAccepted{}, projectionError(native.Exchange, projectErr)
 	}
 	_ = kernel.ObserveRetainedUsage(native.Exchange, source, false)
 	native.Exchange.Complete(kernel.ClassSuccess)
@@ -359,7 +359,7 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 func retainedNames(e retainedapi.Endpoint, body []byte, upstreamID string) bool {
 	object := e
 	object.Action = "get"
-	ids, err := kernel.RetainedCreateIDs(object, body)
+	ids, err := createIDs(object, body)
 	return err == nil && len(ids) == 1 && ids[0] == upstreamID
 }
 
@@ -368,7 +368,7 @@ func (l retainedListing) commit(ctx context.Context, resource *resources.Resourc
 	object := retainedapi.Endpoint{Family: l.endpoint.Family, Action: "get"}
 	commitCtx, commitCancel := kernel.ResourceCommitContext(ctx)
 	defer commitCancel()
-	if err := s.kernel.PersistRetainedResult(commitCtx, resource, object, accepted.source); err != nil {
+	if err := s.persistResult(commitCtx, resource, object, accepted.source); err != nil {
 		return fault.ServerError(503, "provider_state_unavailable", "Resource billing metadata could not be committed.")
 	}
 	if err := s.store.RecordRetainedObservation(commitCtx, resource, accepted.observation, nil); err != nil {

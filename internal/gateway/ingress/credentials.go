@@ -17,11 +17,10 @@ func BearerToken(r *http.Request) string {
 	return token
 }
 
-// PresentedKey returns the gateway API key a request carries. Authorization
-// wins wherever it is present; without it, a request may use the location its
-// surface's official SDK sends: Anthropic's X-Api-Key, or Gemini's
-// X-Goog-Api-Key and then the key query parameter.
 func PresentedKey(r *http.Request) (string, *fault.Error) {
+	if fault.RequestSurface(r) == "bedrock" {
+		return bedrockPresentedKey(r)
+	}
 	missing := fault.AuthenticationError("invalid_api_key", "Provide an API key as a bearer token in the Authorization header.")
 	if header := r.Header.Get("Authorization"); header != "" {
 		if token, ok := consumerauth.Bearer(header); ok {
@@ -97,23 +96,12 @@ func bedrockPresentedKey(r *http.Request) (string, *fault.Error) {
 	return token, nil
 }
 
-// Authenticate resolves the key a request presents and checks the scope the
-// endpoint needs.
 func (g *Gate) Authenticate(r *http.Request, scope string) (keyauthority.Authority, *fault.Error) {
 	token, e := PresentedKey(r)
 	if e != nil {
 		return keyauthority.Authority{}, e
 	}
 	return g.AuthenticateRequest(r, token, scope)
-}
-
-// BedrockAuthenticate is authenticate for Bedrock's credential locations.
-func (g *Gate) BedrockAuthenticate(r *http.Request) (keyauthority.Authority, *fault.Error) {
-	token, e := bedrockPresentedKey(r)
-	if e != nil {
-		return keyauthority.Authority{}, e
-	}
-	return g.AuthenticateRequest(r, token, "inference")
 }
 
 func ConsumerFailure(failure *consumerauth.Failure) *fault.Error {

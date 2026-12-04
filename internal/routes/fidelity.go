@@ -23,7 +23,7 @@ func normalizedFidelity(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(f)
 }
 
-func ValidateFidelity(fidelity json.RawMessage) error {
+func validateFidelity(fidelity json.RawMessage) error {
 	if _, err := routing.DecodeFidelity(fidelity); err != nil {
 		return problem.Invalid("fidelity", err.Error())
 	}

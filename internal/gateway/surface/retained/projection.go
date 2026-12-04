@@ -1,4 +1,4 @@
-package kernel
+package retained
 
 import (
 	"bytes"
@@ -19,41 +19,42 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
-var errRetainedBindingUnavailable = errors.New("retained resource binding unavailable")
+var errBindingUnavailable = errors.New("retained resource binding unavailable")
 
-func RetainedBindingStoreError(err error) error {
+func bindingStoreError(err error) error {
 	if errors.Is(err, resources.ErrNotFound) || errors.Is(err, resources.ErrContract) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", errRetainedBindingUnavailable, err)
+	return fmt.Errorf("%w: %w", errBindingUnavailable, err)
 }
 
-func RetainedProjectionError(exchange *PinnedExchange, err error) *fault.Error {
-	if errors.Is(err, errRetainedBindingUnavailable) {
-		exchange.Interrupt(ClassProtocol, true)
+func projectionError(exchange *kernel.PinnedExchange, err error) *fault.Error {
+	if errors.Is(err, errBindingUnavailable) {
+		exchange.Interrupt(kernel.ClassProtocol, true)
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Resource identity bindings are unavailable.")
 	}
 	exchange.InvalidNative()
 	return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The provider response contained an unbound resource identity.")
 }
 
-func (s *Server) RetainedBodyDigest(e retainedapi.Endpoint, slug string, body []byte, contentType string) (digest, legacyDigest []byte, failure *fault.Error) {
-	if !strings.HasPrefix(contentType, "multipart/") {
-		digest, failure := s.RetainedSubmissionDigest(e, slug, body)
-		return digest, nil, failure
+func BodyDigest(k *kernel.Server) func(retainedapi.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
+	return func(e retainedapi.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
+		return bodyDigest(k, e, slug, body, contentType)
 	}
-	digester := s.deps.Digester
-	if digester == nil {
-		return nil, nil, fault.ServerError(503, "authority_unavailable", "Resource submission identity is unavailable.")
+}
+
+func bodyDigest(k *kernel.Server, e retainedapi.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
+	if !strings.HasPrefix(contentType, "multipart/") {
+		return k.RetainedSubmissionDigest(e, slug, body)
 	}
 	_, params, err := mime.ParseMediaType(contentType)
 	if err != nil {
-		return nil, nil, fault.InvalidRequest("invalid_request", "Invalid multipart upload.", nil)
+		return nil, fault.InvalidRequest("invalid_request", "Invalid multipart upload.", nil)
 	}
 	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
 	type partContent struct {
@@ -68,11 +69,11 @@ func (s *Server) RetainedBodyDigest(e retainedapi.Endpoint, slug string, body []
 			break
 		}
 		if readErr != nil {
-			return nil, nil, fault.InvalidRequest("invalid_request", "Invalid multipart upload.", nil)
+			return nil, fault.InvalidRequest("invalid_request", "Invalid multipart upload.", nil)
 		}
 		data, err := io.ReadAll(part)
 		if err != nil {
-			return nil, nil, ingress.BodyReadError(err)
+			return nil, ingress.BodyReadError(err)
 		}
 		parts = append(parts, partContent{Header: part.Header, Body: data, field: multipartMetadataField(part)})
 	}
@@ -82,15 +83,9 @@ func (s *Server) RetainedBodyDigest(e retainedapi.Endpoint, slug string, body []
 		}
 		return strings.Compare(a.field, b.field)
 	}
-	digestParts := func(ordered []partContent) []byte {
-		encoded, _ := json.Marshal(ordered)
-		return digester.Digest(secrets.RetainedSubmissionDigest, e.Operation+"\x00"+e.Kind+"\x00"+slug+"\x00"+string(encoded))
-	}
-	if slices.IsSortedFunc(parts, compare) {
-		return digestParts(parts), nil, nil
-	}
 	sorted := slices.SortedStableFunc(slices.Values(parts), compare)
-	return digestParts(sorted), digestParts(parts), nil
+	encoded, _ := json.Marshal(sorted)
+	return k.RetainedPayloadDigest(e, slug, encoded)
 }
 
 func multipartMetadataField(part *multipart.Part) string {
@@ -102,12 +97,7 @@ func multipartMetadataField(part *multipart.Part) string {
 	return name
 }
 
-// samePin reports whether two resources share one serving pin.
-func SamePin(a, b *resources.Resource) bool {
-	return a.ProviderID == b.ProviderID && a.ProviderRevisionID == b.ProviderRevisionID && a.TargetID == b.TargetID && a.SlotID == b.SlotID && sameCredential(a.CredentialID, b.CredentialID)
-}
-
-func retainedRequestRefs(e retainedapi.Endpoint) map[string]string {
+func requestRefs(e retainedapi.Endpoint) map[string]string {
 	refs := map[string]string{}
 	switch e.Operation {
 	case "fine_tuning":
@@ -134,8 +124,8 @@ func retainedRequestRefs(e retainedapi.Endpoint) map[string]string {
 	return refs
 }
 
-func RetainedRequestRefsForSource(e retainedapi.Endpoint, source oif.Document) map[string]string {
-	refs := retainedRequestRefs(e)
+func requestRefsForSource(e retainedapi.Endpoint, source oif.Document) map[string]string {
+	refs := requestRefs(e)
 	if e.Operation == "eval" {
 		add := func(root oif.Value, path string) {
 			data, _ := root.Lookup("data_source")
@@ -159,16 +149,14 @@ func RetainedRequestRefsForSource(e retainedapi.Endpoint, source oif.Document) m
 	return refs
 }
 
-func RetainedResponseRefs(e retainedapi.Endpoint, source oif.Document) map[string]string {
-	refs := RetainedRequestRefsForSource(e, source)
-	// Request references are also echoed in native responses. Response-only
-	// literals and references are declared per family, never by suffix alone.
+func responseRefs(e retainedapi.Endpoint, source oif.Document) map[string]string {
+	refs := requestRefsForSource(e, source)
 	switch e.Operation {
 	case "fine_tuning":
 		refs["organization_id"] = retainedapi.Literal
 		refs["fine_tuning_job_id"] = "fine_tuning_job"
 		refs["result_files"] = resources.KindFile
-		refs["run_id"] = retainedapi.Literal // external experiment tracker
+		refs["run_id"] = retainedapi.Literal
 	case "vector_store":
 		refs["vector_store_id"] = "vector_store"
 	case "container":
@@ -192,13 +180,13 @@ func RetainedResponseRefs(e retainedapi.Endpoint, source oif.Document) map[strin
 		}
 	case "conversation":
 		refs["conversation_id"] = "conversation"
-		refs["id"] = retainedapi.Literal // message/content item identity
+		refs["id"] = retainedapi.Literal
 	case "skill":
 		refs["skill_id"] = "skill"
 		refs["latest_version_id"] = "skill_version"
 	case "compaction":
-		refs["id"] = retainedapi.Literal  // transient output items
-		refs["/id"] = retainedapi.Literal // stateless compaction receipt
+		refs["id"] = retainedapi.Literal
+		refs["/id"] = retainedapi.Literal
 	}
 	if e.Operation != "compaction" && e.Operation != "retrieval" {
 		if e.Action == "list" || e.Kind == "conversation_item" && e.Action == "create" {
@@ -208,8 +196,6 @@ func RetainedResponseRefs(e retainedapi.Endpoint, source oif.Document) map[strin
 			}
 			refs["first_id"], refs["last_id"] = e.Kind, e.Kind
 		} else if e.Kind == "conversation_item" && e.Action == "delete" {
-			// Deleting a conversation item returns the parent
-			// Conversation, so the root identity is the parent's.
 			refs["/"+e.Identity] = "conversation"
 		} else {
 			refs["/"+e.Identity] = e.Kind
@@ -218,8 +204,8 @@ func RetainedResponseRefs(e retainedapi.Endpoint, source oif.Document) map[strin
 	return refs
 }
 
-func RetainedCreateIDs(e retainedapi.Endpoint, body []byte) ([]string, error) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: RetainedBodyLimit})
+func createIDs(e retainedapi.Endpoint, body []byte) ([]string, error) {
+	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return nil, resources.ErrContract
 	}
@@ -245,9 +231,7 @@ func RetainedCreateIDs(e retainedapi.Endpoint, body []byte) ([]string, error) {
 	return ids, nil
 }
 
-// Children inherit serving authority, while lifecycle facts belong to the
-// native child observed under that parent.
-func retainedDiscoveredChild(parent *resources.Resource, kind, id string, item oif.Value, e retainedapi.Endpoint, now time.Time) (*resources.Resource, error) {
+func discoveredChild(parent *resources.Resource, kind, id string, item oif.Value, e retainedapi.Endpoint, now time.Time) (*resources.Resource, error) {
 	child := *parent
 	child.UUID, child.ID = [16]byte{}, ""
 	child.Kind, child.UpstreamID, child.State = kind, id, "active"
@@ -266,7 +250,7 @@ func retainedDiscoveredChild(parent *resources.Resource, kind, id string, item o
 	}
 	child.Metadata, _ = json.Marshal(metadata)
 	if item.Kind() == oif.Object {
-		document, err := oif.ParseJSON([]byte(item.Raw()), oif.Limits{MaxBytes: RetainedBodyLimit})
+		document, err := oif.ParseJSON([]byte(item.Raw()), oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
 		if err != nil {
 			return nil, err
 		}
@@ -277,9 +261,7 @@ func retainedDiscoveredChild(parent *resources.Resource, kind, id string, item o
 	return &child, nil
 }
 
-// Project only declared identities. Primary children observed under an
-// authorized parent may be discovered; unrelated references must already exist.
-func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources.Resource, e retainedapi.Endpoint, source oif.Document, rewrite retainedapi.PreparedRewrite) ([]byte, error) {
+func (s surface) projectGeneric(ctx context.Context, resource *resources.Resource, e retainedapi.Endpoint, source oif.Document, rewrite retainedapi.PreparedRewrite) ([]byte, error) {
 	nativeItems := map[string]oif.Value{}
 	if e.Action == "list" {
 		items, _ := source.Root().Lookup(e.Collection)
@@ -317,37 +299,32 @@ func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources
 				identity.ParentID = resource.ParentID
 			}
 		} else if kind == "skill_version" && resource.Kind == "skill" {
-			// A Skill response names its latest version, a child
-			// observed through the authorized parent Skill.
 			identity.ParentID = &resource.UUID
 		} else if resource.ParentID != nil && len(e.Ancestors) > 0 && kind == e.Ancestors[len(e.Ancestors)-1] {
-			// The parent's own parent may not be nil (eval runs, for example).
-			parent, findErr := s.deps.Resources.GetByUUID(ctx, *resource.ParentID, resource.APIKeyID)
+			parent, findErr := s.store.GetByUUID(ctx, *resource.ParentID, resource.APIKeyID)
 			if findErr != nil {
-				return "", RetainedBindingStoreError(findErr)
+				return "", bindingStoreError(findErr)
 			}
 			if parent.Kind != kind || parent.UpstreamID != id {
 				return "", resources.ErrNotFound
 			}
 			return parent.ID, nil
 		}
-		bound, findErr := s.retainedResultReference(ctx, e, resource, identity)
+		bound, findErr := s.resultReference(ctx, e, resource, identity)
 		if errors.Is(findErr, resources.ErrNotFound) && kind == resources.KindFile {
-			// An echoed file reference may name the strict durable
-			// kind under the same serving identity.
 			strictIdentity := identity
 			strictIdentity.Kind = resources.KindStrictFile
-			bound, findErr = s.retainedResultReference(ctx, e, resource, strictIdentity)
+			bound, findErr = s.resultReference(ctx, e, resource, strictIdentity)
 		}
 		resultFile := kind == resources.KindFile && resultFiles[id]
 		if errors.Is(findErr, resources.ErrNotFound) && (kind == e.Kind && e.Action == "list" && len(e.Ancestors) > 0 || kind == "skill_version" && resource.Kind == "skill" || resultFile) {
-			child, childErr := retainedDiscoveredChild(resource, kind, id, nativeItems[id], e, s.Now())
+			child, childErr := discoveredChild(resource, kind, id, nativeItems[id], e, s.kernel.Now())
 			if childErr != nil {
 				return "", childErr
 			}
 			if resultFile {
 				child.ContractVersion = nil
-				child.Metadata, _ = json.Marshal(map[string]string{"upstream_model": ResourceModel(resource), "file_operation": "fine_tuning", "purpose": "fine-tune-results"})
+				child.Metadata, _ = json.Marshal(map[string]string{"upstream_model": kernel.ResourceModel(resource), "file_operation": "fine_tuning", "purpose": "fine-tune-results"})
 			}
 			var submission []uuid.UUID
 			if kind == "eval_run" {
@@ -361,18 +338,18 @@ func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources
 					submission = append(submission, original)
 				}
 			}
-			bound, findErr = s.deps.Resources.BindDiscovered(ctx, child, submission...)
+			bound, findErr = s.store.BindDiscovered(ctx, child, submission...)
 		}
 		if findErr != nil {
-			return "", RetainedBindingStoreError(findErr)
+			return "", bindingStoreError(findErr)
 		}
 		if kind == "fine_tuning_checkpoint" && nativeItems[id].Kind() == oif.Object {
-			checkpoint, err := oif.ParseJSON([]byte(nativeItems[id].Raw()), oif.Limits{MaxBytes: RetainedBodyLimit})
+			checkpoint, err := oif.ParseJSON([]byte(nativeItems[id].Raw()), oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
 			if err != nil {
 				return "", err
 			}
-			if err := s.deps.Resources.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
-				return "", RetainedBindingStoreError(err)
+			if err := s.store.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
+				return "", bindingStoreError(err)
 			}
 		}
 		return bound.ID, nil
@@ -383,9 +360,9 @@ func (s *Server) ProjectRetainedGeneric(ctx context.Context, resource *resources
 	return projected.Bytes(), nil
 }
 
-func (s *Server) retainedResultReference(ctx context.Context, e retainedapi.Endpoint, owner *resources.Resource, identity resources.NativeIdentity) (*resources.Resource, error) {
+func (s surface) resultReference(ctx context.Context, e retainedapi.Endpoint, owner *resources.Resource, identity resources.NativeIdentity) (*resources.Resource, error) {
 	if e.Operation == "retrieval" {
-		return s.deps.Resources.GetByUpstream(ctx, identity)
+		return s.store.GetByUpstream(ctx, identity)
 	}
-	return s.deps.Resources.GetReferenceOf(ctx, owner, identity)
+	return s.store.GetReferenceOf(ctx, owner, identity)
 }

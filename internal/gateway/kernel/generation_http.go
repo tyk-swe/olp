@@ -7,14 +7,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/upstream"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/upstream"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -23,33 +20,26 @@ func backgroundResponseRequested(parsed *wire.Request) bool {
 	return json.Unmarshal(parsed.Field("background"), &background) == nil && background
 }
 
-// A background response may outlive its POST or stream. Keep a content-free
-// accounting template on the resource so polling uses the generation's key,
-// attribution, pricing and request identity.
 func (s *Server) pendingResponseUsage(x *Call, fact *events.AttemptFact, metadata map[string]json.RawMessage) bool {
 	if !backgroundResponseRequested(x.generation.parsed) {
 		return false
 	}
-	return s.pendingGenerationUsage(x, fact, metadata)
+	return s.PendingGenerationUsage(x, fact, metadata)
 }
 
-func (s *Server) pendingGenerationUsage(x *Call, fact *events.AttemptFact, metadata map[string]json.RawMessage) bool {
+func (s *Server) PendingGenerationUsage(x *Call, fact *events.AttemptFact, metadata map[string]json.RawMessage) bool {
 	copyFact := *fact
 	if decisions, active := x.guard.ledger.duringAttempt(); active {
 		copyFact.GuardrailDecisions = decisions
 	}
 	copyFact.GenerationUsageDeferred = false
 	copyFact.RecordEvidence(true)
-	// Native acceptance and financial evidence are already known. The original
-	// HTTP exchange is still unfinished and may refuse its local projection.
 	copyFact.Class = ""
 	copyFact.Committed = false
 	if fact.Interaction != nil {
 		interaction := *fact.Interaction
 		interaction.ClientState = usage.ClientUnobserved
 		if interaction.UpstreamState == upstream.NotSent {
-			// The operation only creates this template after validating native
-			// creation. Stream finish may not yet have copied its acceptance.
 			interaction.UpstreamState = upstream.Accepted
 		}
 		copyFact.Interaction = &interaction
@@ -91,9 +81,7 @@ type generationHTTPFinalizer struct {
 	localID string
 }
 
-// Attach only the generation identity actually published by this execution.
-// Reused native mappings may belong to another original request.
-func attachGenerationHTTP(x *Call, resource *resources.Resource) error {
+func AttachGenerationHTTP(x *Call, resource *resources.Resource) error {
 	if x.generation.generationHTTP == nil || resource == nil {
 		return errors.New("deferred generation HTTP owner is unavailable")
 	}
@@ -149,26 +137,16 @@ func (s *Server) finalizeGenerationHTTP(x *Call, env events.Envelope) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := s.deps.Resources.CompleteGenerationHTTP(ctx, owner.localID, completion); err != nil {
-		// A crash or failed bounded finalization leaves explicit missing HTTP
-		// metadata. Never manufacture success or replay its financial event.
 		s.Log.Warn("deferred generation HTTP outcome not recorded", "request_id", env.RequestID, "error", err)
 	}
 }
 
-func (s *Server) reconcileResponse(ctx context.Context, localID string, body []byte) *fault.Error {
-	observation, err := openai.ObserveResponseUsage(body)
-	if err != nil {
-		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned malformed response usage.")
-	}
-	return s.ApplyResponseObservation(ctx, localID, observation)
-}
-
-func (s *Server) ApplyResponseObservation(ctx context.Context, localID string, observation openai.ResponseUsageObservation) *fault.Error {
+func (s *Server) ObserveStoredResponseUsage(ctx context.Context, localID, status string, observed *wire.Usage, complete bool) *fault.Error {
 	evidence := usage.AttemptUsage{Evidence: usage.EvidenceUnobservedUncertain}
-	if observation.Usage != nil {
-		evidence = events.ObservedUsage(observation.Usage, observation.Complete, "generation")
+	if observed != nil {
+		evidence = events.ObservedUsage(observed, complete, "generation")
 	}
-	result, err := s.deps.Resources.ObserveResponseUsage(ctx, localID, observation.Status, evidence, s.Now())
+	result, err := s.deps.Resources.ObserveResponseUsage(ctx, localID, status, evidence, s.Now())
 	if err != nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "response_usage_unavailable", "The stored response usage could not be reconciled; retry the request.")
 	}

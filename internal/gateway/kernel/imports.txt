@@ -1,5 +1,4 @@
 anthropicbeta
-delegation
 duplexrelay
 events
 fault
@@ -8,7 +7,7 @@ guardstream
 health
 ingress
 managedbatch
-models
 publishedprompt
 quota
 traceingest
+workflow

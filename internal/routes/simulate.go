@@ -10,9 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -23,13 +21,10 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/operationregistry"
-	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-// simulationInput is the draft request and the normalized input used by both
-// simulation endpoints after their own decoding and authorization.
 type simulationInput struct {
 	Operation            string               `json:"operation"`
 	Surface              string               `json:"surface"`
@@ -46,123 +41,6 @@ type simulationInput struct {
 	APIKeyID             *string              `json:"api_key_id"`
 	Attribution          map[string]string    `json:"attribution"`
 	ClassifierLabels     map[string]string    `json:"classifier_labels"`
-}
-
-func tokenDemand(estimated, output *int64) (*routing.TokenDemand, error) {
-	if estimated != nil && *estimated < 0 {
-		return nil, problem.Invalid("estimated_input_tokens", "Use a non-negative token estimate.")
-	}
-	if output != nil && *output < 0 {
-		return nil, problem.Invalid("max_output_tokens", "Use a non-negative output bound.")
-	}
-	if estimated == nil && output == nil {
-		return nil, nil
-	}
-	demand := &routing.TokenDemand{MaxOutputTokens: output}
-	if estimated != nil {
-		demand.EstimatedInputTokens = *estimated
-	}
-	return demand, nil
-}
-
-// simulatedDemand is the token demand a simulation weighs each target's context
-// window against. The caller's own estimate is one number for every target.
-// Without one, and with a request to read, each target is weighed by the count
-// of its own model, the input estimate the gateway's planning uses for that
-// target; it is recorded by target, so the decision can say how it was made. A
-// reply bound the caller names replaces the one the request names, whatever
-// supplies the input.
-type simulatedDemand struct {
-	fixed                  *routing.TokenDemand
-	prompt                 *estimate.Prompt
-	output                 *int64
-	sampleGeneration       bool
-	retainedContextUnknown bool
-	estimates              map[string]simulatedEstimate
-}
-
-type simulatedEstimate struct {
-	estimate.Estimate
-	retainedContextUnknown bool
-}
-
-func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *routing.TokenDemand) *simulatedDemand {
-	d := &simulatedDemand{fixed: fixed, output: input.MaxOutputTokens, sampleGeneration: parsed != nil && input.Operation == "generation"}
-	if d.sampleGeneration {
-		d.retainedContextUnknown = hasUnmeasuredContext(parsed)
-	}
-	if parsed != nil && input.EstimatedInputTokens == nil {
-		d.prompt, d.estimates = d.walk(parsed), map[string]simulatedEstimate{}
-	}
-	return d
-}
-
-func (d *simulatedDemand) walk(request *wire.Request) *estimate.Prompt {
-	if d.sampleGeneration {
-		return estimate.WalkWithBreakdown(request)
-	}
-	return estimate.Walk(request)
-}
-
-// outputBound is the reply bound a target's own request is weighed by: the one
-// the caller named for the simulation, or else the one the request carries.
-func (d *simulatedDemand) outputBound(request *wire.Request) *int64 {
-	if d.output != nil {
-		return d.output
-	}
-	return routing.EffectiveOutputLimit(request)
-}
-
-// request is the demand selectors weigh: the caller's number, or else the
-// request counted without a model of its own, as the gateway counts it.
-func (d *simulatedDemand) request() *routing.TokenDemand {
-	if d.prompt == nil {
-		return d.fixed
-	}
-	e := d.prompt.Estimate(catalog.TokenCounter(""), nil)
-	demand := &routing.TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, CostInputTokens: new(e.InputExposure())}
-	if d.output != nil {
-		demand.MaxOutputTokens = d.output
-	}
-	return demand
-}
-
-// sourceDemand is the planner's per-target demand, or nil when the caller's
-// number stands for every target.
-func (d *simulatedDemand) sourceDemand() func(routing.Provider, routing.Target) *routing.TokenDemand {
-	if d.prompt == nil {
-		return nil
-	}
-	return func(_ routing.Provider, target routing.Target) *routing.TokenDemand { return d.source(target) }
-}
-
-// source is the demand of the caller's request on a target's model.
-func (d *simulatedDemand) source(target routing.Target) *routing.TokenDemand {
-	if d.prompt == nil {
-		return d.fixed
-	}
-	return d.measure(target, d.prompt)
-}
-
-// prepared is the demand once the target has its own request, as a strict
-// contract prepares it: that request's input, counted for the target's model.
-func (d *simulatedDemand) prepared(target routing.Target, request *wire.Request) *routing.TokenDemand {
-	if d.prompt == nil {
-		return d.fixed
-	}
-	prompt := d.walk(request)
-	prompt.Follow(d.prompt)
-	return d.measure(target, prompt)
-}
-
-func (d *simulatedDemand) measure(target routing.Target, prompt *estimate.Prompt) *routing.TokenDemand {
-	e := prompt.Estimate(catalog.TokenCounter(target.ProviderModel), nil)
-	d.estimates[target.ID] = simulatedEstimate{Estimate: e, retainedContextUnknown: d.sampleGeneration && hasUnmeasuredContext(prompt.Request())}
-	demand := &routing.TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, CostInputTokens: new(e.InputExposure())}
-	if d.output != nil {
-		demand.MaxOutputTokens = d.output
-	}
-	return demand
 }
 
 func validTuple(operation, surface, mode string) error {
@@ -218,7 +96,7 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err := p.Project(d.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := ValidateFidelity(d.Fidelity); err != nil {
+	if err := validateFidelity(d.Fidelity); err != nil {
 		return httpkit.Reply{}, err
 	}
 	live, err := s.resolve(r.Context(), s.Access.Pool, d.Targets)
@@ -264,7 +142,7 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 	}
 	named := explained.Legs[0]
 	decisions := named.Decisions
-	targets := []map[string]any{}
+	targets := make([]simulatedDraftTarget, 0, len(decisions))
 	for _, decision := range decisions {
 		var name string
 		for _, t := range d.Targets {
@@ -276,20 +154,42 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 				break
 			}
 		}
-		targets = append(targets, map[string]any{"target_id": decision.TargetID, "provider_id": decision.ProviderID, "provider_name": name, "provider_model": decision.UpstreamModel, "priority": decision.Priority, "eligible": decision.Eligible, "attempt": decision.Attempt, "reason": decision.Reason, "decision": decision})
+		targets = append(targets, simulatedDraftTarget{
+			TargetID: decision.TargetID, ProviderID: decision.ProviderID, ProviderName: name,
+			ProviderModel: decision.UpstreamModel, Priority: decision.Priority, Eligible: decision.Eligible,
+			Attempt: decision.Attempt, Reason: decision.Reason, Decision: decision,
+		})
 	}
-	return httpkit.OK(struct {
-		Seed             string                      `json:"deterministic_seed"`
-		Operation        string                      `json:"operation"`
-		Surface          string                      `json:"surface"`
-		Mode             string                      `json:"mode"`
-		Targets          []map[string]any            `json:"targets"`
-		GatewayExecution *routing.WorkflowCapability `json:"gateway_execution,omitempty"`
-		Selectors        []routing.SelectorOutcome   `json:"selectors"`
-		Affinity         *simulatedAffinity          `json:"affinity"`
-		Legs             []simulatedLeg              `json:"legs"`
-		Fallbacks        []routing.FallbackStep      `json:"fallbacks"`
-	}{input.Seed, input.Operation, input.Surface, input.Mode, targets, named.GatewayExecution, named.Selectors, named.Affinity, explained.Legs[1:], explained.Fallbacks}), nil
+	return httpkit.OK(simulatedDraftReply{
+		Seed: input.Seed, Operation: input.Operation, Surface: input.Surface, Mode: input.Mode,
+		Targets: targets, GatewayExecution: named.GatewayExecution, Selectors: named.Selectors,
+		Affinity: named.Affinity, Legs: explained.Legs[1:], Fallbacks: explained.Fallbacks,
+	}), nil
+}
+
+type simulatedDraftTarget struct {
+	TargetID      string            `json:"target_id"`
+	ProviderID    string            `json:"provider_id"`
+	ProviderName  string            `json:"provider_name"`
+	ProviderModel string            `json:"provider_model"`
+	Priority      int               `json:"priority"`
+	Eligible      bool              `json:"eligible"`
+	Attempt       *int              `json:"attempt"`
+	Reason        *string           `json:"reason"`
+	Decision      inspectedDecision `json:"decision"`
+}
+
+type simulatedDraftReply struct {
+	Seed             string                      `json:"deterministic_seed"`
+	Operation        string                      `json:"operation"`
+	Surface          string                      `json:"surface"`
+	Mode             string                      `json:"mode"`
+	Targets          []simulatedDraftTarget      `json:"targets"`
+	GatewayExecution *routing.WorkflowCapability `json:"gateway_execution,omitempty"`
+	Selectors        []routing.SelectorOutcome   `json:"selectors"`
+	Affinity         *simulatedAffinity          `json:"affinity"`
+	Legs             []simulatedLeg              `json:"legs"`
+	Fallbacks        []routing.FallbackStep      `json:"fallbacks"`
 }
 
 func draftSimulationRoute(ctx context.Context, q database.Queryer, d *draft, routingID string) (routing.Route, error) {
@@ -327,8 +227,6 @@ type simulationRequest struct {
 	ClassifierLabels     map[string]string          `json:"classifier_labels"`
 }
 
-// simulateRouting answers the console's routing simulator against the routes
-// as currently published.
 func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var input simulationRequest
 	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
@@ -424,7 +322,6 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 	return httpkit.OK(leg.Decisions), nil
 }
 
-// Register mounts the route surface.
 func (s *Server) Register(mux *http.ServeMux) {
 	s.registerCodeMode(mux)
 	s.Access.Route(mux, "GET /api/v1/route-drafts", s.drafts)
@@ -457,8 +354,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "POST /api/v1/routing/simulate", s.simulateRouting, access.MaxBody(1<<20))
 }
 
-// validSimulationLabels bounds the attribution and classifier labels a
-// simulation stands in with.
 func validSimulationLabels(input simulationInput) error {
 	for field, labels := range map[string]map[string]string{"attribution": input.Attribution, "classifier_labels": input.ClassifierLabels} {
 		if len(labels) > 16 {

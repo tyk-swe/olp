@@ -32,7 +32,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	route, err := s.kernel.NativeStateRoute(x, authority, r, "")
+	route, err := s.kernel.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return

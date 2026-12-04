@@ -72,8 +72,70 @@ func loadRevision(ctx context.Context, q database.Queryer, routeID, ref string) 
 	return scanRevision(q.QueryRow(ctx, "SELECT "+revisionColumns+" FROM olp.route_revisions v WHERE v.route_id=$1 AND v.id=$2", routeID, id))
 }
 
-func (v *revisionRow) json(live map[string]*resolved) map[string]any {
-	return behaviorJSON(map[string]any{"id": v.ID, "route_id": v.RouteID, "revision": v.Revision, "slug": v.Slug, "overall_timeout_ms": v.OverallTimeoutMS, "max_attempts": v.MaxAttempts, "source_draft_id": v.SourceDraftID, "activated_by": v.ActivatedBy, "activated_at": v.ActivatedAt, "operations": v.Operations, "targets": targetsJSON(v.Targets, live), "routing_policy": policyOrDefault(v.Policy), "fidelity": json.RawMessage(v.Fidelity)}, v.Behavior)
+type revisionView struct {
+	ID               string          `json:"id"`
+	RouteID          string          `json:"route_id"`
+	Revision         int             `json:"revision"`
+	Slug             string          `json:"slug"`
+	OverallTimeoutMS int             `json:"overall_timeout_ms"`
+	MaxAttempts      int             `json:"max_attempts"`
+	SourceDraftID    string          `json:"source_draft_id"`
+	ActivatedBy      string          `json:"activated_by"`
+	ActivatedAt      time.Time       `json:"activated_at"`
+	Operations       []string        `json:"operations"`
+	Targets          []targetView    `json:"targets"`
+	RoutingPolicy    *routing.Policy `json:"routing_policy"`
+	Fidelity         json.RawMessage `json:"fidelity"`
+	behaviorView
+}
+
+type routeView struct {
+	ID             string       `json:"id"`
+	Slug           string       `json:"slug"`
+	State          string       `json:"state"`
+	ETag           string       `json:"etag"`
+	RetiredAt      *time.Time   `json:"retired_at"`
+	RetiredBy      *string      `json:"retired_by"`
+	CreatedAt      time.Time    `json:"created_at"`
+	RevisionCount  int          `json:"revision_count"`
+	LatestRevision revisionView `json:"latest_revision"`
+	CreatedByEmail *string      `json:"created_by_email"`
+	ProjectID      *string      `json:"project_id"`
+	ProjectName    *string      `json:"project_name"`
+	DraftID        *string      `json:"draft_id,omitempty"`
+}
+
+type revisionDiffView struct {
+	FromRevision         int             `json:"from_revision"`
+	ToRevision           int             `json:"to_revision"`
+	SlugChanged          bool            `json:"slug_changed"`
+	TimeoutChanged       bool            `json:"timeout_changed"`
+	MaxAttemptsChanged   bool            `json:"max_attempts_changed"`
+	OperationsAdded      []string        `json:"operations_added"`
+	OperationsRemoved    []string        `json:"operations_removed"`
+	TargetsAdded         []string        `json:"targets_added"`
+	TargetsRemoved       []string        `json:"targets_removed"`
+	TargetsChanged       []string        `json:"targets_changed"`
+	RoutingPolicyChanged bool            `json:"routing_policy_changed"`
+	RoutingPolicyBefore  *routing.Policy `json:"routing_policy_before"`
+	RoutingPolicyAfter   *routing.Policy `json:"routing_policy_after"`
+	FidelityChanged      bool            `json:"fidelity_changed"`
+	FidelityBefore       json.RawMessage `json:"fidelity_before"`
+	FidelityAfter        json.RawMessage `json:"fidelity_after"`
+	BehaviorChanged      bool            `json:"behavior_changed"`
+	BehaviorBefore       behaviorView    `json:"behavior_before"`
+	BehaviorAfter        behaviorView    `json:"behavior_after"`
+}
+
+func (v *revisionRow) view(live map[string]*resolved) revisionView {
+	return revisionView{
+		ID: v.ID, RouteID: v.RouteID, Revision: v.Revision, Slug: v.Slug,
+		OverallTimeoutMS: v.OverallTimeoutMS, MaxAttempts: v.MaxAttempts,
+		SourceDraftID: v.SourceDraftID, ActivatedBy: v.ActivatedBy, ActivatedAt: v.ActivatedAt,
+		Operations: v.Operations, Targets: targetsJSON(v.Targets, live),
+		RoutingPolicy: policyOrDefault(v.Policy), Fidelity: json.RawMessage(v.Fidelity),
+		behaviorView: decodeBehaviorView(v.Behavior),
+	}
 }
 
 type routeRow struct {
@@ -91,20 +153,26 @@ type routeRow struct {
 	Latest         *revisionRow
 }
 
-func (s *Server) routeJSON(ctx context.Context, q database.Queryer, row *routeRow) (map[string]any, error) {
+func (s *Server) routeJSON(ctx context.Context, q database.Queryer, row *routeRow) (routeView, error) {
 	live, err := s.resolve(ctx, q, row.Latest.Targets)
 	if err != nil {
-		return nil, err
+		return routeView{}, err
 	}
 	return routeBody(row, live), nil
 }
 
-func routeBody(row *routeRow, live map[string]*resolved) map[string]any {
-	var retiredAt any
+func routeBody(row *routeRow, live map[string]*resolved) routeView {
+	var retiredAt *time.Time
 	if row.RetiredAt != nil {
-		retiredAt = row.RetiredAt.UTC()
+		t := row.RetiredAt.UTC()
+		retiredAt = &t
 	}
-	return map[string]any{"id": row.ID, "slug": row.Slug, "state": row.State, "etag": row.ETag, "retired_at": retiredAt, "retired_by": row.RetiredBy, "created_at": row.CreatedAt.UTC(), "revision_count": row.RevisionCount, "latest_revision": row.Latest.json(live), "created_by_email": row.CreatedByEmail, "project_id": row.ProjectID, "project_name": row.ProjectName}
+	return routeView{
+		ID: row.ID, Slug: row.Slug, State: row.State, ETag: row.ETag,
+		RetiredAt: retiredAt, RetiredBy: row.RetiredBy, CreatedAt: row.CreatedAt.UTC(),
+		RevisionCount: row.RevisionCount, LatestRevision: row.Latest.view(live),
+		CreatedByEmail: row.CreatedByEmail, ProjectID: row.ProjectID, ProjectName: row.ProjectName,
+	}
 }
 
 const routeColumns = "r.id::text,r.slug,r.state,r.etag::text,r.retired_at,r.retired_by::text,r.created_at,r.latest_revision,u.email,r.project_id::text,pr.name," + revisionColumns
@@ -160,11 +228,11 @@ func (s *Server) routes(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items := make([]map[string]any, len(routes))
+	items := make([]routeView, len(routes))
 	for i, route := range routes {
 		items[i] = routeBody(route, live)
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item routeView) string { return item.ID }), nil
 }
 
 func (s *Server) route(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -188,7 +256,7 @@ func (s *Server) route(r *http.Request, p authz.Principal) (httpkit.Reply, error
 		return httpkit.Reply{}, err
 	}
 	if found {
-		item["draft_id"] = draftID
+		item.DraftID = &draftID
 	}
 	return httpkit.Detail(item, row.ETag), nil
 }
@@ -232,11 +300,11 @@ func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items := []map[string]any{}
+	items := make([]revisionView, 0, len(revisions))
 	for _, v := range revisions {
-		items = append(items, v.json(live))
+		items = append(items, v.view(live))
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item revisionView) string { return item.ID }), nil
 }
 
 func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -259,7 +327,7 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(v.json(live)), nil
+	return httpkit.OK(v.view(live)), nil
 }
 
 func (s *Server) revisionDiff(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -320,14 +388,14 @@ func (s *Server) revisionDiff(r *http.Request, p authz.Principal) (httpkit.Reply
 	for _, list := range []*[]string{&added, &removed, &changed} {
 		slices.Sort(*list)
 	}
-	return httpkit.OK(map[string]any{
-		"from_revision": from.Revision, "to_revision": to.Revision,
-		"slug_changed": from.Slug != to.Slug, "timeout_changed": from.OverallTimeoutMS != to.OverallTimeoutMS, "max_attempts_changed": from.MaxAttempts != to.MaxAttempts,
-		"operations_added": opsAdded, "operations_removed": opsRemoved,
-		"targets_added": added, "targets_removed": removed, "targets_changed": changed,
-		"routing_policy_changed": !SamePolicy(from.Policy, to.Policy), "routing_policy_before": policyOrDefault(from.Policy), "routing_policy_after": policyOrDefault(to.Policy),
-		"fidelity_changed": !bytes.Equal(bytes.TrimSpace(from.Fidelity), bytes.TrimSpace(to.Fidelity)), "fidelity_before": json.RawMessage(from.Fidelity), "fidelity_after": json.RawMessage(to.Fidelity),
-		"behavior_changed": !sameBehavior(from.Behavior, to.Behavior), "behavior_before": behaviorJSON(map[string]any{}, from.Behavior), "behavior_after": behaviorJSON(map[string]any{}, to.Behavior),
+	return httpkit.OK(revisionDiffView{
+		FromRevision: from.Revision, ToRevision: to.Revision,
+		SlugChanged: from.Slug != to.Slug, TimeoutChanged: from.OverallTimeoutMS != to.OverallTimeoutMS, MaxAttemptsChanged: from.MaxAttempts != to.MaxAttempts,
+		OperationsAdded: opsAdded, OperationsRemoved: opsRemoved,
+		TargetsAdded: added, TargetsRemoved: removed, TargetsChanged: changed,
+		RoutingPolicyChanged: !SamePolicy(from.Policy, to.Policy), RoutingPolicyBefore: policyOrDefault(from.Policy), RoutingPolicyAfter: policyOrDefault(to.Policy),
+		FidelityChanged: !bytes.Equal(bytes.TrimSpace(from.Fidelity), bytes.TrimSpace(to.Fidelity)), FidelityBefore: json.RawMessage(from.Fidelity), FidelityAfter: json.RawMessage(to.Fidelity),
+		BehaviorChanged: !sameBehavior(from.Behavior, to.Behavior), BehaviorBefore: decodeBehaviorView(from.Behavior), BehaviorAfter: decodeBehaviorView(to.Behavior),
 	}), nil
 }
 

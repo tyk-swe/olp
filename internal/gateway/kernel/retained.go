@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"net/http"
@@ -85,15 +86,14 @@ func (s *Server) ListedResourcePage(owner, param string, limit int, token string
 			return nil, "", fault.InvalidRequest("invalid_value", "The continuation cursor is invalid.", &param)
 		}
 		stamp, id, ok := strings.Cut(string(decoded), "|")
-		if !ok {
-			anchor = resources.ListCursor{ID: stamp}
-		} else {
-			createdAt, err := time.Parse(time.RFC3339Nano, stamp)
-			if err != nil || id == "" {
-				return nil, "", fault.InvalidRequest("invalid_value", "The continuation cursor is invalid.", &param)
-			}
-			anchor = resources.ListCursor{ID: id, CreatedAt: &createdAt}
+		if !ok || id == "" {
+			return nil, "", fault.InvalidRequest("invalid_value", "The continuation cursor is invalid.", &param)
 		}
+		createdAt, err := time.Parse(time.RFC3339Nano, stamp)
+		if err != nil {
+			return nil, "", fault.InvalidRequest("invalid_value", "The continuation cursor is invalid.", &param)
+		}
+		anchor = resources.ListCursor{ID: id, CreatedAt: &createdAt}
 	}
 	page, next, pageErr := listedResourcePage(limit, anchor, fetch, authorize)
 	if pageErr != nil || next.ID == "" || len(page) > 0 && page[len(page)-1].ID == next.ID {
@@ -441,4 +441,18 @@ func tighterRetainedCost(old, current *string) *string {
 		return old
 	}
 	return current
+}
+
+func RetainedFileOperation(r *resources.Resource) string {
+	var meta struct {
+		Operation string `json:"file_operation"`
+	}
+	if r != nil && json.Unmarshal(r.Metadata, &meta) == nil && slices.Contains([]string{"fine_tuning", "vector_store", "eval", "generation"}, meta.Operation) {
+		return meta.Operation
+	}
+	return "batch"
+}
+
+func SamePin(a, b *resources.Resource) bool {
+	return a.ProviderID == b.ProviderID && a.ProviderRevisionID == b.ProviderRevisionID && a.TargetID == b.TargetID && a.SlotID == b.SlotID && sameCredential(a.CredentialID, b.CredentialID)
 }

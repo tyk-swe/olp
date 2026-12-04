@@ -1,4 +1,4 @@
-package kernel
+package workflow
 
 import (
 	"bytes"
@@ -13,75 +13,73 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type responseMCPTool struct {
+type ResponseMCPTool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema"`
 }
 
-type responseMCPError struct {
+type ResponseMCPError struct {
 	Type    string          `json:"type"`
 	Content json.RawMessage `json:"content"`
 }
 
-func (x *Call) responseMCPContractCertified() bool {
-	if len(x.facts) == 0 {
-		return false
-	}
-	provider, ok := x.Snapshot().FindProvider(x.facts[len(x.facts)-1].ProviderID)
-	if !ok || provider.Plugin != nil {
+func ResponseMCPContractCertified(provider routing.Provider) bool {
+	if provider.Plugin != nil {
 		return false
 	}
 	profile, err := connectors.LookupProfile(provider.ProfileID, provider.ProfileRevision)
 	return err == nil && profile.ID == "openai-responses" && profile.Revision == connectors.ProfileRevision && provider.Kind == profile.Kind
 }
 
-type responseMCPItem struct {
+type ResponseMCPItem struct {
 	Type        string             `json:"type"`
 	ID          string             `json:"id"`
 	ServerLabel string             `json:"server_label"`
-	Tools       *[]responseMCPTool `json:"tools,omitempty"`
+	Tools       *[]ResponseMCPTool `json:"tools,omitempty"`
 	Name        string             `json:"name,omitempty"`
 	Arguments   string             `json:"arguments,omitempty"`
 	Output      string             `json:"output,omitempty"`
 	Status      string             `json:"status,omitempty"`
-	Error       *responseMCPError  `json:"error,omitempty"`
+	Error       *ResponseMCPError  `json:"error,omitempty"`
 }
 
-func responseMCPCall(tool WorkflowTool, call wire.ToolCall, result json.RawMessage) (responseMCPItem, error) {
+func responseMCPCall(tool Tool, call wire.ToolCall, result json.RawMessage) (ResponseMCPItem, error) {
 	var outcome struct {
 		IsError bool            `json:"isError"`
 		Content json.RawMessage `json:"content"`
 	}
 	if err := json.Unmarshal(result, &outcome); err != nil {
-		return responseMCPItem{}, err
+		return ResponseMCPItem{}, err
 	}
 	if outcome.IsError {
-		return responseMCPItem{Type: "mcp_call", ID: "mcp_" + uuid.NewString(), ServerLabel: tool.ToolsetID, Name: call.Name, Arguments: call.Arguments, Status: "failed", Error: &responseMCPError{Type: "mcp_tool_execution_error", Content: outcome.Content}}, nil
+		return ResponseMCPItem{Type: "mcp_call", ID: "mcp_" + uuid.NewString(), ServerLabel: tool.ToolsetID, Name: call.Name, Arguments: call.Arguments, Status: "failed", Error: &ResponseMCPError{Type: "mcp_tool_execution_error", Content: outcome.Content}}, nil
 	}
-	return responseMCPItem{Type: "mcp_call", ID: "mcp_" + uuid.NewString(), ServerLabel: tool.ToolsetID, Name: call.Name, Arguments: call.Arguments, Output: string(result), Status: "completed"}, nil
+	return ResponseMCPItem{Type: "mcp_call", ID: "mcp_" + uuid.NewString(), ServerLabel: tool.ToolsetID, Name: call.Name, Arguments: call.Arguments, Output: string(result), Status: "completed"}, nil
 }
 
-func responseMCPListings(toolsets []string, tools []WorkflowTool) []responseMCPItem {
-	return slices.Collect(func(yield func(responseMCPItem) bool) {
+func responseMCPListings(toolsets []string, tools []Tool) []ResponseMCPItem {
+	return slices.Collect(func(yield func(ResponseMCPItem) bool) {
 		for _, id := range toolsets {
-			listed := append([]responseMCPTool{}, slices.Collect(func(yieldTool func(responseMCPTool) bool) {
+			listed := append([]ResponseMCPTool{}, slices.Collect(func(yieldTool func(ResponseMCPTool) bool) {
 				for _, tool := range tools {
-					if tool.ToolsetID == id && !yieldTool(responseMCPTool{Name: tool.Definition.Alias, Description: tool.Definition.Description, InputSchema: tool.Definition.InputSchema}) {
+					if tool.ToolsetID == id && !yieldTool(ResponseMCPTool{Name: tool.Definition.Alias, Description: tool.Definition.Description, InputSchema: tool.Definition.InputSchema}) {
 						return
 					}
 				}
 			})...)
-			if !yield(responseMCPItem{Type: "mcp_list_tools", ID: "mcpl_" + uuid.NewString(), ServerLabel: id, Tools: &listed}) {
+			if !yield(ResponseMCPItem{Type: "mcp_list_tools", ID: "mcpl_" + uuid.NewString(), ServerLabel: id, Tools: &listed}) {
 				return
 			}
 		}
 	})
 }
 
-func projectResponseMCPItems(body []byte, items []responseMCPItem, maxBytes int64) ([]byte, error) {
+func projectResponseMCPItems(body []byte, items []ResponseMCPItem, maxBytes int64) ([]byte, error) {
 	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: int(maxBytes)})
 	if err != nil {
 		return nil, err
@@ -111,7 +109,7 @@ func projectResponseMCPItems(body []byte, items []responseMCPItem, maxBytes int6
 		return nil, err
 	}
 	if int64(len(result.Bytes())) > maxBytes {
-		return nil, ErrResponseTooLarge
+		return nil, providerinvoke.ErrResponseTooLarge
 	}
 	return result.Bytes(), nil
 }
@@ -120,7 +118,7 @@ type responseMCPStreamEvent struct {
 	Type           string          `json:"type"`
 	SequenceNumber int             `json:"sequence_number"`
 	OutputIndex    int             `json:"output_index"`
-	Item           responseMCPItem `json:"item"`
+	Item           ResponseMCPItem `json:"item"`
 }
 
 func responseMCPFrameChanges(source oif.Document, kind string, sequence, offset int, terminal []byte) ([]oif.Change, error) {
@@ -143,7 +141,7 @@ func responseMCPTerminalChange(kind string, terminal []byte) []oif.Change {
 	return []oif.Change{{Pointer: "/response", Value: string(terminal), Origin: oif.ExplicitTransform, Reason: "gateway MCP output"}}
 }
 
-func projectResponseMCPFrames(raw []byte, items []responseMCPItem, maxEvent int, maxBytes int64) ([]byte, error) {
+func projectResponseMCPFrames(raw []byte, items []ResponseMCPItem, maxEvent int, maxBytes int64) ([]byte, error) {
 	final, err := openai.Aggregate(wire.Responses, bytes.NewReader(raw), maxEvent, int(maxBytes))
 	if err != nil {
 		return nil, err
@@ -158,7 +156,7 @@ func projectResponseMCPFrames(raw []byte, items []responseMCPItem, maxEvent int,
 	write := func(frame sse.Frame) error {
 		encoded := frame.Encode()
 		if len(frame.Data) > maxEvent || int64(out.Len()+len(encoded)) > maxBytes {
-			return ErrResponseTooLarge
+			return providerinvoke.ErrResponseTooLarge
 		}
 		_, err := out.Write(encoded)
 		return err

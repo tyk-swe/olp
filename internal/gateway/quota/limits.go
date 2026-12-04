@@ -20,13 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-// Admission enforces the budgets every replica shares through Valkey: the API
-// key limits before a request is served, and the provider connection and
-// credential slot quotas before each attempt leaves this gateway. A nil
-// *Admission means no limiter was configured at all, which admits keys and
-// targets that bound nothing and fails everything else closed.
 type Admission struct {
-	// CostAccountingReady checks shared loss evidence before cost admission.
 	CostAccountingReady         func(context.Context) error
 	PendingCostAccountingReady  func(context.Context, string) error
 	PendingCostOwnersReady      func(context.Context, []string) error
@@ -42,16 +36,10 @@ type Admission struct {
 	weeklyBudgetRejections      atomic.Int64
 }
 
-// NewAdmission binds a limiter to the outage policy of the installation. The
-// policy is read per decision so an operator can change it without a restart;
-// a nil policy fails closed.
 func NewAdmission(limiter *admission.Limiter, shared *fleet.State, policy func() admission.OutagePolicy, log *slog.Logger) *Admission {
 	return &Admission{limiter: limiter, fleet: shared, policy: policy, log: log}
 }
 
-// FailOpenTotal counts the requests admitted without a reservation because the
-// limiter could not answer and the installation chose to fail open. It is the
-// source of the olp_limits_fail_open_total metric.
 func (a *Admission) FailOpenTotal() int64 {
 	if a == nil {
 		return 0
@@ -59,8 +47,6 @@ func (a *Admission) FailOpenTotal() int64 {
 	return a.failOpen.Load()
 }
 
-// BudgetRejections counts the requests a cost budget rejected in the given
-// window. It is the source of the olp_key_budget_rejections_total metric.
 func (a *Admission) BudgetRejections(dimension limits.Dimension) int64 {
 	if a == nil {
 		return 0
@@ -76,9 +62,6 @@ func (a *Admission) BudgetRejections(dimension limits.Dimension) int64 {
 	return 0
 }
 
-// RecordRejection counts the windows Prometheus reports. Rate and concurrency
-// rejections are per-request churn; cost budget rejections are the durable
-// evidence that a budget stopped spend.
 func (a *Admission) RecordRejection(dimension limits.Dimension) {
 	switch dimension {
 	case limits.DimensionDailyCost:
@@ -91,14 +74,8 @@ func (a *Admission) RecordRejection(dimension limits.Dimension) {
 }
 
 const (
-	// ReserveTimeout bounds one admission decision. A limiter that cannot
-	// answer this quickly is an outage, not a slow allow.
-	ReserveTimeout = time.Second
-	// coordinationTimeout bounds the cooldown reads and writes that are
-	// advisory: the request proceeds either way.
-	coordinationTimeout = 250 * time.Millisecond
-	// maxConcurrencyRetryHint caps the wait suggested for a concurrency
-	// rejection, which clears as soon as any in-flight request finishes.
+	ReserveTimeout          = time.Second
+	coordinationTimeout     = 250 * time.Millisecond
 	maxConcurrencyRetryHint = 5 * time.Second
 )
 
@@ -113,21 +90,14 @@ func (a *Admission) Logger() *slog.Logger {
 	return a.log
 }
 
-// LimitsUnavailable is the terminal answer when a budget that must be enforced
-// cannot be consulted.
 func LimitsUnavailable() *fault.Error {
 	return fault.ServerError(http.StatusServiceUnavailable, "distributed_limits_unavailable", "Request limits cannot be enforced right now; retry shortly.")
 }
 
-// RateLimited renders the rejection a shared budget produced. estimate says a
-// cost budget refused the request although it is not spent: the request's own
-// estimated cost does not fit beside what is accrued and in flight.
 func RateLimited(dimension limits.Dimension, retryAfter time.Duration, estimate bool) *fault.Error {
 	return RateLimitedBasis(dimension, retryAfter, estimate, limits.BasisCost)
 }
 
-// RateLimitedBasis is RateLimited for a refusal under an owner's basis: a
-// charge-basis budget names its measure.
 func RateLimitedBasis(dimension limits.Dimension, retryAfter time.Duration, estimate bool, basis limits.Basis) *fault.Error {
 	code, message := "rate_limit_exceeded", "The API key rate limit was exceeded."
 	switch dimension {
@@ -142,10 +112,6 @@ func RateLimitedBasis(dimension limits.Dimension, retryAfter time.Duration, esti
 	case limits.DimensionConcurrency:
 		message = "The API key concurrency limit was exceeded."
 	case limits.DimensionDailyCost, limits.DimensionWeeklyCost, limits.DimensionMonthlyCost:
-		// Both budgets keep one code. An exhausted budget says why spend a
-		// dashboard reports as under the limit can still exhaust it: an attempt
-		// nobody could price is charged nothing. A budget with room left says it
-		// is the request that does not fit, which is what a client can change.
 		code = "budget_exhausted"
 		budgetKind := "cost budget"
 		if basis == limits.BasisCharge {
@@ -166,10 +132,6 @@ func RateLimitedBasis(dimension limits.Dimension, retryAfter time.Duration, esti
 	}
 }
 
-// retryHint bounds the wait advertised to the caller. A concurrency slot frees
-// as soon as one in-flight request ends, so the lease TTL it reports would
-// send a client away for far longer than it needs to wait, and every hint is
-// at least a second because the header carries whole seconds.
 func retryHint(dimension limits.Dimension, retryAfter time.Duration) time.Duration {
 	if dimension == limits.DimensionConcurrency {
 		retryAfter = min(retryAfter, maxConcurrencyRetryHint)
@@ -177,12 +139,6 @@ func retryHint(dimension limits.Dimension, retryAfter time.Duration) time.Durati
 	return max(retryAfter, time.Second)
 }
 
-// keyRequest describes the API key budgets as one admission decision. It is the
-// one reservation whose allowance the caller is told, in the rate-limit headers,
-// so it is the one that asks the rate script to state it: the quotas of a
-// provider are not the caller's, and are answered with the decision alone. The
-// surface the caller speaks may have no such headers, and then admission clears
-// the request for the allowance, which nothing would write.
 func keyRequest(authority keyauthority.Authority, estimate int64, ttl time.Duration) admission.Request {
 	policy := authority.Policy
 	return admission.Request{
@@ -214,18 +170,10 @@ func groupRequest(authority *keyauthority.Authority, estimate int64, ttl time.Du
 	return &request
 }
 
-// ReserveKey admits one request against the API key budgets. A nil lease with
-// a nil error admits the request without one: either the key bounds nothing,
-// or the limiter is unreachable and the installation chose to fail open. The
-// surface is the one the caller speaks, whose headers report the key's allowance
-// if it has any.
 func (a *Admission) ReserveKey(ctx context.Context, authority keyauthority.Authority, surface string, estimate int64, ttl time.Duration, route ...string) (*admission.Lease, *fault.Error) {
 	return a.ReserveKeyCosted(ctx, &authority, surface, estimate, ttl, CostReservation{}, route...)
 }
 
-// ReserveKeyCosted applies all configured caller boundaries and attaches their
-// leases for one settlement. Every refusal refunds earlier reservations. The
-// optional route identifies the ingress route for per-key route policy.
 func (a *Admission) ReserveKeyCosted(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route ...string) (*admission.Lease, *fault.Error) {
 	if authority.DelegationAgentLimits == nil && keyBoundariesOnly(authority) && authority.BudgetGroupID == nil && !keyHasHardLimits(&authority.Policy) {
 		return nil, nil
@@ -277,8 +225,6 @@ func (a *Admission) reserveKeyWithLimits(ctx context.Context, authority *keyauth
 }
 
 func (a *Admission) reserveCallerLimits(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, named string, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
-	// Every cost boundary checks shared accounting evidence just before it
-	// spends against it, once per request, so keys without budgets stay free.
 	if keyBoundariesOnly(authority) {
 		return a.reserveKeyAndGroup(ctx, authority, surface, estimate, ttl, hold, tracker)
 	}
@@ -318,8 +264,6 @@ func (a *Admission) reserveCallerLimits(ctx context.Context, authority *keyautho
 	return lease, nil
 }
 
-// checkCostAccountingOnce runs the shared accounting check the first time a
-// request's cost boundary needs it.
 func (a *Admission) checkCostAccountingOnce(ctx context.Context, checked *bool) *fault.Error {
 	if *checked {
 		return nil
@@ -340,15 +284,10 @@ func (a *Admission) CheckCostAccounting(ctx context.Context) *fault.Error {
 	return nil
 }
 
-// Known accepted generations have a durable owner even when their final usage
-// has not arrived. A newly enabled cost budget cannot assume that work cost zero.
 func (a *Admission) CheckPendingCostAccounting(ctx context.Context, owner string) *fault.Error {
 	return a.CheckPendingCostOwners(ctx, []string{owner})
 }
 
-// keyBoundariesOnly reports whether an authority configures no aggregate,
-// end-user or route boundary, as most keys do, so that admission skips
-// straight to the key and its group.
 func keyBoundariesOnly(authority *keyauthority.Authority) bool {
 	return authority.InstallationBudget == nil && authority.OrganizationBudget == nil && authority.ProjectBudget == nil && len(authority.ProjectAttributionBudgets) == 0 &&
 		authority.Policy.EndUserPolicy == nil && authority.ProjectEndUserPolicy == nil && len(authority.Policy.RouteLimits) == 0
@@ -396,12 +335,9 @@ func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthor
 		group = lease
 	}
 	if !keyHasHardLimits(&authority.Policy) {
-		// Nothing to enforce, so nothing to store: a key without hard limits
-		// reaches Valkey only for the group it belongs to.
 		return group, nil
 	}
 	stated := keyRequest(*authority, estimate, ttl)
-	// A surface whose SDKs read no rate-limit headers is not answered an allowance nothing would write.
 	request := hold.On(admission.Request{Lookup: stated.Lookup, LeaseTTL: ttl, Cost: stated.Cost, Rate: reporting(stated.Rate, fault.ReportsRate(surface))})
 	if request.Rate.TokensPerMinute != nil {
 		if e := tracker.checkToken(ctx, a, authority.ID); e != nil {
@@ -423,8 +359,6 @@ func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthor
 		return nil, LimitsUnavailable()
 	}
 	if request.Rate.TokensPerMinute != nil && estimate > *request.Rate.TokensPerMinute {
-		// No window will ever hold this request: answer now rather than make
-		// the caller retry into a limit it cannot satisfy.
 		SettleKey(ctx, group, false, nil, a.Logger())
 		return nil, fault.InvalidRequest("request_exceeds_token_limit", "This request needs more tokens than the API key tokens per minute limit allows.", nil)
 	}
@@ -438,9 +372,6 @@ func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthor
 	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
 		a.RecordRejection(exceeded.Dimension)
 		SettleKey(ctx, group, false, nil, a.Logger())
-		// Only the key's own request and token limits state an allowance, and
-		// only its rejection reports it: a budget group has none, and the quota
-		// of a provider is not the caller's.
 		e := RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
 		e.Rate = exceeded.Rate
 		return nil, e
@@ -449,15 +380,9 @@ func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthor
 		SettleKey(ctx, group, false, nil, a.Logger())
 		return nil, e
 	}
-	// Failing open admits the request without the key's own reservation, but the
-	// group's was taken and still has to be settled.
 	return group, nil
 }
 
-// Outage decides what happens to a request whose budgets cannot be consulted.
-// Spending against an unknown balance can never be undone, so a cost budget
-// always fails closed; rate and concurrency limits follow the policy the
-// installation configured.
 func (a *Admission) Outage(keyID string, costBudget bool, cause error) *fault.Error {
 	var service *limits.ServiceError
 	if !errors.As(cause, &service) || costBudget || a == nil || a.policy == nil || a.policy() != admission.FailOpen {
@@ -490,16 +415,10 @@ func SettleLease(ctx context.Context, lease *admission.Lease, dispatched bool, u
 
 const maxEstimate = estimate.MaxTokens
 
-// KeyReservationEstimate covers every upstream attempt the route may dispatch.
-// Settlement charges every attempt, including a conservative estimate when an
-// upstream may have billed work without reporting usage, so admission must hold
-// the same worst-case capacity before any provider is called.
 func KeyReservationEstimate(perAttempt int64, attempts int) int64 {
 	return multiplyBounded(perAttempt, int64(max(attempts, 1)))
 }
 
-// SettledAttemptTokens preserves a reservation's estimate when native counters
-// are partial. nil leaves an undisclosed target's existing estimate standing.
 func SettledAttemptTokens(fact *events.AttemptFact, estimate int64) *int64 {
 	if fact == nil {
 		return nil
@@ -511,9 +430,6 @@ func SettledAttemptTokens(fact *events.AttemptFact, estimate int64) *int64 {
 	return actual
 }
 
-// multiplyBounded and AddBounded saturate at the largest integer the limiter
-// accepts, so an absurd request is rejected as too large for the key's window
-// rather than failing the reservation as malformed.
 func multiplyBounded(a, b int64) int64 {
 	if a > maxEstimate/b {
 		return maxEstimate
@@ -528,9 +444,6 @@ func AddBounded(a, b int64) int64 {
 	return a + b
 }
 
-// TotalTokens is the usage an attempt disclosed, as one number to reconcile a
-// token reservation against. Providers that report only the two halves are
-// summed; a provider that reported nothing leaves the estimate standing.
 func TotalTokens(usage *wire.Usage) *int64 {
 	if usage == nil {
 		return nil
@@ -538,16 +451,11 @@ func TotalTokens(usage *wire.Usage) *int64 {
 	if usage.InputTokens < 0 || usage.OutputTokens < 0 {
 		return nil
 	}
-	// Do not overflow before saturating, or trust a contradictory smaller
-	// total over the input and output the same response reported.
 	total := AddBounded(min(usage.InputTokens, maxEstimate), min(usage.OutputTokens, maxEstimate))
 	total = max(total, min(usage.TotalTokens, maxEstimate))
 	return &total
 }
 
-// share is the part of a divided quota the request's admission class may
-// hold, or the zero Share for an undivided one. A request without a class is
-// a normal one.
 func share(supply routing.Supply, priority string) admission.Share {
 	if !supply.Shared() {
 		return admission.Share{}

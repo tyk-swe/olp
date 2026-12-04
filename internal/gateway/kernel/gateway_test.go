@@ -443,8 +443,9 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 		mux := bedrockMux(t, h)
 		var source bytes.Buffer
 		for _, frame := range []*eventstream.Message{
-			bedrockMetadata(`{"usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5}}`),
+			bedrockEvent(t, "messageStart", map[string]any{"role": "assistant"}),
 			bedrockEvent(t, "messageStop", map[string]string{"stopReason": "end_turn"}),
+			bedrockMetadata(`{"usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5}}`),
 		} {
 			if err := eventstream.NewEncoder().Encode(&source, *frame); err != nil {
 				t.Fatal(err)
@@ -465,11 +466,11 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 			t.Fatalf("terminal envelopes=%d, want 1", len(h.sink.envs))
 		}
 		env := h.sink.envs[0]
-		if env.Outcome != "cancelled" || env.ErrorClass != "client_delivery_failed" || !env.Committed || len(env.Attempts) != 1 {
+		if env.Outcome != "cancelled" || env.ErrorClass != "client_cancelled" || !env.Committed || len(env.Attempts) != 1 {
 			t.Fatalf("terminal envelope=%+v", env)
 		}
 		attempt := env.Attempts[0]
-		if attempt.Class != ClassSuccess || !attempt.UsageComplete || attempt.Usage == nil || attempt.Usage.InputTokens != 2 || attempt.Usage.OutputTokens != 3 {
+		if attempt.Class != ClassCancelled || !attempt.UsageComplete || attempt.Usage == nil || attempt.Usage.InputTokens != 2 || attempt.Usage.OutputTokens != 3 {
 			t.Fatalf("validated provider result was lost: %+v", attempt)
 		}
 	})
@@ -479,8 +480,11 @@ type bedrockFrameWriter struct {
 	*httptest.ResponseRecorder
 }
 
+func (w *bedrockFrameWriter) SetReadDeadline(time.Time) error  { return nil }
+func (w *bedrockFrameWriter) SetWriteDeadline(time.Time) error { return nil }
+
 func (w *bedrockFrameWriter) Write(body []byte) (int, error) {
-	if bytes.Contains(body, []byte("messageStop")) {
+	if bytes.Contains(body, []byte("metadata")) {
 		return 0, io.ErrClosedPipe
 	}
 	return w.ResponseRecorder.Write(body)

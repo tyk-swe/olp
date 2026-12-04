@@ -31,10 +31,9 @@ type CreationResult struct {
 }
 
 type Submission struct {
-	Operation    string
-	Key          string
-	Digest       []byte
-	LegacyDigest []byte
+	Operation string
+	Key       string
+	Digest    []byte
 }
 
 type lifecycleAction uint8
@@ -200,7 +199,7 @@ func lookupLifecycle(ctx context.Context, query resourceRowQuerier, owner string
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(priorDigest, digest) && !bytes.Equal(priorDigest, submission.LegacyDigest) {
+	if !bytes.Equal(priorDigest, digest) {
 		return nil, ErrSubmissionConflict
 	}
 	return scan(query.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources WHERE id=$1 AND api_key_id=$2`, id, owner))

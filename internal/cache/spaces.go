@@ -11,6 +11,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
@@ -42,6 +43,8 @@ type Store struct {
 	Auth         *secrets.AuthKey
 	Installation string
 	Now          func() time.Time
+
+	knownVectorIndexes sync.Map
 }
 
 type Space struct {

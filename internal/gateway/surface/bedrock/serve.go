@@ -23,21 +23,22 @@ type turn struct {
 	r         *http.Request
 	x         *kernel.Call
 	authority keyauthority.Authority
-	operation string
 	mode      string
 	upstream  string
 }
 
 func (t turn) refuse(e *fault.Error) { t.kernel.Refuse(t.x, t.w, e) }
 
-func (s surface) serve(w http.ResponseWriter, r *http.Request, family wire.Format, operation, mode, upstreamOp string) {
-	x := s.kernel.SessionCall(w, r, family, mode)
-	authority, ok := s.kernel.EnterCall(w, r, x, s.kernel.Gate.BedrockAuthenticate)
+func (s surface) serve(w http.ResponseWriter, r *http.Request, mode, upstreamOp string) {
+	x := s.kernel.SessionCall(w, r, wire.BedrockInvoke, mode)
+	authority, ok := s.kernel.EnterCall(w, r, x, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
+		return s.kernel.Gate.Authenticate(r, "inference")
+	})
 	if !ok {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	t := turn{surface: s, w: w, r: r, x: x, authority: authority, operation: operation, mode: mode, upstream: upstreamOp}
+	t := turn{surface: s, w: w, r: r, x: x, authority: authority, mode: mode, upstream: upstreamOp}
 	route, e := t.route()
 	if e != nil {
 		t.refuse(e)
@@ -48,8 +49,6 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request, family wire.Forma
 		t.refuse(e)
 		return
 	}
-	// Bedrock inference is metered like any other generation: the request
-	// size bounds the reservation and the reported usage settles it.
 	x.SizedBody(len(body))
 	defer s.kernel.SettleCaps(r.Context(), x)
 	pin, e := t.pin(route)
@@ -64,9 +63,6 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request, family wire.Forma
 		return
 	}
 	defer cancel()
-	if operation == "generation" {
-		s.kernel.ObserveAdmittedGeneration(x, authority)
-	}
 	t.answer(ctx, pin, body)
 }
 
@@ -88,7 +84,7 @@ func (t turn) route() (*routing.Route, *fault.Error) {
 	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
-	if !slices.Contains(route.Operations, t.operation) {
+	if !slices.Contains(route.Operations, "bedrock_invoke") {
 		return nil, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow this operation.", nil)
 	}
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
@@ -98,8 +94,8 @@ func (t turn) route() (*routing.Route, *fault.Error) {
 }
 
 func (t turn) pin(route *routing.Route) (*kernel.Pin, *fault.Error) {
-	return t.kernel.SelectPinSurface(t.r.Context(), t.x, route, t.operation, "bedrock", t.mode, func(provider *routing.Provider, model string) bool {
-		return qualified(provider, model, t.operation, t.mode)
+	return t.kernel.SelectPinSurface(t.r.Context(), t.x, route, "bedrock_invoke", "bedrock", t.mode, func(provider *routing.Provider, model string) bool {
+		return qualified(provider, model, "bedrock_invoke", t.mode)
 	})
 }
 
@@ -141,7 +137,7 @@ func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
 		t.refuse(fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read."))
 		return
 	}
-	if e := validateResult(resp.Exchange, pin, t.upstream, result); e != nil {
+	if e := validateInvoke(resp.Exchange, pin.Provider.Connector().Model(pin.Model), result); e != nil {
 		t.refuse(e)
 		return
 	}

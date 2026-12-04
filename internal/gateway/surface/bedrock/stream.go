@@ -35,22 +35,6 @@ func bedrockErrorBody(body []byte) *wire.UpstreamError {
 	return &wire.UpstreamError{Type: "upstream_error", Code: code, Message: encodedWire.Message}
 }
 
-func validateResult(exchange *kernel.PinnedExchange, p *kernel.Pin, upstreamOp string, body []byte) *fault.Error {
-	model := p.Provider.Connector().Model(p.Model)
-	switch upstreamOp {
-	case "converse":
-		completion, err := protocols.Decode(wire.Bedrock, wire.Bedrock, body, model, "")
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed Converse response.")
-		}
-		exchange.ObserveUsage(completion.Usage, completion.Usage != nil)
-		return nil
-	case "invoke":
-		return validateInvoke(exchange, model, body)
-	}
-	return nil
-}
-
 func validateInvoke(exchange *kernel.PinnedExchange, model string, body []byte) *fault.Error {
 	switch {
 	case strings.Contains(model, "anthropic.claude"):

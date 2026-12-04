@@ -65,7 +65,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	}
 	resp, failure := s.kernel.PinnedDo(ctx, x, p, method, endpoint, body, "application/json")
 	if failure != nil {
-		return s.kernel.StoredResponseUpstreamError(ctx, res.ID, failure)
+		return s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
 	defer resp.Body.Close()
 
@@ -106,7 +106,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	resp.Exchange.Complete(kernel.ClassSuccess)
 	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 	defer stopCommit()
-	if e := s.kernel.ApplyResponseObservation(commitCtx, res.ID, observation); e != nil {
+	if e := s.applyResponseObservation(commitCtx, res.ID, observation); e != nil {
 		return e
 	}
 	nativeStatus := observation.Status
@@ -164,7 +164,7 @@ func (s surface) getResponse(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		if stream {
-			return s.kernel.StreamStoredResponse(ctx, w, x, res, p, query)
+			return s.streamStoredResponse(ctx, w, x, res, p, query)
 		}
 		return s.responseUpstream(ctx, x, res, p, http.MethodGet, "/"+url.PathEscape(res.UpstreamID), nil, w, query)
 	})
@@ -229,7 +229,7 @@ func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 		}
 		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if failure != nil {
-			return s.kernel.StoredResponseUpstreamError(ctx, res.ID, failure)
+			return s.storedResponseUpstreamError(ctx, res.ID, failure)
 		}
 		defer resp.Body.Close()
 

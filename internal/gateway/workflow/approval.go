@@ -1,4 +1,4 @@
-package kernel
+package workflow
 
 import (
 	"bytes"
@@ -12,21 +12,21 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/providerinvoke"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-type workflowPauseCall struct {
+type PauseCall struct {
 	ServerLabel string          `json:"server_label,omitempty"`
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
 	Arguments   json.RawMessage `json:"arguments"`
 }
 
-type workflowApprovalItem struct {
+type ApprovalItem struct {
 	Type        string `json:"type"`
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -34,19 +34,19 @@ type workflowApprovalItem struct {
 	Arguments   string `json:"arguments"`
 }
 
-type workflowPause struct {
-	ID                string                 `json:"id,omitempty"`
-	CreatedAt         int64                  `json:"created_at,omitempty"`
-	Model             string                 `json:"model,omitempty"`
-	Object            string                 `json:"object,omitempty"`
-	Status            string                 `json:"status,omitempty"`
-	Output            []workflowApprovalItem `json:"output,omitempty"`
-	Type              string                 `json:"type"`
-	ContinuationToken string                 `json:"continuation_token"`
-	Calls             []workflowPauseCall    `json:"calls"`
+type Pause struct {
+	ID                string         `json:"id,omitempty"`
+	CreatedAt         int64          `json:"created_at,omitempty"`
+	Model             string         `json:"model,omitempty"`
+	Object            string         `json:"object,omitempty"`
+	Status            string         `json:"status,omitempty"`
+	Output            []ApprovalItem `json:"output,omitempty"`
+	Type              string         `json:"type"`
+	ContinuationToken string         `json:"continuation_token"`
+	Calls             []PauseCall    `json:"calls"`
 }
 
-type workflowResumeState struct {
+type ResumeState struct {
 	RunLimits     limits.WorkflowBounds `json:"run_limits"`
 	PriorCost     string                `json:"prior_cost"`
 	CostKnown     bool                  `json:"cost_known"`
@@ -57,17 +57,17 @@ type workflowResumeState struct {
 	Iteration     int                   `json:"iteration"`
 	Calls         int                   `json:"calls"`
 	ResponseMCP   bool                  `json:"response_mcp"`
-	ResponseItems []responseMCPItem     `json:"response_items,omitempty"`
+	ResponseItems []ResponseMCPItem     `json:"response_items,omitempty"`
 	RecoveryCalls []string              `json:"recovery_calls,omitempty"`
 }
 
-type workflowResumeRequest struct {
+type ResumeRequest struct {
 	ContinuationToken string                     `json:"continuation_token"`
 	Arguments         map[string]json.RawMessage `json:"arguments"`
 	Approved          bool                       `json:"approved"`
 }
 
-func stripWorkflowApproval(parsed *wire.Request) (*wire.Request, json.RawMessage, error) {
+func StripApproval(parsed *wire.Request) (*wire.Request, json.RawMessage, error) {
 	raw := parsed.Field("olp_approval")
 	if len(raw) == 0 {
 		return parsed, nil, nil
@@ -76,35 +76,36 @@ func stripWorkflowApproval(parsed *wire.Request) (*wire.Request, json.RawMessage
 	return clean, raw, err
 }
 
-func (s *Server) prepareWorkflowResume(ctx context.Context, x *Call) *fault.Error {
-	raw := x.generation.approval
+func (e *Engine) PrepareResume(ctx context.Context, host Host, raw json.RawMessage) *fault.Error {
 	if len(raw) == 0 {
 		return nil
 	}
-	var request workflowResumeRequest
+	var request ResumeRequest
 	if json.Unmarshal(raw, &request) != nil || !request.Approved || request.ContinuationToken == "" || len(request.Arguments) == 0 {
 		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 	}
-	continuation, err := s.deps.WorkflowRuns.Continue(ctx, x.authority, request.ContinuationToken, x.workflow.transcript, request.Arguments, int(s.Config.MaxBodyBytes))
-	if err != nil || continuation.RouteRevisionID != x.named().RevisionID {
+	wf := host.Workflow()
+	continuation, err := e.Runs.Continue(ctx, host.Authority(), request.ContinuationToken, wf.Transcript, request.Arguments, int(e.MaxBodyBytes))
+	if err != nil || continuation.RouteRevisionID != host.Named().RevisionID {
 		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 	}
 	for _, approval := range continuation.Approvals {
-		if !slices.ContainsFunc(x.workflow.tools, func(tool WorkflowTool) bool {
+		if !slices.ContainsFunc(wf.Tools, func(tool Tool) bool {
 			return tool.ToolsetID == approval.Binding.ToolsetID && tool.RevisionID == approval.Binding.ToolsetRevisionID && tool.Definition.Alias == approval.Binding.ToolAlias
 		}) {
 			return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 		}
 	}
-	var state workflowResumeState
-	if json.Unmarshal(continuation.State, &state) != nil || state.Family != x.family || state.Completion == nil || state.Iteration < 0 || state.Iteration >= 31 || continuation.StartOrdinal < 0 || continuation.NextOrdinal < continuation.StartOrdinal || state.Calls < 0 || state.Calls > 128 || !state.RunLimits.Valid() || state.RunLimits.MaxIterations == nil || state.RunLimits.MaxToolCalls == nil || state.RunLimits.MaxDurationSeconds == nil || state.StartedAt.IsZero() {
+	var state ResumeState
+	if json.Unmarshal(continuation.State, &state) != nil || state.Family != host.Family() || state.Completion == nil || state.Iteration < 0 || state.Iteration >= 31 || continuation.StartOrdinal < 0 || continuation.NextOrdinal < continuation.StartOrdinal || state.Calls < 0 || state.Calls > 128 || !state.RunLimits.Valid() || state.RunLimits.MaxIterations == nil || state.RunLimits.MaxToolCalls == nil || state.RunLimits.MaxDurationSeconds == nil || state.StartedAt.IsZero() {
 		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 	}
 	priorCost, validCost := rates.ParseCost(state.PriorCost)
 	if !validCost {
 		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 	}
-	bounds := limits.ResolveWorkflowBounds(&state.RunLimits, x.named().RunLimits, x.authority.Policy.RunLimits, &x.generation.callerRunLimits)
+	callerLimits := host.CallerRunLimits()
+	bounds := limits.ResolveWorkflowBounds(&state.RunLimits, host.Named().RunLimits, host.Authority().Policy.RunLimits, &callerLimits)
 	if int64(state.Iteration)+1 >= *bounds.MaxIterations {
 		return fault.InvalidRequest("tool_iteration_limit", "The workflow reached its model iteration limit.", nil)
 	}
@@ -112,146 +113,132 @@ func (s *Server) prepareWorkflowResume(ctx context.Context, x *Call) *fault.Erro
 		return fault.InvalidRequest("tool_call_limit", "The workflow reached its tool call limit.", nil)
 	}
 	if bounds.MaxRunCost != nil && !state.CostKnown {
-		return workflowUnboundedCost()
+		return UnboundedCost()
 	}
-	x.generation.runLimits = bounds
-	x.workflow.priorCost = priorCost
-	x.workflow.unknownCost = !state.CostKnown
-	x.workflow.startedAt = state.StartedAt
-	deadline := state.StartedAt.Add(time.Duration(*bounds.MaxDurationSeconds) * time.Second)
-	if x.deadline.IsZero() || deadline.Before(x.deadline) {
-		x.deadline = deadline
-	}
-	x.workflowRecoveryCalls = state.RecoveryCalls
-	if x.deadline.IsZero() || continuation.ExpiresAt.Before(x.deadline) {
-		x.deadline = continuation.ExpiresAt
-	}
-	x.workflow.runID = continuation.RunID
-	x.workflow.ordinal = continuation.NextOrdinal
-	x.workflow.resumeStart = continuation.StartOrdinal
-	x.workflow.resume = &state
-	x.workflow.approvals = continuation.Approvals
-	x.workflow.responseMCP = x.workflow.responseMCP && state.ResponseMCP
-	if x.workflow.responseMCP {
-		x.workflow.responseItems = state.ResponseItems
+	host.SetRunLimits(bounds)
+	wf.PriorCost = priorCost
+	wf.UnknownCost = !state.CostKnown
+	wf.StartedAt = state.StartedAt
+	host.UpdateDeadline(state.StartedAt.Add(time.Duration(*bounds.MaxDurationSeconds) * time.Second))
+	host.SetRecoveryCalls(state.RecoveryCalls)
+	host.UpdateDeadline(continuation.ExpiresAt)
+	wf.RunID = continuation.RunID
+	wf.Ordinal = continuation.NextOrdinal
+	wf.ResumeStart = continuation.StartOrdinal
+	wf.Resume = &state
+	wf.Approvals = continuation.Approvals
+	wf.ResponseMCP = wf.ResponseMCP && state.ResponseMCP
+	if wf.ResponseMCP {
+		wf.ResponseItems = state.ResponseItems
 	} else {
-		x.workflow.responseItems = nil
+		wf.ResponseItems = nil
 	}
 	return nil
 }
 
-func (s *Server) callWorkflowTool(ctx context.Context, x *Call, authority keyauthority.Authority, tool WorkflowTool, call wire.ToolCall, identityOrdinal int) (json.RawMessage, error) {
-	if tool.Definition.Alias == recoveryToolName {
-		return s.recoverWorkflowContent(ctx, x, authority, call.ID, json.RawMessage(call.Arguments))
+func (e *Engine) callWorkflowTool(ctx context.Context, host Host, authority keyauthority.Authority, tool Tool, call wire.ToolCall, identityOrdinal int) (json.RawMessage, error) {
+	if tool.Definition.Alias == RecoveryToolName {
+		return e.recoverContent(ctx, host, authority, call.ID, json.RawMessage(call.Arguments))
 	}
-	callID := fmt.Sprintf("%s:%d:%s", x.workflow.runID, identityOrdinal, call.ID)
-	index := slices.IndexFunc(x.workflow.approvals, func(approval runs.WorkflowApproval) bool { return approval.CallID == call.ID })
+	wf := host.Workflow()
+	callID := fmt.Sprintf("%s:%d:%s", wf.RunID, identityOrdinal, call.ID)
+	index := slices.IndexFunc(wf.Approvals, func(approval runs.WorkflowApproval) bool { return approval.CallID == call.ID })
 	if index < 0 {
-		return s.deps.WorkflowTools.Call(ctx, authority, x.request.release, tool, x.workflow.runID, x.workflow.ordinal, callID, json.RawMessage(call.Arguments))
+		return e.Tools.Call(ctx, authority, host.Release(), tool, wf.RunID, wf.Ordinal, callID, json.RawMessage(call.Arguments))
 	}
-	return s.deps.WorkflowTools.CallApproved(ctx, authority, x.request.release, tool, x.workflow.runID, x.workflow.ordinal, callID, json.RawMessage(call.Arguments), x.workflow.approvals[index])
+	return e.Tools.CallApproved(ctx, authority, host.Release(), tool, wf.RunID, wf.Ordinal, callID, json.RawMessage(call.Arguments), wf.Approvals[index])
 }
 
-func (s *Server) pauseWorkflow(ctx context.Context, x *Call, completion *wire.Completion, iteration int) (*workflowPause, *fault.Error) {
+func (e *Engine) pauseWorkflow(ctx context.Context, host Host, completion *wire.Completion, iteration int) (*Pause, *fault.Error) {
+	wf := host.Workflow()
 	for _, call := range completion.ToolCalls {
-		index := slices.IndexFunc(x.workflow.tools, func(tool WorkflowTool) bool { return tool.Definition.Alias == call.Name })
+		index := slices.IndexFunc(wf.Tools, func(tool Tool) bool { return tool.Definition.Alias == call.Name })
 		if index < 0 || call.ID == "" || !json.Valid([]byte(call.Arguments)) {
 			return nil, fault.InvalidRequest("invalid_tool_call", "The model requested an unavailable tool or invalid arguments.", nil)
 		}
 	}
 	type candidate struct {
 		request runs.WorkflowApprovalCall
-		call    workflowPauseCall
+		call    PauseCall
 	}
 	candidates := slices.Collect(func(yield func(candidate) bool) {
 		for _, call := range completion.ToolCalls {
-			index := slices.IndexFunc(x.workflow.tools, func(tool WorkflowTool) bool { return tool.Definition.Alias == call.Name })
-			tool := x.workflow.tools[index]
+			index := slices.IndexFunc(wf.Tools, func(tool Tool) bool { return tool.Definition.Alias == call.Name })
+			tool := wf.Tools[index]
 			if tool.Definition.Classification == "read_only" {
 				continue
 			}
-			maxCost := func() string {
-				if tool.Definition.UnitPrice == nil {
-					return "0"
-				}
-				return *tool.Definition.UnitPrice
-			}()
+			maxCost := "0"
+			if tool.Definition.UnitPrice != nil {
+				maxCost = *tool.Definition.UnitPrice
+			}
 			if !yield(candidate{
 				request: runs.WorkflowApprovalCall{CallID: call.ID, ToolsetID: tool.ToolsetID, ToolsetRevisionID: tool.RevisionID, ToolAlias: call.Name, Arguments: json.RawMessage(call.Arguments), MaxCost: maxCost},
-				call:    workflowPauseCall{ID: call.ID, Name: call.Name, Arguments: json.RawMessage(call.Arguments), ServerLabel: tool.ToolsetID},
+				call:    PauseCall{ID: call.ID, Name: call.Name, Arguments: json.RawMessage(call.Arguments), ServerLabel: tool.ToolsetID},
 			}) {
 				return
 			}
 		}
 	})
-	requests := slices.Collect(func(yield func(runs.WorkflowApprovalCall) bool) {
-		for _, candidate := range candidates {
-			if !yield(candidate.request) {
-				return
-			}
-		}
-	})
-	if len(requests) == 0 {
+	if len(candidates) == 0 {
 		return nil, nil
 	}
-	calls := slices.Collect(func(yield func(workflowPauseCall) bool) {
-		for _, candidate := range candidates {
-			if !yield(candidate.call) {
-				return
-			}
-		}
+	requests := make([]runs.WorkflowApprovalCall, len(candidates))
+	calls := make([]PauseCall, len(candidates))
+	for i, c := range candidates {
+		requests[i], calls[i] = c.request, c.call
+	}
+	costKnown := host.ModelCostKnown() && !wf.UnknownCost && !host.HasUncertainFacts()
+	startedAt := wf.StartedAt
+	if startedAt.IsZero() {
+		startedAt = host.StartedAt()
+	}
+	priorCost := wf.PriorCost.Add(host.SettledCost()).Add(wf.ToolCost)
+	state, err := json.Marshal(ResumeState{
+		RunLimits: host.RunLimits(), PriorCost: priorCost.String(), CostKnown: costKnown, StartedAt: startedAt,
+		Family: host.Family(), Transcript: host.Parsed().Field(host.Family().WorkflowTranscriptField()),
+		Completion: completion, Iteration: iteration, Calls: wf.Calls,
+		ResponseMCP: wf.ResponseMCP, ResponseItems: wf.ResponseItems, RecoveryCalls: host.RecoveryCalls(),
 	})
-	_, modelCostKnown := x.responseCost()
-	costKnown := modelCostKnown && !x.workflow.unknownCost && !slices.ContainsFunc(x.facts, func(fact events.AttemptFact) bool {
-		return fact.BillingUncertain && !fact.UsageObserved
-	})
-	startedAt := func() time.Time {
-		if x.workflow.startedAt.IsZero() {
-			return x.request.startedAt
-		}
-		return x.workflow.startedAt
-	}()
-	priorCost := x.workflow.priorCost.Add(x.settledCost()).Add(x.workflow.toolCost)
-	state, err := json.Marshal(workflowResumeState{RunLimits: x.generation.runLimits, PriorCost: priorCost.String(), CostKnown: costKnown, StartedAt: startedAt, Family: x.family, Transcript: x.generation.parsed.Field(x.family.WorkflowTranscriptField()), Completion: completion, Iteration: iteration, Calls: x.workflow.calls, ResponseMCP: x.workflow.responseMCP, ResponseItems: x.workflow.responseItems, RecoveryCalls: x.workflowRecoveryCalls})
 	if err != nil {
 		return nil, fault.ServerError(503, "tool_approval_unavailable", "The approval could not be prepared.")
 	}
 	deadline, _ := ctx.Deadline()
-	token, err := s.deps.WorkflowRuns.Pause(ctx, x.authority, runs.WorkflowApprovalRequest{RunID: x.workflow.runID, RouteRevisionID: x.named().RevisionID, StartOrdinal: x.workflow.ordinal, Transcript: x.workflow.transcript, State: state, Calls: requests, ExpiresAt: deadline}, int(s.Config.MaxBodyBytes))
+	token, err := e.Runs.Pause(ctx, host.Authority(), runs.WorkflowApprovalRequest{
+		RunID: wf.RunID, RouteRevisionID: host.Named().RevisionID, StartOrdinal: wf.Ordinal,
+		Transcript: wf.Transcript, State: state, Calls: requests, ExpiresAt: deadline,
+	}, int(e.MaxBodyBytes))
 	if err != nil {
 		return nil, fault.ServerError(503, "tool_approval_unavailable", "The approval could not be prepared.")
 	}
-	if !x.workflow.responseMCP {
-		return &workflowPause{Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
+	if !wf.ResponseMCP {
+		return &Pause{Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
 	}
-	output := slices.Collect(func(yield func(workflowApprovalItem) bool) {
-		for _, call := range calls {
-			if !yield(workflowApprovalItem{Type: "mcp_approval_request", ID: call.ID, Name: call.Name, ServerLabel: call.ServerLabel, Arguments: string(call.Arguments)}) {
-				return
-			}
-		}
-	})
-	return &workflowPause{ID: "resp_" + x.request.accountingID(), CreatedAt: s.Now().Unix(), Model: x.named().Slug, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
+	output := make([]ApprovalItem, len(calls))
+	for i, call := range calls {
+		output[i] = ApprovalItem{Type: "mcp_approval_request", ID: call.ID, Name: call.Name, ServerLabel: call.ServerLabel, Arguments: string(call.Arguments)}
+	}
+	return &Pause{ID: "resp_" + host.AccountingID(), CreatedAt: e.Now().Unix(), Model: host.Named().Slug, Object: "response", Status: "incomplete", Output: output, Type: "tool_approval_required", ContinuationToken: token, Calls: calls}, nil
 }
 
-func workflowApprovalFrames(pause *workflowPause, maxEvent, maxResponse int) ([]byte, error) {
+func approvalFrames(pause *Pause, maxEvent, maxResponse int) ([]byte, error) {
 	// Frames must be buffered in order to enforce the response-size limit before delivery.
 	var output bytes.Buffer
 	sequence := 0
 	for index, item := range pause.Output {
 		for _, kind := range []string{"response.output_item.added", "response.output_item.done"} {
 			payload, err := json.Marshal(struct {
-				Type        string               `json:"type"`
-				Sequence    int                  `json:"sequence_number"`
-				OutputIndex int                  `json:"output_index"`
-				Item        workflowApprovalItem `json:"item"`
+				Type        string       `json:"type"`
+				Sequence    int          `json:"sequence_number"`
+				OutputIndex int          `json:"output_index"`
+				Item        ApprovalItem `json:"item"`
 			}{Type: kind, Sequence: sequence, OutputIndex: index, Item: item})
 			if err != nil || len(payload) > maxEvent {
-				return nil, ErrResponseTooLarge
+				return nil, providerinvoke.ErrResponseTooLarge
 			}
 			frame := sse.Frame{Event: &kind, Data: string(payload)}.Encode()
 			if output.Len()+len(frame) > maxResponse {
-				return nil, ErrResponseTooLarge
+				return nil, providerinvoke.ErrResponseTooLarge
 			}
 			output.Write(frame)
 			sequence++
@@ -259,16 +246,16 @@ func workflowApprovalFrames(pause *workflowPause, maxEvent, maxResponse int) ([]
 	}
 	kind := "response.incomplete"
 	payload, err := json.Marshal(struct {
-		Type     string         `json:"type"`
-		Sequence int            `json:"sequence_number"`
-		Response *workflowPause `json:"response"`
+		Type     string `json:"type"`
+		Sequence int    `json:"sequence_number"`
+		Response *Pause `json:"response"`
 	}{Type: kind, Sequence: sequence, Response: pause})
 	if err != nil || len(payload) > maxEvent {
-		return nil, ErrResponseTooLarge
+		return nil, providerinvoke.ErrResponseTooLarge
 	}
 	frame := sse.Frame{Event: &kind, Data: string(payload)}.Encode()
 	if output.Len()+len(frame) > maxResponse {
-		return nil, ErrResponseTooLarge
+		return nil, providerinvoke.ErrResponseTooLarge
 	}
 	output.Write(frame)
 	return output.Bytes(), nil
@@ -295,7 +282,7 @@ type pauseChatEvent struct {
 	Created  int64             `json:"created"`
 	Model    string            `json:"model"`
 	Choices  []pauseChatChoice `json:"choices"`
-	Approval *workflowPause    `json:"olp_approval"`
+	Approval *Pause            `json:"olp_approval"`
 }
 
 type pauseMessageUsage struct {
@@ -326,7 +313,7 @@ type pauseMessageDelta struct {
 	Type     string                  `json:"type"`
 	Delta    pauseMessageDeltaFields `json:"delta"`
 	Usage    pauseMessageUsage       `json:"usage"`
-	Approval *workflowPause          `json:"olp_approval"`
+	Approval *Pause                  `json:"olp_approval"`
 }
 
 type pauseMessageStop struct {
@@ -340,7 +327,7 @@ type pauseResponse struct {
 	Model     string            `json:"model"`
 	Status    string            `json:"status"`
 	Output    []json.RawMessage `json:"output"`
-	Approval  *workflowPause    `json:"olp_approval"`
+	Approval  *Pause            `json:"olp_approval"`
 }
 
 type pauseResponseEvent struct {
@@ -362,10 +349,10 @@ type pauseGeminiCandidate struct {
 
 type pauseGeminiEvent struct {
 	Candidates []pauseGeminiCandidate `json:"candidates"`
-	Approval   *workflowPause         `json:"olp_approval"`
+	Approval   *Pause                 `json:"olp_approval"`
 }
 
-func workflowPauseEvents(family wire.Format, model, id string, pause *workflowPause, now time.Time) ([]pauseSSEEvent, error) {
+func pauseEvents(family wire.Format, model, id string, pause *Pause, now time.Time) ([]pauseSSEEvent, error) {
 	switch {
 	case family == wire.Chat:
 		data, err := json.Marshal(pauseChatEvent{ID: "chatcmpl_" + id, Object: "chat.completion.chunk", Created: now.Unix(), Model: model, Choices: []pauseChatChoice{{Delta: pauseChatDelta{Role: "assistant"}, FinishReason: "stop"}}, Approval: pause})
@@ -388,22 +375,22 @@ func workflowPauseEvents(family wire.Format, model, id string, pause *workflowPa
 		data, err := json.Marshal(pauseGeminiEvent{Candidates: []pauseGeminiCandidate{{Content: pauseGeminiContent{Role: "model", Parts: []json.RawMessage{}}, FinishReason: "STOP"}}, Approval: pause})
 		return []pauseSSEEvent{{data: data}}, err
 	default:
-		return nil, ErrResponseTooLarge
+		return nil, providerinvoke.ErrResponseTooLarge
 	}
 }
 
-func workflowPauseFrames(family wire.Format, model, id string, pause *workflowPause, maxEvent, maxResponse int, now time.Time) ([]byte, error) {
+func PauseFrames(family wire.Format, model, id string, pause *Pause, maxEvent, maxResponse int, now time.Time) ([]byte, error) {
 	if len(pause.Output) > 0 {
-		return workflowApprovalFrames(pause, maxEvent, maxResponse)
+		return approvalFrames(pause, maxEvent, maxResponse)
 	}
-	events, err := workflowPauseEvents(family, model, id, pause, now)
+	events, err := pauseEvents(family, model, id, pause, now)
 	if err != nil {
-		return nil, ErrResponseTooLarge
+		return nil, providerinvoke.ErrResponseTooLarge
 	}
 	var output bytes.Buffer
 	for _, event := range events {
 		if len(event.data) > maxEvent {
-			return nil, ErrResponseTooLarge
+			return nil, providerinvoke.ErrResponseTooLarge
 		}
 		frame := sse.Frame{Data: string(event.data)}
 		if event.name != "" {
@@ -411,7 +398,7 @@ func workflowPauseFrames(family wire.Format, model, id string, pause *workflowPa
 		}
 		encoded := frame.Encode()
 		if output.Len()+len(encoded) > maxResponse {
-			return nil, ErrResponseTooLarge
+			return nil, providerinvoke.ErrResponseTooLarge
 		}
 		output.Write(encoded)
 	}

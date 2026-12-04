@@ -211,7 +211,7 @@ func (t turn) projectGeneration(ctx context.Context, pin *kernel.Pin, response *
 	localID := result.ID
 	if input.Store {
 		unfinished := !geminilifecycle.InteractionTurnFinished(result.Status)
-		stored, err := t.kernel.StoreInteraction(ctx, response.Exchange, pin, t.authority.ID, result.ID, result.Status, parent.resource, unfinished)
+		stored, err := t.storeInteraction(ctx, response.Exchange, pin, t.authority.ID, result.ID, result.Status, parent.resource, unfinished)
 		if err != nil {
 			return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Interaction mapping could not be committed.")
 		}

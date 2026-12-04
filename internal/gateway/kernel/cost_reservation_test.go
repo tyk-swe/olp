@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -63,7 +64,7 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				x := &Call{family: wire.Chat, callWork: callWork{historicalSnapshot: snapshot.ReadOnly(), workflow: &workflowCall{}, unary: &unaryCall{}, generation: generationCall{runLimits: limits.WorkflowBounds{MaxRunCost: new("1")}}}}
+				x := &Call{family: wire.Chat, callWork: callWork{historicalSnapshot: snapshot.ReadOnly(), workflow: &workflow.Call{}, unary: &unaryCall{}, generation: generationCall{runLimits: limits.WorkflowBounds{MaxRunCost: new("1")}}}}
 				err := x.workflowModelCost(routing.Attempt{ProviderID: id, UpstreamModel: "model", Price: costPrice()})
 				if tc.want == "" {
 					if err != nil {
@@ -574,35 +575,5 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	now = start.Add(2 * time.Hour)
 	if hold := s.costReservation(x, budgeted()); hold.Amount != "" {
 		t.Fatalf("costReservation during active commitment = %+v, want empty", hold)
-	}
-}
-
-func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {
-	t.Parallel()
-	fixed := time.Unix(1700000000, 0).UTC()
-	pause := &workflowPause{Type: "tool_approval_required", ContinuationToken: "tok"}
-
-	chatEvents, err := workflowPauseEvents(wire.Chat, "route", "id1", pause, fixed)
-	if err != nil || len(chatEvents) == 0 {
-		t.Fatalf("chat workflowPauseEvents = %+v, %v", chatEvents, err)
-	}
-	var chat pauseChatEvent
-	if err := json.Unmarshal(chatEvents[0].data, &chat); err != nil {
-		t.Fatal(err)
-	}
-	if chat.Created != fixed.Unix() {
-		t.Fatalf("chat Created = %d, want %d", chat.Created, fixed.Unix())
-	}
-
-	respEvents, err := workflowPauseEvents(wire.Responses, "route", "id2", pause, fixed)
-	if err != nil || len(respEvents) == 0 {
-		t.Fatalf("responses workflowPauseEvents = %+v, %v", respEvents, err)
-	}
-	var resp pauseResponseEvent
-	if err := json.Unmarshal(respEvents[0].data, &resp); err != nil {
-		t.Fatal(err)
-	}
-	if resp.Response.CreatedAt != fixed.Unix() {
-		t.Fatalf("responses CreatedAt = %d, want %d", resp.Response.CreatedAt, fixed.Unix())
 	}
 }

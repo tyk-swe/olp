@@ -536,7 +536,7 @@ func TestCodeAttemptChatTracksEveryChoice(t *testing.T) {
 			}
 			attempt.response(t.Context(), http.StatusOK, header)
 			writer := httptest.NewRecorder()
-			attempt.copyResponse(t.Context(), writer, &http.Response{Header: header, Body: io.NopCloser(strings.NewReader(body))})
+			attempt.deliverNativeResponse(t.Context(), writer, &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body))}, "", nil)
 			attempt.finish(t.Context())
 			if writer.Body.String() != body {
 				t.Fatalf("forwarded response = %q, want %q", writer.Body.String(), body)

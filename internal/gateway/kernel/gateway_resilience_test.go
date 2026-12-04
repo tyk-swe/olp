@@ -812,7 +812,7 @@ func TestStagedBodyFailureBlamesTheProviderOnlyWhenItsBodyBreaks(t *testing.T) {
 				Response: &http.Response{Body: io.NopCloser(tc.body)},
 				Exchange: h.gateway.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet),
 			}
-			if _, err := response.StageBody(t.Context(), spool, "file-content", "application/octet-stream", 64); err == nil {
+			if _, err := response.stageBody(t.Context(), spool, "file-content", "application/octet-stream", 64); err == nil {
 				t.Fatal("staging succeeded")
 			}
 			if fact := x.facts[0]; fact.Class != ClassProtocol || fact.LocalRefusal != tc.local {

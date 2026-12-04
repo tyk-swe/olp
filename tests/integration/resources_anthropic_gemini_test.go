@@ -32,7 +32,7 @@ func TestSkillUploadRetryRecoversTheOriginalSubmissionAcrossMetadataOrder(t *tes
 	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
 		slug: slug, model: model, kind: "anthropic", surface: "anthropic", operations: []string{"skill"}, upstream: upstream,
 	})
-	owner := g.key(t, "owner")
+	g.key(t, "owner")
 	field := func(name, value string) string {
 		return "--fixture\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n"
 	}
@@ -74,18 +74,6 @@ func TestSkillUploadRetryRecoversTheOriginalSubmissionAcrossMetadataOrder(t *tes
 		}
 	}
 
-	const legacyPayload = `[{"Header":{"Content-Disposition":["form-data; name=\"display_title\""]},"Body":"U2tpbGw="},` +
-		`{"Header":{"Content-Disposition":["form-data; name=\"beta\""]},"Body":"Zml4dHVyZQ=="},` +
-		`{"Header":{"Content-Disposition":["form-data; name=\"beta\""]},"Body":"b3RoZXI="},` +
-		`{"Header":{"Content-Disposition":["form-data; name=\"files[]\"; filename=\"SKILL.md\""]},"Body":"aW5zdHJ1Y3Rpb25z"},` +
-		`{"Header":{"Content-Disposition":["form-data; name=\"files[]\"; filename=\"notes.txt\""]},"Body":"bm90ZXM="}]`
-	oldDigest := g.digester.Digest(secrets.RetainedSubmissionDigest, "skill\x00skill\x00"+slug+"\x00"+legacyPayload)
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.retained_submissions SET request_digest=$1 WHERE api_key_id=$2 AND operation='skill' AND submission_key='upload'`, oldDigest, owner); err != nil {
-		t.Fatal(err)
-	}
-	if got := post("upload", original, http.StatusConflict, "submission_exists"); got != id {
-		t.Fatalf("matching pre-upgrade upload recovered %q, want %q", got, id)
-	}
 	if sent := upstream.sent("POST /skills"); len(sent) != 1 || sent[0].body != original+"--fixture--\r\n" {
 		t.Fatalf("upstream received %+v, want only the original upload body", sent)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -21,38 +22,30 @@ import (
 // Failure classes shared with the routing retry taxonomy fixture. Upstream
 // exchanges are classified by internal/upstream.
 const (
-	ClassSuccess        = events.ClassSuccess
-	ClassConnect        = string(upstream.Connect)
-	ClassTimeout        = string(upstream.Timeout)
-	classRateLimit      = string(upstream.RateLimit)
-	ClassUpstreamServer = string(upstream.ServerError)
-	classUpstreamClient = string(upstream.ClientError)
-	ClassUpstreamClient = classUpstreamClient
-	ClassCredential     = string(upstream.Credential)
-	ClassProtocol       = string(upstream.Protocol)
-	classPolicy         = "policy"
-	ClassCancelled      = string(upstream.Cancelled)
-	// ClassAmbiguous marks a side-effecting attempt whose upstream outcome the
-	// gateway cannot prove; it never fails over.
+	ClassSuccess           = events.ClassSuccess
+	ClassConnect           = string(upstream.Connect)
+	ClassTimeout           = string(upstream.Timeout)
+	classRateLimit         = string(upstream.RateLimit)
+	ClassUpstreamServer    = string(upstream.ServerError)
+	ClassUpstreamClient    = string(upstream.ClientError)
+	ClassCredential        = string(upstream.Credential)
+	ClassProtocol          = string(upstream.Protocol)
+	classPolicy            = "policy"
+	ClassCancelled         = string(upstream.Cancelled)
 	ClassAmbiguous         = string(upstream.Ambiguous)
-	classLimitsUnavailable = "limits_unavailable"
-	ClassLimitsUnavailable = classLimitsUnavailable
+	ClassLimitsUnavailable = "limits_unavailable"
 	classContextWindow     = string(upstream.ContextWindow)
 	classContentFilter     = string(upstream.ContentFilter)
-	// classBudget marks an attempt a spend cap on its connection, credential
-	// slot or route refused before dispatch.
-	classBudget = "budget"
+	classBudget            = "budget"
 )
 
-// Canonical defaults retained by existing accounting fixtures.
 const (
 	operationGeneration = "generation"
 	surfaceOpenAI       = "openai"
 )
 
 const (
-	maxStreamDuration = time.Hour
-	MaxStreamDuration = maxStreamDuration
+	MaxStreamDuration = time.Hour
 	ErrorBodyLimit    = 64 * 1024
 )
 
@@ -83,7 +76,7 @@ func (x *Call) Delivered(at time.Time) {
 // outcome is the terminal result of the attempt loop.
 type Outcome struct {
 	Completion *wire.Completion
-	approval   *workflowPause
+	approval   *workflow.Pause
 	Err        *fault.Error
 	Committed  bool
 	Cancelled  bool
@@ -197,7 +190,7 @@ func (f *AttemptFailure) Dispatched() bool       { return f.dispatched }
 func (f *AttemptFailure) Quota() string          { return f.quota }
 func (f *AttemptFailure) BillingUncertain() bool { return f.billingUncertain() }
 
-func (f *AttemptFailure) rejectedWithoutWork() bool {
+func (f *AttemptFailure) RejectedWithoutWork() bool {
 	if f == nil {
 		return false
 	}
@@ -231,7 +224,7 @@ func (f *AttemptFailure) billingUncertain() bool {
 		return f.Acceptance.Unresolved()
 	}
 	switch f.class {
-	case classRateLimit, classUpstreamClient, ClassCredential, classContextWindow, classContentFilter:
+	case classRateLimit, ClassUpstreamClient, ClassCredential, classContextWindow, classContentFilter:
 		return false
 	}
 	return f.dispatched
@@ -260,7 +253,7 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 		return fault.ServerError(http.StatusBadGateway, "upstream_response_too_large", "The upstream streamed a result larger than the gateway's response size limit for a non-streaming request; request a streaming response instead.")
 	}
 	switch f.class {
-	case classLimitsUnavailable:
+	case ClassLimitsUnavailable:
 		return quota.LimitsUnavailable()
 	case ClassAmbiguous:
 		err := fault.ServerError(http.StatusBadGateway, "ambiguous_upstream_result", "The upstream provider may have applied this request; its result could not be confirmed.")
@@ -306,7 +299,7 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 			status = http.StatusBadRequest
 		}
 		return &fault.Error{Status: status, Type: "invalid_request_error", Code: "content_filter", Message: message}
-	case classUpstreamClient, classContextWindow:
+	case ClassUpstreamClient, classContextWindow:
 		message := "The upstream provider rejected the request."
 		if f.upstream != nil && f.upstream.Message != "" {
 			message = f.upstream.Message

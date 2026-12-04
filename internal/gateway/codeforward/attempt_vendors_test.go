@@ -268,7 +268,7 @@ func TestCodeAttemptMiniMaxStandaloneErrorCoolsOnlyTargetModel(t *testing.T) {
 				body := `{"base_resp":{"status_code":2061,"status_msg":"your current token plan not support model"}}`
 				response := &http.Response{StatusCode: 429, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
 				attempt.response(t.Context(), response.StatusCode, response.Header)
-				attempt.copyResponse(t.Context(), httptest.NewRecorder(), response)
+				attempt.deliverNativeResponse(t.Context(), httptest.NewRecorder(), response, "", nil)
 				attempt.finish(t.Context())
 				if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].model != "MiniMax-M3" || ledger.cooldowns[0].classification.Class != codeadapter.CooldownEntitlement || ledger.cooldowns[0].classification.Scope != codeadapter.ScopeModel || len(ledger.health) != 0 {
 					t.Fatalf("cooldowns = %+v, health = %+v", ledger.cooldowns, ledger.health)

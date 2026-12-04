@@ -288,13 +288,13 @@ func (q retainedWorkRequest) accept(ctx context.Context, target retainedWorkTarg
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned invalid usage.")
 	}
 	codec := q.work.codec()
-	rewrite, referenceErr := retainedapi.PrepareRewrite(source, kernel.RetainedResponseRefs(codec, source))
+	rewrite, referenceErr := retainedapi.PrepareRewrite(source, responseRefs(codec, source))
 	if referenceErr != nil {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider response contained an unbound resource reference.")
 	}
-	projected, projectErr := q.server.kernel.ProjectRetainedGeneric(ctx, target.owner(q.x.KeyID()), codec, source, rewrite)
+	projected, projectErr := q.server.projectGeneric(ctx, target.owner(q.x.KeyID()), codec, source, rewrite)
 	if projectErr != nil {
-		return nil, kernel.RetainedProjectionError(native.Exchange, projectErr)
+		return nil, projectionError(native.Exchange, projectErr)
 	}
 	if !q.work.generates() {
 		_ = kernel.ObserveRetainedUsage(native.Exchange, source, false)

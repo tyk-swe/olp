@@ -18,7 +18,7 @@ import (
 // and an echoed previous_response_id, which previous resolves to the caller's
 // local id ("" withholds it); untouched extensions and numeric lexemes stay
 // byte-identical.
-func projectStoredResponseFrame(frame []byte, projection ResponseProjection, strict bool, previous func(string) string) ([]byte, *openai.ResponseUsageObservation, error) {
+func ProjectStoredResponseFrame(frame []byte, projection ResponseProjection, strict bool, previous func(string) string) ([]byte, *openai.ResponseUsageObservation, error) {
 	i := bytes.Index(frame, []byte("\ndata: "))
 	if i < 0 {
 		return nil, nil, errors.New("response stream frame has no data")
@@ -85,7 +85,7 @@ func projectStoredResponseFrame(frame []byte, projection ResponseProjection, str
 	return out, &observation, nil
 }
 
-func redactFailedResponseFrame(frame []byte, credentials egress.Sensitive) ([]byte, error) {
+func RedactFailedResponseFrame(frame []byte, credentials egress.Sensitive) ([]byte, error) {
 	i := bytes.Index(frame, []byte("\ndata: "))
 	if i < 0 || credentials.Contains(string(frame[:i])) {
 		return nil, errors.New("failed response event has unsafe framing")

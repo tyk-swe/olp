@@ -22,7 +22,7 @@ func compatibility(route routing.Route, in selection, window int) (guardrails.Co
 		return guardrails.Compatibility{}, problem.Invalid("retains_output", "Retained output is only available for OpenAI Responses.")
 	}
 	if family, ok := generationFamily(in.surface); in.operation == wire.OperationGeneration && ok {
-		if family == wire.GeminiInteractions || (family == wire.Bedrock && !route.UsesPreparedBedrockConverse()) {
+		if family == wire.GeminiInteractions {
 			return guardrails.Compatibility{Uninspected: true}, nil
 		}
 		uninspected := !interaction.HasGuardrailInputCoverage(family)

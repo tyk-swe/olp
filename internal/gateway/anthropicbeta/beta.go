@@ -14,6 +14,20 @@ import (
 
 const maxBetaBytes = 2048
 
+func NeedsFold(header http.Header) bool {
+	return len(header["Anthropic-Beta"]) > 1
+}
+
+func FoldHeader(header http.Header) {
+	if values := header.Values("Anthropic-Beta"); len(values) > 1 {
+		header.Set("Anthropic-Beta", strings.Join(values, ","))
+	}
+}
+
+func HasHeader(header http.Header) bool {
+	return len(header.Values("Anthropic-Beta")) > 0
+}
+
 func parseHeader(header http.Header) (beta string, ok bool) {
 	beta = strings.Join(header.Values("Anthropic-Beta"), ",")
 	return beta, len(beta) <= maxBetaBytes && httpguts.ValidHeaderFieldValue(beta)

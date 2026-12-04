@@ -27,6 +27,29 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/cache/statistics", a.statistics)
 }
 
+type purgeTarget struct {
+	kind string
+	id   string
+}
+
+type purgeReply struct {
+	Purged bool `json:"purged"`
+}
+
+type avoidedCost struct {
+	Currency string `json:"currency"`
+	Amount   string `json:"amount"`
+}
+
+type statisticsReply struct {
+	Configured   bool          `json:"configured"`
+	Requests     int64         `json:"requests"`
+	Hits         int64         `json:"hits"`
+	Misses       int64         `json:"misses"`
+	Bypasses     int64         `json:"bypasses"`
+	AvoidedCosts []avoidedCost `json:"avoided_costs"`
+}
+
 func (a *API) purge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var in struct {
 		RouteID   *string `json:"route_id"`
@@ -41,36 +64,33 @@ func (a *API) purge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if a.store == nil {
 		return httpkit.Reply{}, problem.Fail(503, "cache_unavailable", "The response cache is unavailable.")
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		kind, id := "project", in.ProjectID
-		project := in.ProjectID
-		if in.RouteID != nil {
-			kind, id = "route", in.RouteID
-		}
-		parsed, err := uuid.Parse(*id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, problem.Invalid(kind+"_id", "Use a "+kind+" UUID.")
-		}
-		normalized := parsed.String()
-		id = &normalized
+	kind, rawID := "project", in.ProjectID
+	if in.RouteID != nil {
+		kind, rawID = "route", in.RouteID
+	}
+	parsed, err := uuid.Parse(*rawID)
+	if err != nil {
+		return httpkit.Reply{}, problem.Invalid(kind+"_id", "Use a "+kind+" UUID.")
+	}
+	id := parsed.String()
+	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (purgeTarget, error) {
+		project := &id
 		if kind == "route" {
-			if err = tx.QueryRow(r.Context(), "SELECT project_id::text FROM olp.routes WHERE id=$1", *id).Scan(&project); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
+			if err := tx.QueryRow(r.Context(), "SELECT project_id::text FROM olp.routes WHERE id=$1", id).Scan(&project); err != nil {
+				return purgeTarget{}, err
 			}
+		} else if err := a.server.RequireProject(r.Context(), tx, p, project); err != nil {
+			return purgeTarget{}, err
 		}
-		if kind == "project" {
-			project = id
-			if err = a.server.RequireProject(r.Context(), tx, p, project); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
+		if err := p.Project(project, authz.Change); err != nil {
+			return purgeTarget{}, err
 		}
-		if err = p.Project(project, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = a.store.Purge(r.Context(), kind, *id); err != nil {
+		return purgeTarget{kind: kind, id: id}, nil
+	}, func(_ pgx.Tx, _ authz.Principal, target purgeTarget) (httpkit.Reply, access.Event, error) {
+		if err := a.store.Purge(r.Context(), target.kind, target.id); err != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(503, "cache_unavailable", "The response cache is unavailable.")
 		}
-		return httpkit.OK(map[string]bool{"purged": true}), access.Event{Action: "cache.purge", Resource: kind, ID: *id}, nil
+		return httpkit.OK(purgeReply{Purged: true}), access.Event{Action: "cache.purge", Resource: target.kind, ID: target.id}, nil
 	})
 }
 
@@ -90,16 +110,16 @@ func (a *API) statistics(r *http.Request, p authz.Principal) (httpkit.Reply, err
 		return httpkit.Reply{}, err
 	}
 	defer rows.Close()
-	costs := []map[string]string{}
+	costs := []avoidedCost{}
 	for rows.Next() {
-		var currency, amount string
-		if err = rows.Scan(&currency, &amount); err != nil {
+		var cost avoidedCost
+		if err = rows.Scan(&cost.Currency, &cost.Amount); err != nil {
 			return httpkit.Reply{}, err
 		}
-		costs = append(costs, map[string]string{"currency": currency, "amount": amount})
+		costs = append(costs, cost)
 	}
 	if err = rows.Err(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(map[string]any{"configured": a.store != nil, "requests": requests, "hits": hits, "misses": misses, "bypasses": bypasses, "avoided_costs": costs}), nil
+	return httpkit.OK(statisticsReply{Configured: a.store != nil, Requests: requests, Hits: hits, Misses: misses, Bypasses: bypasses, AvoidedCosts: costs}), nil
 }

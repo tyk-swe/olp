@@ -79,7 +79,7 @@ func TestUpstreamClientErrorsRedactAttemptedCredentials(t *testing.T) {
 						if !strings.HasPrefix(message, "Invalid prompt; ") || !strings.Contains(message, "[REDACTED]") || strings.Contains(message, "secret-") || strings.Contains(message, "-long") {
 							t.Fatalf("credential echo was not safely redacted: %s", message)
 						}
-						if h.mock.count("a") != 1 || h.mock.count("b") != 0 || h.sink.last(t).Attempts[0].Class != classUpstreamClient {
+						if h.mock.count("a") != 1 || h.mock.count("b") != 0 || h.sink.last(t).Attempts[0].Class != ClassUpstreamClient {
 							t.Fatal("redaction changed terminal client-error behavior")
 						}
 					})

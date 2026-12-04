@@ -24,7 +24,7 @@ import (
 type exchangeEnd struct{ pin *kernel.Pin }
 
 func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call, path string, query url.Values) {
-	pin, e := s.kernel.SelectPassthrough(r.Context(), x)
+	pin, e := s.selectTarget(r.Context(), x)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
@@ -44,15 +44,15 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 		return
 	}
 	end := &exchangeEnd{}
-	defer func() { s.kernel.SettlePassthrough(r.Context(), x, end.pin) }()
-	gated, e := s.kernel.GatePassthrough(ctx, x, pin, deadline)
+	defer func() { s.settle(r.Context(), x, end.pin) }()
+	gated, e := s.gate(ctx, x, pin, deadline)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
 	}
 	end.pin = &gated
 	headers := forwardPassthroughHeaders(r.Header, x.Route.Passthrough.Headers, len(body) > 0)
-	resp, e := s.kernel.DispatchPassthrough(ctx, x, gated, r.Method, upstream, headers, body)
+	resp, e := s.dispatch(ctx, x, gated, r.Method, upstream, headers, body)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
@@ -66,7 +66,7 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 	writeHeader(w, r.Method, resp, x.Sensitive())
 	x.Delivered(s.kernel.Now())
 	readErr, copyErr := copyResponse(w, source, limit)
-	s.kernel.FinishPassthrough(ctx, x, resp.StatusCode, readErr, copyErr)
+	s.finish(ctx, x, resp.StatusCode, readErr, copyErr)
 	if readErr != nil || copyErr != nil {
 		panic(http.ErrAbortHandler)
 	}
@@ -92,20 +92,20 @@ func forwardPassthroughHeaders(src http.Header, allowed []string, hasBody bool) 
 func (s surface) receiveResponse(ctx context.Context, x *kernel.Call, method string, resp *http.Response) (io.Reader, int64, *fault.Error) {
 	switch resp.StatusCode {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
-		s.kernel.FailPassthrough(x, kernel.ClassProtocol)
+		s.failAttempt(x, kernel.ClassProtocol)
 		return nil, 0, fault.ServerError(http.StatusBadGateway, "passthrough_redirect_refused", "The provider redirect was refused.")
 	}
 	limit := s.responseLimit()
 	if method != http.MethodHead && resp.ContentLength > limit {
-		s.kernel.FailPassthrough(x, kernel.ClassProtocol)
+		s.failAttempt(x, kernel.ClassProtocol)
 		return nil, 0, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response exceeded the gateway limit.")
 	}
 	body, e := passthroughResponseBody(resp, x.Sensitive(), limit)
 	if e != nil {
 		if ctx.Err() != nil {
-			s.kernel.FailPassthrough(x, kernel.ClassTimeout)
+			s.failAttempt(x, kernel.ClassTimeout)
 		} else {
-			s.kernel.FailPassthrough(x, kernel.ClassProtocol)
+			s.failAttempt(x, kernel.ClassProtocol)
 		}
 		return nil, 0, e
 	}

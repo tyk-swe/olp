@@ -536,7 +536,7 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 	}
 }
 
-var RegisterBedrock func(*Server, *http.ServeMux, Runtime, *resources.Store)
+var RegisterBedrock func(*Server, *http.ServeMux, *resources.Store)
 
 func serveBedrock(t *testing.T, h *harness) {
 	t.Helper()
@@ -556,7 +556,7 @@ func bedrockMux(t *testing.T, h *harness) *http.ServeMux {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterBedrock(h.gateway, mux, h.gateway.deps.Runtime, resources.New(nil))
+	RegisterBedrock(h.gateway, mux, resources.New(nil))
 	return mux
 }
 

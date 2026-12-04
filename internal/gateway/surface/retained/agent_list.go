@@ -252,7 +252,7 @@ func (l agentListing) accept(ctx context.Context, resource *resources.Resource, 
 	}
 	projected, projectErr := l.server.projectRetainedAgent(ctx, resource, rewrite)
 	if projectErr != nil {
-		return nil, kernel.RetainedProjectionError(native.Exchange, projectErr)
+		return nil, projectionError(native.Exchange, projectErr)
 	}
 	native.Exchange.CompleteRetainedControl()
 	return projected, nil

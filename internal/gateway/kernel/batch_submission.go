@@ -68,7 +68,7 @@ func (s *Server) BeginBatch(ctx context.Context, x *Call, authorityID string, p 
 		return batchSubmission{}, fault.ServerError(http.StatusServiceUnavailable, "authority_unavailable", "Batch submission identity is unavailable.")
 	}
 	now := s.Now()
-	template, err := s.settlementTemplate(x, p, string(intent.Surface), string(intent.Operation), now)
+	template, err := s.SettlementTemplate(x, p, string(intent.Surface), string(intent.Operation), now)
 	if err != nil {
 		return batchSubmission{}, fault.ServerError(http.StatusServiceUnavailable, "accounting_unavailable", "Batch usage accounting could not be prepared.")
 	}
@@ -215,7 +215,7 @@ func (s *Server) RequireBatchEvidenceSettled(ctx context.Context, resourceID uui
 	return nil
 }
 
-func (s *Server) settlementTemplate(x *Call, p *Pin, surface, lineOperation string, now time.Time) (*usage.Event, error) {
+func (s *Server) SettlementTemplate(x *Call, p *Pin, surface, lineOperation string, now time.Time) (*usage.Event, error) {
 	if x == nil || x.request.release == nil || x.Route == nil || p == nil {
 		return nil, errors.New("batch accounting identity is incomplete")
 	}
