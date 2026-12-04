@@ -42,12 +42,6 @@
       "sourceType": "github",
       "skillPath": "skills/takeover/SKILL.md",
       "computedHash": "3cd3b50b50005459839f9c77614a3e707121f3aad20b7b23c203813b6cf7b4fc"
-    },
-    "untangle-codebase": {
-      "source": "caldoai/skills",
-      "sourceType": "github",
-      "skillPath": "skills/untangle-codebase/SKILL.md",
-      "computedHash": "73791c30d4da2e001bc095732771966338b764e2e7b57bb30a81439cff85aef4"
     }
   }
 }
