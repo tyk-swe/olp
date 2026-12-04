@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -52,6 +53,21 @@ type revokedManagementToken struct {
 
 func validManagementToken(input managementTokenInput) ([]string, error) {
 	return validManagementTokenAt(input, time.Now())
+}
+
+func tokenProjects(ctx context.Context, tx pgx.Tx, input managementTokenInput) ([]string, error) {
+	projectIDs, err := validManagementToken(input)
+	if err != nil || input.ProjectIDs == nil {
+		return projectIDs, err
+	}
+	var known int64
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM olp.projects WHERE id=ANY($1::uuid[])", projectIDs).Scan(&known); err != nil {
+		return nil, err
+	}
+	if int(known) != len(projectIDs) {
+		return nil, problem.Invalid("project_ids", "Every project must exist.")
+	}
+	return projectIDs, nil
 }
 
 func validManagementTokenAt(input managementTokenInput, now time.Time) ([]string, error) {
@@ -171,24 +187,12 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	projectIDs, err := validManagementToken(input)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
 	allProjects := input.ProjectIDs == nil
-	return access.Mutate(s.access, r, input, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
-		if allProjects {
-			return struct{}{}, nil
+	return access.Mutate(s.access, r, input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+		projectIDs, err := tokenProjects(r.Context(), tx, input)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
 		}
-		var known int64
-		if err := tx.QueryRow(r.Context(), "SELECT count(*) FROM olp.projects WHERE id=ANY($1::uuid[])", projectIDs).Scan(&known); err != nil {
-			return struct{}{}, err
-		}
-		if int(known) != len(projectIDs) {
-			return struct{}{}, problem.Invalid("project_ids", "Every project must exist.")
-		}
-		return struct{}{}, nil
-	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		id, lookup, etag := ids.New(), secrets.Token(), ids.New()
 		secret := "olpm_" + lookup + "_" + secrets.Token()
 		name := strings.TrimSpace(input.Name)

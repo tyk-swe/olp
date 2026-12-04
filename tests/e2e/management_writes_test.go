@@ -15,17 +15,22 @@ import (
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
-func TestAPIKeyCreationReplaysAfterItsExpiryPasses(t *testing.T) {
+func TestKeyCreationsReplayAfterTheirExpiryPasses(t *testing.T) {
 	t.Parallel()
 	s := startService(t)
 	owner := s.Owner()
-	expiry := time.Now().Add(time.Second)
-	body := map[string]any{"name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry.UTC().Format(time.RFC3339Nano)}
-	retry := harness.Idempotent()
-	created := s.Want(owner, "POST", "/api/v1/api-keys", body, retry, http.StatusCreated)
-	time.Sleep(time.Until(expiry) + 100*time.Millisecond)
-	if replayed := s.Want(owner, "POST", "/api/v1/api-keys", body, retry, http.StatusCreated); replayed["id"] != created["id"] {
-		t.Fatalf("retry after expiry created %v, want replay of %v", replayed["id"], created["id"])
+	expiry := time.Now().Add(time.Second).UTC().Format(time.RFC3339Nano)
+	keyBody := map[string]any{"name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry}
+	tokenBody := map[string]any{"name": "short lived", "scopes": []string{"keys"}, "expires_at": expiry}
+	keyRetry, tokenRetry := harness.Idempotent(), harness.Idempotent()
+	key := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]
+	token := s.Want(owner, "POST", "/api/v1/management-tokens", tokenBody, tokenRetry, http.StatusCreated)["id"]
+	time.Sleep(1100 * time.Millisecond)
+	if replayed := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]; replayed != key {
+		t.Errorf("API key retried after expiry created %v, want replay of %v", replayed, key)
+	}
+	if replayed := s.Want(owner, "POST", "/api/v1/management-tokens", tokenBody, tokenRetry, http.StatusCreated)["id"]; replayed != token {
+		t.Errorf("management token retried after expiry created %v, want replay of %v", replayed, token)
 	}
 }
 
