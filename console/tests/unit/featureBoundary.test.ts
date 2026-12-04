@@ -48,6 +48,11 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run(
         errors: shared
       },
       {
+        filename: inLib('format.ts'),
+        code: "export { a } from './features/routes'; export { b } from '#lib/features/exports';",
+        errors: [...shared, ...shared]
+      },
+      {
         filename: inLib('features/exports/api.ts'),
         code: "import { a } from '#lib/session/test/transport.js'; import { b } from './test/fixture.js'; import { c } from './api.test.js'; import { d } from '../../../../tests/unit/support/eventually.js'; import { e } from '#test/eventually.js'; export { a, b, c, d, e };",
         errors: [...test, ...test, ...test, ...test, ...test]

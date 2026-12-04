@@ -7,8 +7,8 @@ const testSupport = path.join(root, 'tests/unit/support');
 
 /** @param {string} file */
 export const featureOf = (file) => {
-  const [feature, ...rest] = path.relative(features, file).split(path.sep);
-  return feature === '..' || rest.length === 0 ? null : feature;
+  const [feature] = path.relative(features, file).split(path.sep);
+  return feature === '..' || feature === '' ? null : feature;
 };
 /**
  * @param {string} from
