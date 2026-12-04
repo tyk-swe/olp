@@ -82,7 +82,7 @@ func (e *unaryExchange) do(method, target string, body []byte) (*http.Response, 
 
 func (e *unaryExchange) rejected(response *http.Response) *unaryFailure {
 	raw, _ := io.ReadAll(io.LimitReader(response.Body, ErrorBodyLimit))
-	response.Body.Close()
+	_ = response.Body.Close()
 	e.fact.Status = response.StatusCode
 	failure := &AttemptFailure{Status: response.StatusCode, upstream: e.x.redacted(openai.ParseErrorBody(raw))}
 	class := e.state.rejected(response.StatusCode, failure.upstream)
@@ -93,7 +93,7 @@ func (e *unaryExchange) rejected(response *http.Response) *unaryFailure {
 }
 
 func (e *unaryExchange) readJSON(response *http.Response) ([]byte, *unaryFailure) {
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return nil, &unaryFailure{class: ClassProtocol, failure: &AttemptFailure{contractCode: "fidelity_protocol_violation"}}

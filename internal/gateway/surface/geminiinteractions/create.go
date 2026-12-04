@@ -54,7 +54,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 	}
 	response, e := t.sendGeneration(ctx, pin, input, route, parent)
 	if response != nil {
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 	}
 	if e != nil {
 		t.refuse(e)

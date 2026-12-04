@@ -134,8 +134,8 @@ func (s *Sender) do(req *http.Request) error {
 }
 
 func drain(response *http.Response) {
-	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxDeliveryResponseBytes))
+	_ = response.Body.Close()
 }
 
 func post(ctx context.Context, endpoint *url.URL, contentType string, body []byte) (*http.Request, error) {

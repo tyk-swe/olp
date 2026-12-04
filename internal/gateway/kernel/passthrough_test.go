@@ -40,7 +40,7 @@ func passthroughCases() []passthroughCase {
 		w.Header().Set("Content-Type", "text/plain")
 		w.Header().Set("X-Widget-Result", "done")
 		w.Header().Set("Set-Cookie", "upstream=1")
-		io.WriteString(w, "widget-result")
+		_, _ = io.WriteString(w, "widget-result")
 	}
 	upgrade := map[string]string{"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
 	return []passthroughCase{
@@ -53,7 +53,7 @@ func passthroughCases() []passthroughCase {
 		{name: "upstream error", method: "GET", path: passthroughURL, key: fullKey, upstream: func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusNotFound)
-			io.WriteString(w, `{"error":"missing"}`)
+			_, _ = io.WriteString(w, `{"error":"missing"}`)
 		}},
 		{name: "upstream redirect", method: "GET", path: passthroughURL, key: fullKey, upstream: func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/a/v1/v1/status", http.StatusFound)

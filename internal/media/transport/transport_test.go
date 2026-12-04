@@ -63,7 +63,7 @@ func readArtifact(t *testing.T, spool *staging.Spool, handle staging.Handle) []b
 	if err != nil {
 		t.Fatalf("open artifact: %v", err)
 	}
-	defer opened.File.Close()
+	defer func() { _ = opened.File.Close() }()
 	data, err := io.ReadAll(opened.File)
 	if err != nil {
 		t.Fatalf("read artifact: %v", err)
@@ -744,7 +744,7 @@ func TestDoResponses(t *testing.T) {
 			t.Fatalf("Accept = %q, want text/event-stream", gotAccept)
 		}
 		events := res.Payload.(Events)
-		defer events.Body.Close()
+		defer func() { _ = events.Body.Close() }()
 		streamed, err := io.ReadAll(events.Body)
 		if err != nil || string(streamed) != "data: hello\n\n" {
 			t.Fatalf("stream = %q err=%v", streamed, err)

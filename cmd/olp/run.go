@@ -68,7 +68,7 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer closeAssets()
+	defer func() { _ = closeAssets() }()
 	startup, cancelStartup := context.WithTimeout(ctx, c.StartupTimeout)
 	defer cancelStartup()
 	stores, err := openDatastores(startup, c, pgConfig, openValkey, &shutdownDeadline, log)

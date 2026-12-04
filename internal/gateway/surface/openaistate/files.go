@@ -126,7 +126,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 			}
 			return kernel.UpstreamError(failure)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		// A successful DELETE status is the operation's terminal contract.
 		resp.Exchange.CompleteRetainedControl()

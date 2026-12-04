@@ -68,7 +68,7 @@ func (l *Store) reserve(ctx context.Context, authority keyauthority.Authority, r
 	if err != nil {
 		return reservation{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := runs.StartRunTx(ctx, tx, l.auth, authority, res.RunID, "agents", revision.PublicationID, revision.ID); err != nil {
 		return reservation{}, err
 	}
@@ -118,7 +118,7 @@ func (l *Store) settle(ctx context.Context, res reservation, authority keyauthor
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM olp.a2a_task_capabilities WHERE dispatch_id=$1 FOR UPDATE`, res.DispatchID); err != nil {
 		return "", err
 	}

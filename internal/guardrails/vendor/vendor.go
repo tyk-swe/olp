@@ -295,7 +295,7 @@ func PostJSON(ctx context.Context, client *http.Client, endpoint string, body an
 	if err != nil {
 		return nil, errUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, errUnavailable
 	}

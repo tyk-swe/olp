@@ -33,7 +33,7 @@ func (s *Store) ObserveAllowance(ctx context.Context, account string, allowance 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var document []byte
 	if err = tx.QueryRow(ctx, `SELECT allowance FROM olp.code_accounts WHERE id=$1 FOR UPDATE`, account).Scan(&document); err != nil {
 		return err
@@ -199,7 +199,7 @@ func (s *Store) admit(ctx context.Context, admission Admission, connection bool)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := lockAdmitScope(ctx, tx, input, &out.Authority); err != nil {
 		return out, err
 	}
@@ -334,7 +334,7 @@ func (s *Store) finish(ctx context.Context, id string, u codemode.Usage, abort b
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err = settleCodeTokens(ctx, tx, id, u, abort); err != nil {
 		return err
 	}

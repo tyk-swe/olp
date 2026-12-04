@@ -492,7 +492,7 @@ func TestInterruptedFinalNotificationRecordsUnknownOutcome(t *testing.T) {
 	f := newUsageFixture(t, pool)
 	sending := make(chan struct{}, 1)
 	receiver := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		sending <- struct{}{}
 		<-r.Context().Done()
 	}))

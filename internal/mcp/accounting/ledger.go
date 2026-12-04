@@ -90,7 +90,7 @@ func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveRe
 	if err != nil {
 		return ReserveResult{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if in.RunID == "" {
 		if err = runs.StartRunTx(ctx, tx, l.auth, in.Authority, reservation.RunID, "tools", in.ToolsetID, in.ToolsetRevisionID); err != nil {
 			return ReserveResult{}, err
@@ -146,7 +146,7 @@ func (l *DurableLedger) recordRefusedUnpriced(ctx context.Context, in ReserveInp
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if in.RunID == "" {
 		if err = runs.StartRunTx(ctx, tx, l.auth, in.Authority, reservation.RunID, "tools", in.ToolsetID, in.ToolsetRevisionID); err != nil {
 			return err
@@ -237,7 +237,7 @@ func (l *DurableLedger) MarkDispatched(ctx context.Context, reservation *Reserva
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if reservation.Approval != nil {
 		if err := runs.ConsumeApprovalTx(ctx, tx, l.auth, reservation.Authority, reservation.Approval.ID, reservation.DispatchID, reservation.Approval.Binding); err != nil {
 			return err
@@ -264,7 +264,7 @@ func (l *DurableLedger) RecoverOrphanedDispatches(ctx context.Context, staleBefo
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx, `SELECT d.id::text FROM olp.execution_debits d JOIN olp.mcp_tool_calls c ON c.dispatch_id=d.id WHERE d.kind='tool' AND d.state='dispatched' AND c.status='dispatched' AND d.dispatched_at<=$1 ORDER BY d.dispatched_at LIMIT $2 FOR UPDATE OF d,c SKIP LOCKED`, staleBefore, limit)
 	if err != nil {
 		return 0, err
@@ -345,7 +345,7 @@ func (l *DurableLedger) RefuseUndispatched(ctx context.Context, reservation *Res
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err = tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,guardrail_decisions,identity_decisions,agent_principal_id,member_principal_id,delegation_pair_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'guardrail_blocked',false,$12,$13,$14::numeric,$15,$16,$17,$18,NULLIF($19,'')::uuid,NULLIF($20,'')::uuid,NULLIF($21,''))`,
 		reservation.AttemptID, reservation.DispatchID, reservation.APIKeyID, reservation.ProjectID,
 		reservation.ToolsetID, reservation.ToolsetRevisionID, evidence.ServerID, evidence.ServerRevisionID,
@@ -376,7 +376,7 @@ func (l *DurableLedger) MarkUnknown(ctx context.Context, reservation *Reservatio
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err = insertAttemptTx(ctx, tx, reservation, evidence); err != nil {
 		return err
 	}
@@ -404,7 +404,7 @@ func (l *DurableLedger) Settle(ctx context.Context, reservation *Reservation, ev
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err = insertAttemptTx(ctx, tx, reservation, evidence); err != nil {
 		return err
 	}

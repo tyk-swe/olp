@@ -68,7 +68,7 @@ func create(t testing.TB, statement string) (*pgxpool.Pool, string) {
 			t.Errorf("connect to drop database: %v", err)
 			return
 		}
-		defer conn.Close(ctx)
+		defer func() { _ = conn.Close(ctx) }()
 		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier+" WITH (FORCE)"); err != nil {
 			t.Errorf("drop database: %v", err)
 		}
@@ -109,7 +109,7 @@ var template = sync.OnceValue(func() error {
 	if err != nil {
 		return err
 	}
-	defer admin.Close(ctx)
+	defer func() { _ = admin.Close(ctx) }()
 	if _, err := admin.Exec(ctx, "SELECT pg_advisory_lock($1)", templateLock); err != nil {
 		return err
 	}

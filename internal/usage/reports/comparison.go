@@ -83,7 +83,7 @@ func (s *API) usageComparison(r *http.Request, p authz.Principal) (httpkit.Reply
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	report, err := readComparison(ctx, tx, previous, filters, now)
 	if err != nil {
 		return httpkit.Reply{}, err

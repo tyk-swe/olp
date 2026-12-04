@@ -56,7 +56,7 @@ func TestManagementCLIListPages(t *testing.T) {
 				if r.Method != http.MethodGet || r.URL.Path != test.path || r.URL.Query().Encode() != wantQuery.Encode() || r.Header.Get("Authorization") != "Bearer fixture-token" {
 					t.Errorf("page %d: got %s %s, want GET %s?%s with management authorization", page+1, r.Method, r.URL, test.path, wantQuery.Encode())
 				}
-				io.WriteString(w, test.pages[page])
+				_, _ = io.WriteString(w, test.pages[page])
 			}))
 			defer server.Close()
 			args := append(slices.Clone(test.args), "--query", test.filter+"="+test.value, "--query", "limit=25")
@@ -106,7 +106,7 @@ func TestManagementCLIPaginationFailurePreservesOutput(t *testing.T) {
 						t.Errorf("unexpected request for page %d: %s", page, r.URL)
 						w.WriteHeader(http.StatusBadRequest)
 					case page == 1:
-						io.WriteString(w, prefix)
+						_, _ = io.WriteString(w, prefix)
 					default:
 						if test.status == http.StatusFound {
 							w.Header().Set("Location", "/must-not-follow")
@@ -114,7 +114,7 @@ func TestManagementCLIPaginationFailurePreservesOutput(t *testing.T) {
 						if test.status != 0 {
 							w.WriteHeader(test.status)
 						}
-						io.WriteString(w, test.second)
+						_, _ = io.WriteString(w, test.second)
 					}
 				}))
 				t.Cleanup(server.Close)
@@ -164,7 +164,7 @@ func TestManagementCLIPaginationCaps(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
-				io.WriteString(w, test.body(page))
+				_, _ = io.WriteString(w, test.body(page))
 			}))
 			defer server.Close()
 			const prior = "existing inventory\n"

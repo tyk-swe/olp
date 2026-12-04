@@ -273,7 +273,7 @@ func (w *deliveryWorker) attempt(ctx context.Context, db deliveryDB, d delivery)
 		w.Log.Warn("notification delivery claim failed", "delivery", d.id, "error", err)
 		return false
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	current, err := d.current(ctx, tx)
 	if err != nil {
 		w.Log.Warn("notification delivery check failed", "delivery", d.id, "error", err)

@@ -35,6 +35,6 @@ func WriteJSONError(w io.Writer, err error) bool {
 	if !ok {
 		return false
 	}
-	json.NewEncoder(w).Encode(failure.report)
+	_ = json.NewEncoder(w).Encode(failure.report)
 	return true
 }

@@ -123,12 +123,12 @@ func (m *API) content(w http.ResponseWriter, r *http.Request, p authz.Principal)
 	if err != nil {
 		return problem.Fail(http.StatusServiceUnavailable, "media_content_unavailable", "The provider could not return the media job content; retry shortly.")
 	}
-	defer m.Spool.Remove(artifact.Handle)
+	defer func() { _ = m.Spool.Remove(artifact.Handle) }()
 	opened, err := m.Spool.Open(artifact.Handle)
 	if err != nil {
 		return problem.Fail(http.StatusConflict, "media_content_unavailable", "The staged media could not be read.")
 	}
-	defer opened.File.Close()
+	defer func() { _ = opened.File.Close() }()
 	if _, err := access.Run(m.Access, r, func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		return struct{}{}, auditEvent("media_job.content_download", record), nil
 	}); err != nil {

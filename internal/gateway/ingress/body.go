@@ -54,7 +54,7 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 		if err != nil {
 			return nil, BodyReadError(err)
 		}
-		defer gz.Close()
+		defer func() { _ = gz.Close() }()
 		reader = io.LimitReader(gz, limit+1)
 	default:
 		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_content_encoding", Message: "Only identity and gzip request encodings are supported."}

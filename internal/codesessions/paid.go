@@ -54,7 +54,7 @@ func (s *Store) AdmitPaid(ctx context.Context, in PaidAdmission) (PaidPermit, er
 	if err != nil {
 		return PaidPermit{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `SELECT id FROM olp.installation FOR SHARE`); err != nil {
 		return PaidPermit{}, err
 	}
@@ -290,7 +290,7 @@ func (s *Store) ResolvePaidModel(ctx context.Context, in Admission, verified key
 	if err != nil {
 		return codemode.Operation{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var selected *string
 	err = tx.QueryRow(ctx, `SELECT (SELECT selected_model FROM (
  SELECT b.selected_model,anchor.conversation,0 AS ownership,anchor.id=(SELECT r.binding_id FROM olp.code_paid_references r WHERE r.route_id=$1 AND r.api_key_id=$2 AND r.external_id=$6 AND NOT r.ambiguous) AS referenced
@@ -324,7 +324,7 @@ func (s *Store) ResolvePaidFallback(ctx context.Context, in Admission, verified 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if in.Recovery == nil {
 		var selected *string
 		err := tx.QueryRow(ctx, `SELECT (SELECT b.selected_model FROM olp.code_paid_bindings b JOIN olp.code_paid_bindings anchor ON anchor.root_id=b.root_id WHERE b.route_id=$1 AND b.api_key_id=$2 AND b.model=$3 AND (anchor.conversation=$4 OR anchor.conversation=$5 OR anchor.id=(SELECT r.binding_id FROM olp.code_paid_references r WHERE r.route_id=$1 AND r.api_key_id=$2 AND r.external_id=$6 AND NOT r.ambiguous)) ORDER BY CASE WHEN anchor.conversation=$4 THEN 0 WHEN anchor.conversation=$5 THEN 1 ELSE 2 END LIMIT 1)`, in.Route.ID, in.APIKeyID, in.Operation.PublicModel(), in.Operation.Identity.Conversation, in.Operation.Identity.Parent, in.PreviousResponse).Scan(&selected)

@@ -210,7 +210,7 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func completion(model, text string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, text)
+		_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, text)
 	}
 }
 
@@ -218,7 +218,7 @@ func status(code int, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
-		io.WriteString(w, body)
+		_, _ = io.WriteString(w, body)
 	}
 }
 
@@ -466,7 +466,7 @@ func (h *harness) chat(key string, extra map[string]string, fields ...string) (*
 		h.t.Fatal(err)
 	}
 	resp := h.do(h.t.Context(), http.MethodPost, "/v1/chat/completions", key, encoded, extra)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var decoded map[string]any
 	data, _ := io.ReadAll(resp.Body)
 	if len(data) > 0 {

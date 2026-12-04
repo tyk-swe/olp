@@ -264,7 +264,7 @@ func (q retainedWorkRequest) perform(ctx context.Context, target retainedWorkTar
 	if failure != nil {
 		return kernel.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
 	}
-	defer native.Body.Close()
+	defer func() { _ = native.Body.Close() }()
 	projected, err := q.accept(ctx, target, native)
 	if err != nil {
 		return err

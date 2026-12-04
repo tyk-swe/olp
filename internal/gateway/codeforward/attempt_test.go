@@ -212,7 +212,7 @@ func TestTranslatedIncompleteRateLimitFinishesClientResponse(t *testing.T) {
 		close(finished)
 	}))
 	defer server.Close()
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	type clientResult struct {
 		status int
 		length int64
@@ -226,7 +226,7 @@ func TestTranslatedIncompleteRateLimitFinishesClientResponse(t *testing.T) {
 			result <- clientResult{err: err}
 			return
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		content, err := io.ReadAll(response.Body)
 		result <- clientResult{status: response.StatusCode, length: response.ContentLength, body: content, err: err}
 	}()
@@ -718,7 +718,7 @@ func TestTranslatedRecoveryBoundsStalledRejection(t *testing.T) {
 			attempt.forwarder.runtime = refusalRuntime{}
 			attempt.end.dispatched = true
 			body := &stalledRejectionBody{prefix: strings.NewReader(`{"error":`), waiting: make(chan struct{}), closed: make(chan struct{})}
-			defer body.Close()
+			defer func() { _ = body.Close() }()
 			response := &http.Response{StatusCode: status, Header: http.Header{}, Body: body}
 			attempt.response(t.Context(), status, response.Header)
 			result := make(chan *codesessions.Recovery, 1)
@@ -765,8 +765,8 @@ func TestRecoveryPreservesUntranslatedRejectionBody(t *testing.T) {
 	attempt := codexAttempt(t, ledger, time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC))
 	attempt.permit.InitialRecovery = true
 	reader, writer := io.Pipe()
-	defer reader.Close()
-	defer writer.Close()
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
 	response := &http.Response{StatusCode: 429, Header: http.Header{}, Body: reader}
 	prefix := `{"error":{"type":"rate_limit_error",`
 	suffix := `"code":"unrecognized"}}`

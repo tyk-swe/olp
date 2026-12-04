@@ -75,7 +75,7 @@ func (c CredentialImport) Verify(ctx context.Context, client *http.Client) (abi.
 		if err != nil {
 			return abi.HTTPResponse{}, invalid()
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		body, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
 		if err != nil {
 			return abi.HTTPResponse{}, invalid()

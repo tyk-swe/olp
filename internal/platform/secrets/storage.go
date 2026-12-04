@@ -148,7 +148,7 @@ func (k *KeyRing) rotateBatch(ctx context.Context, pool *pgxpool.Pool, installat
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var active int
 	if err = tx.QueryRow(ctx, "SELECT active_key_version FROM olp.installation WHERE singleton FOR UPDATE").Scan(&active); err != nil {
 		return 0, err

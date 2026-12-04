@@ -12,7 +12,7 @@ func (s *Store) MarkWorkflowModelDispatched(ctx context.Context, id, claim strin
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := MarkDispatchedTx(ctx, tx, id, claim); err != nil {
 		return err
 	}
@@ -33,7 +33,7 @@ func (s *Store) RenewWorkflowModelLease(ctx context.Context, id, claim string) e
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var active bool
 	err = tx.QueryRow(ctx, `SELECT l.expires_at>clock_timestamp()
 		FROM olp.execution_debits d JOIN olp.workflow_model_leases l ON l.dispatch_id=d.id
@@ -59,7 +59,7 @@ func (s *Store) RecoverOrphanedWorkflowModels(ctx context.Context, limit int) (i
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	tag, err := tx.Exec(ctx, `WITH expired AS (
 		SELECT d.id FROM olp.execution_debits d
 		JOIN olp.workflow_model_leases l ON l.dispatch_id=d.id AND l.claim_id=d.claim_id

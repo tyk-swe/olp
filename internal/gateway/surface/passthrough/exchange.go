@@ -57,7 +57,7 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 		s.refuse(x, w, e)
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	source, limit, e := s.receiveResponse(ctx, x, r.Method, resp)
 	if e != nil {
 		s.refuse(x, w, e)

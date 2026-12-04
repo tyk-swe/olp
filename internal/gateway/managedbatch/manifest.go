@@ -193,7 +193,7 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 		_ = writer.CloseWithError(err)
 		return Manifest{}, err
 	}
-	defer writer.Close()
+	defer func() { _ = writer.Close() }()
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 64*1024), LineLimit+2)
 	seen := map[string]struct{}{}

@@ -71,7 +71,7 @@ func (t liveTurn) fail(e *fault.Error) {
 
 func (t liveTurn) failClose(client *websocket.Conn, ce *closeError) {
 	if !ce.noClose {
-		client.Close(ce.code, ce.reason)
+		_ = client.Close(ce.code, ce.reason)
 	}
 	t.x.Failure, t.end.status = ce.fault, ce.fault.Status
 }
@@ -102,7 +102,7 @@ func (s surface) live(w http.ResponseWriter, r *http.Request) {
 		t.fail(e)
 		return
 	}
-	defer client.Close(websocket.StatusNormalClosure, "")
+	defer func() { _ = client.Close(websocket.StatusNormalClosure, "") }()
 	setup, _, limit, route, ce := t.readSetup(ctx, client)
 	if ce != nil {
 		t.failClose(client, ce)
@@ -122,7 +122,7 @@ func (s surface) live(w http.ResponseWriter, r *http.Request) {
 	upstream, ce := t.dispatchSetup(ctx, cancel, client, pin, setup, limit)
 	if upstream != nil {
 		defer s.kernel.EndRelay(x)
-		defer upstream.Close(websocket.StatusNormalClosure, "")
+		defer func() { _ = upstream.Close(websocket.StatusNormalClosure, "") }()
 	}
 	if ce != nil {
 		t.failClose(client, ce)

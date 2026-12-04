@@ -50,7 +50,7 @@ func (s *Store) AuthorizeResearch(ctx context.Context, route codemode.Route, key
 	if err != nil {
 		return authority, account, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err = codeAuthorityFor(ctx, tx, Admission{Route: route, APIKeyID: key}, &authority, codeResearch); err != nil {
 		return authority, account, err
 	}
@@ -87,7 +87,7 @@ func (s *Store) CreateResearchSession(ctx context.Context, b codemode.ResearchSe
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	// Bound aggregate metadata as well as per-key sessions, across replicas.
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('code_research_sessions',0))`); err != nil {
 		return "", err

@@ -210,7 +210,7 @@ func (s *Server) beginMutation(r *http.Request) (pgx.Tx, authz.Principal, error)
 	}
 	principal, err := s.reauthorize(r, tx)
 	if err != nil {
-		tx.Rollback(context.WithoutCancel(r.Context()))
+		_ = tx.Rollback(context.WithoutCancel(r.Context()))
 		return nil, authz.Principal{}, err
 	}
 	return tx, principal, nil

@@ -129,7 +129,7 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 		if err != nil {
 			return
 		}
-		defer conn.Close(websocket.StatusNormalClosure, "")
+		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 		for _, step := range surface.upstream {
 			if !step.read {
 				if conn.Write(r.Context(), websocket.MessageText, []byte(step.write)) != nil {
@@ -166,7 +166,7 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 			record.Refusal = h.stable(raw)
 		}
 	} else {
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		if surface.client != "" {
 			if err := conn.Write(ctx, websocket.MessageText, []byte(surface.client)); err != nil {
 				t.Fatal(err)
@@ -181,7 +181,7 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 			record.Received = append(record.Received, h.stable(frame))
 			if !condition.upstreamCloses && strings.Contains(string(frame), surface.final) {
 				lastFrame = h.gateway.Now()
-				conn.Close(websocket.StatusNormalClosure, "")
+				_ = conn.Close(websocket.StatusNormalClosure, "")
 				break
 			}
 		}

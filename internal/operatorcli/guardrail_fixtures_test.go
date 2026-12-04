@@ -24,9 +24,9 @@ func TestConfigurationApplyReadsLargeSavedPlan(t *testing.T) {
 	runner, output, path := fixtureRunner(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/configuration/export":
-			io.WriteString(w, `{"digest":"destination"}`)
+			_, _ = io.WriteString(w, `{"digest":"destination"}`)
 		case "/api/v1/configuration/plan":
-			io.WriteString(w, `{"digest":"planned"}`)
+			_, _ = io.WriteString(w, `{"digest":"planned"}`)
 		case "/api/v1/configuration/apply":
 			var request struct {
 				Document json.RawMessage `json:"document"`
@@ -36,7 +36,7 @@ func TestConfigurationApplyReadsLargeSavedPlan(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			io.WriteString(w, `{"digest":"applied"}`)
+			_, _ = io.WriteString(w, `{"digest":"applied"}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -113,7 +113,7 @@ func reportHandler(passed bool) http.HandlerFunc {
 		if !passed {
 			candidate = contract.GuardrailFixtureOutcome{Outcome: "allow", Matched: false}
 		}
-		json.NewEncoder(w).Encode(contract.GuardrailFixtureReport{
+		_ = json.NewEncoder(w).Encode(contract.GuardrailFixtureReport{
 			BaselinePolicyRevisionId: run.BaselinePolicyRevisionId, CandidatePolicyRevisionId: run.CandidatePolicyRevisionId, Passed: passed,
 			Results: []contract.GuardrailFixtureResult{
 				{Id: "allow-case", Phase: "input", Expected: "allow", Baseline: contract.GuardrailFixtureOutcome{Outcome: "allow", Matched: true}, Candidate: contract.GuardrailFixtureOutcome{Outcome: "allow", Matched: true}, Passed: true},
@@ -182,7 +182,7 @@ func TestGuardrailsRunFixturesServerFailurePrintsNoResults(t *testing.T) {
 	runner, out, path := fixtureRunner(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		w.Write([]byte(`{"type":"https://openllmproxy.dev/problems/guardrail_fixture_unsupported","title":"Unprocessable Entity","status":422,"detail":"Fixture runs support only deterministic built-in evaluators."}`))
+		_, _ = w.Write([]byte(`{"type":"https://openllmproxy.dev/problems/guardrail_fixture_unsupported","title":"Unprocessable Entity","status":422,"detail":"Fixture runs support only deterministic built-in evaluators."}`))
 	})
 	if err := runner.Run(t.Context(), fixtureArgs(path)); err == nil {
 		t.Fatal("server failure returned no error")

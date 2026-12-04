@@ -182,7 +182,7 @@ func (m stripeMeter) send(ctx context.Context, s *Sender, target Target, endpoin
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode >= 200 && response.StatusCode <= 299 {
 		return nil
 	}

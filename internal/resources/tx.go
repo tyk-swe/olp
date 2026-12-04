@@ -18,7 +18,7 @@ func withTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) erro
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -31,7 +31,7 @@ func withTxValue[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx)
 	if err != nil {
 		return zero, err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	value, err := fn(tx)
 	if err != nil {
 		return zero, err
@@ -48,7 +48,7 @@ func withReadTxValue[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx
 	if err != nil {
 		return zero, err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	return fn(tx)
 }
 

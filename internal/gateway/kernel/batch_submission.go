@@ -166,7 +166,7 @@ func (s *Server) SendBatch(ctx context.Context, x *Call, p *Pin, resourceID uuid
 		s.abandonBatch(ctx, resourceID)
 		return nil, nil, UpstreamError(failure)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	result, err := resp.ReadBody(s.Config.MaxResponseBytes)
 	if err != nil {

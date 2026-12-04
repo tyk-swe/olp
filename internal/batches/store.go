@@ -70,7 +70,7 @@ func (s *Store) BeginSubmission(ctx context.Context, intent Intent) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err = lockSubmissionSourceTx(ctx, tx, intent); err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func (s *Store) DeleteSubmission(ctx context.Context, resourceID uuid.UUID) erro
 	if err != nil {
 		return fmt.Errorf("begin batch submission cleanup: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err = tx.Exec(ctx, `DELETE FROM olp.batch_settlements WHERE resource_id=$1 AND state=ANY($2)`,
 		resourceID, submissionStates); err != nil {
 		return fmt.Errorf("delete batch submission intent: %w", err)
@@ -185,7 +185,7 @@ func (s *Store) ActivateResource(ctx context.Context, store *resources.Store, re
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var stored *resources.Resource
 	if contract != nil {
 		stored, err = store.PutDurableContractTx(ctx, tx, resource, contract)
@@ -220,7 +220,7 @@ func (s *Store) Adopt(ctx context.Context, settlement Settlement, recovery resou
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err = lockSubmissionSourceTx(ctx, tx, settlement.Intent); err != nil {
 		return err
 	}

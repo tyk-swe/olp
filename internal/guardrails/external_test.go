@@ -123,9 +123,9 @@ func TestVendorTransformationRequiresEveryFlaggedSegment(t *testing.T) {
 					return
 				}
 				if request.Texts[0] == "private first" {
-					io.WriteString(w, `{"action":"GUARDRAIL_INTERVENED","texts":["safe"]}`)
+					_, _ = io.WriteString(w, `{"action":"GUARDRAIL_INTERVENED","texts":["safe"]}`)
 				} else {
-					io.WriteString(w, `{"action":"BLOCKED"}`)
+					_, _ = io.WriteString(w, `{"action":"BLOCKED"}`)
 				}
 			})
 			config := vendorConfiguration(endpoint, "")
@@ -153,10 +153,10 @@ func TestVendorInterventionWithoutReplacement(t *testing.T) {
 				t.Run(kind+"/"+string(action)+"/"+string(policy), func(t *testing.T) {
 					runner, endpoint := fakeRunner(t, func(w http.ResponseWriter, _ *http.Request) {
 						if kind == "ovalix" {
-							io.WriteString(w, `{"action_type":"anonymize","modified_data":{"content":"unchanged"}}`)
+							_, _ = io.WriteString(w, `{"action_type":"anonymize","modified_data":{"content":"unchanged"}}`)
 							return
 						}
-						io.WriteString(w, `{"action":"GUARDRAIL_INTERVENED","texts":["unchanged"]}`)
+						_, _ = io.WriteString(w, `{"action":"GUARDRAIL_INTERVENED","texts":["unchanged"]}`)
 					})
 					parameters := json.RawMessage(`{}`)
 					if kind == "deepkeep" {
@@ -232,7 +232,7 @@ func TestLassoTransformationRequiresEveryFinding(t *testing.T) {
 			for _, policy := range []guardrailpolicy.OnError{guardrailpolicy.FailClosed, guardrailpolicy.FailOpen} {
 				t.Run(string(policy), func(t *testing.T) {
 					runner, endpoint := fakeRunner(t, func(w http.ResponseWriter, _ *http.Request) {
-						io.WriteString(w, `{"violations_detected":true,"findings":`+tc.findings+`,"messages":[{"content":"masked"}]}`)
+						_, _ = io.WriteString(w, `{"violations_detected":true,"findings":`+tc.findings+`,"messages":[{"content":"masked"}]}`)
 					})
 					config := vendorConfiguration(endpoint, `{"mask":true}`)
 					definition := Revision{ID: "revision", GuardrailID: "guard", Type: "lasso", Configuration: config, TimeoutMS: 1000, OnError: policy}

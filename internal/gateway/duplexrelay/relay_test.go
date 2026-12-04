@@ -104,7 +104,7 @@ func TestRunSendsResolvedErrorCloseToClient(t *testing.T) {
 			t.Errorf("accept WebSocket: %v", err)
 			return
 		}
-		defer client.CloseNow()
+		defer func() { _ = client.CloseNow() }()
 		finished <- Run(ctx, Config{
 			Name: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			Client: client, Upstream: upstream,
@@ -119,7 +119,7 @@ func TestRunSendsResolvedErrorCloseToClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.CloseNow()
+	defer func() { _ = client.CloseNow() }()
 	if err := client.Write(ctx, websocket.MessageText, []byte("response.create")); err != nil {
 		t.Fatal(err)
 	}

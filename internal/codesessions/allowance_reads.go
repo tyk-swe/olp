@@ -56,7 +56,7 @@ func (s *Store) InvalidateActiveAllowance(ctx context.Context, account string) e
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var document []byte
 	if err := tx.QueryRow(ctx, `SELECT allowance FROM olp.code_accounts WHERE id=$1 FOR UPDATE`, account).Scan(&document); err != nil {
 		return err

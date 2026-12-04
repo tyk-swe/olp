@@ -23,7 +23,7 @@ func withPoolTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	if err := fn(tx); err != nil {
 		return err
 	}

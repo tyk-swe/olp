@@ -41,7 +41,7 @@ func (e *Error) body() []byte {
 
 func WriteError(w http.ResponseWriter, e *Error) { WriteSurfaceError(w, e, "openai") }
 func WriteSurfaceError(w http.ResponseWriter, e *Error, surface string) {
-	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(ResponseWriteTimeout))
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(ResponseWriteTimeout))
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	if e.NoRetry {

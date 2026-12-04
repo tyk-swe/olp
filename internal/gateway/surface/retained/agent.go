@@ -315,7 +315,7 @@ func (q agentRequest) exchange(ctx context.Context, pin *kernel.Pin, endpoint st
 		q.reply.fail(q.refused(ctx, resource, creation, failure))
 		return
 	}
-	defer native.Body.Close()
+	defer func() { _ = native.Body.Close() }()
 	response, readErr := native.ReadBody(s.kernel.RetainedResponseLimit())
 	if readErr != nil {
 		q.reply.fail(fault.ServerError(502, "provider_protocol_error", "The provider response exceeded the supported resource contract."))

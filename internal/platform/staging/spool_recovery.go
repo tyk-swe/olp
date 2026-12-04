@@ -17,7 +17,7 @@ func openSpoolDirectory(base string) (string, *os.File, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	defer recovery.Close()
+	defer func() { _ = recovery.Close() }()
 	if err := unix.Flock(int(recovery.Fd()), unix.LOCK_EX); err != nil {
 		return "", nil, err
 	}
@@ -39,12 +39,12 @@ func openSpoolDirectory(base string) (string, *os.File, error) {
 	}
 	owner, err := os.OpenFile(filepath.Join(root, spoolOwnerFile), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
-		os.RemoveAll(root)
+		_ = os.RemoveAll(root)
 		return "", nil, err
 	}
 	if err := unix.Flock(int(owner.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		owner.Close()
-		os.RemoveAll(root)
+		_ = owner.Close()
+		_ = os.RemoveAll(root)
 		return "", nil, err
 	}
 	return root, owner, nil
@@ -58,7 +58,7 @@ func reclaimSpool(root string) error {
 	if err != nil {
 		return err
 	}
-	defer owner.Close()
+	defer func() { _ = owner.Close() }()
 	if err := unix.Flock(int(owner.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		if errors.Is(err, unix.EWOULDBLOCK) {
 			return nil

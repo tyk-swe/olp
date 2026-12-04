@@ -45,7 +45,7 @@ type entryReply struct {
 func enter(t *testing.T, h *harness, headers map[string]string, body string) entryReply {
 	t.Helper()
 	resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), headers)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	var decoded struct {
 		Error struct {
@@ -66,7 +66,7 @@ func enter(t *testing.T, h *harness, headers map[string]string, body string) ent
 func failingProvider(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
-	io.WriteString(w, `{"error":{"message":"boom","type":"server_error"}}`)
+	_, _ = io.WriteString(w, `{"error":{"message":"boom","type":"server_error"}}`)
 }
 
 const entryChat = `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hi"}]}`
@@ -193,7 +193,7 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 			resp := h.do(t.Context(), "POST", "/anthropic/v1/messages", fullKey,
 				[]byte(`{"model":"`+routeSlug+`","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`), headers)
 			body, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,7 +287,7 @@ func TestAWholeReplyCountsAsDeliveredOnlyWhenTheCallerReceivesIt(t *testing.T) {
 	}{
 		"received": {func(h *harness) {
 			resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(entryChat), nil)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}, "success", true},
 		"reply not written": {lost(lostCaller{header: http.Header{}, write: gone}), "cancelled", false},
 		"reply not flushed": {lost(lostCaller{header: http.Header{}, flush: gone}), "cancelled", false},
@@ -315,14 +315,14 @@ const stalled = "<stalled>"
 
 func providerStream(frames ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, frame := range frames {
 			if frame == stalled {
 				<-r.Context().Done()
 				return
 			}
-			io.WriteString(w, "data: "+frame+"\n\n")
+			_, _ = io.WriteString(w, "data: "+frame+"\n\n")
 			w.(http.Flusher).Flush()
 		}
 	}
@@ -335,7 +335,7 @@ func providerReply(status int, headers map[string]string, body string) http.Hand
 			w.Header().Set(name, value)
 		}
 		w.WriteHeader(status)
-		io.WriteString(w, body)
+		_, _ = io.WriteString(w, body)
 	}
 }
 
@@ -420,7 +420,7 @@ func TestEachKindOfProviderFailureIsClassifiedAndFallsBackOnlyWhileTheReplyIsUnc
 			started := time.Now()
 			resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), nil)
 			raw, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if elapsed := time.Since(started); tc.timeout > 0 && elapsed > routeDeadline/2 {
 				t.Fatalf("a provider silent past its %dms target timeout held the caller for %v", tc.timeout, elapsed)
 			}
@@ -478,7 +478,7 @@ func TestOversizedProjectedFirstFrameDoesNotCommitStream(t *testing.T) {
 	h.mock.set("a", providerStream(frame))
 	body := strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
 	resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil || resp.StatusCode != http.StatusBadGateway || strings.Contains(string(raw), "first frame") {
 		t.Fatalf("opening frame rejection = %d %s, read error = %v", resp.StatusCode, raw, err)
@@ -748,7 +748,7 @@ func TestAWholeOperationFallsBackOnlyWhenTheProviderRefusedItAndIsNeverRepeatedO
 			started := time.Now()
 			resp := h.do(t.Context(), http.MethodPost, "/v1/search", fullKey, []byte(`{"query":"test","max_results":1}`), map[string]string{"X-OLP-Route": routeSlug})
 			raw, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if elapsed := time.Since(started); tc.timeout > 0 && elapsed > routeDeadline/2 {
 				t.Fatalf("a provider silent past its %dms target timeout held the caller for %v", tc.timeout, elapsed)
 			}

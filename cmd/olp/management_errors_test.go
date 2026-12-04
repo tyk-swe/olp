@@ -109,7 +109,7 @@ func TestManagementCLIStructuredErrors(t *testing.T) {
 					w.Header().Set("Content-Length", "2048")
 				}
 				w.WriteHeader(test.status)
-				io.WriteString(w, test.body)
+				_, _ = io.WriteString(w, test.body)
 			}))
 			defer server.Close()
 			args := test.args
@@ -149,12 +149,12 @@ func TestManagementCLIDroppedWriteResponse(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		w.Header().Set("ETag", `"created"`)
 		w.WriteHeader(http.StatusCreated)
-		io.WriteString(w, created)
+		_, _ = io.WriteString(w, created)
 	}))
 	defer server.Close()
 	wantRequest := request{http.MethodPost, "/api/v1/api-keys", "fixture-idempotency-key", payload}
@@ -181,7 +181,7 @@ func TestManagementCLIErrorFormatScope(t *testing.T) {
 	token := cliInputFile(t, "olp_test_only_management_token\n")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		io.WriteString(w, `{"type":"https://openllmproxy.dev/problems/permission_denied"}`)
+		_, _ = io.WriteString(w, `{"type":"https://openllmproxy.dev/problems/permission_denied"}`)
 	}))
 	t.Cleanup(server.Close)
 
@@ -230,15 +230,15 @@ func TestManagementCLIStructuredErrorOnClosedStdout(t *testing.T) {
 	token := cliInputFile(t, "olp_test_only_management_token\n")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("ETag", `"fixture"`)
-		io.WriteString(w, `{}`)
+		_, _ = io.WriteString(w, `{}`)
 	}))
 	defer server.Close()
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader.Close()
-	defer writer.Close()
+	_ = reader.Close()
+	defer func() { _ = writer.Close() }()
 
 	command := managementCLICommand(t, server.URL, token, "json", "keys", "list")
 	command.Stdout = writer

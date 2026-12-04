@@ -90,7 +90,7 @@ func (d connectionDialer) DialTLSContext(ctx context.Context, network, address s
 	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
-		raw.Close()
+		_ = raw.Close()
 		return nil, errors.New("provider TLS address is invalid")
 	}
 	configuration := d.targetTLS.Clone()
@@ -99,7 +99,7 @@ func (d connectionDialer) DialTLSContext(ctx context.Context, network, address s
 	handshake, cancel := context.WithTimeout(ctx, d.tlsTimeout)
 	defer cancel()
 	if err = secured.HandshakeContext(handshake); err != nil {
-		raw.Close()
+		_ = raw.Close()
 		return nil, err
 	}
 	return secured, nil

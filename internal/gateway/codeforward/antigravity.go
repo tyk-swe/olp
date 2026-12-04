@@ -81,7 +81,7 @@ func (a *codeAttempt) antigravityResponse(ctx context.Context, w http.ResponseWr
 				return nil, codemode.Refuse(502, "code_upstream_invalid")
 			}
 			reader := antigravityStream(a.forwarder.log, response.Body, model)
-			defer reader.Close()
+			defer func() { _ = reader.Close() }()
 			return protocols.StreamWithEvents(wire.Gemini, wire.Chat, reader, codewire.MaxBody, model, payload.includeUsage, writer.Emit, nil, 1)
 		}
 		body, err := io.ReadAll(io.LimitReader(response.Body, codewire.MaxBody+1))

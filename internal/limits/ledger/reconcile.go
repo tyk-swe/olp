@@ -64,7 +64,7 @@ func (l *Leader) Close(ctx context.Context) { closeLeaderConn(ctx, l.conn) }
 func closeLeaderConn(ctx context.Context, conn *pgx.Conn) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), leaderCloseTimeout)
 	defer cancel()
-	conn.Close(ctx)
+	_ = conn.Close(ctx)
 }
 
 type Installer interface {

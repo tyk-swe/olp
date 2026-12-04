@@ -62,7 +62,7 @@ func (s *Store) resolveEntra(ctx context.Context, bound Binding, assertion workl
 		return nil, acquireErr
 	}
 	conn := resource.Hijack()
-	defer conn.Close(context.WithoutCancel(ctx))
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	return grants.WithRefreshLock(ctx, conn, "mcp-obo:"+bound.Digest(), true, func() ([]byte, error) {
 		var exists bool
 		if err := conn.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.mcp_user_grants WHERE binding_digest=$1)", bound.Digest()).Scan(&exists); err != nil {
@@ -118,7 +118,7 @@ func (o oauthClient) exchangeEntra(ctx context.Context, bound Binding, assertion
 	if requestErr != nil {
 		return nil, errOAuth
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return nil, errOAuth
 	}
@@ -148,7 +148,7 @@ func (s *Store) renewEntra(ctx context.Context, bound Binding, id string, assert
 		return nil, err
 	}
 	conn := resource.Hijack()
-	defer conn.Close(context.WithoutCancel(ctx))
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	return grants.WithRefreshLock(ctx, conn, "mcp:"+id, true, func() ([]byte, error) {
 		current, readErr := readGrant(ctx, conn, bound)
 		if readErr != nil || current.ID != id {

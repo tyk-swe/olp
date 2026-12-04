@@ -258,7 +258,7 @@ func TestANativeDuplexSessionHoldsItsBoundsInTheDebitLedgerAndAFailedOneStaysUnr
 					if err != nil {
 						return
 					}
-					defer conn.CloseNow()
+					defer func() { _ = conn.CloseNow() }()
 					if conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"session.created","session":{"id":"sess-upstream"}}`)) != nil {
 						return
 					}
@@ -281,7 +281,7 @@ func TestANativeDuplexSessionHoldsItsBoundsInTheDebitLedgerAndAFailedOneStaysUnr
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer conn.CloseNow()
+			defer func() { _ = conn.CloseNow() }()
 			if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"session.update","session":{"type":"realtime","voice":"eve"}}`)); err != nil {
 				t.Fatal(err)
 			}

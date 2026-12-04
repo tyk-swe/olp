@@ -87,14 +87,14 @@ func TestListenerLogsHandlerPanicsAsStructuredErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	listener := listeners[0]
-	go listener.server.Serve(listener.socket)
+	go func() { _ = listener.server.Serve(listener.socket) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = listener.server.Shutdown(ctx)
 	})
 	if response, err := http.Get("http://" + listener.socket.Addr().String()); err == nil {
-		response.Body.Close()
+		_ = response.Body.Close()
 		t.Fatalf("a panicking handler answered %d", response.StatusCode)
 	}
 	for line := range strings.Lines(output.String()) {

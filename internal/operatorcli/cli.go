@@ -211,13 +211,13 @@ func (runner Runner) generatedOutput(result management.Response, format, path st
 
 func (runner Runner) writeETags(result management.Response) {
 	if result.ETag != "" {
-		fmt.Fprintln(runner.Err, "ETag:", result.ETag)
+		_, _ = fmt.Fprintln(runner.Err, "ETag:", result.ETag)
 	}
 	if result.PreviousParentETag != "" {
-		fmt.Fprintln(runner.Err, "OLP-Previous-Parent-ETag:", result.PreviousParentETag)
+		_, _ = fmt.Fprintln(runner.Err, "OLP-Previous-Parent-ETag:", result.PreviousParentETag)
 	}
 	if result.ParentETag != "" {
-		fmt.Fprintln(runner.Err, "OLP-Parent-ETag:", result.ParentETag)
+		_, _ = fmt.Fprintln(runner.Err, "OLP-Parent-ETag:", result.ParentETag)
 	}
 }
 
@@ -266,26 +266,34 @@ func (runner Runner) help(group string) error {
 	if alias, ok := groups[group]; ok {
 		group = alias
 	}
-	fmt.Fprintln(runner.Out, "usage: olp GROUP COMMAND [PATH_VALUES...] [--path NAME=VALUE] [--query NAME=VALUE]")
-	fmt.Fprintln(runner.Out, "       [--body-file FILE] [--if-match ETAG] [--idempotency-key KEY] [--output FILE]")
-	fmt.Fprintln(runner.Out, "Contract-required mutation keys must be explicit; retry an uncertain write with the same key and payload.")
+	if _, err := fmt.Fprintln(runner.Out, "usage: olp GROUP COMMAND [PATH_VALUES...] [--path NAME=VALUE] [--query NAME=VALUE]\n"+
+		"       [--body-file FILE] [--if-match ETAG] [--idempotency-key KEY] [--output FILE]\n"+
+		"Contract-required mutation keys must be explicit; retry an uncertain write with the same key and payload."); err != nil {
+		return err
+	}
 	if group == "configuration" {
 		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig plan --file DOCUMENT [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--idempotency-key KEY] [--output FILE]"); err != nil {
 			return err
 		}
 	}
 	if group == "guardrails" {
-		fmt.Fprintln(runner.Out, "guardrails run-fixtures --file FIXTURES --baseline-revision REVISION_ID --candidate-revision REVISION_ID [--output REPORT]")
+		if _, err := fmt.Fprintln(runner.Out, "guardrails run-fixtures --file FIXTURES --baseline-revision REVISION_ID --candidate-revision REVISION_ID [--output REPORT]"); err != nil {
+			return err
+		}
 	}
 	for _, op := range management.Operations() {
 		if group != "api" && op.Group != group {
 			continue
 		}
 		if supportsAllPages(op) {
-			fmt.Fprintf(runner.Out, "%s\t%s\t%s %s [--all-pages=true]\n", commandName(op), op.Name, op.Method, op.Path)
+			if _, err := fmt.Fprintf(runner.Out, "%s\t%s\t%s %s [--all-pages=true]\n", commandName(op), op.Name, op.Method, op.Path); err != nil {
+				return err
+			}
 			continue
 		}
-		fmt.Fprintf(runner.Out, "%s\t%s\t%s %s\n", commandName(op), op.Name, op.Method, op.Path)
+		if _, err := fmt.Fprintf(runner.Out, "%s\t%s\t%s %s\n", commandName(op), op.Name, op.Method, op.Path); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -345,7 +353,7 @@ func readBoundedJSON(path string, limit int, sizeError error) (json.RawMessage, 
 	if err != nil {
 		return nil, errors.New("cannot open JSON input file")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
 		return nil, sizeError
@@ -368,9 +376,9 @@ func (runner Runner) output(path string, data []byte) error {
 	if err != nil {
 		return errors.New("cannot create output file")
 	}
-	defer os.Remove(file.Name())
+	defer func() { _ = os.Remove(file.Name()) }()
 	if _, err = file.Write(data); err != nil {
-		file.Close()
+		_ = file.Close()
 		return err
 	}
 	if err = file.Close(); err != nil {

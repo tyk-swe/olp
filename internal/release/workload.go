@@ -224,7 +224,7 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 	if e != nil {
 		return keyauthority.Authority{}, ErrStaleAuthority
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var current string
 	if e = tx.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton FOR SHARE").Scan(&current); e != nil || current != state.id {
 		return keyauthority.Authority{}, ErrStaleAuthority

@@ -47,7 +47,7 @@ func run(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer runtime.Close(ctx)
+	defer func() { _ = runtime.Close(ctx) }()
 	if args[0] == "entry" {
 		return entries(ctx, runtime, args[1:], stdout)
 	}
@@ -67,8 +67,10 @@ func build(ctx context.Context, runtime *plugins.Runtime, dir string) (built, er
 	if err != nil {
 		return built{}, err
 	}
-	output.Close()
-	defer os.Remove(output.Name())
+	defer func() { _ = os.Remove(output.Name()) }()
+	if err := output.Close(); err != nil {
+		return built{}, err
+	}
 	command := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-buildmode=c-shared", "-o", output.Name(), "./"+filepath.ToSlash(filepath.Clean(dir)))
 	command.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0", "GOFLAGS=")
 	if out, err := command.CombinedOutput(); err != nil {
@@ -118,7 +120,9 @@ func entries(ctx context.Context, runtime *plugins.Runtime, dirs []string, stdou
 			Release     pluginindex.Release `json:"release"`
 		}{b.manifest.Name, b.manifest.Description, filepath.ToSlash(filepath.Clean(dir)), b.release(commit, time.Now().UTC().Truncate(time.Second))}
 		encoded, _ := json.MarshalIndent(entry, "", "  ")
-		fmt.Fprintln(stdout, string(encoded))
+		if _, err := fmt.Fprintln(stdout, string(encoded)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -147,7 +151,9 @@ func check(ctx context.Context, runtime *plugins.Runtime, out string, stdout io.
 		if err := os.WriteFile(name, b.module, 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "%s %s matches the index: %s\n", listed.Name, got.Version, got.Digest)
+		if _, err := fmt.Fprintf(stdout, "%s %s matches the index: %s\n", listed.Name, got.Version, got.Digest); err != nil {
+			return err
+		}
 	}
 	return nil
 }

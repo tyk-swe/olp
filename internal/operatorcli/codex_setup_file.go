@@ -29,7 +29,7 @@ func readCodexFile(path string) (codexFile, error) {
 	if err != nil {
 		return codexFile{}, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	current, err := file.Stat()
 	if err != nil {
@@ -75,8 +75,8 @@ func (file codexFile) replace(data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	defer func() { _ = tmp.Close() }()
 	if _, err := tmp.Write(data); err != nil {
 		return err
 	}

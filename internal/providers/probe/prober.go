@@ -154,7 +154,7 @@ func (p *Prober) do(ctx context.Context, t Target, r request) (response, error) 
 	if err != nil {
 		return response{}, Classify(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit+1))
 	if err != nil {
 		return response{status: resp.StatusCode, header: resp.Header.Clone()}, Classify(err)

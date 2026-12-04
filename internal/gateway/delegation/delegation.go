@@ -125,5 +125,5 @@ func writeGrant(w http.ResponseWriter, grant release.DelegationGrant, err error)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(grant)
+	_ = json.NewEncoder(w).Encode(grant)
 }

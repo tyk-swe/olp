@@ -235,7 +235,7 @@ func (h *surfaceHarness) record(t *testing.T, response *http.Response) surfaceRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
+	_ = response.Body.Close()
 	<-h.returned
 	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	record := surfaceRecord{Status: response.StatusCode, ContentType: mediaType, Upstream: h.mock.count("a") + h.mock.count("b")}

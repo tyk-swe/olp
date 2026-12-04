@@ -162,16 +162,16 @@ func streamedCompletion(w http.ResponseWriter, _ *http.Request) {
 	chunk := func(rest string) string {
 		return `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"` + modelA + `",` + rest + "}\n\n"
 	}
-	io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{"role":"assistant","content":"`+answerText+`"},"finish_reason":null}]`))
-	io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]`))
-	io.WriteString(w, chunk(`"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}`))
-	io.WriteString(w, "data: [DONE]\n\n")
+	_, _ = io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{"role":"assistant","content":"`+answerText+`"},"finish_reason":null}]`))
+	_, _ = io.WriteString(w, chunk(`"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]`))
+	_, _ = io.WriteString(w, chunk(`"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}`))
+	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
 func failedCompletion(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
-	io.WriteString(w, `{"error":{"message":"upstream is down","type":"server_error"}}`)
+	_, _ = io.WriteString(w, `{"error":{"message":"upstream is down","type":"server_error"}}`)
 }
 
 func (m *surfaceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -425,7 +425,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	completion := func(model string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, answerText)
+			_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, model, answerText)
 		}
 	}
 	m := &surfaceMock{
@@ -566,7 +566,7 @@ func (h *surfaceHarness) record(t *testing.T, response *http.Response) surfaceRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
+	_ = response.Body.Close()
 	<-h.returned
 	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	record := surfaceRecord{Status: response.StatusCode, ContentType: mediaType, Upstream: h.mock.count("a") + h.mock.count("b")}

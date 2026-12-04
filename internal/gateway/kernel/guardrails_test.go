@@ -127,9 +127,9 @@ func TestGuardrailParallelRefusalAfterCommitmentIsInBand(t *testing.T) {
 	h := newHarness(t, Config{}, Dependencies{Guardrails: func(guardrails.Caller) guardrails.Evaluator { return evaluator }})
 	installTestGuardrail(t, h, guardrailpolicy.InputParallel, guardrailpolicy.Block, "webhook", `{"endpoint":"https://example.com","credential_ref":"key","content_egress":true}`)
 	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"started\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"started\"}}]}\n\n")
 		w.(http.Flusher).Flush()
 		select {
 		case <-r.Context().Done():
@@ -137,7 +137,7 @@ func TestGuardrailParallelRefusalAfterCommitmentIsInBand(t *testing.T) {
 		}
 	})
 	resp := h.do(t.Context(), "POST", "/v1/chat/completions", fullKey, []byte(`{"model":"`+routeSlug+`","stream":true,"messages":[{"role":"user","content":"hello"}]}`), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	reader := bufio.NewReader(resp.Body)
 	first, err := reader.ReadString('\n')
 	if err != nil || !strings.Contains(first, "started") {
@@ -160,13 +160,13 @@ func TestGuardrailToolArgumentsBufferedBeforeDeny(t *testing.T) {
 			`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]}}]}`,
 			`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 		} {
-			io.WriteString(w, "data: "+frame+"\n\n")
+			_, _ = io.WriteString(w, "data: "+frame+"\n\n")
 			w.(http.Flusher).Flush()
 		}
-		io.WriteString(w, "data: [DONE]\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	})
 	resp := h.do(t.Context(), "POST", "/v1/chat/completions", fullKey, []byte(`{"model":"`+routeSlug+`","stream":true,"messages":[{"role":"user","content":"hello"}]}`), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	if strings.Contains(string(raw), "delete_all") || !strings.Contains(string(raw), "guardrail_blocked") {
 		t.Fatalf("unchecked tool escaped: %d %s", resp.StatusCode, raw)
@@ -227,7 +227,7 @@ func TestNativeOperationOutputUnavailableIsExplicit(t *testing.T) {
 		h.mock.set("a", status(200, `{"object":"list","model":"model-a","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]}],"usage":{"prompt_tokens":2,"total_tokens":2}}`))
 		resp := h.do(t.Context(), "POST", "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":"safe"}`), nil)
 		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if phase == guardrailpolicy.Input && resp.StatusCode != 200 {
 			t.Fatalf("inspectable input refused: %s", raw)
 		}
@@ -321,10 +321,10 @@ func streamedChat(deltas ...string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, delta := range deltas {
 			frame, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": delta}}}})
-			io.WriteString(w, "data: "+string(frame)+"\n\n")
+			_, _ = io.WriteString(w, "data: "+string(frame)+"\n\n")
 			w.(http.Flusher).Flush()
 		}
-		io.WriteString(w, `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 	}
 }
 
@@ -367,7 +367,7 @@ func TestStreamedOutputIsRedactedBlockedOrUnmaskedAcrossFrameBoundaries(t *testi
 	redacting.mock.set("a", streamedChat("this is for", "bidden text", " and more"))
 	resp := redacting.do(t.Context(), "POST", "/v1/chat/completions", fullKey, request("hello"), nil)
 	raw, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	text := streamedText(t, raw)
 	if resp.StatusCode != 200 || strings.Contains(string(raw), "forbidden") || strings.Contains(text, "bidden") ||
 		!strings.HasPrefix(text, "this is ") || !strings.HasSuffix(text, " text and more") || !strings.HasSuffix(string(raw), "data: [DONE]\n\n") {
@@ -382,7 +382,7 @@ func TestStreamedOutputIsRedactedBlockedOrUnmaskedAcrossFrameBoundaries(t *testi
 	blocking.mock.set("a", streamedChat("this is for", "bidden text", " and more"))
 	resp = blocking.do(t.Context(), "POST", "/v1/chat/completions", fullKey, request("hello"), nil)
 	raw, _ = io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if !strings.Contains(string(raw), "guardrail_blocked") || strings.Contains(string(raw), "bidden") || strings.Contains(string(raw), "[DONE]") {
 		t.Fatalf("blocked stream: %d %s", resp.StatusCode, raw)
 	}
@@ -407,7 +407,7 @@ func TestStreamedOutputIsRedactedBlockedOrUnmaskedAcrossFrameBoundaries(t *testi
 	})
 	resp = masking.do(t.Context(), "POST", "/v1/chat/completions", fullKey, request("email alice@example.com"), nil)
 	raw, _ = io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if text := streamedText(t, raw); resp.StatusCode != 200 || text != "email alice@example.com" || strings.Contains(string(raw), "[OLP_") {
 		t.Fatalf("unmasked stream: %d %s", resp.StatusCode, raw)
 	}

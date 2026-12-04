@@ -108,7 +108,7 @@ func assertInstallationLockFree(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("begin lock check: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var id string
 	if err := tx.QueryRow(ctx, "SELECT id::text FROM olp.installation WHERE singleton FOR UPDATE NOWAIT").Scan(&id); err != nil {
 		return fmt.Errorf("installation lock was held during external resolution: %w", err)
@@ -136,7 +136,7 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	credID, _, err := env.server.StoreExternalCredential(ctx, tx, providerID, ref)
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +336,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		if err := env.client.access.Keys.Store(ctx, tx, env.client.access.Installation, id, secrets.GrantEnrollment, []byte("device-session"), &expires); err != nil {
 			t.Fatal(err)
 		}
@@ -361,7 +361,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		standing, err := enrollment.Settle(ctx, tx, failed, interrupted)
 		if err != nil {
 			return standing, err
@@ -550,7 +550,7 @@ func TestPersonalDeviceEnrollmentRetriesClientSetup(t *testing.T) {
 	t.Cleanup(provider.Close)
 	mux.HandleFunc("POST /device", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"device_code":"test-device","user_code":"test-user","verification_uri":%q,"expires_in":600,"interval":5}`, provider.URL+"/verify")
+		_, _ = fmt.Fprintf(w, `{"device_code":"test-device","user_code":"test-user","verification_uri":%q,"expires_in":600,"interval":5}`, provider.URL+"/verify")
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		issued := exchanges.Add(1)

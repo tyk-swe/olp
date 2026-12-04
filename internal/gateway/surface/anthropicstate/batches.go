@@ -232,7 +232,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel
 			}
 			return kernel.UpstreamError(failure)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")

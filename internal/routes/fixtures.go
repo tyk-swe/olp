@@ -109,7 +109,7 @@ func (s *Server) checkFixtures(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	d, err := loadDraft(ctx, tx, id, false)
 	if err != nil {
 		return httpkit.Reply{}, err

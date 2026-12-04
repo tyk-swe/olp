@@ -107,7 +107,7 @@ func TestEachSplitModeAnswersOnlyItsOwnPlaneAndStopsCleanly(t *testing.T) {
 		if err != nil {
 			return 0
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		return response.StatusCode
 	}
 	for mode, want := range map[string]struct{ management, inference int }{

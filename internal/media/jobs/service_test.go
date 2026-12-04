@@ -794,12 +794,12 @@ func TestServiceContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Content(ready) = %v", err)
 	}
-	defer env.spool.Remove(artifact.Handle)
+	defer func() { _ = env.spool.Remove(artifact.Handle) }()
 	opened, err := env.spool.Open(artifact.Handle)
 	if err != nil {
 		t.Fatalf("Open artifact = %v", err)
 	}
-	defer opened.File.Close()
+	defer func() { _ = opened.File.Close() }()
 	data, err := io.ReadAll(opened.File)
 	if err != nil || string(data) != "PNGDATA" || artifact.ContentType != "image/png" {
 		t.Fatalf("artifact = (%q, %q, %v), want (PNGDATA, image/png, nil)", string(data), artifact.ContentType, err)

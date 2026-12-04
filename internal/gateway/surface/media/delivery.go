@@ -292,7 +292,7 @@ func (s surface) streamBase64(w io.Writer, handle staging.Handle) error {
 	if err != nil {
 		return err
 	}
-	defer opened.File.Close()
+	defer func() { _ = opened.File.Close() }()
 	encoder := base64.NewEncoder(base64.StdEncoding, w)
 	_, err = io.Copy(encoder, opened.File)
 	if cerr := encoder.Close(); err == nil {
@@ -310,7 +310,7 @@ func (s surface) streamMediaArtifact(w http.ResponseWriter, x *kernel.Call, stat
 		return delivery{outcome: kernel.Outcome{Err: e}, status: e.Status}
 	}
 	defer func() { _ = s.spool.Remove(artifact.Handle) }()
-	defer opened.File.Close()
+	defer func() { _ = opened.File.Close() }()
 	if artifact.ContentLength > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(artifact.ContentLength, 10))
 	}
@@ -321,7 +321,7 @@ func (s surface) streamMediaArtifact(w http.ResponseWriter, x *kernel.Call, stat
 }
 
 func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, stream io.ReadCloser, contract *mediacontract.Template, bound mediacontract.Bound) (*wire.Usage, bool, *kernel.AttemptFailure) {
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	sw := x.StreamWriter(w)
 	var u *wire.Usage
 	var sequence uint64

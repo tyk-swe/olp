@@ -102,7 +102,7 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := m.loadReleaseCredentials(ctx, tx, snapshot, release); err != nil {
 		return nil, err
 	}

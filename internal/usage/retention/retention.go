@@ -55,7 +55,7 @@ func RunMaintenance(ctx context.Context, pool *pgxpool.Pool, now time.Time, purg
 		return MaintenanceReport{}, fmt.Errorf("acquire maintenance connection: %w", err)
 	}
 	conn := resource.Hijack()
-	defer conn.Close(context.WithoutCancel(ctx))
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	var locked bool
 	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", int64(maintenanceLockID)).Scan(&locked); err != nil {
 		return MaintenanceReport{}, fmt.Errorf("acquire maintenance lock: %w", err)

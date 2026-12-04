@@ -127,7 +127,7 @@ func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
 		t.refuse(kernel.UpstreamError(failure))
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if t.mode == "streaming" {
 		t.surface.relayStream(ctx, t.w, t.x, resp)
 		return

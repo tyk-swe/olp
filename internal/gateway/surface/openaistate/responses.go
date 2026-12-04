@@ -67,7 +67,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	if failure != nil {
 		return s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	result, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
 	if err != nil {
@@ -192,7 +192,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 			}
 			return kernel.UpstreamError(failure)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		result, _ := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
 		resp.Exchange.Complete(kernel.ClassSuccess)
@@ -231,7 +231,7 @@ func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 		if failure != nil {
 			return s.storedResponseUpstreamError(ctx, res.ID, failure)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		result, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
 		if err != nil {

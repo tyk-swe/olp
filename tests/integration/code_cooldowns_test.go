@@ -685,7 +685,7 @@ func TestCodeAccountExtraUsageRoundTripsAndRefusesNonKimiAccounts(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(t.Context())
+		defer func() { _ = tx.Rollback(t.Context()) }()
 		body, err := codeaccounts.Save(t.Context(), tx, operator, id, ids.New(), input, existing)
 		if err != nil {
 			return nil, err
@@ -790,7 +790,7 @@ func TestCodeAccountPromotionCycleAnchor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer tx.Rollback(t.Context())
+			defer func() { _ = tx.Rollback(t.Context()) }()
 			document := &contract.ConfigurationCode{Accounts: nullable.NewNullableWithValue([]contract.ConfigurationCodeAccount{{Id: uuid.MustParse(account), Project: "cycle-anchor-journey", Provider: "cycle-anchor-provider", CredentialRef: "account-credential", Name: "cycle-anchor-account", Enabled: true, Models: []string{"model"}, CycleAnchor: tc.declared}})}
 			bindings := &contract.ConfigurationCodeBindings{Credentials: &map[string]openapi_types.UUID{"account-credential": uuid.MustParse(credential)}}
 			desired, err := codepromotion.Parse(document, bindings, promotion.Names{}, providerpromotion.Deps{})

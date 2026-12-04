@@ -69,7 +69,7 @@ func TestMigrationsIgnoreSessionStatementAndLockTimeouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(t.Context())
+	defer func() { _ = tx.Rollback(t.Context()) }()
 	if _, err := tx.Exec(t.Context(), "SELECT pg_advisory_xact_lock(726419823071)"); err != nil {
 		t.Fatal(err)
 	}

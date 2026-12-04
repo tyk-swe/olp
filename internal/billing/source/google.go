@@ -162,7 +162,7 @@ func (e googleExport) query(ctx context.Context, start, end time.Time) ([]google
 	if err != nil {
 		return nil, googleFailure(ctx, err)
 	}
-	defer bq.Close()
+	defer func() { _ = bq.Close() }()
 	table := "`" + e.scope.BigQueryProjectID + "." + e.scope.DatasetID + "." + e.scope.TableID + "`"
 	query := bq.Query(fmt.Sprintf(googleStatement, table, googleProjectFilter(e.scope.ProjectIDs)))
 	query.MaxBytesBilled = googleMaximumBytes

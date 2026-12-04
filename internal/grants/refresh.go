@@ -90,7 +90,7 @@ func (r *Refresher) Pass(ctx context.Context) (workerhealth.Outcome, bool) {
 		return workerhealth.OutcomeFailure, false
 	}
 	conn := resource.Hijack()
-	defer conn.Close(context.WithoutCancel(ctx))
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	progress := false
 	for _, credentialID := range due {
 		refreshed, err := r.refresh(ctx, conn, credentialID)

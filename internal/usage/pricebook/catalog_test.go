@@ -270,13 +270,13 @@ func (u *catalogUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", u.contentType)
 	switch r.URL.Path {
 	case "/catalog.json":
-		w.Write(u.document)
+		_, _ = w.Write(u.document)
 	case "/catalog.json.sig":
 		if u.signature == nil {
 			http.NotFound(w, r)
 			return
 		}
-		w.Write(u.signature)
+		_, _ = w.Write(u.signature)
 	default:
 		http.NotFound(w, r)
 	}

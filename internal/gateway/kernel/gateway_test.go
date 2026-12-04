@@ -50,7 +50,7 @@ func TestBrowserDelegationPreflightAllowsConsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	allowed := strings.Split(resp.Header.Get("Access-Control-Allow-Headers"), ",")
 	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Access-Control-Allow-Origin") != origin ||
 		!slices.ContainsFunc(allowed, func(value string) bool {
@@ -64,9 +64,11 @@ func TestModelsFilteredByKey(t *testing.T) {
 	h := newHarness(t, Config{})
 	list := func(key, path string) (int, map[string]any) {
 		resp := h.do(t.Context(), http.MethodGet, path, key, nil, nil)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var body map[string]any
-		json.NewDecoder(resp.Body).Decode(&body)
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
 		return resp.StatusCode, body
 	}
 	if code, body := list(fullKey, "/v1/models"); code != 200 || len(body["data"].([]any)) != 1 || body["data"].([]any)[0].(map[string]any)["id"] != routeSlug {
@@ -188,10 +190,10 @@ func TestTransformedRerankPreservesDocumentIdentity(t *testing.T) {
 			})
 			h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				io.WriteString(w, `{"results":[`+tc.result+`]}`)
+				_, _ = io.WriteString(w, `{"results":[`+tc.result+`]}`)
 			})
 			resp := h.do(t.Context(), http.MethodPost, "/v1/rerank", fullKey, []byte(`{"model":"team-chat","query":"q","documents":["first","second"],"top_n":1,"return_documents":true}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, _ := io.ReadAll(resp.Body)
 			if resp.StatusCode != tc.status {
 				t.Fatalf("status %d, want %d, body %s", resp.StatusCode, tc.status, body)
@@ -231,7 +233,7 @@ func TestTransformedEmbeddingsRejectIncompleteVectors(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, tc.response))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":["a","b"],"encoding_format":"float"}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -266,7 +268,7 @@ func TestEmbeddingsRejectInvalidResultIndices(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, `{"data":[`+tc.data+`]}`))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":["a","b"],"encoding_format":"float"}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -318,7 +320,7 @@ func TestEmbeddingsCountTokenIDInputs(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, `{"data":[`+tc.data+`]}`))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":`+tc.input+`,"encoding_format":"float"}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -404,7 +406,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			resp := h.do(ctx, http.MethodPost, "/bedrock/model/team-chat/converse-stream", fullKey, []byte(`{"messages":[{"role":"user","content":[{"text":"hello"}]}],"inferenceConfig":{"maxTokens":16}}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if _, err := eventstream.NewDecoder().Decode(resp.Body, nil); err != nil || resp.StatusCode != http.StatusOK {
 				t.Fatalf("stream did not start: status=%d err=%v", resp.StatusCode, err)
 			}
@@ -524,7 +526,7 @@ func TestModerationRejectsIncompleteDecisions(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, `{"id":"modr-fixture","model":"model-a","results":[`+tc.results+`]}`))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/moderations", fullKey, []byte(`{"model":"team-chat","input":`+tc.input+`}`), nil)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -620,7 +622,7 @@ func TestBraveSearchRejectsNonObjectResponses(t *testing.T) {
 			})
 			h.mock.set("a", status(http.StatusOK, tc.response))
 			resp := h.do(t.Context(), http.MethodPost, "/v1/search", fullKey, []byte(`{"query":"test","max_results":1}`), map[string]string{"X-OLP-Route": routeSlug})
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -760,8 +762,8 @@ func TestRealtimeCallAdmissionHonorsRequestedPriority(t *testing.T) {
 			go func() {
 				r, e := h.server.Client().Do(req)
 				if e == nil {
-					io.Copy(io.Discard, r.Body)
-					r.Body.Close()
+					_, _ = io.Copy(io.Discard, r.Body)
+					_ = r.Body.Close()
 				}
 				done <- e
 			}()

@@ -22,7 +22,7 @@ func (t limitedTransport) RoundTrip(request *http.Request) (*http.Response, erro
 	if mediaType == "text/event-stream" {
 		return limitedResponse(response, &boundedEventBody{ReadCloser: response.Body}, response.ContentLength), nil
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxRPCBytes+1))
 	if err != nil || len(data) > maxRPCBytes {
 		return nil, errors.New("upstream response size")

@@ -190,7 +190,7 @@ func (s surface) relayBatch(w http.ResponseWriter, r *http.Request, use kernel.R
 			}
 			return kernel.UpstreamError(failure)
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		body, err := response.ReadBody(s.kernel.Config.MaxResponseBytes)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch response could not be read.")

@@ -173,7 +173,7 @@ func (q inferenceRequest) read() (inferenceCaller, *fault.Error) {
 	}
 	// Keep the deadline on failed reads so HTTP/1 body draining stays
 	// bounded; successful uploads must not limit the inference stream.
-	q.control.SetReadDeadline(time.Time{})
+	_ = q.control.SetReadDeadline(time.Time{})
 	return inferenceCaller{token: token, authority: authority, body: body}, nil
 }
 

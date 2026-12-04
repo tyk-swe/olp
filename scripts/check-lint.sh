@@ -17,15 +17,6 @@ fi
 
 "$lint_bin" run --show-stats=false ./...
 
-base=${LINT_BASE:-origin/main}
-if ! git merge-base "$base" HEAD >/dev/null; then
-  echo "check-lint: cannot find where this branch left $base, fetch it or set LINT_BASE" >&2
-  exit 1
-fi
-"$lint_bin" run --show-stats=false --no-config --default=none --enable=errcheck,forcetypeassert \
-  --build-tags=integration,e2e,qualification,qualificationlive --allow-parallel-runners \
-  --max-issues-per-linter=0 --max-same-issues=0 --new-from-merge-base "$base" ./...
-
 gateway=github.com/tyk-swe/olp/internal/gateway
 gateway_list=$(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./internal/gateway/...)
 while IFS=' ' read -r package imports; do

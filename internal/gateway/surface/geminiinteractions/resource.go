@@ -85,7 +85,7 @@ func (s surface) resource(w http.ResponseWriter, r *http.Request) {
 		t.refuse(failure.Fault())
 		return
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		t.refuse(unsupportedStatus())
 		return
@@ -182,7 +182,7 @@ func (t turn) storedURL(pin *kernel.Pin, interaction stored, asked controls) (st
 
 func (t turn) forget(ctx context.Context, response *kernel.PinnedResponse, interaction stored) *fault.Error {
 	if response != nil {
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		response.Exchange.Complete(kernel.ClassSuccess)
 	}
 	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)

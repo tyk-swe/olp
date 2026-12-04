@@ -107,7 +107,7 @@ func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer barrier.Rollback(context.Background())
+	defer func() { _ = barrier.Rollback(context.Background()) }()
 	digest := sha256.Sum256(secondPayload)
 	if _, err := barrier.Exec(t.Context(), `INSERT INTO olp.request_metadata_event_receipts
 		(event_id,request_id,event_sha256,status,observed_at) VALUES($1,$2,$3,'pending',$4)`, second.EventID, second.RequestID, digest[:], second.ObservedAt); err != nil {
@@ -273,7 +273,7 @@ func testAnchorRetention(t *testing.T, fixture usageFixture) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer locked.Rollback(context.WithoutCancel(t.Context()))
+			defer func() { _ = locked.Rollback(context.WithoutCancel(t.Context())) }()
 			if _, err := locked.Exec(t.Context(), `SELECT request_id FROM olp.usage_request_anchors WHERE request_id=$1 FOR UPDATE`, anchors[3].id); err != nil {
 				t.Fatal(err)
 			}
@@ -320,7 +320,7 @@ func testExpiringRecordsSkipLockedRows(t *testing.T, fixture usageFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer locked.Rollback(context.WithoutCancel(t.Context()))
+	defer func() { _ = locked.Rollback(context.WithoutCancel(t.Context())) }()
 	if _, err := locked.Exec(t.Context(), `SELECT id FROM olp.sessions WHERE id=$1 FOR UPDATE`, sessions[2].id); err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +496,7 @@ func testIdentityExpiry(t *testing.T, fixture usageFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer locked.Rollback(context.WithoutCancel(t.Context()))
+	defer func() { _ = locked.Rollback(context.WithoutCancel(t.Context())) }()
 	var lockedDigest string
 	if err := locked.QueryRow(t.Context(), `SELECT call_digest FROM olp.mcp_call_identities WHERE api_key_id=$1 AND expires_at<now() ORDER BY expires_at LIMIT 1 FOR UPDATE`, fixture.keyID).Scan(&lockedDigest); err != nil {
 		t.Fatal(err)

@@ -43,7 +43,7 @@ func (s *API) fetchBounded(ctx context.Context, rawURL string, limit int64, requ
 	if err != nil {
 		return nil, problem.Fail(502, "source_fetch_failed", "The pricing source could not be fetched.")
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 		return nil, problem.Fail(502, "source_fetch_failed", "The pricing source did not answer successfully.")

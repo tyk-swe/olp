@@ -327,7 +327,7 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 	invalid := fault.ServerError(502, "provider_protocol_error", "The provider returned an invalid resource.")
 	uncommitted := fault.ServerError(503, "provider_state_unavailable", "Resource billing metadata could not be committed.")
 	body, readErr := native.ReadBody(s.kernel.RetainedResponseLimit())
-	native.Body.Close()
+	_ = native.Body.Close()
 	if readErr != nil || !retainedNames(e, body, resource.UpstreamID) {
 		return retainedAccepted{}, invalid
 	}

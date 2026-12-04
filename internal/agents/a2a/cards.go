@@ -38,7 +38,7 @@ func loadCard(ctx context.Context, policy *egress.Policy, definition agentcontra
 	if err != nil {
 		return protocol.AgentCard{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return protocol.AgentCard{}, errors.New("card response")
 	}

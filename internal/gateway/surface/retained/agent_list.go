@@ -239,7 +239,7 @@ func (l agentListing) unread(ctx context.Context, resource *resources.Resource, 
 func (l agentListing) accept(ctx context.Context, resource *resources.Resource, native *kernel.PinnedResponse) ([]byte, *fault.Error) {
 	invalid := fault.ServerError(502, "provider_protocol_error", "The provider returned an invalid resource.")
 	body, readErr := native.ReadBody(l.server.kernel.RetainedResponseLimit())
-	native.Body.Close()
+	_ = native.Body.Close()
 	if readErr != nil {
 		return nil, invalid
 	}

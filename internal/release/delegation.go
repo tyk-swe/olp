@@ -54,7 +54,7 @@ func (m *Manager) CreateDelegation(ctx context.Context, agent, key keyauthority.
 	if err != nil {
 		return DelegationGrant{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `INSERT INTO olp.agent_delegations(token_digest,project_id,api_key_id,agent_id,issuer_revision,allowed_routes,expires_at,scopes,allowed_toolsets,allowed_agents) VALUES($1,$2,$3,$4,$5,COALESCE($6,'{}'::text[]),$7,$8,COALESCE($9,'{}'::text[]),COALESCE($10,'{}'::text[]))`, m.auth.Digest(secrets.DelegationTokenDigest, token), *key.ProjectID, key.ID, agent.ID, agent.WorkloadRevision, bounds.AllowedRoutes, expiry, bounds.Scopes, bounds.AllowedToolsets, bounds.AllowedAgents); err != nil {
 		return DelegationGrant{}, ErrStaleAuthority
 	}
@@ -110,7 +110,7 @@ func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent keyauthority.
 	if err != nil {
 		return DelegationGrant{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var keyID, project, agentID, revision string
 	var memberID *string
 	var approved, approvedScopes, approvedToolsets, approvedAgents []string
@@ -191,7 +191,7 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var keyID, project, agentID, revision string
 	var memberID *string
 	var routes, scopes, toolsets, agents []string
@@ -252,7 +252,7 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var keyID, project, agentID, revision string
 	var memberID *string
 	var routes, scopes, toolsets, agents []string
@@ -368,7 +368,7 @@ func (m *Manager) delegationTransactionWithLock(ctx context.Context, expected st
 		query = "SELECT authority_id::text FROM olp.installation WHERE singleton FOR UPDATE"
 	}
 	if err := tx.QueryRow(ctx, query).Scan(&current); err != nil || current != status.id {
-		tx.Rollback(ctx)
+		_ = tx.Rollback(ctx)
 		return nil, ErrStaleAuthority
 	}
 	return tx, nil

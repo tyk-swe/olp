@@ -247,7 +247,7 @@ func (p storedProvider) transact(t *testing.T, fn func(pgx.Tx) error) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(t.Context())
+	defer func() { _ = tx.Rollback(t.Context()) }()
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -385,7 +385,7 @@ func TestProviderListingComparisonUsesThePublishedRevisionAndWritesNothing(t *te
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		id, version, err := server.StoreCredential(ctx, tx, providerID, secret)
 		if err != nil {
 			t.Fatal(err)
@@ -530,7 +530,7 @@ func TestProviderSlotWriteRejectsAmbiguousPastedCredentialAndVersion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	credID, _, err := env.server.StoreCredential(ctx, tx, providerID, "sk-existing")
 	if err != nil {
 		t.Fatal(err)

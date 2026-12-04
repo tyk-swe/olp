@@ -33,7 +33,7 @@ func (r *Resolver) vaultToken(ctx context.Context, resource *url.URL) (string, e
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || (info.Mode().Perm() != 0400 && info.Mode().Perm() != 0440 && info.Mode().Perm() != 0600 && info.Mode().Perm() != 0640) {
 		return "", ErrUnavailable

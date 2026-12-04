@@ -197,7 +197,7 @@ func (s surface) continueUpload(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Refuse(x, w, err)
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	offset, consistent := receivedOffset(resp.Header, state, staged.length)
 	if !consistent {
 		u.fail()
@@ -319,7 +319,7 @@ func (u upload) stage(ctx context.Context) (chunk, *fault.Error) {
 
 func (s surface) unstage(staged chunk) {
 	if staged.file != nil {
-		staged.file.Close()
+		_ = staged.file.Close()
 	}
 	if staged.handle != "" {
 		_ = s.spool.Remove(staged.handle)

@@ -178,14 +178,14 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		refuse(err)
 		return
 	}
-	defer upstreamResponse.Body.Close()
+	defer func() { _ = upstreamResponse.Body.Close() }()
 	attempt.response(ctx, upstreamResponse.StatusCode, upstreamResponse.Header)
 	response, safetyErr := attempt.safePaidResponse(upstreamResponse)
 	if safetyErr != nil {
 		refuse(safetyErr)
 		return
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	next, recoveryErr := attempt.recover(ctx, response, req.route, recovery, payload.translated)
 	if recoveryErr != nil {
 		refuse(recoveryErr)

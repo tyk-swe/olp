@@ -120,7 +120,7 @@ func (s *oidcService) fetchOIDCMetadata(ctx context.Context, discoveryURL string
 	if err != nil {
 		return oidcDiscoveryMetadata{}, problem.Fail(422, "oidc_discovery_failed", "The OIDC discovery endpoint is unavailable or outside the identity egress policy.")
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	var metadata oidcDiscoveryMetadata
 	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&metadata) != nil {
 		return oidcDiscoveryMetadata{}, problem.Invalid("discovery_url", "Invalid OIDC discovery document.")

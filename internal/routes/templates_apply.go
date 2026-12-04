@@ -266,7 +266,7 @@ func (s *Server) promoteGenerated(ctx context.Context, tx pgx.Tx, draftID, actor
 	if err != nil {
 		return "", err
 	}
-	defer savepoint.Rollback(ctx)
+	defer func() { _ = savepoint.Rollback(ctx) }()
 	d, err := loadDraft(ctx, savepoint, draftID, true)
 	if err != nil {
 		return "", err

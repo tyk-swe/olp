@@ -111,7 +111,7 @@ func (m *Manager) Secret(ctx context.Context, release *Release, credentialID str
 	if err != nil {
 		return nil, 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	// Authority may have changed since the last poll. Historical credentials
 	// have no installed release to vouch for them at this read.
 	ineligible, err := ReadIneligible(ctx, tx, []string{credentialID})
@@ -163,7 +163,7 @@ func (m *Manager) NetworkSecret(ctx context.Context, release *Release, providerI
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	return ReadNetworkSecret(ctx, tx, m.keys, m.installation, providerID, credentialID)
 }
 

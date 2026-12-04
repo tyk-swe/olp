@@ -49,7 +49,7 @@ func (c *connection) await(ctx context.Context) error {
 	case <-c.finished:
 		return nil
 	case <-ctx.Done():
-		c.conn.Close()
+		_ = c.conn.Close()
 		return ctx.Err()
 	}
 }
@@ -58,7 +58,7 @@ func (s *listenerServer) Serve(socket net.Listener) error {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		socket.Close()
+		_ = socket.Close()
 		return http.ErrServerClosed
 	}
 	s.socket = socket
@@ -87,7 +87,7 @@ func (s *listenerServer) Serve(socket net.Listener) error {
 		s.mu.Lock()
 		if s.closed || len(s.connections) >= s.limit {
 			s.mu.Unlock()
-			raw.Close()
+			_ = raw.Close()
 			continue
 		}
 		conn := &trackedConn{Conn: raw, done: make(chan struct{})}
@@ -105,7 +105,7 @@ func (s *listenerServer) Serve(socket net.Listener) error {
 					entry.hijacked.Store(true)
 				}
 				if state == http.StateClosed || state == http.StateHijacked {
-					one.Close()
+					_ = one.Close()
 				}
 			},
 		}
@@ -118,7 +118,7 @@ func (s *listenerServer) Serve(socket net.Listener) error {
 				ctx, cancel := context.WithTimeout(context.Background(), s.drain)
 				defer cancel()
 				if server.Shutdown(ctx) != nil {
-					server.Close()
+					_ = server.Close()
 				}
 			})
 			defer timer.Stop()
@@ -128,14 +128,14 @@ func (s *listenerServer) Serve(socket net.Listener) error {
 			ctx, cancel := context.WithTimeout(context.Background(), s.drain)
 			defer cancel()
 			if server.Shutdown(ctx) != nil {
-				server.Close()
+				_ = server.Close()
 			}
 			if entry.hijacked.Load() {
 				// The handler owns the socket now; it stays admitted until
 				// the handler or Shutdown closes it.
 				<-conn.done
 			} else {
-				conn.Close()
+				_ = conn.Close()
 			}
 			s.mu.Lock()
 			delete(s.connections, entry)
@@ -148,7 +148,7 @@ func (s *listenerServer) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
 	if s.socket != nil {
-		s.socket.Close()
+		_ = s.socket.Close()
 	}
 	connections := make([]*connection, 0, len(s.connections))
 	for entry := range s.connections {
@@ -163,8 +163,8 @@ func (s *listenerServer) Shutdown(ctx context.Context) error {
 			err := entry.server.Shutdown(ctx)
 			if err != nil {
 				// Close also drops a socket the handler hijacked.
-				entry.server.Close()
-				entry.conn.Close()
+				_ = entry.server.Close()
+				_ = entry.conn.Close()
 			} else {
 				err = entry.await(ctx)
 			}

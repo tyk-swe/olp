@@ -56,7 +56,7 @@ func (s *API) exportUsageCSV(w http.ResponseWriter, r *http.Request, p authz.Pri
 	}
 	summary, err := ReadSummary(r.Context(), tx, filters, time.Now())
 	if err != nil {
-		tx.Rollback(r.Context())
+		_ = tx.Rollback(r.Context())
 		return err
 	}
 	breakdown, err := ReadBreakdownExport(r.Context(), tx, filters, dimension)

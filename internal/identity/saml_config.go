@@ -370,7 +370,7 @@ func (s *samlService) importSAMLMetadata(r *http.Request, _ authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, problem.Invalid("url", "The metadata endpoint is unavailable or outside identity egress policy.")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, samlidentity.MaxXML+1))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		return httpkit.Reply{}, problem.Invalid("url", "The metadata endpoint did not return a valid document.")

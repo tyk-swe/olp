@@ -53,7 +53,7 @@ func (w *Worker) snapshot(ctx context.Context, s sink, day, now time.Time) (snap
 	if err != nil {
 		return snapshot{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var dirtyVersion, revision int64
 	if err := tx.QueryRow(ctx, dirtyVersionSQL, day).Scan(&dirtyVersion); err != nil {
 		return snapshot{}, err

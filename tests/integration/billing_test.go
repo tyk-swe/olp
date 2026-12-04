@@ -87,7 +87,7 @@ func (f billingFixture) enable(t *testing.T, source, scope, storedCredential str
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	credentialID := uuid.NewString()
 	if err := f.keys.Store(ctx, tx, f.installation, credentialID, secrets.BillingCredential, []byte(storedCredential), nil); err != nil {
 		t.Fatal(err)
@@ -229,7 +229,7 @@ func TestBillingImportStoresEachInvoicedDayAndRefreshesTheLastWeek(t *testing.T)
 		result := func(value any, currency, item string) map[string]any {
 			return map[string]any{"amount": map[string]any{"value": value, "currency": currency}, "line_item": item}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"object": "list", "has_more": false, "data": []any{
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "has_more": false, "data": []any{
 			map[string]any{"start_time": first.Unix(), "results": []any{result("1.25", "USD", "gpt-5, input"), result(0.5, "usd", "gpt-5, input")}},
 			map[string]any{"start_time": second.Unix(), "results": []any{result(secondAmount, "USD", "gpt-5, output")}},
 		}})
@@ -274,7 +274,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/token":
-			io.WriteString(w, `{"access_token":"billing-fixture-token","token_type":"Bearer","expires_in":3600}`)
+			_, _ = io.WriteString(w, `{"access_token":"billing-fixture-token","token_type":"Bearer","expires_in":3600}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/jobs"):
 			var job bigqueryapi.Job
 			if err := json.NewDecoder(r.Body).Decode(&job); err != nil {
@@ -282,7 +282,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			json.NewEncoder(w).Encode(bigqueryapi.Job{JobReference: job.JobReference, Configuration: job.Configuration, Status: &bigqueryapi.JobStatus{State: "DONE"}})
+			_ = json.NewEncoder(w).Encode(bigqueryapi.Job{JobReference: job.JobReference, Configuration: job.Configuration, Status: &bigqueryapi.JobStatus{State: "DONE"}})
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/queries/"):
 			fields := slices.Collect(func(yield func(*bigqueryapi.TableFieldSchema) bool) {
 				for _, name := range []string{"usage_day", "service_id", "sku_id", "currency", "amount", "line_kind", "source_revision"} {
@@ -291,7 +291,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 					}
 				}
 			})
-			json.NewEncoder(w).Encode(bigqueryapi.GetQueryResultsResponse{
+			_ = json.NewEncoder(w).Encode(bigqueryapi.GetQueryResultsResponse{
 				JobComplete: true, TotalRows: 1, Schema: &bigqueryapi.TableSchema{Fields: fields},
 				Rows: []*bigqueryapi.TableRow{{F: []*bigqueryapi.TableCell{{V: ""}, {V: ""}, {V: ""}, {V: ""}, {V: ""}, {V: ""}, {V: watermark.Format(time.RFC3339Nano)}}}},
 			})
@@ -406,15 +406,21 @@ func googleBillingProxy(t *testing.T, handler http.Handler) (string, string, str
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		defer upstream.Close()
+		defer func() { _ = upstream.Close() }()
 		client, buffered, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		defer client.Close()
-		buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n")
-		buffered.Flush()
+		defer func() { _ = client.Close() }()
+		if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := buffered.Flush(); err != nil {
+			t.Error(err)
+			return
+		}
 		go func() { _, _ = io.Copy(upstream, buffered) }()
 		_, _ = io.Copy(client, upstream)
 	}))
@@ -523,17 +529,24 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 		var buffer bytes.Buffer
 		zipped := gzip.NewWriter(&buffer)
 		rows := csv.NewWriter(zipped)
-		rows.Write([]string{"identity/LineItemId", "bill/PayerAccountId", "lineItem/UsageAccountId", "lineItem/ProductCode", "lineItem/UsageStartDate",
+		writeRow := func(fields []string) {
+			if err := rows.Write(fields); err != nil {
+				t.Error(err)
+			}
+		}
+		writeRow([]string{"identity/LineItemId", "bill/PayerAccountId", "lineItem/UsageAccountId", "lineItem/ProductCode", "lineItem/UsageStartDate",
 			"lineItem/LineItemType", "lineItem/UsageType", "lineItem/Operation", "product/sku", "lineItem/CurrencyCode", "lineItem/UnblendedCost"})
 		for at := start; at.Before(end); at = at.AddDate(0, 0, 1) {
 			stamp := at.Format(time.RFC3339)
-			rows.Write([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
-			rows.Write([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
-			rows.Write([]string{"tax-" + stamp, payer, payer, "AmazonBedrock", stamp, "Tax", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "9"})
-			rows.Write([]string{"ec2-" + stamp, payer, payer, "AmazonEC2", stamp, "Usage", "BoxUsage", "RunInstances", "SKU2", "USD", "9"})
+			writeRow([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
+			writeRow([]string{"bedrock-" + stamp, payer, payer, "AmazonBedrock", stamp, "Usage", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "0.5"})
+			writeRow([]string{"tax-" + stamp, payer, payer, "AmazonBedrock", stamp, "Tax", "USE1-Claude-input-tokens", "InvokeModel", "SKU1", "USD", "9"})
+			writeRow([]string{"ec2-" + stamp, payer, payer, "AmazonEC2", stamp, "Usage", "BoxUsage", "RunInstances", "SKU2", "USD", "9"})
 		}
 		rows.Flush()
-		zipped.Close()
+		if err := zipped.Close(); err != nil {
+			t.Error(err)
+		}
 		return buffer.Bytes()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -546,12 +559,12 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 			listed = append(listed, period)
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/xml")
-			fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>%s</Name><Prefix>%s</Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>%s</Key><LastModified>%s</LastModified><Size>1</Size></Contents></ListBucketResult>`,
+			_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>%s</Name><Prefix>%s</Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>%s</Key><LastModified>%s</LastModified><Size>1</Size></Contents></ListBucketResult>`,
 				bucket, listPrefix, listPrefix+"assembly-"+period+"/olp-Manifest.json", today.Format("2006-01-02T15:04:05.000Z"))
 		case ok && strings.HasSuffix(key, "-Manifest.json"):
 			period := strings.Split(strings.TrimPrefix(key, prefix+"/"), "/")[0]
 			start, end := month(period)
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"assemblyId":    "assembly-" + period,
 				"billingPeriod": map[string]string{"start": start.Format(manifestTime), "end": end.Format(manifestTime)},
 				"reportKeys":    []string{strings.TrimSuffix(key, "olp-Manifest.json") + "olp-00001.csv.gz"},
@@ -564,7 +577,7 @@ func fakeCostReportBucket(t *testing.T, bucket, prefix, payer string, earliest, 
 			if today.Before(end) {
 				end = today
 			}
-			w.Write(report(start, end))
+			_, _ = w.Write(report(start, end))
 		default:
 			http.NotFound(w, r)
 		}

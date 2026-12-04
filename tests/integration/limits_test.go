@@ -536,7 +536,7 @@ func TestLedgerLeaderLiftsStatementTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer blocker.Rollback(context.WithoutCancel(t.Context()))
+	defer func() { _ = blocker.Rollback(context.WithoutCancel(t.Context())) }()
 	if _, err := blocker.Exec(t.Context(), `LOCK TABLE olp.api_keys IN ACCESS EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}

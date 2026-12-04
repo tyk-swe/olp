@@ -287,7 +287,7 @@ func TestManagementIsolationSweep(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer gate.Rollback(t.Context())
+		defer func() { _ = gate.Rollback(t.Context()) }()
 		var gatePID int32
 		if err := gate.QueryRow(t.Context(), "SELECT pg_backend_pid() FROM olp.installation WHERE singleton FOR UPDATE").Scan(&gatePID); err != nil {
 			t.Fatal(err)

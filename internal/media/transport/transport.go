@@ -392,7 +392,7 @@ func (t *Transport) readPart(part staging.Part) ([]byte, *media.Error) {
 	if err != nil {
 		return nil, media.Fail(http.StatusInternalServerError, "media_unavailable", "The uploaded file is unavailable.")
 	}
-	defer opened.File.Close()
+	defer func() { _ = opened.File.Close() }()
 	data, err := io.ReadAll(io.LimitReader(opened.File, media.DefaultAudioUploadLimit+1))
 	if err != nil {
 		return nil, media.Fail(http.StatusInternalServerError, "media_unavailable", "The uploaded file could not be read.")

@@ -73,7 +73,7 @@ func (h *promptHarness) post(path, body string) (int, string) {
 func (h *promptHarness) postAs(key, path, body string) (int, string) {
 	h.t.Helper()
 	resp := h.do(h.t.Context(), http.MethodPost, path, key, []byte(body), nil)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		h.t.Fatal(err)

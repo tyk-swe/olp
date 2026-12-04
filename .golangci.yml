@@ -4,7 +4,7 @@ run:
   build-tags: [integration, e2e, qualification, qualificationlive]
 linters:
   default: none
-  enable: [bodyclose, depguard, errorlint, forcetypeassert, funlen, ineffassign, paralleltest, revive, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
+  enable: [bodyclose, depguard, errcheck, errorlint, forcetypeassert, funlen, ineffassign, paralleltest, revive, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
   settings:
     rowserrcheck:
       packages: [github.com/jackc/pgx/v5]

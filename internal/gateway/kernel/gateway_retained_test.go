@@ -140,7 +140,7 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool)})
 			h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"native-response\",\"object\":%s,\"status\":\"completed\",\"output\":[]}}\n\n", tc.object)
+				_, _ = fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"native-response\",\"object\":%s,\"status\":\"completed\",\"output\":[]}}\n\n", tc.object)
 			})
 			p := testPinnedTarget(h, 0)
 			p.Provider.VendorID = "openai"
@@ -220,7 +220,7 @@ func TestPinnedAcknowledgementRequiresFlush(t *testing.T) {
 		t.Fatal(failure.Fault())
 	}
 	w := failedFlushWriter{httptest.NewRecorder()}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	response.Exchange.Complete(ClassSuccess)
 	h.gateway.WriteStateJSONStatus(w, x, nil, http.StatusOK, response.Exchange)
 	env := h.sink.last(t)
@@ -422,7 +422,7 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 				_, _ = io.WriteString(w, `{"object":"response.compaction","id":"cmp-native","output":[{"type":"compaction","encrypted_content":"abc"}]`+tc.usage+`}`)
 			})
 			response := h.do(t.Context(), http.MethodPost, "/v1/responses/compact", fullKey, []byte(`{"input":"compact this"}`), map[string]string{StateRouteHeader: routeSlug})
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			body, err := io.ReadAll(response.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -461,7 +461,7 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 		_, _ = io.WriteString(w, `{"object":"response.compaction","id":"cmp-native","output":[{"type":"compaction","id":"item-native","file_id":"file-native"}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`)
 	})
 	response := h.do(t.Context(), http.MethodPost, "/v1/responses/compact", fullKey, []byte(`{"input":"compact this"}`), map[string]string{StateRouteHeader: routeSlug})
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -590,7 +590,7 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 		} {
 			t.Run(list.kind+"/"+tc.name, func(t *testing.T) {
 				response := h.do(t.Context(), http.MethodGet, list.path+"?after="+tc.cursor, fullKey, nil, nil)
-				defer response.Body.Close()
+				defer func() { _ = response.Body.Close() }()
 				var body struct {
 					Error struct {
 						Code  string `json:"code"`
@@ -607,7 +607,7 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 		}
 		t.Run(list.kind+"/trailing limit characters", func(t *testing.T) {
 			response := h.do(t.Context(), http.MethodGet, list.path+"?limit=10abc", fullKey, nil, nil)
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			var body struct {
 				Error struct {
 					Code  string `json:"code"`
@@ -738,7 +738,7 @@ func TestFileDownloadHeadersForceAttachmentForHTML(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := recorder.Result()
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if got := response.Header.Get("Content-Disposition"); got != "attachment" {
 		t.Errorf("Content-Disposition = %q, want attachment", got)
 	}

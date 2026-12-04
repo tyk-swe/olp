@@ -18,7 +18,7 @@ func LoadMounted(path string, policy *egress.Policy) (map[string]release.Mounted
 	if err != nil {
 		return nil, errors.New("cannot read mounted connector configuration")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	var document struct {
 		Providers []struct {
 			ProviderID            string                   `json:"provider_id"`
