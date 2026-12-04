@@ -136,13 +136,13 @@ type sourceInput struct {
 	Enabled *bool   `json:"enabled"`
 }
 
-// fetchedSource is a fetched, validated source document and its canonical
+// fetchedSource is a fetched, validated source document and its encoded
 // bytes, with the signed catalog it was mapped from, for a catalog source.
 type fetchedSource struct {
-	Document  sourceDocument
-	Canonical []byte
-	Catalog   *catalog.Signed
-	Skipped   []SkippedPrice
+	Document sourceDocument
+	Encoded  []byte
+	Catalog  *catalog.Signed
+	Skipped  []SkippedPrice
 }
 
 // signatureURL is where a fetched catalog's detached signature lives: the
@@ -158,13 +158,13 @@ func signatureURL(rawURL string) (string, error) {
 	return u.String(), nil
 }
 
-func canonicalSourceDocument(doc sourceDocument) []byte {
+func encodeSourceDocument(doc sourceDocument) []byte {
 	prices := slices.Clone(doc.Prices)
 	slices.SortFunc(prices, func(a, b rates.Price) int {
 		return strings.Compare(dimensionKey(a), dimensionKey(b))
 	})
-	canonical := sourceDocument{Currency: doc.Currency, EffectiveAt: doc.EffectiveAt, Prices: prices, Unrepresentable: doc.Unrepresentable}
-	data, err := json.Marshal(canonical)
+	sorted := sourceDocument{Currency: doc.Currency, EffectiveAt: doc.EffectiveAt, Prices: prices, Unrepresentable: doc.Unrepresentable}
+	data, err := json.Marshal(sorted)
 	if err != nil {
 		return nil
 	}

@@ -48,7 +48,7 @@ func validateManifest(m abi.Manifest) error {
 	}
 	for i, origin := range m.Origins {
 		field := fmt.Sprintf("manifest.origins[%d]", i)
-		if !canonicalOrigin(origin) {
+		if !validOrigin(origin) {
 			return invalidManifest(field, "Declare an http or https origin in canonical form, such as https://api.example.com: lowercase, without a path, credentials or default port.")
 		}
 		if slices.Contains(m.Origins[:i], origin) {
@@ -106,7 +106,7 @@ func displayText(text string, least, most int) bool {
 	return connectors.PlainText(text, least, most) && strings.TrimSpace(text) == text
 }
 
-func canonicalOrigin(origin string) bool {
+func validOrigin(origin string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
 		return false

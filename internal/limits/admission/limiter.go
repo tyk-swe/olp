@@ -117,7 +117,7 @@ func (l *Limiter) reserveCost(ctx context.Context, b limits.CostBudget, ttl time
 			return l.scripts.ReserveCost(ctx, scripts.BudgetCaps(b), "0", "", 0)
 		})
 	}
-	held := &costReservation{hold: scripts.CostHold{Owner: b.Owner, LeaseID: limits.CanonicalUUID(b.Estimate.RequestID)}}
+	held := &costReservation{hold: scripts.CostHold{Owner: b.Owner, LeaseID: limits.HyphenatedUUID(b.Estimate.RequestID)}}
 	err := l.decided(ctx, b.Owner.ID, func() error {
 		return l.scripts.ReserveCost(ctx, scripts.BudgetCaps(b), b.Estimate.Amount, held.hold.LeaseID, ttl+costGrace)
 	})

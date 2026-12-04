@@ -27,7 +27,7 @@ type Result struct {
 }
 
 func ResultReplayTx(ctx context.Context, tx pgx.Tx, r Result) (bool, error) {
-	if !ids.Canonical(r.DispatchID) || !ids.Canonical(r.EventID) || len(r.ResultDigest) != 32 || len(r.EvidenceDigest) != 32 || !validAmount(r.Cost) || !validAmount(r.Charge) {
+	if !ids.Valid(r.DispatchID) || !ids.Valid(r.EventID) || len(r.ResultDigest) != 32 || len(r.EvidenceDigest) != 32 || !validAmount(r.Cost) || !validAmount(r.Charge) {
 		return false, ErrConflict
 	}
 	resolution, err := resolutionDigest(r.ResolvesResultDigests)

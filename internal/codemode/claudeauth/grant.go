@@ -126,7 +126,7 @@ type profile struct {
 
 func Principal(facts map[string]string) string {
 	account, organization := facts["account_uuid"], facts["organization_uuid"]
-	if len(facts) != 2 || !ids.Canonical(account) || !ids.Canonical(organization) {
+	if len(facts) != 2 || !ids.Valid(account) || !ids.Valid(organization) {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(account + "\x00" + organization))

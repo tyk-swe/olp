@@ -52,7 +52,7 @@ func validateResourceAllowlist(field string, allowed []string) error {
 	}
 	seen := map[string]bool{}
 	for _, raw := range allowed {
-		if !ids.Canonical(raw) || seen[raw] {
+		if !ids.Valid(raw) || seen[raw] {
 			return problem.Invalid(field, "Use unique canonical resource UUIDs.")
 		}
 		seen[raw] = true

@@ -62,11 +62,11 @@ func boundedExpression(s string) bool {
 func pathParts(p filter.AttributePath) []string {
 	parts := make([]string, 0, 3)
 	if p.URIPrefix != nil && !strings.EqualFold(*p.URIPrefix, UserSchema) && !strings.EqualFold(*p.URIPrefix, GroupSchema) {
-		parts = append(parts, Canonical(*p.URIPrefix))
+		parts = append(parts, attributeName(*p.URIPrefix))
 	}
-	parts = append(parts, Canonical(p.AttributeName))
+	parts = append(parts, attributeName(p.AttributeName))
 	if p.SubAttribute != nil {
-		parts = append(parts, Canonical(*p.SubAttribute))
+		parts = append(parts, attributeName(*p.SubAttribute))
 	}
 	return parts
 }

@@ -236,12 +236,12 @@ func item(kind contract.ConfigurationPlanItemKind, key string, action contract.C
 }
 
 func equal(a, b Guardrail) bool {
-	x, xok := canonical(a.Configuration)
-	y, yok := canonical(b.Configuration)
+	x, xok := normalizeJSON(a.Configuration)
+	y, yok := normalizeJSON(b.Configuration)
 	return xok && yok && bytes.Equal(x, y) && a.TimeoutMS == b.TimeoutMS && a.OnError == b.OnError
 }
 
-func canonical(raw json.RawMessage) ([]byte, bool) {
+func normalizeJSON(raw json.RawMessage) ([]byte, bool) {
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
 		return nil, false

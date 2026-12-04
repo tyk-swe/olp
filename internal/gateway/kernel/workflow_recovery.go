@@ -86,7 +86,7 @@ func (s *Server) recoverWorkflowContent(ctx context.Context, x *Call, authority 
 		ID: dispatchID, APIKeyID: authority.ID, ProjectID: *authority.ProjectID,
 		RunID: x.workflow.runID, StepID: stepID, Kind: debits.KindTool, ClaimID: claimID,
 		Currency: currency, CostBound: "0", ChargeBound: "0", PreparedUntil: time.Now().Add(90 * time.Second),
-		Affinity: debits.Affinity{ReleaseID: canonicalSessionID(x.Snapshot().Generation().ID), RevisionID: canonicalSessionID(x.Route.RevisionID), RouteRevisionID: canonicalSessionID(x.Route.RevisionID)},
+		Affinity: debits.Affinity{ReleaseID: validSessionID(x.Snapshot().Generation().ID), RevisionID: validSessionID(x.Route.RevisionID), RouteRevisionID: validSessionID(x.Route.RevisionID)},
 	}
 	boundaries := x.AdmissionAuthority(authority).CostBoundaries(x.limitRoute())
 	if !boundaries.Resolved {

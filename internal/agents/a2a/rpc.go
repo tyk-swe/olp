@@ -150,7 +150,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func releaseAffinity(snapshot *release.Release) string {
-	if ids.Canonical(snapshot.ID) {
+	if ids.Valid(snapshot.ID) {
 		return snapshot.ID
 	}
 	return snapshot.Snapshot().Generation().ID

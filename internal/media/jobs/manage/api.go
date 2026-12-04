@@ -241,8 +241,8 @@ func optionalUUID(raw, field, message string) (*string, error) {
 	if err != nil {
 		return nil, problem.Invalid(field, message)
 	}
-	canonical := parsed.String()
-	return &canonical, nil
+	formatted := parsed.String()
+	return &formatted, nil
 }
 
 func optionalTime(raw, field string) (*time.Time, error) {

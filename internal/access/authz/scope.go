@@ -45,7 +45,7 @@ func (p Principal) ProjectFilter(r *http.Request) (string, error) {
 	if project == "" {
 		return "", nil
 	}
-	if !ids.Canonical(project) {
+	if !ids.Valid(project) {
 		return "", problem.Invalid("project_id", "Use a canonical project UUID.")
 	}
 	if err := p.Project(&project, View); err != nil {

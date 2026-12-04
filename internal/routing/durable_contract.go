@@ -73,7 +73,7 @@ func (t *DurableTemplate) BindBatch(source oif.Document, route, localFile, upstr
 	path, valid := endpoint.Text()
 	classificationPath := path
 	if t.provider.Kind == "azure_openai" {
-		classificationPath = wire.CanonicalBatchEndpoint(path)
+		classificationPath = wire.BatchEndpoint(path)
 	}
 	if !ok || !valid || !slices.Contains([]string{"/v1/chat/completions", "/v1/responses", "/v1/embeddings"}, classificationPath) {
 		return BoundDurableBatch{}, durableRefusal("/endpoint", "native_batch_endpoint", "This batch endpoint has no qualified strict item contract.")

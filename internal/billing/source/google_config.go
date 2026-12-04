@@ -118,7 +118,7 @@ func parseGoogleCredential(text string) (googleCredential, error) {
 	}
 	switch doc.AuthMode {
 	case "service_account":
-		key, ok := canonicalServiceAccount(doc.ServiceAccount)
+		key, ok := normalizeServiceAccount(doc.ServiceAccount)
 		if !ok {
 			return nil, problem.Invalid("credential", "service_account requires a Google service account key document")
 		}
@@ -133,15 +133,15 @@ func parseGoogleCredential(text string) (googleCredential, error) {
 	}
 }
 
-func canonicalServiceAccount(raw json.RawMessage) (json.RawMessage, bool) {
+func normalizeServiceAccount(raw json.RawMessage) (json.RawMessage, bool) {
 	var key googleServiceAccountKey
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &key) != nil || key.Type != "service_account" || !validGooglePrivateKey(key.PrivateKey) ||
 		key.ClientEmail == "" || key.TokenURI != "https://oauth2.googleapis.com/token" || json.Unmarshal(raw, &fields) != nil {
 		return nil, false
 	}
-	canonical, err := json.Marshal(fields)
-	return canonical, err == nil
+	encoded, err := json.Marshal(fields)
+	return encoded, err == nil
 }
 
 func validGooglePrivateKey(value string) bool {

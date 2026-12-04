@@ -9,12 +9,12 @@ import (
 
 func New() string { return uuid.Must(uuid.NewV7()).String() }
 
-func Canonical(raw string) bool {
+func Valid(raw string) bool {
 	id, err := uuid.Parse(raw)
 	return err == nil && id != uuid.Nil && id.String() == raw
 }
 
-func CanonicalOrNil(raw string) bool {
+func ValidOrNil(raw string) bool {
 	id, err := uuid.Parse(raw)
 	return err == nil && id.String() == raw
 }
@@ -61,14 +61,14 @@ func ParseOptional(value *string) (*string, error) {
 	if value == nil {
 		return nil, nil
 	}
-	canonical, err := Parse(*value)
+	parsed, err := Parse(*value)
 	if err != nil {
 		return nil, err
 	}
-	return &canonical, nil
+	return &parsed, nil
 }
 
-// ParseProject canonicalises an optional project_id, so project lookups,
+// ParseProject normalizes an optional project_id, so project lookups,
 // ownership comparisons and idempotency fingerprints see one spelling.
 func ParseProject(value *string) (*string, error) {
 	if value == nil {
@@ -78,6 +78,6 @@ func ParseProject(value *string) (*string, error) {
 	if err != nil {
 		return nil, problem.Invalid("project_id", "Use a valid UUID.")
 	}
-	canonical := id.String()
-	return &canonical, nil
+	formatted := id.String()
+	return &formatted, nil
 }

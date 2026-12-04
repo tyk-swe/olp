@@ -167,7 +167,7 @@ func TestValidateManifestEnforcesOriginsCapabilitiesAndProfiles(t *testing.T) {
 	}
 }
 
-func TestCanonicalOrigin(t *testing.T) {
+func TestValidOrigin(t *testing.T) {
 	t.Parallel()
 	accepted := []string{
 		"https://api.example.test",
@@ -176,8 +176,8 @@ func TestCanonicalOrigin(t *testing.T) {
 		"http://api.example.test:8080",
 	}
 	for _, origin := range accepted {
-		if !canonicalOrigin(origin) {
-			t.Errorf("canonicalOrigin(%q) = false, want true", origin)
+		if !validOrigin(origin) {
+			t.Errorf("validOrigin(%q) = false, want true", origin)
 		}
 	}
 
@@ -196,8 +196,8 @@ func TestCanonicalOrigin(t *testing.T) {
 		"https://api.example.test:70000",
 	}
 	for _, origin := range rejected {
-		if canonicalOrigin(origin) {
-			t.Errorf("canonicalOrigin(%q) = true, want false", origin)
+		if validOrigin(origin) {
+			t.Errorf("validOrigin(%q) = true, want false", origin)
 		}
 	}
 }

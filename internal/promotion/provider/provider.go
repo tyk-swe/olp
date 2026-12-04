@@ -197,7 +197,7 @@ func render(entry Entry) (contract.ConfigurationProviderEntry, error) {
 	if err != nil {
 		return contract.ConfigurationProviderEntry{}, err
 	}
-	models, err := promotion.Convert[[]contract.ConfigurationModelEntry](canonicalModels(entry.Models))
+	models, err := promotion.Convert[[]contract.ConfigurationModelEntry](normalizeModels(entry.Models))
 	if err != nil {
 		return contract.ConfigurationProviderEntry{}, err
 	}
@@ -220,14 +220,14 @@ func render(entry Entry) (contract.ConfigurationProviderEntry, error) {
 	}, nil
 }
 
-func canonicalModels(models []providers.DraftModel) []providers.DraftModel {
-	canonical := promotion.Map(models, func(model providers.DraftModel) providers.DraftModel {
-		return providers.DraftModel{UpstreamModel: model.UpstreamModel, DisplayName: cmp.Or(model.DisplayName, model.UpstreamModel), Enabled: model.Enabled, Capabilities: canonicalCapabilities(model.Capabilities)}
+func normalizeModels(models []providers.DraftModel) []providers.DraftModel {
+	normalized := promotion.Map(models, func(model providers.DraftModel) providers.DraftModel {
+		return providers.DraftModel{UpstreamModel: model.UpstreamModel, DisplayName: cmp.Or(model.DisplayName, model.UpstreamModel), Enabled: model.Enabled, Capabilities: normalizeCapabilities(model.Capabilities)}
 	})
-	return slices.SortedFunc(slices.Values(canonical), func(a, b providers.DraftModel) int { return cmp.Compare(a.UpstreamModel, b.UpstreamModel) })
+	return slices.SortedFunc(slices.Values(normalized), func(a, b providers.DraftModel) int { return cmp.Compare(a.UpstreamModel, b.UpstreamModel) })
 }
 
-func canonicalCapabilities(capabilities []connection.Capability) []connection.Capability {
+func normalizeCapabilities(capabilities []connection.Capability) []connection.Capability {
 	return ptr.NonNil(slices.SortedFunc(slices.Values(capabilities), func(a, b connection.Capability) int {
 		return cmp.Compare(a.Operation+"/"+a.Surface+"/"+a.Mode, b.Operation+"/"+b.Surface+"/"+b.Mode)
 	}))

@@ -83,12 +83,12 @@ func validDelegationBounds(bounds DelegationBounds) bool {
 		}
 	}
 	for index, raw := range bounds.AllowedToolsets {
-		if !ids.Canonical(raw) || slices.Contains(bounds.AllowedToolsets[:index], raw) {
+		if !ids.Valid(raw) || slices.Contains(bounds.AllowedToolsets[:index], raw) {
 			return false
 		}
 	}
 	for index, raw := range bounds.AllowedAgents {
-		if !ids.Canonical(raw) || slices.Contains(bounds.AllowedAgents[:index], raw) {
+		if !ids.Valid(raw) || slices.Contains(bounds.AllowedAgents[:index], raw) {
 			return false
 		}
 	}

@@ -89,8 +89,8 @@ func (s *Server) RetainedBodyDigest(e retainedapi.Endpoint, slug string, body []
 	if slices.IsSortedFunc(parts, compare) {
 		return digestParts(parts), nil, nil
 	}
-	canonical := slices.SortedStableFunc(slices.Values(parts), compare)
-	return digestParts(canonical), digestParts(parts), nil
+	sorted := slices.SortedStableFunc(slices.Values(parts), compare)
+	return digestParts(sorted), digestParts(parts), nil
 }
 
 func multipartMetadataField(part *multipart.Part) string {

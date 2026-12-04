@@ -176,19 +176,19 @@ func (in PoolInput) Validated() (PoolInput, error) {
 	}
 	accountEnd := 1 + len(in.AccountIDs)
 	keyEnd := accountEnd + len(in.APIKeyIDs)
-	canonicalWeights := parsed[keyEnd:]
-	if len(slices.Compact(slices.Sorted(slices.Values(canonicalWeights)))) != len(weightKeys) {
+	parsedWeightKeys := parsed[keyEnd:]
+	if len(slices.Compact(slices.Sorted(slices.Values(parsedWeightKeys)))) != len(weightKeys) {
 		return PoolInput{}, problem.Invalid("account_weights", "Assign each account weight once.")
 	}
 	weights := maps.Collect(func(yield func(string, int64) bool) {
 		for index, key := range weightKeys {
-			if !yield(canonicalWeights[index], in.AccountWeights[key]) {
+			if !yield(parsedWeightKeys[index], in.AccountWeights[key]) {
 				return
 			}
 		}
 	})
-	canonical := PoolInput{ProjectID: parsed[0], Name: in.Name, Kind: in.Kind, OwnerUserID: owner, AccountIDs: parsed[1:accountEnd], APIKeyIDs: parsed[accountEnd:keyEnd], AccountWeights: weights}
-	return canonical, canonical.validate()
+	normalized := PoolInput{ProjectID: parsed[0], Name: in.Name, Kind: in.Kind, OwnerUserID: owner, AccountIDs: parsed[1:accountEnd], APIKeyIDs: parsed[accountEnd:keyEnd], AccountWeights: weights}
+	return normalized, normalized.validate()
 }
 
 func (in PoolInput) Validate() error { _, err := in.Validated(); return err }

@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"strconv"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type Count int64
@@ -77,18 +77,9 @@ func isNull(raw json.RawMessage) bool {
 	return len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null"
 }
 
-func canonicalJSON(raw []byte) ([]byte, error) {
+func normalizeJSON(raw []byte) ([]byte, error) {
 	if _, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: batches.MaxLineBytes}); err != nil {
 		return nil, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return nil, errors.New("trailing JSON data")
-	}
-	return json.Marshal(value)
+	return httpwire.NormalizeJSON(raw)
 }

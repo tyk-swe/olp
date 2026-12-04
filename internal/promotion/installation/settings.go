@@ -50,7 +50,7 @@ func Read(ctx context.Context, q database.Queryer) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{TimeZone: &zone, Budget: canonical(budget), RequireLocalMFA: &required}, nil
+	return Settings{TimeZone: &zone, Budget: normalizeBudget(budget), RequireLocalMFA: &required}, nil
 }
 
 func Render(current Settings) (Fragment, error) {
@@ -88,7 +88,7 @@ func parseBudget(value nullable.Nullable[contract.BudgetPolicy]) (*keyauthority.
 	if err := policy.ValidateAndNormalize(); err != nil {
 		return nil, err
 	}
-	return canonical(&policy), nil
+	return normalizeBudget(&policy), nil
 }
 
 func renderBudget(policy *keyauthority.BudgetPolicy) (nullable.Nullable[contract.BudgetPolicy], error) {
@@ -102,7 +102,7 @@ func renderBudget(policy *keyauthority.BudgetPolicy) (nullable.Nullable[contract
 	return nullable.NewNullableWithValue(budget), nil
 }
 
-func canonical(policy *keyauthority.BudgetPolicy) *keyauthority.BudgetPolicy {
+func normalizeBudget(policy *keyauthority.BudgetPolicy) *keyauthority.BudgetPolicy {
 	if normalized := keyauthority.NormalizedBudget(policy); normalized != nil {
 		return normalized
 	}

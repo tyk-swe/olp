@@ -100,7 +100,7 @@ func (l *Store) Find(ctx context.Context, authority keyauthority.Authority, publ
 	if l == nil || l.pool == nil || authority.ProjectID == nil {
 		return Task{}, pgx.ErrNoRows
 	}
-	if !ids.Canonical(rawID) {
+	if !ids.Valid(rawID) {
 		return Task{}, pgx.ErrNoRows
 	}
 	var found Task

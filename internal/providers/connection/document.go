@@ -102,7 +102,7 @@ func (c Configuration) defaultedEndpoint() *string {
 
 func (o Options) normalized(kind connectors.Kind) Options {
 	normalized := o
-	normalized.CredentialHeaders = canonicalHeaders(o.CredentialHeaders)
+	normalized.CredentialHeaders = normalizeHeaders(o.CredentialHeaders)
 	normalized.Models = ptr.NonNilMap(o.Models)
 	normalized.ParameterDefaults = ptr.NonNilMap(o.ParameterDefaults)
 	normalized.PluginOptions = setOptions(o.PluginOptions)
@@ -110,18 +110,18 @@ func (o Options) normalized(kind connectors.Kind) Options {
 	return normalized
 }
 
-func canonicalHeaders(headers []string) []string {
-	canonical := slices.Collect(func(yield func(string) bool) {
+func normalizeHeaders(headers []string) []string {
+	normalized := slices.Collect(func(yield func(string) bool) {
 		for _, h := range headers {
 			if !yield(textproto.CanonicalMIMEHeaderKey(strings.TrimSpace(h))) {
 				return
 			}
 		}
 	})
-	if canonical == nil {
+	if normalized == nil {
 		return []string{}
 	}
-	return canonical
+	return normalized
 }
 
 func setOptions(options map[string]string) map[string]string {

@@ -91,8 +91,8 @@ func (h *HTTP) request(ctx context.Context, r abi.HTTPRequest) (*http.Request, *
 		return invalid("OLP can't send this request.")
 	}
 	for name, values := range r.Header {
-		canonical := http.CanonicalHeaderKey(name)
-		if !httpguts.ValidHeaderFieldName(name) || slices.Contains(ownedHeaders, canonical) || strings.HasPrefix(canonical, "Proxy-") {
+		key := http.CanonicalHeaderKey(name)
+		if !httpguts.ValidHeaderFieldName(name) || slices.Contains(ownedHeaders, key) || strings.HasPrefix(key, "Proxy-") {
 			return invalid("Header " + name + " is not one a plugin may set.")
 		}
 		for _, value := range values {

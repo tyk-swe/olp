@@ -44,12 +44,12 @@ func forwardHeaders(dst, src, connectionSource http.Header, extraStrip ...string
 	}
 	stripped := stripSet(connectionSource, extraStrip)
 	for name, values := range src {
-		canonical := http.CanonicalHeaderKey(name)
-		if stripped[canonical] {
+		key := http.CanonicalHeaderKey(name)
+		if stripped[key] {
 			continue
 		}
 		for _, value := range values {
-			dst.Add(canonical, value)
+			dst.Add(key, value)
 		}
 	}
 	return dst

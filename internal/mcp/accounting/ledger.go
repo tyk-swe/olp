@@ -65,7 +65,7 @@ func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveRe
 		UnitPrice: ptr.Clone(in.UnitPrice), Currency: currency,
 	}
 	if in.RunID != "" {
-		if !ids.Canonical(in.RunID) || in.Ordinal < 0 {
+		if !ids.Valid(in.RunID) || in.Ordinal < 0 {
 			return ReserveResult{}, debits.ErrAuthority
 		}
 		reservation.RunID = in.RunID

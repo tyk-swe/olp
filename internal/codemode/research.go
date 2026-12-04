@@ -18,7 +18,7 @@ func (t *ResearchTools) Validate() error {
 	if t == nil {
 		return nil
 	}
-	if !ids.CanonicalOrNil(t.AccountID) {
+	if !ids.ValidOrNil(t.AccountID) {
 		return fmt.Errorf("choose a research account")
 	}
 	if len(t.Services) < 1 || len(t.Services) > 3 {

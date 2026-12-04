@@ -30,14 +30,14 @@ func CredentialScope(providerID string, credentialID *string, generation int64) 
 	if credentialID != nil {
 		credential = *credentialID
 	}
-	scope := limits.CanonicalUUID(providerID) + ":" + limits.CanonicalUUID(credential)
+	scope := limits.HyphenatedUUID(providerID) + ":" + limits.HyphenatedUUID(credential)
 	if generation == 0 {
 		return scope
 	}
 	return scope + ":" + strconv.FormatInt(generation, 10)
 }
 
-func SlotScope(slotID string) string { return "slot:" + limits.CanonicalUUID(slotID) }
+func SlotScope(slotID string) string { return "slot:" + limits.HyphenatedUUID(slotID) }
 
 func (s *State) cooldownKey(scope string) string { return s.scripts.Key("provider-cooldown:" + scope) }
 

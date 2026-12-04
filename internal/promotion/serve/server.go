@@ -208,11 +208,11 @@ func (s server) decode(r *http.Request) (desired, error) {
 	if err := promotion.Claimed(bindings, claims(planners)); err != nil {
 		return desired{}, err
 	}
-	canonical, err := parsed.snapshot().render(nil)
+	rendered, err := parsed.snapshot().render(nil)
 	if err != nil {
 		return desired{}, err
 	}
-	digest, err := promotion.Digest(canonical, nil)
+	digest, err := promotion.Digest(rendered, nil)
 	if err != nil {
 		return desired{}, err
 	}

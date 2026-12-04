@@ -185,7 +185,7 @@ func (s *Store) PreviousRecovery(ctx context.Context, runID, keyID string, ids [
 }
 
 func (s *Store) HasUnknownDebit(ctx context.Context, apiKeyID string, maxDispatch time.Duration) (bool, error) {
-	if !ids.Canonical(apiKeyID) {
+	if !ids.Valid(apiKeyID) {
 		return false, ErrConflict
 	}
 	window := maxDispatch

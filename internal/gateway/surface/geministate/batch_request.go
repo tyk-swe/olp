@@ -21,7 +21,7 @@ import (
 )
 
 type batchInput struct {
-	Canonical    []byte
+	Body         []byte
 	Upstream     []byte
 	Expected     *int64
 	Keys         []string
@@ -51,16 +51,12 @@ func validateBatch(body []byte, slug string) (batchInput, *fault.Error) {
 	if err != nil {
 		return batchInput{}, err
 	}
-	canonical, canonicalErr := kernel.CanonicalBatchJSON(body)
-	if canonicalErr != nil {
-		return batchInput{}, fault.InvalidRequest("invalid_request", "The batch request is invalid JSON.", nil)
-	}
 	upstream, upstreamErr := json.Marshal(map[string]any{"batch": upstreamBatch(displayName, source, upstreamFile)})
 	if upstreamErr != nil {
 		return batchInput{}, fault.InvalidRequest("invalid_request", "The batch request could not be translated.", nil)
 	}
 	return batchInput{
-		Canonical: canonical, Upstream: upstream, Expected: expected, Keys: keys,
+		Body: body, Upstream: upstream, Expected: expected, Keys: keys,
 		LocalFileID: localFileID, UpstreamFile: upstreamFile, DisplayName: displayName,
 	}, nil
 }

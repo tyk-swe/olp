@@ -29,7 +29,7 @@ func decode(t *testing.T, raw string) Document {
 	return document
 }
 
-func canonical(t *testing.T, value any) string {
+func encodeJSON(t *testing.T, value any) string {
 	t.Helper()
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -56,8 +56,8 @@ func unfiltered([]any, filter.Expression) ([]int, error) {
 
 func TestDecodeRefusesNamesThatDifferOnlyByCase(t *testing.T) {
 	document := decode(t, `{"USERNAME":"ada","Name":{"GIVENNAME":"Ada"}}`)
-	if want := `{"name":{"givenName":"Ada"},"userName":"ada"}`; canonical(t, document) != want {
-		t.Errorf("got %s, want %s", canonical(t, document), want)
+	if want := `{"name":{"givenName":"Ada"},"userName":"ada"}`; encodeJSON(t, document) != want {
+		t.Errorf("got %s, want %s", encodeJSON(t, document), want)
 	}
 	for raw, want := range map[string]string{
 		`{"userName":"ada","USERNAME":"eve"}`:                 "invalidSyntax",
@@ -97,11 +97,11 @@ func TestPatchAppliesOperationsToACopy(t *testing.T) {
 		],
 		"meta": {"resourceType": "User"}
 	}`)
-	if canonical(t, patched) != canonical(t, want) {
-		t.Errorf("patched document\n got %s\nwant %s", canonical(t, patched), canonical(t, want))
+	if encodeJSON(t, patched) != encodeJSON(t, want) {
+		t.Errorf("patched document\n got %s\nwant %s", encodeJSON(t, patched), encodeJSON(t, want))
 	}
-	if canonical(t, current) != canonical(t, decode(t, storedUser)) {
-		t.Errorf("the stored document changed: %s", canonical(t, current))
+	if encodeJSON(t, current) != encodeJSON(t, decode(t, storedUser)) {
+		t.Errorf("the stored document changed: %s", encodeJSON(t, current))
 	}
 }
 
@@ -112,14 +112,14 @@ func TestPatchAddsFirstEmailFromOneObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := canonical(t, patched["emails"]), `[{"primary":true,"value":"ada@example.com"}]`; got != want {
+	if got, want := encodeJSON(t, patched["emails"]), `[{"primary":true,"value":"ada@example.com"}]`; got != want {
 		t.Fatalf("emails = %s, want %s", got, want)
 	}
 }
 
 func TestPatchRejectsRoleChangesAtomically(t *testing.T) {
 	current := decode(t, `{"schemas":["`+UserSchema+`"],"userName":"ada@example.com","displayName":"Ada","roles":[{"value":"viewer"}]}`)
-	before := canonical(t, current)
+	before := encodeJSON(t, current)
 	for _, operation := range []string{
 		`{"op":"remove","path":"roles"}`,
 		`{"op":"remove","path":"Roles[value eq \"viewer\"]"}`,
@@ -130,8 +130,8 @@ func TestPatchRejectsRoleChangesAtomically(t *testing.T) {
 		if problem(err) != "mutability" || patched != nil {
 			t.Errorf("%s: patched = %v, error = %v", operation, patched, err)
 		}
-		if canonical(t, current) != before {
-			t.Fatalf("the stored document changed: %s", canonical(t, current))
+		if encodeJSON(t, current) != before {
+			t.Fatalf("the stored document changed: %s", encodeJSON(t, current))
 		}
 	}
 }
@@ -179,7 +179,7 @@ func TestProjectionAlwaysReturnsIdentifyingAttributes(t *testing.T) {
 			t.Errorf("attributes=%q excludedAttributes=%q: %v", c.attributes, c.excluded, err)
 			continue
 		}
-		if got, want := canonical(t, projection.Apply(decode(t, storedUser))), canonical(t, decode(t, c.want)); got != want {
+		if got, want := encodeJSON(t, projection.Apply(decode(t, storedUser))), encodeJSON(t, decode(t, c.want)); got != want {
 			t.Errorf("attributes=%q excludedAttributes=%q\n got %s\nwant %s", c.attributes, c.excluded, got, want)
 		}
 	}
@@ -265,8 +265,8 @@ func TestNormalizeDoesNotMutateInputSlices(t *testing.T) {
 		t.Fatalf("input nested slice was mutated in place: %v", input)
 	}
 	want := `[[{"userName":"ada","value":"ada@example.com"}],{"displayName":"Ada"}]`
-	if canonical(t, got) != want {
-		t.Fatalf("normalized = %s, want %s", canonical(t, got), want)
+	if encodeJSON(t, got) != want {
+		t.Fatalf("normalized = %s, want %s", encodeJSON(t, got), want)
 	}
 }
 
@@ -293,7 +293,7 @@ func TestPatchNestedAndFilteredEdgeCases(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		want := `[{"primary":false,"type":"work","value":"ada@work.example"},{"primary":true,"type":"home","value":"ada@home.example"}]`
-		if got := canonical(t, patched["emails"]); got != want {
+		if got := encodeJSON(t, patched["emails"]); got != want {
 			t.Fatalf("emails = %s, want %s", got, want)
 		}
 	})
@@ -305,7 +305,7 @@ func TestPatchNestedAndFilteredEdgeCases(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		want := `[{"primary":true,"type":"work","value":"ada@work.example"}]`
-		if got := canonical(t, patched["emails"]); got != want {
+		if got := encodeJSON(t, patched["emails"]); got != want {
 			t.Fatalf("emails = %s, want %s", got, want)
 		}
 	})
@@ -317,7 +317,7 @@ func TestPatchNestedAndFilteredEdgeCases(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		want := `[{"display":"Work","primary":true,"type":"work","value":"ada@work.example"},{"primary":false,"type":"home","value":"ada@home.example"}]`
-		if got := canonical(t, patched["emails"]); got != want {
+		if got := encodeJSON(t, patched["emails"]); got != want {
 			t.Fatalf("emails = %s, want %s", got, want)
 		}
 	})
@@ -330,11 +330,11 @@ func TestPatchNestedAndFilteredEdgeCases(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if got, want := canonical(t, patched["name"]), `{"familyName":"Lovelace","givenName":"Ada"}`; got != want {
+		if got, want := encodeJSON(t, patched["name"]), `{"familyName":"Lovelace","givenName":"Ada"}`; got != want {
 			t.Fatalf("name = %s, want %s", got, want)
 		}
 		wantEmails := `[{"primary":true,"type":"other","value":"ada@work.example"},{"primary":false,"type":"other","value":"ada@home.example"}]`
-		if got := canonical(t, patched["emails"]); got != wantEmails {
+		if got := encodeJSON(t, patched["emails"]); got != wantEmails {
 			t.Fatalf("emails = %s, want %s", got, wantEmails)
 		}
 	})

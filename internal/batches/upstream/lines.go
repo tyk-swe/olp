@@ -13,7 +13,7 @@ import (
 )
 
 func ParseLine(line []byte, endpoint string, errorFile bool) (batches.Result, error) {
-	canonical, err := canonicalJSON(line)
+	evidence, err := normalizeJSON(line)
 	if err != nil {
 		return batches.Result{}, errors.New("provider batch result line is malformed")
 	}
@@ -25,12 +25,12 @@ func ParseLine(line []byte, endpoint string, errorFile bool) (batches.Result, er
 		} `json:"response"`
 		Error json.RawMessage `json:"error"`
 	}
-	if err = json.Unmarshal(canonical, &object); err != nil || object.CustomID == "" {
+	if err = json.Unmarshal(evidence, &object); err != nil || object.CustomID == "" {
 		return batches.Result{}, errors.New("provider batch result line has no custom_id")
 	}
 	if object.Response == nil {
 		return classifyLine(batches.Result{
-			CustomID: object.CustomID, Kind: batches.ResultErrored, Evidence: canonical,
+			CustomID: object.CustomID, Kind: batches.ResultErrored, Evidence: evidence,
 			Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedUncertain},
 		}, errorCode(object.Error)), nil
 	}
@@ -39,7 +39,7 @@ func ParseLine(line []byte, endpoint string, errorFile bool) (batches.Result, er
 		return batches.Result{}, errors.New("provider batch response status is invalid")
 	}
 	result := batches.Result{
-		CustomID: object.CustomID, Kind: batches.ResultErrored, StatusCode: &status, Evidence: canonical,
+		CustomID: object.CustomID, Kind: batches.ResultErrored, StatusCode: &status, Evidence: evidence,
 		Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedUncertain},
 	}
 	if isNull(object.Response.Body) {
@@ -100,15 +100,15 @@ func classifyLine(result batches.Result, code string) batches.Result {
 }
 
 func decodeLineUsage(body json.RawMessage, endpoint string) (*wire.Usage, bool, error) {
-	canonical := wire.CanonicalBatchEndpoint(endpoint)
-	if canonical == "/v1/responses" {
+	normalized := wire.BatchEndpoint(endpoint)
+	if normalized == "/v1/responses" {
 		observation, err := openai.ObserveResponseUsage(body)
 		if err != nil {
 			return nil, false, errors.New("provider batch response usage is malformed")
 		}
 		return observation.Usage, observation.Complete, nil
 	}
-	format, ok := lineFormat(canonical)
+	format, ok := lineFormat(normalized)
 	if !ok {
 		return nil, false, errors.New("provider batch endpoint is unsupported")
 	}
@@ -119,8 +119,8 @@ func decodeLineUsage(body json.RawMessage, endpoint string) (*wire.Usage, bool, 
 	return completion.Usage, completion.UsageComplete || completion.Usage != nil, nil
 }
 
-func lineFormat(canonicalEndpoint string) (wire.Format, bool) {
-	switch canonicalEndpoint {
+func lineFormat(endpoint string) (wire.Format, bool) {
+	switch endpoint {
 	case "/v1/chat/completions":
 		return wire.Chat, true
 	case "/v1/completions":

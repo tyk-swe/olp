@@ -131,7 +131,7 @@ export function auditSearch(applied: AuditQuery): string {
 export const auditUrl: ListUrlSpec<AuditListState> = {
   path: 'audit',
   state: auditState,
-  canonical: (search) => {
+  search: (search) => {
     const form = readAuditForm(search);
     return auditProblem(form, true) ? null : auditSearch(auditFilters(form));
   }

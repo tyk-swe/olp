@@ -94,7 +94,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 }
 
 func releaseIDFor(release *release.Release, snapshot *routing.View) string {
-	if ids.Canonical(release.ID) {
+	if ids.Valid(release.ID) {
 		return release.ID
 	}
 	return snapshot.Generation().ID
@@ -299,7 +299,7 @@ func currentToolsetRevision(snapshot *routing.View, toolsetID, project string) (
 }
 
 func (s *Server) resolveToolset(authority keyauthority.Authority, snapshot *routing.View, toolsetID string) (resolvedToolset, *apiError) {
-	if !ids.Canonical(toolsetID) {
+	if !ids.Valid(toolsetID) {
 		return resolvedToolset{}, errToolsetNotFound
 	}
 	revisionID, ok := currentToolsetRevision(snapshot, toolsetID, *authority.ProjectID)

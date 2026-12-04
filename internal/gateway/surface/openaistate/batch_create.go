@@ -332,7 +332,7 @@ func (s surface) submitBatch(ctx context.Context, x *kernel.Call, authority keya
 	submission, e := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
 		ResourceID: plan.id, Kind: plan.kind, Adapter: plan.adapter, Surface: batches.SurfaceOpenAI,
 		Operation: request.operation, Window: plan.window.Length, Expected: plan.expected, Submission: plan.submission,
-		Source: request.source, Canonical: request.source.Bytes(), Effective: plan.body, Serving: plan.serving,
+		Source: request.source, Body: request.source.Bytes(), Effective: plan.body, Serving: plan.serving,
 	})
 	if e != nil {
 		return nil, nil, e

@@ -189,7 +189,7 @@ func (r Route) ValidatePaidTargets() error {
 			return Refuse(400, "code_paid_model_invalid")
 		}
 		for _, id := range []string{target.ProviderID, target.SlotID} {
-			if !ids.Canonical(id) {
+			if !ids.Valid(id) {
 				return Refuse(400, "code_paid_target_invalid")
 			}
 		}

@@ -35,7 +35,7 @@ type ApprovalBinding struct {
 
 func approvalDigest(key *secrets.AuthKey, b ApprovalBinding) ([]byte, error) {
 	for _, id := range []string{b.RunID, b.ToolsetID, b.ToolsetRevisionID} {
-		if !ids.Canonical(id) {
+		if !ids.Valid(id) {
 			return nil, ErrApproval
 		}
 	}
@@ -45,7 +45,7 @@ func approvalDigest(key *secrets.AuthKey, b ApprovalBinding) ([]byte, error) {
 			return nil, ErrApproval
 		}
 	}
-	if b.RouteRevisionID != "" && !ids.Canonical(b.RouteRevisionID) {
+	if b.RouteRevisionID != "" && !ids.Valid(b.RouteRevisionID) {
 		return nil, ErrApproval
 	}
 	if key == nil || !toolidentity.ValidAlias(b.ToolAlias) || b.MaxCost != "0" && !limits.ValidCostLimit(b.MaxCost) || !pricingpolicy.ValidCurrency(b.Currency) {

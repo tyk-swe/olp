@@ -42,16 +42,16 @@ describe('audit filters', () => {
     expect(
       auditState(new URLSearchParams(auditSearch(state.applied))).applied
     ).toEqual(state.applied);
-    expect(auditUrl.canonical(search)).toBe(auditSearch(state.applied));
+    expect(auditUrl.search(search)).toBe(auditSearch(state.applied));
   });
 
-  it('keeps invalid shared-link values visible instead of canonicalizing them', () => {
+  it('keeps invalid shared-link values visible instead of normalizing them', () => {
     const search = new URLSearchParams({ occurred_after: 'not-a-time' });
     const state = auditState(search);
 
     expect(state.occurredAfter).toBe('not-a-time');
     expect(auditProblem(state, true)).toContain('Occurred after');
-    expect(auditUrl.canonical(search)).toBeNull();
+    expect(auditUrl.search(search)).toBeNull();
   });
 
   it.each([

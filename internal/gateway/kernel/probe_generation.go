@@ -29,9 +29,9 @@ func (s *Server) ProbeGeneration(ctx context.Context, release *release.Release, 
 			routeLeg:           routeLeg{Route: &route},
 			generation:         generationCall{parsed: parsed},
 		})
-	x.bind(canonicalPlanner, nil, true)
+	x.bind(inferencePlanner, nil, true)
 	defer s.SettleAdmission(ctx, x)
-	if e := s.planCanonical(ctx, x); e != nil {
+	if e := s.planInference(ctx, x); e != nil {
 		return ProbeAttempt{Unplanned: e}
 	}
 	x.budget, x.allowance = 1, 1

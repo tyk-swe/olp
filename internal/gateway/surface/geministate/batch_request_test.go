@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -56,8 +57,13 @@ func TestBatchRequestsAreAcceptedOnlyInTheTwoInputShapesAndTranslatedForTheProvi
 		t.Fatalf("file batch = %+v, want only the caller's file", bound)
 	}
 	respelled, err := validateBatch([]byte(`{ "batch" : {"input_config":{"file_name":"`+file+`"}} }`), "route")
-	if err != nil || string(respelled.Canonical) != string(bound.Canonical) {
-		t.Fatalf("the same request spelled with other whitespace has another canonical form: %s and %s", respelled.Canonical, bound.Canonical)
+	if err != nil {
+		t.Fatalf("respelled file batch refused: %+v", err)
+	}
+	normalizedBound, boundErr := httpwire.NormalizeJSON(bound.Body)
+	normalizedRespelled, respelledErr := httpwire.NormalizeJSON(respelled.Body)
+	if boundErr != nil || respelledErr != nil || string(normalizedRespelled) != string(normalizedBound) {
+		t.Fatalf("the same request spelled with other whitespace normalized differently: %s (%v) and %s (%v)", normalizedRespelled, respelledErr, normalizedBound, boundErr)
 	}
 
 	for name, body := range map[string]string{

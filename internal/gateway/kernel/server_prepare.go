@@ -177,13 +177,13 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 	}
 	// A pinned resource, a continuation and provider state belong to the
 	// route that holds them, so those requests never leave it.
-	x.bind(canonicalPlanner, authorize, x.pin != nil || x.generation.continuation != nil || x.providerState)
+	x.bind(inferencePlanner, authorize, x.pin != nil || x.generation.continuation != nil || x.providerState)
 	return s.planNamed(ctx, x)
 }
 
-// planCanonical plans x.route for a canonical request. A selector that
+// planInference plans x.route for an inference request. A selector that
 // delegates moves the request on to its route, which is planned in turn.
-func (s *Server) planCanonical(ctx context.Context, x *Call) *fault.Error {
+func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	if x.named().ToolExecution == "gateway" && x.Route.Fidelity.Strict() {
 		return fault.InvalidRequest("tool_execution_strict_route", "Gateway tool execution requires a transformed route.", nil)
 	}
@@ -213,7 +213,7 @@ func (s *Server) planCanonical(ctx context.Context, x *Call) *fault.Error {
 	if e := checkAnthropicBeta(x); e != nil {
 		return e
 	}
-	session := s.planning(x, canonicalPlanning, x.Route, x.family.Operation(), x.family.Surface(), x.mode)
+	session := s.planning(x, inferencePlanning, x.Route, x.family.Operation(), x.family.Surface(), x.mode)
 	options := s.selectionOptions(ctx, x)
 	options.Live = x.actor == "api_key" && x.origin == ""
 	options.LazyPrepare = options.Live && !x.costBudgeted(x.authority) && !quota.NeedsCallerTokenEstimate(&x.authority, x.limitRoute())

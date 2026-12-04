@@ -63,7 +63,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 	submission, e := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
 		ResourceID: plan.id, Kind: resources.KindCloudBatch, Adapter: adapter, Surface: batches.SurfaceNative,
 		Operation: wire.LineGeneration, Window: plan.window, Submission: plan.submission,
-		Source: source, Canonical: source.Bytes(), Effective: plan.body,
+		Source: source, Body: source.Bytes(), Effective: plan.body,
 	})
 	if e != nil {
 		s.fail(x, w, e)

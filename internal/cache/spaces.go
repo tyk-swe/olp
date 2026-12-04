@@ -175,12 +175,12 @@ func shouldFallbackToEval(err error) bool {
 	return strings.Contains(msg, "NOSCRIPT") || strings.Contains(strings.ToLower(msg), "unsupported")
 }
 
-func (s *Store) resolve(ctx context.Context, space Space, canonical []byte, read bool) (Ticket, string, error) {
+func (s *Store) resolve(ctx context.Context, space Space, encoded []byte, read bool) (Ticket, string, error) {
 	readFlag := "0"
 	if read {
 		readFlag = "1"
 	}
-	base := s.prefix() + "entry:" + s.digest([]any{space, string(canonical)})
+	base := s.prefix() + "entry:" + s.digest([]any{space, string(encoded)})
 	// Resolve both route generations atomically so purging either the named
 	// route or its delegate invalidates exact entries and semantic candidates.
 	generations := []string{s.generationKey("project", space.Project), s.generationKey("route", space.Route)}
@@ -225,15 +225,15 @@ func (s *Store) resolve(ctx context.Context, space Space, canonical []byte, read
 	return Ticket{Key: key, Bucket: bucket, GenerationKeys: generations, GenerationValues: values}, entry, nil
 }
 
-func (s *Store) Begin(ctx context.Context, space Space, canonical []byte) (Ticket, error) {
-	ticket, _, err := s.resolve(ctx, space, canonical, false)
+func (s *Store) Begin(ctx context.Context, space Space, encoded []byte) (Ticket, error) {
+	ticket, _, err := s.resolve(ctx, space, encoded, false)
 	return ticket, err
 }
 
 // Lookup resolves the current namespace and reads its entry atomically in one
 // round trip. Purge and eviction cannot interleave those two decisions.
-func (s *Store) Lookup(ctx context.Context, space Space, canonical []byte, controls cachepolicy.Controls) (Ticket, *Entry, error) {
-	ticket, raw, err := s.resolve(ctx, space, canonical, true)
+func (s *Store) Lookup(ctx context.Context, space Space, encoded []byte, controls cachepolicy.Controls) (Ticket, *Entry, error) {
+	ticket, raw, err := s.resolve(ctx, space, encoded, true)
 	if err != nil {
 		return Ticket{}, nil, err
 	}

@@ -35,7 +35,7 @@ func testPromotionRoundTrip(t *testing.T, parent *service, owner *harness.Caller
 
 	exported := s.Want(operator, "GET", "/api/v1/configuration/export", nil, nil, http.StatusOK)
 	document := exported["document"].(map[string]any)
-	assertCanonicalDocument(t, document)
+	assertNormalizedDocument(t, document)
 	testPromotionPolicyMembers(t, s, operator, document)
 	assertExportedBillingImport(t, document)
 	request := map[string]any{"document": document, "expected_digest": exported["digest"]}
@@ -206,7 +206,7 @@ func assertSettledPlan(t *testing.T, plan map[string]any) {
 	})
 }
 
-func assertCanonicalDocument(t *testing.T, document map[string]any) {
+func assertNormalizedDocument(t *testing.T, document map[string]any) {
 	t.Helper()
 	byName := func(entry map[string]any) []string {
 		return []string{strings.ToLower(text(entry, "name")), text(entry, "name")}
@@ -251,7 +251,7 @@ func assertExportedBillingImport(t *testing.T, document map[string]any) {
 func assertSorted(t *testing.T, label string, entries []map[string]any, key func(map[string]any) []string) {
 	t.Helper()
 	if !slices.IsSortedFunc(entries, func(a, b map[string]any) int { return slices.Compare(key(a), key(b)) }) {
-		t.Errorf("%s are not in canonical order: %v", label, entries)
+		t.Errorf("%s are not in sorted order: %v", label, entries)
 	}
 }
 

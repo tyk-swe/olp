@@ -171,7 +171,7 @@ export function mediaJobSearch(applied: MediaJobQuery): string {
 export const mediaJobUrl: ListUrlSpec<MediaJobListState> = {
   path: 'media-jobs',
   state: mediaJobState,
-  canonical: (search) => {
+  search: (search) => {
     const form = readMediaJobForm(search);
     return mediaJobProblem(form, true)
       ? null

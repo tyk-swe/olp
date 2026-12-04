@@ -63,7 +63,7 @@ func WorkflowPruningTask(request *wire.Request, limit int) string {
 	if request == nil || limit <= 0 {
 		return ""
 	}
-	generation, err := decodeCanonical(request.Family, request.Document())
+	generation, err := decodeGeneration(request.Family, request.Document())
 	if err != nil {
 		return ""
 	}

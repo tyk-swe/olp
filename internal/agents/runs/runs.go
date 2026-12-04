@@ -24,7 +24,7 @@ func PrincipalDigest(key *secrets.AuthKey, a keyauthority.Authority) []byte {
 // StartRunTx deduplicates a correlation record. It grants no permission to
 // resend a step and does not itself reserve or charge money.
 func StartRunTx(ctx context.Context, tx pgx.Tx, key *secrets.AuthKey, a keyauthority.Authority, id, scope, resource, revision string) error {
-	if key == nil || a.ProjectID == nil || !ids.Canonical(id) || !a.AllowsResource(scope, resource, *a.ProjectID, time.Now()) {
+	if key == nil || a.ProjectID == nil || !ids.Valid(id) || !a.AllowsResource(scope, resource, *a.ProjectID, time.Now()) {
 		return debits.ErrAuthority
 	}
 	kind := "toolset"

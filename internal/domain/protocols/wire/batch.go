@@ -28,9 +28,9 @@ func BatchStageOf(status string) BatchStage {
 	}
 }
 
-// CanonicalBatchEndpoint selects the result dialect without changing the
+// BatchEndpoint selects the result dialect without changing the
 // endpoint spelling sent to providers such as legacy Azure deployments.
-func CanonicalBatchEndpoint(endpoint string) string {
+func BatchEndpoint(endpoint string) string {
 	switch endpoint {
 	case "/chat/completions", "/responses", "/completions", "/embeddings":
 		return "/v1" + endpoint
@@ -47,7 +47,7 @@ const (
 )
 
 func BatchLineOperation(endpoint string) (LineOperation, bool) {
-	switch CanonicalBatchEndpoint(endpoint) {
+	switch BatchEndpoint(endpoint) {
 	case "/v1/embeddings":
 		return LineEmbeddings, true
 	case "/v1/chat/completions", "/v1/responses", "/v1/completions":

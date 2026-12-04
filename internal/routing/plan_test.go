@@ -415,7 +415,7 @@ func TestBoundedCostKeepsWeightedOrderWithoutTwoBounds(t *testing.T) {
 	}
 }
 
-func TestResolvePolicyDigestAndCanonicalJSONRoundTrip(t *testing.T) {
+func TestResolvePolicyDigestAndSortedJSONRoundTrip(t *testing.T) {
 	empty, err := ResolvePolicy(nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -475,12 +475,12 @@ func TestResolvePolicyDigestAndCanonicalJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(encoded, &asMap); err != nil {
 		t.Fatal(err)
 	}
-	canonical, err := json.Marshal(asMap)
+	sorted, err := json.Marshal(asMap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(encoded) != string(canonical) {
-		t.Fatalf("policy JSON is not canonically sorted:\ngot:  %s\nwant: %s", encoded, canonical)
+	if string(encoded) != string(sorted) {
+		t.Fatalf("policy JSON is not canonically sorted:\ngot:  %s\nwant: %s", encoded, sorted)
 	}
 	first, err := ResolvePolicy(nil, nil, nil, &Preferences{MaxPrice: json.RawMessage(`{"output_per_million":"2.0","input_per_million":"1.5"}`)})
 	if err != nil {

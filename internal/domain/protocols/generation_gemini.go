@@ -16,7 +16,7 @@ func decodeGeminiGeneration(r *reader) error {
 		if e != nil {
 			return e
 		}
-		nestedC, e := decodeCanonicalAt(wire.Gemini, nested, r.path+"/generateContentRequest")
+		nestedC, e := decodeGenerationAt(wire.Gemini, nested, r.path+"/generateContentRequest")
 		if e != nil {
 			return e
 		}
@@ -87,7 +87,7 @@ func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	mime := str(g.take("responseMimeType"))
 	schema := jsonSchemaTypes(g.take("responseSchema"))
 	// responseJsonSchema carries a standard JSON Schema where responseSchema
-	// carries Gemini's OpenAPI subset; the canonical form is JSON Schema.
+	// carries Gemini's OpenAPI subset; the generation form is JSON Schema.
 	if jsonSchema := g.take("responseJsonSchema"); present(jsonSchema) {
 		if present(schema) {
 			return unsupported("/generationConfig/responseJsonSchema")

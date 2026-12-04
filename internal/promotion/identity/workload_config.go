@@ -101,10 +101,10 @@ func mappingEntry(m workload.Mapping, directory promotion.Directory) (contract.C
 }
 
 func sameConfig(a, b workload.Config) bool {
-	return reflect.DeepEqual(canonicalConfig(a), canonicalConfig(b))
+	return reflect.DeepEqual(normalizeConfig(a), normalizeConfig(b))
 }
 
-func canonicalConfig(c workload.Config) workload.Config {
+func normalizeConfig(c workload.Config) workload.Config {
 	return workload.Config{
 		Name:               c.Name,
 		Issuer:             c.Issuer,
@@ -114,11 +114,11 @@ func canonicalConfig(c workload.Config) workload.Config {
 		Algorithms:         ptr.NonNil(c.Algorithms),
 		MaxLifetimeSeconds: c.MaxLifetimeSeconds,
 		DisabledKeyIDs:     ptr.NonNil(c.DisabledKeyIDs),
-		Mappings:           promotion.Map(c.Mappings, canonicalMapping),
+		Mappings:           promotion.Map(c.Mappings, normalizeMapping),
 	}
 }
 
-func canonicalMapping(m workload.Mapping) workload.Mapping {
+func normalizeMapping(m workload.Mapping) workload.Mapping {
 	return workload.Mapping{
 		AgentPrincipal:     m.AgentPrincipal,
 		Name:               m.Name,

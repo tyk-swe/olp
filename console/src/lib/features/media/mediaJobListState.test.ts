@@ -44,16 +44,16 @@ describe('media job filters', () => {
     expect(
       mediaJobState(new URLSearchParams(mediaJobSearch(state.applied))).applied
     ).toEqual(state.applied);
-    expect(mediaJobUrl.canonical(search)).toBe(mediaJobSearch(state.applied));
+    expect(mediaJobUrl.search(search)).toBe(mediaJobSearch(state.applied));
   });
 
-  it('keeps invalid shared-link values visible instead of canonicalizing them', () => {
+  it('keeps invalid shared-link values visible instead of normalizing them', () => {
     const search = new URLSearchParams({ created_after: 'not-a-time' });
     const state = mediaJobState(search);
 
     expect(state.createdAfter).toBe('not-a-time');
     expect(mediaJobProblem(state, true)).toContain('Created after');
-    expect(mediaJobUrl.canonical(search)).toBeNull();
+    expect(mediaJobUrl.search(search)).toBeNull();
   });
 
   it.each([

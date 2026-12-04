@@ -19,7 +19,7 @@ func lookup(t *testing.T, kind source.Kind) source.Source {
 	return s
 }
 
-func TestScopesKeepTheCanonicalFormBehindStoredDigests(t *testing.T) {
+func TestScopesKeepNormalizedFormBehindStoredDigests(t *testing.T) {
 	for _, tc := range []struct {
 		kind  source.Kind
 		input string
@@ -30,6 +30,7 @@ func TestScopesKeepTheCanonicalFormBehindStoredDigests(t *testing.T) {
 		{contract.AzureCostManagement, `{"billing_scope":"/providers/Microsoft.Billing/billingAccounts/1234567","export_name":"costs","storage_account":"billingaccount","container":"exports","subscription_ids":["BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB","aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"]}`, `{"billing_scope":"/providers/Microsoft.Billing/billingAccounts/1234567","export_name":"costs","storage_account":"billingaccount","container":"exports","subscription_ids":["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"]}`},
 		{contract.AnthropicCostReport, `{"workspace_ids":["wrkspc_beta02","default"]}`, `{"workspace_ids":["wrkspc_beta02","default"]}`},
 		{contract.AzureCostManagement, `{"container":"exports","storage_account":"billingaccount","export_name":"costs","billing_scope":"/providers/Microsoft.Billing/billingAccounts/1234567","prefix":"/billing/","subscription_ids":["22222222-2222-2222-2222-222222222222","11111111-1111-1111-1111-111111111111","11111111-1111-1111-1111-111111111111"]}`, `{"billing_scope":"/providers/Microsoft.Billing/billingAccounts/1234567","export_name":"costs","storage_account":"billingaccount","container":"exports","prefix":"billing","subscription_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"]}`},
+		{contract.AzureCostManagement, `{"billing_scope":"/subscriptions/AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA","export_name":"costs","storage_account":"billingaccount","container":"exports","subscription_ids":["00000000-0000-0000-0000-000000000000"]}`, `{"billing_scope":"/subscriptions/AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA","export_name":"costs","storage_account":"billingaccount","container":"exports","subscription_ids":["00000000-0000-0000-0000-000000000000"]}`},
 		{contract.AwsCur, `{"region":"us-east-1","report_prefix":"billing/cur","bucket":"billing-report-bucket","payer_account_id":"111122223333","linked_account_ids":["777788889999","444455556666"]}`, `{"payer_account_id":"111122223333","bucket":"billing-report-bucket","report_prefix":"billing/cur","region":"us-east-1","linked_account_ids":["444455556666","777788889999"]}`},
 		{contract.GoogleBigquery, `{"table_id":"export","dataset_id":"billing_export","bigquery_project_id":"fixture-project","billing_account_id":"123456-ABCDEF-123456","project_ids":["zebra-project","alpha-project"]}`, `{"billing_account_id":"123456-ABCDEF-123456","bigquery_project_id":"fixture-project","dataset_id":"billing_export","table_id":"export","project_ids":["alpha-project","zebra-project"]}`},
 	} {
@@ -91,6 +92,8 @@ func TestSourcesRejectInvalidScopesAndCredentials(t *testing.T) {
 		{contract.AnthropicCostReport, `{"workspace_ids":["not-a-workspace"]}`, `123`},
 		{contract.AzureCostManagement, `{"billing_scope":"/bad","export_name":"costs","storage_account":"billingaccount","container":"exports"}`, `{"auth_mode":"azure_client_secret","tenant_id":"tenant"}`},
 		{contract.AzureCostManagement, `{"billing_scope":"/subscriptions/11111111-1111-1111-1111-11111111111G","export_name":"costs","storage_account":"billingaccount","container":"exports"}`, `"` + pollingKey + `"`},
+		{contract.AzureCostManagement, `{"billing_scope":"/providers/Microsoft.Billing/billingAccounts/1234567","export_name":"costs","storage_account":"billingaccount","container":"exports","subscription_ids":["11111111111111111111111111111111"]}`, `"` + pollingKey + `"`},
+		{contract.AzureCostManagement, `{"billing_scope":"/providers/Microsoft.Billing/billingAccounts/1234567","export_name":"costs","storage_account":"billingaccount","container":"exports","subscription_ids":[""]}`, `"` + pollingKey + `"`},
 		{contract.AwsCur, `{"payer_account_id":"111122223333","bucket":"Bad_Bucket","report_prefix":"billing/cur","region":"us-east-1"}`, `{"auth_mode":"static","access_key_id":"BILLINGKEY1234567890"}`},
 		{contract.AwsCur, `{"payer_account_id":"111122223333","bucket":"billing-report-bucket","report_prefix":"/billing","region":"us-east-1"}`, `{"auth_mode":"workload","access_key_id":"BILLINGKEY1234567890"}`},
 		{contract.AwsCur, `{"payer_account_id":"11112222333","bucket":"billing-report-bucket","report_prefix":"billing/cur","region":"us-east-1"}`, `{"source":"aws_cur","auth_mode":"workload"}`},

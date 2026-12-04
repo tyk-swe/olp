@@ -12,13 +12,13 @@ export type ListUrlSpec<State extends object> = {
   path: Path;
   /** The state a URL describes. */
   state: (search: ReadonlyURLSearchParams) => State;
-  /** The canonical search string for a URL, or null when it is invalid. */
-  canonical: (search: ReadonlyURLSearchParams) => string | null;
+  /** The normalized search string for a URL, or null when it is invalid. */
+  search: (search: ReadonlyURLSearchParams) => string | null;
 };
 
 /**
  * Keeps `listState` in step with the current URL: rewrites a valid but
- * non-canonical URL in place, and resets the state whenever the search string
+ * unnormalized URL in place, and resets the state whenever the search string
  * changes. `detail` names the detail-route suffix to preserve when rewriting.
  */
 export function syncListWithUrl<State extends object>(
@@ -29,9 +29,9 @@ export function syncListWithUrl<State extends object>(
   let previousSearch = page.url.search;
   $effect(() => {
     const search = page.url.search;
-    const canonical = spec.canonical(page.url.searchParams);
-    if (canonical !== null) {
-      const suffix = canonical ? `?${canonical}` : '';
+    const normalized = spec.search(page.url.searchParams);
+    if (normalized !== null) {
+      const suffix = normalized ? `?${normalized}` : '';
       if (search !== suffix) {
         void goto(
           resolve(`${spec.path}${options.detail?.() ?? ''}${suffix}` as Path),

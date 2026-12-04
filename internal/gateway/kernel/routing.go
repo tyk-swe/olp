@@ -61,7 +61,7 @@ func (x *Call) features() *routing.Features {
 type planningKind uint8
 
 const (
-	canonicalPlanning planningKind = iota
+	inferencePlanning planningKind = iota
 	unaryPlanning
 	surfacePlanning
 	pinnedPlanning
@@ -122,7 +122,7 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 	x := p.call
 	plan, err := routing.Select(x.Snapshot(), p.route.Slug, p.operation, p.surface, p.mode, x.affinity, options)
 	if err != nil {
-		if p.kind == canonicalPlanning || p.kind == surfacePlanning {
+		if p.kind == inferencePlanning || p.kind == surfacePlanning {
 			var selection *routing.SelectionError
 			if errors.As(err, &selection) && selection.Code != routing.NoEligibleTargets && selection.Code != "attempt_budget_increase_forbidden" {
 				return plan, false, selectionError(err, p.route.Slug)
@@ -137,7 +137,7 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 		x.adoptPlan(plan)
 	}
 	if len(plan.Attempts) != 0 {
-		if p.kind == canonicalPlanning && x.pin != nil {
+		if p.kind == inferencePlanning && x.pin != nil {
 			x.budget, x.allowance = x.spent+1, x.spent+1
 		}
 		return plan, false, nil
@@ -149,7 +149,7 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 		}
 		return plan, false, problem
 	}
-	if p.kind == canonicalPlanning && x.Strict() {
+	if p.kind == inferencePlanning && x.Strict() {
 		for _, decision := range plan.Decisions {
 			if decision.Reason != nil && (*decision.Reason == "max_output_tokens_exceeded" || *decision.Reason == "context_length_exceeded") {
 				return plan, false, fault.InvalidRequest(*decision.Reason, "The effective invocation exceeds a declared model limit; its controls were not reduced.", nil)

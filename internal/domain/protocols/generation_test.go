@@ -227,13 +227,13 @@ func TestGeminiSchemaTypesBecomeJSONSchemaTypes(t *testing.T) {
 		return `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{` + config + `},
 			"tools":[{"functionDeclarations":[{"name":"f",` + declaration + `}]}]}`
 	}
-	canonical := func(t *testing.T, raw string) *Generation {
+	decode := func(t *testing.T, raw string) *Generation {
 		t.Helper()
 		fields, err := object([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
 		}
-		generation, err := decodeCanonical(wire.Gemini, fields)
+		generation, err := decodeGeneration(wire.Gemini, fields)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -248,11 +248,11 @@ func TestGeminiSchemaTypesBecomeJSONSchemaTypes(t *testing.T) {
 	}
 
 	t.Run("function parameters", func(t *testing.T) {
-		generation := canonical(t, body(`"parameters":`+capitals, ``))
+		generation := decode(t, body(`"parameters":`+capitals, ``))
 		equal(t, generation.Tools[0].Schema, standard)
 	})
 	t.Run("response schema", func(t *testing.T) {
-		generation := canonical(t, body(`"parametersJsonSchema":{"type":"object"}`, `"responseMimeType":"application/json","responseSchema":`+capitals))
+		generation := decode(t, body(`"parametersJsonSchema":{"type":"object"}`, `"responseMimeType":"application/json","responseSchema":`+capitals))
 		var format struct {
 			JSONSchema struct {
 				Schema json.RawMessage `json:"schema"`
@@ -266,20 +266,20 @@ func TestGeminiSchemaTypesBecomeJSONSchemaTypes(t *testing.T) {
 		equal(t, format.JSONSchema.Schema, strings.NewReplacer("<", `\u003c`, ">", `\u003e`, "&", `\u0026`).Replace(standard))
 	})
 	t.Run("a schema that is already standard keeps its bytes", func(t *testing.T) {
-		generation := canonical(t, body(`"parameters":`+standard, ``))
+		generation := decode(t, body(`"parameters":`+standard, ``))
 		equal(t, generation.Tools[0].Schema, standard)
 	})
 	t.Run("names are written as they were", func(t *testing.T) {
-		generation := canonical(t, body(`"parameters":{"type":"OBJECT","properties":{"caf\u00e9":{"type":"STRING"},"a\/b":{"type":"STRING","description":"\u003c"}}}`, ``))
+		generation := decode(t, body(`"parameters":{"type":"OBJECT","properties":{"caf\u00e9":{"type":"STRING"},"a\/b":{"type":"STRING","description":"\u003c"}}}`, ``))
 		equal(t, generation.Tools[0].Schema, `{"type":"object","properties":{"caf\u00e9":{"type":"string"},"a\/b":{"type":"string","description":"\u003c"}}}`)
 	})
 	t.Run("whitespace and a member written twice survive a rewrite", func(t *testing.T) {
-		generation := canonical(t, body(`"parameters":{ "type" : "OBJECT", "properties" : {"b":{"type":"STRING"},"a":{"type":"NUMBER"}},"properties":{"z":{"type":"BOOLEAN"}} }`, ``))
+		generation := decode(t, body(`"parameters":{ "type" : "OBJECT", "properties" : {"b":{"type":"STRING"},"a":{"type":"NUMBER"}},"properties":{"z":{"type":"BOOLEAN"}} }`, ``))
 		equal(t, generation.Tools[0].Schema, `{"type":"object","properties":{"b":{"type":"string"},"a":{"type":"number"}},"properties":{"z":{"type":"boolean"}}}`)
 	})
 	t.Run("parametersJsonSchema is never rewritten", func(t *testing.T) {
 		const schema = `{"type":"object","properties":{"kind":{"type":"string","default":"OBJECT"}}}`
-		generation := canonical(t, body(`"parametersJsonSchema":`+schema, ``))
+		generation := decode(t, body(`"parametersJsonSchema":`+schema, ``))
 		equal(t, generation.Tools[0].Schema, schema)
 	})
 	t.Run("a schema that cannot be read is passed on as it is", func(t *testing.T) {
@@ -935,11 +935,11 @@ func TestTranslatedToolErrorsPreserveResultText(t *testing.T) {
 	}
 
 	t.Run("Anthropic round trip", func(t *testing.T) {
-		generation, err := decodeCanonical(wire.Anthropic, request.Document())
+		generation, err := decodeGeneration(wire.Anthropic, request.Document())
 		if err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := encodeCanonical(generation, wire.Anthropic, "target", "generation")
+		encoded, err := encodeGeneration(generation, wire.Anthropic, "target", "generation")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -92,7 +92,7 @@ func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fau
 		return batchInput{}, fault.InvalidRequest("invalid_request", "The input file name could not be bound.", nil)
 	}
 	return batchInput{
-		Canonical: input.Canonical, Upstream: rewritten, Expected: new(int64(metadata.Manifest.LineCount)), Keys: input.Keys,
+		Body: input.Body, Upstream: rewritten, Expected: new(int64(metadata.Manifest.LineCount)), Keys: input.Keys,
 		LocalFileID: input.LocalFileID, UpstreamFile: upstreamFile, DisplayName: input.DisplayName,
 	}, nil
 }
@@ -110,7 +110,7 @@ func (s surface) submit(ctx context.Context, x *kernel.Call, authority keyauthor
 	submission, err := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
 		Kind: resources.KindGeminiBatch, Adapter: connectors.BatchGemini, Surface: batches.SurfaceGemini,
 		Operation: wire.LineGeneration, Window: 48 * time.Hour, Expected: input.Expected,
-		Submission: batchSubmission(localInputFile, upstreamFile), Source: source, Canonical: input.Canonical, Effective: input.Upstream,
+		Submission: batchSubmission(localInputFile, upstreamFile), Source: source, Body: input.Body, Effective: input.Upstream,
 	})
 	if err != nil {
 		return nil, nil, err

@@ -17,23 +17,23 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
-func canonical(t *testing.T, raw string) string {
+func encode(t *testing.T, raw string) string {
 	t.Helper()
 	document, err := oif.ParseJSON([]byte(raw), oif.Limits{})
 	if err != nil {
 		t.Fatalf("parse %s: %v", raw, err)
 	}
-	return string(Canonical(document))
+	return string(Encode(document))
 }
 
-func TestCanonicalMatchesOnlyRequestsWithTheSameMeaning(t *testing.T) {
+func TestEncodeMatchesOnlyRequestsWithTheSameMeaning(t *testing.T) {
 	const request = `{"model":"m","messages":[{"role":"user","content":"a/b é"}],"temperature":1}`
 	for _, same := range []string{
 		`{ "temperature" : 1, "messages" : [ { "content" : "a/b é", "role" : "user" } ], "model" : "m" }`,
 		`{"model":"m","messages":[{"role":"user","content":"a\/b é"}],"temperature":1}`,
 	} {
-		if canonical(t, same) != canonical(t, request) {
-			t.Errorf("%s\n got %s\nwant %s", same, canonical(t, same), canonical(t, request))
+		if encode(t, same) != encode(t, request) {
+			t.Errorf("%s\n got %s\nwant %s", same, encode(t, same), encode(t, request))
 		}
 	}
 	for _, different := range []string{
@@ -44,11 +44,11 @@ func TestCanonicalMatchesOnlyRequestsWithTheSameMeaning(t *testing.T) {
 		`{"model":"m","messages":[{"role":"user","content":"a/b é"}],"temperature":1,"stream":null}`,
 		`{"model":"m","messages":[{"content":"user","role":"a/b é"}],"temperature":1}`,
 	} {
-		if canonical(t, different) == canonical(t, request) {
+		if encode(t, different) == encode(t, request) {
 			t.Errorf("%s shares a cache entry with %s", different, request)
 		}
 	}
-	if first, second := canonical(t, `{"a":[1,2]}`), canonical(t, `{"a":[12]}`); first == second {
+	if first, second := encode(t, `{"a":[1,2]}`), encode(t, `{"a":[12]}`); first == second {
 		t.Errorf("two elements and their concatenation share the entry %s", first)
 	}
 }

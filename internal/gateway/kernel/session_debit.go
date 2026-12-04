@@ -107,8 +107,8 @@ func (s *Server) monitorWorkflowModelLease(ctx context.Context, debit *sessionDe
 	}
 }
 
-func canonicalSessionID(id string) string {
-	if !ids.Canonical(id) {
+func validSessionID(id string) string {
+	if !ids.Valid(id) {
 		return ""
 	}
 	return id
@@ -151,8 +151,8 @@ func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority key
 	if snapshot == nil || x.Route == nil {
 		return fault.ServerError(http.StatusInternalServerError, "debit_ledger_unavailable", "The session cannot be reserved without a pinned release.")
 	}
-	releaseID := canonicalSessionID(snapshot.Generation().ID)
-	routeRevisionID := canonicalSessionID(x.Route.RevisionID)
+	releaseID := validSessionID(snapshot.Generation().ID)
+	routeRevisionID := validSessionID(x.Route.RevisionID)
 	if releaseID == "" {
 		return fault.ServerError(http.StatusInternalServerError, "debit_ledger_unavailable", "The session cannot be reserved without a pinned release.")
 	}
@@ -185,14 +185,14 @@ func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority key
 	if authority.ProjectID != nil {
 		projectID = *authority.ProjectID
 	}
-	debit := &sessionDebit{id: dispatchID, claim: claimID, targetID: canonicalSessionID(attempt.TargetID), routeRevisionID: routeRevisionID, leaseStarted: make(chan struct{})}
+	debit := &sessionDebit{id: dispatchID, claim: claimID, targetID: validSessionID(attempt.TargetID), routeRevisionID: routeRevisionID, leaseStarted: make(chan struct{})}
 	intent := debits.Intent{
 		ID: dispatchID, APIKeyID: authority.ID, ProjectID: projectID, Kind: debits.KindAPI, ClaimID: claimID,
 		Currency: currency, CostBound: bound.String(), ChargeBound: charge.String(),
 		PreparedUntil: time.Now().Add(90 * time.Second),
 		Affinity: debits.Affinity{
 			ReleaseID: releaseID, RevisionID: revisionID, RouteRevisionID: routeRevisionID,
-			ProviderID: canonicalSessionID(attempt.ProviderID), ProviderRevisionID: canonicalSessionID(attempt.ProviderRevisionID),
+			ProviderID: validSessionID(attempt.ProviderID), ProviderRevisionID: validSessionID(attempt.ProviderRevisionID),
 			TargetID: debit.targetID,
 		},
 	}

@@ -287,17 +287,17 @@ func (s *Server) validateToolDelivery(delivery interaction.Delivery) error {
 func continuationSemanticHeaders(input http.Header) http.Header {
 	out := http.Header{}
 	for name, values := range input {
-		canonical := http.CanonicalHeaderKey(name)
-		if connectors.IsServingIdentityHeader(canonical) {
-			out[canonical] = append(out[canonical], values...)
+		key := http.CanonicalHeaderKey(name)
+		if connectors.IsServingIdentityHeader(key) {
+			out[key] = append(out[key], values...)
 			continue
 		}
-		switch canonical {
+		switch key {
 		case "Anthropic-Version", "Anthropic-Beta", "Openai-Beta", "Openai-Version", "Api-Version", "Idempotency-Key", "X-Idempotency-Key":
-			out[canonical] = append(out[canonical], values...)
+			out[key] = append(out[key], values...)
 		default:
-			if strings.HasPrefix(canonical, "X-Amzn-Bedrock-") {
-				out[canonical] = append(out[canonical], values...)
+			if strings.HasPrefix(key, "X-Amzn-Bedrock-") {
+				out[key] = append(out[key], values...)
 			}
 		}
 	}

@@ -142,5 +142,5 @@ func (s *API) validatedSource(doc sourceDocument, signed *catalog.Signed, skippe
 	if skipped == nil {
 		skipped = []SkippedPrice{}
 	}
-	return fetchedSource{Document: doc, Canonical: canonicalSourceDocument(doc), Catalog: signed, Skipped: skipped}, nil
+	return fetchedSource{Document: doc, Encoded: encodeSourceDocument(doc), Catalog: signed, Skipped: skipped}, nil
 }

@@ -222,7 +222,7 @@ func escapeS3Key(key string) string {
 }
 
 func parseBedrockManifest(body []byte) (batches.Result, error) {
-	canonical, err := canonicalJSON(body)
+	normalized, err := normalizeJSON(body)
 	if err != nil {
 		return batches.Result{}, ErrProviderConflict
 	}
@@ -242,5 +242,5 @@ func parseBedrockManifest(body []byte) (batches.Result, error) {
 	tokens := &wire.Usage{InputTokens: int64(*manifest.Input), OutputTokens: int64(*manifest.Output), TotalTokens: total}
 	evidence := usage.ObservedAttemptUsage(tokens, *manifest.Processed == *manifest.Total, string(wire.LineGeneration))
 	evidence.Batch = true
-	return batches.Result{CustomID: "manifest", Kind: batches.ResultAggregate, Usage: evidence, Evidence: canonical}, nil
+	return batches.Result{CustomID: "manifest", Kind: batches.ResultAggregate, Usage: evidence, Evidence: normalized}, nil
 }
