@@ -16,20 +16,20 @@ var target = pgx.Identifier{
 }
 `;
 
-function check(t, files = {}, baseline = []) {
+function check(t, files = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'olp-tables-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const tree = {
     [schema]: 'CREATE TABLE olp.accounts (id uuid);\nCREATE TABLE olp.secrets (id uuid);\n',
     'internal/billing/tables.txt': 'accounts\n',
     'internal/platform/tables.txt': 'secrets\n',
-    'scripts/check-tables.baseline': baseline.map((line) => `${line}\n`).join(''),
     ...files
   };
   for (const [file, content] of Object.entries(tree)) {
     mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
     writeFileSync(path.join(root, file), content);
   }
+  mkdirSync(path.join(root, 'scripts'), { recursive: true });
   copyFileSync(script, path.join(root, 'scripts', 'check-tables.sh'));
   return spawnSync('bash', ['scripts/check-tables.sh'], { cwd: root, encoding: 'utf8' });
 }
@@ -67,53 +67,6 @@ test('every way of writing a table of another module is rejected', (t) => {
       `${file} was not rejected\n${result.stderr}`
     );
   }
-});
-
-test('the baseline allows only the modules and tables it lists', (t) => {
-  const known = { 'internal/mcp/store.go': go('DELETE FROM olp.secrets') };
-  const accepted = check(t, known, ['internal/mcp secrets 1']);
-  assert.equal(accepted.status, 0, accepted.stderr);
-
-  const result = check(
-    t,
-    {
-      ...known,
-      'internal/mcp/ledger.go': go('DELETE FROM olp.accounts'),
-      'internal/usage/retention.go': go('DELETE FROM olp.secrets')
-    },
-    ['internal/mcp secrets 1']
-  );
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /internal\/mcp\/ledger\.go writes olp\.accounts/);
-  assert.match(result.stderr, /internal\/usage\/retention\.go writes olp\.secrets/);
-  assert.doesNotMatch(result.stderr, /internal\/mcp\/store\.go|allowed/);
-});
-
-test('another write of a listed table by the same module is rejected', (t) => {
-  const result = check(
-    t,
-    {
-      'internal/mcp/store.go': go('DELETE FROM olp.secrets'),
-      'internal/mcp/retire.go': go('UPDATE olp.secrets SET id = $1')
-    },
-    ['internal/mcp secrets 1']
-  );
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /internal\/mcp\/retire\.go writes olp\.secrets/);
-  assert.match(result.stderr, /internal\/mcp has 2 such writes, 1 allowed/);
-});
-
-test('a baseline line that allows more than the code writes is rejected', (t) => {
-  const result = check(t, { 'internal/mcp/store.go': go('DELETE FROM olp.secrets') }, [
-    'internal/mcp secrets 3',
-    'internal/usage secrets 1'
-  ]);
-  assert.equal(result.status, 1);
-  assert.match(
-    result.stderr,
-    /stale line "internal\/mcp secrets 3", change it to "internal\/mcp secrets 1"/
-  );
-  assert.match(result.stderr, /stale line "internal\/usage secrets 1", delete it/);
 });
 
 test('each table needs exactly one owner and each entry needs a table', (t) => {

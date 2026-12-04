@@ -51,7 +51,7 @@ The chart defaults to one worker for a small footprint. Production deployments s
 
 ## Release artifacts
 
-The release workflow publishes the multi-architecture image to `ghcr.io/tyk-swe/olp` and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally. Publication depends on the tagged commit passing checks, dependency policy, and service integration, followed by the exact candidate index passing packaged Chromium journeys on native amd64 and arm64 runners. Release tags promote without rebuilding that index. Buildx SBOM provenance and GitHub build attestations are attached to the digest, so verify provenance before promotion and deployment.
+The release workflow publishes the multi-architecture image to `ghcr.io/tyk-swe/olp` and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally. Publication depends on the tagged commit passing CI checks, code-mode fixture qualification, and packaged image qualification (`scripts/qualify-image.sh`, which runs mode, service, and Compose smokes alongside vulnerability and SBOM scans on native amd64 and arm64 runners). Release tags promote without rebuilding that index. Buildx SBOM provenance and GitHub build attestations are attached to the digest, so verify provenance before promotion and deployment.
 
 ## Edge routing
 
@@ -100,11 +100,11 @@ The production Helm example starts at 32 in-flight inference requests per gatewa
 
 Helm's media spool uses a disk-backed `emptyDir` volume. The production gateway requests 2 GiB and limits 3 GiB of ephemeral storage for a 1 GiB application spool inside a 2 GiB volume. Compose uses tmpfs, which consumes memory, and its production overlay allocates 4 GiB for the process and spool. Monitor reserved bytes, filesystem free space, evictions, and worker recovery. These reservations do not constitute measured memory or disk-reliability guarantees, and the node-local spool never replaces durable provider job references. Keep analytics queries in control processes and metadata ingestion in workers, with database CPU and I/O headroom for both.
 
-The pre-merge test tiers do not establish a production SLO, live-provider certification, invoice accuracy, or disaster-recovery RPO. Validate capacity and failure behavior on the target deployment. Use the [testing guide](../../tests/README.md) for test scope, [performance](../develop/performance.md) for measurement status, and [backup and restore](operations.md#backup-and-restore) for recovery requirements.
+The pre-merge test tiers do not establish a production SLO, live-provider certification, invoice accuracy, or disaster-recovery RPO. Validate capacity and failure behavior on the target deployment. Use the [testing guide](../../tests/README.md) for test scope and [backup and restore](operations.md#backup-and-restore) for recovery requirements.
 
 ### Provider connection capacity
 
-Over HTTP/1.1, every in-flight request holds a connection to its provider host, bounded by the transport pool, while HTTP/2 multiplexes requests over shared connections. A provider with neither `options.network` nor a profile uses the gateway's shared transport with no per-host total cap. A provider with any `options.network` field or a profile receives a dedicated pool per credential slot capped by default at 64 connections per host, 16 idle per host, and 128 idle connections overall. Requests beyond that cap wait inside the transport pool without emitting an admission error or opening a circuit. Size `max_conns_per_host` and `max_idle_conns_per_host` (each up to 4,096) for the concurrent requests one credential slot must carry, or distribute traffic across additional slots or providers. Historical benchmark scenario S2 held about 1,300 concurrent streams at full rate, which a default pool would queue. See [performance](../develop/performance.md) and the pool settings in the [provider guide](../use/provider-profiles.md#secure-connection-options).
+Over HTTP/1.1, every in-flight request holds a connection to its provider host, bounded by the transport pool, while HTTP/2 multiplexes requests over shared connections. A provider with neither `options.network` nor a profile uses the gateway's shared transport with no per-host total cap. A provider with any `options.network` field or a profile receives a dedicated pool per credential slot capped by default at 64 connections per host, 16 idle per host, and 128 idle connections overall. Requests beyond that cap wait inside the transport pool without emitting an admission error or opening a circuit. Size `max_conns_per_host` and `max_idle_conns_per_host` (each up to 4,096) for the concurrent requests one credential slot must carry, or distribute traffic across additional slots or providers. See the pool settings in the [provider guide](../use/provider-profiles.md#secure-connection-options).
 
 ### Tracing
 
@@ -242,27 +242,6 @@ The first start generates the database password and application secrets into nam
 
 For a Valkey endpoint using private TLS trust roots, bind-mount the PEM file read-only on the `olp` service with a Compose override. Set `OLP_VALKEY_TLS_CA_FILE` for coordination or `OLP_CACHE_VALKEY_TLS_CA_FILE` for the response cache to the mounted path inside the container. The corresponding URL must use `rediss://`.
 
-### Upgrading an older Compose installation
-
-Installations created before Compose generated its own secrets stored them in `deploy/secrets` and read `POSTGRES_PASSWORD` from `.env`. Copy the existing files into the named volumes before starting with the updated Compose file so `init-secrets` does not create fresh keys that cannot decrypt existing data.
-
-```sh
-docker compose -f deploy/compose.yaml create init-secrets
-docker run --rm -v "$PWD/deploy/secrets:/old:ro" \
-  -v openllmproxy_olp-secrets:/run/olp/secrets \
-  -v openllmproxy_olp-database-secret:/run/olp/database \
-  -e POSTGRES_PASSWORD="<the old POSTGRES_PASSWORD>" \
-  busybox sh -ec '
-    cp /old/olp_master_key /old/olp_auth_hmac_key /run/olp/secrets/
-    printf %s "$POSTGRES_PASSWORD" > /run/olp/database/postgres_password
-    chown 65532:65532 /run/olp/secrets/* /run/olp/database/postgres_password
-    chmod 0400 /run/olp/secrets/*
-    chmod 0444 /run/olp/database/postgres_password'
-docker compose -f deploy/compose.yaml up -d
-```
-
-The initializer preserves the copied files and generates the setup token, an application password file, and `pgpass` for PostgreSQL clients.
-
 The container image attaches SPDX attestations for the runtime plus Go and console build stages. Inspect them with `docker buildx imagetools inspect IMAGE@DIGEST --format '{{json .SBOM}}'`. Candidate qualification and the weekly release scan evaluate both the image and those inventories, treating missing inventory as a failure. Check downloaded chart archives with `gh attestation verify CHART.tgz --repo tyk-swe/olp` before installing.
 
 ## Regional fleets
@@ -273,6 +252,4 @@ RPM, TPM, concurrency, and route, end-user, and provider count limits are region
 
 Durable spend is global. One leader **per region** reconciles global facts every minute into local snapshots and holds. Enforcement is eventual across regions rather than synchronous at admission time. Overshoot exposure includes all cost admitted against stale snapshots rather than only unfinished requests, so two regions admitting $0.60 each against a $1 budget can reach $1.20 before reconciliation. That envelope assumes bounded estimates and timely accounting, and outages widen it. Rely on conservative estimates, count and concurrency caps, and recovery monitoring rather than treating regional spend controls as an invoice guarantee.
 
-Regional readiness and checkpoints cannot be satisfied by another region, while PostgreSQL-only tasks and control summaries remain shared. Hard routing constraints and priority take precedence over provider or model region locality, and an unknown region applies no locality preference.
-
-A former process test qualified count overrides, local concurrency and leaders, and reconciliation refusal with two Valkeys and one database provisioned with a physical standby. That lane was removed, so validate regional changes against staging services before production rollout.
+Regional readiness and checkpoints cannot be satisfied by another region, while PostgreSQL-only tasks and control summaries remain shared. Hard routing constraints and priority take precedence over provider or model region locality, and an unknown region applies no locality preference. Validate regional changes against staging services before production rollout.

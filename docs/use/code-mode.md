@@ -1130,9 +1130,8 @@ account when those blocks are required.
 A `previous_response_id` belongs to the account that produced it, scoped to the
 route and API key. It cannot continue on another account in the same conversation
 tree. A conflicting owner returns `code_response_account_conflict`. Unknown or
-ambiguous ownership returns `code_parent_unresolved`. Legacy references remain
-usable when the tree's dispatched attempts prove a single producing account.
-Otherwise, start a new conversation with full context and no response reference.
+ambiguous ownership returns `code_parent_unresolved`. In that case, start a new
+conversation with full context and no response reference.
 
 Fresh `codex exec review` is a child-first workflow whose review child requires
 an established parent pin at OLP without parent inference. With the generated

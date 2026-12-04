@@ -17,16 +17,9 @@ install.
 Public packages live under capability-named top-level folders. Plugin authors
 import only `github.com/tyk-swe/olp/plugin`, which re-exports every author-facing
 type, error code and constant so plugins do not need to import the wire ABI
-package directly.
-
-| Old import path | New import path |
-| --- | --- |
-| `github.com/tyk-swe/olp/sdk/plugin` | `github.com/tyk-swe/olp/plugin` |
-| `github.com/tyk-swe/olp/sdk/plugin/abi` | `github.com/tyk-swe/olp/plugin/abi` |
-| `github.com/tyk-swe/olp/sdk/management` | `github.com/tyk-swe/olp/management` |
-| `github.com/tyk-swe/olp/sdk/guardrails` | `github.com/tyk-swe/olp/guardrails` |
-| `github.com/tyk-swe/olp/sdk/inference` | `github.com/tyk-swe/olp/inference` |
-| `github.com/tyk-swe/olp/openapi` | `github.com/tyk-swe/olp/management` and `github.com/tyk-swe/olp/guardrails` |
+package (`github.com/tyk-swe/olp/plugin/abi`) directly. The generated clients
+live under `github.com/tyk-swe/olp/management`,
+`github.com/tyk-swe/olp/guardrails` and `github.com/tyk-swe/olp/inference`.
 
 The management contract lives at `management/management.json`, which `make api`
 combines from the fragments in `management/openapi/`. The inference contract

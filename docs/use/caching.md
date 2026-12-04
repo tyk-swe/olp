@@ -214,8 +214,5 @@ currency. Request history identifies cache results and cache attempts.
 Prometheus metrics are `olp_cache_requests_total` (labeled by `route` and
 `result`), `olp_cache_bytes_stored_total`, and `olp_cache_errors_total`. Avoided
 cost is an estimate at current prices rather than an invoice credit or a
-guarantee of provider-side prompt-cache savings.
-
-Reference-hardware release qualification remains open. Paired cache-hit and
-bypass S1 workloads must show at most 1 ms incremental p95 latency. See
-[Performance](../develop/performance.md#performance-budget).
+guarantee of provider-side prompt-cache savings. Measure cache-hit and bypass
+latency directly on target hardware before relying on a latency budget.

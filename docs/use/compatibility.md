@@ -133,13 +133,7 @@ workflow refusals alongside normal routing decisions. Delegated route legs use
 the named route's toolsets and bounds and their own serving targets. Simulation
 does not dispatch a model or tool, reserve budget, or guarantee live admission.
 
-Former local gateway fixtures exercised unary and streaming workflows for Chat
-Completions, Responses, Anthropic, and Gemini, including bounds, target
-certification, approval, authority changes, `typesafe` pruning and compression
-recovery, and caller-filtered tool discovery. A former process test checked
-same-key simulation authorization and request bounds for draft and published
-routes, a run and its durable settlement, and rollback with local services. To
-stop new gateway execution, republish the transformed route without
+To stop new gateway execution, republish the transformed route without
 `tool_execution`, `toolsets`, `run_limits`, and `responses_mcp_items`. Pending
 approvals then cannot resume, later requests do not dispatch gateway tools,
 caller-managed tool calls still return to the client, and authorized project
@@ -148,61 +142,37 @@ viewers can still read the retained run, steps, and settlement.
 Responses MCP output additionally requires the route's `responses_mcp_items`
 declaration and the certified built-in `openai-responses` contract on every
 successful model step. Other or mixed contracts return the final output or an
-approval pause without MCP items. Former local fixtures confirmed that the
-pinned official OpenAI Go SDK decodes the generated stream and covered the
-final-only fallback for the tested dialect and target combinations.
+approval pause without MCP items.
 
 ## Consumer MCP qualification
 
 Published tools support the JSON call endpoint and Streamable HTTP at MCP
 2025-03-26, 2025-06-18, and 2025-11-25 through one authorized execution path.
-Local fixtures cover schema and drift refusal, revocation, limits, pinned
-pricing, guardrail arguments and results, durable reservation and settlement,
-unknown outcomes, and call-identifier replay. The console exposes content-free
-attempt history, and capability and simulation responses use the same
-publication, price, and effective-limit inputs as execution.
+Unit and integration tests cover schema and drift refusal, revocation, limits,
+pinned pricing, guardrail arguments and results, durable reservation and
+settlement, unknown outcomes, and call-identifier replay. The console exposes
+content-free attempt history, and capability and simulation responses use the
+same publication, price, and effective-limit inputs as execution.
 
-The former minimal reference check used the official
-[Go MCP SDK v1.8.0](https://github.com/modelcontextprotocol/go-sdk/tree/v1.8.0),
-pinned in `go.mod`, as both a Streamable HTTP server and client with the
-protocol explicitly pinned to 2025-11-25. It registered and certified that
-server, published its tool, listed it through the consumer boundary, invoked it
-with the reference client, and checked the settled record. That was local
-fixture qualification rather than a claim about every third-party MCP
-deployment, and it no longer runs.
+Explicit legacy HTTP+SSE is also supported at MCP 2024-11-05. Legacy
+deployments require connection affinity between the SSE GET and its POST
+requests, and modern sessions never fall back to the legacy transport.
 
-Explicit legacy HTTP+SSE was also qualified at MCP 2024-11-05 using the same
-SDK pin. A former fixture registered and recertified a legacy server,
-round-tripped its portable configuration, published the tool, and called it
-through a legacy reference client, checking the resulting durable settlement.
-Public-handler fixtures covered exact argument-byte identity, authority
-revocation, modern and legacy session isolation, and refusal when a replica
-lacked the live stream. Legacy deployments require connection affinity between
-the SSE GET and its POST requests. Modern sessions never fall back to the
-legacy transport.
-
-A former process test exercised a delegated agent through the shared tool path
-using a local workload issuer and signing fixture. It checked the downstream
-audience-bound agent signature, refusal at another audience, one-use
-credentials, consent, session isolation, and shared budget accounting.
-
-Per-user OAuth was qualified separately. Experimental stdio was covered by a
-locally built, owner-permitted executable fixture through the shared consumer
-path. It runs natively with the gateway's OS privileges and does not provide
-a sandbox. See [MCP servers](mcp-servers.md#experimental-stdio-executables) for
-deployment, permission, and lifecycle requirements. Standalone modern consumer
-event streams, sampling, elicitation, roots, and arbitrary resource or prompt
-calls are not supported by this slice. See [MCP server use](mcp-servers.md) for
-supported calls and rollback behavior.
+Experimental stdio runs natively with the gateway's OS privileges and does not
+provide a sandbox. See
+[MCP servers](mcp-servers.md#experimental-stdio-executables) for deployment,
+permission, and lifecycle requirements. Standalone modern consumer event
+streams, sampling, elicitation, roots, and arbitrary resource or prompt calls
+are not supported. See [MCP server use](mcp-servers.md) for supported calls and
+rollback behavior.
 
 ## A2A evidence
 
-Former local reference fixtures covered the pinned A2A 0.3 and 1.0 JSON-RPC
-adapters. A former process test exercised delegated sends, callbacks, caller,
-agent, and pair accounting, consent, renewal, project operator access, and
-revocation. Another verified that task actions use their original grant and
-endpoint after publication replacement and refuse revoked grants. OLP cannot
-observe or stop hidden remote iterations.
+OLP supports A2A 0.3 and 1.0 JSON-RPC adapters, delegated sends, callbacks,
+caller, agent, and pair accounting, consent, renewal, project operator access,
+and revocation. Task actions use their original grant and endpoint after
+publication replacement and refuse revoked grants. OLP cannot observe or stop
+hidden remote iterations.
 
 ## Guardrail compatibility
 
@@ -422,10 +392,6 @@ named-route limits. Observed usage is still priced from the target's input and
 output token prices, including for the `price` routing strategy, and accounted
 on unlimited calls.
 
-Former local evidence came from an endpoint ledger and a focused client suite,
-both subtracted. No local or live qualification runs today, and that historical
-evidence does not qualify unimplemented API families.
-
 ### OCR and Web search
 
 `ocr` and `search` are separate unary operations. `POST /v1/ocr` binds its
@@ -540,9 +506,6 @@ uses query parameters. Offset pagination is native-only because the frozen
 source contract has no offset field, so transformed Brave calls always read the
 first page.
 
-Former local evidence came from an endpoint ledger, a focused client suite, and
-a browser journey, all subtracted. No local or live qualification runs today,
-and that historical evidence does not qualify unimplemented API families.
 Google's Custom Search JSON API is excluded because the provider discontinued
 new enrollment and the API sunsets on 2027-01-01.
 
@@ -1225,10 +1188,10 @@ guessed job or blind resubmission.
 
 ## SDK and live-provider checks
 
-JavaScript SDK smoke suites and dispatched live-provider checks were subtracted
-with the test system. Nothing in this section is certified live. Validate an SDK
-or provider change by running it against a gateway and recording the exact SDK,
-provider, model, and capability revision used.
+Automated SDK smoke suites and live-provider checks do not run in CI. Nothing
+in this section is certified live. Validate an SDK or provider change by
+running it against a gateway and recording the exact SDK, provider, model, and
+capability revision used.
 
 Provider-owned response, conversation, and file IDs are not universally
 portable. Referencing a resource across independently selected providers is
@@ -1240,10 +1203,9 @@ native and translated tables above and the endpoint registry are the maintained
 support records. Update them with the conformance fixtures when semantics change
 rather than introducing a second independently maintained matrix.
 
-The ordinary console SDK examples were formerly executed verbatim by a pinned
-SDK smoke harness. That harness was subtracted, so treat the examples as
-starting points to verify against your gateway. They do not establish
-live-provider or production-performance qualification.
+Treat the console SDK examples as starting points to verify against your
+gateway. They do not establish live-provider or production-performance
+qualification.
 
 ## Provider qualification and support boundaries
 

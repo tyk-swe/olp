@@ -1,19 +1,15 @@
 # Client compatibility
 
-The configurations on this page were written against the client releases
-listed below and were formerly qualified by headless suites that ran each
-client against a gateway backed by a scripted upstream. Those suites were
-subtracted with the test system, so compatibility is no longer continuously
-qualified. Treat the release tables as the record of what was covered when
-last qualified, and verify a client by running it against your gateway
-before relying on it. See
+The configurations on this page target the client releases listed below.
+Compatibility is not continuously qualified in CI, so verify a client by
+running it against your gateway before relying on it. See
 [code-mode qualification](../develop/qualification.md#latest-official-clients)
-for the current status.
+for the current code-mode client status.
 
 ## Client releases
 
-The three coding clients tracked `latest` when last qualified. Other
-versions below are the exact pins from that record.
+The three coding clients track `latest`. Other versions below are the reference
+pins these examples were written against.
 
 | Client | Package | Pinned version | Coverage when last qualified |
 | --- | --- | --- | --- |
@@ -40,9 +36,7 @@ versions below are the exact pins from that record.
 | LlamaIndex.TS workflow | `@llamaindex/workflow` | 1.1.24 | The `agent` that runs tool loops |
 | Zod, required by the AI SDK and the Agents SDK | `zod` | 4.6.5 | Dependency only, not a client |
 
-The official Go SDKs were qualified from a separate Go module, so their
-dependencies stayed out of the gateway module and runtime inventory. That
-module was subtracted with the suites.
+Reference official Go SDK versions:
 
 | SDK | Module | Pinned version | Coverage when last qualified |
 | --- | --- | --- | --- |
@@ -84,13 +78,10 @@ definitions and does not execute agents.
 
 ## Compatibility status
 
-No client suite runs today. When they ran, the suites checked the client
-result and the recorded upstream requests, covering path and model rewrite,
-provider credentials, tools, reasoning, usage, and typed errors against
-deterministic fixtures. Fixture success never established model quality,
-account permission, or live provider acceptance. To check a client now,
-run it against a local gateway with a stub or real upstream and inspect
-both the client outcome and the request the upstream received.
+No automated client compatibility suite runs in CI outside the code-mode
+fixture lanes. To verify a client, run it against a local gateway with a stub
+or real upstream and inspect both the client outcome and the request the
+upstream received.
 
 ## Tested configuration
 
@@ -106,10 +97,8 @@ Code mode is a separate contract that uses a `/code/<slug>` base URL, native
 model names, and a subscription account behind the route. Codex, Claude Code,
 and OpenCode take the configuration that the code-mode management API generates
 for routes over Codex, OpenCode Go, and coding-plan accounts, which one route
-may mix. See [code mode](code-mode.md#client-configuration). The former shared
-resolution policy and its evidence are summarized in
-[code-mode qualification](../develop/qualification.md) rather than in the tables
-on this page.
+may mix. See [code mode](code-mode.md#client-configuration) and
+[code-mode qualification](../develop/qualification.md).
 
 Generate mounted-key setup with
 [`olp client-env`](../operate/automation.md#configure-qualified-clients). It
@@ -567,13 +556,12 @@ Fixture success was never live-provider or subscription qualification.
 
 ## Verifying a client by hand
 
-The suites were subtracted with the test system in commit `dbce24318` and
-remain in git history at commit `99234cb0` (just before `dbce24318`). To verify
-a client today, install it outside the repository, point it at a local gateway
-with the configuration above, and run a unary call, a streaming call, a tool
-loop where the client supports one, and one refused request. Inspect both the
-client result and the request the upstream received. Record the client version,
-platform, route, and outcome with the change that relies on the result.
+To verify a client, install it outside the repository, point it at a local
+gateway with the configuration above, and run a unary call, a streaming call, a
+tool loop where the client supports one, and one refused request. Inspect both
+the client result and the request the upstream received. Record the client
+version, platform, route, and outcome with the change that relies on the
+result.
 
 To advance a pin in the tables above, verify the new release by hand as
 described, then update the version and coverage text to match what ran.

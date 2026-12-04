@@ -60,7 +60,6 @@ remaining guides cover the implementation contracts behind a change.
 | Review trust, authorization, secret and data boundaries | [Security](develop/security.md) |
 | Author a provider or guardrail plugin | [Plugin authoring](develop/plugin-authoring.md) |
 | Maintain signed model facts, prices and calibration data | [Catalog maintenance](develop/catalog.md) |
-| Review performance measurement status | [Performance](develop/performance.md) |
 | Review qualification status and outstanding external checks | [Qualification](develop/qualification.md) |
 
 The eight retained console screenshots live in [images](images/). The provider,

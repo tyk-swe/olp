@@ -66,9 +66,7 @@ consumer deduplicates on `id`. OpenMeter is the reference consumer.
 The first claim that prepares an event for delivery freezes its payload
 settings before sending it. Settings edits apply until that point. Destination
 and credential changes still apply to retries so operators can repair transport
-configuration. After an upgrade, the first claim of a legacy pending event
-freezes the current settings and cannot reconstruct settings used by earlier
-attempts. Older workers continue to read live settings until upgraded.
+configuration.
 
 #### Delivery lookup
 
@@ -325,8 +323,7 @@ consumer charges.
 `complete`. Installation totals cover entire periods touching the day, so
 monthly period totals repeat on each day's manifest and must not be summed
 across days. Scoped totals disclose that day's allocated share, with purchased
-and unused set to zero. Charge-basis and legacy datasets awaiting regeneration
-return null.
+and unused set to zero. Charge-basis datasets return null.
 
 A purchase outside the export window stays on its original date and is never
 moved into a later day's dataset. `complete=false` discloses partial window

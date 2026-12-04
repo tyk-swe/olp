@@ -4,7 +4,6 @@ export LC_ALL=C
 shopt -s nullglob
 cd "$(dirname "$0")/.."
 
-baseline=scripts/check-tables.baseline
 table='"?olp"?\."?[a-z0-9_]+"?'
 list="$table([[:space:]]*,[[:space:]]*(only[[:space:]]+)?$table)*"
 definition="\b(create([[:space:]]+unlogged)?[[:space:]]+table([[:space:]]+if[[:space:]]+not[[:space:]]+exists)?"
@@ -91,41 +90,17 @@ foreign=$(
 )
 
 problems=$(
-  awk -F'\t' -v baseline="$baseline" '
+  awk -F'\t' '
     $0 == "" { next }
-    FILENAME == ARGV[1] {
-      fields = split($0, field, " ")
-      pair = field[1] " " field[2]
-      if (fields != 3 || field[3] !~ /^[1-9][0-9]*$/ || pair in allowed) {
-        print baseline " has a malformed or repeated line \"" $0 "\""
-      } else {
-        allowed[pair] = field[3] + 0
-        listed[++lines] = pair
-      }
-      next
+    !seen[$0]++ {
+      split($1, part, " ")
+      print $2 " writes olp." part[2] ", which " $3 " owns"
+      grown = 1
     }
-    { count[$1]++ }
-    !seen[$0]++ { rows[++total] = $0 }
     END {
-      for (i = 1; i <= total; i++) {
-        split(rows[i], column, "\t")
-        pair = column[1]
-        limit = (pair in allowed) ? allowed[pair] : 0
-        if (count[pair] <= limit) continue
-        split(pair, part, " ")
-        more = limit ? " (" part[1] " has " count[pair] " such writes, " limit " allowed)" : ""
-        print column[2] " writes olp." part[2] ", which " column[3] " owns" more
-        grown = 1
-      }
-      if (grown) print "move the SQL into the owning module and pass it the pgx.Tx of the caller, do not add to " baseline
-      for (i = 1; i <= lines; i++) {
-        pair = listed[i]
-        if (count[pair] + 0 >= allowed[pair]) continue
-        fix = count[pair] ? "change it to \"" pair " " count[pair] "\"" : "delete it"
-        print baseline " has the stale line \"" pair " " allowed[pair] "\", " fix
-      }
+      if (grown) print "move the SQL into the owning module and pass it the pgx.Tx of the caller"
     }
-  ' "$baseline" <(echo "$foreign")
+  ' <(echo "$foreign")
 )
 if [[ -n $problems ]]; then
   printf '%s\n' "$problems" >&2

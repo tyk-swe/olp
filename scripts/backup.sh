@@ -32,17 +32,12 @@ write_fd=${SNAPSHOT[1]}
 printf '%s\n' \
   'BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE;' \
   "SELECT pg_export_snapshot(), current_setting('server_version'), (SELECT count(*) FROM olp.migrations), (SELECT COALESCE(max(sequence), 0) FROM olp.runtime_releases), (SELECT id FROM olp.installation WHERE singleton);" \
-  "SELECT to_regclass('olp.request_metadata_consumer_coverage') IS NOT NULL AS regional_coverage \\gset" \
-  '\if :regional_coverage' \
   "WITH cutoff AS (SELECT clock_timestamp() - interval '30 seconds' AS at),
         coverage AS (SELECT * FROM olp.request_metadata_consumer_coverage)
    SELECT EXISTS (SELECT 1 FROM coverage, cutoff WHERE checked_at >= cutoff.at)
       AND NOT EXISTS (SELECT 1 FROM coverage, cutoff
          WHERE pending_events > 0 OR lag_events > 0
             OR (needs_checkpoint AND (checked_at IS NULL OR checked_at < cutoff.at OR checked_at < last_stop)));" \
-  '\else' \
-  "SELECT COALESCE((SELECT pending_events = 0 AND lag_events = 0 AND checked_at >= clock_timestamp() - interval '30 seconds' FROM olp.request_metadata_consumer_health WHERE singleton), false);" \
-  '\endif' \
   "SELECT COALESCE(json_agg(json_build_object('version', version, 'checksum', encode(checksum, 'hex')) ORDER BY version), '[]'::json) FROM olp.migrations;" \
   >&"$write_fd"
 IFS='|' read -r -t "$deadline" -u "$read_fd" snapshot server migrations generation installation

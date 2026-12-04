@@ -30,12 +30,6 @@ Uploading a compatible digest that is already installed changes nothing and retu
 
 An installed plugin cannot be used until an owner approves its origins. Approval covers exactly the declared origins. `POST /api/v1/plugins/{plugin_digest}/approve` takes the plugin's current ETag in `If-Match` and lists the origins being approved, and OLP refuses the approval with `plugin_origins_mismatch` unless the list matches the declaration. A digest's manifest never changes, so an approval never widens and a new digest of the same plugin needs its own approval.
 
-### Upgrading from ABI 1
-
-Before migrating to ABI 2, replace any guardrail that uses an older plugin in an active policy or attachment. The migration stops and names the guardrails that still need attention, so it cannot bypass their enforcement.
-
-The upgrade returns incompatible providers to draft, retires routes targeting them or using incompatible selector plugins, and unpublishes code routes pinned to incompatible builds. It publishes the updated routing configuration and preserves revision history. Grants enrolled through an incompatible build lapse, including pasted-key grants, and the upgrade deletes their refresh tokens. Install and approve a compatible build before reconfiguring the affected providers, enrolling replacement grants, and publishing their routes again. Incompatible WASM builds lose approval and can be uninstalled even when a historical revision names the digest.
-
 ## Reviewed plugin index
 
 Every release ships a signed index of reviewed plugins, [`internal/plugins/pluginindex/index.json`](../../internal/plugins/pluginindex/index.json), which the binary verifies at start-up exactly as it verifies the [reference catalog](../develop/catalog.md#canonical-form-and-signature). For each plugin it lists the source repository and directory, and for each reviewed release it records the WebAssembly module's SHA-256 digest, ABI version, size, the origins and profiles its manifest declares, the source commit the digest builds from and when it was reviewed.

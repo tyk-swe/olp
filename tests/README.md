@@ -205,10 +205,8 @@ behavior test or deleted. No signal beats false signal.
 Client and SDK compatibility outside the qualification lanes, benchmarks,
 live-provider checks, backup and restore, race detection, and console rendering
 beyond the retained Vitest files and the browser journeys have no automated
-signal. Release image qualification still runs the image mode and service
-smokes and the vulnerability scan through `scripts/qualify-image.sh`. Broader
-suites that were removed for speed remain in git history at commit `99234cb0`,
-before commit `dbce24318`.
+signal. Release image qualification runs the image mode, service, and Compose
+smokes and the vulnerability scan through `scripts/qualify-image.sh`.
 
 ## Focused runs
 
