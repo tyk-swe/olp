@@ -402,10 +402,7 @@ export class PlaygroundState {
     const result = await readResult(() =>
       this.mutation.mutateAsync(built.value)
     );
-    if (!isCurrent()) {
-      this.mutation.reset();
-      return;
-    }
+    if (!isCurrent()) return;
     if (!result.ok) this.validationError = '';
   };
 

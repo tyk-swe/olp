@@ -517,4 +517,63 @@ describe('playground composer', () => {
     expect(state.streamDone).toBeNull();
     expect(state.streamText).toBe('');
   });
+
+  it('keeps the new principal’s unary response when a stale submission finishes later', async () => {
+    listPublishedRoutes();
+    const listeners: Array<() => void> = [];
+    vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation(
+      (listener) => {
+        listeners.push(listener);
+        return () => {};
+      }
+    );
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    let calls = 0;
+    serve(() => (++calls === 1 ? first.promise : second.promise));
+
+    const state = playground();
+    state.model = publishedRoute.slug;
+    state.input = 'First prompt';
+    await eventually(() =>
+      expect(state.selectedRoute?.slug).toBe(publishedRoute.slug)
+    );
+
+    const firstRun = state.submit(submitEvent());
+    await eventually(() => expect(calls).toBe(1));
+
+    for (const notify of listeners) notify();
+    state.input = 'Second prompt';
+    const secondRun = state.submit(submitEvent());
+    await eventually(() => expect(calls).toBe(2));
+
+    second.resolve(
+      json({
+        id: 'req-2',
+        model: publishedRoute.slug,
+        output_text: 'second principal answer',
+        latency_ms: 12,
+        routing: [],
+        tool_calls: []
+      })
+    );
+    await secondRun;
+    await eventually(() =>
+      expect(state.mutation.data?.output_text).toBe('second principal answer')
+    );
+
+    first.resolve(
+      json({
+        id: 'req-1',
+        model: publishedRoute.slug,
+        output_text: 'stale principal answer',
+        latency_ms: 99,
+        routing: [],
+        tool_calls: []
+      })
+    );
+    await firstRun;
+    flushSync();
+    expect(state.mutation.data?.output_text).toBe('second principal answer');
+  });
 });
