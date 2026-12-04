@@ -174,6 +174,84 @@ func TestCostPerRequestToolsAndBatch(t *testing.T) {
 	}
 }
 
+func TestCostUsesSpecificRatesAndTextFallbacksForEveryTokenShare(t *testing.T) {
+	t.Parallel()
+	const million int64 = 1_000_000
+	u := usage.AttemptUsage{
+		Evidence: usage.EvidenceObservedComplete,
+		UsageQuantities: usage.UsageQuantities{
+			InputTokens:             tokens(9 * million),
+			OutputTokens:            tokens(3 * million),
+			CachedInputTokens:       tokens(3 * million),
+			CacheWriteInputTokens:   tokens(3 * million),
+			CacheWrite5MInputTokens: tokens(million),
+			CacheWrite1HInputTokens: tokens(million),
+			AudioInputTokens:        tokens(2 * million),
+			CachedAudioInputTokens:  tokens(million),
+			AudioOutputTokens:       tokens(million),
+			ImageInputTokens:        tokens(2 * million),
+			CachedImageInputTokens:  tokens(million),
+			ImageOutputTokens:       tokens(million),
+		},
+	}
+	for _, test := range []struct {
+		name  string
+		price Price
+		want  string
+	}{
+		{
+			name: "specific rates",
+			price: Price{
+				InputPerMillion: rate("1"), CachedInputPerMillion: rate("2"),
+				CacheWriteInputPerMillion: rate("3"), CacheWrite5MInputPerMillion: rate("4"),
+				CacheWrite1HInputPerMillion: rate("5"), OutputPerMillion: rate("6"),
+				AudioInputPerMillion: rate("7"), CachedAudioInputPerMillion: rate("8"),
+				AudioOutputPerMillion: rate("9"), ImageInputPerMillion: rate("10"),
+				CachedImageInputPerMillion: rate("11"), ImageOutputPerMillion: rate("12"),
+			},
+			want: "78",
+		},
+		{
+			name:  "text rates fallback",
+			price: Price{InputPerMillion: rate("1"), OutputPerMillion: rate("2")},
+			want:  "15",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := NewRoutingPrice(RoutingPrice{Price: test.price}).Cost(u, settledAt, true, nil)
+			if !ok || got.String() != test.want {
+				t.Fatalf("Cost = %q, %v, want %s", got.String(), ok, test.want)
+			}
+		})
+	}
+}
+
+func TestCostStartsTierOnlyAboveItsThreshold(t *testing.T) {
+	t.Parallel()
+	const threshold int64 = 1_000_000
+	price := NewRoutingPrice(RoutingPrice{Price: Price{
+		InputPerMillion: rate("1"), OutputPerMillion: rate("0"),
+		Tiers: []PriceTier{{AboveInputTokens: threshold, InputPerMillion: rate("5"), OutputPerMillion: rate("0")}},
+	}})
+	for _, test := range []struct {
+		name  string
+		input int64
+		want  string
+	}{
+		{name: "at threshold", input: threshold, want: "1"},
+		{name: "above threshold", input: threshold + 1, want: "5.000005"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := price.Cost(usageOf(test.input, 0), settledAt, true, nil)
+			if !ok || got.String() != test.want {
+				t.Fatalf("Cost = %q, %v, want %s", got.String(), ok, test.want)
+			}
+		})
+	}
+}
+
 func TestCostBoundWithComponents(t *testing.T) {
 	t.Parallel()
 	price := NewRoutingPrice(RoutingPrice{Price: Price{
