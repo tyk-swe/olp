@@ -1,7 +1,6 @@
 package connectors
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -24,12 +23,11 @@ type Plugin struct {
 }
 
 type PluginProfile struct {
-	profile   Profile
-	hosting   hosting
-	declared  abi.Profile
-	origins   []string
-	patterns  map[string]*regexp.Regexp
-	legacyRaw json.RawMessage
+	profile  Profile
+	hosting  hosting
+	declared abi.Profile
+	origins  []string
+	patterns map[string]*regexp.Regexp
 }
 
 func NewPluginProfile(digest string, manifest abi.Manifest, id string) (*PluginProfile, error) {
@@ -123,19 +121,7 @@ type pluginProfileJSON struct {
 	Profile abi.Profile `json:"profile"`
 }
 
-type legacyPluginFlags struct {
-	Plugin struct {
-		Unconfined bool `json:"unconfined"`
-	} `json:"plugin"`
-	Profile struct {
-		CarriesTraffic bool `json:"carries_traffic"`
-	} `json:"profile"`
-}
-
 func (p *PluginProfile) MarshalJSON() ([]byte, error) {
-	if len(p.legacyRaw) > 0 {
-		return p.legacyRaw, nil
-	}
 	return json.Marshal(pluginProfileJSON{Plugin: *p.profile.Plugin, Origins: p.origins, Profile: p.declared})
 }
 
@@ -144,14 +130,9 @@ func (p *PluginProfile) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return err
 	}
-	var legacy legacyPluginFlags
-	_ = json.Unmarshal(data, &legacy)
 	decoded, err := newPluginProfile(stored.Plugin, stored.Origins, stored.Profile)
 	if err != nil {
 		return err
-	}
-	if legacy.Plugin.Unconfined || legacy.Profile.CarriesTraffic {
-		decoded.legacyRaw = bytes.Clone(data)
 	}
 	*p = *decoded
 	return nil

@@ -39,6 +39,7 @@ func (a *API) retireBinding(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.OK(body), access.Event{Action: "code_binding.retire", Resource: "code_binding", ID: scope.RootID}, nil
+		project := scope.ProjectID
+		return httpkit.OK(body), access.Event{Action: "code_binding.retire", Resource: "code_binding", ID: scope.RootID, Project: &project}, nil
 	})
 }

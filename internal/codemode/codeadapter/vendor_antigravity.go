@@ -15,7 +15,6 @@ func antigravityVendor() Vendor {
 		manifest:            antigravityauth.Manifest,
 		credential:          antigravityCredential,
 		modelProtocol:       antigravityModelProtocol,
-		defaultCloakProfile: CloakProfileAntigravity,
 		endpoints: []Endpoint{
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1internal:generateContent", StreamUpstreamPath: "v1internal:streamGenerateContent", Protocol: codemode.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP, Target: TargetAntigravity},
 		},

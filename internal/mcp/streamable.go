@@ -9,14 +9,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
-	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -94,7 +92,7 @@ func acceptsStreamableHTTP(r *http.Request) bool {
 	return accept == "" || strings.Contains(accept, "application/json") || strings.Contains(accept, "text/event-stream") || strings.Contains(accept, "*/*")
 }
 
-func (s *Server) requireSession(ctx context.Context, r *http.Request, authority keyauthority.Authority, transport sessionTransport) (sessions.Record, sessions.Binding, *rpcFailure) {
+func (s *Server) requireSession(ctx context.Context, r *http.Request, authority keyauthority.Authority) (sessions.Record, sessions.Binding, *rpcFailure) {
 	binding := sessions.BindingOf(authority)
 	if s.sessions == nil {
 		failure := failureRPC(http.StatusServiceUnavailable, rpcServerError, errSessionUnavailable)
@@ -112,10 +110,6 @@ func (s *Server) requireSession(ctx context.Context, r *http.Request, authority 
 	}
 	if !found {
 		failure := failureRPC(http.StatusNotFound, rpcInvalidRequest, errSessionNotFound)
-		return sessions.Record{}, binding, &failure
-	}
-	if (record.Protocol == upstream.LegacyProtocol) != (transport == sessionLegacy) {
-		failure := failureRPC(http.StatusBadRequest, rpcInvalidRequest, errSessionProtocolMismatch)
 		return sessions.Record{}, binding, &failure
 	}
 	if protocol := r.Header.Get("MCP-Protocol-Version"); protocol != "" && protocol != record.Protocol {
@@ -140,7 +134,7 @@ func (s *Server) serveStreamableDELETE(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, nil, failureRPC(failure.status, rpcServerError, failure))
 		return
 	}
-	record, binding, refused := s.requireSession(r.Context(), r, authority, sessionStreamable)
+	record, binding, refused := s.requireSession(r.Context(), r, authority)
 	if refused != nil {
 		writeRPCFailure(w, nil, *refused)
 		return
@@ -158,10 +152,6 @@ func (s *Server) serveStreamableDELETE(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serveStreamableHTTP(w http.ResponseWriter, r *http.Request) {
-	s.serveSessionHTTP(w, r, sessionStreamable)
-}
-
-func (s *Server) serveSessionHTTP(w http.ResponseWriter, r *http.Request, transport sessionTransport) {
 	if !acceptsStreamableHTTP(r) {
 		writeRPCFailure(w, nil, rpcFailure{status: http.StatusNotAcceptable, code: rpcInvalidRequest, message: "Send application/json and accept application/json or text/event-stream.", data: rpcErrorData{Code: "not_acceptable"}})
 		return
@@ -176,15 +166,12 @@ func (s *Server) serveSessionHTTP(w http.ResponseWriter, r *http.Request, transp
 		writeRPCFailure(w, nil, rpcFailure{status: http.StatusBadRequest, code: rpcParseError, message: "The message could not be read.", data: rpcErrorData{Code: "parse_error"}})
 		return
 	}
-	if transport == sessionLegacy {
-		_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
-	}
 	message, code, ok := parseRPCMessage(raw)
 	if !ok {
 		writeRPCFailure(w, nil, rpcFailure{status: http.StatusBadRequest, code: code, message: "Supply one JSON-RPC 2.0 message.", data: rpcErrorData{Code: "invalid_request"}})
 		return
 	}
-	authority, failure := s.authenticateSessionMessage(r, message, transport)
+	authority, failure := s.authenticateSessionMessage(r, message)
 	if failure != nil {
 		writeRPCFailure(w, message.ID, failureRPC(failure.status, rpcServerError, failure))
 		return
@@ -194,14 +181,10 @@ func (s *Server) serveSessionHTTP(w http.ResponseWriter, r *http.Request, transp
 			writeRPCFailure(w, nil, rpcFailure{status: http.StatusBadRequest, code: rpcInvalidRequest, message: "Initialize requires a request ID.", data: rpcErrorData{Code: "invalid_request"}})
 			return
 		}
-		if transport == sessionLegacy {
-			s.initializeLegacySession(w, r, authority, message)
-			return
-		}
 		s.initializeSession(w, r, authority, message)
 		return
 	}
-	record, binding, refused := s.requireSession(r.Context(), r, authority, transport)
+	record, binding, refused := s.requireSession(r.Context(), r, authority)
 	if refused != nil {
 		writeRPCFailure(w, message.ID, *refused)
 		return
@@ -211,7 +194,7 @@ func (s *Server) serveSessionHTTP(w http.ResponseWriter, r *http.Request, transp
 		return
 	}
 	if len(message.ID) == 0 {
-		if message.Method == "notifications/initialized" && (transport != sessionLegacy || s.legacyNegotiated(record.ID)) {
+		if message.Method == "notifications/initialized" {
 			_ = s.sessions.Initialize(r.Context(), record.ID, binding)
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -220,8 +203,8 @@ func (s *Server) serveSessionHTTP(w http.ResponseWriter, r *http.Request, transp
 	s.serveSessionRequest(w, r, authority, record, message)
 }
 
-func (s *Server) authenticateSessionMessage(r *http.Request, message messages.Message, transport sessionTransport) (keyauthority.Authority, *apiError) {
-	if transport == sessionStreamable && (message.Kind != messages.Response) && message.Method == "initialize" {
+func (s *Server) authenticateSessionMessage(r *http.Request, message messages.Message) (keyauthority.Authority, *apiError) {
+	if (message.Kind != messages.Response) && message.Method == "initialize" {
 		return s.authenticate(r)
 	}
 	return s.authenticateSession(r)

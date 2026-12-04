@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -27,22 +26,16 @@ const openCodeBase62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst
 
 var openCodeSessionRe = regexp.MustCompile(`^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$`)
 
-var openCodeIDState = struct {
-	mu      sync.Mutex
-	lastMS  int64
-	counter int64
-}{}
-
-func NewOpenCodeSessionID(now time.Time) string {
+func (e *Engine) NewOpenCodeSessionID(now time.Time) string {
 	ms := now.UnixMilli()
-	openCodeIDState.mu.Lock()
-	if ms != openCodeIDState.lastMS {
-		openCodeIDState.lastMS = ms
-		openCodeIDState.counter = 0
+	e.openCodeID.mu.Lock()
+	if ms != e.openCodeID.lastMS {
+		e.openCodeID.lastMS = ms
+		e.openCodeID.counter = 0
 	}
-	openCodeIDState.counter++
-	current := ^(uint64(ms)*0x1000 + uint64(openCodeIDState.counter))
-	openCodeIDState.mu.Unlock()
+	e.openCodeID.counter++
+	current := ^(uint64(ms)*0x1000 + uint64(e.openCodeID.counter))
+	e.openCodeID.mu.Unlock()
 
 	var raw [14]byte
 	_, _ = rand.Read(raw[:])
@@ -75,7 +68,7 @@ func (e *Engine) cloakOpenCode(input RequestInput) (CloakedRequest, error) {
 	delHeaderCI(h, "User-Agent")
 	delHeaderCI(h, "x-opencode-request")
 
-	sessionID := resolveOpenCodeSession(input, e.now(input.Now))
+	sessionID := e.resolveOpenCodeSession(input, e.now(input.Now))
 	b3, traceparent := buildOpenCodeTrace(sessionID)
 
 	h.Set("User-Agent", OpenCodeUserAgent)
@@ -179,7 +172,7 @@ func (e *Engine) filterHeaderBetas(h http.Header, upstreamKey string) {
 	}
 }
 
-func resolveOpenCodeSession(input RequestInput, now time.Time) string {
+func (e *Engine) resolveOpenCodeSession(input RequestInput, now time.Time) string {
 	for _, candidate := range []string{
 		strings.TrimSpace(getHeaderCI(input.Headers, "x-opencode-session")),
 		strings.TrimSpace(getHeaderCI(input.Headers, "x-opencode-session-id")),
@@ -189,7 +182,7 @@ func resolveOpenCodeSession(input RequestInput, now time.Time) string {
 			return candidate
 		}
 	}
-	return NewOpenCodeSessionID(now)
+	return e.NewOpenCodeSessionID(now)
 }
 
 func buildOpenCodeTrace(sessionID string) (b3, traceparent string) {

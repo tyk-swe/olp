@@ -151,7 +151,7 @@ func TestAntigravityEnvelopeKeyOrderingAndSemanticRewording(t *testing.T) {
 		}
 	}`)
 
-	res, err := Cloak(RequestInput{
+	res, err := NewEngine().Cloak(RequestInput{
 		Profile:   ProfileAntigravity,
 		Method:    http.MethodPost,
 		Path:      "v1internal:streamGenerateContent",
@@ -285,7 +285,7 @@ func TestPlanProfilesSuppressGoDefaultUserAgent(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res, err := Cloak(RequestInput{Profile: tc.profile, Path: tc.path, Headers: tc.headers, Body: []byte(`{"model":"m"}`)})
+			res, err := NewEngine().Cloak(RequestInput{Profile: tc.profile, Path: tc.path, Headers: tc.headers, Body: []byte(`{"model":"m"}`)})
 			if err != nil {
 				t.Fatalf("Cloak error: %v", err)
 			}

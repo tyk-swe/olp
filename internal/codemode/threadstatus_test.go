@@ -76,9 +76,6 @@ func TestThreadStatusBlockersWithoutKnownDeadlineHaveNoRetry(t *testing.T) {
 	}
 	reset := threadStatusTime(10, 5)
 	exhausted.Allowance.Windows[0].ResetsAt = &reset
-	exhausted.Allowance.ResetsAt = &reset
-	remaining := float64(0)
-	exhausted.Allowance.RemainingPercent = &remaining
 	if got := codemode.AssessThreadStatus(threadStatusTime(10, 2), false, []codemode.ThreadAccountEvidence{exhausted}); got.Status != codemode.ThreadUnavailable || got.RetryAt == nil || !got.RetryAt.Equal(reset) {
 		t.Fatalf("exhausted status with reset = %+v, want unavailable with retry at the reset", got)
 	}

@@ -46,12 +46,7 @@ func (r Route) ResolvePinnedModel(operation Operation, pins []Pin) (Operation, e
 	if pinned < 0 {
 		return resolved, nil
 	}
-	target := func() string {
-		if pins[pinned].TargetModel != "" {
-			return pins[pinned].TargetModel
-		}
-		return pins[pinned].Model
-	}()
+	target := pins[pinned].TargetModel
 	if !slices.Contains(r.Models, target) {
 		return Operation{}, Refuse(403, "code_model_denied")
 	}

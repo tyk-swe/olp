@@ -13,7 +13,7 @@ UNION ALL
 SELECT b.id,b.project_id,b.route_id,b.api_key_id,b.conversation,b.parent_id,b.root_id,NULL::uuid,NULL::text,b.created_at,COALESCE(b.retired_at,root.retired_at),b.provider_id,b.slot_id
 FROM olp.code_paid_bindings b JOIN olp.code_paid_bindings root ON root.id=b.root_id)`
 
-const pinProjection = `jsonb_build_object('model',p.model,'target_model',coalesce(p.target_model,p.model),'account_id',p.account_id,'principal',p.principal,'created_at',p.created_at)`
+const pinProjection = `jsonb_build_object('model',p.model,'target_model',p.target_model,'account_id',p.account_id,'principal',p.principal,'created_at',p.created_at)`
 
 const pinsSelect = `(SELECT coalesce(jsonb_agg(` + pinProjection + ` ORDER BY p.seq),'[]'::jsonb) FROM olp.code_pins p WHERE p.root_id=`
 

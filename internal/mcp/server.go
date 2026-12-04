@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/consumerauth"
@@ -71,7 +70,6 @@ type Server struct {
 	grants         *personal.Store
 	sessions       *sessions.Store
 	trustedProxies []netip.Prefix
-	legacyStreams  sync.Map
 }
 
 func New(options ServerOptions) *Server {
@@ -84,8 +82,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/mcp/tools", s.withAssertion(s.listTools))
 	mux.HandleFunc("POST /v1/mcp/tools/simulate", s.withAssertion(s.simulateTool))
 	mux.HandleFunc("POST /v1/mcp/tools/call", s.withAssertion(s.callTool))
-	mux.HandleFunc("GET /mcp/sse", s.withAssertion(s.serveLegacyGET))
-	mux.HandleFunc("POST /mcp/messages", s.withAssertion(s.serveLegacyPOST))
 	for _, path := range []string{"/mcp", "/mcp/"} {
 		mux.HandleFunc("POST "+path, s.withAssertion(s.serveStreamableHTTP))
 		mux.HandleFunc("GET "+path, s.withAssertion(s.serveStreamableGET))
@@ -155,7 +151,7 @@ func (s *Server) authenticate(r *http.Request) (keyauthority.Authority, *apiErro
 }
 
 func (s *Server) authenticateSession(r *http.Request) (keyauthority.Authority, *apiError) {
-	if s.runtime == nil || (r.Header.Get("Mcp-Session-Id") == "" && r.URL.Query().Get("session_id") == "") {
+	if s.runtime == nil || r.Header.Get("Mcp-Session-Id") == "" {
 		return s.authenticate(r)
 	}
 	return s.reauthenticateSession(r)

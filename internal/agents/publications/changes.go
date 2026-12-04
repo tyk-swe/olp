@@ -83,14 +83,7 @@ func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *a
 		}
 		return SaveDraft(r.Context(), tx, p.UserID(), current, kind, draft, s.egress)
 	case "publish":
-		next, err := Publish(r.Context(), tx, p.UserID(), *current)
-		if err != nil {
-			return agentcontract.Publication{}, err
-		}
-		if next.Kind == "agent" && (s.validateAgent == nil || s.validateAgent(r.Context(), *next.Draft.Agent) != nil) {
-			return agentcontract.Publication{}, problem.Invalid("agent", "The pinned agent card must declare the configured protocol and JSON-RPC endpoint.")
-		}
-		return next, nil
+		return Publish(r.Context(), tx, p.UserID(), *current)
 	case "retire", "label":
 		next := agentcontract.Publication{ID: current.ID, Kind: current.Kind, ProjectID: current.ProjectID, Name: current.Name, ETag: ids.New(), Draft: current.Draft, RevisionID: current.RevisionID, Retired: action == "retire"}
 		if action == "label" {
@@ -104,6 +97,61 @@ func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *a
 		return agentcontract.Publication{}, problem.Invalid("action", "Unknown publication action.")
 	}
 }
+func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
+	input := change{input: json.RawMessage(`{}`)}
+	preflight, replay, err := access.Preflight(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agentcontract.Publication, error) {
+		current, err := s.current(r, tx, principal, "agent", "publish", input)
+		if err != nil {
+			return nil, err
+		}
+		if err := httpkit.Match(r, current.ETag); err != nil {
+			return nil, err
+		}
+		if current.Retired {
+			return nil, problem.Fail(409, "publication_retired", "Retired history cannot be changed.")
+		}
+		if err := ValidateReferences(r.Context(), tx, "agent", current.Draft); err != nil {
+			return nil, err
+		}
+		return current, nil
+	})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if replay != nil {
+		return *replay, nil
+	}
+	if preflight.Draft.Agent == nil || s.validateAgent == nil || s.validateAgent(r.Context(), *preflight.Draft.Agent) != nil {
+		return httpkit.Reply{}, problem.Invalid("agent", "The pinned agent card must declare the configured protocol and JSON-RPC endpoint.")
+	}
+	return access.Mutate(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agentcontract.Publication, error) {
+		return s.current(r, tx, principal, "agent", "publish", input)
+	}, func(tx pgx.Tx, principal authz.Principal, current *agentcontract.Publication) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.ETag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if current.Retired {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "publication_retired", "Retired history cannot be changed.")
+		}
+		if current.ETag != preflight.ETag {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "publication_changed", "The publication changed while validating the agent card. Retry publish.")
+		}
+		next, applyErr := Publish(r.Context(), tx, principal.UserID(), *current)
+		if applyErr != nil {
+			return httpkit.Reply{}, access.Event{}, applyErr
+		}
+		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if s.access.RuntimePublisher != nil {
+			if err := s.access.RuntimePublisher(r.Context(), tx, principal.UserID()); err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+		}
+		return publicationReply(next, "publish"), access.Event{Action: "agent.publish", Resource: "agent", ID: next.ID, Project: &next.ProjectID}, nil
+	})
+}
+
 func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, error) {
 	input, err := decodeChange(r, kind, action)
 	if err != nil {

@@ -60,28 +60,21 @@ func allowanceExhaustions(allowance *Allowance) iter.Seq[allowanceExhaustion] {
 			return
 		}
 		for _, window := range allowance.Windows {
-			if window.EffectiveEvidence() == AllowanceEvidencePassive &&
-				(window.EffectiveUnit() == AllowanceUnitPercent && window.RemainingPercent == 0 ||
-					slices.Contains([]AllowanceUnit{AllowanceUnitCount, AllowanceUnitCredits, AllowanceUnitCents}, window.EffectiveUnit()) && window.RemainingValue != nil && *window.RemainingValue == 0) &&
+			if window.Evidence == AllowanceEvidencePassive &&
+				(window.Unit == AllowanceUnitPercent && window.RemainingPercent == 0 ||
+					slices.Contains([]AllowanceUnit{AllowanceUnitCount, AllowanceUnitCredits, AllowanceUnitCents}, window.Unit) && window.RemainingValue != nil && *window.RemainingValue == 0) &&
 				!yield(allowanceExhaustion{resetsAt: window.ResetsAt, observedAt: window.ObservedAt}) {
 				return
 			}
-		}
-		if allowance.RemainingPercent != nil && *allowance.RemainingPercent == 0 &&
-			!slices.ContainsFunc(allowance.Windows, func(window AllowanceWindow) bool {
-				return window.LimitID == "codex" && window.Window == allowancePrimary
-			}) && !yield(allowanceExhaustion{resetsAt: allowance.ResetsAt, observedAt: allowance.ObservedAt}) {
-			return
 		}
 		for _, count := range []struct {
 			remaining   *int64
 			observation *CountObservation
 		}{{allowance.RemainingTokens, allowance.TokenObservation}, {allowance.RemainingRequests, allowance.RequestObservation}} {
-			if count.remaining == nil || *count.remaining != 0 {
+			if count.remaining == nil || *count.remaining != 0 || count.observation == nil {
 				continue
 			}
-			observation := allowanceCountObservation(count.remaining, count.observation, *allowance)
-			if !yield(allowanceExhaustion{resetsAt: observation.ResetsAt, observedAt: observation.ObservedAt}) {
+			if !yield(allowanceExhaustion{resetsAt: count.observation.ResetsAt, observedAt: count.observation.ObservedAt}) {
 				return
 			}
 		}

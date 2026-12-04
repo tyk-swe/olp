@@ -76,7 +76,7 @@ func TestClaudeResolveAccountUUIDNormalizesNonUUIDPrincipal(t *testing.T) {
 	t.Parallel()
 
 	principal := "claude:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	res, err := Cloak(RequestInput{
+	res, err := NewEngine().Cloak(RequestInput{
 		Profile:     ProfileClaudeCodeCLI,
 		Method:      http.MethodPost,
 		Path:        "v1/messages",

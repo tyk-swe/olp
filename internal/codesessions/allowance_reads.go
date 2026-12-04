@@ -68,32 +68,16 @@ func (s *Store) InvalidateActiveAllowance(ctx context.Context, account string) e
 	if err := json.Unmarshal(document, &current); err != nil {
 		return err
 	}
-	activePrimary := slices.ContainsFunc(current.Windows, func(w codemode.AllowanceWindow) bool {
-		return w.LimitID == "codex" && w.Window == "primary" && w.EffectiveEvidence() == codemode.AllowanceEvidenceActive
-	})
-	passivePrimary := slices.IndexFunc(current.Windows, func(w codemode.AllowanceWindow) bool {
-		return w.LimitID == "codex" && w.Window == "primary" && w.EffectiveEvidence() == codemode.AllowanceEvidencePassive && w.EffectiveUnit() == codemode.AllowanceUnitPercent
-	})
-	percent, reset := func() (*float64, *time.Time) {
-		if passivePrimary >= 0 {
-			return &current.Windows[passivePrimary].RemainingPercent, current.Windows[passivePrimary].ResetsAt
-		}
-		if activePrimary {
-			return nil, nil
-		}
-		return current.RemainingPercent, current.ResetsAt
-	}()
 	windows := slices.Collect(func(yield func(codemode.AllowanceWindow) bool) {
 		for _, w := range current.Windows {
-			if w.EffectiveEvidence() != codemode.AllowanceEvidenceActive && !yield(w) {
+			if w.Evidence != codemode.AllowanceEvidenceActive && !yield(w) {
 				return
 			}
 		}
 	})
 	cleared := codemode.Allowance{
 		Windows: windows, Credits: current.Credits, RemainingTokens: current.RemainingTokens, RemainingRequests: current.RemainingRequests,
-		TokenObservation: current.TokenObservation, RequestObservation: current.RequestObservation,
-		RemainingPercent: percent, ResetsAt: reset, ObservedAt: current.ObservedAt,
+		TokenObservation: current.TokenObservation, RequestObservation: current.RequestObservation, ObservedAt: current.ObservedAt,
 	}
 	encoded, err := json.Marshal(cleared)
 	if err != nil {

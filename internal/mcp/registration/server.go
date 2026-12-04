@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
@@ -215,30 +216,47 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	}
 	return httpkit.Detail(revisionResponse{Delegation: delegation, Stdio: stdio, OAuth: oauth, ID: revision, ServerID: id, Revision: version, Endpoint: endpoint, Catalog: catalog, CertifiedAt: certified, UnitPrice: unitPrice, ToolPrices: toolPrices, CallsPerMinute: d.CallsPerMinute, MaxConcurrency: d.MaxConcurrency, PerKeyCallsPerMinute: d.PerKeyCallsPerMinute, PerKeyMaxConcurrency: d.PerKeyMaxConcurrency}, revision), nil
 }
+func supportedTransport(t routing.MCPTransport) bool {
+	return t == routing.MCPStreamableHTTP || t == routing.MCPStdio
+}
+
 func (s *Server) create(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return s.write(r, p, "", false)
+	return s.write(r, p, "")
 }
 func (s *Server) update(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "server_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return s.write(r, p, id, false)
+	return s.write(r, p, id)
 }
-func (s *Server) retire(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Server) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "server_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return s.write(r, p, id, true)
+	ctx := r.Context()
+	return access.Remove(s.access, r, id, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
+		return s.loadForWrite(ctx, tx, principal, Input{}, id)
+	}, func(tx pgx.Tx, principal authz.Principal, current *Definition) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.ETag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if current.RetiredAt != nil {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "mcp_server_retired", "Create a new registration instead of changing retained history.")
+		}
+		change := registrationChange{id: current.ID, etag: ids.New(), action: "mcp_server.retire"}
+		if _, err := tx.Exec(ctx, "UPDATE olp.mcp_servers SET enabled=false,retired_at=now(),credential_id=NULL,delegation_key_id=NULL,entra_client_secret_id=NULL,etag=$2 WHERE id=$1", change.id, change.etag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		reply, err := s.publishChange(ctx, tx, principal, change, current, Replaced{Credential: true, Delegation: true, EntraClient: true}, true)
+		return reply, access.Event{Action: change.action, Resource: "mcp_server", ID: change.id, Project: &current.ProjectID}, err
+	})
 }
 
-// preflight authenticates and checks replay/preconditions before network IO,
-// then releases every database lock. The commit phase repeats the checks so
-// upstream validation cannot race a new owner or draft observation.
 func (s *Server) preflight(r *http.Request, in Input, id string) (*Definition, *httpkit.Reply, error) {
 	d, replayed, err := access.Preflight(s.access, r, in, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
-		if id == "" && (in.ProjectID == nil || !routing.MCPTransport(in.Transport).Valid()) {
+		if id == "" && (in.ProjectID == nil || !supportedTransport(routing.MCPTransport(in.Transport))) {
 			return nil, problem.Invalid("project_id", "Choose an owning project and a supported MCP transport.")
 		}
 		return s.loadForWrite(r.Context(), tx, p, in, id)
@@ -339,8 +357,8 @@ func limitsOnlyUpdate(in Input, previous *Definition) bool {
 	return effective != routing.EffectiveToolLimits(previous.CallsPerMinute, previous.MaxConcurrency, previous.PerKeyCallsPerMinute, previous.PerKeyMaxConcurrency)
 }
 
-func (s *Server) write(r *http.Request, _ authz.Principal, id string, retire bool) (httpkit.Reply, error) {
-	in, err := s.prepareWrite(r, id, retire)
+func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.Reply, error) {
+	in, err := s.prepareWrite(r, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -351,11 +369,11 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string, retire boo
 	if replayed != nil {
 		return *replayed, nil
 	}
-	if !retire && definitionTransport(in, previous) == routing.MCPStdio && (in.Endpoint != "" || in.OAuth != nil || len(in.Credential) != 0 || !definitionStdio(in, previous).Valid()) {
+	if definitionTransport(in, previous) == routing.MCPStdio && (in.Endpoint != "" || in.OAuth != nil || len(in.Credential) != 0 || !definitionStdio(in, previous).Valid()) {
 		return httpkit.Reply{}, problem.Invalid("stdio", "Use only the immutable approved executable binding for stdio.")
 	}
-	limitsOnly := !retire && limitsOnlyUpdate(in, previous)
-	material, catalog, err := s.certifyChange(r.Context(), in, previous, retire, limitsOnly)
+	limitsOnly := limitsOnlyUpdate(in, previous)
+	material, catalog, err := s.certifyChange(r.Context(), in, previous, limitsOnly)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -371,12 +389,16 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string, retire boo
 				return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The MCP registration changed during certification.")
 			}
 		}
-		change, err := s.saveChange(r.Context(), tx, principal.UserID(), in, current, catalog, material, retire, limitsOnly)
+		change, err := s.saveChange(r.Context(), tx, principal.UserID(), in, current, catalog, material, limitsOnly)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		reply, err := s.publishChange(r.Context(), tx, principal, change, current, replacedBy(in, retire), retire)
-		return reply, access.Event{Action: change.action, Resource: "mcp_server", ID: change.id}, err
+		project := in.ProjectID
+		if current != nil {
+			project = &current.ProjectID
+		}
+		reply, err := s.publishChange(r.Context(), tx, principal, change, current, replacedBy(in), false)
+		return reply, access.Event{Action: change.action, Resource: "mcp_server", ID: change.id, Project: project}, err
 	})
 }
 

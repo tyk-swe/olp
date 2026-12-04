@@ -61,7 +61,6 @@ func kimiCodeVendor() Vendor {
 		manifest:            codeplans.KimiManifest,
 		KeyGrant:            true,
 		credential:          keyCredential,
-		defaultCloakProfile: CloakProfileKimiCode,
 		endpoints: []Endpoint{
 			{ClientPath: "v1/messages", UpstreamPath: "v1/messages", Protocol: codemode.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1/chat/completions", Protocol: codemode.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},

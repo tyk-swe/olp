@@ -23,15 +23,6 @@ const (
 	OpenCodeVersion   = "latest"
 )
 
-const (
-	CloakProfileNone          = ""
-	CloakProfileCodexCLI      = "codex-cli"
-	CloakProfileClaudeCodeCLI = "claude-code-cli"
-	CloakProfileAntigravity   = "antigravity"
-	CloakProfileOpenCodeCLI   = "opencode-cli"
-	CloakProfileKimiCode      = "kimi-code"
-)
-
 type Transport uint8
 
 const (
@@ -114,7 +105,6 @@ type Vendor struct {
 	initialRejection        func(Endpoint, int, []byte, http.Header, time.Time) (Rejection, bool)
 	compatibilityOriginator func(codemode.Route) string
 	allowanceSignals        map[string]AllowanceSignalInfo
-	defaultCloakProfile     string
 	extra                   []string
 	clients                 []Client
 	enrollmentNotes, notes  []string
@@ -199,8 +189,7 @@ func ForPath(path string) (Endpoint, bool) {
 	return Endpoint{}, false
 }
 
-func (v Vendor) Manifest() abi.Manifest      { return v.manifest() }
-func (v Vendor) DefaultCloakProfile() string { return v.defaultCloakProfile }
+func (v Vendor) Manifest() abi.Manifest { return v.manifest() }
 
 func (v Vendor) CompatibilityOriginator(route codemode.Route) string {
 	if v.compatibilityOriginator == nil {

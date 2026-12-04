@@ -19,4 +19,4 @@ node scripts/generate-management-operations.mjs "$contract" "$output_root/manage
 go tool oapi-codegen -generate types,client -package guardrails -o "$output_root/guardrails/client.gen.go" guardrails/guardrails.json
 pnpm --dir console exec openapi-typescript ../guardrails/guardrails.json -o "$output_root/guardrails/schema.d.ts"
 
-node scripts/generate-inference-contract.mjs "$output_root/inference/client.gen.go"
+go tool oapi-codegen -generate types,client -package inference -o "$output_root/inference/client.gen.go" inference/inference.json

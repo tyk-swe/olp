@@ -11,8 +11,6 @@ import (
 	"time"
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
-	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
-	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
@@ -66,32 +64,51 @@ func (s *Server) withAssertion(handler http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func writeJSONError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}{Error: struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}{Code: code, Message: message}})
+}
+
+func writeStatusError(w http.ResponseWriter, status int) {
+	writeJSONError(w, status, strings.ToLower(strings.ReplaceAll(http.StatusText(status), " ", "_")), http.StatusText(status))
+}
+
 func (s *Server) startGrantEnrollment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	authority, revision, _, status := s.resolve(r)
 	if status != 0 {
-		http.Error(w, http.StatusText(status), status)
+		writeStatusError(w, status)
 		return
 	}
 	if authority.WorkloadIssuerID == nil || authority.EndUserDigest == "" {
-		http.Error(w, "A verified workload identity with an end user is required", http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "verified_individual_required", "A verified workload identity with an end user is required")
 		return
 	}
 	if s.grants == nil {
-		http.Error(w, "Grant enrollment unavailable", http.StatusServiceUnavailable)
+		writeJSONError(w, http.StatusServiceUnavailable, "grant_store_unavailable", "Grant enrollment unavailable")
 		return
 	}
 	if revision.Definition.Agent.OAuth == nil {
-		http.Error(w, "Agent OAuth is not configured", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "oauth_not_configured", "Agent OAuth is not configured")
 		return
 	}
 	if revision.Definition.Agent.OAuth.EntraOBO != nil {
-		http.Error(w, "Entra authorization uses a verified workload assertion", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "entra_obo_uses_assertion", "Entra authorization uses a verified workload assertion")
 		return
 	}
 	handoff, err := s.grants.StartAgent(r.Context(), authority, revision.PublicationID, *revision.Definition.Agent)
 	if err != nil {
-		http.Error(w, "Agent changed; start enrollment again", http.StatusConflict)
+		writeJSONError(w, http.StatusConflict, "grant_binding_changed", "Agent changed; start enrollment again")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -149,17 +166,17 @@ func (s *Server) resolve(r *http.Request) (keyauthority.Authority, agentcontract
 func (s *Server) getCard(w http.ResponseWriter, r *http.Request) {
 	_, revision, _, status := s.resolve(r)
 	if status != 0 {
-		http.Error(w, http.StatusText(status), status)
+		writeStatusError(w, status)
 		return
 	}
 	original, err := s.peers.Card(r.Context(), *revision.Definition.Agent)
 	if err != nil {
-		http.Error(w, "Agent card unavailable", http.StatusBadGateway)
+		writeJSONError(w, http.StatusBadGateway, "agent_card_unavailable", "Agent card unavailable")
 		return
 	}
 	response := protocol.AgentCard{
 		Name: original.Name, Description: original.Description, Version: original.Version,
-		SupportedInterfaces: []*protocol.AgentInterface{{URL: strings.TrimRight(s.publicOrigin, "/") + "/a2a/" + revision.PublicationID, ProtocolBinding: protocol.TransportProtocolJSONRPC, ProtocolVersion: cardVersion(revision.Definition.Agent.Protocol)}},
+		SupportedInterfaces: []*protocol.AgentInterface{{URL: strings.TrimRight(s.publicOrigin, "/") + "/a2a/" + revision.PublicationID, ProtocolBinding: protocol.TransportProtocolJSONRPC, ProtocolVersion: protocol.Version}},
 		Capabilities:        protocol.AgentCapabilities{Streaming: original.Capabilities.Streaming}, DefaultInputModes: original.DefaultInputModes, DefaultOutputModes: original.DefaultOutputModes,
 		Skills:               publicSkills(original.Skills),
 		SecuritySchemes:      protocol.NamedSecuritySchemes{"olp": protocol.HTTPAuthSecurityScheme{Scheme: "Bearer"}},
@@ -167,31 +184,7 @@ func (s *Server) getCard(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/a2a+json")
 	w.Header().Set("Cache-Control", "no-store")
-	if revision.Definition.Agent.Protocol == legacyProtocol {
-		data, err := legacyCard(r.Context(), &response)
-		if err != nil {
-			http.Error(w, "Agent card unavailable", http.StatusBadGateway)
-			return
-		}
-		_, _ = w.Write(data)
-		return
-	}
 	_ = json.NewEncoder(w).Encode(response)
-}
-
-func legacyCard(ctx context.Context, card *protocol.AgentCard) ([]byte, error) {
-	producer, ok := a2av0.NewStaticAgentCardProducer(card).(a2asrv.AgentCardJSONProducer)
-	if !ok {
-		return nil, errors.New("legacy agent card encoding is unavailable")
-	}
-	return producer.CardJSON(ctx)
-}
-
-func cardVersion(version string) protocol.ProtocolVersion {
-	if version == legacyProtocol {
-		return a2av0.Version
-	}
-	return protocol.Version
 }
 
 func publicSkills(skills []protocol.AgentSkill) []protocol.AgentSkill {

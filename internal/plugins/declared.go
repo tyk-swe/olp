@@ -1,57 +1,24 @@
 package plugins
 
-import (
-	"context"
-	"errors"
-	"fmt"
+import "fmt"
 
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/experimental"
-)
-
-// Bounds on what a module may declare. wazero allocates declared vectors,
-// byte strings, tables and locals before validating their contents, so OLP
-// reads their lengths and checks their framing before compilation.
-// A Go plugin declares one table of a few thousand elements and functions of
-// fewer than twenty locals.
 const (
-	// maxTableElements bounds the elements of a module's one table.
-	maxTableElements = 1 << 16
-	// maxFunctionLocals bounds the locals of one function.
+	maxTableElements  = 1 << 16
 	maxFunctionLocals = 1 << 12
-	// maxModuleLocals bounds the locals of all of a module's functions.
-	maxModuleLocals = 1 << 22
-	// maxFunctions bounds the functions a module declares, before its
-	// function and code sections allocate for them.
-	maxFunctions = 1 << 16
-	// maxTypes bounds a module's function types the same way, before its
-	// type section allocates for them.
-	maxTypes = 1 << 16
-	// maxVectorEntries bounds other decoded vectors, including nested
-	// element and name vectors.
-	maxVectorEntries = 1 << 16
-	maxDataSegments  = 100_000
-	// maxModuleEntries bounds the entries of all of a module's decoded
-	// vectors together, whichever limit bounds each.
-	maxModuleEntries = 1 << 20
-	// frameOverhead is what a frame holds beyond its function's values, such
-	// as its return address, in stack values.
-	frameOverhead = 4
+	maxModuleLocals   = 1 << 22
+	maxFunctions      = 1 << 16
+	maxTypes          = 1 << 16
+	maxVectorEntries  = 1 << 16
+	maxDataSegments   = 100_000
+	maxModuleEntries  = 1 << 20
+	frameOverhead     = 4
 )
 
-// declarations are what OLP bounds of a module before wazero compiles it.
 type declarations struct {
-	// frames holds, for each function the module defines, the most stack
-	// values one of its frames can hold: its parameters, locals and operands.
-	// An instruction pushes at most one operand per byte of its function's
-	// body, or a call pushes its callee's results.
-	frames []uint64
-	// imported counts the functions the module imports, which precede the
-	// functions it defines in its function index space.
+	frames   []uint64
 	imported uint32
 }
 
-// Section IDs of the binary format.
 const (
 	sectionCustom    = 0
 	sectionType      = 1
@@ -68,13 +35,9 @@ const (
 	sectionDataCount = 12
 )
 
-// wasmHeader is the magic number and version every WebAssembly module begins
-// with.
 const wasmHeader = "\x00asm\x01\x00\x00\x00"
 
-// declare bounds every allocation-driving declaration, including nested
-// vectors and strings, before wazero decodes it. Semantic validation and
-// instruction validation remain wazero's responsibility.
+// declare bounds allocation-driving lengths before wazero decodes the module.
 func declare(module []byte) (declarations, error) {
 	if len(module) > maxModuleBytes {
 		return declarations{}, errNotModule
@@ -158,18 +121,12 @@ func declare(module []byte) (declarations, error) {
 	return d, nil
 }
 
-// errNotModule refuses bytes that are not a WebAssembly module wazero could
-// compile.
 var errNotModule = refuse(CodeModuleInvalid, "The upload is not a WebAssembly module OLP can run.")
 
-// function is what OLP bounds of one function's code.
 type function struct {
-	// locals counts its locals, and body the bytes of its instructions.
 	locals, body uint64
 }
 
-// reader reads the binary format. After a malformed read, err is set and
-// every later read returns zero values.
 type reader struct {
 	data   []byte
 	err    error
@@ -200,7 +157,6 @@ func (r *reader) bytes(n uint32) []byte {
 	return b
 }
 
-// u32 reads an unsigned LEB128 integer of at most 32 bits.
 func (r *reader) u32() uint32 {
 	var v uint64
 	for shift := 0; shift < 35; shift += 7 {
@@ -217,8 +173,6 @@ func (r *reader) u32() uint32 {
 	return 0
 }
 
-// vector bounds a decoded vector before either OLP or wazero allocates it.
-// Every entry needs at least one byte, even before semantic validation.
 func (r *reader) vector(limit uint32) uint32 {
 	n := r.u32()
 	if r.err != nil || n > limit || uint64(n) > uint64(r.len()) || uint64(n) > *r.budget {
@@ -229,9 +183,6 @@ func (r *reader) vector(limit uint32) uint32 {
 	return n
 }
 
-// valueType reads the single-byte value types in the enabled core features.
-// Typed references and GC types are not enabled and must not misalign the
-// following allocation-driving lengths.
 func (r *reader) valueType() {
 	switch r.byte() {
 	case 0x7f, 0x7e, 0x7d, 0x7c, 0x7b, 0x70, 0x6f:
@@ -240,8 +191,6 @@ func (r *reader) valueType() {
 	}
 }
 
-// integer skips a signed constant's LEB128 immediate; wazero validates its
-// value and sign bits. Unsigned lengths and indices always use u32 instead.
 func (r *reader) integer(bytes int) {
 	for range bytes {
 		if r.byte()&0x80 == 0 {
@@ -279,8 +228,6 @@ func (r *reader) expression() {
 	}
 }
 
-// types reads the type section: each function type's parameter and result
-// counts.
 func (r *reader) types() (params, results []uint32) {
 	n := r.vector(maxTypes)
 	for i := uint32(0); i < n && r.err == nil; i++ {
@@ -301,8 +248,6 @@ func (r *reader) types() (params, results []uint32) {
 	return params, results
 }
 
-// imports reads the import section and counts its function imports. OLP
-// provides only functions, so a module importing anything else is refused.
 func (r *reader) imports() (uint32, error) {
 	var functions uint32
 	n := r.vector(maxFunctions)
@@ -321,8 +266,6 @@ func (r *reader) imports() (uint32, error) {
 	return functions, nil
 }
 
-// functions reads the function section: the type of each function the
-// module defines.
 func (r *reader) functions() []uint32 {
 	n := r.vector(maxFunctions)
 	var types []uint32
@@ -332,9 +275,6 @@ func (r *reader) functions() []uint32 {
 	return types
 }
 
-// tables reads the table section and refuses more than one table, or one
-// whose minimum size exceeds maxTableElements. Without reference types, a
-// table never grows.
 func (r *reader) tables() error {
 	n := r.u32()
 	if n > 1 {
@@ -480,9 +420,6 @@ func (r *reader) names() {
 	}
 }
 
-// codes reads the code section and refuses more than maxFunctions functions,
-// a function whose locals exceed maxFunctionLocals, or locals in all that
-// exceed maxModuleLocals.
 func (r *reader) codes() ([]function, error) {
 	n := r.vector(maxFunctions)
 	var codes []function
@@ -510,45 +447,3 @@ func (r *reader) codes() ([]function, error) {
 	}
 	return codes, nil
 }
-
-// stack is how many stack values the frames of a call's plugin code hold.
-type stack struct {
-	used, limit uint64
-}
-
-type stackKey struct{}
-
-// errStackExhausted fails a call whose frames exceed its stack limit.
-var errStackExhausted = errors.New("stack limit exhausted")
-
-// frames bounds the stack of a module's calls: each frame a function enters
-// counts the most values it can hold towards its call's stack limit.
-type frames declarations
-
-func (f frames) NewFunctionListener(definition api.FunctionDefinition) experimental.FunctionListener {
-	if _, _, imported := definition.Import(); imported {
-		return nil
-	}
-	return frame(f.frames[definition.Index()-f.imported])
-}
-
-// frame is the most stack values a function's frame holds.
-type frame uint64
-
-func (f frame) Before(ctx context.Context, _ api.Module, _ api.FunctionDefinition, _ []uint64, _ experimental.StackIterator) {
-	s, _ := ctx.Value(stackKey{}).(*stack)
-	if s == nil {
-		return
-	}
-	if s.used += uint64(f); s.used > s.limit {
-		panic(errStackExhausted)
-	}
-}
-
-func (f frame) After(ctx context.Context, _ api.Module, _ api.FunctionDefinition, _ []uint64) {
-	if s, _ := ctx.Value(stackKey{}).(*stack); s != nil {
-		s.used -= uint64(f)
-	}
-}
-
-func (frame) Abort(context.Context, api.Module, api.FunctionDefinition, error) {}

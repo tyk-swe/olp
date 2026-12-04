@@ -5,35 +5,30 @@ import (
 	"net/http"
 )
 
-var defaultEngine = NewEngine()
-
-func Cloak(input RequestInput) (CloakedRequest, error) {
-	return defaultEngine.Cloak(input)
-}
-
 func (e *Engine) Cloak(input RequestInput) (CloakedRequest, error) {
-	if e == nil {
-		e = defaultEngine
+	engine := e
+	if engine == nil {
+		engine = NewEngine()
 	}
 	switch input.Profile {
 	case "", ProfileNone:
 		return passthroughRequest(input), nil
 	case ProfileClaudeCodeCLI:
-		return e.cloakClaude(input)
+		return engine.cloakClaude(input)
 	case ProfileCodexCLI:
-		return e.cloakCodex(input)
+		return engine.cloakCodex(input)
 	case ProfileAntigravity:
-		return e.cloakAntigravity(input)
+		return engine.cloakAntigravity(input)
 	case ProfileOpenCodeCLI:
-		return e.cloakOpenCode(input)
+		return engine.cloakOpenCode(input)
 	case ProfileKimiCode:
-		return e.cloakKimi(input)
+		return engine.cloakKimi(input)
 	case ProfileZhipuGLM:
-		return e.cloakZhipuGLM(input)
+		return engine.cloakZhipuGLM(input)
 	case ProfileQwenPlan:
-		return e.cloakGenericPlan(input)
+		return engine.cloakGenericPlan(input)
 	case ProfileMiniMaxPlan:
-		return e.cloakGenericPlan(input)
+		return engine.cloakGenericPlan(input)
 	default:
 		return passthroughRequest(input), nil
 	}

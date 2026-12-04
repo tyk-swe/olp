@@ -2,9 +2,20 @@ package upstream
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"sync/atomic"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+type streamTransport struct {
+	listChanged atomic.Bool
+	process     io.Closer
+	connection  mcpsdk.Connection
+	gate        chan struct{}
+}
 
 func dialStdio(ctx context.Context, opts TransportOptions) (*Transport, error) {
 	if opts.Executables == nil {
@@ -20,4 +31,64 @@ func dialStdio(ctx context.Context, opts TransportOptions) (*Transport, error) {
 		return nil, ErrTransport
 	}
 	return finishTransport(ctx, &Transport{wire: &streamTransport{connection: connection, gate: make(chan struct{}, 1), process: process}}, opts)
+}
+
+func (c *streamTransport) exchange(ctx context.Context, _ string, id int, method string, params json.RawMessage) (json.RawMessage, error) {
+	select {
+	case c.gate <- struct{}{}:
+		defer func() { <-c.gate }()
+	case <-ctx.Done():
+		return nil, ErrTransport
+	}
+	requestID, err := streamRequestID(id)
+	if err != nil {
+		return nil, ErrTransport
+	}
+	if err := c.connection.Write(ctx, &jsonrpc.Request{ID: requestID, Method: method, Params: params}); err != nil {
+		return nil, ErrTransport
+	}
+	if id == 0 {
+		return nil, nil
+	}
+	for {
+		message, readErr := c.connection.Read(ctx)
+		if readErr != nil {
+			return nil, ErrTransport
+		}
+		switch reply := message.(type) {
+		case *jsonrpc.Request:
+			if reply.Method == "notifications/tools/list_changed" && !reply.ID.IsValid() {
+				c.listChanged.Store(true)
+				continue
+			}
+			return nil, ErrTransport
+		case *jsonrpc.Response:
+			if reply.ID != requestID {
+				return nil, ErrTransport
+			}
+			raw, encodeErr := jsonrpc.EncodeMessage(reply)
+			if encodeErr != nil {
+				return nil, ErrTransport
+			}
+			return json.RawMessage(raw), nil
+		default:
+			return nil, ErrTransport
+		}
+	}
+}
+
+func streamRequestID(id int) (jsonrpc.ID, error) {
+	if id == 0 {
+		return jsonrpc.ID{}, nil
+	}
+	return jsonrpc.MakeID(float64(id))
+}
+
+func (c *streamTransport) changed() bool { return c.listChanged.Load() }
+
+func (c *streamTransport) close(context.Context, string) {
+	_ = c.connection.Close()
+	if c.process != nil {
+		_ = c.process.Close()
+	}
 }

@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
-	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
 	"github.com/tyk-swe/olp/internal/agents"
 )
 
@@ -35,10 +34,7 @@ func limitedResponse(response *http.Response, body io.ReadCloser, length int64) 
 	return &http.Response{Status: response.Status, StatusCode: response.StatusCode, Proto: response.Proto, ProtoMajor: response.ProtoMajor, ProtoMinor: response.ProtoMinor, Header: response.Header, Body: body, ContentLength: length, TransferEncoding: response.TransferEncoding, Close: response.Close, Uncompressed: response.Uncompressed, Trailer: response.Trailer, Request: response.Request, TLS: response.TLS}
 }
 
-func upstreamTransport(version, endpoint string, client *http.Client) a2aclient.Transport {
-	if version == legacyProtocol {
-		return a2av0.NewJSONRPCTransport(a2av0.JSONRPCTransportConfig{URL: endpoint, Client: client})
-	}
+func upstreamTransport(endpoint string, client *http.Client) a2aclient.Transport {
 	return a2aclient.NewJSONRPCTransport(endpoint, client)
 }
 

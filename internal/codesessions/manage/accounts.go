@@ -95,6 +95,7 @@ func (a *API) requestAllowanceRead(r *http.Request, _ authz.Principal) (httpkit.
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.OK(body), access.Event{Action: "code_account.allowance_read", Resource: "code_account", ID: id}, nil
+		project := profile.ProjectID
+		return httpkit.OK(body), access.Event{Action: "code_account.allowance_read", Resource: "code_account", ID: id, Project: &project}, nil
 	})
 }

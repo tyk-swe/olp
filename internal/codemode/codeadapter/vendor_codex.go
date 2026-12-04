@@ -12,7 +12,6 @@ func codexVendor() Vendor {
 		profiles:            []string{codexauth.ProfileID},
 		manifest:            codexauth.Manifest,
 		credential:          codexCredential,
-		defaultCloakProfile: CloakProfileCodexCLI,
 		compatibilityOriginator: func(route codemode.Route) string {
 			if route.CodexCLIIdentity {
 				return "codex_cli_rs"

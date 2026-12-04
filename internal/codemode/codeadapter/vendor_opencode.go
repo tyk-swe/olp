@@ -22,7 +22,6 @@ func openCodeGoVendor() Vendor {
 		KeyGrant:            true,
 		credential:          keyCredential,
 		modelProtocol:       openCodeGoEndpoint,
-		defaultCloakProfile: CloakProfileOpenCodeCLI,
 		endpoints: []Endpoint{
 			{ClientPath: "v1/chat/completions", UpstreamPath: "chat/completions", AlternateBaseURL: OpenCodeInferenceGoOpenAI, AlternateUpstreamPath: "chat/completions", Protocol: codemode.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/messages", UpstreamPath: "messages", AlternateBaseURL: OpenCodeInferenceGoAnthropic, AlternateUpstreamPath: "v1/messages", Protocol: codemode.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},

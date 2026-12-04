@@ -88,7 +88,7 @@ func Due(account codemode.Account, now time.Time) bool {
 		return true
 	}
 	for _, window := range account.Allowance.Windows {
-		if window.EffectiveEvidence() == codemode.AllowanceEvidenceActive && window.ObservedAt.After(now.Add(-ReadFreshFor)) {
+		if window.Evidence == codemode.AllowanceEvidenceActive && window.ObservedAt.After(now.Add(-ReadFreshFor)) {
 			return false
 		}
 	}

@@ -57,7 +57,7 @@ func TestSaveRejectsImmutableFieldChanges(t *testing.T) {
 		name   string
 		mutate func(*Definition)
 	}{
-		{"transport change", func(d *Definition) { d.Transport = string(routing.MCPLegacySSE) }},
+		{"transport change", func(d *Definition) { d.Transport = string(routing.MCPStdio) }},
 		{"project change", func(d *Definition) { d.ProjectID = "project-2" }},
 		{"stdio binding change", func(d *Definition) {
 			d.Stdio = &routing.MCPStdioBinding{Executable: "tool", Digest: "digest"}

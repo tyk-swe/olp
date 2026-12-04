@@ -19,9 +19,9 @@ func streamHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Accel-Buffering", "no")
 }
 
-func writeStreamEvent(w flushingWriter, id json.RawMessage, event protocol.Event, version string) bool {
+func writeStreamEvent(w flushingWriter, id json.RawMessage, event protocol.Event) bool {
 	public := event
-	result, err := marshalEvent(version, public)
+	result, err := marshalEvent(public)
 	if err != nil || public == nil {
 		writeStreamFailure(w, id, "Invalid upstream stream")
 		return false
