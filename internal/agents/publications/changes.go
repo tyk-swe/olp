@@ -2,17 +2,16 @@ package publications
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
@@ -170,8 +169,7 @@ func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, err
 		}
 		next, applyErr := s.apply(r, tx, principal, current, kind, action, input)
 		if applyErr != nil {
-			var pg *pgconn.PgError
-			if errors.As(applyErr, &pg) && pg.Code == "23505" {
+			if database.IsUniqueViolation(applyErr) {
 				return httpkit.Reply{}, access.Event{}, problem.Fail(409, "publication_exists", "Choose an unused name in this project.")
 			}
 			return httpkit.Reply{}, access.Event{}, applyErr

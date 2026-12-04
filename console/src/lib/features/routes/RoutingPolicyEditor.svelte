@@ -149,12 +149,12 @@
       invalidSections
     )
       return;
-    const parsed = parseJson(text);
-    if (!parsed.ok) {
+    const parsed = parseJsonObject(text);
+    if (!parsed) {
       saveMutation.check(formProblem('Enter a valid routing policy.'));
       return;
     }
-    const body = parsed.value as Policy;
+    const body = parsed as Policy;
     const actionScope = scope;
     const actionId = id;
     const resource = `${actionScope}:${actionId}`;

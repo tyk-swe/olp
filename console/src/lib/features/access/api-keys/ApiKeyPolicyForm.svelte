@@ -6,6 +6,7 @@
     focusFormError,
     focusErrorSummary
   } from '#lib/editing/focusError.js';
+  import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
 
   import { createQuery } from '@tanstack/svelte-query';
@@ -101,9 +102,8 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
 
-    const root =
-      (event.currentTarget as HTMLFormElement).closest('main') ??
-      (event.currentTarget as HTMLFormElement);
+    const formElement = event.currentTarget as HTMLFormElement;
+    const root = formElement.closest('main') ?? formElement;
 
     if (!canManage || busy || publicationBlocked) return;
     onClearError();
@@ -111,7 +111,8 @@
     const result = compileApiKeyPolicy(
       form,
       editing ? { kind: 'update', key: editing } : { kind: 'create' },
-      new Date()
+      new Date(),
+      holdsIncompleteDateTime(formElement)
     );
     if (!result.ok) {
       errors = result.errors;

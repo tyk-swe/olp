@@ -3,11 +3,9 @@ package notifications
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -192,8 +190,7 @@ func decodePatch[V any](r *http.Request, subject, unknownField string, known map
 }
 
 func removalError(kind string, err error) error {
-	var constraint *pgconn.PgError
-	if errors.As(err, &constraint) && constraint.Code == "23503" {
+	if database.IsForeignKeyViolation(err) {
 		return problem.Fail(http.StatusConflict, kind+"_in_use", "The resource still has dependent resources or retained history.")
 	}
 	return err

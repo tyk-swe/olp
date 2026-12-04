@@ -155,15 +155,7 @@ func (st *liveRelay) commitTurn(usageValue *wire.Usage, turnComplete bool) {
 }
 
 func (st *liveRelay) reauthorize(ctx context.Context) (string, error) {
-	check := st.kernel.CheckSessionAuthority(ctx, st.x, st.token, st.x.Authority().ID, st.p)
-	switch check.Status {
-	case kernel.SessionAuthorized:
-		return "", nil
-	case kernel.SessionBudgetChanged:
-		return "consumption budget changed", errLiveAuthority
-	default:
-		return "authority revoked", errLiveAuthority
-	}
+	return st.kernel.ReauthorizeDuplexSession(ctx, st.x, st.token, st.p)
 }
 
 func (st *liveRelay) resolveClose(first duplexrelay.Result) (websocket.StatusCode, error) {

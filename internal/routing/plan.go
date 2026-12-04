@@ -261,7 +261,11 @@ func Select(s selectionSource, slug, operation, surface, mode string, affinity [
 		return plan, nil
 	}
 	lazyPrepare := options.LazyPrepare && options.Prepare != nil && !options.EstimateCost && policy.MaxCost == nil && policy.Strategy != strategyBoundedCost
-	rows, e := evaluateCandidates(s, route, operation, surface, mode, affinity, policy, chosen, options, lazyPrepare)
+	rows, e := evaluateCandidates(candidateEvaluator{
+		source: s, route: route, operation: operation, surface: surface,
+		mode: mode, affinity: affinity, policy: policy, chosen: chosen,
+		options: options, now: options.Now, lazyPrepare: lazyPrepare,
+	})
 	if e != nil {
 		return plan, e
 	}

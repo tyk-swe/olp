@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type Store struct{ pool *pgxpool.Pool }
@@ -22,26 +23,11 @@ type Store struct{ pool *pgxpool.Pool }
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 func within[T any](ctx context.Context, pool *pgxpool.Pool, run func(pgx.Tx) (T, error)) (T, error) {
-	var zero T
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return zero, err
-	}
-	defer func() {
-		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = tx.Rollback(rollbackCtx)
-	}()
-	value, err := run(tx)
-	if err != nil {
-		return zero, err
-	}
-	return value, tx.Commit(ctx)
+	return database.WithTxValue(ctx, pool, run)
 }
 
 func (s *Store) inTx(ctx context.Context, run func(pgx.Tx) error) error {
-	_, err := within(ctx, s.pool, func(tx pgx.Tx) (struct{}, error) { return struct{}{}, run(tx) })
-	return err
+	return database.WithTx(ctx, s.pool, run)
 }
 
 func ownerIDs(owners []limits.Owner) []string {

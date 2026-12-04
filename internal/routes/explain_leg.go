@@ -36,25 +36,51 @@ func resolveSimulationAttribution(input simulationInput, key *inspectionKeyConte
 	return input, nil
 }
 
-func buildLegPrepare(m *simulation, named, route routing.Route, key inspectionKeyContext, eligibility func(string) routing.Eligibility, input simulationInput, semantic interaction.Context, inspectionRequest *wire.Request, unary *oif.Request, mediaRequest *media.Request, counted *simulatedDemand, workflow bool, workflowCapability *routing.WorkflowCapability) (routing.PrepareCandidate, map[string]*interactionInspection) {
-	inspected, inspections, effectiveRequests := inspectionAccept(route, inspectionRequest, semantic, counted, workflow)
-	prepare := workflowInspectionAccept(workflow, inspected, effectiveRequests, m, workflowCapability)
-	if unary != nil {
-		prepare, inspections = inspectionUnaryAccept(route, cmp.Or(m.named, route.Slug), *unary, semantic, input.ClientContract, m.demand)
+type legPlan struct {
+	sim                *simulation
+	named              routing.Route
+	route              routing.Route
+	key                inspectionKeyContext
+	eligibility        func(string) routing.Eligibility
+	input              simulationInput
+	via                usage.LegVia
+	semantic           interaction.Context
+	parsed             *wire.Request
+	inspectionRequest  *wire.Request
+	unary              *oif.Request
+	mediaRequest       *media.Request
+	counted            *simulatedDemand
+	workflow           bool
+	workflowCapability *routing.WorkflowCapability
+}
+
+func (p legPlan) prepare() (routing.PrepareCandidate, map[string]*interactionInspection) {
+	if p.mediaRequest != nil {
+		return inspectionMediaAccept(p.route, p.mediaRequest, p.input.Dialect, p.semantic, p.input.ClientContract, p.sim.demand)
 	}
-	if !operationregistry.PolicyFor(input.Operation).BoundedWork {
+	var (
+		prepare     routing.PrepareCandidate
+		inspections map[string]*interactionInspection
+	)
+	if p.unary != nil {
+		prepare, inspections = inspectionUnaryAccept(p.route, cmp.Or(p.sim.named, p.route.Slug), *p.unary, p.semantic, p.input.ClientContract, p.sim.demand)
+	} else {
+		inspected, found, effectiveRequests := inspectionAccept(p.route, p.inspectionRequest, p.semantic, p.counted, p.workflow)
+		prepare, inspections = workflowInspectionAccept(p.workflow, inspected, effectiveRequests, p.sim, p.workflowCapability), found
+	}
+	if !operationregistry.PolicyFor(p.input.Operation).BoundedWork {
 		prior := prepare
 		prepare = func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
-			costExempt := named.CallerCostExempt && provider.CredentialSource == "caller"
-			budgeted := key.authority.UnboundedWorkBudgeted(named.Slug, costExempt) || routing.UnboundedWorkBudgeted(nil, nil, &named, costExempt) || routing.UnboundedWorkBudgeted(&provider, nil, &route, costExempt)
-			for _, slot := range routing.SelectSlots(provider, target.ProviderModel, route, key.id, input.Operation, input.Surface, input.Mode, []byte(input.Seed)) {
-				if eligibility != nil && slot.CredentialID != nil && eligibility(*slot.CredentialID) != routing.Eligible {
+			costExempt := p.named.CallerCostExempt && provider.CredentialSource == "caller"
+			budgeted := p.key.authority.UnboundedWorkBudgeted(p.named.Slug, costExempt) || routing.UnboundedWorkBudgeted(nil, nil, &p.named, costExempt) || routing.UnboundedWorkBudgeted(&provider, nil, &p.route, costExempt)
+			for _, slot := range routing.SelectSlots(provider, target.ProviderModel, p.route, p.key.id, p.input.Operation, p.input.Surface, p.input.Mode, []byte(p.input.Seed)) {
+				if p.eligibility != nil && slot.CredentialID != nil && p.eligibility(*slot.CredentialID) != routing.Eligible {
 					continue
 				}
-				budgeted = budgeted || routing.UnboundedWorkBudgeted(&provider, &slot, &route, costExempt)
+				budgeted = budgeted || routing.UnboundedWorkBudgeted(&provider, &slot, &p.route, costExempt)
 			}
 			if budgeted {
-				inspections[target.ID] = &interactionInspection{Status: "incompatible", Fidelity: route.Fidelity.Mode, Evidence: []string{}}
+				inspections[target.ID] = &interactionInspection{Status: "incompatible", Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}
 				return nil, &inspectionDiagnostic{"unbounded_work_budget", "/limits", "bounded_provider_work", "Decisions cannot enforce token or cost budgets."}
 			}
 			if prior != nil {
@@ -63,47 +89,44 @@ func buildLegPrepare(m *simulation, named, route routing.Route, key inspectionKe
 			return nil, nil
 		}
 	}
-	if mediaRequest != nil {
-		prepare, inspections = inspectionMediaAccept(route, mediaRequest, input.Dialect, semantic, input.ClientContract, m.demand)
-	}
 	return prepare, inspections
 }
 
-func (s *Server) buildLegOptions(m *simulation, named, route routing.Route, key inspectionKeyContext, eligibility func(string) routing.Eligibility, input simulationInput, via usage.LegVia, parsed *wire.Request, mediaRequest *media.Request, counted *simulatedDemand, prepare routing.PrepareCandidate) routing.Options {
-	preferences := input.Preferences
-	if via != "" && preferences != nil {
+func (p legPlan) options(region string, prepare routing.PrepareCandidate) routing.Options {
+	preferences := p.input.Preferences
+	if p.via != "" && preferences != nil {
 		// Like the gateway, a route the request moves to keeps the caller's
 		// narrowing but not its attempt count, which the named route spent.
 		copied := *preferences
 		copied.MaxAttempts = nil
 		preferences = &copied
 	}
-	now := m.now
+	now := p.sim.now
 	options := routing.Options{
-		Region:  s.Region,
-		Context: m.ctx, KeyID: key.id, Preferences: preferences, Inputs: m.inputs, TokenDemand: counted.fixed, Demand: counted.sourceDemand(),
-		CheckSlots: true, CredentialEligibility: eligibility,
-		Prepare: prepare, Supply: m.supply, Unhealthy: m.unhealthy, Now: now,
+		Region:  region,
+		Context: p.sim.ctx, KeyID: p.key.id, Preferences: preferences, Inputs: p.sim.inputs, TokenDemand: p.counted.fixed, Demand: p.counted.sourceDemand(),
+		CheckSlots: true, CredentialEligibility: p.eligibility,
+		Prepare: prepare, Supply: p.sim.supply, Unhealthy: p.sim.unhealthy, Now: now,
 		// A simulation reports what each target could cost and applies the
 		// caller's cost ceiling to the same worst case.
 		EstimateCost: true,
 		WorstCost: func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-			return simulatedWorstCost(input.Operation, mediaRequest, counted, provider, target, price, discount, now)
+			return simulatedWorstCost(p.input.Operation, p.mediaRequest, p.counted, provider, target, price, discount, now)
 		},
-		CallerCostExempt: named.CallerCostExempt,
+		CallerCostExempt: p.named.CallerCostExempt,
 	}
-	if key.reason != "" {
+	if p.key.reason != "" {
 		options.Prepare = nil
 	}
-	if parsed != nil {
-		options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(parsed) })
+	if p.parsed != nil {
+		options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(p.parsed) })
 	}
-	if len(route.Selectors) > 0 {
-		options.Features = routing.DescribeRequest(input.Operation, parsed, counted.request())
-		options.Evaluate, options.Permitted = m.evaluate, m.permitted
+	if len(p.route.Selectors) > 0 {
+		options.Features = routing.DescribeRequest(p.input.Operation, p.parsed, p.counted.request())
+		options.Evaluate, options.Permitted = p.sim.evaluate, p.sim.permitted
 	}
-	if route.Shadowed() {
-		options.Mirror = []byte(input.Seed)
+	if p.route.Shadowed() {
+		options.Mirror = []byte(p.input.Seed)
 	}
 	return options
 }

@@ -100,6 +100,7 @@
     editingSink = null;
     sinkName = '';
     sinkDestination = '';
+    sinkProjectId = '';
     sinkFilterRoute = '';
     sinkFilterOutcome = '';
     sinkFilterProject = '';
@@ -269,6 +270,7 @@
   }
 
   usePrincipalLifetime(() => {
+    creating = false;
     resetSinkForm();
   });
 </script>

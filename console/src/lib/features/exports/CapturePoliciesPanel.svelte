@@ -132,6 +132,7 @@
   }
 
   usePrincipalLifetime(() => {
+    creating = false;
     resetPolicyForm();
   });
 

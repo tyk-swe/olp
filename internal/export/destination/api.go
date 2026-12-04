@@ -3,13 +3,11 @@ package destination
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -269,8 +267,7 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return a.lockForWrite(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, current stored) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(ctx, deleteSinkSQL, current.ID); err != nil {
-			var constraint *pgconn.PgError
-			if errors.As(err, &constraint) && constraint.Code == "23503" {
+			if database.IsForeignKeyViolation(err) {
 				return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "sink_in_use", "Remove or repoint capture policies before deleting this sink.")
 			}
 			return httpkit.Reply{}, access.Event{}, err

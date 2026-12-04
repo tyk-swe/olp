@@ -20,6 +20,7 @@
     type IncreaseInput
   } from './api';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import {
     increaseDraft,
     increaseServerFields,
@@ -99,7 +100,10 @@
     const form = event.currentTarget;
     if (busy || !canCreate) return;
     if (!submitted) {
-      const checked = validateIncrease($state.snapshot(draft));
+      const checked = validateIncrease(
+        $state.snapshot(draft),
+        holdsIncompleteDateTime(form)
+      );
       if (!increases.check(checked)) return focusFormError(form);
       submitted = checked.value;
     }

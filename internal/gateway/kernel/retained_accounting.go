@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"maps"
 	"net/http"
 	"time"
 
@@ -105,29 +104,7 @@ func (s *Server) admitRetainedPageCost(ctx context.Context, x *Call, authority k
 }
 
 func retainedCostAuthority(authority keyauthority.Authority) keyauthority.Authority {
-	authority.Policy.RequestsPerMinute, authority.Policy.TokensPerMinute, authority.Policy.MaxConcurrency = nil, nil, nil
-	authority.BudgetGroupRPM, authority.BudgetGroupTPM, authority.BudgetGroupConcurrency = nil, nil, nil
-	authority.Policy.RouteLimits = maps.Clone(authority.Policy.RouteLimits)
-	for slug, policy := range authority.Policy.RouteLimits {
-		policy.RequestsPerMinute, policy.TokensPerMinute, policy.MaxConcurrency = nil, nil, nil
-		authority.Policy.RouteLimits[slug] = policy
-	}
-	copyEndUser := func(policy *keyauthority.EndUserPolicy) *keyauthority.EndUserPolicy {
-		if policy == nil {
-			return nil
-		}
-		copy := *policy
-		copy.Defaults.RequestsPerMinute, copy.Defaults.TokensPerMinute, copy.Defaults.MaxConcurrency = nil, nil, nil
-		copy.Overrides = maps.Clone(policy.Overrides)
-		for digest, limits := range copy.Overrides {
-			limits.RequestsPerMinute, limits.TokensPerMinute, limits.MaxConcurrency = nil, nil, nil
-			copy.Overrides[digest] = limits
-		}
-		return &copy
-	}
-	authority.Policy.EndUserPolicy = copyEndUser(authority.Policy.EndUserPolicy)
-	authority.ProjectEndUserPolicy = copyEndUser(authority.ProjectEndUserPolicy)
-	return authority
+	return quota.FilterAuthorityLimits(authority, quota.LimitFilter{Budgets: true})
 }
 
 func (x *Call) HousekeepingOperation(operation string) {

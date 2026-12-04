@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
@@ -40,7 +39,7 @@ func ProblemFor(err error) (*problem.Problem, bool) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &problem.Problem{Status: 404, Code: "not_found", Detail: "The resource was not found."}, true
 	}
-	if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == "23505" {
+	if database.IsUniqueViolation(err) {
 		return &problem.Problem{Status: 409, Code: "already_exists", Detail: "This record already exists."}, true
 	}
 	return &problem.Problem{Status: 503, Code: "service_unavailable", Detail: "The operation could not be completed. Retry shortly."}, false

@@ -145,8 +145,14 @@ func (s *Server) leg(m *simulation, slug string, via usage.LegVia) (simulatedLeg
 		return simulatedLeg{}, routing.Plan{}, false, problem.Invalid("request", "The workflow controls could not be processed.")
 	}
 	counted := newSimulatedDemand(parsed, input, m.demand)
-	prepare, inspections := buildLegPrepare(m, named, route, key, eligibility, input, semantic, inspectionRequest, unary, mediaRequest, counted, workflow, workflowCapability)
-	options := s.buildLegOptions(m, named, route, key, eligibility, input, via, parsed, mediaRequest, counted, prepare)
+	legSpec := legPlan{
+		sim: m, named: named, route: route, key: key, eligibility: eligibility,
+		input: input, via: via, semantic: semantic, parsed: parsed,
+		inspectionRequest: inspectionRequest, unary: unary, mediaRequest: mediaRequest,
+		counted: counted, workflow: workflow, workflowCapability: workflowCapability,
+	}
+	prepare, inspections := legSpec.prepare()
+	options := legSpec.options(s.Region, prepare)
 	plan, err := routing.Select(m.snapshot, slug, input.Operation, input.Surface, input.Mode, route.Affinity.Seed(input.Attribution, parsed, []byte(input.Seed)), options)
 	if err != nil {
 		return simulatedLeg{}, routing.Plan{}, false, err

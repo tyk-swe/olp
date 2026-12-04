@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -184,13 +182,7 @@ func (t sessionTurn) dialURL(p *kernel.Pin) (string, *fault.Error) {
 	if e != nil {
 		return "", e
 	}
-	check := strings.Replace(dialURL, "wss://", "https://", 1)
-	check = strings.Replace(check, "ws://", "http://", 1)
-	if u, err := url.Parse(check); err == nil {
-		u.RawQuery, u.Fragment = "", ""
-		check = u.String()
-	}
-	if _, err := t.kernel.Egress.ValidateEndpoint(check); err != nil {
+	if err := duplexrelay.ValidateWebSocketEndpoint(t.kernel.Egress, dialURL); err != nil {
 		return "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address is not permitted by egress policy.")
 	}
 	return dialURL, nil

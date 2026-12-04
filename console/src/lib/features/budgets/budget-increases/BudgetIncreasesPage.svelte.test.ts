@@ -9,6 +9,7 @@ import {
   submitForm
 } from '#test/mount.js';
 import BudgetIncreasesPage from './BudgetIncreasesPage.svelte';
+import { increaseDraft, validateIncrease } from './increaseDraft';
 
 function mountPage(written: (request: Request) => Response) {
   serve(
@@ -114,6 +115,22 @@ it('starts a fresh draft after granting an increase', async () => {
     'Earlier expiry (optional)'
   ])
     expect(next.field(label).value).toBe('');
+});
+
+it('rejects a half-typed earlier expiry instead of defaulting to window end', () => {
+  const draft = {
+    ...increaseDraft(),
+    resourceId: 'key-1',
+    amount: '10',
+    reason: 'Launch week',
+    expires: ''
+  };
+  expect(validateIncrease(draft, true)).toMatchObject({
+    ok: false,
+    fieldErrors: {
+      expires: 'Enter a complete date and time, or leave it blank.'
+    }
+  });
 });
 
 it('keeps previous rows read only while the next page loads', async () => {

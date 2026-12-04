@@ -413,3 +413,19 @@ it('returns field errors for invalid expiry and numeric values before serializat
     }
   });
 });
+
+it('rejects a half-typed expiry input instead of creating a non-expiring key', () => {
+  const form = { ...createApiKeyFormState(), name: 'Key', expiresAt: '' };
+  const invalid = compileApiKeyPolicy(
+    form,
+    { kind: 'create' },
+    new Date('2030-01-01T00:00:00Z'),
+    true
+  );
+  expect(invalid).toMatchObject({
+    ok: false,
+    errors: {
+      expiresAt: 'Enter a complete date and time, or leave it blank.'
+    }
+  });
+});

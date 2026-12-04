@@ -1,3 +1,4 @@
+import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
 import { validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import { limitForm, limitsError } from '../limitForm';
@@ -74,7 +75,8 @@ function amountError(amount: string) {
 }
 
 export function validateIncrease(
-  draft: IncreaseDraft
+  draft: IncreaseDraft,
+  incompleteExpires = false
 ): Validation<IncreaseInput, IncreaseField> {
   const amount = draft.amount.trim();
   const reason = draft.reason.trim();
@@ -83,8 +85,9 @@ export function validateIncrease(
     {
       amount: amountError(amount),
       reason: reason ? undefined : 'Supply a reason.',
-      expires:
-        expires && Number.isNaN(expires.getTime())
+      expires: incompleteExpires
+        ? INCOMPLETE_DATE_TIME
+        : expires && Number.isNaN(expires.getTime())
           ? 'Choose a valid expiry.'
           : undefined
     },

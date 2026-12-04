@@ -122,7 +122,11 @@ func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, bod
 		if doc.Valid() {
 			return decodeBedrockDoc(doc, route)
 		}
-		return decodeBedrock(body, route)
+		parsed, err := oif.ParseJSON(body, oif.Limits{})
+		if err != nil {
+			return nil, protocolError("invalid Converse result")
+		}
+		return decodeBedrockDoc(parsed, route)
 	default:
 		return nil, protocolError("unknown response family")
 	}

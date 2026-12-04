@@ -2,14 +2,12 @@ package pricebook
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -329,11 +327,10 @@ func CreateRateCard(ctx context.Context, tx pgx.Tx, actor string, owner Owner) (
 	_, err := tx.Exec(ctx, `INSERT INTO olp.rate_cards
         (id, organization_id, project_id, created_by) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
 		id, organizationID, projectID, actor)
-	var pgErr *pgconn.PgError
 	switch {
 	case err == nil:
 		return id, nil
-	case errors.As(err, &pgErr) && pgErr.Code == "23505":
+	case database.IsUniqueViolation(err):
 		return "", problem.Fail(http.StatusConflict, "rate_card_exists", "The owner already has a rate card.")
 	default:
 		return "", fmt.Errorf("store rate card: %w", err)

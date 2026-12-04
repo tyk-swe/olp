@@ -87,7 +87,7 @@ func (st *anthropicStreamState) applyMessageStart(root oif.Value) error {
 		}
 	}
 	var err error
-	st.c.Usage, err = nativeUsage(st.usage, "anthropic")
+	st.c.Usage, err = anthropicUsageFromObject(st.usage)
 	return err
 }
 
@@ -193,7 +193,7 @@ func (st *anthropicStreamState) applyMessageDelta(root oif.Value) error {
 		}
 	}
 	var err error
-	st.c.Usage, err = nativeUsage(st.usage, "anthropic")
+	st.c.Usage, err = anthropicUsageFromObject(st.usage)
 	return err
 }
 

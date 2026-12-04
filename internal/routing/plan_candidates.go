@@ -31,22 +31,17 @@ type candidateEvaluator struct {
 
 // evaluateCandidates preserves admission order: published eligibility and
 // source constraints precede preparation, then effective request constraints.
-func evaluateCandidates(s selectionSource, route Route, operation, surface, mode string, affinity []byte, policy EffectivePolicy, chosen selection, options Options, lazyPrepare bool) ([]rankedCandidate, error) {
-	now := options.Now
-	if now.IsZero() {
-		now = time.Now()
+func evaluateCandidates(eval candidateEvaluator) ([]rankedCandidate, error) {
+	if eval.now.IsZero() {
+		eval.now = time.Now()
 	}
-	routeID, e := route.routingUUID.resolve(route.RoutingID)
+	routeID, e := eval.route.routingUUID.resolve(eval.route.RoutingID)
 	if e != nil {
 		return nil, &SelectionError{Code: NoEligibleTargets}
 	}
-	eval := candidateEvaluator{
-		source: s, route: route, routeID: routeID, operation: operation, surface: surface,
-		mode: mode, affinity: affinity, policy: policy, chosen: chosen, options: options, now: now,
-		lazyPrepare: lazyPrepare,
-	}
-	rows := make([]rankedCandidate, 0, len(route.Targets))
-	for _, target := range route.Targets {
+	eval.routeID = routeID
+	rows := make([]rankedCandidate, 0, len(eval.route.Targets))
+	for _, target := range eval.route.Targets {
 		rows = append(rows, eval.evaluate(target))
 	}
 	return rows, nil

@@ -2,7 +2,6 @@
   import MediaJobDetail from './MediaJobDetail.svelte';
   import MediaJobList from './MediaJobList.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -64,11 +63,8 @@
   );
 
   const jobAction = useAction();
-  let downloading = $state(false);
-  const actionBusy = $derived(
-    jobAction.key || (downloading ? 'download' : null)
-  );
-  let actionError = $state<string | null>(null);
+  const actionBusy = $derived(jobAction.key || null);
+  const actionError = $derived(jobAction.error || null);
   let downloadVariant = $state<MediaContentVariant>('video');
 
   const jobs = createQuery(() => {
@@ -100,7 +96,6 @@
 
   async function refreshNow() {
     if (actionBusy) return;
-    actionError = null;
     await jobAction.run(
       () => refreshMediaJob(jobId),
       (updated) => {
@@ -113,26 +108,21 @@
           errorMessage(error, 'The refresh could not be completed.')
       }
     );
-    actionError = jobAction.error;
   }
 
   async function download() {
     if (actionBusy) return;
-    downloading = true;
-    actionError = null;
-    const result = await readResult(async () => {
-      const { blob, filename } = await downloadMediaJobContent(
-        jobId,
-        downloadVariant
-      );
-      downloadBlob(blob, filename);
-    });
-    downloading = false;
-    if (!result.ok)
-      actionError = errorMessage(
-        result.error,
-        'The content could not be downloaded.'
-      );
+    await jobAction.run(
+      () => downloadMediaJobContent(jobId, downloadVariant),
+      ({ blob, filename }) => {
+        downloadBlob(blob, filename);
+      },
+      {
+        key: 'download',
+        failure: (error) =>
+          errorMessage(error, 'The content could not be downloaded.')
+      }
+    );
   }
 
   async function remove() {
@@ -147,7 +137,6 @@
       }))
     )
       return;
-    actionError = null;
     await jobAction.run(
       () => deleteMediaJob(jobId, job.etag),
       async (_, current) => {
@@ -166,7 +155,6 @@
         }
       }
     );
-    actionError = jobAction.error;
   }
 
   function apply(event: SubmitEvent) {

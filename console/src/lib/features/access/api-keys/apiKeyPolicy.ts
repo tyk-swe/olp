@@ -24,6 +24,7 @@ import type {
   CreateApiKeyInput,
   UpdateApiKeyInput
 } from '#lib/features/access/api-keys/api.js';
+import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { components } from '#lib/management/schema.js';
@@ -209,7 +210,8 @@ export type ApiKeyPolicyResult =
 export function compileApiKeyPolicy(
   form: ApiKeyFormState,
   context: ApiKeyPolicyContext,
-  now: Date
+  now: Date,
+  incompleteExpiry = false
 ): ApiKeyPolicyResult {
   const editing = context.kind === 'update' ? context.key : null;
   const project = editing ? editing.project_id : form.projectId || null;
@@ -236,7 +238,11 @@ export function compileApiKeyPolicy(
       )
       .map((field) => [field, 'Use a positive whole number.'])
   );
-  const errors = { ...validated, ...numericErrors };
+  const errors = {
+    ...validated,
+    ...numericErrors,
+    ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {})
+  };
   const formError =
     form.rotationIntervalDays.trim() &&
     (!/^\d+$/.test(form.rotationIntervalDays) ||
