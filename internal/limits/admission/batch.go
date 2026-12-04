@@ -67,7 +67,7 @@ func (l *Limiter) reserveCostBatch(ctx context.Context, requests []Request) ([]*
 		if b.Estimate == nil {
 			call = l.scripts.ReserveCostCall(scripts.BudgetCaps(b), "0", "", 0)
 		} else {
-			held = &costReservation{hold: scripts.CostHold{Owner: b.Owner, LeaseID: limits.CanonicalUUID(b.Estimate.RequestID)}}
+			held = &costReservation{hold: scripts.CostHold{Owner: b.Owner, LeaseID: limits.HyphenatedUUID(b.Estimate.RequestID)}}
 			call = l.scripts.ReserveCostCall(scripts.BudgetCaps(b), b.Estimate.Amount, held.hold.LeaseID, r.LeaseTTL+costGrace)
 		}
 		entries = append(entries, costBatchEntry{reqIdx: i, budget: b, held: held, call: call})

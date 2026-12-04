@@ -75,7 +75,7 @@ func ToolAlias(server, name string) string {
 }
 
 func (d Draft) Validate(kind string) error {
-	if !ids.Canonical(d.ProjectID) {
+	if !ids.Valid(d.ProjectID) {
 		return invalid("project_id", "Choose an owning project.")
 	}
 	if err := validName(d.Name); err != nil {
@@ -100,7 +100,7 @@ func (d Draft) Validate(kind string) error {
 			if t.Classification != "" && t.Classification != "read_only" && t.Classification != "approval_required" {
 				return invalid("toolset", "Use a supported operator classification for each tool.")
 			}
-			if !ids.Canonical(t.ServerID) || !ids.Canonical(t.RevisionID) || !toolidentity.ValidCatalogDigest(t.CatalogDigest) || len(t.Name) == 0 || len(t.Name) > 256 || t.Alias != ToolAlias(t.ServerID, t.Name) || seen[t.Alias] {
+			if !ids.Valid(t.ServerID) || !ids.Valid(t.RevisionID) || !toolidentity.ValidCatalogDigest(t.CatalogDigest) || len(t.Name) == 0 || len(t.Name) > 256 || t.Alias != ToolAlias(t.ServerID, t.Name) || seen[t.Alias] {
 				return invalid("toolset", "Use unique aliases and exact certified server revisions.")
 			}
 			seen[t.Alias] = true
@@ -110,7 +110,7 @@ func (d Draft) Validate(kind string) error {
 			return invalid("agent", "Supply an agent definition.")
 		}
 		a := d.Agent
-		if !slices.Contains([]string{"a2a-0.3.0", "a2a-1.0.0"}, a.Protocol) || !hexDigest.MatchString(a.CardDigest) || !ids.Canonical(a.PricingRevisionID) || !validCost(a.MaxCost) {
+		if !slices.Contains([]string{"a2a-0.3.0", "a2a-1.0.0"}, a.Protocol) || !hexDigest.MatchString(a.CardDigest) || !ids.Valid(a.PricingRevisionID) || !validCost(a.MaxCost) {
 			return invalid("agent", "Supply pinned protocol, card, pricing and a finite positive cost bound.")
 		}
 		if a.MessagePrice != "" && (!pricingpolicy.ValidAmount(a.MessagePrice) || !priceWithinBound(a.MessagePrice, a.MaxCost)) {
@@ -125,7 +125,7 @@ func (d Draft) Validate(kind string) error {
 		if a.TaskDeadlineSeconds != nil && (*a.TaskDeadlineSeconds < 1 || *a.TaskDeadlineSeconds > 3600) {
 			return invalid("task_deadline_seconds", "Use a task deadline between one second and one hour.")
 		}
-		if a.CredentialID != nil && !ids.Canonical(*a.CredentialID) {
+		if a.CredentialID != nil && !ids.Valid(*a.CredentialID) {
 			return invalid("credential_id", "Use an agent credential reference.")
 		}
 		if a.OAuth != nil && (!a.OAuth.Valid() || (a.OAuth.EntraOBO == nil && a.CredentialID != nil)) {
@@ -143,7 +143,7 @@ func (d Draft) Validate(kind string) error {
 			}
 			seen := map[string]bool{}
 			for _, id := range revisions {
-				if !ids.Canonical(id) || seen[id] {
+				if !ids.Valid(id) || seen[id] {
 					return invalid("agent", "Use unique immutable revision UUIDs.")
 				}
 				seen[id] = true

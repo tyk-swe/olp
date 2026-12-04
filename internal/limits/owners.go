@@ -65,7 +65,7 @@ func SimpleUUID(value string) string {
 	return hex.EncodeToString(parsed[:])
 }
 
-func CanonicalUUID(value string) string {
+func HyphenatedUUID(value string) string {
 	parsed, err := uuid.Parse(value)
 	if err != nil {
 		return value

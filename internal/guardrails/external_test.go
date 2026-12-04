@@ -287,7 +287,7 @@ func TestNamedVendorPolicyCompilation(t *testing.T) {
 	}
 }
 
-func TestVendorRequestsUseCanonicalRoles(t *testing.T) {
+func TestVendorRequestsMapRoles(t *testing.T) {
 	for _, tc := range []struct {
 		phase guardrailpolicy.Phase
 		role  Role

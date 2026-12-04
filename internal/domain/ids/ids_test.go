@@ -8,13 +8,13 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
-func TestCanonicalAcceptsOnlyTheLowerCaseHyphenatedForm(t *testing.T) {
+func TestValidAcceptsOnlyTheLowerCaseHyphenatedForm(t *testing.T) {
 	t.Parallel()
 	minted := ids.New()
 	cases := []struct {
-		name                 string
-		raw                  string
-		canonical, orNilForm bool
+		name             string
+		raw              string
+		valid, orNilForm bool
 	}{
 		{"minted", minted, true, true},
 		{"fixed", "123e4567-e89b-12d3-a456-426614174000", true, true},
@@ -29,11 +29,11 @@ func TestCanonicalAcceptsOnlyTheLowerCaseHyphenatedForm(t *testing.T) {
 		{"not a uuid", "not-a-uuid", false, false},
 	}
 	for _, c := range cases {
-		if got := ids.Canonical(c.raw); got != c.canonical {
-			t.Errorf("%s: Canonical(%q) = %v, want %v", c.name, c.raw, got, c.canonical)
+		if got := ids.Valid(c.raw); got != c.valid {
+			t.Errorf("%s: Valid(%q) = %v, want %v", c.name, c.raw, got, c.valid)
 		}
-		if got := ids.CanonicalOrNil(c.raw); got != c.orNilForm {
-			t.Errorf("%s: CanonicalOrNil(%q) = %v, want %v", c.name, c.raw, got, c.orNilForm)
+		if got := ids.ValidOrNil(c.raw); got != c.orNilForm {
+			t.Errorf("%s: ValidOrNil(%q) = %v, want %v", c.name, c.raw, got, c.orNilForm)
 		}
 	}
 }

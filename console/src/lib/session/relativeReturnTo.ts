@@ -42,7 +42,7 @@ function isLoginLoop(pathname: string): boolean {
 }
 
 /**
- * Canonicalize a same-origin absolute-path reference for post-authentication
+ * Normalize a same-origin absolute-path reference for post-authentication
  * navigation. Invalid, ambiguous, external, and login-loop values fail closed
  * to `/`, matching the server-side RelativeReturnTo primitive.
  */
@@ -77,9 +77,9 @@ export function relativeReturnTo(
     ) {
       return '/';
     }
-    const canonical = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-    return utf8Length(canonical) <= MAX_RELATIVE_RETURN_TO_BYTES
-      ? canonical
+    const resolved = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    return utf8Length(resolved) <= MAX_RELATIVE_RETURN_TO_BYTES
+      ? resolved
       : '/';
   } catch {
     return '/';

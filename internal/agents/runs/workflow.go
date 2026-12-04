@@ -24,7 +24,7 @@ func NewWorkflowStore(pool *pgxpool.Pool, auth *secrets.AuthKey, keys *secrets.K
 }
 
 func (s *WorkflowStore) Start(ctx context.Context, authority keyauthority.Authority, routeID, revisionID string) (string, error) {
-	if s == nil || s.pool == nil || s.auth == nil || authority.ProjectID == nil || !ids.Canonical(routeID) || !ids.Canonical(revisionID) {
+	if s == nil || s.pool == nil || s.auth == nil || authority.ProjectID == nil || !ids.Valid(routeID) || !ids.Valid(revisionID) {
 		return "", debits.ErrAuthority
 	}
 	id, err := uuid.NewV7()

@@ -154,7 +154,7 @@ func (s *Management) listRunSpans(r *http.Request, p authz.Principal) (httpkit.R
 		return httpkit.Reply{}, err
 	}
 	spanID := r.URL.Query().Get("span_id")
-	if spanID != "" && !ids.Canonical(spanID) {
+	if spanID != "" && !ids.Valid(spanID) {
 		return httpkit.Reply{}, problem.Invalid("span_id", "Use a canonical span UUID.")
 	}
 	limit := 50

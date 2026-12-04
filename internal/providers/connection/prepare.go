@@ -123,7 +123,7 @@ func (c Configuration) addressedBy(plugin *connectors.PluginProfile) Configurati
 type rule func(Prepared) error
 
 func validate(policy *egress.Policy, p Prepared) (Prepared, error) {
-	if err := firstViolation(p, credentialSource, optionsFit, canonicalNetworkCredential, knownKind, pinnedPlugin, pluginOptions, offeredAuthMode, endpointGiven); err != nil {
+	if err := firstViolation(p, credentialSource, optionsFit, networkCredentialID, knownKind, pinnedPlugin, pluginOptions, offeredAuthMode, endpointGiven); err != nil {
 		return Prepared{}, err
 	}
 	scoped, err := withStorageScopes(p)
@@ -171,12 +171,12 @@ func optionsFit(p Prepared) error {
 	return nil
 }
 
-func canonicalNetworkCredential(p Prepared) error {
+func networkCredentialID(p Prepared) error {
 	network := p.document.Options.Network
 	if network == nil || network.CredentialID == "" {
 		return nil
 	}
-	if !ids.CanonicalOrNil(network.CredentialID) {
+	if !ids.ValidOrNil(network.CredentialID) {
 		return invalid("configuration.options.network.credential_id", "Use a canonical network credential UUID.")
 	}
 	return nil

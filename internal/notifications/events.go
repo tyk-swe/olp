@@ -15,7 +15,7 @@ type eventSpec struct {
 }
 
 type ruleConfiguration interface {
-	canonical(raw json.RawMessage) (json.RawMessage, error)
+	normalize(raw json.RawMessage) (json.RawMessage, error)
 }
 
 type evaluable interface {
@@ -40,7 +40,7 @@ func evaluated[C any](resolve func(json.RawMessage) (C, error), evaluate func(C)
 	return evaluatedResolver[C]{configResolver[C]{resolve}, evaluate}
 }
 
-func (s configResolver[C]) canonical(raw json.RawMessage) (json.RawMessage, error) {
+func (s configResolver[C]) normalize(raw json.RawMessage) (json.RawMessage, error) {
 	config, err := s.resolve(raw)
 	if err != nil {
 		return nil, err

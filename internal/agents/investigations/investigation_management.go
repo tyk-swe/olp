@@ -50,14 +50,14 @@ type Investigation struct {
 }
 
 func (input InvestigationInput) Validate() error {
-	if !ids.Canonical(input.ProjectID) || input.Filters == nil || input.Evidence == nil || len(input.Evidence) > 100 || utf8.RuneCountInString(input.Summary) > 4096 || strings.TrimSpace(input.Summary) == "" {
+	if !ids.Valid(input.ProjectID) || input.Filters == nil || input.Evidence == nil || len(input.Evidence) > 100 || utf8.RuneCountInString(input.Summary) > 4096 || strings.TrimSpace(input.Summary) == "" {
 		return problem.Invalid("investigation", "Supply filters, up to 100 evidence references, and a summary of at most 4096 characters.")
 	}
 	if !validInvestigationFilters(*input.Filters) {
 		return problem.Invalid("filters", "Use valid time, run, duration, error and tool filters.")
 	}
 	for _, evidence := range input.Evidence {
-		if investigationEvidenceQuery(evidence.Kind) == "" || !ids.Canonical(evidence.ID) {
+		if investigationEvidenceQuery(evidence.Kind) == "" || !ids.Valid(evidence.ID) {
 			return problem.Invalid("evidence", "Use a valid evidence kind and canonical UUID.")
 		}
 	}
@@ -77,7 +77,7 @@ func validInvestigationFilters(filters InvestigationFilters) bool {
 	if fromErr != nil || toErr != nil || filters.From != nil && filters.To != nil && from.After(to) {
 		return false
 	}
-	if filters.RunID != nil && !ids.Canonical(*filters.RunID) {
+	if filters.RunID != nil && !ids.Valid(*filters.RunID) {
 		return false
 	}
 	if filters.MinDurationMS != nil && *filters.MinDurationMS < 0 || filters.MaxDurationMS != nil && *filters.MaxDurationMS < 0 {

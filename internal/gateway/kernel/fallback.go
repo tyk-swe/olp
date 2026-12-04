@@ -18,7 +18,7 @@ import (
 type planner uint8
 
 const (
-	canonicalPlanner planner = iota
+	inferencePlanner planner = iota
 	unaryPlanner
 )
 
@@ -78,7 +78,7 @@ func (s *Server) replan(ctx context.Context, x *Call) *fault.Error {
 	if x.planner == unaryPlanner {
 		return s.planUnary(ctx, x)
 	}
-	return s.planCanonical(ctx, x)
+	return s.planInference(ctx, x)
 }
 
 func (s *Server) PlanSurfaceRoute(ctx context.Context, x *Call, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Call) *fault.Error) *fault.Error {
@@ -91,7 +91,7 @@ func (s *Server) PlanSurfaceRoute(ctx context.Context, x *Call, authority keyaut
 	if e := authorize(&route); e != nil {
 		return e
 	}
-	x.bind(canonicalPlanner, authorize, fixed)
+	x.bind(inferencePlanner, authorize, fixed)
 	x.customPlanner = plan
 	return s.planNamed(ctx, x)
 }

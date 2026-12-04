@@ -181,11 +181,11 @@ func strictMediaContext(x *kernel.Call) *fault.Error {
 
 func strictMediaHeaders(x *kernel.Call) *fault.Error {
 	for name := range x.SemanticHeaders() {
-		canonical := http.CanonicalHeaderKey(name)
-		lower := strings.ToLower(canonical)
-		if canonical == "Idempotency-Key" || canonical == "X-Idempotency-Key" || canonical == "X-Olp-Client-Contract" || canonical == "X-Olp-Route" ||
-			strings.HasPrefix(lower, "openai-") || strings.HasPrefix(lower, "x-openai-") || strings.HasPrefix(lower, "anthropic-") || strings.HasPrefix(lower, "x-goog-") || strings.HasPrefix(lower, "x-amzn-") || canonical == "Api-Version" {
-			param := "/headers/" + canonical
+		key := http.CanonicalHeaderKey(name)
+		lower := strings.ToLower(key)
+		if key == "Idempotency-Key" || key == "X-Idempotency-Key" || key == "X-Olp-Client-Contract" || key == "X-Olp-Route" ||
+			strings.HasPrefix(lower, "openai-") || strings.HasPrefix(lower, "x-openai-") || strings.HasPrefix(lower, "anthropic-") || strings.HasPrefix(lower, "x-goog-") || strings.HasPrefix(lower, "x-amzn-") || key == "Api-Version" {
+			param := "/headers/" + key
 			return fault.InvalidRequest("target_capability", "This native media route does not qualify the caller's semantic header.", &param)
 		}
 	}

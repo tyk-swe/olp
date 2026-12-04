@@ -116,7 +116,7 @@ func parseRule(input ruleInput, projectID *string) (ruleTarget, error) {
 	if spec.projectRequired && projectID == nil {
 		return ruleTarget{}, problem.Invalid("project_id", "This notification event requires a project.")
 	}
-	configuration, err := spec.configuration.canonical(input.Configuration)
+	configuration, err := spec.configuration.normalize(input.Configuration)
 	if err != nil {
 		return ruleTarget{}, problem.Invalid("configuration", "The rule configuration is invalid for its event.")
 	}

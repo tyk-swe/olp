@@ -1,11 +1,9 @@
 package kernel
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -39,7 +38,7 @@ type BatchIntent struct {
 	Expected   *int64
 	Submission batches.Submission
 	Source     oif.Document
-	Canonical  []byte
+	Body       []byte
 	Effective  []byte
 	Serving    oif.ServingIdentity
 }
@@ -73,11 +72,11 @@ func (s *Server) BeginBatch(ctx context.Context, x *Call, authorityID string, p 
 	if err != nil {
 		return batchSubmission{}, fault.ServerError(http.StatusServiceUnavailable, "accounting_unavailable", "Batch usage accounting could not be prepared.")
 	}
-	canonical, err := CanonicalBatchJSON(intent.Canonical)
+	normalized, err := httpwire.NormalizeJSON(intent.Body)
 	if err != nil {
 		return batchSubmission{}, fault.InvalidRequest("invalid_json", "The batch submission must be valid JSON.", nil)
 	}
-	identity, err := json.Marshal([]string{authorityID, x.Route.Slug, string(intent.Surface), intent.Kind, string(intent.Operation), string(canonical)})
+	identity, err := json.Marshal([]string{authorityID, x.Route.Slug, string(intent.Surface), intent.Kind, string(intent.Operation), string(normalized)})
 	if err != nil {
 		return batchSubmission{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "Batch submission identity could not be encoded.")
 	}
@@ -327,17 +326,4 @@ func (s *Server) MarkBatchUnknown(ctx context.Context, resourceID uuid.UUID, fai
 		s.Log.Warn("batch submission outcome could not be recorded", "resource_id", resourceID, "error", err)
 	}
 	return failure
-}
-
-func CanonicalBatchJSON(body []byte) ([]byte, error) {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, errors.New("trailing JSON")
-	}
-	return json.Marshal(value)
 }

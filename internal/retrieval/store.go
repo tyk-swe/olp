@@ -67,7 +67,7 @@ func normalizeInput(in Input) (Input, error) {
 		return Input{}, problem.Invalid("key_grants", "Use at most 2000 explicit API-key grants.")
 	}
 	for _, key := range in.KeyGrants {
-		if !ids.CanonicalOrNil(key) {
+		if !ids.ValidOrNil(key) {
 			return Input{}, problem.Invalid("key_grants", "Use canonical API-key UUIDs.")
 		}
 	}

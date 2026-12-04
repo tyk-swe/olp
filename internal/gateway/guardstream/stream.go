@@ -89,8 +89,8 @@ func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 			if err := decodeJSON([]byte(args), &data); err != nil {
 				return nil, guardrails.ErrSurface
 			}
-			canonical, _ := json.Marshal(data)
-			arguments := g.config.Masks.Restore(string(canonical))
+			encoded, _ := json.Marshal(data)
+			arguments := g.config.Masks.Restore(string(encoded))
 			segments = append(segments, guardrails.Segment{ID: "tool_" + id, Kind: guardrails.ToolCall, ToolName: call.name, Text: arguments, Role: guardrails.Assistant})
 		}
 		result, err := g.config.Engine.Evaluate(g.config.ToolContext, g.config.evaluation(slices.Concat(segments, guardrails.InputProvenance(g.config.Input))), g.config.Masks)

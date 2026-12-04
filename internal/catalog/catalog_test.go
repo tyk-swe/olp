@@ -8,13 +8,13 @@ import (
 	"testing"
 )
 
-func TestEmbeddedCatalogIsCanonical(t *testing.T) {
-	canonical, err := Canonical(document)
+func TestEmbeddedCatalogIsFormatted(t *testing.T) {
+	formatted, err := Format(document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(canonical, document) {
-		t.Fatal("catalog.json is not canonical; run make catalog")
+	if !bytes.Equal(formatted, document) {
+		t.Fatal("catalog.json is not formatted; run make catalog")
 	}
 }
 
@@ -42,12 +42,12 @@ func TestEstimationFactorsRequirePositiveCanonicalDecimals(t *testing.T) {
 	} {
 		t.Run(tc.factor, func(t *testing.T) {
 			input := bytes.Replace(fixture, []byte(`"factor": "1.18"`), []byte(`"factor": "`+tc.factor+`"`), 1)
-			canonical, err := Canonical(input)
+			formatted, err := Format(input)
 			if (err == nil) != tc.valid {
 				t.Fatalf("factor %q accepted = %v, want %v: %v", tc.factor, err == nil, tc.valid, err)
 			}
-			if tc.valid && !bytes.Contains(canonical, []byte(`"factor": "`+tc.factor+`"`)) {
-				t.Fatalf("canonical output changed factor %q", tc.factor)
+			if tc.valid && !bytes.Contains(formatted, []byte(`"factor": "`+tc.factor+`"`)) {
+				t.Fatalf("formatted output changed factor %q", tc.factor)
 			}
 		})
 	}
@@ -96,7 +96,7 @@ func TestInvalidFixturesAreRejected(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Canonical(raw); err == nil {
+			if _, err := Format(raw); err == nil {
 				t.Fatal("invalid fixture can be formatted")
 			}
 		})

@@ -122,8 +122,8 @@ func (in BudgetInput) Validated() (BudgetInput, error) {
 	if keyError != nil {
 		return BudgetInput{}, keyError
 	}
-	canonical := BudgetInput{ProjectID: project, RouteID: route, APIKeyID: key, DailyTokens: in.DailyTokens, MonthlyTokens: in.MonthlyTokens, Enabled: in.Enabled}
-	return canonical, canonical.validate()
+	normalized := BudgetInput{ProjectID: project, RouteID: route, APIKeyID: key, DailyTokens: in.DailyTokens, MonthlyTokens: in.MonthlyTokens, Enabled: in.Enabled}
+	return normalized, normalized.validate()
 }
 
 func (in BudgetInput) Validate() error { _, err := in.Validated(); return err }

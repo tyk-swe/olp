@@ -413,7 +413,7 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 		if err != nil {
 			return nil, "", false
 		}
-		return cache.Canonical(d), scalar, true
+		return cache.Encode(d), scalar, true
 	}
 
 	var messages []map[string]json.RawMessage
@@ -459,5 +459,5 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 	if err != nil {
 		return nil, "", false
 	}
-	return cache.Canonical(context), text, true
+	return cache.Encode(context), text, true
 }

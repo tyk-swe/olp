@@ -338,8 +338,8 @@ func ModelVerdict(raw []byte, rule ModelRule) (Verdict, error) {
 	if json.Unmarshal(rule.Equals, &expected) != nil {
 		return Verdict{}, errEvaluation
 	}
-	canonical, _ := json.Marshal(expected)
-	if bytes.Equal(encoded, canonical) {
+	expectedJSON, _ := json.Marshal(expected)
+	if bytes.Equal(encoded, expectedJSON) {
 		return Flag(rule.Category), nil
 	}
 	return Verdict{}, nil

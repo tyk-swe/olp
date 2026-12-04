@@ -31,10 +31,10 @@ func (a *API) Register(mux *http.ServeMux) {
 }
 
 func validateToolCallFilters(apiKeyID, toolsetID string) error {
-	if apiKeyID != "" && !ids.Canonical(apiKeyID) {
+	if apiKeyID != "" && !ids.Valid(apiKeyID) {
 		return problem.Invalid("api_key_id", "Use a canonical UUID.")
 	}
-	if toolsetID != "" && !ids.Canonical(toolsetID) {
+	if toolsetID != "" && !ids.Valid(toolsetID) {
 		return problem.Invalid("toolset_id", "Use a canonical UUID.")
 	}
 	return nil

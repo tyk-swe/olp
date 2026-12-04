@@ -44,7 +44,7 @@ func TestEmbeddedCatalogMapsToValidPrices(t *testing.T) {
 		t.Fatalf("%d prices in %s", len(normalized), currency)
 	}
 	doc.Prices = normalized
-	if size := len(canonicalSourceDocument(doc)); size > maxSourceDocumentBytes {
+	if size := len(encodeSourceDocument(doc)); size > maxSourceDocumentBytes {
 		t.Fatalf("the catalog snapshot is %d bytes, over the %d snapshot limit", size, maxSourceDocumentBytes)
 	}
 	names := 0

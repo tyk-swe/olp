@@ -36,8 +36,8 @@ var forbiddenPassthroughHeaders = map[string]bool{
 }
 
 func HopByHopOrCredentialHeader(name string) bool {
-	canonical := textproto.CanonicalMIMEHeaderKey(name)
-	return forbiddenPassthroughHeaders[canonical] || strings.HasPrefix(canonical, "X-Olp-")
+	key := textproto.CanonicalMIMEHeaderKey(name)
+	return forbiddenPassthroughHeaders[key] || strings.HasPrefix(key, "X-Olp-")
 }
 
 func (c *PassthroughConfig) Validate() error {
@@ -74,8 +74,8 @@ func (c *PassthroughConfig) Validate() error {
 		return invalidValue("passthrough.headers", "Allow at most 32 pass-through headers.")
 	}
 	for _, name := range c.Headers {
-		canonical := textproto.CanonicalMIMEHeaderKey(name)
-		if canonical != name || HopByHopOrCredentialHeader(canonical) || !validHeaderName(canonical) {
+		key := textproto.CanonicalMIMEHeaderKey(name)
+		if key != name || HopByHopOrCredentialHeader(key) || !validHeaderName(key) {
 			return invalidValue("passthrough.headers", "Allow distinct canonical pass-through headers; hop-by-hop and credential headers are never forwarded.")
 		}
 	}

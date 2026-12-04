@@ -85,10 +85,10 @@ func SAMLApplier(desired Desired, deps Deps, request *http.Request) promotion.Ap
 }
 
 func sameSAML(a, b signin.SAMLDefinition) bool {
-	return reflect.DeepEqual(canonicalSAML(a), canonicalSAML(b))
+	return reflect.DeepEqual(normalizeSAML(a), normalizeSAML(b))
 }
 
-func canonicalSAML(d signin.SAMLDefinition) signin.SAMLDefinition {
+func normalizeSAML(d signin.SAMLDefinition) signin.SAMLDefinition {
 	return signin.SAMLDefinition{
 		Enabled:         d.Enabled,
 		Metadata:        d.Metadata,

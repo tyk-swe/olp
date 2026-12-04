@@ -6,9 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -34,9 +33,8 @@ func validAzurePath(value string, allowSlash bool) bool {
 		!slices.ContainsFunc(strings.Split(value, "/"), func(part string) bool { return part == "." || part == ".." })
 }
 
-func canonicalUUID(value string) bool {
-	parsed, err := uuid.Parse(value)
-	return err == nil && parsed.String() == strings.ToLower(value)
+func validAzureUUID(value string) bool {
+	return ids.ValidOrNil(strings.ToLower(value))
 }
 
 func parseAzureScope(raw json.RawMessage) (azureScope, error) {
@@ -48,11 +46,11 @@ func parseAzureScope(raw json.RawMessage) (azureScope, error) {
 		return azureScope{}, problem.Invalid("scope", "Provide a billing scope, export name, storage account, container, and optional prefix and subscription IDs.")
 	}
 	if strings.HasPrefix(strings.ToLower(scope.BillingScope), "/subscriptions/") {
-		if !canonicalUUID(strings.Split(scope.BillingScope, "/")[2]) {
+		if !validAzureUUID(strings.Split(scope.BillingScope, "/")[2]) {
 			return azureScope{}, problem.Invalid("scope.billing_scope", "The subscription billing scope must contain a valid subscription ID.")
 		}
 	}
-	if slices.ContainsFunc(scope.SubscriptionIDs, func(id string) bool { return !canonicalUUID(id) }) {
+	if slices.ContainsFunc(scope.SubscriptionIDs, func(id string) bool { return !validAzureUUID(id) }) {
 		return azureScope{}, problem.Invalid("scope.subscription_ids", "Subscription IDs must be UUIDs.")
 	}
 	return azureScope{

@@ -6,7 +6,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-func simulationFamily(operation, surface, mode string, f Object, canonical bool) wire.Format {
+func simulationFamily(operation, surface, mode string, f Object, sharedDoc bool) wire.Format {
 	family := wire.Chat
 	switch operation {
 	case "token_count":
@@ -18,7 +18,7 @@ func simulationFamily(operation, surface, mode string, f Object, canonical bool)
 	case "rerank":
 		family = wire.Rerank
 	}
-	if canonical {
+	if sharedDoc {
 		return family
 	}
 	if operation == "generation" && present(f["prompt"]) {
@@ -70,9 +70,9 @@ func SimulationRequest(data []byte, operation, surface, mode, route string) (*wi
 	if err != nil {
 		return nil, err
 	}
-	canonical := present(f["route"]) || present(f["parameters"])
-	family := simulationFamily(operation, surface, mode, f, canonical)
-	if !canonical {
+	sharedDoc := present(f["route"]) || present(f["parameters"])
+	family := simulationFamily(operation, surface, mode, f, sharedDoc)
+	if !sharedDoc {
 		return Parse(family, data, route)
 	}
 	delete(f, "route")
@@ -98,14 +98,14 @@ func SimulationRequest(data []byte, operation, surface, mode, route string) (*wi
 			return nil, err
 		}
 		if operation == "token_count" {
-			g, err := decodeCanonical(wire.Chat, f)
+			g, err := decodeGeneration(wire.Chat, f)
 			if err != nil {
 				return nil, err
 			}
 			if len(g.Extensions) > 0 {
 				return nil, unsupported(g.Extensions[0])
 			}
-			f, err = encodeCanonical(g, wire.InputTokens, route, operation)
+			f, err = encodeGeneration(g, wire.InputTokens, route, operation)
 			if err != nil {
 				return nil, err
 			}

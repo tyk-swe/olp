@@ -159,7 +159,7 @@ export function requestSearch(applied: RequestQuery): string {
 export const requestUrl: ListUrlSpec<RequestListState> = {
   path: 'requests',
   state: requestState,
-  canonical: (search) => {
+  search: (search) => {
     const form = readRequestForm(search);
     return requestProblem(form, true)
       ? null

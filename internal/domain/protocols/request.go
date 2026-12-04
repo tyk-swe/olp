@@ -320,7 +320,7 @@ func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, m
 		encoded, err := encodeBedrockRerank(f, model)
 		return string(encoded), encodedWire, err
 	}
-	return encodeCanonicalTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments)
+	return encodeTranslatedTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments)
 }
 func textInput(v json.RawMessage) bool {
 	var s string
@@ -334,7 +334,7 @@ func textInput(v json.RawMessage) bool {
 // ParameterNames is used by strict routing policies. Delivery fields never
 // become model requirements; nested native extensions remain affirmative facts.
 func ParameterNames(r *wire.Request) []string {
-	c, err := decodeCanonical(r.Family, r.Document())
+	c, err := decodeGeneration(r.Family, r.Document())
 	if err != nil {
 		return []string{"unsupported_semantics"}
 	}

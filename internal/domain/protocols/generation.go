@@ -92,11 +92,11 @@ func (r *reader) parameter(from, to string) {
 	}
 }
 
-func decodeCanonical(family wire.Format, fields Object) (*Generation, error) {
-	return decodeCanonicalAt(family, fields, "")
+func decodeGeneration(family wire.Format, fields Object) (*Generation, error) {
+	return decodeGenerationAt(family, fields, "")
 }
 
-func decodeCanonicalAt(family wire.Format, fields Object, path string) (*Generation, error) {
+func decodeGenerationAt(family wire.Format, fields Object, path string) (*Generation, error) {
 	c := &Generation{Parameters: Object{}}
 	f := Object{}
 	maps.Copy(f, fields)
@@ -152,7 +152,7 @@ func decodeParts(v json.RawMessage, family, path string, c *Generation) ([]Part,
 	return parts, nil
 }
 
-func encodeCanonicalFields(c *Generation, family wire.Format, model, operation string) (Object, error) {
+func encodeGenerationFields(c *Generation, family wire.Format, model, operation string) (Object, error) {
 	count := operation == "token_count"
 	switch family {
 	case wire.Bedrock, wire.BedrockCount:
@@ -194,14 +194,14 @@ func encodeCanonicalFields(c *Generation, family wire.Format, model, operation s
 	}
 }
 
-func encodeCanonical(c *Generation, family wire.Format, model, operation string) (Object, error) {
+func encodeGeneration(c *Generation, family wire.Format, model, operation string) (Object, error) {
 	if (family == wire.Bedrock || family == wire.BedrockCount) && c.reasoning.active() {
 		if c.reasoning.effort != "" {
 			return nil, reasoningLevelError("reasoning_effort", c.reasoning.effort)
 		}
 		return nil, unsupported("reasoning controls")
 	}
-	fields, err := encodeCanonicalFields(c, family, model, operation)
+	fields, err := encodeGenerationFields(c, family, model, operation)
 	if err != nil {
 		return nil, err
 	}

@@ -247,7 +247,7 @@ func nonNull(raw json.RawMessage) json.RawMessage {
 }
 
 func parseGeminiLine(line []byte, model string) (batches.Result, error) {
-	canonical, err := canonicalJSON(line)
+	evidence, err := normalizeJSON(line)
 	if err != nil {
 		return batches.Result{}, batches.ErrCursorConflict
 	}
@@ -256,7 +256,7 @@ func parseGeminiLine(line []byte, model string) (batches.Result, error) {
 		Response json.RawMessage `json:"response"`
 		Error    json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(canonical, &object) != nil || object.Key == "" {
+	if json.Unmarshal(evidence, &object) != nil || object.Key == "" {
 		return batches.Result{}, batches.ErrCursorConflict
 	}
 	failed, answered := !isNull(object.Error), !isNull(object.Response)
@@ -266,7 +266,7 @@ func parseGeminiLine(line []byte, model string) (batches.Result, error) {
 	case failed:
 		return batches.Result{
 			CustomID: object.Key, Kind: batches.ResultErrored, ErrorClass: "gemini_batch_errored",
-			Evidence: canonical, Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete},
+			Evidence: evidence, Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete},
 		}, nil
 	}
 	completion, err := protocols.Decode(wire.Gemini, wire.Gemini, object.Response, model, "")
@@ -274,7 +274,7 @@ func parseGeminiLine(line []byte, model string) (batches.Result, error) {
 		return batches.Result{}, batches.ErrCursorConflict
 	}
 	return batches.Result{
-		CustomID: object.Key, Kind: batches.ResultSucceeded, Evidence: canonical,
+		CustomID: object.Key, Kind: batches.ResultSucceeded, Evidence: evidence,
 		Usage: usage.ObservedAttemptUsage(completion.Usage, completion.Usage != nil, string(wire.LineGeneration)),
 	}, nil
 }

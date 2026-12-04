@@ -41,6 +41,14 @@ func DecodeJSON(r *http.Request, v any) error {
 	return nil
 }
 
+func NormalizeJSON(raw []byte) ([]byte, error) {
+	var value any
+	if err := oif.DecodeStrictUseNumber(raw, &value); err != nil {
+		return nil, err
+	}
+	return json.Marshal(value)
+}
+
 // DecodeUnique is the bounded configuration boundary for model-significant
 // documents. Validate original members before typed maps could turn ambiguous
 // duplicate keys into last-writer-wins configuration. Source errors never echo
@@ -59,7 +67,7 @@ func DecodeUnique(r *http.Request, destination any, limit int64) error {
 	if err != nil {
 		return problem.Fail(400, "invalid_json", "Configuration must contain one valid, unambiguous JSON document within its structural limits.")
 	}
-	if err := canonicalMembers(document.Root(), reflect.TypeOf(destination), ""); err != nil {
+	if err := validateMembers(document.Root(), reflect.TypeOf(destination), ""); err != nil {
 		return problem.Fail(400, "invalid_json", "Configuration members must use their declared names and types; reset a default by removing it, not by replacing its definition with null.")
 	}
 	r.Body = io.NopCloser(bytes.NewReader(data))
@@ -70,7 +78,7 @@ func DecodeUnique(r *http.Request, destination any, limit int64) error {
 // zero value. Those coercions are unsafe for explicit model configuration. Raw
 // native JSON remains opaque here, so distinct schema properties foo/Foo and
 // native null retain their meaning instead of being conflated by reflection.
-func canonicalMembers(value oif.Value, shape reflect.Type, fieldName string) error {
+func validateMembers(value oif.Value, shape reflect.Type, fieldName string) error {
 	if shape == nil || shape == reflect.TypeFor[json.RawMessage]() {
 		return nil
 	}
@@ -87,7 +95,7 @@ func canonicalMembers(value oif.Value, shape reflect.Type, fieldName string) err
 		if value.Kind() == oif.Null {
 			return nil
 		}
-		return canonicalMembers(value, shape.Elem(), fieldName)
+		return validateMembers(value, shape.Elem(), fieldName)
 	}
 	if opaqueScalar(shape) {
 		if value.Kind() == oif.Null {
@@ -102,13 +110,13 @@ func canonicalMembers(value oif.Value, shape reflect.Type, fieldName string) err
 		if value.Kind() != oif.Object {
 			return errors.New("object required")
 		}
-		fields := canonicalFields(shape)
+		fields := declaredFields(shape)
 		for _, member := range value.Members() {
 			field, ok := fields[member.Name]
 			if !ok {
-				return errors.New("noncanonical field")
+				return errors.New("undeclared field")
 			}
-			if err := canonicalMembers(member.Value, field, member.Name); err != nil {
+			if err := validateMembers(member.Value, field, member.Name); err != nil {
 				return err
 			}
 		}
@@ -124,7 +132,7 @@ func canonicalMembers(value oif.Value, shape reflect.Type, fieldName string) err
 			return errors.New("object required")
 		}
 		for _, member := range value.Members() {
-			if err := canonicalMembers(member.Value, shape.Elem(), member.Name); err != nil {
+			if err := validateMembers(member.Value, shape.Elem(), member.Name); err != nil {
 				return err
 			}
 		}
@@ -136,7 +144,7 @@ func canonicalMembers(value oif.Value, shape reflect.Type, fieldName string) err
 			return errors.New("array required")
 		}
 		for _, item := range value.Elements() {
-			if err := canonicalMembers(item, shape.Elem(), fieldName); err != nil {
+			if err := validateMembers(item, shape.Elem(), fieldName); err != nil {
 				return err
 			}
 		}
@@ -151,13 +159,13 @@ func canonicalMembers(value oif.Value, shape reflect.Type, fieldName string) err
 func opaqueScalar(shape reflect.Type) bool {
 	pointer := reflect.PointerTo(shape)
 	custom := pointer.Implements(reflect.TypeFor[json.Unmarshaler]()) || pointer.Implements(reflect.TypeFor[encoding.TextUnmarshaler]())
-	return custom && (shape.Kind() != reflect.Struct || len(canonicalFields(shape)) == 0)
+	return custom && (shape.Kind() != reflect.Struct || len(declaredFields(shape)) == 0)
 }
 
-// canonicalFields follows encoding/json's embedded-field selection: shallower
+// declaredFields follows encoding/json's embedded-field selection: shallower
 // fields win, explicit JSON names win at equal depth, and equally dominant
 // names are ambiguous. Anonymous struct carriers are not wire members.
-func canonicalFields(root reflect.Type) map[string]reflect.Type {
+func declaredFields(root reflect.Type) map[string]reflect.Type {
 	type level struct {
 		shape reflect.Type
 		depth int

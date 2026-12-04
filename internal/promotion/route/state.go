@@ -130,18 +130,18 @@ func (s State) unchanged(r Route) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	left, err := canonical(r)
+	left, err := encodeRoute(r)
 	if err != nil {
 		return false, err
 	}
-	right, err := canonical(current)
+	right, err := encodeRoute(current)
 	if err != nil {
 		return false, err
 	}
 	return bytes.Equal(left, right) && routes.SamePolicy(r.RoutingPolicy, current.RoutingPolicy), nil
 }
 
-func canonical(r Route) ([]byte, error) {
+func encodeRoute(r Route) ([]byte, error) {
 	fidelity, err := routing.DecodeFidelity(r.Fidelity)
 	if err != nil {
 		return nil, err
@@ -154,12 +154,12 @@ func canonical(r Route) ([]byte, error) {
 		Behavior: r.Behavior, Slug: r.Slug, Operations: slices.Sorted(slices.Values(r.Operations)),
 		OverallTimeoutMS: r.OverallTimeoutMS, MaxAttempts: r.MaxAttempts,
 		Fidelity: encodedFidelity, ExposeUpstreamModels: r.ExposeUpstreamModels,
-		Targets: slices.SortedFunc(slices.Values(promotion.Map(r.Targets, canonicalTarget)), func(a, b Target) int {
+		Targets: slices.SortedFunc(slices.Values(promotion.Map(r.Targets, normalizeTarget)), func(a, b Target) int {
 			return cmp.Or(strings.Compare(strings.ToLower(a.Provider), strings.ToLower(b.Provider)), strings.Compare(a.ProviderModel, b.ProviderModel), cmp.Compare(a.Priority, b.Priority))
 		}),
 	})
 }
 
-func canonicalTarget(t Target) Target {
+func normalizeTarget(t Target) Target {
 	return Target{Provider: t.Provider, ProviderModel: t.ProviderModel, Priority: t.Priority, Weight: t.Weight, TimeoutMS: t.TimeoutMS, Tags: slices.Sorted(slices.Values(t.Tags)), Shadow: t.Shadow}
 }

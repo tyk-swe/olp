@@ -16,7 +16,7 @@ type NonAcceptanceProof struct {
 }
 
 func ResolveNotAcceptedTx(ctx context.Context, tx pgx.Tx, p NonAcceptanceProof) error {
-	if !ids.Canonical(p.DispatchID) || !ids.Canonical(p.ActorID) || len(p.EvidenceDigest) != 32 {
+	if !ids.Valid(p.DispatchID) || !ids.Valid(p.ActorID) || len(p.EvidenceDigest) != 32 {
 		return ErrConflict
 	}
 	var state State

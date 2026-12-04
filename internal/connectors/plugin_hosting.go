@@ -109,21 +109,21 @@ func parseHosting(declared abi.Profile, base Profile) (hosting, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(declaredHosting.Headers)) {
 		field := "hosting.headers." + name
-		canonical := textproto.CanonicalMIMEHeaderKey(name)
+		key := textproto.CanonicalMIMEHeaderKey(name)
 		switch {
 		case !ConfigurableHeader(name):
 			return hosting{}, &ProfileError{Field: field, Message: "Use a valid header name other than a hop-by-hop, framing, content negotiation, tracing or X-OLP header."}
 		case slices.ContainsFunc(base.SemanticHeaders, func(semantic string) bool { return strings.EqualFold(semantic, name) }):
 			return hosting{}, &ProfileError{Field: field, Message: "This header is the dialect's semantic header, which the provider configures."}
 		}
-		if _, duplicate := placed.headers[canonical]; duplicate {
+		if _, duplicate := placed.headers[key]; duplicate {
 			return hosting{}, &ProfileError{Field: field, Message: "Declare each header once."}
 		}
 		value, err := parseValue(field, declaredHosting.Headers[name], known)
 		if err != nil {
 			return hosting{}, err
 		}
-		placed.headers[canonical] = value
+		placed.headers[key] = value
 	}
 	if len(declaredHosting.Query) > 16 {
 		return hosting{}, &ProfileError{Field: "hosting.query", Message: "Declare at most 16 query parameters."}

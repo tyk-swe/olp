@@ -225,8 +225,8 @@ func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.
 	return encodeObject(f)
 }
 
-func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool) (string, wire.Format, error) {
-	c, err := decodeCanonical(r.Family, f)
+func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool) (string, wire.Format, error) {
+	c, err := decodeGeneration(r.Family, f)
 	if err != nil {
 		return "", encodedWire, err
 	}
@@ -259,7 +259,7 @@ func encodeCanonicalTarget(r *wire.Request, encodedWire wire.Format, vendor, mod
 			}
 		}
 	}
-	out, err := encodeCanonical(c, encodedWire, model, r.Family.Operation())
+	out, err := encodeGeneration(c, encodedWire, model, r.Family.Operation())
 	if err != nil {
 		return "", encodedWire, err
 	}

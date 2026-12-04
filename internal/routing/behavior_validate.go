@@ -32,7 +32,7 @@ func (b Behavior) Validate(slug string, tagged func(string) bool) error {
 		return invalidValue("responses_mcp_items", "Responses MCP items require gateway tool execution.")
 	}
 	for index, id := range b.Toolsets {
-		if !ids.CanonicalOrNil(id) || slices.Index(b.Toolsets, id) != index {
+		if !ids.ValidOrNil(id) || slices.Index(b.Toolsets, id) != index {
 			return invalidValue("toolsets", "Use distinct canonical toolset IDs.")
 		}
 	}

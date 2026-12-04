@@ -135,8 +135,8 @@ func Encode(x *Index) ([]byte, error) {
 	return signing.EncodeDocument(normalized)
 }
 
-// Canonical decodes, validates and re-encodes an index document.
-func Canonical(document []byte) ([]byte, error) {
+// Format decodes, validates and re-encodes an index document.
+func Format(document []byte) ([]byte, error) {
 	x, err := Decode(document)
 	if err != nil {
 		return nil, err

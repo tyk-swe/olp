@@ -95,7 +95,7 @@ func (p Settings) validate() error {
 	if len(p.KeyIDs) > maxSelectors || len(p.EndUsers) > maxSelectors {
 		return invalid("key_ids and end_user_digests support at most 256 values")
 	}
-	if slices.ContainsFunc(p.KeyIDs, func(id string) bool { return !ids.CanonicalOrNil(id) }) {
+	if slices.ContainsFunc(p.KeyIDs, func(id string) bool { return !ids.ValidOrNil(id) }) {
 		return invalid("key_ids must contain canonical UUIDs")
 	}
 	if slices.ContainsFunc(p.EndUsers, func(digest string) bool { return len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" }) {

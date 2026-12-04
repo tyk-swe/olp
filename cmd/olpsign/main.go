@@ -48,12 +48,12 @@ func run(args []string, stdout io.Writer) error {
 	return fmt.Errorf("unknown command %q", args[0])
 }
 
-func canonicalize(apiVersion string, document []byte) ([]byte, error) {
+func formatBytes(apiVersion string, document []byte) ([]byte, error) {
 	switch apiVersion {
 	case catalog.APIVersion:
-		return catalog.Canonical(document)
+		return catalog.Format(document)
 	case pluginindex.APIVersion:
-		return pluginindex.Canonical(document)
+		return pluginindex.Format(document)
 	}
 	return nil, fmt.Errorf("no signed document format %q", apiVersion)
 }
@@ -83,17 +83,17 @@ func formatDocument(path string, check bool, stdout io.Writer) error {
 	if err := json.Unmarshal(document, &version); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	canonical, err := canonicalize(version.APIVersion, document)
+	formatted, err := formatBytes(version.APIVersion, document)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if bytes.Equal(canonical, document) {
+	if bytes.Equal(formatted, document) {
 		return nil
 	}
 	if check {
 		return fmt.Errorf("%s is not canonical; run make catalog", path)
 	}
-	if err := os.WriteFile(path, canonical, 0o644); err != nil {
+	if err := os.WriteFile(path, formatted, 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "formatted %s\n", path)

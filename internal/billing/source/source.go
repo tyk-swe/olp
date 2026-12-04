@@ -41,13 +41,13 @@ type Inputs interface {
 }
 
 type Scope struct {
-	kind      Kind
-	canonical json.RawMessage
+	kind Kind
+	body json.RawMessage
 }
 
-func (s Scope) JSON() json.RawMessage { return s.canonical }
+func (s Scope) JSON() json.RawMessage { return s.body }
 
-func (s Scope) Digest() [32]byte { return sha256.Sum256(s.canonical) }
+func (s Scope) Digest() [32]byte { return sha256.Sum256(s.body) }
 
 func (s Scope) Source() Source { return sources[s.kind] }
 
@@ -86,13 +86,13 @@ type vendor[S, C, R any] struct {
 }
 
 func bind[S, C, R any](kind Kind, v vendor[S, C, R]) Source {
-	canonicalScope := func(raw json.RawMessage) (S, Scope, error) {
+	encodeScope := func(raw json.RawMessage) (S, Scope, error) {
 		scope, err := v.scope(raw)
 		if err != nil {
 			return scope, Scope{}, err
 		}
-		canonical, err := json.Marshal(scope)
-		return scope, Scope{kind: kind, canonical: canonical}, err
+		encoded, err := json.Marshal(scope)
+		return scope, Scope{kind: kind, body: encoded}, err
 	}
 	return Source{
 		kind:         kind,
@@ -100,7 +100,7 @@ func bind[S, C, R any](kind Kind, v vendor[S, C, R]) Source {
 		providerKind: v.providerKind,
 		input:        v.input,
 		scope: func(raw json.RawMessage) (Scope, error) {
-			_, scope, err := canonicalScope(raw)
+			_, scope, err := encodeScope(raw)
 			return scope, err
 		},
 		credential: func(text string) (Credential, error) {
@@ -112,7 +112,7 @@ func bind[S, C, R any](kind Kind, v vendor[S, C, R]) Source {
 			return Credential{kind: kind, body: string(body)}, err
 		},
 		open: func(rawScope json.RawMessage, text string) (Import, error) {
-			scope, canonical, err := canonicalScope(rawScope)
+			scope, encoded, err := encodeScope(rawScope)
 			if err != nil {
 				return Import{}, fail(CodeResponse, fmt.Errorf("invalid %s import configuration: %w", kind, err))
 			}
@@ -120,7 +120,7 @@ func bind[S, C, R any](kind Kind, v vendor[S, C, R]) Source {
 			if err != nil {
 				return Import{}, fail(CodeCredential, fmt.Errorf("invalid %s import credential: %w", kind, err))
 			}
-			return Import{Scope: canonical, read: func(ctx context.Context, in Inputs, emit func(Period) error) (*Resume, error) {
+			return Import{Scope: encoded, read: func(ctx context.Context, in Inputs, emit func(Period) error) (*Resume, error) {
 				req, err := v.request(in, ctx)
 				if err != nil {
 					return nil, err

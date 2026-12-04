@@ -70,7 +70,7 @@ func digest(b []byte) string {
 	return hex.EncodeToString(sum[:8]) + "/" + strconv.Itoa(len(b))
 }
 
-func canonicalJSON(raw []byte, upstream string) (json.RawMessage, bool) {
+func normalizeJSON(raw []byte, upstream string) (json.RawMessage, bool) {
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
 		return nil, false
@@ -127,8 +127,8 @@ func recordRequest(t *testing.T, r *http.Request, upstream string) recordedReque
 		}
 	case len(raw) == 0:
 	default:
-		if canonical, ok := canonicalJSON(raw, upstream); ok {
-			got.JSON = canonical
+		if normalized, ok := normalizeJSON(raw, upstream); ok {
+			got.JSON = normalized
 		} else {
 			got.Digest = digest(raw)
 		}
@@ -264,8 +264,8 @@ func (h *surfaceHarness) stable(raw []byte) any {
 		}
 		return []byte("{id}")
 	})
-	if canonical, ok := canonicalJSON(scrubbed, h.upstream.URL); ok {
-		return canonical
+	if normalized, ok := normalizeJSON(scrubbed, h.upstream.URL); ok {
+		return normalized
 	}
 	return strings.ReplaceAll(string(scrubbed), h.upstream.URL, "{upstream}")
 }

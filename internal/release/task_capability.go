@@ -102,7 +102,7 @@ func (m *Manager) AdmitTaskCapabilityAttempt(ctx context.Context, authority keya
 	if authority.TaskCapability == nil {
 		return ErrInvalidKey
 	}
-	if !ids.Canonical(accountingID) {
+	if !ids.Valid(accountingID) {
 		return ErrInvalidKey
 	}
 	digest, err := hex.DecodeString(authority.TaskCapability.Digest)

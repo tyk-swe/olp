@@ -77,7 +77,7 @@ func parseStripeMeter(_ Type, settings json.RawMessage) (Spec, error) {
 		return nil, problem.Invalid("settings.customers", "customers must map from 1 to 1000 projects")
 	}
 	for project, customer := range spec.Customers {
-		if !ids.CanonicalOrNil(project) {
+		if !ids.ValidOrNil(project) {
 			return nil, problem.Invalid("settings.customers", "customers keys must be canonical project UUIDs")
 		}
 		if !stripeCustomerID.MatchString(customer) {

@@ -48,7 +48,7 @@ var names = maps.Collect(func(yield func(string, string) bool) {
 	}
 })
 
-func Canonical(name string) string {
+func attributeName(name string) string {
 	if n, ok := names[strings.ToLower(name)]; ok {
 		return n
 	}
@@ -89,7 +89,7 @@ func normalizeObject(v map[string]any) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		out[Canonical(k)] = n
+		out[attributeName(k)] = n
 	}
 	return out, nil
 }

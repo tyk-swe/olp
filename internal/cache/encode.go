@@ -9,9 +9,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-// Canonical uses the validated source index, never float64 decoding. Numeric
+// Encode uses the validated source index, never float64 decoding. Numeric
 // spelling is preserved, so distinct exact numbers cannot collide.
-func Canonical(doc oif.Document) []byte {
+func Encode(doc oif.Document) []byte {
 	var out bytes.Buffer
 	writeValue(&out, doc.Root())
 	return out.Bytes()

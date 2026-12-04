@@ -244,7 +244,7 @@ func (r Runner) InstallSnapshots(ctx context.Context, snapshots []limits.Snapsho
 func snapshotArgs(s limits.Snapshot, durable *Durable) []string {
 	requestID := ""
 	if s.RequestID != "" {
-		requestID = limits.CanonicalUUID(s.RequestID)
+		requestID = limits.HyphenatedUUID(s.RequestID)
 	}
 	w := s.Windows
 	accrued := []string{

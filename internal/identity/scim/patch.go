@@ -96,7 +96,7 @@ func applyRootPatchOperation(result Document, op patchOperation, group bool) err
 		return Invalid("An operation without a path requires an object.")
 	}
 	for key, v := range fields {
-		if err := change(result, []string{Canonical(key)}, op.kind, v, group); err != nil {
+		if err := change(result, []string{attributeName(key)}, op.kind, v, group); err != nil {
 			return err
 		}
 	}
@@ -354,7 +354,7 @@ func patchFilteredItem(item any, subAttribute *string, kind string, value any) (
 		if !ok {
 			return nil, Fail(400, "invalidPath", "A subattribute requires a complex value.")
 		}
-		if err := change(object, []string{Canonical(*subAttribute)}, kind, value, true); err != nil {
+		if err := change(object, []string{attributeName(*subAttribute)}, kind, value, true); err != nil {
 			return nil, err
 		}
 		return []any{object}, nil

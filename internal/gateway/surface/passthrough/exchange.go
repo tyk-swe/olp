@@ -198,15 +198,15 @@ func (s surface) upstreamURL(provider routing.Provider, path string, query url.V
 
 func writeHeader(w http.ResponseWriter, method string, resp *http.Response, sensitive egress.Sensitive) {
 	for name, values := range httpwire.ForwardHeaders(http.Header{}, resp.Header) {
-		canonical := textproto.CanonicalMIMEHeaderKey(name)
-		if strings.HasPrefix(strings.ToLower(canonical), "x-olp-") || routing.HopByHopOrCredentialHeader(canonical) || sensitive.Contains(canonical) {
+		key := textproto.CanonicalMIMEHeaderKey(name)
+		if strings.HasPrefix(strings.ToLower(key), "x-olp-") || routing.HopByHopOrCredentialHeader(key) || sensitive.Contains(key) {
 			continue
 		}
-		if method != http.MethodHead && resp.StatusCode >= 400 && (canonical == "Content-Encoding" || canonical == "Content-Md5" || canonical == "Digest") {
+		if method != http.MethodHead && resp.StatusCode >= 400 && (key == "Content-Encoding" || key == "Content-Md5" || key == "Digest") {
 			continue
 		}
 		for _, value := range values {
-			w.Header().Add(canonical, sensitive.Redact(value))
+			w.Header().Add(key, sensitive.Redact(value))
 		}
 	}
 	if method == http.MethodHead && resp.ContentLength >= 0 {

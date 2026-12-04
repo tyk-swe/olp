@@ -126,7 +126,7 @@ func (r anthropicReader) ReadResults(ctx context.Context, target Target, snapsho
 }
 
 func parseAnthropicLine(line []byte, model string) (batches.Result, error) {
-	canonical, err := canonicalJSON(line)
+	evidence, err := normalizeJSON(line)
 	if err != nil {
 		return batches.Result{}, batches.ErrCursorConflict
 	}
@@ -137,11 +137,11 @@ func parseAnthropicLine(line []byte, model string) (batches.Result, error) {
 			Message json.RawMessage `json:"message"`
 		} `json:"result"`
 	}
-	if json.Unmarshal(canonical, &object) != nil || object.CustomID == "" {
+	if json.Unmarshal(evidence, &object) != nil || object.CustomID == "" {
 		return batches.Result{}, batches.ErrCursorConflict
 	}
 	unobserved := func(kind batches.ResultKind, class batches.ErrorClass) (batches.Result, error) {
-		return batches.Result{CustomID: object.CustomID, Kind: kind, ErrorClass: class, Evidence: canonical, Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}}, nil
+		return batches.Result{CustomID: object.CustomID, Kind: kind, ErrorClass: class, Evidence: evidence, Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}}, nil
 	}
 	switch object.Result.Type {
 	case "errored":
@@ -156,7 +156,7 @@ func parseAnthropicLine(line []byte, model string) (batches.Result, error) {
 			return batches.Result{}, batches.ErrCursorConflict
 		}
 		return batches.Result{
-			CustomID: object.CustomID, Kind: batches.ResultSucceeded, Evidence: canonical,
+			CustomID: object.CustomID, Kind: batches.ResultSucceeded, Evidence: evidence,
 			Usage: usage.ObservedAttemptUsage(completion.Usage, completion.Usage != nil, string(wire.LineGeneration)),
 		}, nil
 	default:

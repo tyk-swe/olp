@@ -367,7 +367,7 @@ func nonNilIgnore(values []string) []string {
 	return values
 }
 
-func canonicalMaxPrice(raw json.RawMessage) (any, error) {
+func decodeMaxPrice(raw json.RawMessage) (any, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -382,7 +382,7 @@ func canonicalMaxPrice(raw json.RawMessage) (any, error) {
 // schema. Preferences share their validation but add delivery choices.
 func (p Policy) MarshalJSON() ([]byte, error) {
 	c := p.Constraints
-	maxPrice, err := canonicalMaxPrice(c.MaxPrice)
+	maxPrice, err := decodeMaxPrice(c.MaxPrice)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +404,7 @@ func (p Policy) MarshalJSON() ([]byte, error) {
 }
 
 func (p Preferences) MarshalJSON() ([]byte, error) {
-	maxPrice, err := canonicalMaxPrice(p.MaxPrice)
+	maxPrice, err := decodeMaxPrice(p.MaxPrice)
 	if err != nil {
 		return nil, err
 	}

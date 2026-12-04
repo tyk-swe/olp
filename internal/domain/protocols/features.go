@@ -9,7 +9,7 @@ import (
 )
 
 // Features are the request properties a route selector can test, read from
-// the canonical and native fields of any generation dialect.
+// the shared and native fields of any generation dialect.
 type Features struct {
 	Tools            bool
 	StructuredOutput bool
@@ -25,7 +25,7 @@ func RequestModalities() []string {
 }
 
 // RequestFeatures reads the features of a generation request. A request the
-// canonical form cannot represent reports what its raw fields show.
+// generation model cannot represent reports what its raw fields show.
 func RequestFeatures(r *wire.Request) Features {
 	var f Features
 	modalities := RequestModalities()
@@ -33,7 +33,7 @@ func RequestFeatures(r *wire.Request) Features {
 	f.Tools = len(arr(fields["tools"])) > 0 || len(arr(fields["functions"])) > 0
 	f.StructuredOutput = structured(fields["response_format"])
 	seen := make([]bool, len(modalities))
-	c, err := decodeCanonical(r.Family, fields)
+	c, err := decodeGeneration(r.Family, fields)
 	if err == nil {
 		f.Tools = f.Tools || len(c.Tools) > 0
 		f.StructuredOutput = f.StructuredOutput || structured(c.Parameters["response_format"])
@@ -45,7 +45,7 @@ func RequestFeatures(r *wire.Request) Features {
 			}
 		}
 	}
-	// Native audio and file parts are valid even when the canonical codec
+	// Native audio and file parts are valid even when the generation codec
 	// retains them only as extensions.
 	recordPart := func(value json.RawMessage) {
 		part, _ := object(value)
@@ -80,9 +80,9 @@ func RequestFeatures(r *wire.Request) Features {
 
 // RequestText is the text a classifier judges: the text parts of the request's
 // last user turn, cut to at most limit bytes on a character boundary. It is
-// empty when the request has no user text the canonical form can represent.
+// empty when the request has no user text the generation model can represent.
 func RequestText(r *wire.Request, limit int) string {
-	c, err := decodeCanonical(r.Family, r.Document())
+	c, err := decodeGeneration(r.Family, r.Document())
 	if err != nil {
 		return ""
 	}

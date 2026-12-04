@@ -207,7 +207,7 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	digest := sha256.Sum256(fetched.Canonical)
+	digest := sha256.Sum256(fetched.Encoded)
 	sum := hex.EncodeToString(digest[:])
 	diff, err := s.diffLatest(r.Context(), fetched.Document.Prices)
 	if err != nil {
@@ -231,7 +231,7 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 			 VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
 			 ON CONFLICT (source_id, sha256) DO UPDATE SET source_id = EXCLUDED.source_id
 			 RETURNING `+snapshotReturning,
-			ids.New(), source.ID, sum, string(fetched.Canonical), catalogSHA256, catalogPublishedAt, catalogKeyID))
+			ids.New(), source.ID, sum, string(fetched.Encoded), catalogSHA256, catalogPublishedAt, catalogKeyID))
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

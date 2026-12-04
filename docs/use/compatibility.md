@@ -958,7 +958,7 @@ tool loop can return HTTP 400 from the provider. Ordinary text, function calls, 
 the negotiated Anthropic tool workflow it covers.
 
 Keep these rules aligned with the
-[protocol suites](../../internal/domain/protocols/canonical_test.go) and
+[protocol suites](../../internal/domain/protocols/generation_test.go) and
 [reasoning tests](../../internal/domain/protocols/reasoning_test.go) when
 semantics change.
 
@@ -970,7 +970,7 @@ when it is set to true. Translation treats `text` as no structured output.
 `json_object` and unknown formats are still refused, and whether a given model
 accepts the translated field is provider and model dependent, so unsupported
 combinations fail clearly rather than silently degrading. The
-[Anthropic encoder](../../internal/domain/protocols/canonical_anthropic.go)
+[Anthropic encoder](../../internal/domain/protocols/generation_anthropic.go)
 enforces these rules. Cached-input usage, provider request IDs, media parts, and
 oversized-response bounds remain part of the shared contract.
 
@@ -980,7 +980,7 @@ candidate, a tool-result message without its tool-call ID, an image with an
 explicit detail level, or an audio, video, or refusal content part. A
 missing maximum output token count is also refused because Anthropic requires
 one. These checks live in the
-[Anthropic encoder](../../internal/domain/protocols/canonical_anthropic.go). The
+[Anthropic encoder](../../internal/domain/protocols/generation_anthropic.go). The
 [connector capability rules](../../internal/connectors/capability.go) keep token
 counting unary and bind the selected transport mode.
 
@@ -997,7 +997,7 @@ parallel tool-call selection, a participant `name`, a system message that
 appears after the conversation has started, a tool result whose content is not
 text, a refusal part, or an image with an explicit detail level. An image without a MIME type is refused
 rather than guessed. These checks live in the
-[Gemini encoder](../../internal/domain/protocols/canonical_gemini.go), while the
+[Gemini encoder](../../internal/domain/protocols/generation_gemini.go), while the
 [connector capability rules](../../internal/connectors/capability.go) enforce
 unary token counting and refuse asynchronous generation. Preserved counting
 requests are validated after model rewriting as well.

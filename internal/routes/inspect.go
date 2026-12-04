@@ -128,12 +128,12 @@ func inspectionContext(headers, query map[string]string, allowState bool) (inter
 		}
 	}
 	for name, value := range headers {
-		canonical := textproto.CanonicalMIMEHeaderKey(name)
-		_, duplicate := context.Headers[canonical]
-		if !allowedHeaders[canonical] || len(value) > 2048 || !httpguts.ValidHeaderFieldValue(value) || duplicate {
+		key := textproto.CanonicalMIMEHeaderKey(name)
+		_, duplicate := context.Headers[key]
+		if !allowedHeaders[key] || len(value) > 2048 || !httpguts.ValidHeaderFieldValue(value) || duplicate {
 			return context, problem.Invalid("semantic_headers", "Use distinct profile-owned semantic header names and bounded values; authentication headers are not accepted.")
 		}
-		context.Headers[canonical] = []string{value}
+		context.Headers[key] = []string{value}
 	}
 	for name, value := range query {
 		if !allowedQuery[name] || len(value) > 2048 || strings.ContainsAny(value, "\r\n\x00") {
@@ -172,7 +172,7 @@ func inspectorRequest(raw json.RawMessage, operation, surface, mode, dialect, sl
 		}
 		return parsed, nil
 	}
-	if _, canonical := fields["route"]; canonical {
+	if _, hasRoute := fields["route"]; hasRoute {
 		return nil, problem.Invalid("request", "Actual strict inspection requires a native request; set its model to the selected route and choose its dialect.")
 	}
 	families := []wire.Format{wire.Chat, wire.Completions, wire.Responses, wire.Anthropic, wire.Gemini, wire.GeminiStream, wire.InputTokens, wire.AnthropicCount, wire.GeminiCount, wire.Embeddings, wire.Moderation, wire.Rerank, wire.MistralFIM, wire.CohereChat}

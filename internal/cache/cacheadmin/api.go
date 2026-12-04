@@ -51,8 +51,8 @@ func (a *API) purge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid(kind+"_id", "Use a "+kind+" UUID.")
 		}
-		canonical := parsed.String()
-		id = &canonical
+		normalized := parsed.String()
+		id = &normalized
 		if kind == "route" {
 			if err = tx.QueryRow(r.Context(), "SELECT project_id::text FROM olp.routes WHERE id=$1", *id).Scan(&project); err != nil {
 				return httpkit.Reply{}, access.Event{}, err

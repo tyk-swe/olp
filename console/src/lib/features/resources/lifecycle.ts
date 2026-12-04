@@ -125,16 +125,17 @@ export function agentSubmissionFingerprint(
   route: string,
   body: string
 ): string {
-  const canonical = (value: NativeValue): string => {
-    if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  const stableStringify = (value: NativeValue): string => {
+    if (Array.isArray(value))
+      return `[${value.map(stableStringify).join(',')}]`;
     if (nativeObject(value))
       return `{${Object.keys(value)
         .sort()
-        .map((key) => `${JSON.stringify(key)}:${canonical(value[key]!)}`)
+        .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key]!)}`)
         .join(',')}}`;
     return stringifyNativeJSON(value);
   };
-  return `${route.trim()}\n${canonical(parseNativeJSON(body))}`;
+  return `${route.trim()}\n${stableStringify(parseNativeJSON(body))}`;
 }
 
 function buildAgentRequestSpec(request: AgentRequest) {

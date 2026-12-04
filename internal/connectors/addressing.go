@@ -323,7 +323,7 @@ func (c Config) BatchLineEndpoint(endpoint string) string {
 	if c.Kind != KindAzureOpenAI {
 		return endpoint
 	}
-	return wire.CanonicalBatchEndpoint(endpoint)
+	return wire.BatchEndpoint(endpoint)
 }
 
 func (c Config) RequestIDHeader(endpoint *url.URL) string {

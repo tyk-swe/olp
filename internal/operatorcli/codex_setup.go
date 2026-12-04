@@ -179,7 +179,7 @@ func (doc codexDocument) matchesPublication(pub codexPublication) bool {
 }
 
 func resolveCodeRouteID(ctx context.Context, client *management.Client, routeRef, projectID string) (string, error) {
-	if ids.Canonical(routeRef) {
+	if ids.Valid(routeRef) {
 		return routeRef, nil
 	}
 	op, ok := management.Lookup("list_code_routes")

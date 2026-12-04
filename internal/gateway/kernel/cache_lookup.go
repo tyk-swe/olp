@@ -34,9 +34,9 @@ type cacheSubject struct {
 }
 
 type cacheAddress struct {
-	space     cache.Space
-	canonical []byte
-	query     string
+	space   cache.Space
+	encoded []byte
+	query   string
 }
 
 type cacheSearch struct {
@@ -198,7 +198,7 @@ func (s *Server) cacheAddress(x *Call, subject cacheSubject) (cacheAddress, bool
 	sum := sha256.Sum256(fingerprint)
 	space := cache.Space{Project: project, Route: x.Route.ID, NamedRoute: x.named().ID, Scope: x.cacheScope(project), Fingerprint: hex.EncodeToString(sum[:])}
 	if c.policy.Mode != "semantic" {
-		return cacheAddress{space: space, canonical: cache.Canonical(subject.document)}, true
+		return cacheAddress{space: space, encoded: cache.Encode(subject.document)}, true
 	}
 	settings, query, ok := semanticInput(subject.document, c.policy.AllowMultiturn)
 	if !ok {
@@ -206,7 +206,7 @@ func (s *Server) cacheAddress(x *Call, subject cacheSubject) (cacheAddress, bool
 	}
 	// Match every non-query setting exactly, including prior conversation.
 	space.Fingerprint = space.Fingerprint + ":" + hexDigest(settings)
-	return cacheAddress{space: space, canonical: append(settings, []byte(query)...), query: query}, true
+	return cacheAddress{space: space, encoded: append(settings, []byte(query)...), query: query}, true
 }
 
 func (x *Call) cacheScope(project string) string {
@@ -297,13 +297,13 @@ func (s *Server) exactCache(ctx context.Context, c *responseCacheCall, address c
 	lookup, cancel := context.WithTimeout(ctx, cacheReadTimeout)
 	defer cancel()
 	if c.controls.NoCache {
-		ticket, err := s.deps.Cache.Begin(lookup, address.space, address.canonical)
+		ticket, err := s.deps.Cache.Begin(lookup, address.space, address.encoded)
 		if err != nil {
 			return cacheSearch{}, err
 		}
 		return cacheSearch{ticket: ticket, reason: usage.CacheLookupRefresh}, nil
 	}
-	ticket, entry, err := s.deps.Cache.Lookup(lookup, address.space, address.canonical, c.controls)
+	ticket, entry, err := s.deps.Cache.Lookup(lookup, address.space, address.encoded, c.controls)
 	return cacheSearch{ticket: ticket, entry: entry}, err
 }
 

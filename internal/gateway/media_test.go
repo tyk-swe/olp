@@ -222,7 +222,7 @@ func onePixelPNG(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-func mediaCanonicalJSON(raw []byte, upstream string) (json.RawMessage, bool) {
+func normalizeMediaJSON(raw []byte, upstream string) (json.RawMessage, bool) {
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
 		return nil, false
@@ -274,8 +274,8 @@ func recordMediaRequest(t *testing.T, r *http.Request, upstream string) mediaRec
 		}
 	case len(raw) == 0:
 	default:
-		if canonical, ok := mediaCanonicalJSON(raw, upstream); ok {
-			got.JSON = canonical
+		if normalized, ok := normalizeMediaJSON(raw, upstream); ok {
+			got.JSON = normalized
 		} else {
 			got.Digest = mediaDigest(raw)
 		}
@@ -435,8 +435,8 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 		if err != nil {
 			t.Fatal(err)
 		}
-		canonical, _ := mediaCanonicalJSON(encoded, h.upstream.URL)
-		record.Body = canonical
+		normalized, _ := normalizeMediaJSON(encoded, h.upstream.URL)
+		record.Body = normalized
 	case strings.HasPrefix(mediaType, "text/"):
 		record.Body = strings.ReplaceAll(string(raw), h.upstream.URL, "{upstream}")
 	default:

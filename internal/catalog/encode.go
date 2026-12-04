@@ -29,8 +29,8 @@ func Encode(c *Catalog) ([]byte, error) {
 	return signing.EncodeDocument(normalized)
 }
 
-// Canonical decodes, validates and re-encodes a catalog document.
-func Canonical(document []byte) ([]byte, error) {
+// Format decodes, validates and re-encodes a catalog document.
+func Format(document []byte) ([]byte, error) {
 	c, err := Decode(document)
 	if err != nil {
 		return nil, err

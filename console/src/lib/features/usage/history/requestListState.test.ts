@@ -57,7 +57,7 @@ describe('request history filters', () => {
     expect(
       requestState(new URLSearchParams(requestSearch(state.applied))).applied
     ).toEqual(state.applied);
-    expect(requestUrl.canonical(source)).toBe(requestSearch(state.applied));
+    expect(requestUrl.search(source)).toBe(requestSearch(state.applied));
   });
 
   it('retains invalid shared-link input for correction', () => {
@@ -66,7 +66,7 @@ describe('request history filters', () => {
 
     expect(state.startedAfter).toBe('not-a-time');
     expect(requestProblem(state, true)).toContain('Started after');
-    expect(requestUrl.canonical(source)).toBeNull();
+    expect(requestUrl.search(source)).toBeNull();
   });
 
   it.each([

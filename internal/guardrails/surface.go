@@ -163,15 +163,15 @@ func (s *Surface) add(v oif.Value, pointer string, role Role, kind SegmentKind, 
 		text = v.Raw()
 	}
 	if !isText || kind == ToolCall {
-		text = canonicalJSON(text)
+		text = unescapeJSON(text)
 	}
 	s.Segments = append(s.Segments, Segment{ID: "s" + strconv.Itoa(len(s.Segments)), Text: text, Role: role, Kind: kind, ToolName: name, ToolCallID: callID, Untrusted: kind == ToolResult && name == ""})
 	s.slots = append(s.slots, surfaceSlot{pointer: pointer, rawJSON: !isText})
 }
 
-// canonicalJSON decodes escape sequences so text detectors see tool
+// unescapeJSON decodes escape sequences so text detectors see tool
 // arguments as written. UseNumber keeps native integers and decimals.
-func canonicalJSON(text string) string {
+func unescapeJSON(text string) string {
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()
 	var value any

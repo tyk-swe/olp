@@ -7,6 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/retainedapi"
@@ -19,11 +20,11 @@ func (s *Server) RetainedSubmissionDigest(endpoint retainedapi.Endpoint, slug st
 	if digester == nil {
 		return nil, fault.ServerError(503, "authority_unavailable", "Resource submission identity is unavailable.")
 	}
-	canonical, err := CanonicalBatchJSON(body)
+	normalized, err := httpwire.NormalizeJSON(body)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
-	return digester.Digest(secrets.RetainedSubmissionDigest, endpoint.Operation+"\x00"+endpoint.Kind+"\x00"+slug+"\x00"+string(canonical)), nil
+	return digester.Digest(secrets.RetainedSubmissionDigest, endpoint.Operation+"\x00"+endpoint.Kind+"\x00"+slug+"\x00"+string(normalized)), nil
 }
 
 func RetainedAffinity(resource *resources.Resource, p *Pin, route *routing.Route) bool {

@@ -55,12 +55,12 @@ func ApplyWireHeaderCasing(headers http.Header, wireMap map[string]string) {
 	if headers == nil || len(wireMap) == 0 {
 		return
 	}
-	for canonical, wire := range wireMap {
-		values, ok := headers[canonical]
+	for headerKey, wire := range wireMap {
+		values, ok := headers[headerKey]
 		if !ok {
 			continue
 		}
-		delete(headers, canonical)
+		delete(headers, headerKey)
 		headers[wire] = values
 	}
 }

@@ -56,7 +56,7 @@ func parsePool(e contract.ConfigurationCodePool, accounts []Account) (Pool, erro
 func poolAccounts(e contract.ConfigurationCodePool, accounts []Account) (map[string]int64, error) {
 	weights := maps.Collect(func(yield func(string, int64) bool) {
 		for ref, weight := range e.Accounts {
-			if !yield(canonical(ref), int64(weight)) {
+			if !yield(parseAccountID(ref), int64(weight)) {
 				return
 			}
 		}
@@ -70,7 +70,7 @@ func poolAccounts(e contract.ConfigurationCodePool, accounts []Account) (map[str
 	return weights, nil
 }
 
-func canonical(ref string) string {
+func parseAccountID(ref string) string {
 	id, err := ids.Parse(ref)
 	if err != nil {
 		return ""

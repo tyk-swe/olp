@@ -334,7 +334,7 @@ func (r vertexReader) readObject(ctx context.Context, target Target, bucket stri
 }
 
 func parseVertexLine(line []byte, object gcsObject, number int64, model string) (batches.Result, error) {
-	evidence, err := canonicalJSON(line)
+	evidence, err := normalizeJSON(line)
 	if err != nil {
 		return batches.Result{}, ErrProviderConflict
 	}

@@ -100,7 +100,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	submission, e := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
 		Kind: resources.KindAnthropicBatch, Adapter: connectors.BatchAnthropic, Surface: batches.SurfaceAnthropic,
 		Operation: wire.LineGeneration, Window: 24 * time.Hour, Expected: &expected,
-		Submission: batches.AnthropicSubmission{}, Source: source, Canonical: source.Bytes(), Effective: translated,
+		Submission: batches.AnthropicSubmission{}, Source: source, Body: source.Bytes(), Effective: translated,
 	})
 	if e != nil {
 		s.kernel.Refuse(x, w, e)

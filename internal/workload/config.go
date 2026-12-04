@@ -82,7 +82,7 @@ func (c Config) Validate() error {
 			return bad
 		}
 		names[m.Name] = true
-		if !ids.CanonicalOrNil(m.ProjectID) {
+		if !ids.ValidOrNil(m.ProjectID) {
 			return bad
 		}
 		if !unique(m.RouteGroups, 0, 64, 100) || !unique(m.Scopes, 1, len(scopes), 32) {
@@ -106,7 +106,7 @@ func (c Config) Validate() error {
 				return bad
 			}
 			for _, raw := range allowed {
-				if !ids.Canonical(raw) {
+				if !ids.Valid(raw) {
 					return bad
 				}
 			}

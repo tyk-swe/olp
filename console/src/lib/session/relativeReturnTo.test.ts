@@ -45,7 +45,7 @@ describe('post-login return paths', () => {
     }
   );
 
-  it('limits the byte length of both submitted and canonical paths', () => {
+  it('limits the byte length of both submitted and resolved paths', () => {
     const allowed = `/${'a'.repeat(2047)}`;
 
     expect(relativeReturnTo(allowed, origin)).toBe(allowed);

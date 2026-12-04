@@ -49,7 +49,7 @@ func ValidateRevisions(values []Revision) error {
 	seen := map[string]bool{}
 	current := map[string]bool{}
 	for _, v := range values {
-		if !ids.Canonical(v.ID) || !ids.Canonical(v.PublicationID) || seen[v.ID] || v.ProjectID != v.Definition.ProjectID || v.Digest != DraftDigest(v.Definition) {
+		if !ids.Valid(v.ID) || !ids.Valid(v.PublicationID) || seen[v.ID] || v.ProjectID != v.Definition.ProjectID || v.Digest != DraftDigest(v.Definition) {
 			return fmt.Errorf("invalid published agent revision")
 		}
 		seen[v.ID] = true

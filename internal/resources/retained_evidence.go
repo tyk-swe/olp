@@ -242,18 +242,18 @@ func evidenceDigest(v any) (string, error) {
 }
 
 func retainedObservationDigest(o RetainedObservation) (string, error) {
-	canonical := RetainedObservation{
+	prepared := RetainedObservation{
 		Lines:            slices.Clone(o.Lines),
 		RemoteTerminated: o.RemoteTerminated,
 		CoverageComplete: o.CoverageComplete,
 	}
-	for i, line := range canonical.Lines {
+	for i, line := range prepared.Lines {
 		if normalized, err := normalizeRetainedEvidence(line); err == nil {
-			canonical.Lines[i] = normalized
+			prepared.Lines[i] = normalized
 		}
 	}
-	slices.SortFunc(canonical.Lines, compareEvidenceLines)
-	return evidenceDigest(canonical)
+	slices.SortFunc(prepared.Lines, compareEvidenceLines)
+	return evidenceDigest(prepared)
 }
 
 func sameJSON(a, b []byte) bool {

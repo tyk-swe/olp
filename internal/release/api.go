@@ -50,7 +50,7 @@ func (a *API) listDelegations(r *http.Request, p authz.Principal) (httpkit.Reply
 		return httpkit.Reply{}, projectErr
 	}
 	delegation := r.URL.Query().Get("delegation_id")
-	if delegation != "" && !ids.Canonical(delegation) {
+	if delegation != "" && !ids.Valid(delegation) {
 		return httpkit.Reply{}, problem.Invalid("delegation_id", "Use a canonical delegation UUID.")
 	}
 	records, recordsErr := delegationRecords(r.Context(), a.server.Pool, a.server.Auth, delegationFilter{principal: p, page: page, project: project, delegation: delegation})
