@@ -3,6 +3,7 @@ package kernel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -17,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/usage"
 )
 
 type DuplexPeer = duplexrelay.Peer
@@ -152,6 +154,113 @@ func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint str
 func (s *Server) EndRelay(x *Call) {
 	fact := x.LastAttemptFact()
 	fact.Duration = s.Now().Sub(fact.StartedAt)
+}
+
+func (x *Call) MarkLastAttemptUncertain(class string) {
+	fact := x.LastAttemptFact()
+	if fact == nil {
+		return
+	}
+	fact.Class, fact.BillingUncertain = class, true
+	if fact.Interaction != nil {
+		fact.Interaction.UpstreamState = upstream.Unknown
+	}
+}
+
+func (s *Server) ReauthorizeDuplexSession(ctx context.Context, x *Call, token string, p *Pin) (string, error) {
+	check := s.CheckSessionAuthority(ctx, x, token, x.Authority().ID, p)
+	switch check.Status {
+	case SessionAuthorized:
+		return "", nil
+	case SessionBudgetChanged:
+		return "consumption budget changed", duplexrelay.ErrAuthority
+	default:
+		return "authority revoked", duplexrelay.ErrAuthority
+	}
+}
+
+type DuplexRelayFaults struct {
+	Incomplete     *fault.Error
+	ProviderError  *fault.Error
+	Protocol       *fault.Error
+	ClientProtocol *fault.Error
+	Authority      *fault.Error
+}
+
+func FinishDuplexRelay(x *Call, usageRecord *wire.Usage, usageComplete bool, relayErr error, faults DuplexRelayFaults) (int, *Outcome) {
+	class, cancelled := classifyDuplexRelayError(x.Strict(), relayErr)
+	recordDuplexRelayFact(x.LastAttemptFact(), usageRecord, usageComplete, relayErr, class)
+	if relayErr == nil {
+		if x.Strict() {
+			return http.StatusSwitchingProtocols, &Outcome{Committed: true}
+		}
+		return http.StatusOK, &Outcome{Committed: true}
+	}
+	x.Failure = faults.Incomplete
+	if !x.Strict() {
+		return http.StatusBadGateway, nil
+	}
+	switch {
+	case errors.Is(relayErr, duplexrelay.ErrProviderError):
+		x.Failure = faults.ProviderError
+	case errors.Is(relayErr, duplexrelay.ErrProtocol):
+		x.Failure = faults.Protocol
+	case errors.Is(relayErr, duplexrelay.ErrClientProtocol):
+		x.Failure = faults.ClientProtocol
+	case errors.Is(relayErr, duplexrelay.ErrAuthority):
+		x.Failure = faults.Authority
+	case class == ClassCancelled:
+		x.Failure = ClassFailure(ClassCancelled)
+	case class == ClassTimeout:
+		x.Failure = ClassFailure(ClassTimeout)
+	}
+	return http.StatusSwitchingProtocols, &Outcome{Err: x.Failure, Committed: true, Cancelled: cancelled}
+}
+
+func classifyDuplexRelayError(strict bool, relayErr error) (string, bool) {
+	if !strict || relayErr == nil {
+		return ClassProtocol, false
+	}
+	switch {
+	case errors.Is(relayErr, duplexrelay.ErrProviderError):
+		return ClassUpstreamServer, false
+	case errors.Is(relayErr, duplexrelay.ErrClientClosed), errors.Is(relayErr, context.Canceled):
+		return ClassCancelled, true
+	case errors.Is(relayErr, duplexrelay.ErrClientProtocol), errors.Is(relayErr, duplexrelay.ErrProtocol):
+		return ClassProtocol, false
+	case errors.Is(relayErr, duplexrelay.ErrAuthority):
+		return ClassCredential, false
+	case errors.Is(relayErr, context.DeadlineExceeded):
+		return ClassTimeout, false
+	default:
+		return ClassAmbiguous, false
+	}
+}
+
+func recordDuplexRelayFact(fact *events.AttemptFact, usageRecord *wire.Usage, usageComplete bool, relayErr error, class string) {
+	if fact == nil {
+		return
+	}
+	fact.Usage = usageRecord
+	if usageRecord != nil {
+		fact.UsageObserved, fact.UsageComplete, fact.BillingUncertain = true, usageComplete && relayErr == nil, !usageComplete || relayErr != nil
+	} else {
+		fact.UsageComplete, fact.BillingUncertain = false, true
+	}
+	if relayErr != nil {
+		fact.Class = class
+		if fact.Interaction != nil {
+			if errors.Is(relayErr, duplexrelay.ErrProviderError) {
+				fact.Interaction.UpstreamState = upstream.Terminal
+			} else {
+				fact.Interaction.UpstreamState = upstream.Unknown
+			}
+		}
+		return
+	}
+	if fact.Interaction != nil {
+		fact.Interaction.UpstreamState, fact.Interaction.ClientState = upstream.Terminal, usage.ClientTerminal
+	}
 }
 
 func upstreamResponseError(resp *http.Response) *wire.UpstreamError {

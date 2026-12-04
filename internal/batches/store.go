@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -84,8 +84,7 @@ func (s *Store) BeginSubmission(ctx context.Context, intent Intent) error {
 		b.ProviderRevisionID, b.TargetID, b.SlotID, b.CredentialID, intent.Surface, intent.SubmissionDigest,
 		intent.LineOperation, template, StateSubmitting, intent.ExpectedResults, submission,
 		intent.Submission.Source(), intent.CreatorDeadline, intent.CloseAfter)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "batch_settlements_submission_identity" {
+	if database.IsUniqueViolation(err, "batch_settlements_submission_identity") {
 		return ErrSubmissionInFlight
 	}
 	if err != nil {

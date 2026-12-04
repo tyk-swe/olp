@@ -14,8 +14,10 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
 
 type DurableLedger struct {
@@ -29,10 +31,25 @@ func NewDurableLedger(pool *pgxpool.Pool, store *debits.Store, syncer *debits.Sy
 	return &DurableLedger{pool: pool, store: store, syncer: syncer, auth: auth}
 }
 
-func (l *DurableLedger) currency(ctx context.Context) (string, error) {
-	var currency string
-	err := l.pool.QueryRow(ctx, `SELECT COALESCE((SELECT btrim(currency) FROM olp.pricing_currency WHERE singleton),'USD')`).Scan(&currency)
-	return currency, err
+var errRepeatCall = errors.New("mcp repeat call")
+
+func (l *DurableLedger) prepareStepTx(ctx context.Context, tx pgx.Tx, in ReserveInput, reservation *Reservation, intent debits.Intent, boundaries keyauthority.CostBoundaries) error {
+	if in.RunID == "" {
+		if err := runs.StartRunTx(ctx, tx, l.auth, in.Authority, reservation.RunID, "tools", in.ToolsetID, in.ToolsetRevisionID); err != nil {
+			return err
+		}
+	}
+	if err := runs.EnsureBoundaryAccountsTx(ctx, tx, in.Authority, boundaries); err != nil {
+		return err
+	}
+	state, err := runs.PrepareStepTx(ctx, tx, in.Authority, intent, in.Ordinal, boundaries.Owners())
+	if err != nil {
+		return err
+	}
+	if state != debits.Prepared {
+		return debits.ErrState
+	}
+	return nil
 }
 
 func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveResult, error) {
@@ -46,12 +63,11 @@ func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveRe
 	if !boundaries.Resolved {
 		return ReserveResult{}, debits.ErrAuthority
 	}
-	owners := boundaries.Owners()
 	bound := "0"
 	if in.UnitPrice != nil {
 		bound = *in.UnitPrice
 	}
-	currency, err := l.currency(ctx)
+	currency, err := pricebook.InstallationCurrency(ctx, l.pool)
 	if err != nil || currency == "" {
 		return ReserveResult{}, debits.ErrAuthority
 	}
@@ -86,34 +102,25 @@ func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveRe
 		}
 		return ReserveResult{}, ErrUnpricedToolCall
 	}
-	tx, err := l.pool.Begin(ctx)
-	if err != nil {
-		return ReserveResult{}, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if in.RunID == "" {
-		if err = runs.StartRunTx(ctx, tx, l.auth, in.Authority, reservation.RunID, "tools", in.ToolsetID, in.ToolsetRevisionID); err != nil {
-			return ReserveResult{}, err
+	var repeat *RetainedCall
+	err = database.WithTx(ctx, l.pool, func(tx pgx.Tx) error {
+		if err := l.prepareStepTx(ctx, tx, in, reservation, intent, boundaries); err != nil {
+			return err
 		}
-	}
-	if err = runs.EnsureBoundaryAccountsTx(ctx, tx, in.Authority, boundaries); err != nil {
-		return ReserveResult{}, err
-	}
-	state, err := runs.PrepareStepTx(ctx, tx, in.Authority, intent, in.Ordinal, owners)
-	if err != nil {
-		return ReserveResult{}, err
-	}
-	if state != debits.Prepared {
-		return ReserveResult{}, debits.ErrState
-	}
-	repeat, err := claimCallTx(ctx, tx, in, reservation)
-	if err != nil {
-		return ReserveResult{}, err
-	}
-	if repeat != nil {
+		found, err := claimCallTx(ctx, tx, in, reservation)
+		if err != nil {
+			return err
+		}
+		if found != nil {
+			repeat = found
+			return errRepeatCall
+		}
+		return nil
+	})
+	if errors.Is(err, errRepeatCall) {
 		return ReserveResult{Repeat: repeat}, nil
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err != nil {
 		return ReserveResult{}, err
 	}
 	if err = l.syncer.Admit(ctx, reservation.DispatchID, reservation.ClaimID, boundaries.Admissions()); err != nil {
@@ -142,35 +149,18 @@ func reservationCurrency(reservation *Reservation) *string {
 }
 
 func (l *DurableLedger) recordRefusedUnpriced(ctx context.Context, in ReserveInput, reservation *Reservation, intent debits.Intent, boundaries keyauthority.CostBoundaries) error {
-	tx, err := l.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if in.RunID == "" {
-		if err = runs.StartRunTx(ctx, tx, l.auth, in.Authority, reservation.RunID, "tools", in.ToolsetID, in.ToolsetRevisionID); err != nil {
+	if err := database.WithTx(ctx, l.pool, func(tx pgx.Tx) error {
+		if err := l.prepareStepTx(ctx, tx, in, reservation, intent, boundaries); err != nil {
 			return err
 		}
-	}
-	if err = runs.EnsureBoundaryAccountsTx(ctx, tx, in.Authority, boundaries); err != nil {
+		now := time.Now().UTC()
+		_, err := tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,agent_principal_id,member_principal_id,delegation_pair_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'refused_unpriced',false,$12,$12,NULL,'unpriced',$13,NULLIF($14,'')::uuid,NULLIF($15,'')::uuid,NULLIF($16,''))`,
+			reservation.AttemptID, reservation.DispatchID, reservation.APIKeyID, reservation.ProjectID,
+			reservation.ToolsetID, reservation.ToolsetRevisionID, in.ServerID, in.ServerRevisionID,
+			reservation.ToolAlias, reservation.InputDigest, reservation.CallDigest, now,
+			reservationCurrency(reservation), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest)
 		return err
-	}
-	state, err := runs.PrepareStepTx(ctx, tx, in.Authority, intent, in.Ordinal, boundaries.Owners())
-	if err != nil {
-		return err
-	}
-	if state != debits.Prepared {
-		return debits.ErrState
-	}
-	now := time.Now().UTC()
-	if _, err = tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,agent_principal_id,member_principal_id,delegation_pair_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'refused_unpriced',false,$12,$12,NULL,'unpriced',$13,NULLIF($14,'')::uuid,NULLIF($15,'')::uuid,NULLIF($16,''))`,
-		reservation.AttemptID, reservation.DispatchID, reservation.APIKeyID, reservation.ProjectID,
-		reservation.ToolsetID, reservation.ToolsetRevisionID, in.ServerID, in.ServerRevisionID,
-		reservation.ToolAlias, reservation.InputDigest, reservation.CallDigest, now,
-		reservationCurrency(reservation), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest); err != nil {
-		return err
-	}
-	if err = tx.Commit(ctx); err != nil {
+	}); err != nil {
 		return err
 	}
 	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

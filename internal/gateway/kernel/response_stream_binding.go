@@ -59,7 +59,11 @@ func (s *Server) observeStreamResponseEvent(ctx context.Context, x *Call, fact *
 	if !lifecycle {
 		return nil
 	}
-	response, present := event.Source().Root().Lookup("response")
+	return s.observeStreamResponseObservation(ctx, x, fact, event.Source(), observation)
+}
+
+func (s *Server) observeStreamResponseObservation(ctx context.Context, x *Call, fact *events.AttemptFact, doc oif.Document, observation openai.ResponseUsageObservation) error {
+	response, present := doc.Root().Lookup("response")
 	if !present || response.Kind() == oif.Null {
 		if x.Strict() {
 			return errResponseMapping
@@ -129,7 +133,7 @@ func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *even
 	if err != nil {
 		return nil, errResponseMapping
 	}
-	_, lifecycle, err := openai.ObserveResponseEventUsage(nativeEvent)
+	observation, lifecycle, err := openai.ObserveResponseEventUsage(nativeEvent)
 	if err != nil {
 		return nil, errResponseMapping
 	}
@@ -137,18 +141,14 @@ func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *even
 		return frame, nil
 	}
 	if observe {
-		if err := s.observeStreamResponseEvent(ctx, x, fact, nativeEvent); err != nil {
+		if err := s.observeStreamResponseObservation(ctx, x, fact, doc, observation); err != nil {
 			return nil, err
 		}
 	}
 	response, present := doc.Root().Lookup("response")
 	if !present || response.Kind() == oif.Null {
-		if x.Strict() {
-			if kind, found := doc.Root().Lookup("type"); found {
-				if name, valid := kind.Text(); valid && (name == "response.created" || name == "response.in_progress" || name == "response.queued") {
-					return nil, errResponseMapping
-				}
-			}
+		if x.Strict() && isResponseLifecycleIdentityRequired(doc) {
+			return nil, errResponseMapping
 		}
 		return frame, nil
 	}
@@ -165,47 +165,27 @@ func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *even
 	if !ok {
 		return nil, &responseLocalRefusal{cause: errResponseMapping}
 	}
-	encoded, err := json.Marshal(local)
-	if err != nil {
-		return nil, errResponseMapping
-	}
-	var mapped oif.Document
+	projection := ResponseProjection{UpstreamID: upstreamID, LocalID: local, Route: x.Route.Slug}
 	if x.Strict() {
-		projection := ResponseProjection{UpstreamID: upstreamID, LocalID: local, Route: x.Route.Slug}
 		if previous := x.previousResponse(); previous != nil {
 			projection.PreviousUpstream, projection.PreviousLocal = previous.UpstreamID, previous.ID
 		}
-		mapped, err = projection.project(doc, "/response")
-	} else {
-		changes := []oif.Change{{Pointer: "/response/id", Value: string(encoded), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"}}
-		if previous, present := response.Lookup("previous_response_id"); present {
-			if upstream, valid := previous.Text(); valid && upstream != "" {
-				value := "null"
-				commitCtx, stopCommit := ResourceCommitContext(ctx)
-				if local := s.PreviousResponseLocal(commitCtx, responseNativeIdentity(x, fact, ""), x.pin, upstream); local != "" {
-					value = QuotedResponseID(local)
-				}
-				stopCommit()
-				changes = append(changes, oif.Change{Pointer: "/response/previous_response_id", Value: value, Origin: oif.ResourceBinding, Reason: "owner-scoped prior response"})
-			}
-		}
-		mapped, err = oif.Apply(doc, changes)
-		if err != nil {
+	}
+	mapped, err := projectResponseEventDocument(doc, response, projection, x.Strict(), func(upstream string) string {
+		commitCtx, stopCommit := ResourceCommitContext(ctx)
+		defer stopCommit()
+		return s.PreviousResponseLocal(commitCtx, responseNativeIdentity(x, fact, ""), x.pin, upstream)
+	})
+	if err != nil {
+		if !x.Strict() {
 			return nil, &responseLocalRefusal{cause: err}
 		}
-	}
-	if err != nil {
 		if _, local := errors.AsType[*responseLocalRefusal](err); local {
 			return nil, err
 		}
 		return nil, errResponseMapping
 	}
-	body := mapped.Bytes()
-	out := make([]byte, 0, i+7+len(body)+2)
-	out = append(out, frame[:i+7]...)
-	out = append(out, body...)
-	out = append(out, '\n', '\n')
-	return out, nil
+	return spliceSSEFrame(frame, i+7, mapped.Bytes()), nil
 }
 
 func (s *Server) putStreamResponse(ctx context.Context, x *Call, fact *events.AttemptFact, upstreamID, state string, response oif.Value) (*resources.Resource, error) {

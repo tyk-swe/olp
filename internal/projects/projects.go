@@ -2,7 +2,6 @@ package projects
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/tyk-swe/olp/internal/identity"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -53,8 +51,7 @@ func (s *Server) project(r *http.Request, principal authz.Principal) (httpkit.Re
 }
 
 func duplicateName(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "projects_name"
+	return database.IsUniqueViolation(err, "projects_name")
 }
 
 func (s *Server) createProject(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

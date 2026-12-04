@@ -7,6 +7,7 @@ import {
   type Component
 } from 'svelte';
 import { json, route, serve } from '#lib/session/test/transport.js';
+import { authLifecycle } from '#lib/session/lifecycle.js';
 import { eventually } from '#test/eventually.js';
 import { mountState, setFieldValue } from '#test/mount.js';
 import { listApiKeys } from '#lib/domain/api-keys/api.js';
@@ -461,5 +462,59 @@ describe('playground composer', () => {
     await eventually(() => expect(simulateRouting).toHaveBeenCalledTimes(2));
     expect(signals.length).toBe(2);
     expect(signals[1]).toBeInstanceOf(AbortSignal);
+  });
+
+  it('aborts in-flight streams and clears playground output when the principal changes', async () => {
+    listPublishedRoutes();
+    const listeners: Array<() => void> = [];
+    vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation(
+      (listener) => {
+        listeners.push(listener);
+        return () => {};
+      }
+    );
+    const pending = Promise.withResolvers<Response>();
+    let streamSignal: AbortSignal | undefined;
+    serve((request) => {
+      streamSignal = request.signal;
+      return pending.promise;
+    });
+    vi.mocked(simulateRouting).mockResolvedValue([
+      {
+        eligible: true,
+        priority: 1,
+        provider_id: 'provider-a',
+        strategy: 'weighted',
+        target_id: 'target-a',
+        upstream_model: 'model-a'
+      }
+    ]);
+    const state = playground();
+    state.model = publishedRoute.slug;
+    state.input = 'Hello';
+    await eventually(() =>
+      expect(state.selectedRoute?.slug).toBe(publishedRoute.slug)
+    );
+    flushSync();
+    state.toggleStream(true);
+    await eventually(() => expect(state.streamCheck).toBe('ok'));
+
+    const run = state.submit(submitEvent());
+    await eventually(() => expect(streamSignal).toBeDefined());
+
+    for (const notify of listeners) notify();
+    expect(streamSignal?.aborted).toBe(true);
+    expect(state.streaming).toBe(false);
+    expect(state.completedRequest).toBeNull();
+    expect(state.streamText).toBe('');
+
+    pending.resolve(
+      new Response('event: done\ndata: {}\n\n', {
+        headers: { 'Content-Type': 'text/event-stream' }
+      })
+    );
+    await run;
+    expect(state.streamDone).toBeNull();
+    expect(state.streamText).toBe('');
   });
 });

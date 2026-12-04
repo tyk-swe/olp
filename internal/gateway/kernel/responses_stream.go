@@ -41,10 +41,8 @@ func ProjectStoredResponseFrame(frame []byte, projection ResponseProjection, str
 	}
 	response, present := doc.Root().Lookup("response")
 	if !present {
-		if kind, found := doc.Root().Lookup("type"); found {
-			if name, valid := kind.Text(); valid && (name == "response.created" || name == "response.in_progress" || name == "response.queued") {
-				return nil, nil, errors.New("response lifecycle event has no resource identity")
-			}
+		if isResponseLifecycleIdentityRequired(doc) {
+			return nil, nil, errors.New("response lifecycle event has no resource identity")
 		}
 		return frame, nil, nil
 	}
@@ -56,33 +54,51 @@ func ProjectStoredResponseFrame(frame []byte, projection ResponseProjection, str
 	if !present || !valid || identity != projection.UpstreamID {
 		return nil, nil, errors.New("response stream changed resource identity")
 	}
-	var mapped oif.Document
-	if strict {
-		mapped, err = projection.project(doc, "/response")
-	} else {
-		local, _ := json.Marshal(projection.LocalID)
-		changes := []oif.Change{{Pointer: "/response/id", Value: string(local), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"}}
-		if prior, present := response.Lookup("previous_response_id"); present {
-			if upstream, valid := prior.Text(); valid && upstream != "" {
-				value := "null"
-				if previous != nil {
-					if mappedID := previous(upstream); mappedID != "" {
-						value = QuotedResponseID(mappedID)
-					}
-				}
-				changes = append(changes, oif.Change{Pointer: "/response/previous_response_id", Value: value, Origin: oif.ResourceBinding, Reason: "owner-scoped prior response"})
-			}
-		}
-		mapped, err = oif.Apply(doc, changes)
-	}
+	mapped, err := projectResponseEventDocument(doc, response, projection, strict, previous)
 	if err != nil {
 		return nil, &observation, err
 	}
-	out := make([]byte, 0, i+7+mapped.Len()+2)
-	out = append(out, frame[:i+7]...)
-	out = append(out, mapped.Bytes()...)
+	return spliceSSEFrame(frame, i+7, mapped.Bytes()), &observation, nil
+}
+
+func isResponseLifecycleIdentityRequired(doc oif.Document) bool {
+	kind, found := doc.Root().Lookup("type")
+	if !found {
+		return false
+	}
+	name, valid := kind.Text()
+	return valid && (name == "response.created" || name == "response.in_progress" || name == "response.queued")
+}
+
+func projectResponseEventDocument(doc oif.Document, response oif.Value, projection ResponseProjection, strict bool, previous func(string) string) (oif.Document, error) {
+	if strict {
+		return projection.project(doc, "/response")
+	}
+	local, err := json.Marshal(projection.LocalID)
+	if err != nil {
+		return oif.Document{}, err
+	}
+	changes := []oif.Change{{Pointer: "/response/id", Value: string(local), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"}}
+	if prior, present := response.Lookup("previous_response_id"); present {
+		if upstream, valid := prior.Text(); valid && upstream != "" {
+			value := "null"
+			if previous != nil {
+				if mappedID := previous(upstream); mappedID != "" {
+					value = QuotedResponseID(mappedID)
+				}
+			}
+			changes = append(changes, oif.Change{Pointer: "/response/previous_response_id", Value: value, Origin: oif.ResourceBinding, Reason: "owner-scoped prior response"})
+		}
+	}
+	return oif.Apply(doc, changes)
+}
+
+func spliceSSEFrame(frame []byte, payloadOffset int, body []byte) []byte {
+	out := make([]byte, 0, payloadOffset+len(body)+2)
+	out = append(out, frame[:payloadOffset]...)
+	out = append(out, body...)
 	out = append(out, '\n', '\n')
-	return out, &observation, nil
+	return out
 }
 
 func RedactFailedResponseFrame(frame []byte, credentials egress.Sensitive) ([]byte, error) {

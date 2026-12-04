@@ -85,24 +85,63 @@ type priceRates struct {
 	windows    []parsedWindow
 }
 
-func parseRateSet(dst *rateSet, input, cached, cacheWrite, cacheWrite5m, cacheWrite1h, output,
-	audioInput, cachedAudioInput, audioOutput, imageInput, cachedImageInput, imageOutput *string) bool {
+type tokenRates struct {
+	input, cached, cacheWrite, cacheWrite5m, cacheWrite1h, output *string
+	audioInput, cachedAudioInput, audioOutput                     *string
+	imageInput, cachedImageInput, imageOutput                     *string
+}
+
+func (p *Price) tokenRates() tokenRates {
+	return tokenRates{
+		input:            p.InputPerMillion,
+		cached:           p.CachedInputPerMillion,
+		cacheWrite:       p.CacheWriteInputPerMillion,
+		cacheWrite5m:     p.CacheWrite5MInputPerMillion,
+		cacheWrite1h:     p.CacheWrite1HInputPerMillion,
+		output:           p.OutputPerMillion,
+		audioInput:       p.AudioInputPerMillion,
+		cachedAudioInput: p.CachedAudioInputPerMillion,
+		audioOutput:      p.AudioOutputPerMillion,
+		imageInput:       p.ImageInputPerMillion,
+		cachedImageInput: p.CachedImageInputPerMillion,
+		imageOutput:      p.ImageOutputPerMillion,
+	}
+}
+
+func (t PriceTier) tokenRates() tokenRates {
+	return tokenRates{
+		input:            t.InputPerMillion,
+		cached:           t.CachedInputPerMillion,
+		cacheWrite:       t.CacheWriteInputPerMillion,
+		cacheWrite5m:     t.CacheWrite5MInputPerMillion,
+		cacheWrite1h:     t.CacheWrite1HInputPerMillion,
+		output:           t.OutputPerMillion,
+		audioInput:       t.AudioInputPerMillion,
+		cachedAudioInput: t.CachedAudioInputPerMillion,
+		audioOutput:      t.AudioOutputPerMillion,
+		imageInput:       t.ImageInputPerMillion,
+		cachedImageInput: t.CachedImageInputPerMillion,
+		imageOutput:      t.ImageOutputPerMillion,
+	}
+}
+
+func parseRateSet(dst *rateSet, rates tokenRates) bool {
 	for _, field := range [...]struct {
 		text *string
 		into **big.Int
 	}{
-		{input, &dst.input},
-		{cached, &dst.cached},
-		{cacheWrite, &dst.cacheWrite},
-		{cacheWrite5m, &dst.cacheWrite5m},
-		{cacheWrite1h, &dst.cacheWrite1h},
-		{output, &dst.output},
-		{audioInput, &dst.audioInput},
-		{cachedAudioInput, &dst.cachedAudioInput},
-		{audioOutput, &dst.audioOutput},
-		{imageInput, &dst.imageInput},
-		{cachedImageInput, &dst.cachedImageInput},
-		{imageOutput, &dst.imageOutput},
+		{rates.input, &dst.input},
+		{rates.cached, &dst.cached},
+		{rates.cacheWrite, &dst.cacheWrite},
+		{rates.cacheWrite5m, &dst.cacheWrite5m},
+		{rates.cacheWrite1h, &dst.cacheWrite1h},
+		{rates.output, &dst.output},
+		{rates.audioInput, &dst.audioInput},
+		{rates.cachedAudioInput, &dst.cachedAudioInput},
+		{rates.audioOutput, &dst.audioOutput},
+		{rates.imageInput, &dst.imageInput},
+		{rates.cachedImageInput, &dst.cachedImageInput},
+		{rates.imageOutput, &dst.imageOutput},
 	} {
 		if field.text == nil {
 			continue
@@ -134,10 +173,7 @@ func parseRates(p *Price) *priceRates {
 			return fail()
 		}
 	}
-	if !parseRateSet(&r.rateSet, p.InputPerMillion, p.CachedInputPerMillion, p.CacheWriteInputPerMillion,
-		p.CacheWrite5MInputPerMillion, p.CacheWrite1HInputPerMillion, p.OutputPerMillion,
-		p.AudioInputPerMillion, p.CachedAudioInputPerMillion, p.AudioOutputPerMillion,
-		p.ImageInputPerMillion, p.CachedImageInputPerMillion, p.ImageOutputPerMillion) {
+	if !parseRateSet(&r.rateSet, p.tokenRates()) {
 		return fail()
 	}
 	for _, field := range [...]struct {
@@ -169,10 +205,7 @@ func parseRates(p *Price) *priceRates {
 	}
 	for _, tier := range p.Tiers {
 		parsed := parsedTier{above: tier.AboveInputTokens}
-		if !parseRateSet(&parsed.rates, tier.InputPerMillion, tier.CachedInputPerMillion, tier.CacheWriteInputPerMillion,
-			tier.CacheWrite5MInputPerMillion, tier.CacheWrite1HInputPerMillion, tier.OutputPerMillion,
-			tier.AudioInputPerMillion, tier.CachedAudioInputPerMillion, tier.AudioOutputPerMillion,
-			tier.ImageInputPerMillion, tier.CachedImageInputPerMillion, tier.ImageOutputPerMillion) {
+		if !parseRateSet(&parsed.rates, tier.tokenRates()) {
 			return fail()
 		}
 		r.tiers = append(r.tiers, parsed)

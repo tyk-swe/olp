@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -150,7 +151,7 @@ func (in *request) validate(streaming bool) error {
 	}
 	for i, tool := range in.Tools {
 		if strings.TrimSpace(tool.Name) == "" || len(tool.InputSchema) == 0 {
-			return problem.Invalid("tools", "tool "+string(rune('0'+min(i, 9)))+" needs a name and an input_schema")
+			return problem.Invalid("tools", "tool "+strconv.Itoa(i)+" needs a name and an input_schema")
 		}
 	}
 	if f := in.ResponseFormat; f != nil {

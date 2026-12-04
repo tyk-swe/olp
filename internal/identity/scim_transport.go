@@ -8,12 +8,12 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/scim"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type scimErrorResponse struct {
@@ -116,7 +116,7 @@ func scimFailureFor(err error) (scimFailure, bool) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return scimFailure{404, "", "The resource was not found."}, true
 	}
-	if e, ok := errors.AsType[*pgconn.PgError](err); ok && e.Code == "23505" {
+	if database.IsUniqueViolation(err) {
 		return scimFailure{409, "uniqueness", "An identity or group already uses this value."}, true
 	}
 	return scimFailure{503, "", "The SCIM operation is temporarily unavailable."}, false

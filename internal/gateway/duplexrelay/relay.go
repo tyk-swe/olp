@@ -3,8 +3,10 @@ package duplexrelay
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -12,7 +14,17 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/panics"
+)
+
+var (
+	ErrProviderError  = errors.New("duplex provider reported an error")
+	ErrIncomplete     = errors.New("duplex provider closed with work in flight")
+	ErrClientClosed   = errors.New("duplex client closed with work in flight")
+	ErrProtocol       = errors.New("duplex provider protocol violation")
+	ErrClientProtocol = errors.New("duplex client protocol violation")
+	ErrAuthority      = errors.New("duplex authority revoked")
 )
 
 type Peer interface {
@@ -273,4 +285,14 @@ func RealtimeUpgrade(r *http.Request) bool {
 	}
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")))
 	return err == nil && len(key) == 16
+}
+
+func ValidateWebSocketEndpoint(policy *egress.Policy, endpoint string) error {
+	check := strings.Replace(strings.Replace(endpoint, "wss://", "https://", 1), "ws://", "http://", 1)
+	if parsed, err := url.Parse(check); err == nil {
+		parsed.RawQuery, parsed.Fragment = "", ""
+		check = parsed.String()
+	}
+	_, err := policy.ValidateEndpoint(check)
+	return err
 }

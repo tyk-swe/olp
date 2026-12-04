@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -27,12 +25,7 @@ func (s surface) duplexDial(ctx context.Context, x *kernel.Call, p *kernel.Pin, 
 		if err != nil {
 			return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The duplex profile cannot address this model.")
 		}
-		check := strings.Replace(strings.Replace(endpoint, "wss://", "https://", 1), "ws://", "http://", 1)
-		if parsed, parseErr := url.Parse(check); parseErr == nil {
-			parsed.RawQuery = ""
-			check = parsed.String()
-		}
-		if _, err := s.kernel.Egress.ValidateEndpoint(check); err != nil {
+		if err := duplexrelay.ValidateWebSocketEndpoint(s.kernel.Egress, endpoint); err != nil {
 			return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The duplex provider address is not permitted.")
 		}
 		dialCtx, cancel := context.WithCancel(ctx)
@@ -118,15 +111,7 @@ func (st *duplexRelay) onProviderFrame(kind websocket.MessageType, payload []byt
 }
 
 func (st *duplexRelay) reauthorize(ctx context.Context) (string, error) {
-	check := st.kernel.CheckSessionAuthority(ctx, st.x, st.token, st.x.Authority().ID, st.p)
-	switch check.Status {
-	case kernel.SessionAuthorized:
-		return "", nil
-	case kernel.SessionBudgetChanged:
-		return "consumption budget changed", errDuplexAuthority
-	default:
-		return "authority revoked", errDuplexAuthority
-	}
+	return st.kernel.ReauthorizeDuplexSession(ctx, st.x, st.token, st.p)
 }
 
 func (st *duplexRelay) resolveClose(first duplexrelay.Result) (websocket.StatusCode, error) {

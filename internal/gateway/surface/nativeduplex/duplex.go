@@ -262,16 +262,16 @@ func (t turn) dispatchSetup(ctx context.Context, client *websocket.Conn, p *kern
 	}
 	t.x.MarkDispatched()
 	if err := duplexrelay.WriteFrame(ctx, upstream, websocket.MessageText, bound); err != nil {
-		markFactUncertain(t.x, kernel.ClassAmbiguous)
+		t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 		return upstream, nil, &closeError{fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The duplex setup outcome is unknown."), code: websocket.StatusInternalError, reason: "setup uncertain"}
 	}
 	if template.SetupAck() {
 		if ackErr := awaitSetupAck(ctx, upstream, client, observer, p.Timeout()); ackErr != nil {
 			if errors.Is(ackErr, errDuplexProtocol) {
-				markFactUncertain(t.x, kernel.ClassProtocol)
+				t.x.MarkLastAttemptUncertain(kernel.ClassProtocol)
 				return upstream, nil, &closeError{fault: fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The duplex provider sent an invalid setup acknowledgement."), code: websocket.StatusInternalError, reason: "setup uncertain"}
 			}
-			markFactUncertain(t.x, kernel.ClassAmbiguous)
+			t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 			return upstream, nil, &closeError{fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The duplex provider did not acknowledge setup."), code: websocket.StatusInternalError, reason: "setup uncertain"}
 		}
 	}
@@ -292,71 +292,13 @@ func (t turn) acceptClient() (*websocket.Conn, *fault.Error) {
 }
 
 func (t turn) finishRelay(usageRecord *wire.Usage, usageComplete bool, relayErr error) {
-	x := t.x
-	class := kernel.ClassProtocol
-	cancelled := false
-	if x.Strict() && relayErr != nil {
-		class = kernel.ClassAmbiguous
-		switch {
-		case errors.Is(relayErr, errDuplexProviderError):
-			class = kernel.ClassUpstreamServer
-		case errors.Is(relayErr, errDuplexClientProtocol), errors.Is(relayErr, errDuplexProtocol):
-			class = kernel.ClassProtocol
-		case errors.Is(relayErr, errDuplexAuthority):
-			class = kernel.ClassCredential
-		case errors.Is(relayErr, errDuplexClientClosed), errors.Is(relayErr, context.Canceled):
-			class, cancelled = kernel.ClassCancelled, true
-		case errors.Is(relayErr, context.DeadlineExceeded):
-			class = kernel.ClassTimeout
-		}
-	}
-	if fact := x.LastAttemptFact(); fact != nil {
-		fact.Usage = usageRecord
-		if usageRecord != nil {
-			fact.UsageObserved, fact.UsageComplete, fact.BillingUncertain = true, usageComplete && relayErr == nil, !usageComplete || relayErr != nil
-		} else {
-			fact.UsageComplete, fact.BillingUncertain = false, true
-		}
-		if relayErr != nil {
-			fact.Class = class
-			if fact.Interaction != nil {
-				if errors.Is(relayErr, errDuplexProviderError) {
-					fact.Interaction.UpstreamState = acceptance.Terminal
-				} else {
-					fact.Interaction.UpstreamState = acceptance.Unknown
-				}
-			}
-		} else if fact.Interaction != nil {
-			fact.Interaction.UpstreamState, fact.Interaction.ClientState = acceptance.Terminal, usage.ClientTerminal
-		}
-	}
-	if relayErr == nil {
-		t.end.status, t.end.out = http.StatusOK, &kernel.Outcome{Committed: true}
-		if x.Strict() {
-			t.end.status = http.StatusSwitchingProtocols
-		}
-		return
-	}
-	x.Failure, t.end.status = fault.ServerError(http.StatusBadGateway, "duplex_incomplete", "The duplex session ended without a complete transport contract."), http.StatusBadGateway
-	if !x.Strict() {
-		return
-	}
-	switch {
-	case errors.Is(relayErr, errDuplexProviderError):
-		x.Failure = fault.ServerError(http.StatusBadGateway, "duplex_provider_error", "The duplex provider reported an error.")
-	case errors.Is(relayErr, errDuplexProtocol):
-		x.Failure = fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The duplex provider sent an invalid frame.")
-	case errors.Is(relayErr, errDuplexClientProtocol):
-		x.Failure = fault.InvalidRequest("invalid_duplex_frame", "The duplex client sent an invalid frame.", nil)
-	case errors.Is(relayErr, errDuplexAuthority):
-		x.Failure = fault.PermissionError("key_revoked", "The duplex session no longer has route authority.")
-	case class == kernel.ClassCancelled:
-		x.Failure = kernel.ClassFailure(kernel.ClassCancelled)
-	case class == kernel.ClassTimeout:
-		x.Failure = kernel.ClassFailure(kernel.ClassTimeout)
-	}
-	t.end.status = http.StatusSwitchingProtocols
-	t.end.out = &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: cancelled}
+	t.end.status, t.end.out = kernel.FinishDuplexRelay(t.x, usageRecord, usageComplete, relayErr, kernel.DuplexRelayFaults{
+		Incomplete:     fault.ServerError(http.StatusBadGateway, "duplex_incomplete", "The duplex session ended without a complete transport contract."),
+		ProviderError:  fault.ServerError(http.StatusBadGateway, "duplex_provider_error", "The duplex provider reported an error."),
+		Protocol:       fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The duplex provider sent an invalid frame."),
+		ClientProtocol: fault.InvalidRequest("invalid_duplex_frame", "The duplex client sent an invalid frame.", nil),
+		Authority:      fault.PermissionError("key_revoked", "The duplex session no longer has route authority."),
+	})
 }
 
 func awaitSetupAck(ctx context.Context, upstream, client kernel.DuplexPeer, observer *duplex.Observer, timeout time.Duration) error {
@@ -374,15 +316,4 @@ func awaitSetupAck(ctx context.Context, upstream, client kernel.DuplexPeer, obse
 		return errDuplexProtocol
 	}
 	return duplexrelay.WriteFrame(ctx, client, kind, ack)
-}
-
-func markFactUncertain(x *kernel.Call, class string) {
-	fact := x.LastAttemptFact()
-	if fact == nil {
-		return
-	}
-	fact.Class, fact.BillingUncertain = class, true
-	if fact.Interaction != nil {
-		fact.Interaction.UpstreamState = acceptance.Unknown
-	}
 }

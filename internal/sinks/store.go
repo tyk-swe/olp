@@ -3,11 +3,9 @@ package sinks
 import (
 	"context"
 	"crypto/subtle"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -93,8 +91,7 @@ func markRetired(ctx context.Context, tx pgx.Tx, id, etag string) error {
 }
 
 func nameTaken(err error) error {
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "23505" {
+	if database.IsUniqueViolation(err) {
 		return problem.Fail(409, "sink_name_exists", "Use a unique active sink name inside its scope.")
 	}
 	return err

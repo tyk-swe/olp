@@ -16,7 +16,9 @@ import (
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	limitdebits "github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
 
 type Store struct {
@@ -58,31 +60,28 @@ func (l *Store) reserve(ctx context.Context, authority keyauthority.Authority, r
 		return reservation{}, limitdebits.ErrAuthority
 	}
 	res := newReservation(revision.Definition.Agent.MessagePrice)
-	var currency string
-	if err := l.pool.QueryRow(ctx, `SELECT COALESCE((SELECT btrim(currency) FROM olp.pricing_currency WHERE singleton),'USD')`).Scan(&currency); err != nil || currency == "" {
+	currency, err := pricebook.InstallationCurrency(ctx, l.pool)
+	if err != nil || currency == "" {
 		return reservation{}, limitdebits.ErrAuthority
 	}
 	price := revision.Definition.Agent.MessagePrice
 	intent := limitdebits.Intent{ID: res.DispatchID, APIKeyID: authority.ID, ProjectID: *authority.ProjectID, RunID: res.RunID, StepID: res.StepID, Kind: limitdebits.KindAgent, ClaimID: res.ClaimID, Currency: currency, CostBound: price, ChargeBound: price, PreparedUntil: time.Now().Add(90 * time.Second), Affinity: limitdebits.Affinity{ReleaseID: releaseID, RevisionID: revision.ID, PricingRevisionID: revision.Definition.Agent.PricingRevisionID}}
-	tx, err := l.pool.Begin(ctx)
-	if err != nil {
-		return reservation{}, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := runs.StartRunTx(ctx, tx, l.auth, authority, res.RunID, "agents", revision.PublicationID, revision.ID); err != nil {
-		return reservation{}, err
-	}
-	if err := runs.EnsureBoundaryAccountsTx(ctx, tx, authority, boundaries); err != nil {
-		return reservation{}, err
-	}
-	state, err := runs.PrepareStepTx(ctx, tx, authority, intent, 0, boundaries.Owners())
-	if err != nil {
-		return reservation{}, err
-	}
-	if state != limitdebits.Prepared {
-		return reservation{}, limitdebits.ErrState
-	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := database.WithTx(ctx, l.pool, func(tx pgx.Tx) error {
+		if err := runs.StartRunTx(ctx, tx, l.auth, authority, res.RunID, "agents", revision.PublicationID, revision.ID); err != nil {
+			return err
+		}
+		if err := runs.EnsureBoundaryAccountsTx(ctx, tx, authority, boundaries); err != nil {
+			return err
+		}
+		state, err := runs.PrepareStepTx(ctx, tx, authority, intent, 0, boundaries.Owners())
+		if err != nil {
+			return err
+		}
+		if state != limitdebits.Prepared {
+			return limitdebits.ErrState
+		}
+		return nil
+	}); err != nil {
 		return reservation{}, err
 	}
 	if err := l.syncer.Admit(ctx, res.DispatchID, res.ClaimID, boundaries.Admissions()); err != nil {

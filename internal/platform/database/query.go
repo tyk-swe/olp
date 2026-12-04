@@ -5,10 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
+
+const rollbackTimeout = 5 * time.Second
 
 type Pagination struct {
 	Limit  int
@@ -20,6 +26,62 @@ func NotFoundOr(err error) error {
 		return problem.NotFound
 	}
 	return err
+}
+
+func IsUniqueViolation(err error, constraints ...string) bool {
+	return isSQLState(err, "23505", constraints...)
+}
+
+func IsForeignKeyViolation(err error, constraints ...string) bool {
+	return isSQLState(err, "23503", constraints...)
+}
+
+func isSQLState(err error, code string, constraints ...string) bool {
+	pg, ok := errors.AsType[*pgconn.PgError](err)
+	if !ok || pg.Code != code {
+		return false
+	}
+	return len(constraints) == 0 || slices.Contains(constraints, pg.ConstraintName)
+}
+
+func WithTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
+	_, err := WithTxValue(ctx, pool, func(tx pgx.Tx) (struct{}, error) {
+		return struct{}{}, fn(tx)
+	})
+	return err
+}
+
+func WithTxValue[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) (T, error)) (T, error) {
+	var zero T
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return zero, err
+	}
+	defer rollbackTx(ctx, tx)
+	value, err := fn(tx)
+	if err != nil {
+		return zero, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return zero, err
+	}
+	return value, nil
+}
+
+func WithReadTxValue[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) (T, error)) (T, error) {
+	var zero T
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return zero, err
+	}
+	defer rollbackTx(ctx, tx)
+	return fn(tx)
+}
+
+func rollbackTx(ctx context.Context, tx pgx.Tx) {
+	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	_ = tx.Rollback(rollbackCtx)
 }
 
 func QueryJSON(ctx context.Context, db Queryer, sql string, args ...any) ([]map[string]any, error) {

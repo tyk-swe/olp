@@ -1,5 +1,6 @@
 import { createMutation, createQuery } from '@tanstack/svelte-query';
 import { onDestroy } from 'svelte';
+import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { readResult } from '#lib/editing/result.js';
 import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
 import { routeQueries } from '#lib/domain/routes/queries.js';
@@ -75,6 +76,7 @@ export class PlaygroundState {
   private streamCheckAbort: AbortController | null = null;
   private streamCheckTimer: ReturnType<typeof setTimeout> | undefined;
   private streamCheckSerial = 0;
+  private capturePrincipal: () => () => boolean;
   temperature = $state('');
   maxOutputTokens = $state('');
   toolsJson = $state(defaultToolsJson);
@@ -201,6 +203,7 @@ export class PlaygroundState {
       this.setStreamStatus('unknown', streamVerifyFailed);
       return;
     }
+    const isCurrent = this.capturePrincipal();
     const controller = new AbortController();
     this.streamCheckAbort = controller;
     this.streamCheck = 'checking';
@@ -216,7 +219,12 @@ export class PlaygroundState {
       )
     );
     if (this.streamCheckAbort === controller) this.streamCheckAbort = null;
-    if (serial !== this.streamCheckSerial || controller.signal.aborted) return;
+    if (
+      !isCurrent() ||
+      serial !== this.streamCheckSerial ||
+      controller.signal.aborted
+    )
+      return;
     if (!result.ok) {
       this.setStreamStatus('unknown', streamVerifyFailed);
       return;
@@ -285,9 +293,11 @@ export class PlaygroundState {
       this.simulationError = input.error;
       return;
     }
+    const isCurrent = this.capturePrincipal();
     const result = await readResult(() =>
       this.simulation.mutateAsync(input.value)
     );
+    if (!isCurrent()) return;
     if (!result.ok) {
       this.simulationError = errorMessage(
         result.error,
@@ -299,6 +309,7 @@ export class PlaygroundState {
   };
 
   private async runStream(request: PlaygroundRequest) {
+    const isCurrent = this.capturePrincipal();
     const abort = new AbortController();
     this.streamAbort = abort;
     this.resetOutput();
@@ -310,13 +321,16 @@ export class PlaygroundState {
         request,
         {
           frame: (frame) => {
+            if (!isCurrent()) return;
             this.streamText += frame;
           },
           done: (meta) => {
+            if (!isCurrent()) return;
             terminal = true;
             this.streamDone = meta;
           },
           error: (problem) => {
+            if (!isCurrent()) return;
             terminal = true;
             this.streamProblem =
               problem.message ?? 'The playground stream failed.';
@@ -325,6 +339,8 @@ export class PlaygroundState {
         abort.signal
       )
     );
+    if (this.streamAbort === abort) this.streamAbort = null;
+    if (!isCurrent()) return;
     if (!result.ok) {
       if (!abortError(result.error)) {
         this.streamProblem = errorMessage(
@@ -336,7 +352,6 @@ export class PlaygroundState {
       this.streamProblem = 'The stream ended before completion.';
     }
     this.streaming = false;
-    this.streamAbort = null;
   }
 
   submit = async (event: SubmitEvent) => {
@@ -383,13 +398,31 @@ export class PlaygroundState {
       await this.runStream(built.value);
       return;
     }
+    const isCurrent = this.capturePrincipal();
     const result = await readResult(() =>
       this.mutation.mutateAsync(built.value)
     );
+    if (!isCurrent()) {
+      this.mutation.reset();
+      return;
+    }
     if (!result.ok) this.validationError = '';
   };
 
   constructor() {
+    this.capturePrincipal = usePrincipalLifetime(() => {
+      this.resetStreamCheck();
+      this.streamAbort?.abort();
+      this.streamAbort = null;
+      this.streaming = false;
+      this.resetOutput();
+      this.completedRequest = null;
+      this.validationError = '';
+      this.simulation.reset();
+      this.simulationError = '';
+      this.inspectedInputs = '';
+    });
+
     $effect(() => {
       void this.model;
       void this.surface;

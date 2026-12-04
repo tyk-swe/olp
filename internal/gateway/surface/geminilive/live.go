@@ -2,10 +2,8 @@ package geminilive
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -29,12 +27,12 @@ const liveSession = time.Hour
 const livePing = 30 * time.Second
 
 var (
-	errLiveProviderError  = errors.New("Gemini Live provider reported an error")
-	errLiveIncomplete     = errors.New("Gemini Live provider closed with work in flight")
-	errLiveClientClosed   = errors.New("Gemini Live client closed with work in flight")
-	errLiveProtocol       = errors.New("Gemini Live provider protocol violation")
-	errLiveClientProtocol = errors.New("Gemini Live client protocol violation")
-	errLiveAuthority      = errors.New("Gemini Live authority revoked")
+	errLiveProviderError  = duplexrelay.ErrProviderError
+	errLiveIncomplete     = duplexrelay.ErrIncomplete
+	errLiveClientClosed   = duplexrelay.ErrClientClosed
+	errLiveProtocol       = duplexrelay.ErrProtocol
+	errLiveClientProtocol = duplexrelay.ErrClientProtocol
+	errLiveAuthority      = duplexrelay.ErrAuthority
 )
 
 type closeError struct {
@@ -222,8 +220,7 @@ func (t liveTurn) dispatchSetup(ctx context.Context, cancel context.CancelFunc, 
 	if err != nil {
 		return nil, policyClose(fault.ServerError(http.StatusBadGateway, "upstream_error", "The Live profile cannot address this model."), "profile unavailable")
 	}
-	check := strings.Replace(strings.Replace(endpoint, "wss://", "https://", 1), "ws://", "http://", 1)
-	if _, err := t.kernel.Egress.ValidateEndpoint(check); err != nil {
+	if err := duplexrelay.ValidateWebSocketEndpoint(t.kernel.Egress, endpoint); err != nil {
 		return nil, policyClose(fault.ServerError(http.StatusBadGateway, "upstream_error", "The Live provider address is not permitted."), "provider unavailable")
 	}
 	bound, err := setup.BindModel(p.Provider.Connector().Model(p.Model))
@@ -241,7 +238,7 @@ func (t liveTurn) dispatchSetup(ctx context.Context, cancel context.CancelFunc, 
 	// owns one Attempt and never selects another provider after that boundary.
 	t.x.MarkDispatched()
 	if err := duplexrelay.WriteFrame(ctx, upstream, websocket.MessageText, bound); err != nil {
-		markFactUncertain(t.x, kernel.ClassAmbiguous)
+		t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 		return upstream, &closeError{fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The Live setup outcome is unknown."), code: websocket.StatusInternalError, reason: "setup uncertain"}
 	}
 	if ce := t.awaitAck(ctx, client, upstream, p, limit); ce != nil {
@@ -255,7 +252,7 @@ func (t liveTurn) awaitAck(ctx context.Context, client, upstream *websocket.Conn
 	ackType, ack, err := upstream.Read(ackCtx)
 	stopAck()
 	if err != nil {
-		markFactUncertain(t.x, kernel.ClassAmbiguous)
+		t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 		return &closeError{fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The Live provider did not acknowledge setup."), code: websocket.StatusInternalError, reason: "setup uncertain"}
 	}
 	if ackType != websocket.MessageText || geminilifecycle.ValidateLiveServerFrame(ack, int(limit)) != nil {
@@ -286,82 +283,11 @@ func (t liveTurn) awaitAck(ctx context.Context, client, upstream *websocket.Conn
 }
 
 func (t liveTurn) finishRelay(usageRecord *wire.Usage, usageComplete bool, relayErr error) {
-	x := t.x
-	class := kernel.ClassProtocol
-	cancelled := false
-	if x.Strict() && relayErr != nil {
-		class = kernel.ClassAmbiguous
-		switch {
-		case errors.Is(relayErr, errLiveProviderError):
-			class = kernel.ClassUpstreamServer
-		case errors.Is(relayErr, errLiveClientClosed):
-			class, cancelled = kernel.ClassCancelled, true
-		case errors.Is(relayErr, errLiveClientProtocol), errors.Is(relayErr, errLiveProtocol):
-			class = kernel.ClassProtocol
-		case errors.Is(relayErr, errLiveAuthority):
-			class = kernel.ClassCredential
-		case errors.Is(relayErr, context.Canceled):
-			class, cancelled = kernel.ClassCancelled, true
-		case errors.Is(relayErr, context.DeadlineExceeded):
-			class = kernel.ClassTimeout
-		}
-	}
-	if fact := x.LastAttemptFact(); fact != nil {
-		fact.Usage = usageRecord
-		if usageRecord != nil {
-			fact.UsageObserved, fact.UsageComplete, fact.BillingUncertain = true, usageComplete && relayErr == nil, !usageComplete || relayErr != nil
-		} else {
-			fact.UsageComplete, fact.BillingUncertain = false, true
-		}
-		if relayErr != nil {
-			fact.Class = class
-			if fact.Interaction != nil {
-				if errors.Is(relayErr, errLiveProviderError) {
-					fact.Interaction.UpstreamState = acceptance.Terminal
-				} else {
-					fact.Interaction.UpstreamState = acceptance.Unknown
-				}
-			}
-		} else if fact.Interaction != nil {
-			fact.Interaction.UpstreamState, fact.Interaction.ClientState = acceptance.Terminal, usage.ClientTerminal
-		}
-	}
-	if relayErr == nil {
-		t.end.status, t.end.out = http.StatusOK, &kernel.Outcome{Committed: true}
-		if x.Strict() {
-			t.end.status = http.StatusSwitchingProtocols
-		}
-		return
-	}
-	x.Failure, t.end.status = fault.ServerError(http.StatusBadGateway, "live_incomplete", "The Live session ended without a complete transport contract."), http.StatusBadGateway
-	if !x.Strict() {
-		return
-	}
-	switch {
-	case errors.Is(relayErr, errLiveProviderError):
-		x.Failure = fault.ServerError(http.StatusBadGateway, "live_provider_error", "The Live provider reported an error.")
-	case errors.Is(relayErr, errLiveProtocol):
-		x.Failure = fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Live provider sent an invalid frame.")
-	case errors.Is(relayErr, errLiveClientProtocol):
-		x.Failure = fault.InvalidRequest("invalid_live_frame", "The Live client sent an invalid frame.", nil)
-	case errors.Is(relayErr, errLiveAuthority):
-		x.Failure = fault.PermissionError("key_revoked", "The Live session no longer has route authority.")
-	case class == kernel.ClassCancelled:
-		x.Failure = kernel.ClassFailure(kernel.ClassCancelled)
-	case class == kernel.ClassTimeout:
-		x.Failure = kernel.ClassFailure(kernel.ClassTimeout)
-	}
-	t.end.status = http.StatusSwitchingProtocols
-	t.end.out = &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: cancelled}
-}
-
-func markFactUncertain(x *kernel.Call, class string) {
-	fact := x.LastAttemptFact()
-	if fact == nil {
-		return
-	}
-	fact.Class, fact.BillingUncertain = class, true
-	if fact.Interaction != nil {
-		fact.Interaction.UpstreamState = acceptance.Unknown
-	}
+	t.end.status, t.end.out = kernel.FinishDuplexRelay(t.x, usageRecord, usageComplete, relayErr, kernel.DuplexRelayFaults{
+		Incomplete:     fault.ServerError(http.StatusBadGateway, "live_incomplete", "The Live session ended without a complete transport contract."),
+		ProviderError:  fault.ServerError(http.StatusBadGateway, "live_provider_error", "The Live provider reported an error."),
+		Protocol:       fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Live provider sent an invalid frame."),
+		ClientProtocol: fault.InvalidRequest("invalid_live_frame", "The Live client sent an invalid frame.", nil),
+		Authority:      fault.PermissionError("key_revoked", "The Live session no longer has route authority."),
+	})
 }

@@ -2,16 +2,15 @@ package retrieval
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
@@ -165,8 +164,7 @@ func changeable(r *http.Request, current Binding) error {
 
 func publish(ctx context.Context, tx pgx.Tx, actor string, current *Binding, in Input) (Binding, error) {
 	next, err := Save(ctx, tx, actor, current, in)
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "23505" {
+	if database.IsUniqueViolation(err) {
 		return Binding{}, problem.Fail(409, "retrieval_binding_exists", "Choose an unused binding name in this project.")
 	}
 	if err != nil {

@@ -226,12 +226,7 @@ func (s *Server) SettlementTemplate(x *Call, p *Pin, surface, lineOperation stri
 	if inputs == nil || now.Sub(inputs.RefreshedAt) > routinginputs.PerformanceMaxAge {
 		return nil, errors.New("batch pricing inputs are unavailable or stale")
 	}
-	attemptCount, attemptVendor, routingInputs := x.attemptCount, x.attemptVendor, x.routingInputs
-	fact := s.newFact(x, p.attempt, p.Slot, 1, &p.Provider)
-	x.attemptCount, x.attemptVendor, x.routingInputs = attemptCount, attemptVendor, routingInputs
-	pricing := callPricing{cardPinned: x.cardPinned, cardRev: x.cardRev, routingInputs: inputs}
-	fact.CardRev, _ = pricing.resolveCardRevision(x.authority.ProjectID, x.request.release.Snapshot(), p.Provider.ID, x.Route, now)
-	fact.StartedAt = now
+	fact := s.buildFact(x, p.attempt, p.Slot, 1, now, inputs, &p.Provider)
 	fact.Status = http.StatusOK
 	fact.Class = ClassSuccess
 	fact.Committed = true

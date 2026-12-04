@@ -2,7 +2,18 @@ package protocols
 
 import (
 	"testing"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
+
+func parseBedrockUsageForTest(raw string) (*wire.Usage, error) {
+	doc, err := oif.ParseJSON([]byte(raw), oif.Limits{MaxBytes: len(raw)})
+	if err != nil {
+		return nil, err
+	}
+	return bedrockUsageValue(doc.Root())
+}
 
 func TestBedrockCacheUsageValidation(t *testing.T) {
 	for _, tc := range []struct{ name, usage string }{
@@ -19,7 +30,7 @@ func TestBedrockCacheUsageValidation(t *testing.T) {
 		{"detail sum overflow", `{"inputTokens":10,"outputTokens":2,"cacheWriteInputTokens":10,"cacheDetails":[{"ttl":"5m","inputTokens":9223372036854775807},{"ttl":"1h","inputTokens":9223372036854775807}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := bedrockUsage([]byte(tc.usage)); err == nil {
+			if _, err := parseBedrockUsageForTest(tc.usage); err == nil {
 				t.Fatalf("accepted %s", tc.name)
 			}
 		})
@@ -41,7 +52,7 @@ func TestBedrockConverseUsageAccounting(t *testing.T) {
 		{"input not reported", `{"outputTokens":5,"totalTokens":5}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			usage, err := bedrockUsage([]byte(tc.usage))
+			usage, err := parseBedrockUsageForTest(tc.usage)
 			if tc.want == "" {
 				if err == nil {
 					t.Fatalf("accepted %s", tc.usage)

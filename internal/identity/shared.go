@@ -19,15 +19,7 @@ type sessionAuth struct {
 }
 
 func withPoolTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return database.WithTx(ctx, pool, fn)
 }
 
 func admitAuth(s *access.Server, r *http.Request, action, target string) error {

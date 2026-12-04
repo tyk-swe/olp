@@ -63,6 +63,14 @@ func DecodeUnique(r *http.Request, destination any, limit int64) error {
 	if err != nil || int64(len(data)) > limit {
 		return problem.Fail(400, "invalid_json", "The request body exceeds this operation's bounded JSON contract.")
 	}
+	if err := ValidateUnique(data, destination, limit); err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(data))
+	return DecodeJSON(r, destination)
+}
+
+func ValidateUnique(data []byte, destination any, limit int64) error {
 	document, err := oif.ParseJSON(data, oif.Limits{MaxBytes: int(limit), MaxDepth: 128, MaxNodes: 1 << 20})
 	if err != nil {
 		return problem.Fail(400, "invalid_json", "Configuration must contain one valid, unambiguous JSON document within its structural limits.")
@@ -70,8 +78,7 @@ func DecodeUnique(r *http.Request, destination any, limit int64) error {
 	if err := validateMembers(document.Root(), reflect.TypeOf(destination), ""); err != nil {
 		return problem.Fail(400, "invalid_json", "Configuration members must use their declared names and types; reset a default by removing it, not by replacing its definition with null.")
 	}
-	r.Body = io.NopCloser(bytes.NewReader(data))
-	return DecodeJSON(r, destination)
+	return nil
 }
 
 // Go's JSON decoder accepts case-insensitive field aliases and scalar null as a

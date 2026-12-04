@@ -11,7 +11,6 @@
   import { formatDate } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { readResult } from '#lib/editing/result.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import BillingImportFields from './BillingImportFields.svelte';
 
@@ -62,6 +61,7 @@
   const saveMutation = useMutation<BillingField>();
   const runMutation = useMutation();
   const removal = useAction();
+  const reloadAction = useAction();
   const queryClient = useQueryClient();
   const billing = createQuery(() => ({
     queryKey: providerKeys.billingImport(provider.id),
@@ -71,22 +71,21 @@
 
   let form = $state(newBillingImportForm());
   let section = $state<HTMLElement>();
-  let reloading = $state(false);
-  let reloadError = $state('');
   let initialized = $state(false);
 
-  const captureOwner = usePrincipalLifetime(() => {
+  usePrincipalLifetime(() => {
     Object.assign(form, newBillingImportForm());
-    reloading = false;
-    reloadError = '';
     initialized = false;
   });
 
   const busy = $derived(
-    saveMutation.busy || runMutation.busy || removal.busy || reloading
+    saveMutation.busy || runMutation.busy || removal.busy || reloadAction.busy
   );
   const error = $derived(
-    saveMutation.error || runMutation.error || removal.error || reloadError
+    saveMutation.error ||
+      runMutation.error ||
+      removal.error ||
+      reloadAction.error
   );
   const conflicted = $derived(saveMutation.conflict || removal.conflict);
 
@@ -139,35 +138,24 @@
 
   async function reload() {
     if (busy) return;
-    const isCurrent = captureOwner();
-    reloading = true;
-    reloadError = '';
-    const result = await readResult(() => billing.refetch());
-    if (!isCurrent()) return;
-    reloading = false;
-    if (!result.ok) {
-      reloadError = errorMessage(
-        result.error,
-        'The billing import could not be reloaded.'
-      );
-      return;
-    }
-    if (result.value.error) {
-      reloadError = errorMessage(
-        result.value.error,
-        'The billing import could not be reloaded.'
-      );
-      return;
-    }
-    hydrateBillingImport(result.value.data ?? null, form);
-    form.adminKey = '';
-    form.awsAuthMode = 'static';
-    form.accessKeyId = form.secretAccessKey = form.sessionToken = '';
-    form.replaceCredential = false;
-    form.authMode = '';
-    form.tenantId = form.clientId = form.clientSecret = '';
-    saveMutation.reset();
-    removal.reset();
+    await reloadAction.run(
+      () => billing.refetch({ throwOnError: true }),
+      (result) => {
+        hydrateBillingImport(result.data ?? null, form);
+        form.adminKey = '';
+        form.awsAuthMode = 'static';
+        form.accessKeyId = form.secretAccessKey = form.sessionToken = '';
+        form.replaceCredential = false;
+        form.authMode = '';
+        form.tenantId = form.clientId = form.clientSecret = '';
+        saveMutation.reset();
+        removal.reset();
+      },
+      {
+        failure: (cause) =>
+          errorMessage(cause, 'The billing import could not be reloaded.')
+      }
+    );
   }
 
   async function runNow() {

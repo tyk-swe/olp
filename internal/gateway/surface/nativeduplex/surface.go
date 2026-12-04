@@ -1,19 +1,18 @@
 package nativeduplex
 
 import (
-	"errors"
 	"net/http"
 
+	"github.com/tyk-swe/olp/internal/gateway/duplexrelay"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 )
 
 var (
-	errDuplexProviderError  = errors.New("native duplex provider reported an error")
-	errDuplexProtocol       = errors.New("native duplex provider protocol violation")
-	errDuplexClientProtocol = errors.New("native duplex client protocol violation")
-	errDuplexAuthority      = errors.New("native duplex authority revoked")
-	errDuplexClientClosed   = errors.New("native duplex client closed with work in flight")
-	errDuplexIncomplete     = errors.New("native duplex provider closed with work in flight")
+	errDuplexProviderError  = duplexrelay.ErrProviderError
+	errDuplexProtocol       = duplexrelay.ErrProtocol
+	errDuplexClientProtocol = duplexrelay.ErrClientProtocol
+	errDuplexClientClosed   = duplexrelay.ErrClientClosed
+	errDuplexIncomplete     = duplexrelay.ErrIncomplete
 )
 
 type surface struct{ kernel *kernel.Server }

@@ -239,68 +239,12 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 }
 
 func cacheAuthority(a keyauthority.Authority, rates, tokens, budgets bool) keyauthority.Authority {
-	filter := func(p keyauthority.AdmissionLimits) keyauthority.AdmissionLimits {
-		if !rates {
-			p.RequestsPerMinute = nil
-			p.MaxConcurrency = nil
-		}
-		if !tokens {
-			p.TokensPerMinute = nil
-		}
-		if !budgets {
-			p.DailyCostLimit = nil
-			p.WeeklyCostLimit = nil
-			p.MonthlyCostLimit = nil
-		}
-		return p
-	}
-	if a.DelegationAgentLimits != nil {
-		a.DelegationAgentLimits = &keyauthority.DelegationAgentLimits{ID: a.DelegationAgentLimits.ID, LookupID: a.DelegationAgentLimits.LookupID, Limits: filter(a.DelegationAgentLimits.Limits)}
-	}
-	if !rates {
-		a.Policy.RequestsPerMinute = nil
-		a.Policy.MaxConcurrency = nil
-		a.BudgetGroupRPM = nil
-		a.BudgetGroupConcurrency = nil
-	}
-	if !tokens {
-		a.Policy.TokensPerMinute = nil
-		a.BudgetGroupTPM = nil
-	}
-	if !budgets {
-		a.Policy.DailyCostLimit = nil
-		a.Policy.WeeklyCostLimit = nil
-		a.Policy.MonthlyCostLimit = nil
-		a.BudgetGroupDailyCostLimit = nil
-		a.BudgetGroupWeeklyCostLimit = nil
-		a.BudgetGroupMonthlyCostLimit = nil
-		a.InstallationBudget = nil
-		a.OrganizationBudget = nil
-		a.ProjectBudget = nil
-		a.ProjectAttributionBudgets = nil
-	}
-	if a.Policy.RouteLimits != nil {
-		copy := keyauthority.RouteLimits{}
-		for k, p := range a.Policy.RouteLimits {
-			copy[k] = filter(p)
-		}
-		a.Policy.RouteLimits = copy
-	}
-	endUser := func(p *keyauthority.EndUserPolicy) *keyauthority.EndUserPolicy {
-		if p == nil {
-			return nil
-		}
-		out := *p
-		out.Defaults = filter(p.Defaults)
-		out.Overrides = map[string]keyauthority.AdmissionLimits{}
-		for k, v := range p.Overrides {
-			out.Overrides[k] = filter(v)
-		}
-		return &out
-	}
-	a.Policy.EndUserPolicy = endUser(a.Policy.EndUserPolicy)
-	a.ProjectEndUserPolicy = endUser(a.ProjectEndUserPolicy)
-	return a
+	return quota.FilterAuthorityLimits(a, quota.LimitFilter{
+		Requests:    rates,
+		Concurrency: rates,
+		Tokens:      tokens,
+		Budgets:     budgets,
+	})
 }
 
 func hexDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }

@@ -2,14 +2,12 @@ package providers
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -233,7 +231,7 @@ func (s *draftService) deleteProvider(r *http.Request, _ authz.Principal) (httpk
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err = tx.Exec(r.Context(), "DELETE FROM olp.providers WHERE id=$1", id); err != nil {
-			if constraint, ok := errors.AsType[*pgconn.PgError](err); ok && constraint.Code == "23503" {
+			if database.IsForeignKeyViolation(err) {
 				return httpkit.Reply{}, access.Event{}, problem.Fail(409, "provider_in_use", "The provider has dependent resources or retained history.")
 			}
 			return httpkit.Reply{}, access.Event{}, err

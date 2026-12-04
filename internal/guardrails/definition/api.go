@@ -2,13 +2,11 @@ package definition
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -16,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/activation"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
@@ -208,8 +207,7 @@ func (a *API) save(r *http.Request, tx pgx.Tx, p authz.Principal, current *Defin
 		return Definition{}, err
 	}
 	saved, err := Save(ctx, tx, p.UserID(), current, draft)
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "23505" {
+	if database.IsUniqueViolation(err) {
 		return Definition{}, problem.Fail(http.StatusConflict, "guardrail_exists", "Choose an unused guardrail name in this project.")
 	}
 	if err != nil {

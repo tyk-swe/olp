@@ -2,11 +2,9 @@ package registration
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -14,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -138,8 +137,7 @@ func (s *Server) saveChange(ctx context.Context, tx pgx.Tx, actor string, in Inp
 	candidate := definitionFromInput(in, current, catalog, credentialID, signingID, entraID)
 	saved, err := Save(ctx, tx, actor, current, candidate)
 	if err != nil {
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == "23505" {
+		if database.IsUniqueViolation(err) {
 			return registrationChange{}, problem.Fail(409, "mcp_server_exists", "Choose an unused MCP name in this project.")
 		}
 		return registrationChange{}, err
