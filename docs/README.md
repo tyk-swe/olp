@@ -50,9 +50,9 @@ remaining guides cover the implementation contracts behind a change.
 | Task | Guide |
 | --- | --- |
 | Find feature owners and the area guide behind a change | [Architecture](develop/architecture.md) |
-| Follow structure rules and table ownership | [Code structure](develop/code-structure.md) |
+| Follow structure rules | [Code structure](develop/code-structure.md) |
 | Add a management endpoint and keep feature contracts | [Management features](develop/management.md) |
-| Place gateway code and declare its imports | [Gateway packages](develop/gateway-packages.md) |
+| Place gateway code | [Gateway packages](develop/gateway-packages.md) |
 | Follow a request through admission, headers and diagnostics | [Requests and responses](develop/request-path.md) |
 | Change ordinary, code-mode, media or agent execution | [Execution](develop/execution.md) |
 | Change runtime sources, process modes or publication | [Runtime](develop/runtime.md) |

@@ -17,7 +17,7 @@ and arm64. macOS and musl are unqualified.
 | `make setup` | Install modules, the pnpm workspace, the Playwright browser and a local Air watcher, then generate contracts |
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
 | `make check` | Check contract freshness, Go, console, docs, Helm and the unit tier without rewriting tracked files |
-| `make check-go` | Check migration numbers, table ownership, Go formatting, vet, and pinned static analysis |
+| `make check-go` | Check migration numbers, Go formatting, vet, and pinned static analysis |
 | `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
