@@ -182,7 +182,7 @@ func (a *API) uninstall(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	reply, err := access.Remove(a.server, r, digest, a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec Record) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Transact(a.server, r, a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec Record) (httpkit.Reply, access.Event, error) {
 		return a.remove(r, tx, p, rec)
 	})
 	if err == nil {

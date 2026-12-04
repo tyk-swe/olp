@@ -15,6 +15,20 @@ import (
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
+func TestAPIKeyCreationReplaysAfterItsExpiryPasses(t *testing.T) {
+	t.Parallel()
+	s := startService(t)
+	owner := s.Owner()
+	expiry := time.Now().Add(time.Second)
+	body := map[string]any{"name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry.UTC().Format(time.RFC3339Nano)}
+	retry := harness.Idempotent()
+	created := s.Want(owner, "POST", "/api/v1/api-keys", body, retry, http.StatusCreated)
+	time.Sleep(time.Until(expiry) + 100*time.Millisecond)
+	if replayed := s.Want(owner, "POST", "/api/v1/api-keys", body, retry, http.StatusCreated); replayed["id"] != created["id"] {
+		t.Fatalf("retry after expiry created %v, want replay of %v", replayed["id"], created["id"])
+	}
+}
+
 func TestInstallationNotificationDeleteRequiresSettings(t *testing.T) {
 	t.Parallel()
 	s := startService(t)

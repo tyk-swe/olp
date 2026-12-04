@@ -92,6 +92,6 @@ func TestBillingImportJourney(t *testing.T) {
 	if queued["etag"] == enabled["etag"] {
 		t.Fatalf("queueing a run kept etag %v", queued["etag"])
 	}
-	s.Want(owner, "DELETE", path, nil, harness.Idempotent(harness.ETag(queued)), http.StatusNoContent)
+	s.Want(owner, "DELETE", path, nil, harness.ETag(queued), http.StatusNoContent)
 	s.Want(owner, "GET", path, nil, nil, http.StatusNotFound)
 }

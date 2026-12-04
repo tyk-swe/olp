@@ -794,7 +794,7 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	}
 
 	for _, digest := range []string{removed, unused} {
-		res := client.call(t, http.MethodDelete, "/api/v1/plugins/"+digest, `"`+etag+`"`, "", uuid.NewString())
+		res := client.call(t, http.MethodDelete, "/api/v1/plugins/"+digest, `"`+etag+`"`, "", "")
 		if res.status != http.StatusNoContent {
 			t.Fatalf("uninstall %s HTTP %d: %s", digest[:1], res.status, res.body)
 		}

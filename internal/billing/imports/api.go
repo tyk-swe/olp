@@ -160,7 +160,7 @@ func (a *API) remove(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Remove(a.server, r, nil, a.changeable(r.Context(), id), func(tx pgx.Tx, _ authz.Principal, _ provider) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, a.changeable(r.Context(), id), func(tx pgx.Tx, _ authz.Principal, _ provider) (httpkit.Reply, access.Event, error) {
 		existing, found, err := lockRecord(r.Context(), tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

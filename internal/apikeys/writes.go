@@ -112,18 +112,18 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	input.ProjectID = project
-	normalizedInput, err := validateAndNormalizeKey(input, true)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return access.Mutate(a.server, r, normalizedInput, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(r.Context(), tx, p, project)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		return a.insertKey(r, tx, p, normalizedInput)
+		return a.insertKey(r, tx, p, input)
 	})
 }
 
-func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, input keyInput) (httpkit.Reply, access.Event, error) {
+func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput) (httpkit.Reply, access.Event, error) {
+	input, err := validateAndNormalizeKey(requested, true)
+	if err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
 	group, err := budgetGroup(r.Context(), tx, input.BudgetGroupID, input.ProjectID)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
