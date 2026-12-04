@@ -45,12 +45,9 @@ checker rejects values the contract does not have.
 ## API wiring
 
 `apiClient` lives in `#lib/session/client.ts`, which gives the management
-transport its session authentication, and is imported only by API modules and
-tests. Every file named `api.ts` under `src/lib` is an API module, and a new
-one takes that name. The modules that some slices split by resource have other
-names, so `eslint.config.mjs` lists them one by one. API modules hold the
-API-call functions and the schema-derived types they return, while pure helpers
-stay in other modules of the same folder.
+transport its session authentication. A slice usually keeps its API-call
+functions and the schema-derived types they return in an `api.ts` module, while
+pure helpers stay in other modules of the same folder.
 
 Every call is resolved with `unwrap(fetched)`, `unwrapPage(fetched)` or
 `ensureOk(fetched)` from `#lib/management/http.js`, and every query key comes
@@ -59,9 +56,7 @@ The browser reaches the inference gateway only through `gatewayFetch` in
 `#lib/management/gateway.ts`, which omits the session cookie and refuses
 redirects. Writes build their `Idempotency-Key` and `If-Match` headers with
 `ifMatch`, `mutationHeaders` or `createHeaders` from `#lib/management/http.js`.
-ESLint enforces the `apiClient`, `fetch` and header restrictions, and the
-`apiClient` rule lives in `eslint/feature-boundary.mjs` so it holds for any
-spelling of the path.
+ESLint enforces the `fetch` and header restrictions.
 
 ## Feature ownership
 
@@ -108,17 +103,15 @@ new feature folder is for a resource family that no feature owns yet. A
 component with one consumer lives next to that consumer, even when its name
 suggests another feature. A read or a picker that two or more features need goes
 into the [domain layer](#domain-layer). Other code that two features need stays
-in the feature that owns its resource and is exported from that feature's
-`index.ts`. A pure helper that belongs to no resource, such as `shortDigest` in
+in the feature that owns its resource. A pure helper that belongs to no resource, such as `shortDigest` in
 `src/lib/format.ts`, goes into a shared layer. The shell reads branding itself
 because a shared layer cannot import a feature, which is why `settings` owns
-only the branding write. An `index.ts` lists only what other features import,
-so a feature that no other feature imports has none.
+only the branding write.
 
 ## Boundaries
 
 ESLint enforces the structural rules below. `eslint.config.mjs` is their source.
-The first five and the feature order resolve alias and relative imports through
+The first three resolve alias and relative imports through
 `eslint/imports.mjs` in `import` and `export` statements, dynamic imports and
 inline `import('...')` types, in both `.ts` and `.svelte` files.
 
@@ -126,10 +119,6 @@ inline `import('...')` types, in both `.ts` and `.svelte` files.
   `listing/`, `components/`, `domain/` and `shell/`) never import from
   `src/lib/features/`. "Feature ownership" above says where code that two
   features need goes.
-- A shared layer imports only itself and the layers below it. See "Shared
-  layers" below.
-- A feature imports another feature only through that feature's `index.ts`.
-  Add the export there instead of importing one of its files.
 - Nothing under `src/lib` imports from `src/routes`.
 - Only a test file imports a `*.test.ts` file, a `test/` folder, `#test/*`, or
   `console/tests/`. Test files are exempt from these rules, so code that
@@ -147,8 +136,6 @@ inline `import('...')` types, in both `.ts` and `.svelte` files.
 - Test files outside `tests/unit/support/eventually.ts` must use `eventually`
   from `#test/eventually.js` instead of `vi.waitFor` or `vi.waitUntil`, because
   Vitest's 50 ms polling interval slows down the console unit suite.
-- A feature imports only the features listed before it. See "Feature order"
-  below.
 - A `.ts` file holds at most 500 lines of code. Test files and generated files
   are exempt.
 - A function holds at most 100 lines, counting blank lines but not comments.
@@ -156,46 +143,26 @@ inline `import('...')` types, in both `.ts` and `.svelte` files.
 - A binding that is never reassigned is declared with `const`. In a `.svelte`
   file `$props()` and `$derived()` may stay `let`.
 
-### Feature order
-
-The `orderedFeatures` list in `eslint.config.mjs` orders the feature folders,
-and `console/feature-order` (`eslint/feature-order.mjs`) lets a feature import
-only the features listed before it, so a new import cannot close a cycle between
-features. Type-only imports count. When the order forbids an import, move the
-shared part into a shared layer or pass it in. To pass a component in, the page
-under `src/routes/` imports it and hands it to the earlier feature as a prop, as
-`src/routes/(console)/models/+page.svelte` does with `BulkRouteCreation`. A new
-feature goes into the list after every feature it imports, and a feature can
-move within the list when no new violation appears. Test files are exempt.
-Imports between the subfolders of one feature are not checked.
-
 ### Shared layers
 
-The shared layers form one strict order, so no two of them import each other.
-The list runs from the lowest layer to the highest, and a layer imports only
-itself and the layers listed before it.
+The shared layers are the folders under `src/lib` outside `features/`.
 
-1. `src/lib/*.ts` holds pure helpers such as formatting and static data such as
-   the request templates, and imports no other layer.
-2. `management/` is the management API transport, its generated schema and its
-   query and header helpers. It imports `src/lib/*.ts`.
-3. `session/` is the signed-in principal, its permissions and the authenticated
-   `apiClient`. It imports `management/` and below.
-4. `editing/` is the write and concurrent-edit machinery. It imports `session/`
-   and below.
-5. `listing/` is the list filter and page state. It imports `editing/` and
-   below.
-6. `components/` is the generic UI that knows nothing about the application
-   frame. It imports `listing/` and below.
-7. `domain/` holds the reads and pickers that features share, one folder per
-   entity. See "Domain layer" below. It imports `components/` and below.
-8. `shell/` is the application frame, which is the sidebar, navigation and
-   section layout. It imports `domain/` and below.
+- `src/lib/*.ts` holds pure helpers such as formatting and static data such as
+  the request templates.
+- `management/` is the management API transport, its generated schema and its
+  query and header helpers.
+- `session/` is the signed-in principal, its permissions and the authenticated
+  `apiClient`.
+- `editing/` is the write and concurrent-edit machinery.
+- `listing/` is the list filter and page state.
+- `components/` is the generic UI that knows nothing about the application
+  frame.
+- `domain/` holds the reads and pickers that features share, one folder per
+  entity. See "Domain layer" below.
+- `shell/` is the application frame, which is the sidebar, navigation and
+  section layout.
 
-Features and routes sit above all eight and import any of them. The order is
-the `sharedLayers` list in `eslint.config.mjs`. A new folder under `src/lib`
-ranks above `shell/` until it is added to that list, so no listed layer can
-import it.
+Features and routes import any of them.
 
 ## Domain layer
 

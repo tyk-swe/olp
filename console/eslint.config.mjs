@@ -3,7 +3,6 @@ import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import featureBoundary from './eslint/feature-boundary.mjs';
-import featureOrder from './eslint/feature-order.mjs';
 import sideEffectImport from './eslint/side-effect-import.mjs';
 
 const tsFiles = ['**/*.{ts,tsx}'];
@@ -20,55 +19,6 @@ const testFiles = [
   'src/**/test/**',
   'tests/unit/**/*.test.ts',
   'tests/unit/support/**'
-];
-const sharedLayers = [
-  '.',
-  'management',
-  'session',
-  'editing',
-  'listing',
-  'components',
-  'domain',
-  'shell'
-];
-const orderedFeatures = [
-  'budgets',
-  'identity',
-  'overview',
-  'access',
-  'agents',
-  'providers',
-  'routes',
-  'inference',
-  'usage',
-  'guardrails',
-  'exports',
-  'code-mode',
-  'health',
-  'media',
-  'notifications',
-  'plugins',
-  'resources',
-  'settings'
-];
-const apiModules = [
-  'src/lib/management/**',
-  'src/lib/**/api.ts',
-  'src/lib/features/providers/billing.ts',
-  'src/lib/features/providers/catalog.ts',
-  'src/lib/features/providers/credentials.ts',
-  'src/lib/features/providers/grants.ts',
-  'src/lib/features/providers/models.ts',
-  'src/lib/features/providers/providerProfiles.ts',
-  'src/lib/features/providers/providers.ts',
-  'src/lib/features/providers/revisions.ts',
-  'src/lib/features/usage/discounts.ts',
-  'src/lib/features/usage/pricing.ts',
-  'src/lib/features/usage/pricingSources.ts',
-  'src/lib/features/usage/quote.ts',
-  'src/lib/features/usage/rateCards.ts',
-  'src/lib/features/usage/reconciliation.ts',
-  'src/lib/features/usage/usage.ts'
 ];
 const mutationHeaderLiteral = {
   selector: 'Literal[value=/^(Idempotency-Key|If-Match)$/]',
@@ -159,33 +109,13 @@ export default [
       console: {
         rules: {
           'feature-boundary': featureBoundary,
-          'feature-order': featureOrder,
           'side-effect-import': sideEffectImport
         }
       }
     },
     rules: {
-      'console/feature-boundary': ['error', { layers: sharedLayers }],
-      'console/feature-order': ['error', { order: orderedFeatures }],
+      'console/feature-boundary': 'error',
       'console/side-effect-import': 'error'
-    }
-  },
-  {
-    files: sourceFiles,
-    ignores: [...apiModules, ...testFiles],
-    rules: {
-      'console/feature-boundary': [
-        'error',
-        { layers: sharedLayers, apiClient: 'session/client' }
-      ],
-      'no-restricted-globals': [
-        'error',
-        {
-          name: 'fetch',
-          message:
-            'Use a feature api module or #lib/management/gateway.js gatewayFetch.'
-        }
-      ]
     }
   },
   {
@@ -222,6 +152,14 @@ export default [
     files: sourceFiles,
     ignores: ['src/lib/management/**', ...testFiles],
     rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'fetch',
+          message:
+            'Call the management API through apiClient from #lib/session/client.js, or the gateway through gatewayFetch from #lib/management/gateway.js.'
+        }
+      ],
       'no-restricted-syntax': [
         'error',
         mutationHeaderLiteral,

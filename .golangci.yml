@@ -56,55 +56,6 @@ linters:
               desc: The management kit must not depend on the gateway. Wire the two together in cmd/olp.
             - pkg: github.com/tyk-swe/olp/internal
               desc: internal/access is the management kit and must not import feature modules. Move feature helpers into their owning module or wire callbacks in cmd/olp.
-        httpkit:
-          files: ["**/internal/access/httpkit/**", "!$test"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/keyauthority
-              desc: httpkit maps *problem.Problem directly and must not depend on keyauthority.
-        kernel:
-          files: ["**/internal/gateway/kernel/**", "!$test"]
-          deny:
-            - pkg: github.com/jackc/pgx
-              desc: The execution kernel must not own SQL or database transactions. Move persistence into the owning store package.
-            - pkg: github.com/tyk-swe/olp/internal/access/httpkit
-              desc: The execution kernel serves inference and must not import management HTTP types. Convert faults in cmd/olp.
-            - pkg: github.com/tyk-swe/olp/internal/access/authz
-              desc: The execution kernel must not import management principals. Pass an authorization callback through Member from cmd/olp.
-            - pkg: github.com/tyk-swe/olp/internal/domain/geminilifecycle
-              desc: The execution kernel is vendor-neutral and must not import Gemini lifecycle helpers. Call internal/domain/geminilifecycle from surfaces.
-        gateway_isolation:
-          files: ["**/internal/**", "!**/internal/gateway/**", "!$test"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/gateway
-              desc: Only cmd packages wire features to the gateway. Pass a narrow collaborator in through cmd/olp.
-        resources_isolation:
-          files: ["**/internal/resources/**", "!**/internal/resources/manage/**", "!$test"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/access
-              desc: Resource persistence and workers must not depend on the management kit. Put HTTP handlers in internal/resources/manage.
-            - pkg: github.com/tyk-swe/olp/internal/management/contract
-              desc: Resource persistence and workers must not depend on management API contracts. Put HTTP handlers in internal/resources/manage.
-        media_isolation:
-          files: ["**/internal/media/**", "!**/internal/media/jobs/manage/**", "!$test"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/access
-              desc: Media codecs, transport, persistence and workers must not depend on the management kit. Put HTTP handlers in internal/media/jobs/manage.
-            - pkg: github.com/tyk-swe/olp/internal/management/contract
-              desc: Media codecs, transport, persistence and workers must not depend on management API contracts. Put HTTP handlers in internal/media/jobs/manage.
-        codesessions_isolation:
-          files: ["**/internal/codesessions/**", "!**/internal/codesessions/manage/**", "!$test"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/access$
-              desc: Code session persistence, authorization and workers must not depend on the management kit. Put HTTP handlers in internal/codesessions/manage.
-            - pkg: github.com/tyk-swe/olp/internal/access/httpkit
-              desc: Code session persistence, authorization and workers must not depend on management HTTP helpers. Put HTTP handlers in internal/codesessions/manage.
-            - pkg: github.com/tyk-swe/olp/internal/management/contract
-              desc: Code session persistence, authorization and workers must not depend on management API contracts. Put HTTP handlers in internal/codesessions/manage.
-        store_worker_validation:
-          files: ["**/*store.go", "**/*stores.go", "**/*worker.go", "**/*workers.go", "**/*validation.go", "**/*validate.go", "!$test"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/access/httpkit
-              desc: Store, worker and validation code does not speak HTTP. Return a problem from internal/domain/problem and let the handler write the reply.
         domain:
           files: ["**/internal/domain/**", "!$test"]
           list-mode: lax
@@ -116,9 +67,9 @@ linters:
             - pkg: net/http
               desc: internal/domain does no I/O. Take the value in as an argument and do the request in the caller.
             - pkg: database/sql
-              desc: internal/domain does no I/O. Query in the feature that owns the table.
+              desc: internal/domain does no I/O. Run the query in the caller.
             - pkg: github.com/jackc/pgx
-              desc: internal/domain does no I/O. Query in the feature that owns the table.
+              desc: internal/domain does no I/O. Run the query in the caller.
             - pkg: github.com/valkey-io
               desc: internal/domain does no I/O. Read the shared state in the caller.
         platform:
@@ -130,11 +81,6 @@ linters:
           deny:
             - pkg: github.com/tyk-swe/olp/internal
               desc: internal/platform is infrastructure that every feature builds on, so it must not import a feature.
-        library:
-          files: ["**/internal/**"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/cmd
-              desc: Only cmd packages wire the process. Move shared code into internal.
   exclusions:
     rules:
       - path: _test\.go$

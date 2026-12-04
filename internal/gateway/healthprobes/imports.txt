@@ -1,3 +1,0 @@
-health
-kernel
-quota

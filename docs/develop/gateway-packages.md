@@ -9,49 +9,42 @@ is the assembly, whose `Register` mounts the kernel and each surface and whose
 `RegisterCode` mounts `codeforward`. The other packages hold what the kernel
 uses and never import it back.
 
-| Package | Owns | May import |
-| --- | --- | --- |
-| `gateway/fault` | client-visible error values, per-surface error bodies, the overload and unknown endpoint replies, rate-limit headers and committed stream writing | none |
-| `gateway/events` | the terminal request envelope, attempt facts and the log and accounting sinks | none |
-| `gateway/quota` | limiter admission, typed key, route, target and aggregate reservations, cost reservations and supply | `events`, `fault` |
-| `gateway/ingress` | concurrency slots, API key authentication, Gemini client key parsing, attribution, end-user identity and bounded body reading | `fault` |
-| `gateway/health` | circuit state, credential cooldowns and fleet health | `events` |
-| `gateway/codeforward/coderesearch` | bounding, method filtering and event-ID sealing for the subscription research MCP surface | none |
-| `gateway/codeforward` | `/code/{slug}` forwarding and the research proxy | `events`, `fault`, `ingress`, `quota`, `codeforward/coderesearch` |
-| `gateway/traceingest` | OTLP trace ingest on `POST /v1/traces` | none |
-| `gateway/delegation` | delegation grant creation on `POST /v1/delegations` | `fault`, `ingress` |
-| `gateway/models` | the model catalog on the OpenAI, Anthropic and Gemini surfaces | `fault`, `ingress` |
-| `gateway/guardstream` | streamed output guardrails, with the tool call and text framing of each wire family in its own file | none |
-| `gateway/realtimeresponses` | which responses a realtime session still owes usage for, and the usage each terminal frame reports | `ingress` |
-| `gateway/publishedprompt` | replacing a published prompt reference with the rendered messages and defaults in each wire family's form | `fault`, `ingress` |
-| `gateway/generationrefs` | where a generation request names provider resources, and rewriting the ones a result or a stored input item list returns to the caller's identifiers | none |
-| `gateway/anthropicbeta` | validating and forwarding `Anthropic-Beta` headers across compatible route targets | `fault` |
-| `gateway/duplexrelay` | shared bidirectional WebSocket relay loop, upgrade request detection, bounded single frame writes, bounded upstream writer, delegation reauth and abnormal teardown | `fault`, `ingress` |
-| `gateway/managedbatch` | managed batch JSONL line translation and line identity digests, manifest metadata and Gemini batch record and result codecs | `fault` |
-| `gateway/kernel` | the `Call`, admission, the attempt loop, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection | every top-level gateway package above except `codeforward` and `realtimeresponses` |
-| `gateway/healthprobes` | the health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and the fleet circuit | `health`, `kernel`, `quota` |
-| `gateway/surface/anthropicstate` | Anthropic files and message batches | `fault`, `kernel` |
-| `gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` | `fault`, `kernel` |
-| `gateway/surface/geminilive` | Gemini Live sessions under `/gemini/ws/` and `/ws/` | `duplexrelay`, `fault`, `ingress`, `kernel`, `quota` |
-| `gateway/surface/media` | OpenAI images, audio and video jobs under `/v1/images`, `/v1/audio` and `/v1/videos`, including media execution, delivery and video job lifecycles | `events`, `fault`, `kernel`, `quota` |
-| `gateway/surface/nativeduplex` | Native duplex sessions under `/native/{dialect}/sessions` | `duplexrelay`, `fault`, `ingress`, `kernel` |
-| `gateway/surface/openaistate` | OpenAI files, batches, stored responses and continuations | `fault`, `generationrefs`, `ingress`, `kernel`, `managedbatch` |
-| `gateway/surface/realtime` | OpenAI realtime WebSocket sessions and WebRTC calls under `/v1/realtime` | `duplexrelay`, `fault`, `ingress`, `kernel`, `quota`, `realtimeresponses` |
-| `gateway/surface/retrieval` | Cloud retrieval queries under `/v1/retrieval/{binding_id}/query` | `fault`, `kernel` |
-| `gateway/surface/cloudbatches` | Vertex and Bedrock batch jobs under `/native/{dialect}/batch-jobs` | `fault`, `ingress`, `kernel` |
-| `gateway/surface/geminiinteractions` | Gemini Interactions under `/gemini/v1beta/interactions`, whole and streamed | `fault`, `ingress`, `kernel` |
-| `gateway/surface/geministate` | Native Gemini files, resumable uploads and batches, including `:batchGenerateContent` | `fault`, `kernel`, `managedbatch` |
-| `gateway/surface/guardrails` | Standalone guardrail evaluation under `/v1/guardrails/apply` | `fault`, `kernel` |
-| `gateway/surface/passthrough` | Pass-through routes under `/native/{dialect}/routes/{route}/` | `fault`, `ingress`, `kernel` |
-| `gateway/surface/retained` | Retained provider resources from the `retainedapi` catalog, such as fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, and Vertex tuning jobs, plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` | `fault`, `ingress`, `kernel`, `quota` |
-| `gateway/surface/playground` | The console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API | `fault`, `kernel`, `publishedprompt` |
-
-Each gateway package below `gateway` lists the gateway packages it may import in
-an `imports.txt` beside its code, one per line, and an empty file allows none.
-`scripts/check-lint.sh` fails on an import the file does not list, on an unused
-or duplicate entry in the file, and on any such package without the file, so a
-new gateway package declares its exact imports when it is added. The last column
-above describes those files.
+| Package | Owns |
+| --- | --- |
+| `gateway/fault` | client-visible error values, per-surface error bodies, the overload and unknown endpoint replies, rate-limit headers and committed stream writing |
+| `gateway/events` | the terminal request envelope, attempt facts and the log and accounting sinks |
+| `gateway/quota` | limiter admission, typed key, route, target and aggregate reservations, cost reservations and supply |
+| `gateway/ingress` | concurrency slots, API key authentication, Gemini client key parsing, attribution, end-user identity and bounded body reading |
+| `gateway/health` | circuit state, credential cooldowns and fleet health |
+| `gateway/codeforward/coderesearch` | bounding, method filtering and event-ID sealing for the subscription research MCP surface |
+| `gateway/codeforward` | `/code/{slug}` forwarding and the research proxy |
+| `gateway/traceingest` | OTLP trace ingest on `POST /v1/traces` |
+| `gateway/delegation` | delegation grant creation on `POST /v1/delegations` |
+| `gateway/models` | the model catalog on the OpenAI, Anthropic and Gemini surfaces |
+| `gateway/guardstream` | streamed output guardrails, with the tool call and text framing of each wire family in its own file |
+| `gateway/realtimeresponses` | which responses a realtime session still owes usage for, and the usage each terminal frame reports |
+| `gateway/publishedprompt` | replacing a published prompt reference with the rendered messages and defaults in each wire family's form |
+| `gateway/generationrefs` | where a generation request names provider resources, and rewriting the ones a result or a stored input item list returns to the caller's identifiers |
+| `gateway/anthropicbeta` | validating and forwarding `Anthropic-Beta` headers across compatible route targets |
+| `gateway/duplexrelay` | shared bidirectional WebSocket relay loop, upgrade request detection, bounded single frame writes, bounded upstream writer, delegation reauth and abnormal teardown |
+| `gateway/managedbatch` | managed batch JSONL line translation and line identity digests, manifest metadata and Gemini batch record and result codecs |
+| `gateway/kernel` | the `Call`, admission, the attempt loop, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection |
+| `gateway/healthprobes` | the health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and the fleet circuit |
+| `gateway/surface/anthropicstate` | Anthropic files and message batches |
+| `gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` |
+| `gateway/surface/geminilive` | Gemini Live sessions under `/gemini/ws/` and `/ws/` |
+| `gateway/surface/media` | OpenAI images, audio and video jobs under `/v1/images`, `/v1/audio` and `/v1/videos`, including media execution, delivery and video job lifecycles |
+| `gateway/surface/nativeduplex` | Native duplex sessions under `/native/{dialect}/sessions` |
+| `gateway/surface/openaistate` | OpenAI files, batches, stored responses and continuations |
+| `gateway/surface/realtime` | OpenAI realtime WebSocket sessions and WebRTC calls under `/v1/realtime` |
+| `gateway/surface/retrieval` | Cloud retrieval queries under `/v1/retrieval/{binding_id}/query` |
+| `gateway/surface/cloudbatches` | Vertex and Bedrock batch jobs under `/native/{dialect}/batch-jobs` |
+| `gateway/surface/geminiinteractions` | Gemini Interactions under `/gemini/v1beta/interactions`, whole and streamed |
+| `gateway/surface/geministate` | Native Gemini files, resumable uploads and batches, including `:batchGenerateContent` |
+| `gateway/surface/guardrails` | Standalone guardrail evaluation under `/v1/guardrails/apply` |
+| `gateway/surface/passthrough` | Pass-through routes under `/native/{dialect}/routes/{route}/` |
+| `gateway/surface/retained` | Retained provider resources from the `retainedapi` catalog, such as fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, and Vertex tuning jobs, plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` |
+| `gateway/surface/playground` | The console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API |
 
 Most surface packages follow `surface/anthropicstate`, exporting one `Register`
 that takes the kernel, the mux and each collaborator the surface calls itself,
@@ -73,10 +66,9 @@ The kernel never names a surface or a vendor flag for one. A surface that needs
 something from a shared step sets a general field on the `Call`, as
 `PinnedHeaders` carries the Anthropic file header. A kernel step that differs by
 provider asks the provider's `connectors.Config` or its `domain/vendors`
-contract, as `ResponsesPath` and `BatchWindowFor` do, and
-`scripts/check-lint.sh` refuses a kernel comparison of a provider kind or vendor
-with a literal. The refusal matrix in `internal/gateway/surfaces_test.go`
-registers the same assembly, so it covers a surface's routes after it moves.
+contract, as `ResponsesPath` and `BatchWindowFor` do. The refusal matrix in
+`internal/gateway/surfaces_test.go` registers the same assembly, so it covers a
+surface's routes after it moves.
 
 The kernel owns the `/gemini/{version}/models/{model}:{action}` route because
 generation lives there. A surface that serves one of those actions returns it
