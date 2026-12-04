@@ -194,9 +194,8 @@ async function openWizard() {
       clickButton(target, label);
     },
     async selectProfile(value = 'compatible-chat@1') {
-      const select = target.querySelector<HTMLSelectElement>(
-        '#provider-profile'
-      );
+      const select =
+        target.querySelector<HTMLSelectElement>('#provider-profile');
       if (!select) throw new Error('Missing API profile select');
       await eventually(() =>
         expect(

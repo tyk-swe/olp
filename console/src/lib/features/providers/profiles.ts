@@ -1,3 +1,4 @@
+import { GENERATION_DIALECTS } from '#lib/management/enums.js';
 import { nativeObject } from '#lib/nativeJson.js';
 import type {
   FieldSchema,
@@ -44,14 +45,6 @@ export function declaresModels(
   return !profile?.model_discovery;
 }
 
-const GENERATION_DIALECTS = [
-  'openai-chat',
-  'openai-responses',
-  'anthropic-messages',
-  'gemini-generate-content',
-  'bedrock-converse'
-];
-
 export function vendorSpeaks(
   profile: Pick<ProviderProfile, 'dialect'>,
   dialects: readonly string[] | undefined
@@ -59,7 +52,7 @@ export function vendorSpeaks(
   return (
     !dialects ||
     dialects.length === 0 ||
-    !GENERATION_DIALECTS.includes(profile.dialect) ||
+    !GENERATION_DIALECTS.some((dialect) => dialect === profile.dialect) ||
     dialects.includes(profile.dialect)
   );
 }
