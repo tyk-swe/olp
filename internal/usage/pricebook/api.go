@@ -43,6 +43,3 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "POST /api/v1/pricing/source-snapshots/{pricing_source_snapshot_id}/publish",
 		s.publishPricingSourceSnapshot, access.MaxBody(1<<20))
 }
-
-// TODO: remove once internal/promotion/pricing/ratecard.go stops calling pricebook.Problem.
-func Problem(err error) error { return err }
