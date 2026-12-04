@@ -6,8 +6,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-// dialectMessages walks the conversation of a native Anthropic, Gemini or
-// Bedrock request, whose entries are messages in a shape of their own.
 func (w walker) dialectMessages(n node) {
 	w.dialect(n)
 	for _, n := range n.elements() {
@@ -20,7 +18,6 @@ func (w walker) dialectMessages(n node) {
 	}
 }
 
-// dialectSystem walks a system prompt, which a model reads as a message.
 func (w walker) dialectSystem(n node) {
 	w.dialect(n)
 	if n.present() && !n.isNull() {
@@ -29,7 +26,6 @@ func (w walker) dialectSystem(n node) {
 	}
 }
 
-// dialectRequest walks the request a Gemini count wraps.
 func (w walker) dialectRequest(n node) {
 	w.dialect(n)
 	inner := n.object()
@@ -49,8 +45,6 @@ func (w walker) dialectRequest(n node) {
 	}
 }
 
-// dialect charges native content the same text and media units as OpenAI's.
-// Blob bytes are never mistaken for text tokens.
 func (w walker) dialect(n node) {
 	if !n.present() || w.text(n) {
 		return
@@ -71,19 +65,16 @@ func (w walker) dialect(n node) {
 	}
 	switch f.get("type").source() {
 	case `"thinking"`:
-		// The text the model reasoned in, which it reads again in a tool loop.
 		w.with(unclassified).toolText(f.get("thinking"))
 		w.in.approx = true
 		return
 	case `"redacted_thinking"`:
-		// Its reasoning, encrypted: nothing a count can read.
 		w.in.approx = true
 		return
 	case `"document"`:
 		w.document(f)
 		return
 	}
-	// A tool call or its result, whichever keys carry its text.
 	part := dialectCategory(w.category, f)
 	if isNativeToolBlock(f) {
 		w.in.approx = true
@@ -103,9 +94,6 @@ func (w walker) dialect(n node) {
 	}
 }
 
-// document walks an Anthropic document block: the text of one given as text, or
-// as content blocks, and for any other source, a PDF or a file as base64 or a
-// URL, the flat charge of a media part, whatever the bytes it carries.
 func (w walker) document(block object) {
 	source := block.get("source").object()
 	switch source.get("type").source() {
@@ -120,10 +108,6 @@ func (w walker) document(block object) {
 	w.in.approx = true
 }
 
-// OutputBounds reads how much reply a request allows: the bound it named for
-// one candidate, and how many candidates it asked for. Defaults supply omitted
-// top-level fields. For an effective provider bound, pass the destination
-// request with its defaults already merged and nil defaults.
 func OutputBounds(request *wire.Request, defaults map[string]json.RawMessage) (output *int64, candidates int64) {
 	field := func(name string) json.RawMessage { return fieldOf(request, defaults, name) }
 	candidates = 1
@@ -171,10 +155,6 @@ func OutputBounds(request *wire.Request, defaults map[string]json.RawMessage) (o
 	return output, candidates
 }
 
-// fieldOf reads a field the way the encoder resolves it: the caller's value,
-// then the provider's default. Match Encode's precedence, including an explicit
-// null opting out of a default and either chat token-bound alias overriding the
-// other.
 func fieldOf(request *wire.Request, defaults map[string]json.RawMessage, name string) json.RawMessage {
 	if request != nil {
 		if raw := request.Field(name); len(raw) > 0 {
@@ -189,10 +169,7 @@ func fieldOf(request *wire.Request, defaults map[string]json.RawMessage, name st
 	return defaults[name]
 }
 
-// textOf reads a JSON string, reporting whether the value was one.
 func textOf(raw json.RawMessage) (string, bool) {
-	// What is not there is answered before the variable that would hold it is
-	// declared: one that is decoded into is allocated whether or not it is.
 	if len(raw) == 0 {
 		return "", false
 	}
@@ -203,8 +180,6 @@ func textOf(raw json.RawMessage) (string, bool) {
 	return text, true
 }
 
-// jsonObject decodes a value of the shape the estimate expects, and nothing at
-// all for any other shape.
 func jsonObject(raw json.RawMessage) map[string]json.RawMessage {
 	if len(raw) == 0 {
 		return nil
@@ -216,7 +191,6 @@ func jsonObject(raw json.RawMessage) map[string]json.RawMessage {
 	return fields
 }
 
-// integerValue distinguishes null from an explicit integer.
 func integerValue(raw json.RawMessage) (int64, bool) {
 	if len(raw) == 0 {
 		return 0, false
@@ -228,7 +202,6 @@ func integerValue(raw json.RawMessage) (int64, bool) {
 	return *value, true
 }
 
-// multiplyBounded and addBounded saturate at MaxTokens.
 func multiplyBounded(a, b int64) int64 {
 	if a > MaxTokens/b {
 		return MaxTokens

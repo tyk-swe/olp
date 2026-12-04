@@ -8,49 +8,27 @@ import (
 	"strings"
 )
 
-// A rank file holds one encoding's mergeable tokens in rank order. It is the
-// token list of the public .tiktoken file in a compact form: the magic, the
-// token count and each token's length as uvarints, then the token bytes back
-// to back. The rank of a token is its index, which the public file also
-// guarantees. ranks_test.go rebuilds the public text from this form and
-// checks it against the SHA-256 OpenAI publishes.
 const rankMagic = "OLPRANK1"
 
-// The lookup table packs a rank and part of the token's hash into 32 bits.
 const (
 	rankBits = 18
 	rankMask = 1<<rankBits - 1
 	tagBits  = 32 - rankBits
 )
 
-// noRank marks a pair of parts that does not merge into a token.
 const noRank = math.MaxUint32
 
-// vocab maps token bytes to ranks and back. Lookups hash into an open
-// addressing table of ranks, so a probe costs one or two cache lines and a
-// whole encoding takes a few megabytes, where a Go map of strings would take
-// several times that and spend startup on allocating its keys.
 type vocab struct {
-	// blob holds every token back to back, in rank order, and offsets[r] is
-	// where token r starts. The blob aliases the embedded data.
 	blob    string
 	offsets []uint32
-	// table holds the tokens of three bytes or more: rank+1 in its low bits and
-	// the hash tag above them, with zero for an empty slot. The tag rejects most
-	// colliding probes without touching the blob.
-	table []uint32
-	mask  uint32
-	// longest is the length of the longest token, so a long piece is known not
-	// to be one without hashing it.
+	// table packs hash tag in high bits and rank+1 in low rankBits; 0 is empty.
+	table   []uint32
+	mask    uint32
 	longest int
-	// bytes[b] is the rank of the single byte b. Every byte has a token.
-	bytes [256]uint32
-	// pairs[a<<8|b] is rank+1 of the two-byte token ab, or zero. Most merges
-	// start from pairs, and this skips the hash for them.
-	pairs []uint32
+	bytes   [256]uint32
+	pairs   []uint32
 }
 
-// newVocab builds the lookup structures for a rank file.
 func newVocab(data string) (*vocab, error) {
 	if !strings.HasPrefix(data, rankMagic) {
 		return nil, errors.New("not a rank file")
@@ -116,8 +94,6 @@ func newVocab(data string) (*vocab, error) {
 	return v, nil
 }
 
-// uvarint decodes a varint from the start of s, returning its width, or 0 when
-// s does not start with a complete one.
 func uvarint(s string) (value uint64, width int) {
 	for i := 0; i < len(s) && i < 10; i++ {
 		b := s[i]
@@ -133,17 +109,11 @@ func (v *vocab) token(rank uint32) string {
 	return v.blob[v.offsets[rank]:v.offsets[rank+1]]
 }
 
-// hash splits a token's hash into the slot it starts probing at and the tag
-// stored beside its rank, which use different bits.
 func (v *vocab) hash(token string) (slot, tag uint32) {
 	h := hashToken(token)
 	return uint32(h) & v.mask, uint32(h>>40) & (1<<tagBits - 1)
 }
 
-// The hash multiplies two words of the token into one and folds the halves of
-// the product, which is the core of wyhash. Tokens are short, so most of them
-// take one multiplication. It has no seed: the keys are the fixed vocabulary, so
-// a lookup cannot probe further than the longest cluster the vocabulary makes.
 const (
 	hashMul1 = 0xa0761d6478bd642f
 	hashMul2 = 0xe7037ed1a0b428db
@@ -178,8 +148,6 @@ func load64(s string, i int) uint64 {
 	return uint64(load32(s, i)) | uint64(load32(s, i+4))<<32
 }
 
-// insert adds a token of three bytes or more, and reports false if the table
-// already holds it.
 func (v *vocab) insert(token string, rank uint32) bool {
 	slot, tag := v.hash(token)
 	for v.table[slot] != 0 {
@@ -192,7 +160,6 @@ func (v *vocab) insert(token string, rank uint32) bool {
 	return true
 }
 
-// rank returns the rank of a token, or noRank when the bytes are not one.
 func (v *vocab) rank(token string) uint32 {
 	switch len(token) {
 	case 0:

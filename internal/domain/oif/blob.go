@@ -19,8 +19,7 @@ func NewBlobReference(id, digest, mediaType string, size int64) (BlobReference, 
 	}
 	return BlobReference{id, digest, mediaType, size}, nil
 }
-func (b BlobReference) ID() string        { return b.id }
-func (b BlobReference) Digest() string    { return b.digest }
-func (b BlobReference) MediaType() string { return b.mediaType }
-func (b BlobReference) Size() int64       { return b.size }
-func (b BlobReference) Valid() bool       { return b.id != "" }
+func (b BlobReference) ID() string     { return b.id }
+func (b BlobReference) Digest() string { return b.digest }
+func (b BlobReference) Size() int64    { return b.size }
+func (b BlobReference) Valid() bool    { return b.id != "" }

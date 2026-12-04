@@ -22,9 +22,9 @@ func clientCode(client, format, surface, origin, keyFile, model string) (string,
 	case "javascript":
 		var imports, config string
 		switch client {
-		case "agents":
+		case "openai-agents":
 			if surface != "openai" {
-				return "", errors.New("agents uses the OpenAI surface; choose a translated route for other upstreams")
+				return "", errors.New("openai-agents uses the OpenAI surface; choose a translated route for other upstreams")
 			}
 			imports = "import { Agent, OpenAIProvider, Runner } from '@openai/agents';\n"
 			config = fmt.Sprintf("export const runner = new Runner({ modelProvider: new OpenAIProvider({ apiKey, baseURL: %s, useResponses: true }), tracingDisabled: true });\nexport const agent = new Agent({ name: 'Assistant', model: modelName, modelSettings: { store: false, maxTokens: 1024 } });\n", base)

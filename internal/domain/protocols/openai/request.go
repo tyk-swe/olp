@@ -1,6 +1,3 @@
-// Package openai implements the OpenAI Chat Completions and Responses codecs:
-// gateway envelope validation, upstream encoding with model rewriting, and
-// unary/streaming response decoding with usage extraction.
 package openai
 
 import (
@@ -23,7 +20,6 @@ func invalid(param, message string) error {
 	return &wire.RequestError{Code: "invalid_value", Message: message, Param: param}
 }
 
-// Parse validates the gateway envelope of one request document.
 func Parse(family wire.Format, data []byte) (*wire.Request, error) {
 	return ParseForModel(family, data, "")
 }
@@ -86,11 +82,6 @@ func parseDocument(family wire.Format, doc oif.Document, expectedModel string) (
 	return r, nil
 }
 
-// validateFields checks the envelope of a request. The document, when there is
-// one, is the parsed form of fields, which the members that carry a conversation
-// are read from in place of the copies in fields: they are the same text, and a
-// prompt of 400 KB is not scanned again for each level of the conversation it is
-// nested in. It is the zero value for fields that are not those of a document.
 func validateFields(r *wire.Request, fields map[string]json.RawMessage, doc oif.Value, expectedModel string) error {
 	family := r.Family
 	r.Stream, r.IncludeUsage = false, false
@@ -315,8 +306,6 @@ func numberField(fields map[string]json.RawMessage, name string) error {
 	return nil
 }
 
-// ValidateDefaults validates connection-wide defaults against both supported
-// request families without treating upstream model identifiers as route slugs.
 func ValidateDefaults(defaults map[string]json.RawMessage) error {
 	fields := map[string]json.RawMessage{
 		"model":    json.RawMessage(`"defaults-check"`),
@@ -341,9 +330,6 @@ func ValidateDefaults(defaults map[string]json.RawMessage) error {
 	return nil
 }
 
-// EncodeFieldsWithProvenance gives the transformed dialect codec its owned
-// destination fields without a serialize/parse round trip. The source remains
-// immutable; profile-specific transformed lowering can inspect this working copy.
 func EncodeFieldsWithProvenance(r *wire.Request, upstreamModel string, defaults map[string]json.RawMessage) (map[string]json.RawMessage, []oif.Provenance, error) {
 	var provenance []oif.Provenance
 	fields, err := encodeFields(r, upstreamModel, defaults, func(name string) {
@@ -355,8 +341,6 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 	fields := r.Document()
 	out := withProviderDefaults(fields, defaults)
 	if r.Family == wire.Chat {
-		// Either explicit token limit overrides the same setting under its alias,
-		// including an explicit null that opts out of the provider default.
 		_, maxTokens := fields["max_tokens"]
 		_, maxCompletionTokens := fields["max_completion_tokens"]
 		if maxTokens {
@@ -385,10 +369,6 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 			}
 		}
 	}
-	// Defaults are request fields too. Validate the merged envelope before
-	// rewriting the route to an upstream identifier (which need not be a slug).
-	// Only the exact immutable document and dialect validated by Parse can
-	// reuse that result. Constructors, overlays and defaults still validate.
 	if len(defaults) > 0 || !r.IsValidated() {
 		validation := *r
 		if err := validateFields(&validation, out, oif.Value{}, ""); err != nil {
@@ -400,8 +380,6 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 		return nil, err
 	}
 	out["model"] = model
-	// Keep the established Responses wire normalization while preserving
-	// array inputs and native extension fields without translation.
 	if r.Family == wire.Responses || r.Family == wire.InputTokens {
 		if text, ok := stringField(out, "input"); ok {
 			out["input"], _ = json.Marshal([]map[string]any{{
@@ -440,9 +418,6 @@ func withProviderDefaults(fields, defaults map[string]json.RawMessage) map[strin
 }
 
 func ParseObject(data []byte) (map[string]json.RawMessage, error) {
-	// What nearly every call is given is one object, which is read in one go. The
-	// decoder, which copies what it reads into a buffer of its own, only says
-	// what is wrong with anything else.
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) == nil && fields != nil {
 		return fields, nil
@@ -452,8 +427,6 @@ func ParseObject(data []byte) (map[string]json.RawMessage, error) {
 
 func object(data []byte) (map[string]json.RawMessage, error) { return ParseObject(data) }
 
-// explainedObject is object for input that is not one object, and says why it is
-// not.
 func explainedObject(data []byte) (map[string]json.RawMessage, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	var fields map[string]json.RawMessage

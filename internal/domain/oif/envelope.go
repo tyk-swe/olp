@@ -237,10 +237,9 @@ func (p Prepared) WithProvenance(entries ...Provenance) Prepared {
 type Outcome string
 
 const (
-	Complete   Outcome = "complete"
-	Incomplete Outcome = "incomplete"
-	Failed     Outcome = "failed"
-	Pending    Outcome = "pending"
+	Complete Outcome = "complete"
+	Failed   Outcome = "failed"
+	Pending  Outcome = "pending"
 )
 
 type Result struct {

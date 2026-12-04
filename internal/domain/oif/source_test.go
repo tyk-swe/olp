@@ -112,14 +112,14 @@ func TestParseJSONSWARUTF8AndSurrogatesAcrossAlignments(t *testing.T) {
 func TestReusableParserAcrossValidErrorAndLargeInputs(t *testing.T) {
 	t.Parallel()
 	var p Parser
-	doc, err := p.ParseString(`{"a":[1,2],"b":"ok"}`, Limits{})
+	doc, err := p.parse(`{"a":[1,2],"b":"ok"}`, Limits{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v, ok := doc.Lookup("/b"); !ok || v.Raw() != `"ok"` {
 		t.Fatalf("lookup /b = %q, %v", v.Raw(), ok)
 	}
-	if _, err := p.ParseString(`{"a":1,"a":2}`, Limits{}); err == nil {
+	if _, err := p.parse(`{"a":1,"a":2}`, Limits{}, true); err == nil {
 		t.Fatal("expected duplicate key error")
 	}
 	var big strings.Builder
@@ -131,7 +131,7 @@ func TestReusableParserAcrossValidErrorAndLargeInputs(t *testing.T) {
 		big.WriteByte('1')
 	}
 	big.WriteByte(']')
-	if doc, err = p.ParseString(big.String(), Limits{}); err != nil || doc.Root().Len() != 2100 {
+	if doc, err = p.parse(big.String(), Limits{}, true); err != nil || doc.Root().Len() != 2100 {
 		t.Fatalf("large parse failed: len=%d err=%v", doc.Root().Len(), err)
 	}
 	buf := []byte(`{"x":"hello"}`)
@@ -163,7 +163,7 @@ func TestApplyAndApplySortedSurgicalBoundsAndUTF8(t *testing.T) {
 		t.Fatalf("got %s, want %s", patched.Raw(), want)
 	}
 	for _, key := range []string{"a", "nested", "z"} {
-		ks, ke, vs, ve, ok := patched.Root().MemberBounds(key)
+		ks, ke, vs, ve, ok := memberBounds(patched.Root(), key)
 		if !ok || patched.Raw()[ks:ke] != `"`+key+`"` {
 			t.Fatalf("member bounds %q mismatch: %q", key, patched.Raw()[ks:ke])
 		}
@@ -190,4 +190,14 @@ func TestApplyAndApplySortedSurgicalBoundsAndUTF8(t *testing.T) {
 	if !utf8.ValidString(badKeyDoc.Raw()) {
 		t.Fatalf("Apply wrote invalid UTF-8 into document: %q", badKeyDoc.Raw())
 	}
+}
+
+func memberBounds(v Value, name string) (keyStart, keyEnd, valStart, valEnd int, ok bool) {
+	for i := range v.Len() {
+		key, ks, ke, vs, ve, _ := v.MemberEntry(i)
+		if key == name {
+			return ks, ke, vs, ve, true
+		}
+	}
+	return 0, 0, 0, 0, false
 }

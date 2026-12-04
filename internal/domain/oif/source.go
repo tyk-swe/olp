@@ -298,24 +298,6 @@ func (v Value) MemberEntry(i int) (name string, keyStart, keyEnd, valStart, valE
 	return m.name, int(m.keyStart), int(m.keyEnd), int(child.start), int(child.end), Value{v.data, int(m.index)}
 }
 
-func (v Value) MemberBounds(name string) (keyStart, keyEnd, valStart, valEnd int, ok bool) {
-	if v.data == nil {
-		return 0, 0, 0, 0, false
-	}
-	n := v.data.nodes[v.index]
-	if n.kind != Object {
-		return 0, 0, 0, 0, false
-	}
-	entries := v.data.members[n.childStart : n.childStart+n.childLen]
-	for i := range entries {
-		if entries[i].name == name {
-			child := v.data.nodes[entries[i].index]
-			return int(entries[i].keyStart), int(entries[i].keyEnd), int(child.start), int(child.end), true
-		}
-	}
-	return 0, 0, 0, 0, false
-}
-
 func (v Value) Lookup(name string) (Value, bool) {
 	if v.data == nil {
 		return Value{}, false

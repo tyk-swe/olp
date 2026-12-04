@@ -132,7 +132,32 @@ func TestConfigPlanAndApplyNormalizeTrailingSlashInManagementURL(t *testing.T) {
 	if err := json.Unmarshal(rawPlan, &saved); err != nil {
 		t.Fatal(err)
 	}
+	if saved.Version != 1 {
+		t.Fatalf("saved plan version = %d, want 1", saved.Version)
+	}
 	if strings.HasSuffix(saved.Destination, "/") {
 		t.Fatalf("saved destination %q kept trailing slash", saved.Destination)
+	}
+}
+
+func TestClientEnvRejectsRemovedLegacyAliases(t *testing.T) {
+	t.Parallel()
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte("olp_test_token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	runner := Runner{Out: &out}
+	if err := runner.Run(t.Context(), []string{"client-env", "openai-agents", "--url", "http://127.0.0.1:8080", "--key-file", key}); err != nil {
+		t.Fatalf("openai-agents failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "@openai/agents") {
+		t.Fatalf("openai-agents output = %q", out.String())
+	}
+	for _, alias := range []string{"agents", "ai-sdk", "llamaindex-ts"} {
+		out.Reset()
+		if err := runner.Run(t.Context(), []string{"client-env", alias, "--url", "http://127.0.0.1:8080", "--key-file", key}); err == nil {
+			t.Errorf("legacy alias %q unexpectedly succeeded", alias)
+		}
 	}
 }
