@@ -11,10 +11,10 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-// OperationsSummary is the bounded metadata-only rollup the metrics endpoint
+// operationsSummary is the bounded metadata-only rollup the metrics endpoint
 // renders. It reads the same normalized records as the operator API and never
 // exposes prompt or response content.
-type OperationsSummary struct {
+type operationsSummary struct {
 	RequestCount      int64
 	SuccessCount      int64
 	CancelledAttempts int64
@@ -24,10 +24,10 @@ type OperationsSummary struct {
 
 const operationsWindowMinutes = 5
 
-// ReadOperationsSummary rolls up the trailing request window.
-func ReadOperationsSummary(ctx context.Context, q database.Queryer) (OperationsSummary, error) {
+// ReadoperationsSummary rolls up the trailing request window.
+func readOperationsSummary(ctx context.Context, q database.Queryer) (operationsSummary, error) {
 	minutes := operationsWindowMinutes
-	var summary OperationsSummary
+	var summary operationsSummary
 	err := q.QueryRow(ctx, `WITH recent_requests AS MATERIALIZED (
 			SELECT id, started_at, status_code, error_class, total_latency_ms
 			FROM olp.requests
@@ -56,13 +56,13 @@ func ReadOperationsSummary(ctx context.Context, q database.Queryer) (OperationsS
 	return summary, nil
 }
 
-// ProviderHealthRecord is one provider's probe- and attempt-window health.
-type ProviderHealthRecord struct {
+// providerHealthRecord is one provider's probe- and attempt-window health.
+type providerHealthRecord struct {
 	ProviderID          uuid.UUID
 	ProviderName        string
 	ProviderKind        string
 	ProviderState       string
-	Status              Status
+	Status              status
 	LastProbeAt         *time.Time
 	LastProbeStatus     *string
 	LastProbeDetail     *string
@@ -92,13 +92,13 @@ const providerHealthSelect = `SELECT p.id::text, p.name, p.kind, p.state,
 	LEFT JOIN olp.attempts a ON a.provider_id = p.id
 		AND a.started_at >= now() - make_interval(mins => $1)`
 
-// ProviderHealthPage is one page of the provider-health listing.
-type ProviderHealthPage struct {
-	Items      []ProviderHealthRecord
+// providerHealthPage is one page of the provider-health listing.
+type providerHealthPage struct {
+	Items      []providerHealthRecord
 	NextCursor *string
 }
 
-type ProviderHealthQuery struct {
+type providerHealthQuery struct {
 	WindowMinutes int
 	Before        *string
 	Limit         int
@@ -106,8 +106,8 @@ type ProviderHealthQuery struct {
 	Projects      []string
 }
 
-// ReadProviderHealth pages providers in descending id order for the management API.
-func ReadProviderHealth(ctx context.Context, q database.Queryer, query ProviderHealthQuery) (ProviderHealthPage, error) {
+// readProviderHealth pages providers in descending id order for the management API.
+func readProviderHealth(ctx context.Context, q database.Queryer, query providerHealthQuery) (providerHealthPage, error) {
 	rows, err := q.Query(ctx, providerHealthSelect+`
 		WHERE ($2::uuid IS NULL OR p.id < $2)
 		  AND ($3 OR p.project_id = ANY($4::uuid[]))
@@ -115,21 +115,21 @@ func ReadProviderHealth(ctx context.Context, q database.Queryer, query ProviderH
 			p.last_probe_status, p.last_probe_detail
 		ORDER BY p.id DESC LIMIT $5`, query.WindowMinutes, query.Before, query.AllProjects, query.Projects, query.Limit+1)
 	if err != nil {
-		return ProviderHealthPage{}, fmt.Errorf("read provider health: %w", err)
+		return providerHealthPage{}, fmt.Errorf("read provider health: %w", err)
 	}
 	defer rows.Close()
-	var records []ProviderHealthRecord
+	var records []providerHealthRecord
 	for rows.Next() {
 		record, err := scanProviderHealth(rows)
 		if err != nil {
-			return ProviderHealthPage{}, err
+			return providerHealthPage{}, err
 		}
 		records = append(records, record)
 	}
 	if err := rows.Err(); err != nil {
-		return ProviderHealthPage{}, err
+		return providerHealthPage{}, err
 	}
-	page := ProviderHealthPage{Items: records}
+	page := providerHealthPage{Items: records}
 	if len(records) > query.Limit {
 		page.Items = records[:query.Limit]
 		next := page.Items[len(page.Items)-1].ProviderID.String()
@@ -138,8 +138,8 @@ func ReadProviderHealth(ctx context.Context, q database.Queryer, query ProviderH
 	return page, nil
 }
 
-func scanProviderHealth(rows pgx.Rows) (ProviderHealthRecord, error) {
-	var record ProviderHealthRecord
+func scanProviderHealth(rows pgx.Rows) (providerHealthRecord, error) {
+	var record providerHealthRecord
 	if err := rows.Scan(&record.ProviderID, &record.ProviderName, &record.ProviderKind,
 		&record.ProviderState, &record.LastProbeAt, &record.LastProbeStatus, &record.LastProbeDetail,
 		&record.LastAttemptAt, &record.AttemptCount, &record.SuccessCount,
@@ -161,14 +161,14 @@ func scanProviderHealth(rows pgx.Rows) (ProviderHealthRecord, error) {
 	return record, nil
 }
 
-// ReadProviderHealthMetrics rolls up per-provider attempt health across the
+// readProviderHealthMetrics rolls up per-provider attempt health across the
 // trailing fifteen minutes. The bool reports completeness: false means the
 // snapshot was truncated at the page bound.
-func ReadProviderHealthMetrics(ctx context.Context, q database.Queryer) ([]ProviderHealthRecord, bool, error) {
-	var records []ProviderHealthRecord
-	query := ProviderHealthQuery{WindowMinutes: 15, Limit: 200, AllProjects: true}
+func readProviderHealthMetrics(ctx context.Context, q database.Queryer) ([]providerHealthRecord, bool, error) {
+	var records []providerHealthRecord
+	query := providerHealthQuery{WindowMinutes: 15, Limit: 200, AllProjects: true}
 	for {
-		page, err := ReadProviderHealth(ctx, q, query)
+		page, err := readProviderHealth(ctx, q, query)
 		if err != nil {
 			return nil, false, err
 		}
@@ -185,31 +185,31 @@ func ReadProviderHealthMetrics(ctx context.Context, q database.Queryer) ([]Provi
 
 // providerHealthStatus classifies a provider from its durable state, its last
 // probe, and the attempt window, mirroring the operator-facing rules.
-func providerHealthStatus(state string, probeAt *time.Time, probeStatus *string, lastAttempt *time.Time, attempts, successes int64) Status {
+func providerHealthStatus(state string, probeAt *time.Time, probeStatus *string, lastAttempt *time.Time, attempts, successes int64) status {
 	if state == "disabled" {
-		return StatusDisabled
+		return statusDisabled
 	}
 	// A failed probe newer than the newest attempt overrides attempt history.
 	probeIsLatest := probeStatus != nil && *probeStatus == "failed" &&
 		(probeAt != nil && (lastAttempt == nil || !probeAt.Before(*lastAttempt)))
 	if probeIsLatest {
-		return StatusUnavailable
+		return statusUnavailable
 	}
 	if attempts == 0 {
 		switch {
 		case probeStatus != nil && *probeStatus == "succeeded":
-			return StatusHealthy
+			return statusHealthy
 		case probeStatus != nil && *probeStatus == "failed":
-			return StatusUnavailable
+			return statusUnavailable
 		}
-		return StatusUnknown
+		return statusUnknown
 	}
 	failures := attempts - successes
 	switch {
 	case failures*2 >= attempts:
-		return StatusUnavailable
+		return statusUnavailable
 	case failures*10 >= attempts:
-		return StatusDegraded
+		return statusDegraded
 	}
-	return StatusHealthy
+	return statusHealthy
 }

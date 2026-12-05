@@ -90,17 +90,17 @@ func ageSecondsOrInf(age *int64) float64 {
 	return float64(*age)
 }
 
-func CollectMetrics(ctx context.Context, s *Sources) []prometheus.Metric {
+func collectMetrics(ctx context.Context, s *Sources) []prometheus.Metric {
 	now := time.Now()
-	providers, providersComplete, providersErr := ReadProviderHealthMetrics(ctx, s.Store)
+	providers, providersComplete, providersErr := readProviderHealthMetrics(ctx, s.Store)
 	limiterConfigured, limiterHealthy := s.limiter(ctx)
 	consumer, consumerErr := completeness.ReadConsumerStatus(ctx, s.Store, now)
 	if consumerErr != nil {
 		consumer = completeness.ConsumerStatus{State: completeness.ConsumerUnknown}
 	}
-	tasks, tasksErr := ReadRegionalWorkerTaskHealth(ctx, s.Store, s.Region)
-	counters, countersErr := ReadWorkerRecoveryCounters(ctx, s.Store)
-	operations, operationsErr := ReadOperationsSummary(ctx, s.Store)
+	tasks, tasksErr := readRegionalWorkerTaskHealth(ctx, s.Store, s.Region)
+	counters, countersErr := readWorkerRecoveryCounters(ctx, s.Store)
+	operations, operationsErr := readOperationsSummary(ctx, s.Store)
 	metrics := [][]prometheus.Metric{
 		{
 			providerMetricsComplete.Sample(metric.Flag(providersErr == nil && providersComplete)),
@@ -153,7 +153,7 @@ func metadataMetrics(ctx context.Context, s *Sources, consumer completeness.Cons
 		snapshot = s.Emitter.Snapshot()
 	}
 	// An absent epoch table reads as zero rather than suppressing the exposition.
-	epochs, _ := ReadEpochHealth(ctx, s.Store)
+	epochs, _ := readEpochHealth(ctx, s.Store)
 	heartbeatAge := math.Inf(1)
 	if consumerRead {
 		heartbeatAge = ageSecondsOrInf(consumer.HeartbeatAgeSeconds)
@@ -185,7 +185,7 @@ func metadataMetrics(ctx context.Context, s *Sources, consumer completeness.Cons
 	}
 }
 
-func gatewayMetrics(gateway GatewayCounters) []prometheus.Metric {
+func gatewayMetrics(gateway gatewayCounters) []prometheus.Metric {
 	var failOpen, daily, weekly, monthly, circuits, mirrored, shadowDropped int64
 	if gateway != nil {
 		failOpen, daily, weekly, monthly = gateway.LimiterCounts()
@@ -225,7 +225,7 @@ func mediaMetrics(ctx context.Context, s *Sources, now time.Time) []prometheus.M
 	return metrics
 }
 
-func asyncPlaneMetrics(tasks *WorkerTaskHealth, consumer completeness.ConsumerStatus, limiterConfigured bool, now time.Time) []prometheus.Metric {
+func asyncPlaneMetrics(tasks *workerTaskHealth, consumer completeness.ConsumerStatus, limiterConfigured bool, now time.Time) []prometheus.Metric {
 	if tasks == nil {
 		return nil
 	}
@@ -249,7 +249,7 @@ func asyncPlaneMetrics(tasks *WorkerTaskHealth, consumer completeness.ConsumerSt
 	for _, task := range tasks.Tasks {
 		name := string(task.Task)
 		metrics = append(metrics,
-			workerTaskHealthy.Sample(metric.Flag(task.State == TaskHealthy), name),
+			workerTaskHealthy.Sample(metric.Flag(task.State == taskHealthy), name),
 			workerTaskHeartbeat.Sample(ageSecondsOrInf(task.HeartbeatAgeSeconds), name),
 			workerTaskLastSuccess.Sample(ageSecondsOrInf(task.LastSuccessAgeSeconds), name),
 			workerTaskRuns.Sample(float64(task.SuccessesTotal), name, "success"),
@@ -262,7 +262,7 @@ func asyncPlaneMetrics(tasks *WorkerTaskHealth, consumer completeness.ConsumerSt
 
 // recoveryMetrics is only called after a successful read: publishing zeros on
 // failure would read as a counter reset.
-func recoveryMetrics(counters WorkerRecoveryCounters) []prometheus.Metric {
+func recoveryMetrics(counters workerRecoveryCounters) []prometheus.Metric {
 	return []prometheus.Metric{
 		metadataReclaimed.Sample(float64(counters.RequestMetadataReclaimed)),
 		metadataRecovered.Sample(float64(counters.RequestMetadataRecovered)),
@@ -271,7 +271,7 @@ func recoveryMetrics(counters WorkerRecoveryCounters) []prometheus.Metric {
 	}
 }
 
-func operationsMetrics(operations OperationsSummary) []prometheus.Metric {
+func operationsMetrics(operations operationsSummary) []prometheus.Metric {
 	var p95, p99 float64
 	if operations.P95LatencyMs != nil {
 		p95 = *operations.P95LatencyMs / 1000
@@ -288,7 +288,7 @@ func operationsMetrics(operations OperationsSummary) []prometheus.Metric {
 	}
 }
 
-func providerMetrics(providers []ProviderHealthRecord) []prometheus.Metric {
+func providerMetrics(providers []providerHealthRecord) []prometheus.Metric {
 	metrics := make([]prometheus.Metric, 0, 4*len(providers))
 	for _, p := range providers {
 		id := p.ProviderID.String()

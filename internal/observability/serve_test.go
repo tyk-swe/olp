@@ -116,7 +116,7 @@ func TestReadyHandlerDistinguishesFailureFromStaleAndUncollected(t *testing.T) {
 		t.Parallel()
 		cache := NewCache()
 		stale := time.Now().Add(-snapshotStaleAfter - time.Second)
-		cache.readiness.Store(&snapshot[*Health]{
+		cache.readiness.Store(&snapshot[*health]{
 			Err:         errors.New("runtime_generation_unavailable"),
 			LastAttempt: stale,
 		})
@@ -130,8 +130,8 @@ func TestReadyHandlerDistinguishesFailureFromStaleAndUncollected(t *testing.T) {
 		t.Parallel()
 		cache := NewCache()
 		stale := time.Now().Add(-snapshotStaleAfter - time.Second)
-		cache.readiness.Store(&snapshot[*Health]{
-			Value:       &Health{Status: StatusOK},
+		cache.readiness.Store(&snapshot[*health]{
+			Value:       &health{Status: statusOK},
 			LastAttempt: stale,
 			LastSuccess: stale,
 		})
@@ -144,8 +144,8 @@ func TestReadyHandlerDistinguishesFailureFromStaleAndUncollected(t *testing.T) {
 	t.Run("same-tick failure after success is not fresh", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now()
-		snap := snapshot[*Health]{
-			Value:       &Health{Status: StatusOK},
+		snap := snapshot[*health]{
+			Value:       &health{Status: statusOK},
 			Err:         errors.New("runtime_generation_unavailable"),
 			LastAttempt: now,
 			LastSuccess: now,
