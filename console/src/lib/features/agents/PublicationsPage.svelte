@@ -16,17 +16,19 @@
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   import {
+    executePublication,
     getPublication,
     getRevision,
+    type Publication,
+    type PublicationReceipt,
+    type Revision
+  } from './publicationApi';
+  import {
     getServer,
     listServers,
-    executePublication,
     saveServer,
-    type PublicationReceipt,
-    type MCPServer,
-    type Publication,
-    type Revision
-  } from './api';
+    type MCPServer
+  } from './serverApi';
   import { agentKeys } from './agentKeys';
   import {
     publicationCommand,

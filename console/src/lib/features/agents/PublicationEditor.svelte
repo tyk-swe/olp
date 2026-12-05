@@ -8,8 +8,8 @@
     PublicationForm,
     ServerPricingForm
   } from './form.js';
-  import { listServers } from './api.js';
-  import type { MCPServer, Publication, Revision } from './api.js';
+  import { listServers, type MCPServer } from './serverApi.js';
+  import type { Publication, Revision } from './publicationApi.js';
   import type { PublicationKind } from '#lib/domain/publications/api.js';
 
   let {

@@ -17,7 +17,7 @@
     getDelegationOptions,
     type DelegationConsent,
     type DelegationConsentRequest
-  } from './api';
+  } from './delegationApi';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
   const role = useRole();

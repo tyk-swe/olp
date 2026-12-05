@@ -7,7 +7,7 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
-  import { getRemoteTask, cancelRemoteTask } from './api';
+  import { getRemoteTask, cancelRemoteTask } from './activityApi';
   import { agentQueries } from './queries';
 
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';

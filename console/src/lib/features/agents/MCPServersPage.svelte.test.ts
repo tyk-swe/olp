@@ -11,7 +11,7 @@ import {
   setFieldValue
 } from '#test/mount.js';
 import { agentKeys } from './agentKeys';
-import type { MCPCatalogPreview, MCPServer } from './api';
+import type { MCPCatalogPreview, MCPServer } from './serverApi';
 import MCPServerEditor from './MCPServerEditor.svelte';
 import MCPServersPage from './MCPServersPage.svelte';
 

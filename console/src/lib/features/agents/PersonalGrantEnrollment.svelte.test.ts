@@ -9,7 +9,7 @@ import {
   mountWithState,
   setFieldValue
 } from '#test/mount.js';
-import type { MCPServer } from './api';
+import type { MCPServer } from './serverApi';
 import GrantsPage from './GrantsPage.svelte';
 import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
 

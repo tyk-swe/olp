@@ -9,7 +9,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
-  import { getToolCall, resolveToolCall } from './api';
+  import { getToolCall, resolveToolCall } from './activityApi';
   import { agentKeys } from './agentKeys';
   let { callID }: { callID: string } = $props();
   const access = useRole();

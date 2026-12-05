@@ -10,7 +10,7 @@
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { createServer, saveServer, type MCPServer } from './api';
+  import { createServer, saveServer, type MCPServer } from './serverApi';
   import { agentKeys } from './agentKeys';
   import MCPServerAuthorizationFields from './MCPServerAuthorizationFields.svelte';
   import MCPServerPricingFields from './MCPServerPricingFields.svelte';

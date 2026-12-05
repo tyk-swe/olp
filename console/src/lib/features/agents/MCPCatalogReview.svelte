@@ -7,7 +7,7 @@
     previewServerCatalog,
     type MCPCatalogPreview,
     type MCPServer
-  } from './api';
+  } from './serverApi';
   import { agentKeys } from './agentKeys';
 
   let {

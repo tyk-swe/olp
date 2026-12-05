@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import type { PublicationForm, ServerPricingForm } from './form.js';
-  import { listServers, type MCPServer, type ToolPin } from './api.js';
+  import { listServers, type MCPServer } from './serverApi.js';
+  import type { ToolPin } from './publicationApi.js';
 
   let {
     form = $bindable(),

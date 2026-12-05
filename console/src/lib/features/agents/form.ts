@@ -1,11 +1,11 @@
 import type {
   Draft,
-  MCPServer,
-  MCPServerUpdate,
   Publication,
+  PublicationCommand,
   PublicationLabel,
   ToolPin
-} from './api';
+} from './publicationApi';
+import type { MCPServer, MCPServerUpdate } from './serverApi';
 import type { PublicationKind } from '#lib/domain/publications/api.js';
 import { validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
@@ -287,28 +287,8 @@ export function publicationInput(
     }
   };
 }
-export type PublicationIdentity = Pick<Publication, 'id' | 'etag'>;
 export type PublicationAction =
   'save' | 'publish' | 'retire' | PublicationLabel;
-export type PublicationCommand =
-  | { action: 'create'; kind: PublicationKind; input: Draft }
-  | {
-      action: 'update';
-      kind: PublicationKind;
-      observed: PublicationIdentity;
-      input: Draft;
-    }
-  | {
-      action: 'publish' | 'retire';
-      kind: PublicationKind;
-      observed: PublicationIdentity;
-    }
-  | {
-      action: 'label';
-      observed: PublicationIdentity;
-      label: PublicationLabel;
-      revision: string;
-    };
 export type PublicationCommandResult =
   { ok: true; command: PublicationCommand } | { ok: false; message: string };
 

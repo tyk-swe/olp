@@ -1,7 +1,7 @@
 <script lang="ts">
   import FormField from '#lib/components/FormField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
-  import type { MCPServer } from './api';
+  import type { MCPServer } from './serverApi';
   import type { ServerPricingField, ServerPricingForm } from './form';
   let {
     pricing = $bindable(),

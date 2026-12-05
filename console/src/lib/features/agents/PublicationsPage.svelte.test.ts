@@ -3,7 +3,7 @@ import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, setFieldValue } from '#test/mount.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
-import type { Publication } from './api';
+import type { Publication } from './publicationApi';
 import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
 import PublicationsPage from './PublicationsPage.svelte';
 

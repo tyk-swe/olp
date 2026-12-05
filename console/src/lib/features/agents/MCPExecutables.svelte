@@ -26,7 +26,7 @@
     revokeMCPExecutable,
     needsReauthentication,
     type MCPExecutablePermission
-  } from './api';
+  } from './executables/api';
 
   const access = useRole();
   const canManage = $derived(access.allows('GET /api/v1/mcp-executables'));

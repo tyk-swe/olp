@@ -6,7 +6,7 @@
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { stateTitle } from '#lib/format.js';
-  import { listExposures } from './api';
+  import { listExposures } from './activityApi';
   import { agentKeys } from './agentKeys';
   import ListPager from './ListPager.svelte';
   let key = $state('');

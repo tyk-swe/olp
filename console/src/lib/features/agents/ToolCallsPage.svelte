@@ -11,7 +11,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentKeys } from './agentKeys';
-  import { listToolCalls } from './api';
+  import { listToolCalls } from './activityApi';
   import ListPager from './ListPager.svelte';
 
   let project = $state('');

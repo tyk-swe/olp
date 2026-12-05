@@ -1,6 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
-  import { listServers } from './api.js';
+  import { listServers } from './serverApi.js';
   import type { Fields, PageState } from './grantsState.js';
 
   let {
