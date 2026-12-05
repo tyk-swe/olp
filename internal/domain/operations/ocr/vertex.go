@@ -82,42 +82,31 @@ func parseVertexRequest(source oif.Request) (oif.View, error) {
 	return r, nil
 }
 
-func vertexRawDocument(v oif.Value) error {
+func vertexDocument(v oif.Value, kind, locationName string, validLocation func(string) bool) error {
 	if v.Kind() != oif.Object {
-		return vertexInvalid("rawDocument")
+		return vertexInvalid(kind)
 	}
 	for _, m := range v.Members() {
-		if m.Name != "content" && m.Name != "mimeType" {
-			return vertexInvalid("rawDocument." + m.Name)
+		if m.Name != locationName && m.Name != "mimeType" {
+			return vertexInvalid(kind + "." + m.Name)
 		}
 	}
-	content := member(v, "content")
-	if content.Kind() != oif.String || !validBase64(operations.String(content)) {
-		return vertexInvalid("rawDocument.content")
+	location := member(v, locationName)
+	if location.Kind() != oif.String || !validLocation(operations.String(location)) {
+		return vertexInvalid(kind + "." + locationName)
 	}
 	if !vertexMimeTypes[operations.String(member(v, "mimeType"))] {
-		return vertexInvalid("rawDocument.mimeType")
+		return vertexInvalid(kind + ".mimeType")
 	}
 	return nil
 }
 
+func vertexRawDocument(v oif.Value) error {
+	return vertexDocument(v, "rawDocument", "content", validBase64)
+}
+
 func vertexGCSDocument(v oif.Value) error {
-	if v.Kind() != oif.Object {
-		return vertexInvalid("gcsDocument")
-	}
-	for _, m := range v.Members() {
-		if m.Name != "gcsUri" && m.Name != "mimeType" {
-			return vertexInvalid("gcsDocument." + m.Name)
-		}
-	}
-	uri := member(v, "gcsUri")
-	if uri.Kind() != oif.String || !gcsURI(operations.String(uri)) {
-		return vertexInvalid("gcsDocument.gcsUri")
-	}
-	if !vertexMimeTypes[operations.String(member(v, "mimeType"))] {
-		return vertexInvalid("gcsDocument.mimeType")
-	}
-	return nil
+	return vertexDocument(v, "gcsDocument", "gcsUri", gcsURI)
 }
 
 func gcsURI(s string) bool {

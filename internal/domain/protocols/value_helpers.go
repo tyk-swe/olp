@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/jsonshape"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -118,84 +119,11 @@ func sseFrameBytes(event, payload string) []byte {
 	return compact.Bytes()
 }
 
-func sortedMemberOrder(root oif.Value, buf []int) []int {
-	n := root.Len()
-	var order []int
-	if n <= len(buf) {
-		order = buf[:n]
-	} else {
-		order = make([]int, n)
-	}
-	for i := range n {
-		order[i] = i
-	}
-	for i := 1; i < n; i++ {
-		cur := order[i]
-		curName, _, _, _, _, _ := root.MemberEntry(cur)
-		j := i - 1
-		for j >= 0 {
-			prevName, _, _, _, _, _ := root.MemberEntry(order[j])
-			if prevName <= curName {
-				break
-			}
-			order[j+1] = order[j]
-			j--
-		}
-		order[j+1] = cur
-	}
-	return order
-}
-
 func emitSortedObjectBytes(raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool) []byte {
-	var stack [16]int
-	order := sortedMemberOrder(root, stack[:])
-	out := make([]byte, 0, len(raw)+len(replacement)+16)
-	return appendSortedObject(out, raw, root, order, replaceKey, replacement, setIfAbsent)
-}
-
-func appendSortedObject(out []byte, raw string, root oif.Value, order []int, replaceKey, replacement string, setIfAbsent bool) []byte {
-	out = append(out, '{')
-	first := true
-	inserted := !setIfAbsent || replaceKey == ""
-	for _, idx := range order {
-		name, keyStart, keyEnd, valStart, valEnd, _ := root.MemberEntry(idx)
-		if !inserted && name > replaceKey {
-			if !first {
-				out = append(out, ',')
-			}
-			first = false
-			out = appendJSONString(out, replaceKey)
-			out = append(out, ':')
-			out = append(out, replacement...)
-			inserted = true
-		}
-		if !first {
-			out = append(out, ',')
-		}
-		first = false
-		out = append(out, raw[keyStart:keyEnd]...)
-		out = append(out, ':')
-		if replaceKey != "" && name == replaceKey {
-			out = append(out, replacement...)
-			inserted = true
-		} else {
-			out = append(out, raw[valStart:valEnd]...)
-		}
-	}
-	if !inserted {
-		if !first {
-			out = append(out, ',')
-		}
-		out = appendJSONString(out, replaceKey)
-		out = append(out, ':')
-		out = append(out, replacement...)
-	}
-	return append(out, '}')
+	return jsonshape.Sorted(raw, root, replaceKey, replacement, setIfAbsent, "")
 }
 
 func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool) []byte {
-	var stack [16]int
-	order := sortedMemberOrder(root, stack[:])
 	extra := len(replacement) + 24
 	if event != "" {
 		extra += len(event) + 8
@@ -208,7 +136,7 @@ func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacem
 	}
 	out = append(out, "data: "...)
 	dataStart := len(out)
-	out = appendSortedObject(out, raw, root, order, replaceKey, replacement, setIfAbsent)
+	out = jsonshape.AppendSorted(out, raw, root, replaceKey, replacement, setIfAbsent, "")
 	if bytes.IndexByte(out[dataStart:], '\n') >= 0 || bytes.IndexByte(out[dataStart:], '\r') >= 0 {
 		return sseFrameBytes(event, string(out[dataStart:]))
 	}

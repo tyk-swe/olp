@@ -7,21 +7,21 @@ import (
 )
 
 type (
-	renderChatFn struct {
+	chatToolFunction struct {
 		Arguments string `json:"arguments"`
 		Name      string `json:"name"`
 	}
-	renderChatToolCall struct {
-		Function renderChatFn `json:"function"`
-		ID       string       `json:"id"`
-		Type     string       `json:"type"`
+	chatToolCall struct {
+		Function chatToolFunction `json:"function"`
+		ID       string           `json:"id"`
+		Type     string           `json:"type"`
 	}
 	renderChatMsg struct {
-		Content          string               `json:"content"`
-		ReasoningContent string               `json:"reasoning_content,omitempty"`
-		Refusal          string               `json:"refusal,omitempty"`
-		Role             string               `json:"role"`
-		ToolCalls        []renderChatToolCall `json:"tool_calls,omitempty"`
+		Content          string         `json:"content"`
+		ReasoningContent string         `json:"reasoning_content,omitempty"`
+		Refusal          string         `json:"refusal,omitempty"`
+		Role             string         `json:"role"`
+		ToolCalls        []chatToolCall `json:"tool_calls,omitempty"`
 	}
 	renderChatChoice struct {
 		FinishReason string        `json:"finish_reason"`
@@ -100,16 +100,6 @@ type (
 		Status            string                `json:"status"`
 		Usage             *renderRespUsage      `json:"usage,omitempty"`
 	}
-	renderAnthText struct {
-		Text string `json:"text"`
-		Type string `json:"type"`
-	}
-	renderAnthTool struct {
-		ID    string          `json:"id"`
-		Input json.RawMessage `json:"input"`
-		Name  string          `json:"name"`
-		Type  string          `json:"type"`
-	}
 	renderAnthUsage struct {
 		CacheReadInputTokens     *int64 `json:"cache_read_input_tokens,omitempty"`
 		CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens,omitempty"`
@@ -129,14 +119,6 @@ type (
 	renderGemText struct {
 		Text    string `json:"text"`
 		Thought bool   `json:"thought,omitempty"`
-	}
-	renderGemFnCall struct {
-		Args json.RawMessage `json:"args"`
-		ID   string          `json:"id"`
-		Name string          `json:"name"`
-	}
-	renderGemFnPart struct {
-		FunctionCall renderGemFnCall `json:"functionCall"`
 	}
 	renderGemContent struct {
 		Parts []any  `json:"parts"`
@@ -182,10 +164,10 @@ func renderCompletion(c *wire.Completion, family wire.Format, route string, show
 func renderChatCompletion(c *wire.Completion, id, route string) []byte {
 	msg := renderChatMsg{Content: c.OutputText, ReasoningContent: c.ReasoningText, Refusal: c.Refusal, Role: "assistant"}
 	if len(c.ToolCalls) > 0 {
-		calls := make([]renderChatToolCall, len(c.ToolCalls))
+		calls := make([]chatToolCall, len(c.ToolCalls))
 		for i, t := range c.ToolCalls {
-			calls[i] = renderChatToolCall{
-				Function: renderChatFn{Arguments: t.Arguments, Name: t.Name},
+			calls[i] = chatToolCall{
+				Function: chatToolFunction{Arguments: t.Arguments, Name: t.Name},
 				ID:       t.ID,
 				Type:     "function",
 			}
@@ -257,10 +239,10 @@ func renderResponsesCompletion(c *wire.Completion, id, route string) []byte {
 func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 	content := make([]any, 0, len(c.ToolCalls)+1)
 	if text := c.OutputText + c.Refusal; text != "" {
-		content = append(content, renderAnthText{Text: text, Type: "text"})
+		content = append(content, anthTextPart{Text: text, Type: "text"})
 	}
 	for _, t := range c.ToolCalls {
-		content = append(content, renderAnthTool{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
+		content = append(content, anthToolUse{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
 	}
 	reason := "end_turn"
 	switch c.FinishReason {
@@ -297,7 +279,7 @@ func renderGeminiCompletion(c *wire.Completion, id, route string, showReasoning 
 		parts = append(parts, renderGemText{Text: text})
 	}
 	for _, t := range c.ToolCalls {
-		parts = append(parts, renderGemFnPart{FunctionCall: renderGemFnCall{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
+		parts = append(parts, gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
 	}
 	reason := "STOP"
 	switch c.FinishReason {

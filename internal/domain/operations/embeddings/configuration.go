@@ -23,13 +23,8 @@ func voyageInputTypes() []string {
 
 func defaults(id string) map[string]operations.Field {
 	fields := map[string]operations.Field{}
-	boolean := operations.FieldSchema(map[string]any{"type": "boolean"}, func(v oif.Value) error {
-		if v.Kind() != oif.Boolean {
-			return operations.Invalid("default", "Use a boolean.")
-		}
-		return nil
-	})
-	nullableBoolean := operations.FieldSchema(map[string]any{"type": []string{"boolean", "null"}}, operations.NullableBool)
+	boolean := operations.BooleanField("Use a boolean.")
+	nullableBoolean := operations.NullableBooleanField()
 	positive := operations.FieldSchema(map[string]any{"type": []string{"integer", "null"}, "minimum": 1}, operations.PositiveInt)
 	text := operations.FieldSchema(map[string]any{"type": []string{"string", "null"}}, func(v oif.Value) error {
 		if !operations.Optional(v) && v.Kind() != oif.String {
@@ -38,14 +33,7 @@ func defaults(id string) map[string]operations.Field {
 		return nil
 	})
 	enum := func(values ...string) operations.Field {
-		return operations.FieldSchema(map[string]any{"type": "string", "enum": values}, func(v oif.Value) error {
-			for _, value := range values {
-				if operations.String(v) == value && v.Kind() == oif.String {
-					return nil
-				}
-			}
-			return operations.Invalid("default", "The native option is outside the declared enum.")
-		})
+		return operations.EnumField("default", "The native option is outside the declared enum.", values)
 	}
 	switch id {
 	case "openai-embeddings":

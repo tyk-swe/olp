@@ -252,16 +252,11 @@ func liftResult(source oif.Request, native oif.Result, id string) (Result, error
 
 func defaults(id string) map[string]operations.Field {
 	fields := map[string]operations.Field{}
-	boolean := operations.FieldSchema(map[string]any{"type": "boolean"}, func(v oif.Value) error {
-		if v.Kind() != oif.Boolean {
-			return operations.Invalid("default", "Use a native boolean.")
-		}
-		return nil
-	})
+	boolean := operations.BooleanField("Use a native boolean.")
 	if id == "tei-rerank" {
 		fields["raw_scores"] = boolean
 		fields["return_text"] = boolean
-		fields["truncate"] = operations.FieldSchema(map[string]any{"type": []string{"boolean", "null"}}, operations.NullableBool)
+		fields["truncate"] = operations.NullableBooleanField()
 		directions := []string{"left", "right", "Left", "Right"}
 		fields["truncation_direction"] = operations.FieldSchema(map[string]any{"enum": directions}, func(v oif.Value) error {
 			if !slices.Contains(directions, operations.String(v)) {

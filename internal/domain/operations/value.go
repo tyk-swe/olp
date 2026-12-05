@@ -2,6 +2,7 @@ package operations
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -88,6 +89,40 @@ func NullableBool(value oif.Value) error {
 	}
 	return nil
 }
+func BooleanField(message string) Field {
+	return FieldSchema(map[string]any{"type": "boolean"}, func(v oif.Value) error {
+		if v.Kind() != oif.Boolean {
+			return Invalid("default", message)
+		}
+		return nil
+	})
+}
+
+func NullableBooleanField() Field {
+	return FieldSchema(map[string]any{"type": []string{"boolean", "null"}}, NullableBool)
+}
+
+func EnumField(field, message string, values []string) Field {
+	return FieldSchema(map[string]any{"type": "string", "enum": values}, func(v oif.Value) error {
+		if v.Kind() != oif.String || !slices.Contains(values, String(v)) {
+			return Invalid(field, message)
+		}
+		return nil
+	})
+}
+
+func Inert(value oif.Value) bool {
+	switch value.Kind() {
+	case oif.Absent, oif.Null, oif.Number, oif.Boolean:
+		return true
+	case oif.Array:
+		return len(value.Elements()) == 0
+	case oif.Object:
+		return len(value.Members()) == 0
+	}
+	return false
+}
+
 func PositiveInt(value oif.Value) error {
 	if value.Kind() == oif.Null {
 		return nil

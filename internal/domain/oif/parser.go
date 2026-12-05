@@ -93,6 +93,36 @@ func (r *Parser) parse(data string, limits Limits, validateUTF8 bool) (Document,
 	return Document{&r.doc}, nil
 }
 
+func appendChildValues[T any](count int, inline *[8]T, overflow *[]T, src []T) (int32, int32, int) {
+	if len(src) == 0 {
+		return 0, 0, count
+	}
+	start := count
+	end := start + len(src)
+	if *overflow == nil && end <= len(inline) {
+		copy(inline[start:end], src)
+		return int32(start), int32(len(src)), end
+	}
+	if *overflow == nil {
+		*overflow = make([]T, start, max(end, 16))
+		copy(*overflow, inline[:start])
+	}
+	*overflow = append(*overflow, src...)
+	return int32(start), int32(len(src)), end
+}
+
+func finalizeChildValues[T any](count int, inline *[8]T, overflow []T) []T {
+	if overflow != nil {
+		return overflow
+	}
+	if count == 0 {
+		return nil
+	}
+	out := make([]T, count)
+	copy(out, inline[:count])
+	return out
+}
+
 func (p *parser) reserveNode() int {
 	index := p.nodeCount
 	p.nodeCount++
@@ -116,76 +146,27 @@ func (p *parser) storeNode(index int, value node) {
 }
 
 func (p *parser) nodes() []node {
-	if p.overflow != nil {
-		return p.overflow
-	}
-	nodes := make([]node, p.nodeCount)
-	copy(nodes, p.inlineNodes[:p.nodeCount])
-	return nodes
+	return finalizeChildValues(p.nodeCount, &p.inlineNodes, p.overflow)
 }
 
 func (p *parser) appendMembers(src []member) (int32, int32) {
-	if len(src) == 0 {
-		return 0, 0
-	}
-	start := p.memCount
-	end := start + len(src)
-	if p.overflowMem == nil && end <= len(p.inlineMem) {
-		copy(p.inlineMem[start:end], src)
-		p.memCount = end
-		return int32(start), int32(len(src))
-	}
-	if p.overflowMem == nil {
-		p.overflowMem = make([]member, start, max(end, 16))
-		copy(p.overflowMem, p.inlineMem[:start])
-	}
-	p.overflowMem = append(p.overflowMem, src...)
+	start, count, end := appendChildValues(p.memCount, &p.inlineMem, &p.overflowMem, src)
 	p.memCount = end
-	return int32(start), int32(len(src))
+	return start, count
 }
 
 func (p *parser) appendElements(src []int32) (int32, int32) {
-	if len(src) == 0 {
-		return 0, 0
-	}
-	start := p.elemCount
-	end := start + len(src)
-	if p.overflowElem == nil && end <= len(p.inlineElem) {
-		copy(p.inlineElem[start:end], src)
-		p.elemCount = end
-		return int32(start), int32(len(src))
-	}
-	if p.overflowElem == nil {
-		p.overflowElem = make([]int32, start, max(end, 16))
-		copy(p.overflowElem, p.inlineElem[:start])
-	}
-	p.overflowElem = append(p.overflowElem, src...)
+	start, count, end := appendChildValues(p.elemCount, &p.inlineElem, &p.overflowElem, src)
 	p.elemCount = end
-	return int32(start), int32(len(src))
+	return start, count
 }
 
 func (p *parser) finalizeMembers() []member {
-	if p.overflowMem != nil {
-		return p.overflowMem
-	}
-	if p.memCount == 0 {
-		return nil
-	}
-	out := make([]member, p.memCount)
-	copy(out, p.inlineMem[:p.memCount])
-	return out
+	return finalizeChildValues(p.memCount, &p.inlineMem, p.overflowMem)
 }
 
 func (p *parser) finalizeElements() []int32 {
-	if p.overflowElem != nil {
-		return p.overflowElem
-	}
-	if p.elemCount == 0 {
-		return nil
-	}
-	out := make([]int32, p.elemCount)
-	copy(out, p.inlineElem[:p.elemCount])
-	return out
+	return finalizeChildValues(p.elemCount, &p.inlineElem, p.overflowElem)
 }
 
 func (p *parser) space() {

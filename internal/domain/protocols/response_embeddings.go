@@ -132,16 +132,24 @@ func validateEmbeddingCount(request *wire.Request, actual int) error {
 	return nil
 }
 
-func decodeGeminiEmbedding(body []byte, route, encoding string) (*wire.Completion, error) {
+func geminiEmbeddingsObject(body []byte) (Object, error) {
 	f, e := object(body)
 	if e != nil {
 		return nil, protocolError("invalid embeddings result")
 	}
-	if present(f["error"]) {
-		if upstream := openai.ParseErrorBody(body); upstream != nil {
-			return nil, upstream
-		}
-		return nil, protocolError("invalid native error envelope")
+	if !present(f["error"]) {
+		return f, nil
+	}
+	if upstream := openai.ParseErrorBody(body); upstream != nil {
+		return nil, upstream
+	}
+	return nil, protocolError("invalid native error envelope")
+}
+
+func decodeGeminiEmbedding(body []byte, route, encoding string) (*wire.Completion, error) {
+	f, e := geminiEmbeddingsObject(body)
+	if e != nil {
+		return nil, e
 	}
 	embedding, e := optionalObject(f["embedding"])
 	if e != nil {
@@ -177,15 +185,9 @@ func geminiEmbeddingUsage(f Object) (*wire.Usage, error) {
 }
 
 func decodeGeminiEmbeddingBatch(body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
-	f, e := object(body)
+	f, e := geminiEmbeddingsObject(body)
 	if e != nil {
-		return nil, protocolError("invalid embeddings result")
-	}
-	if present(f["error"]) {
-		if upstream := openai.ParseErrorBody(body); upstream != nil {
-			return nil, upstream
-		}
-		return nil, protocolError("invalid native error envelope")
+		return nil, e
 	}
 	embeddings := arr(f["embeddings"])
 	if len(embeddings) == 0 {
@@ -214,15 +216,9 @@ func decodeGeminiEmbeddingBatch(body []byte, route, encoding string, request *wi
 }
 
 func decodeVertexEmbeddings(body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
-	f, e := object(body)
+	f, e := geminiEmbeddingsObject(body)
 	if e != nil {
-		return nil, protocolError("invalid embeddings result")
-	}
-	if present(f["error"]) {
-		if upstream := openai.ParseErrorBody(body); upstream != nil {
-			return nil, upstream
-		}
-		return nil, protocolError("invalid native error envelope")
+		return nil, e
 	}
 	predictions := arr(f["predictions"])
 	if len(predictions) == 0 {

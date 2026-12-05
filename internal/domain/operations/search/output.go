@@ -26,7 +26,7 @@ func outputText(result oif.Result, id string) ([]operations.Text, error) {
 	}
 	root := result.Source().Root()
 	for _, f := range root.Members() {
-		if !known[f.Name] && !inert(f.Value) {
+		if !known[f.Name] && !operations.Inert(f.Value) {
 			return nil, conflict(operations.Pointer("", f.Name))
 		}
 	}
@@ -40,23 +40,23 @@ func outputText(result oif.Result, id string) ([]operations.Text, error) {
 			case inspect[f.Name]:
 				if f.Value.Kind() == oif.String {
 					out = append(out, operations.Text{Pointer: p, Value: text(f.Value)})
-				} else if !inert(f.Value) {
+				} else if !operations.Inert(f.Value) {
 					return nil, conflict(p)
 				}
 			case f.Name == "highlights" || f.Name == "excerpts":
-				if f.Value.Kind() != oif.Array && !inert(f.Value) {
+				if f.Value.Kind() != oif.Array && !operations.Inert(f.Value) {
 					return nil, conflict(p)
 				}
 				for j, e := range f.Value.Elements() {
 					if e.Kind() == oif.String {
 						out = append(out, operations.Text{Pointer: p + "/" + strconv.Itoa(j), Value: text(e)})
-					} else if !inert(e) {
+					} else if !operations.Inert(e) {
 						return nil, conflict(p + "/" + strconv.Itoa(j))
 					}
 				}
 			case metadata[f.Name]:
 			default:
-				if !inert(f.Value) {
+				if !operations.Inert(f.Value) {
 					return nil, conflict(p)
 				}
 			}
@@ -78,7 +78,7 @@ func braveOutputText(result oif.Result) ([]operations.Text, error) {
 				return nil, err
 			}
 		default:
-			if !inert(f.Value) {
+			if !operations.Inert(f.Value) {
 				return nil, conflict(operations.Pointer("", f.Name))
 			}
 		}
@@ -97,7 +97,7 @@ func braveWebText(web oif.Value, out *[]operations.Text) error {
 				}
 			}
 		default:
-			if !inert(f.Value) {
+			if !operations.Inert(f.Value) {
 				return conflict(operations.Pointer("/web", f.Name))
 			}
 		}
@@ -115,17 +115,17 @@ func braveRowText(row oif.Value, path string, out *[]operations.Text) error {
 		case inspect[f.Name]:
 			if f.Value.Kind() == oif.String {
 				*out = append(*out, operations.Text{Pointer: p, Value: text(f.Value)})
-			} else if !inert(f.Value) {
+			} else if !operations.Inert(f.Value) {
 				return conflict(p)
 			}
 		case f.Name == "extra_snippets":
-			if f.Value.Kind() != oif.Array && !inert(f.Value) {
+			if f.Value.Kind() != oif.Array && !operations.Inert(f.Value) {
 				return conflict(p)
 			}
 			for j, e := range f.Value.Elements() {
 				if e.Kind() == oif.String {
 					*out = append(*out, operations.Text{Pointer: p + "/" + strconv.Itoa(j), Value: text(e)})
-				} else if !inert(e) {
+				} else if !operations.Inert(e) {
 					return conflict(p + "/" + strconv.Itoa(j))
 				}
 			}
@@ -133,7 +133,7 @@ func braveRowText(row oif.Value, path string, out *[]operations.Text) error {
 			collectStrings(f.Value, p, out)
 		case metadata[f.Name]:
 		default:
-			if !inert(f.Value) {
+			if !operations.Inert(f.Value) {
 				return conflict(p)
 			}
 		}
@@ -154,18 +154,4 @@ func collectStrings(v oif.Value, pointer string, out *[]operations.Text) {
 			collectStrings(m.Value, operations.Pointer(pointer, m.Name), out)
 		}
 	}
-}
-
-// inert reports whether a field carries no text the output policy could miss:
-// null, scalar and empty-container values only.
-func inert(v oif.Value) bool {
-	switch v.Kind() {
-	case oif.Absent, oif.Null, oif.Number, oif.Boolean:
-		return true
-	case oif.Array:
-		return len(v.Elements()) == 0
-	case oif.Object:
-		return len(v.Members()) == 0
-	}
-	return false
 }
