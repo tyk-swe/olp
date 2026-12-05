@@ -161,6 +161,7 @@
   }
 
   function startPublish(card: RateCard) {
+    revisionDraft = emptyRateCardRevisionDraft();
     publishCardId = publishCardId === card.id ? '' : card.id;
     create.dismiss();
     publish.dismiss();
