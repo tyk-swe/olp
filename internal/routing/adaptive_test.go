@@ -65,6 +65,42 @@ func TestSpendCapsRemoveOwnersAndNameTheBudgetCondition(t *testing.T) {
 	}
 }
 
+func TestExhaustedSlotTriggersBudgetFallbackWithRevokedSibling(t *testing.T) {
+	t.Parallel()
+	s, slug, ids := planningFixture()
+	route := s.Routes[slug]
+	route.Targets = route.Targets[:1]
+	s.Routes[slug] = route
+
+	revoked, capped := uuid.NewString(), uuid.NewString()
+	provider := s.Providers[ids[0]]
+	provider.AuthMode = "api_key"
+	provider.Slots = []Slot{
+		{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: &revoked},
+		{
+			ID: capped, Enabled: true, Weight: 1, CredentialID: new(uuid.NewString()),
+			Limits: Limits{Supply: Supply{DailyCostLimit: new("10")}},
+		},
+	}
+	s.Providers[provider.ID] = provider
+
+	eligibility := map[string]Eligibility{revoked: Revoked}
+	options := Options{
+		CheckSlots:            true,
+		CredentialEligibility: func(id string) Eligibility { return eligibility[id] },
+		Supply: supplyFunc(func(SupplyQuery) *SupplyState {
+			return &SupplyState{Spend: map[string]Spend{capped: SpendExhausted}}
+		}),
+	}
+	plan, err := Select(&s, slug, "generation", "openai", "unary", []byte("seed"), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := plan.Conditions(); !slices.Equal(got, []string{FallbackBudget}) {
+		t.Fatalf("fallback conditions = %v, want [%s]", got, FallbackBudget)
+	}
+}
+
 func TestSpendCapWithoutSlotCheckLeavesAttemptSlotsUnset(t *testing.T) {
 	s, slug, ids := planningFixture()
 	capped := s.Providers[ids[0]]
