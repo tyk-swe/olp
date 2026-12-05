@@ -4,7 +4,7 @@
   import { stateTitle } from '#lib/format.js';
   import PriceFields from './PriceFields.svelte';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
-  import { emptyPriceRow } from './priceEntry.js';
+  import { emptyPriceRow } from './rateCardDraft.js';
   import type {
     RateCardRevisionDraft,
     RateCardRevisionField

@@ -8,7 +8,7 @@
     ProviderKind,
     ProviderVendor
   } from '#lib/domain/providers/api.js';
-  import type { PricingRevisionFormValues } from './priceEntry.js';
+  import type { PricingRevisionFormValues } from './pricingRevisionDraft.js';
 
   let {
     form = $bindable(),

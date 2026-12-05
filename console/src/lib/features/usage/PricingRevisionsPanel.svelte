@@ -13,13 +13,13 @@
   } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import PricingRevisionForm from './PricingRevisionForm.svelte';
+  import { emptyPriceFields } from './priceEntry';
   import {
-    emptyPriceFields,
     preparePricingRevision,
     pricingFormResets,
-    type PricingRevisionFormValues,
-    extraComponents
-  } from './priceEntry';
+    type PricingRevisionFormValues
+  } from './pricingRevisionDraft';
+  import { extraComponents } from './pricingRevisionPresentation';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import {
     cursorPaginationProps,
