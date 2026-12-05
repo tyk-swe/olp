@@ -90,6 +90,35 @@ func TestCodeDecisionJourneys(t *testing.T) {
 	pool, _ := harness.Database(t)
 	t.Run("chosen and pinned", func(t *testing.T) { codeAdmissionRecordsChosenAndPinnedDecisions(t, pool) })
 	t.Run("weighted selection and availability", func(t *testing.T) { codeSelectionWeighsRootsAndHonorsAvailability(t, pool) })
+	t.Run("credential must match the published connection", func(t *testing.T) {
+		journey := seedCooldownJourney(t, pool)
+		mustExec(t, pool, `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second)
+		admission := journey.admission("model", "credential-mismatch")
+		for index, tc := range []struct {
+			name, digest string
+			profile      *string
+		}{
+			{"different plugin revision", strings.Repeat("1", 64), new(codexauth.ProfileID)},
+			{"different profile", strings.Repeat("0", 64), new("claude-subscription")},
+			{"missing profile", strings.Repeat("0", 64), nil},
+		} {
+			credential := uuid.NewString()
+			mustExec(t, pool, `INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id)
+				SELECT $2,provider_id,$3,principal,$4,'{}',$5 FROM olp.code_accounts WHERE id=$1`, journey.first, credential, index+3, tc.digest, tc.profile)
+			mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES ($1)`, credential)
+			mustExec(t, pool, `UPDATE olp.code_accounts SET credential_id=$2 WHERE id=$1`, journey.first, credential)
+			permit, err := journey.store.Admit(t.Context(), admission)
+			if refusal, ok := errors.AsType[*codemode.Refusal](err); !ok || refusal.Status != http.StatusServiceUnavailable || refusal.Code != "code_account_unavailable" {
+				t.Fatalf("%s: admission chose account %q with error %v, want 503 code_account_unavailable", tc.name, permit.Account.ID, err)
+			}
+		}
+
+		mustExec(t, pool, `UPDATE olp.code_accounts SET enabled=true WHERE id=$1`, journey.second)
+		retry, err := journey.store.Admit(t.Context(), admission)
+		if err != nil || retry.Account.ID != journey.second {
+			t.Fatalf("retry chose account %s with error %v, want compatible account %s", retry.Account.ID, err, journey.second)
+		}
+	})
 }
 
 func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Pool) {
@@ -102,7 +131,7 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 	if err != nil {
 		t.Fatal(err)
 	}
-	connections := `{"` + provider + `":{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription"}}`
+	connections := `{"` + provider + `":{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription","profile_revision":"` + strings.Repeat("0", 64) + `"}}`
 	allowance := `{"windows":[{"limit_id":"codex","window":"primary","unit":"percent","evidence":"passive","used_percent":25,"remaining_percent":75,"window_minutes":300,"resets_at":null,"observed_at":"2026-11-05T10:00:00Z"}],"remaining_tokens":null,"remaining_requests":null,"observed_at":"2026-11-05T10:00:00Z"}`
 	statements := []struct {
 		sql  string
@@ -111,8 +140,8 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 		{`INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'journey@example.invalid', 'Journey', 'owner', $2)`, []any{user, uuid.NewString()}},
 		{`INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'decision-journey', $2, $3)`, []any{project, uuid.NewString(), user}},
 		{`INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'decision-journey', 'plugin', 'active', '{}', $3, $4, $5)`, []any{provider, project, uuid.NewString(), uuid.NewString(), user}},
-		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'healthy-principal', repeat('0',64), '{}')`, []any{healthyCredential, provider}},
-		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 2, 'cooling-principal', repeat('0',64), '{}')`, []any{coolingCredential, provider}},
+		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, 1, 'healthy-principal', repeat('0',64), '{}', 'codex-subscription')`, []any{healthyCredential, provider}},
+		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, 2, 'cooling-principal', repeat('0',64), '{}', 'codex-subscription')`, []any{coolingCredential, provider}},
 		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{healthyCredential}},
 		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{coolingCredential}},
 		{`INSERT INTO olp.code_accounts(id, project_id, provider_id, credential_id, principal, name, models, allowance, etag, created_by) VALUES($1, $2, $3, $4, 'healthy-principal', 'healthy', '["model"]', $5, $6, $7)`, []any{healthy, project, provider, healthyCredential, allowance, uuid.NewString(), user}},
@@ -271,7 +300,7 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 		{"22222222-2222-4222-8222-222222222222", "select-weighted", poolMain},
 		{"55555555-5555-4555-8555-555555555555", "select-share", poolShare},
 	}
-	connections := `{"` + provider + `":{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription"}}`
+	connections := `{"` + provider + `":{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription","profile_revision":"` + strings.Repeat("0", 64) + `"}}`
 	statements := []struct {
 		sql  string
 		args []any
@@ -433,9 +462,6 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 		})
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=(id=$1) WHERE project_id=$2`, healthy, project); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_route_revisions SET connections=jsonb_set(connections,ARRAY[$1,'profile_revision'],to_jsonb(repeat('0',64)),true) WHERE route_id IN (SELECT id FROM olp.code_routes WHERE project_id=$2)`, provider, project); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := other.store.Admit(t.Context(), other.admission("model", "other-project-second")); err != nil {
@@ -832,7 +858,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	otherRouteID, otherRevisionID := uuid.NewString(), uuid.NewString()
 	route := codemode.Route{ID: routeID, ProjectID: project, Slug: "thread-status", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
 	otherRoute := codemode.Route{ID: otherRouteID, ProjectID: project, Slug: "thread-status-other", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: otherRevisionID, Revision: 1, ETag: uuid.NewString()}
-	connections := `{"` + provider + `":{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription"}}`
+	connections := `{"` + provider + `":{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription","profile_revision":"` + strings.Repeat("0", 64) + `"}}`
 	statements := []struct {
 		sql  string
 		args []any
@@ -840,7 +866,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 		{`INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'thread-status@example.invalid', 'Status', 'owner', $2)`, []any{user, uuid.NewString()}},
 		{`INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'thread-status', $2, $3)`, []any{project, uuid.NewString(), user}},
 		{`INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'thread-status', 'plugin', 'active', '{}', $3, $4, $5)`, []any{provider, project, uuid.NewString(), uuid.NewString(), user}},
-		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'status-principal', repeat('0',64), '{}')`, []any{credential, provider}},
+		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, 1, 'status-principal', repeat('0',64), '{}', 'codex-subscription')`, []any{credential, provider}},
 		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{credential}},
 		{`INSERT INTO olp.code_accounts(id, project_id, provider_id, credential_id, principal, name, models, etag, created_by) VALUES($1, $2, $3, $4, 'status-principal', 'status', '["model"]', $5, $6)`, []any{account, project, provider, credential, uuid.NewString(), user}},
 		{`INSERT INTO olp.api_keys(id, lookup_id, digest, name, created_by, policy, etag, project_id) VALUES($1, 'thread-status-lookup', '\x00', 'status', $2, '{"scopes":["inference"]}', $3, $4)`, []any{key, user, uuid.NewString(), project}},

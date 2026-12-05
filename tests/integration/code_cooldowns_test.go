@@ -399,11 +399,11 @@ func codeTreeRefusalUsesPreferredAccountRecovery(t *testing.T, pool *pgxpool.Poo
 		args []any
 	}{
 		{`INSERT INTO olp.providers(id,project_id,name,kind,state,configuration,etag,slots_etag,created_by) SELECT $1,project_id,'tree-alternative','plugin','active','{}',$2,$3,created_by FROM olp.code_accounts WHERE id=$4`, []any{provider, uuid.NewString(), uuid.NewString(), journey.first}},
-		{`INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts) VALUES($1,$2,1,'alternative',repeat('0',64),'{}')`, []any{credential, provider}},
+		{`INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id) VALUES($1,$2,1,'alternative',repeat('0',64),'{}','zai-coding-plan')`, []any{credential, provider}},
 		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{credential}},
 		{`INSERT INTO olp.code_accounts(id,project_id,provider_id,credential_id,principal,name,models,etag,created_by) SELECT $1,project_id,$2,$3,'alternative','alternative','["other"]',$4,created_by FROM olp.code_accounts WHERE id=$5`, []any{alternative, provider, credential, uuid.NewString(), journey.first}},
 		{`INSERT INTO olp.code_pool_accounts(pool_id,account_id,weight) VALUES($1,$2,1)`, []any{journey.route.PoolID, alternative}},
-		{`UPDATE olp.code_route_revisions SET connections=jsonb_set(connections,ARRAY[$2::text],$3::jsonb,true) WHERE id=$1`, []any{journey.route.RevisionID, provider, `{"kind":"plugin","auth_mode":"grant","profile_id":"zai-coding-plan"}`}},
+		{`UPDATE olp.code_route_revisions SET connections=jsonb_set(connections,ARRAY[$2::text],$3::jsonb,true) WHERE id=$1`, []any{journey.route.RevisionID, provider, `{"kind":"plugin","auth_mode":"grant","profile_id":"zai-coding-plan","profile_revision":"` + strings.Repeat("0", 64) + `"}`}},
 	}
 	for _, statement := range statements {
 		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
@@ -468,7 +468,7 @@ func codeActiveAllowanceDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool) {
 			struct {
 				sql  string
 				args []any
-			}{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, $3, $4, repeat('0',64), '{}')`, []any{credential, provider, index + 1, account.principal}},
+			}{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, $3, $4, repeat('0',64), '{}', 'codex-subscription')`, []any{credential, provider, index + 1, account.principal}},
 			struct {
 				sql  string
 				args []any
@@ -587,7 +587,7 @@ func codeMiniMaxActiveRemainsDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool
 			struct {
 				sql  string
 				args []any
-			}{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, $3, $4, repeat('0',64), '{}')`, []any{credential, provider, index + 1, account.principal}},
+			}{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, $3, $4, repeat('0',64), '{}', 'minimax-plan')`, []any{credential, provider, index + 1, account.principal}},
 			struct {
 				sql  string
 				args []any
