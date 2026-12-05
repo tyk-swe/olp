@@ -1,4 +1,4 @@
-package workflow
+package kernel
 
 import (
 	"context"
@@ -10,13 +10,11 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
@@ -28,30 +26,30 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-type RunStore interface {
+type workflowRunStore interface {
 	Start(context.Context, keyauthority.Authority, string, string) (string, error)
 	Prepare(context.Context, keyauthority.Authority, debits.Intent, int, []limits.Owner) (debits.State, error)
 	Pause(context.Context, keyauthority.Authority, runs.WorkflowApprovalRequest, int) (string, error)
 	Continue(context.Context, keyauthority.Authority, string, json.RawMessage, map[string]json.RawMessage, int) (runs.WorkflowContinuation, error)
 }
 
-type Tool = mcp.WorkflowTool
+type workflowTool = mcp.WorkflowTool
 
-const RecoveryToolName = "olp_recover_context"
+const workflowRecoveryToolName = "olp_recover_context"
 
-type ToolRunner interface {
-	Resolve(context.Context, keyauthority.Authority, *release.Release, []string) ([]Tool, error)
-	AuthorizeWorkflowTool(keyauthority.Authority, Tool) error
-	Call(context.Context, keyauthority.Authority, *release.Release, Tool, string, int, string, json.RawMessage) (json.RawMessage, error)
-	CallApproved(context.Context, keyauthority.Authority, *release.Release, Tool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error)
+type workflowToolRunner interface {
+	Resolve(context.Context, keyauthority.Authority, *release.Release, []string) ([]workflowTool, error)
+	AuthorizeWorkflowTool(keyauthority.Authority, workflowTool) error
+	Call(context.Context, keyauthority.Authority, *release.Release, workflowTool, string, int, string, json.RawMessage) (json.RawMessage, error)
+	CallApproved(context.Context, keyauthority.Authority, *release.Release, workflowTool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error)
 }
 
-type Engine struct {
+type workflowEngineState struct {
 	MaxBodyBytes     int64
 	MaxEventBytes    int64
 	MaxResponseBytes int64
-	Runs             RunStore
-	Tools            ToolRunner
+	Runs             workflowRunStore
+	Tools            workflowToolRunner
 	Debits           *debits.Session
 	SettleWorkflow   func(context.Context, *usage.Event, int) ([]limits.Snapshot, error)
 	Admission        *quota.Admission
@@ -59,26 +57,26 @@ type Engine struct {
 	Now              func() time.Time
 }
 
-type Call struct {
-	ToolCost      rates.Cost
-	PriorCost     rates.Cost
-	UnknownCost   bool
-	StartedAt     time.Time
-	RunID         string
-	Token         string
-	Tools         []Tool
-	Ordinal       int
-	Calls         int
-	FinalFrames   []byte
-	ResponseItems []ResponseMCPItem
-	ResponseMCP   bool
-	Transcript    json.RawMessage
-	Resume        *ResumeState
-	ResumeStart   int
-	Approvals     []runs.WorkflowApproval
+type workflowCall struct {
+	workflowToolCost rates.Cost
+	PriorCost        rates.Cost
+	UnknownCost      bool
+	StartedAt        time.Time
+	RunID            string
+	Token            string
+	Tools            []workflowTool
+	Ordinal          int
+	Calls            int
+	FinalFrames      []byte
+	ResponseItems    []workflowResponseMCPItem
+	ResponseMCP      bool
+	Transcript       json.RawMessage
+	Resume           *ResumeState
+	ResumeStart      int
+	Approvals        []runs.WorkflowApproval
 }
 
-type StepOutcome struct {
+type workflowStepOutcomeResult struct {
 	Completion *wire.Completion
 	Approval   *Pause
 	Err        *fault.Error
@@ -86,45 +84,7 @@ type StepOutcome struct {
 	Cancelled  bool
 }
 
-type Host interface {
-	Workflow() *Call
-	SetWorkflow(*Call)
-	Family() wire.Format
-	Parsed() *wire.Request
-	SetParsed(*wire.Request)
-	SetEmit(func([]byte) error)
-	Release() *release.Release
-	Snapshot() *routing.View
-	Route() *routing.Route
-	Named() *routing.Route
-	Authority() keyauthority.Authority
-	Attribution() map[string]string
-	Toolsets() []string
-	RunLimits() limits.WorkflowBounds
-	SetRunLimits(limits.WorkflowBounds)
-	CallerRunLimits() limits.WorkflowBounds
-	UpdateDeadline(time.Time)
-	AccountingID() string
-	StartedAt() time.Time
-	SettledCost() rates.Cost
-	ModelCostKnown() bool
-	HasUncertainFacts() bool
-	ResponseMCPContractCertified() bool
-	CostBoundaries(keyauthority.Authority) keyauthority.CostBoundaries
-	GuardrailEngine() *guardrails.Engine
-	RecordGuardrailDecisions([]guardrailpolicy.Evidence)
-	InspectGuardrailInput(context.Context, oif.Document, bool) (oif.Document, []guardrails.Segment, error)
-	GuardrailError(error) *fault.Error
-	RecoverySegments() []guardrails.Segment
-	RecoveryCalls() []string
-	AddRecoveryCall(string)
-	SetRecoveryCalls([]string)
-	Authorize(context.Context, *routing.Route, string) (*keyauthority.Authority, *fault.Error)
-	ExecuteModelStep(context.Context, *wire.Request, keyauthority.Authority) StepOutcome
-	RunPruningDecision(context.Context, *routing.Route, keyauthority.Authority, guardrails.TypeSafePolicy, []byte) ([]byte, *fault.Error)
-}
-
-func Bounds(route, key *limits.WorkflowBounds, request *wire.Request) (limits.WorkflowBounds, limits.WorkflowBounds, *wire.Request, *fault.Error) {
+func workflowBounds(route, key *limits.WorkflowBounds, request *wire.Request) (limits.WorkflowBounds, limits.WorkflowBounds, *wire.Request, *fault.Error) {
 	raw := request.Field("olp_run_limits")
 	caller, ok := limits.ParseWorkflowBounds(raw)
 	if !ok {
@@ -141,22 +101,22 @@ func Bounds(route, key *limits.WorkflowBounds, request *wire.Request) (limits.Wo
 	return resolved, caller, stripped, nil
 }
 
-func (e *Engine) Prepare(ctx context.Context, host Host, token string) *fault.Error {
-	parsed := host.Parsed()
+func (e *workflowEngineState) Prepare(ctx context.Context, s *Server, x *Call, token string) *fault.Error {
+	parsed := x.generation.parsed
 	switch refusal := mcp.WorkflowRequestRefusal(parsed); refusal {
 	case "tool_execution_unsupported":
 		return fault.InvalidRequest("tool_execution_unsupported", "Gateway tool execution is unavailable on this surface.", nil)
 	case "tool_execution_choices_unsupported":
 		return fault.InvalidRequest(refusal, "Gateway tool execution requires a single choice.", nil)
 	}
-	tools, err := e.Tools.Resolve(ctx, host.Authority(), host.Release(), host.Toolsets())
+	tools, err := e.Tools.Resolve(ctx, x.authority, x.request.release, x.generation.toolsets)
 	if err != nil {
-		return Error(err)
+		return workflowError(err)
 	}
-	if host.GuardrailEngine().HasCompression() {
+	if x.guard.engine.HasCompression() {
 		zero := "0"
-		tools = append(tools, Tool{Definition: routing.MCPToolsetTool{
-			Alias: RecoveryToolName, Name: RecoveryToolName, Classification: "read_only", UnitPrice: &zero,
+		tools = append(tools, workflowTool{Definition: routing.MCPToolsetTool{
+			Alias: workflowRecoveryToolName, Name: workflowRecoveryToolName, Classification: "read_only", UnitPrice: &zero,
 			Description: "Recover the original content of a compressed input using the recovery id shown beside it.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer","minimum":0}},"required":["id"],"additionalProperties":false}`),
 		}})
@@ -172,11 +132,11 @@ func (e *Engine) Prepare(ctx context.Context, host Host, token string) *fault.Er
 			}
 			parsed = next
 		}
-		host.SetParsed(parsed)
-		host.SetWorkflow(&Call{Token: token, Tools: tools, Transcript: parsed.Field(host.Family().WorkflowTranscriptField())})
+		x.generation.parsed = parsed
+		x.workflow = &workflowCall{Token: token, Tools: tools, Transcript: parsed.Field(x.family.WorkflowTranscriptField())}
 		return nil
 	}
-	raw, err := Definitions(host.Family(), tools)
+	raw, err := workflowDefinitions(x.family, tools)
 	if err != nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "The route tools could not be prepared.")
 	}
@@ -184,16 +144,16 @@ func (e *Engine) Prepare(ctx context.Context, host Host, token string) *fault.Er
 	if err != nil {
 		return fault.InvalidRequest("invalid_request", "The route tools could not be added to the request.", nil)
 	}
-	host.SetParsed(updated)
-	wf := &Call{Token: token, Tools: tools, Transcript: updated.Field(host.Family().WorkflowTranscriptField()), ResponseMCP: host.Family() == wire.Responses && host.Named().ResponsesMCPItems}
+	x.generation.parsed = updated
+	wf := &workflowCall{Token: token, Tools: tools, Transcript: updated.Field(x.family.WorkflowTranscriptField()), ResponseMCP: x.family == wire.Responses && x.named().ResponsesMCPItems}
 	if wf.ResponseMCP {
-		wf.ResponseItems = responseMCPListings(host.Toolsets(), tools)
+		wf.ResponseItems = responseMCPListings(x.generation.toolsets, tools)
 	}
-	host.SetWorkflow(wf)
+	x.workflow = wf
 	return nil
 }
 
-func Definitions(family wire.Format, tools []Tool) (json.RawMessage, error) {
+func workflowDefinitions(family wire.Format, tools []workflowTool) (json.RawMessage, error) {
 	if family == wire.Responses {
 		return json.Marshal(slices.Collect(func(yield func(responseAdvertisedTool) bool) {
 			for _, tool := range tools {
@@ -217,7 +177,7 @@ func Definitions(family wire.Format, tools []Tool) (json.RawMessage, error) {
 	return protocols.WorkflowDefinitions(family, definitions)
 }
 
-func (e *Engine) MonitorAuthority(ctx context.Context, check func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
+func (e *workflowEngineState) MonitorAuthority(ctx context.Context, check func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
 	callCtx, cancel := context.WithCancel(ctx)
 	result := make(chan *fault.Error, 1)
 	done := make(chan struct{})
@@ -257,7 +217,7 @@ func (e *Engine) MonitorAuthority(ctx context.Context, check func(context.Contex
 	}
 }
 
-func Error(err error) *fault.Error {
+func workflowError(err error) *fault.Error {
 	var failure *mcp.WorkflowError
 	if errors.As(err, &failure) {
 		return &fault.Error{Status: failure.Status, Type: "invalid_request_error", Code: failure.Code, Message: failure.Message}
@@ -265,7 +225,7 @@ func Error(err error) *fault.Error {
 	return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "The workflow tool service is unavailable.")
 }
 
-func SelectToolsets(allowed []string, request *wire.Request) ([]string, *wire.Request, *fault.Error) {
+func workflowSelectToolsets(allowed []string, request *wire.Request) ([]string, *wire.Request, *fault.Error) {
 	raw := request.Field("olp_toolsets")
 	selected, err := mcp.SelectWorkflowToolsets(allowed, raw)
 	if errors.Is(err, mcp.ErrWorkflowToolsetsInvalid) {

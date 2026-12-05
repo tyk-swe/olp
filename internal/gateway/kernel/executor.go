@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -76,7 +75,7 @@ func (x *Call) Delivered(at time.Time) {
 // outcome is the terminal result of the attempt loop.
 type Outcome struct {
 	Completion *wire.Completion
-	approval   *workflow.Pause
+	approval   *Pause
 	Err        *fault.Error
 	Committed  bool
 	Cancelled  bool

@@ -28,7 +28,7 @@ uses and never import it back.
 | `gateway/anthropicbeta` | validating and forwarding `Anthropic-Beta` headers across compatible route targets |
 | `gateway/duplexrelay` | shared bidirectional WebSocket relay loop, upgrade request detection, bounded single frame writes, bounded upstream writer, delegation reauth and abnormal teardown |
 | `gateway/managedbatch` | managed batch JSONL line translation and line identity digests, manifest metadata and Gemini batch record and result codecs |
-| `gateway/kernel` | the `Call`, admission, the attempt loop, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection |
+| `gateway/kernel` | the `Call`, admission, the attempt loop, workflow execution, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection |
 | `gateway/healthprobes` | the health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and the fleet circuit |
 | `gateway/surface/anthropicstate` | Anthropic files and message batches |
 | `gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` |

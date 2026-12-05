@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -187,7 +186,7 @@ func (q inferenceRequest) parse(body []byte) (*wire.Request, *fault.Error) {
 		return nil, RequestError(err)
 	}
 	var err error
-	x.generation.parsed, x.generation.approval, err = workflow.StripApproval(parsed)
+	x.generation.parsed, x.generation.approval, err = stripWorkflowApproval(parsed)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "The workflow approval could not be removed from the request.", nil)
 	}
@@ -255,11 +254,11 @@ func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {
 	if x.named().ToolExecution != "gateway" {
 		return nil
 	}
-	engine, host := s.workflowEngine(), s.workflowHost(x)
-	if e := engine.Prepare(ctx, host, token); e != nil {
+	engine := s.workflowEngine()
+	if e := engine.Prepare(ctx, s, x, token); e != nil {
 		return e
 	}
-	return engine.PrepareResume(ctx, host, x.generation.approval)
+	return engine.PrepareResume(ctx, s, x, x.generation.approval)
 }
 
 func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Request) {
@@ -282,7 +281,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 		q.refuse(e)
 		return
 	}
-	lease, e := workflow.ReserveRun(ctx, s.deps.Admission, x.workflow, x.keyID, x.generation.runLimits)
+	lease, e := workflowReserveRun(ctx, s.deps.Admission, x.workflow, x.keyID, x.generation.runLimits)
 	if e != nil {
 		q.refuse(e)
 		return
@@ -359,7 +358,7 @@ func (q inferenceRequest) respond(ctx context.Context, authority keyauthority.Au
 
 func (q inferenceRequest) execute(ctx context.Context) *Outcome {
 	if q.x.workflow != nil {
-		out := q.server.workflowEngine().Execute(ctx, q.server.workflowHost(q.x))
+		out := q.server.workflowEngine().Execute(ctx, q.server, q.x)
 		return &Outcome{Completion: out.Completion, approval: out.Approval, Err: out.Err, Committed: out.Committed, Cancelled: out.Cancelled}
 	}
 	return q.server.executeModelStep(ctx, q.x, q.x.generation.parsed, q.x.authority)
@@ -391,7 +390,7 @@ func (q inferenceRequest) pause(streams bool) {
 		}
 		return
 	}
-	frames, err := workflow.PauseFrames(q.family, x.named().Slug, x.request.accountingID(), end.out.approval, int(s.Config.MaxEventBytes), int(s.Config.MaxResponseBytes), s.Now())
+	frames, err := workflowPauseFrames(q.family, x.named().Slug, x.request.accountingID(), end.out.approval, int(s.Config.MaxEventBytes), int(s.Config.MaxResponseBytes), s.Now())
 	if err != nil {
 		q.fail(fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The approval response could not be prepared."))
 		return

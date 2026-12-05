@@ -1,4 +1,4 @@
-package workflow
+package kernel
 
 import (
 	"bytes"
@@ -27,7 +27,7 @@ type recoveryResult struct {
 	Content []recoveryBlock `json:"content"`
 }
 
-func validSessionID(id string) string {
+func workflowValidSessionID(id string) string {
 	if !ids.Valid(id) {
 		return ""
 	}
@@ -42,9 +42,9 @@ func newDebitID() (string, error) {
 	return id.String(), nil
 }
 
-func (e *Engine) recoverContent(ctx context.Context, host Host, authority keyauthority.Authority, callID string, arguments json.RawMessage) (json.RawMessage, error) {
-	surface, err := guardrails.NativeSurface(host.Parsed().OIF().Document(), false)
-	if err != nil || callID == "" || slices.Contains(host.RecoveryCalls(), callID) || slices.ContainsFunc(surface.Segments, func(segment guardrails.Segment) bool {
+func (e *workflowEngineState) recoverContent(ctx context.Context, s *Server, x *Call, authority keyauthority.Authority, callID string, arguments json.RawMessage) (json.RawMessage, error) {
+	surface, err := guardrails.NativeSurface(x.generation.parsed.OIF().Document(), false)
+	if err != nil || callID == "" || slices.Contains(x.workflowRecoveryCalls, callID) || slices.ContainsFunc(surface.Segments, func(segment guardrails.Segment) bool {
 		return segment.Kind == guardrails.ToolResult && segment.ToolCallID == callID
 	}) {
 		return nil, &mcp.WorkflowError{Status: 400, Code: "invalid_tool_call", Message: "The recovery call identifier is invalid."}
@@ -54,18 +54,18 @@ func (e *Engine) recoverContent(ctx context.Context, host Host, authority keyaut
 	}
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.DisallowUnknownFields()
-	segments := host.RecoverySegments()
+	segments := x.workflowRecovery
 	if err := decoder.Decode(&request); err != nil || request.ID == nil || *request.ID < 0 || *request.ID >= len(segments) {
 		return nil, &mcp.WorkflowError{Status: 400, Code: "invalid_tool_call", Message: "The recovery identifier is invalid."}
 	}
 	if err := decoder.Decode(new(struct{})); err != io.EOF {
 		return nil, &mcp.WorkflowError{Status: 400, Code: "invalid_tool_call", Message: "The recovery identifier is invalid."}
 	}
-	route, snapshot := host.Route(), host.Snapshot()
+	route, snapshot := x.Route, x.Snapshot()
 	if authority.ProjectID == nil || route == nil || snapshot == nil {
 		return nil, &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
-	wf := host.Workflow()
+	wf := x.workflow
 	runID, err := uuid.Parse(wf.RunID)
 	if err != nil {
 		return nil, err
@@ -85,18 +85,18 @@ func (e *Engine) recoverContent(ctx context.Context, host Host, authority keyaut
 		return nil, &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
 	if settled {
-		host.AddRecoveryCall(callID)
+		x.workflowRecoveryCalls = append(x.workflowRecoveryCalls, callID)
 		return json.Marshal(recoveryResult{Content: []recoveryBlock{{Type: "text", Text: segments[*request.ID].Text}}})
 	}
 	dispatchID := recoveryID(wf.Ordinal)
-	if err := e.settleRecoveryDebit(ctx, host, authority, dispatchID); err != nil {
+	if err := e.settleRecoveryDebit(ctx, s, x, authority, dispatchID); err != nil {
 		return nil, err
 	}
-	host.AddRecoveryCall(callID)
+	x.workflowRecoveryCalls = append(x.workflowRecoveryCalls, callID)
 	return json.Marshal(recoveryResult{Content: []recoveryBlock{{Type: "text", Text: segments[*request.ID].Text}}})
 }
 
-func (e *Engine) settleRecoveryDebit(ctx context.Context, host Host, authority keyauthority.Authority, dispatchID string) error {
+func (e *workflowEngineState) settleRecoveryDebit(ctx context.Context, s *Server, x *Call, authority keyauthority.Authority, dispatchID string) error {
 	claimID, err := newDebitID()
 	if err != nil {
 		return err
@@ -109,14 +109,14 @@ func (e *Engine) settleRecoveryDebit(ctx context.Context, host Host, authority k
 	if err != nil {
 		return err
 	}
-	wf, route, snapshot := host.Workflow(), host.Route(), host.Snapshot()
+	wf, route, snapshot := x.workflow, x.Route, x.Snapshot()
 	intent := debits.Intent{
 		ID: dispatchID, APIKeyID: authority.ID, ProjectID: *authority.ProjectID,
 		RunID: wf.RunID, StepID: stepID, Kind: debits.KindTool, ClaimID: claimID,
 		Currency: currency, CostBound: "0", ChargeBound: "0", PreparedUntil: time.Now().Add(90 * time.Second),
-		Affinity: debits.Affinity{ReleaseID: validSessionID(snapshot.Generation().ID), RevisionID: validSessionID(route.RevisionID), RouteRevisionID: validSessionID(route.RevisionID)},
+		Affinity: debits.Affinity{ReleaseID: workflowValidSessionID(snapshot.Generation().ID), RevisionID: workflowValidSessionID(route.RevisionID), RouteRevisionID: workflowValidSessionID(route.RevisionID)},
 	}
-	boundaries := host.CostBoundaries(authority)
+	boundaries := x.AdmissionAuthority(authority).CostBoundaries(x.limitRoute())
 	if !boundaries.Resolved {
 		return &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
