@@ -84,7 +84,11 @@ func performTask(ctx context.Context, store TaskStates, peer Peer, task tasks.Ta
 	}
 	remote, err := func() (*protocol.Task, error) {
 		if cancelTask {
-			return peer.Cancel(ctx, &protocol.CancelTaskRequest{ID: protocol.TaskID(task.UpstreamID)})
+			canceled, cancelErr := peer.Cancel(ctx, &protocol.CancelTaskRequest{ID: protocol.TaskID(task.UpstreamID)})
+			if !terminalOnly || !errors.Is(cancelErr, protocol.ErrTaskNotCancelable) {
+				return canceled, cancelErr
+			}
+			return peer.Get(ctx, &protocol.GetTaskRequest{ID: protocol.TaskID(task.UpstreamID), HistoryLength: new(0)})
 		}
 		return peer.Get(ctx, &protocol.GetTaskRequest{ID: protocol.TaskID(task.UpstreamID), HistoryLength: history})
 	}()
