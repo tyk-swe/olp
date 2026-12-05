@@ -2,8 +2,6 @@ package providerconfig
 
 import (
 	"encoding/json"
-	"maps"
-	"slices"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
@@ -85,18 +83,24 @@ func (c Identity[T]) Connector(options Options[T], plugin *connectors.PluginProf
 }
 
 func (o Options[T]) Clone() Options[T] {
+	cloned := (connectors.Config{
+		Network: o.Network, SemanticHeaders: o.SemanticHeaders, QuerySettings: o.QuerySettings,
+		OperationDefaults: o.OperationDefaults, Bindings: o.Bindings,
+		TuningDatasetURIPrefixes: o.TuningDatasetURIPrefixes, DocumentURIPrefixes: o.DocumentURIPrefixes,
+		CredentialHeaders: o.CredentialHeaders, Models: o.Models, PluginOptions: o.PluginOptions,
+	}).Clone()
 	return Options[T]{
-		TuningDatasetURIPrefixes: slices.Clone(o.TuningDatasetURIPrefixes),
-		DocumentURIPrefixes:      slices.Clone(o.DocumentURIPrefixes),
-		Network:                  connectors.CloneNetwork(o.Network),
-		SemanticHeaders:          maps.Clone(o.SemanticHeaders),
-		QuerySettings:            maps.Clone(o.QuerySettings),
-		OperationDefaults:        connectors.CloneDefaults(o.OperationDefaults),
-		Bindings:                 connectors.CloneBindings(o.Bindings),
-		CredentialHeaders:        slices.Clone(o.CredentialHeaders),
-		Models:                   connectors.CloneRawMap(o.Models),
+		TuningDatasetURIPrefixes: cloned.TuningDatasetURIPrefixes,
+		DocumentURIPrefixes:      cloned.DocumentURIPrefixes,
+		Network:                  cloned.Network,
+		SemanticHeaders:          cloned.SemanticHeaders,
+		QuerySettings:            cloned.QuerySettings,
+		OperationDefaults:        cloned.OperationDefaults,
+		Bindings:                 cloned.Bindings,
+		CredentialHeaders:        cloned.CredentialHeaders,
+		Models:                   cloned.Models,
 		VendorID:                 cloneValue(o.VendorID),
-		PluginOptions:            maps.Clone(o.PluginOptions),
+		PluginOptions:            cloned.PluginOptions,
 	}
 }
 

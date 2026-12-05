@@ -11,69 +11,92 @@ import (
 )
 
 func (config Config) Clone() Config {
-	out := config
-	out.Plugin = ptr.Clone(config.Plugin)
-	out.TuningDatasetURIPrefixes = slices.Clone(config.TuningDatasetURIPrefixes)
-	out.DocumentURIPrefixes = slices.Clone(config.DocumentURIPrefixes)
-	out.BatchStorage = ptr.Clone(config.BatchStorage)
-	out.SemanticHeaders = maps.Clone(config.SemanticHeaders)
-	out.QuerySettings = maps.Clone(config.QuerySettings)
-	out.PluginOptions = maps.Clone(config.PluginOptions)
-	out.CredentialHeaders = slices.Clone(config.CredentialHeaders)
-	out.Models = CloneRawMap(config.Models)
-	out.OperationDefaults = CloneDefaults(config.OperationDefaults)
-	out.Bindings = CloneBindings(config.Bindings)
-	out.Network = CloneNetwork(config.Network)
-	return out
+	return Config{
+		CredentialSource:         config.CredentialSource,
+		Network:                  cloneNetwork(config.Network),
+		Plugin:                   ptr.Clone(config.Plugin),
+		PluginOptions:            maps.Clone(config.PluginOptions),
+		ProfileID:                config.ProfileID,
+		ProfileRevision:          config.ProfileRevision,
+		SemanticHeaders:          maps.Clone(config.SemanticHeaders),
+		QuerySettings:            maps.Clone(config.QuerySettings),
+		OperationDefaults:        cloneDefaults(config.OperationDefaults),
+		Bindings:                 cloneBindings(config.Bindings),
+		Kind:                     config.Kind,
+		AuthMode:                 config.AuthMode,
+		Endpoint:                 config.Endpoint,
+		CloudRegion:              config.CloudRegion,
+		CloudProject:             config.CloudProject,
+		Deployment:               config.Deployment,
+		APIVersion:               config.APIVersion,
+		VendorID:                 config.VendorID,
+		BatchStorage:             ptr.Clone(config.BatchStorage),
+		TuningDatasetURIPrefixes: slices.Clone(config.TuningDatasetURIPrefixes),
+		DocumentURIPrefixes:      slices.Clone(config.DocumentURIPrefixes),
+		SigningService:           config.SigningService,
+		CredentialHeaders:        slices.Clone(config.CredentialHeaders),
+		Models:                   cloneRawMap(config.Models),
+		ObservedPrincipal:        config.ObservedPrincipal,
+	}
 }
 
-func CloneNetwork(network *egress.ConnectionOptions) *egress.ConnectionOptions {
+func cloneNetwork(network *egress.ConnectionOptions) *egress.ConnectionOptions {
 	if network == nil {
 		return nil
 	}
-	copied := *network
-	copied.ConnectTimeoutMS = ptr.Clone(network.ConnectTimeoutMS)
-	copied.TLSHandshakeTimeoutMS = ptr.Clone(network.TLSHandshakeTimeoutMS)
-	copied.ResponseHeaderTimeoutMS = ptr.Clone(network.ResponseHeaderTimeoutMS)
-	copied.IdleConnTimeoutMS = ptr.Clone(network.IdleConnTimeoutMS)
-	copied.MaxIdleConns = ptr.Clone(network.MaxIdleConns)
-	copied.MaxIdleConnsPerHost = ptr.Clone(network.MaxIdleConnsPerHost)
-	copied.MaxConnsPerHost = ptr.Clone(network.MaxConnsPerHost)
-	return &copied
+	return &egress.ConnectionOptions{
+		ProxyURL:                network.ProxyURL,
+		TrustRootsPEM:           network.TrustRootsPEM,
+		CredentialID:            network.CredentialID,
+		ConnectTimeoutMS:        ptr.Clone(network.ConnectTimeoutMS),
+		TLSHandshakeTimeoutMS:   ptr.Clone(network.TLSHandshakeTimeoutMS),
+		ResponseHeaderTimeoutMS: ptr.Clone(network.ResponseHeaderTimeoutMS),
+		IdleConnTimeoutMS:       ptr.Clone(network.IdleConnTimeoutMS),
+		MaxIdleConns:            ptr.Clone(network.MaxIdleConns),
+		MaxIdleConnsPerHost:     ptr.Clone(network.MaxIdleConnsPerHost),
+		MaxConnsPerHost:         ptr.Clone(network.MaxConnsPerHost),
+	}
 }
 
-func CloneRawMap(values map[string]json.RawMessage) map[string]json.RawMessage {
+func cloneRawMap(values map[string]json.RawMessage) map[string]json.RawMessage {
 	if values == nil {
 		return nil
 	}
-	out := make(map[string]json.RawMessage, len(values))
-	for name, value := range values {
-		out[name] = bytes.Clone(value)
-	}
-	return out
+	return maps.Collect(func(yield func(string, json.RawMessage) bool) {
+		for name, value := range values {
+			if !yield(name, bytes.Clone(value)) {
+				return
+			}
+		}
+	})
 }
 
-func CloneDefaults(values map[string]DefaultSet) map[string]DefaultSet {
+func cloneDefaults(values map[string]DefaultSet) map[string]DefaultSet {
 	if values == nil {
 		return nil
 	}
-	out := make(map[string]DefaultSet, len(values))
-	for name, value := range values {
-		value.Values = CloneRawMap(value.Values)
-		value.NativeOptions = CloneRawMap(value.NativeOptions)
-		out[name] = value
-	}
-	return out
+	return maps.Collect(func(yield func(string, DefaultSet) bool) {
+		for name, value := range values {
+			if !yield(name, DefaultSet{Dialect: value.Dialect, Values: cloneRawMap(value.Values), NativeOptions: cloneRawMap(value.NativeOptions)}) {
+				return
+			}
+		}
+	})
 }
 
-func CloneBindings(values map[string]Binding) map[string]Binding {
+func cloneBindings(values map[string]Binding) map[string]Binding {
 	if values == nil {
 		return nil
 	}
-	out := make(map[string]Binding, len(values))
-	for name, binding := range values {
-		binding.Defaults = CloneDefaults(binding.Defaults)
-		out[name] = binding
-	}
-	return out
+	return maps.Collect(func(yield func(string, Binding) bool) {
+		for name, binding := range values {
+			if !yield(name, Binding{
+				Model: binding.Model, Deployment: binding.Deployment, PrincipalID: binding.PrincipalID,
+				Snapshot: binding.Snapshot, Region: binding.Region, ResourceScope: binding.ResourceScope,
+				Defaults: cloneDefaults(binding.Defaults),
+			}) {
+				return
+			}
+		}
+	})
 }
