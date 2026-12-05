@@ -22,6 +22,57 @@ func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keya
 	return lease, err
 }
 
+type aggregateCostBoundary struct {
+	owner     string
+	subject   string
+	label     string
+	param     string
+	increases string
+	policy    *keyauthority.BudgetPolicy
+}
+
+func aggregateCostBoundaries(authority *keyauthority.Authority) []aggregateCostBoundary {
+	boundaries := make([]aggregateCostBoundary, 0, 3)
+	for _, boundary := range [...]struct {
+		level, subject string
+		policy         *keyauthority.BudgetPolicy
+	}{
+		{"installation", authority.InstallationID, authority.InstallationBudget},
+		{"organization", ptr.Value(authority.OrganizationID), authority.OrganizationBudget},
+		{"project", ptr.Value(authority.ProjectID), authority.ProjectBudget},
+	} {
+		if !boundary.policy.Limited() {
+			continue
+		}
+		owner := ""
+		if boundary.subject != "" {
+			owner = limits.AggregateBudgetID(boundary.level, boundary.subject)
+		}
+		boundaries = append(boundaries, aggregateCostBoundary{
+			owner: owner, subject: boundary.subject, label: boundary.level, param: "budget." + boundary.level,
+			increases: authority.BudgetIncreases[owner], policy: boundary.policy,
+		})
+	}
+	projectID := ptr.Value(authority.ProjectID)
+	labels := authority.BudgetAttribution()
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		value := labels[key]
+		policy, ok := authority.ProjectAttributionBudgets[key][value]
+		if !ok || !policy.Limited() {
+			continue
+		}
+		owner := ""
+		if projectID != "" {
+			owner = limits.AttributionBudgetID(projectID, key, value)
+		}
+		boundaries = append(boundaries, aggregateCostBoundary{
+			owner: owner, subject: projectID, label: "project attribution", param: "attribution_budgets." + key + "." + value,
+			increases: authority.BudgetIncreases[owner], policy: &policy,
+		})
+	}
+	return boundaries
+}
+
 func (a *Admission) reserveAggregateBudgets(ctx context.Context, authority *keyauthority.Authority, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
 	labels := authority.BudgetAttribution()
 	if !authority.OrganizationBudget.Limited() && !authority.InstallationBudget.Limited() && !authority.ProjectBudget.Limited() && !authority.ProjectAttributionBudgets.Matches(labels) {
@@ -46,17 +97,7 @@ func (a *Admission) reserveAggregateBudgets(ctx context.Context, authority *keya
 		}
 	}
 	var chain *admission.Lease
-	for _, boundary := range [...]struct {
-		level, subject string
-		policy         *keyauthority.BudgetPolicy
-	}{
-		{"installation", authority.InstallationID, authority.InstallationBudget},
-		{"organization", ptr.Value(authority.OrganizationID), authority.OrganizationBudget},
-		{"project", ptr.Value(authority.ProjectID), authority.ProjectBudget},
-	} {
-		if !boundary.policy.Limited() {
-			continue
-		}
+	for _, boundary := range aggregateCostBoundaries(authority) {
 		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
 			SettleKey(ctx, chain, false, nil, a.Logger())
 			return nil, e
@@ -65,31 +106,7 @@ func (a *Admission) reserveAggregateBudgets(ctx context.Context, authority *keya
 			SettleKey(ctx, chain, false, nil, a.Logger())
 			return nil, LimitsUnavailable()
 		}
-		owner := limits.AggregateBudgetID(boundary.level, boundary.subject)
-		lease, failure := a.reserveCostBoundary(ctx, authority.ID, owner, boundary.level, "budget."+boundary.level, authority.BudgetIncreases[owner], boundary.policy, ttl, hold, tracker)
-		if failure != nil {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, failure
-		}
-		lease.Join(chain)
-		chain = lease
-	}
-	for _, key := range slices.Sorted(maps.Keys(labels)) {
-		value := labels[key]
-		policy, ok := authority.ProjectAttributionBudgets[key][value]
-		if !ok || !policy.Limited() {
-			continue
-		}
-		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, e
-		}
-		if !a.Ready() || authority.ProjectID == nil {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, LimitsUnavailable()
-		}
-		owner := limits.AttributionBudgetID(*authority.ProjectID, key, value)
-		lease, failure := a.reserveCostBoundary(ctx, authority.ID, owner, "project attribution", "attribution_budgets."+key+"."+value, authority.BudgetIncreases[owner], &policy, ttl, hold, tracker)
+		lease, failure := a.reserveCostBoundary(ctx, authority.ID, boundary.owner, boundary.label, boundary.param, boundary.increases, boundary.policy, ttl, hold, tracker)
 		if failure != nil {
 			SettleKey(ctx, chain, false, nil, a.Logger())
 			return nil, failure
