@@ -65,7 +65,10 @@ func ownerKey(owner Owner) string {
 }
 
 func parseCards(entries []contract.ConfigurationRateCardEntry) ([]RateCard, error) {
-	cards := promotion.Map(entries, parseCard)
+	cards, err := promotion.TryMap(entries, parseCard)
+	if err != nil {
+		return nil, err
+	}
 	first := promotion.FirstIndex(cards, func(card RateCard) Owner { return foldedOwner(card.Owner) })
 	for i, card := range cards {
 		if err := validateCard(i, entries[i], card, first[foldedOwner(card.Owner)] != i); err != nil {
@@ -75,12 +78,16 @@ func parseCards(entries []contract.ConfigurationRateCardEntry) ([]RateCard, erro
 	return cards, nil
 }
 
-func parseCard(entry contract.ConfigurationRateCardEntry) RateCard {
+func parseCard(entry contract.ConfigurationRateCardEntry) (RateCard, error) {
+	prices, err := promotion.TryMap(ptr.Value(entry.Prices), parsePrice)
+	if err != nil {
+		return RateCard{}, err
+	}
 	return RateCard{
 		Owner:  parseOwner(entry.Owner),
 		Markup: strings.TrimSpace(entry.Markup),
-		Prices: promotion.Map(ptr.Value(entry.Prices), func(price contract.ConfigurationPriceEntry) rates.Price { return parsePrice(price).Rate }),
-	}
+		Prices: promotion.Map(prices, func(price Price) rates.Price { return price.Rate }),
+	}, nil
 }
 
 func parseOwner(owner contract.ConfigurationRateCardOwner) Owner {
@@ -160,11 +167,14 @@ func liveCards(stored []storedCard) []RateCard {
 	return promotion.Map(promotion.Filter(stored, func(card storedCard) bool { return card.live }), func(card storedCard) RateCard { return card.card })
 }
 
-func renderCards(cards []RateCard) []contract.ConfigurationRateCardEntry {
+func renderCards(cards []RateCard) ([]contract.ConfigurationRateCardEntry, error) {
 	sorted := slices.SortedFunc(slices.Values(cards), func(a, b RateCard) int { return strings.Compare(ownerKey(a.Owner), ownerKey(b.Owner)) })
-	return promotion.Map(sorted, func(card RateCard) contract.ConfigurationRateCardEntry {
-		prices := unscoped(card.Prices)
-		return contract.ConfigurationRateCardEntry{Owner: renderOwner(card.Owner), Markup: card.Markup, Prices: promotion.Optional(renderPrices(prices))}
+	return promotion.TryMap(sorted, func(card RateCard) (contract.ConfigurationRateCardEntry, error) {
+		prices, err := renderPrices(unscoped(card.Prices))
+		if err != nil {
+			return contract.ConfigurationRateCardEntry{}, err
+		}
+		return contract.ConfigurationRateCardEntry{Owner: renderOwner(card.Owner), Markup: card.Markup, Prices: promotion.Optional(prices)}, nil
 	})
 }
 

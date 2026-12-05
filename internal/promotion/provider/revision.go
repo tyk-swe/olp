@@ -2,7 +2,6 @@ package provider
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/ptr"
@@ -28,12 +27,8 @@ func publishedEntry(row providers.ProviderSnapshot, slots []providers.SlotSnapsh
 	if row.RevisionConfiguration == nil {
 		return nil, nil
 	}
-	draft := maps.Collect(func(yield func(string, int) bool) {
-		for _, slot := range slots {
-			if !yield(slot.Name, slot.Position) {
-				return
-			}
-		}
+	draft := promotion.Associate(slots, func(slot providers.SlotSnapshot) (string, int) {
+		return slot.Name, slot.Position
 	})
 	entry, err := fromRevision(revision{name: row.Name, project: row.Project, configuration: row.RevisionConfiguration, models: row.RevisionModels, slots: row.RevisionSlots}, draft, imported)
 	if err != nil {

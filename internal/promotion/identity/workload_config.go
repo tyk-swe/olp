@@ -4,7 +4,6 @@ import (
 	"maps"
 	"reflect"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/management/contract"
@@ -18,19 +17,12 @@ func configOf(issuer contract.ConfigurationWorkloadIssuer, projectID func(string
 		if err != nil {
 			return workload.Mapping{}, err
 		}
-		return workload.Mapping{
-			AgentPrincipal:     ptr.Value(m.AgentPrincipal),
-			Name:               m.Name,
-			Match:              m.Match,
-			ProjectID:          id,
-			LimitTemplate:      m.LimitTemplate,
-			RouteGroups:        m.RouteGroups,
-			AllowedToolsets:    identifiers(m.AllowedToolsets),
-			AllowedAgents:      identifiers(m.AllowedAgents),
-			Scopes:             promotion.Map(m.Scopes, func(s contract.ConfigurationWorkloadMappingScopes) string { return string(s) }),
-			EndUserClaim:       promotion.Pointer(m.EndUserClaim),
-			AllowProviderState: ptr.Value(m.AllowProviderState),
-		}, nil
+		mapping, err := promotion.ConvertContract[workload.Mapping](m)
+		if err != nil {
+			return workload.Mapping{}, err
+		}
+		mapping.ProjectID = id
+		return mapping, nil
 	})
 	if err != nil {
 		return workload.Config{}, err
@@ -75,29 +67,12 @@ func mappingEntry(m workload.Mapping, directory promotion.Directory) (contract.C
 	if !ok {
 		return contract.ConfigurationWorkloadMapping{}, problem.Invalid("workload_issuers", "A workload mapping project is no longer available.")
 	}
-	toolsets, err := uuids(m.AllowedToolsets)
+	entry, err := promotion.Convert[contract.ConfigurationWorkloadMapping](m)
 	if err != nil {
 		return contract.ConfigurationWorkloadMapping{}, err
 	}
-	agents, err := uuids(m.AllowedAgents)
-	if err != nil {
-		return contract.ConfigurationWorkloadMapping{}, err
-	}
-	return contract.ConfigurationWorkloadMapping{
-		AgentPrincipal:     promotion.NonZero(m.AgentPrincipal),
-		AllowProviderState: &m.AllowProviderState,
-		AllowedAgents:      agents,
-		AllowedToolsets:    toolsets,
-		EndUserClaim:       promotion.Nullable(m.EndUserClaim),
-		LimitTemplate:      m.LimitTemplate,
-		Match:              m.Match,
-		Name:               m.Name,
-		Project:            name,
-		RouteGroups:        m.RouteGroups,
-		Scopes: promotion.Map(m.Scopes, func(s string) contract.ConfigurationWorkloadMappingScopes {
-			return contract.ConfigurationWorkloadMappingScopes(s)
-		}),
-	}, nil
+	entry.Project = name
+	return entry, nil
 }
 
 func sameConfig(a, b workload.Config) bool {
@@ -122,7 +97,7 @@ func normalizeMapping(m workload.Mapping) workload.Mapping {
 	return workload.Mapping{
 		AgentPrincipal:     m.AgentPrincipal,
 		Name:               m.Name,
-		Match:              maps.Collect(maps.All(m.Match)),
+		Match:              ptr.NonNilMap(maps.Clone(m.Match)),
 		ProjectID:          m.ProjectID,
 		LimitTemplate:      m.LimitTemplate,
 		RouteGroups:        ptr.NonNil(m.RouteGroups),
@@ -138,19 +113,4 @@ func declaredProjects(projects []contract.ConfigurationProjectEntry) map[string]
 	return promotion.Associate(projects, func(entry contract.ConfigurationProjectEntry) (string, contract.ConfigurationProjectEntry) {
 		return promotion.Fold(entry.Name), entry
 	})
-}
-
-func identifiers(values *[]openapi_types.UUID) []string {
-	if values == nil {
-		return nil
-	}
-	return promotion.Map(*values, openapi_types.UUID.String)
-}
-
-func uuids(values []string) (*[]openapi_types.UUID, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	parsed, err := promotion.Convert[[]openapi_types.UUID](values)
-	return &parsed, err
 }

@@ -43,14 +43,7 @@ func Planner(servers []Server, names promotion.Names, bindings promotion.Binding
 		return promotion.Planner{}
 	}
 	return promotion.Planner{
-		Claims: slices.Collect(func(yield func(promotion.Claim) bool) {
-			for _, server := range servers {
-				bearer := flatten(server.Transport).bearer
-				if bearer != nil && !yield(promotion.Claim{Ref: *bearer, Accept: promotion.AcceptBearer}) {
-					return
-				}
-			}
-		}),
+		Claims: promotion.BearerClaims(promotion.Compact(promotion.Map(servers, func(server Server) *promotion.Ref { return flatten(server.Transport).bearer }))),
 		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
 			return plan(ctx, q, servers, names, bindings, keys)
 		},
@@ -72,29 +65,13 @@ func plan(ctx context.Context, q database.Queryer, servers []Server, names promo
 	if err != nil {
 		return nil, err
 	}
-	creating := slices.Collect(func(yield func(string) bool) {
-		for index, server := range servers {
-			if plans[index].creates && !yield(server.Name) {
-				return
-			}
-		}
+	creating := promotion.ConcatMapIndex(servers, func(index int, server Server) []string {
+		return promotion.When(plans[index].creates, server.Name)
 	})
-	overflow := slices.Collect(func(yield func(promotion.Item) bool) {
-		for index, name := range creating {
-			if len(active)+index+1 > maxServers && !yield(promotion.Blocker(kind, name, "The destination would exceed 128 active MCP servers.")) {
-				return
-			}
-		}
+	overflow := promotion.ConcatMapIndex(creating, func(index int, name string) []promotion.Item {
+		return promotion.When(len(active)+index+1 > maxServers, promotion.Blocker(kind, name, "The destination would exceed 128 active MCP servers."))
 	})
-	return slices.Concat(slices.Collect(func(yield func(promotion.Item) bool) {
-		for _, server := range plans {
-			for _, item := range server.items {
-				if !yield(item) {
-					return
-				}
-			}
-		}
-	}), overflow), nil
+	return slices.Concat(promotion.ConcatMap(plans, func(plan planned) []promotion.Item { return plan.items }), overflow), nil
 }
 
 func planServer(ctx context.Context, q database.Queryer, names promotion.Names, directory promotion.Directory, bindings promotion.Bindings, keys Keys, existing *registration.Definition, server Server) (planned, error) {

@@ -161,7 +161,7 @@ func key(ctx context.Context, q database.Queryer, ref, project string, owner *st
 }
 
 func keysOf(ctx context.Context, q database.Queryer, refs []string, project string, owner *string, keys map[string]string) ([]string, error) {
-	return promotion.TryMapIndex(refs, func(_ int, ref string) (string, error) { return key(ctx, q, ref, project, owner, keys) })
+	return promotion.TryMap(refs, func(ref string) (string, error) { return key(ctx, q, ref, project, owner, keys) })
 }
 
 func compared[T any](ctx context.Context, q database.Queryer, r resolved[T], read func(context.Context, database.Queryer, string) (T, error)) (contract.ConfigurationPlanItemAction, error) {

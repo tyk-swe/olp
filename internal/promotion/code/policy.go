@@ -38,7 +38,7 @@ type Policy struct {
 func policyOf(e contract.ConfigurationCodeRoutePolicy) Policy {
 	return Policy{
 		Pool: e.Pool.String(), Models: ptr.NonNil(slices.Clone(e.Models)), Enabled: e.Enabled,
-		ModelPools: maps.Collect(maps.All(ptr.Value(e.ModelPools))), Aliases: maps.Collect(maps.All(ptr.Value(e.Aliases))), InitialRecoveryAttempts: ptr.Value(e.InitialRecoveryAttempts),
+		ModelPools: ptr.NonNilMap(maps.Clone(ptr.Value(e.ModelPools))), Aliases: ptr.NonNilMap(maps.Clone(ptr.Value(e.Aliases))), InitialRecoveryAttempts: ptr.Value(e.InitialRecoveryAttempts),
 		ModelRewriting: ptr.Value(e.ModelRewriting), CodexCLIIdentity: ptr.Value(e.CodexCliIdentity), ChatToCodex: ptr.Value(e.ChatToCodex), MessagesToCodex: ptr.Value(e.MessagesToCodex),
 		ChatToAntigravity: ptr.Value(e.ChatToAntigravity), PaidParticipation: ptr.Value(e.PaidParticipation),
 		PaidTargets: promotion.MapValues(ptr.Value(e.PaidTargets), targetOf), PaidFallbackTargets: promotion.MapValues(ptr.Value(e.PaidFallbackTargets), targetOf),
@@ -63,10 +63,10 @@ func widened(limit *int) *int64 {
 func (p Policy) input(project, slug, pool string, tools *codemode.ResearchTools, targets, fallback map[string]codemode.PaidTarget) routes.CodeRouteInput {
 	return routes.CodeRouteInput{
 		ProjectID: project, Slug: slug, PoolID: pool, Models: ptr.NonNil(slices.Clone(p.Models)), Enabled: p.Enabled,
-		ModelPools: maps.Collect(maps.All(p.ModelPools)), Aliases: maps.Collect(maps.All(p.Aliases)), InitialRecoveryAttempts: p.InitialRecoveryAttempts,
+		ModelPools: ptr.NonNilMap(maps.Clone(p.ModelPools)), Aliases: ptr.NonNilMap(maps.Clone(p.Aliases)), InitialRecoveryAttempts: p.InitialRecoveryAttempts,
 		ModelRewriting: p.ModelRewriting, CodexCLIIdentity: p.CodexCLIIdentity, ChatToCodex: p.ChatToCodex, MessagesToCodex: p.MessagesToCodex,
 		ChatToAntigravity: p.ChatToAntigravity, PaidParticipation: p.PaidParticipation,
-		PaidTargets: maps.Collect(maps.All(targets)), PaidFallbackTargets: maps.Collect(maps.All(fallback)), Tools: cloned(tools), MaxBodyBytes: p.MaxBodyBytes,
+		PaidTargets: ptr.NonNilMap(maps.Clone(targets)), PaidFallbackTargets: ptr.NonNilMap(maps.Clone(fallback)), Tools: cloned(tools), MaxBodyBytes: p.MaxBodyBytes,
 	}
 }
 
@@ -150,7 +150,7 @@ func renderPolicy(p Policy) (contract.ConfigurationCodeRoutePolicy, error) {
 	}
 	return contract.ConfigurationCodeRoutePolicy{
 		Pool: pool, Models: ptr.NonNil(slices.Clone(p.Models)), Enabled: p.Enabled,
-		ModelPools: new(maps.Collect(maps.All(p.ModelPools))), Aliases: new(maps.Collect(maps.All(p.Aliases))), InitialRecoveryAttempts: new(p.InitialRecoveryAttempts),
+		ModelPools: new(ptr.NonNilMap(maps.Clone(p.ModelPools))), Aliases: new(ptr.NonNilMap(maps.Clone(p.Aliases))), InitialRecoveryAttempts: new(p.InitialRecoveryAttempts),
 		ModelRewriting: new(p.ModelRewriting), CodexCliIdentity: new(p.CodexCLIIdentity), ChatToCodex: new(p.ChatToCodex), MessagesToCodex: new(p.MessagesToCodex),
 		ChatToAntigravity: new(p.ChatToAntigravity), PaidParticipation: new(p.PaidParticipation),
 		PaidTargets: new(promotion.MapValues(p.PaidTargets, PaidTarget.render)), PaidFallbackTargets: new(promotion.MapValues(p.PaidFallbackTargets, PaidTarget.render)),

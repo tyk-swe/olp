@@ -81,13 +81,7 @@ func planStored(ctx context.Context, q database.Queryer, lookup installed, bindi
 }
 
 func storedAction(current *retrieval.Binding, in retrieval.Input) contract.ConfigurationPlanItemAction {
-	if current == nil {
-		return contract.ConfigurationPlanItemActionCreate
-	}
-	if reflect.DeepEqual(current.Input, in) {
-		return contract.ConfigurationPlanItemActionReuse
-	}
-	return contract.ConfigurationPlanItemActionReplace
+	return promotion.ChangeAction(current != nil, current != nil && reflect.DeepEqual(current.Input, in))
 }
 
 func find(ctx context.Context, q database.Queryer, in retrieval.Input) (*retrieval.Binding, error) {

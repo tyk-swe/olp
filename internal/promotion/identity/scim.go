@@ -135,7 +135,7 @@ func planSCIM(ctx context.Context, q database.Queryer, d Desired) ([]promotion.I
 		return promotion.Item{
 			Kind:   contract.ConfigurationPlanItemKindScimGroupMapping,
 			Key:    g.Name,
-			Action: action(exists, sameGroup(stored, g)),
+			Action: promotion.ChangeAction(exists, sameGroup(stored, g)),
 			Detail: "Apply group access mapping; directory identities and memberships remain local.",
 		}
 	}), nil

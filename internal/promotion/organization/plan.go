@@ -36,14 +36,7 @@ func plan(desired, current []Organization) []promotion.Item {
 
 func action(desired Organization, existing map[string]Organization) contract.ConfigurationPlanItemAction {
 	current, ok := existing[strings.ToLower(desired.Name)]
-	switch {
-	case !ok:
-		return contract.ConfigurationPlanItemActionCreate
-	case reflect.DeepEqual(current.Budget, desired.Budget):
-		return contract.ConfigurationPlanItemActionReuse
-	default:
-		return contract.ConfigurationPlanItemActionReplace
-	}
+	return promotion.ChangeAction(ok, reflect.DeepEqual(current.Budget, desired.Budget))
 }
 
 func Applier(desired []Organization) promotion.Applier {

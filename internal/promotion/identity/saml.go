@@ -41,14 +41,7 @@ func readSAML(ctx context.Context, q database.Queryer) (*signin.SAMLDefinition, 
 }
 
 func renderSAML(definition *signin.SAMLDefinition) (nullable.Nullable[contract.ConfigurationSAML], error) {
-	if definition == nil {
-		return nullable.Nullable[contract.ConfigurationSAML]{}, nil
-	}
-	rendered, err := promotion.Convert[contract.ConfigurationSAML](*definition)
-	if err != nil {
-		return nullable.Nullable[contract.ConfigurationSAML]{}, err
-	}
-	return nullable.NewNullableWithValue(rendered), nil
+	return promotion.ConvertNullable[contract.ConfigurationSAML](definition)
 }
 
 func planSAML(ctx context.Context, q database.Queryer, desired *signin.SAMLDefinition) ([]promotion.Item, error) {
@@ -62,7 +55,7 @@ func planSAML(ctx context.Context, q database.Queryer, desired *signin.SAMLDefin
 	return []promotion.Item{{
 		Kind:   contract.ConfigurationPlanItemKindSaml,
 		Key:    "saml",
-		Action: action(exists, exists && sameSAML(current, *desired)),
+		Action: promotion.ChangeAction(exists, exists && sameSAML(current, *desired)),
 		Detail: "Identity trust is portable; signing material and linked identities stay local.",
 	}}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
@@ -77,27 +78,15 @@ func (p Publication) labels() map[string]agentcontract.Draft {
 
 func (p Publication) refs() []promotion.Ref {
 	credentials := p.Kind.bearers()
-	return slices.Collect(func(yield func(promotion.Ref) bool) {
-		for _, ref := range []*promotion.Ref{credentials.Credential, credentials.PublishedCredential} {
-			if ref != nil && !yield(*ref) {
-				return
-			}
-		}
-	})
+	return promotion.Compact([]*promotion.Ref{credentials.Credential, credentials.PublishedCredential})
 }
 
 func (p Publication) definitions() []agentcontract.Draft {
 	labels := p.labels()
-	return slices.Collect(func(yield func(agentcontract.Draft) bool) {
-		if !yield(p.Draft) || (p.Published != nil && !yield(*p.Published)) {
-			return
-		}
-		for _, label := range labelNames {
-			if draft, ok := labels[label]; ok && !yield(draft) {
-				return
-			}
-		}
-	})
+	return slices.Concat([]agentcontract.Draft{p.Draft}, promotion.When(p.Published != nil, ptr.Value(p.Published)), promotion.ConcatMap(labelNames, func(label string) []agentcontract.Draft {
+		draft, ok := labels[label]
+		return promotion.When(ok, draft)
+	}))
 }
 
 func keyOf(project, kindName, name string) string {

@@ -112,13 +112,7 @@ func providerItem(entry Entry, configuration connection.Configuration, existing 
 }
 
 func unchanged(entry Entry, configuration connection.Configuration, current Entry) (bool, error) {
-	named := slices.Collect(func(yield func(string) bool) {
-		for _, model := range entry.Models {
-			if !yield(model.UpstreamModel) {
-				return
-			}
-		}
-	})
+	named := promotion.Map(entry.Models, func(model providers.DraftModel) string { return model.UpstreamModel })
 	kept := slices.DeleteFunc(slices.Clone(current.Models), func(model providers.DraftModel) bool {
 		return !slices.Contains(named, model.UpstreamModel) && !model.Enabled && len(model.Capabilities) == 0
 	})

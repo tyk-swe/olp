@@ -72,12 +72,8 @@ func readDestinations(ctx context.Context, q database.Queryer) (map[string]desti
 	if err != nil {
 		return nil, err
 	}
-	return maps.Collect(func(yield func(string, destination) bool) {
-		for i, existing := range destinations {
-			if !yield(strings.ToLower(rows[i].Name), existing) {
-				return
-			}
-		}
+	return promotion.AssociateIndex(destinations, func(i int, existing destination) (string, destination) {
+		return strings.ToLower(rows[i].Name), existing
 	}), nil
 }
 

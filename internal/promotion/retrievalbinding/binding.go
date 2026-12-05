@@ -2,7 +2,6 @@ package retrievalbinding
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strings"
 
@@ -51,17 +50,17 @@ func Parse(document contract.ConfigurationDocument, names promotion.Names) (Desi
 	sorted := slices.SortedFunc(slices.Values(bindings), func(a, b Binding) int { return cmp.Compare(key(a), key(b)) })
 	return Desired{
 		Bindings: sorted,
-		stages: maps.Collect(func(yield func(string, stage) bool) {
-			for _, binding := range sorted {
-				if !yield(key(binding), stageOf(document, names, binding)) {
-					return
-				}
-			}
+		stages: promotion.Associate(sorted, func(binding Binding) (string, stage) {
+			return key(binding), stageOf(document, names, binding)
 		}),
 	}, nil
 }
 
 func parseEntry(entry contract.ConfigurationRetrievalBinding, duplicate bool) (Binding, error) {
+	fields, err := promotion.Convert[retrieval.Fields](entry.Fields)
+	if err != nil {
+		return Binding{}, err
+	}
 	binding := Binding{
 		Project:        strings.TrimSpace(entry.Project),
 		Name:           strings.TrimSpace(entry.Name),
@@ -69,7 +68,7 @@ func parseEntry(entry contract.ConfigurationRetrievalBinding, duplicate bool) (B
 		TargetProvider: entry.TargetProvider,
 		Backend:        string(entry.Backend),
 		Resource:       entry.BackendResource,
-		Fields:         fieldsOf(entry.Fields),
+		Fields:         fields,
 		KeyGrants:      append([]string{}, slices.Compact(slices.Sorted(slices.Values(entry.KeyGrants)))...),
 		Enabled:        entry.Enabled,
 	}
@@ -88,11 +87,16 @@ func parseEntry(entry contract.ConfigurationRetrievalBinding, duplicate bool) (B
 	return Binding{}, problem.Invalid("retrieval_bindings.key_grants", "Use nonempty exact project-local API-key names.")
 }
 
-func Render(bindings []Binding) *[]contract.ConfigurationRetrievalBinding {
-	return promotion.Optional(promotion.Map(slices.SortedFunc(slices.Values(bindings), func(a, b Binding) int { return cmp.Compare(key(a), key(b)) }), renderBinding))
+func Render(bindings []Binding) (*[]contract.ConfigurationRetrievalBinding, error) {
+	rendered, err := promotion.TryMap(slices.SortedFunc(slices.Values(bindings), func(a, b Binding) int { return cmp.Compare(key(a), key(b)) }), renderBinding)
+	return promotion.Optional(rendered), err
 }
 
-func renderBinding(binding Binding) contract.ConfigurationRetrievalBinding {
+func renderBinding(binding Binding) (contract.ConfigurationRetrievalBinding, error) {
+	fields, err := promotion.Convert[contract.RetrievalBindingFields](binding.Fields)
+	if err != nil {
+		return contract.ConfigurationRetrievalBinding{}, err
+	}
 	return contract.ConfigurationRetrievalBinding{
 		Project:         binding.Project,
 		Name:            binding.Name,
@@ -100,28 +104,10 @@ func renderBinding(binding Binding) contract.ConfigurationRetrievalBinding {
 		TargetProvider:  binding.TargetProvider,
 		Backend:         contract.ConfigurationRetrievalBindingBackend(binding.Backend),
 		BackendResource: binding.Resource,
-		Fields: contract.RetrievalBindingFields{
-			Text:     promotion.NonZero(binding.Fields.Text),
-			Id:       promotion.NonZero(binding.Fields.ID),
-			Title:    promotion.NonZero(binding.Fields.Title),
-			Url:      promotion.NonZero(binding.Fields.URL),
-			Search:   promotion.Optional(binding.Fields.Search),
-			Metadata: promotion.OptionalMap(binding.Fields.Metadata),
-		},
-		KeyGrants: append([]string{}, slices.Sorted(slices.Values(binding.KeyGrants))...),
-		Enabled:   binding.Enabled,
-	}
-}
-
-func fieldsOf(fields contract.RetrievalBindingFields) retrieval.Fields {
-	return retrieval.Fields{
-		Text:     ptr.Value(fields.Text),
-		ID:       ptr.Value(fields.Id),
-		Title:    ptr.Value(fields.Title),
-		URL:      ptr.Value(fields.Url),
-		Search:   ptr.Value(fields.Search),
-		Metadata: ptr.Value(fields.Metadata),
-	}
+		Fields:          fields,
+		KeyGrants:       append([]string{}, slices.Sorted(slices.Values(binding.KeyGrants))...),
+		Enabled:         binding.Enabled,
+	}, nil
 }
 
 func key(binding Binding) string {

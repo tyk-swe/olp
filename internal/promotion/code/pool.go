@@ -53,14 +53,14 @@ func parsePool(e contract.ConfigurationCodePool, accounts []Account) (Pool, erro
 	return pool, nil
 }
 
-func poolAccounts(e contract.ConfigurationCodePool, accounts []Account) (map[string]int64, error) {
-	weights := maps.Collect(func(yield func(string, int64) bool) {
-		for ref, weight := range e.Accounts {
-			if !yield(parseAccountID(ref), int64(weight)) {
-				return
-			}
-		}
+func rekey(weights map[string]int64, key func(string) string) map[string]int64 {
+	return promotion.Associate(slices.Collect(maps.Keys(weights)), func(ref string) (string, int64) {
+		return key(ref), weights[ref]
 	})
+}
+
+func poolAccounts(e contract.ConfigurationCodePool, accounts []Account) (map[string]int64, error) {
+	weights := rekey(promotion.MapValues(e.Accounts, func(weight int) int64 { return int64(weight) }), parseAccountID)
 	undeclared := func(id string) bool {
 		return !slices.ContainsFunc(accounts, func(a Account) bool { return a.ID == id && strings.EqualFold(a.Project, e.Project) })
 	}
@@ -115,13 +115,7 @@ func renderPool(p Pool) (contract.ConfigurationCodePool, error) {
 	if err != nil {
 		return contract.ConfigurationCodePool{}, err
 	}
-	accounts := maps.Collect(func(yield func(string, int) bool) {
-		for ref, weight := range p.Accounts {
-			if !yield(ref, int(weight)) {
-				return
-			}
-		}
-	})
+	accounts := promotion.MapValues(p.Accounts, func(weight int64) int { return int(weight) })
 	keys := slices.Sorted(slices.Values(p.APIKeyRefs))
 	return contract.ConfigurationCodePool{Id: id, Project: p.Project, Name: p.Name, Kind: contract.ConfigurationCodePoolKind(p.kind()), OwnerRef: promotion.Nullable(p.OwnerRef), Accounts: accounts, ApiKeyRefs: nullable.NewNullableWithValue(ptr.NonNil(slices.Clone(keys)))}, nil
 }
@@ -151,13 +145,7 @@ func resolvePool(ctx context.Context, q database.Queryer, p Pool, desired Desire
 		return resolved[codeadmin.PoolInput]{}, err
 	}
 	to, err := mapped(p.ID, projectID, derived, unique, candidates)
-	weights := maps.Collect(func(yield func(string, int64) bool) {
-		for ref, weight := range p.Accounts {
-			if !yield(accountIDs[ref], weight) {
-				return
-			}
-		}
-	})
+	weights := rekey(p.Accounts, func(ref string) string { return accountIDs[ref] })
 	input := codeadmin.PoolInput{ProjectID: projectID, Name: p.Name, Kind: p.kind(), OwnerUserID: ownerID, AccountIDs: ptr.NonNil(slices.Sorted(maps.Keys(weights))), AccountWeights: weights, APIKeyIDs: ptr.NonNil(slices.Sorted(slices.Values(keys)))}
 	return resolved[codeadmin.PoolInput]{ref: p.ID, to: to, input: input}, err
 }

@@ -67,11 +67,39 @@ func Pointer[T any](value nullable.Nullable[T]) *T {
 	return &present
 }
 
+func ConvertPresent[To, From any](value nullable.Nullable[From]) (*To, error) {
+	present, ok := Present(value)
+	if !ok {
+		return nil, nil
+	}
+	converted, err := Convert[To](present)
+	if err != nil {
+		return nil, err
+	}
+	return &converted, nil
+}
+
+func ConvertNullable[To, From any](value *From) (nullable.Nullable[To], error) {
+	if value == nil {
+		return nullable.Nullable[To]{}, nil
+	}
+	converted, err := Convert[To](*value)
+	if err != nil {
+		return nullable.Nullable[To]{}, err
+	}
+	return nullable.NewNullableWithValue(converted), nil
+}
+
 func Nullable[T any](value *T) nullable.Nullable[T] {
 	if value == nil {
 		return nullable.NewNullNullable[T]()
 	}
 	return nullable.NewNullableWithValue(*value)
+}
+
+func DerivedRef(prefix string, parts ...string) Ref {
+	sum := sha256.Sum256([]byte(TupleKey(parts...)))
+	return Ref(prefix + "/" + hex.EncodeToString(sum[:]))
 }
 
 func TupleKey(parts ...string) string {

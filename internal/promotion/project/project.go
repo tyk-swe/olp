@@ -2,7 +2,6 @@ package project
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,13 +145,7 @@ func sortedGroups(groups keyauthority.RouteGroups) keyauthority.RouteGroups {
 	if groups == nil {
 		return nil
 	}
-	return maps.Collect(func(yield func(string, []string) bool) {
-		for name, members := range groups {
-			if !yield(name, sortedMembers(members)) {
-				return
-			}
-		}
-	})
+	return promotion.MapValues(groups, sortedMembers)
 }
 
 func sortedMembers(members []string) []string {

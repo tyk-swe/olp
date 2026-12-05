@@ -54,6 +54,10 @@ func ParseBindings(request contract.ConfigurationPromotionRequest) (Bindings, er
 	}), nil
 }
 
+func BearerClaims(refs []Ref) []Claim {
+	return Map(refs, func(ref Ref) Claim { return Claim{Ref: ref, Accept: AcceptBearer} })
+}
+
 func (b Bindings) HasExternal() bool {
 	return slices.ContainsFunc(slices.Collect(maps.Values(b)), func(credential Credential) bool {
 		_, external := credential.(External)
@@ -71,13 +75,8 @@ func Claimed(bindings Bindings, claims []Claim) error {
 }
 
 func acceptsFor(claims []Claim, ref Ref) []func(Credential) error {
-	return slices.Collect(func(yield func(func(Credential) error) bool) {
-		for _, claim := range claims {
-			if claim.Ref == ref && !yield(claim.Accept) {
-				return
-			}
-		}
-	})
+	matching := Filter(claims, func(claim Claim) bool { return claim.Ref == ref })
+	return Map(matching, func(claim Claim) func(Credential) error { return claim.Accept })
 }
 
 func accept(ref Ref, credential Credential, checks []func(Credential) error) error {
