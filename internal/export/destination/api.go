@@ -292,5 +292,5 @@ func (a *API) gaps(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReplyBy(gaps, page, func(g Gap) string { return g.ID }), nil
+	return httpkit.ListReplyBy(gaps, page, func(g gap) string { return g.ID }), nil
 }

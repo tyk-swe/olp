@@ -87,7 +87,7 @@ func filterProject(ctx context.Context, q database.Queryer, raw, sinkProject *st
 	if err != nil {
 		return nil, problem.Invalid("filter.project", "the filtered project must be a valid UUID")
 	}
-	exists, err := ProjectExists(ctx, q, project)
+	exists, err := projectExists(ctx, q, project)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (a *API) updatedSpec(ctx context.Context, q database.Queryer, k kind, raw j
 
 func checkSpec(ctx context.Context, q database.Queryer, spec, previous Spec, projectID *string) error {
 	switch s := spec.(type) {
-	case StripeMeter:
+	case stripeMeterSpec:
 		return checkCustomers(ctx, q, s, projectID)
 	case FOCUS:
 		return checkStart(ctx, q, s, previous)
@@ -143,7 +143,7 @@ func checkSpec(ctx context.Context, q database.Queryer, spec, previous Spec, pro
 	return nil
 }
 
-func checkCustomers(ctx context.Context, q database.Queryer, spec StripeMeter, projectID *string) error {
+func checkCustomers(ctx context.Context, q database.Queryer, spec stripeMeterSpec, projectID *string) error {
 	projects := slices.Collect(maps.Keys(spec.Customers))
 	if projectID != nil && slices.ContainsFunc(projects, func(project string) bool { return project != *projectID }) {
 		return problem.Invalid("settings.customers", "a project sink maps only its own project")
@@ -181,11 +181,11 @@ func checkStart(ctx context.Context, q database.Queryer, spec FOCUS, previous Sp
 
 func checkCredential(spec Spec, raw json.RawMessage, enabled, configured bool) error {
 	if present(raw) {
-		if err := CheckCredential(spec, raw); err != nil {
+		if err := validateCredential(spec, raw); err != nil {
 			return problem.Invalid("credential", err.Error())
 		}
 	}
-	if _, ok := spec.(StripeMeter); ok && enabled && !configured {
+	if _, ok := spec.(stripeMeterSpec); ok && enabled && !configured {
 		return problem.Invalid("credential", "an enabled stripe_meter sink requires a credential")
 	}
 	return nil

@@ -17,7 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/management/contract"
 )
 
-type Objects struct {
+type objectsSpec struct {
 	Provider Type `json:"-"`
 }
 
@@ -35,7 +35,7 @@ type FOCUS struct {
 }
 
 func parseObjects(provider Type, settings json.RawMessage) (Spec, error) {
-	return Objects{Provider: provider}, decodeSettings(contract.CreateExportSinkRequestFormatJsonl, settings, &struct{}{})
+	return objectsSpec{Provider: provider}, decodeSettings(contract.CreateExportSinkRequestFormatJsonl, settings, &struct{}{})
 }
 
 func parseFOCUS(provider Type, settings json.RawMessage) (Spec, error) {
@@ -133,7 +133,7 @@ type objectRecords struct{ store Store }
 
 type focusRecords struct{}
 
-func (o Objects) transport(raw []byte, strict bool) (transport, error) {
+func (o objectsSpec) transport(raw []byte, strict bool) (transport, error) {
 	store, err := parseStore(o.Provider, "", raw, strict)
 	return objectRecords{store: store}, err
 }

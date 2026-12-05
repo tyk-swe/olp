@@ -17,14 +17,14 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
-type JSONWebhook struct{}
+type jsonWebhookSpec struct{}
 
-type CloudEvents struct {
+type cloudEventsSpec struct {
 	Source string `json:"source,omitempty"`
 }
 
 func parseJSONWebhook(_ Type, settings json.RawMessage) (Spec, error) {
-	return JSONWebhook{}, decodeSettings(contract.CreateExportSinkRequestFormatJson, settings, &struct{}{})
+	return jsonWebhookSpec{}, decodeSettings(contract.CreateExportSinkRequestFormatJson, settings, &struct{}{})
 }
 
 func parseCloudEvents(_ Type, settings json.RawMessage) (Spec, error) {
@@ -35,14 +35,14 @@ func parseCloudEvents(_ Type, settings json.RawMessage) (Spec, error) {
 		return nil, err
 	}
 	if input.Source == nil {
-		return CloudEvents{}, nil
+		return cloudEventsSpec{}, nil
 	}
 	source := *input.Source
 	_, parseErr := url.Parse(source)
 	if len(source) < 1 || len(source) > 256 || parseErr != nil || strings.IndexFunc(source, func(c rune) bool { return unicode.IsSpace(c) || unicode.IsControl(c) }) >= 0 {
 		return nil, problem.Invalid("settings.source", "source must be a URI reference of 1 to 256 characters without whitespace")
 	}
-	return CloudEvents{Source: source}, nil
+	return cloudEventsSpec{Source: source}, nil
 }
 
 type webhookCredential struct {
@@ -101,16 +101,16 @@ func (c webhookCredential) apply(header http.Header, body []byte) {
 type jsonWebhook struct{ credential webhookCredential }
 
 type cloudEventsWebhook struct {
-	spec       CloudEvents
+	spec       cloudEventsSpec
 	credential webhookCredential
 }
 
-func (JSONWebhook) transport(raw []byte, strict bool) (transport, error) {
+func (jsonWebhookSpec) transport(raw []byte, strict bool) (transport, error) {
 	credential, err := parseWebhookCredential(raw, strict)
 	return jsonWebhook{credential: credential}, err
 }
 
-func (c CloudEvents) transport(raw []byte, strict bool) (transport, error) {
+func (c cloudEventsSpec) transport(raw []byte, strict bool) (transport, error) {
 	credential, err := parseWebhookCredential(raw, strict)
 	return cloudEventsWebhook{spec: c, credential: credential}, err
 }

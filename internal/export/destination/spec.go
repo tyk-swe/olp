@@ -79,10 +79,10 @@ func ParseSpec(sinkType Type, format Format, settings json.RawMessage) (Spec, er
 
 func ValidateRecord(spec Spec, record Record) error {
 	switch spec := spec.(type) {
-	case StripeMeter:
+	case stripeMeterSpec:
 		_, err := spec.reading(record)
 		return err
-	case CloudEvents:
+	case cloudEventsSpec:
 		if _, err := readEnvelope(record); err != nil {
 			return sendError("endpoint", err)
 		}

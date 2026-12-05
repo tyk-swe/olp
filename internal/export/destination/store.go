@@ -16,7 +16,7 @@ type Filter struct {
 	Outcome *contract.CreateExportSinkRequestFilterOutcome `json:"outcome,omitempty"`
 }
 
-type Gap struct {
+type gap struct {
 	ID          string `json:"id"`
 	Stream      string `json:"stream"`
 	RecordCount int64  `json:"record_count"`
@@ -127,15 +127,15 @@ func lockSink(ctx context.Context, q database.Queryer, id string) (stored, error
 	return sink, database.NotFoundOr(err)
 }
 
-func listGaps(ctx context.Context, q database.Queryer, sinkID string, page database.Pagination, p authz.Principal) ([]Gap, error) {
+func listGaps(ctx context.Context, q database.Queryer, sinkID string, page database.Pagination, p authz.Principal) ([]gap, error) {
 	rows, err := q.Query(ctx, listGapsSQL, sinkID, page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var gaps []Gap
+	var gaps []gap
 	for rows.Next() {
-		var gap Gap
+		var gap gap
 		if err := rows.Scan(&gap); err != nil {
 			return nil, err
 		}
@@ -151,7 +151,7 @@ func ReadCredential(ctx context.Context, q secrets.RowQuerier, keys *secrets.Key
 	return keys.Read(ctx, q, installation, *id, secrets.SinkCredential)
 }
 
-func ProjectExists(ctx context.Context, q database.Queryer, id string) (bool, error) {
+func projectExists(ctx context.Context, q database.Queryer, id string) (bool, error) {
 	var exists bool
 	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.projects WHERE id=$1)`, id).Scan(&exists)
 	return exists, err
