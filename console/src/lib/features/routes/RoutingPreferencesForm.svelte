@@ -1,7 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import { parseJsonObject } from '#lib/editing/json.js';
-  import { parseManualModelNames } from '#lib/features/providers/index.js';
+  import { parseManualModelNames } from '#lib/features/providers/modelNames.js';
   import type { components } from '#lib/management/schema.js';
   const strategyLabels: Record<
     components['schemas']['RoutingStrategy'],

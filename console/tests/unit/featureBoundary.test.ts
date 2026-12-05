@@ -12,6 +12,7 @@ const inLib = (file: string) => path.resolve('src/lib', file);
 const shared = [{ messageId: 'shared' }];
 const test = [{ messageId: 'test' }];
 const routes = [{ messageId: 'routes' }];
+const barrel = [{ messageId: 'barrel' }];
 
 new RuleTester({ languageOptions: { parser: tseslint.parser } }).run(
   'feature-boundary',
@@ -20,7 +21,7 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run(
     valid: [
       {
         filename: inLib('features/exports/SinkEditor.svelte.ts'),
-        code: "import { a } from '#lib/features/exports/api.js'; import { b } from './parts/form.js'; import { c } from '#lib/features/routes/index.js'; import { d } from '../routes/routeEditor.js'; import { e } from '#lib/components/x.js';"
+        code: "import { a } from '#lib/features/exports/api.js'; import { b } from './parts/form.js'; import { c } from '#lib/features/routes/api.js'; import { d } from '../routes/routeEditor.js'; import { e } from '#lib/components/x.js';"
       },
       {
         filename: path.resolve('src/routes/exports/+page.ts'),
@@ -34,23 +35,28 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run(
     invalid: [
       {
         filename: inLib('components/Picker.ts'),
-        code: "import { a } from '#lib/features/exports/index.js'; import { b } from '../features/exports/api.js';",
+        code: "import { a } from '#lib/features/exports/api.js'; import { b } from '../features/exports/api.js';",
         errors: [...shared, ...shared]
       },
       {
         filename: inLib('format.ts'),
-        code: "import type { A } from './features/exports/index.js'; export type { A };",
+        code: "import type { A } from './features/exports/api.js'; export type { A };",
         errors: shared
       },
       {
         filename: inLib('format.ts'),
-        code: "export type A = import('#lib/features/exports/index.js').Sink;",
+        code: "export type A = import('#lib/features/exports/api.js').Sink;",
         errors: shared
       },
       {
         filename: inLib('format.ts'),
         code: "export { a } from './features/routes'; export { b } from '#lib/features/exports';",
         errors: [...shared, ...shared]
+      },
+      {
+        filename: inLib('features/exports/SinkEditor.svelte.ts'),
+        code: "import { a } from '#lib/features/routes/index.js'; export { a };",
+        errors: barrel
       },
       {
         filename: inLib('features/exports/api.ts'),

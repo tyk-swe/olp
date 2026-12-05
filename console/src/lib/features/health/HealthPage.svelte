@@ -20,7 +20,7 @@
   } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import { listRuntimeGenerations } from '#lib/features/health/runtime-generations/api.js';
-  import { usageCompleteness } from '#lib/features/usage/index.js';
+  import { usageCompleteness } from '#lib/features/usage/usage.js';
   import { formatDate, formatTime } from '#lib/format.js';
   import GatewayEpochsPanel from '#lib/features/health/GatewayEpochsPanel.svelte';
   import ProviderHealthPanel from '#lib/features/health/ProviderHealthPanel.svelte';

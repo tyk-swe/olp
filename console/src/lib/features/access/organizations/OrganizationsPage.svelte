@@ -19,7 +19,7 @@
   import type { Organization } from '#lib/domain/organizations/api.js';
   import { organizationKeys } from '#lib/domain/organizations/organizationKeys.js';
   import { organizationQueries } from '#lib/domain/organizations/queries.js';
-  import { AggregateBudgetPanel } from '#lib/features/budgets/index.js';
+  import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
   import * as api from './api';
 
   const write = useAction();

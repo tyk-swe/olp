@@ -7,7 +7,7 @@
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PublicationPanel from './PublicationPanel.svelte';
-  import { AggregateBudgetPanel } from '#lib/features/budgets/index.js';
+  import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
   import ProjectLimitTemplatesPanel from './ProjectLimitTemplatesPanel.svelte';
   import ProjectAttributionBudgetsPanel from './ProjectAttributionBudgetsPanel.svelte';
   import ProjectRouteGroupsPanel from './ProjectRouteGroupsPanel.svelte';

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { limitForm } from '#lib/features/budgets/index.js';
+  import { limitForm } from '#lib/features/budgets/limitForm.js';
   import { costFields, type BudgetForm } from './attributionBudgetPolicy';
   let {
     form = $bindable(),

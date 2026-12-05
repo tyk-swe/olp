@@ -7,10 +7,8 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { ApiProblem, errorMessage } from '#lib/management/http.js';
   import { profileQueries } from '#lib/domain/profile/queries.js';
-  import {
-    beginIdentityReauthentication,
-    reauthenticateWithPassword
-  } from '#lib/features/identity/index.js';
+  import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
+  import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { agentKeys } from './agentKeys';

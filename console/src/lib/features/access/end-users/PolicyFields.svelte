@@ -1,6 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
-  import { LimitFields, limitForm } from '#lib/features/budgets/index.js';
+  import LimitFields from '#lib/features/budgets/LimitFields.svelte';
+  import { limitForm } from '#lib/features/budgets/limitForm.js';
   import { type PolicyForm } from './policy';
   let {
     form = $bindable(),

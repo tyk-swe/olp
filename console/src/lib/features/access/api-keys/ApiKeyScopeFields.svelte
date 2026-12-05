@@ -2,7 +2,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { NamedLimitFields } from '#lib/features/budgets/index.js';
+  import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
   import type { ApiKeyFormState, EndUserSource } from './apiKeyPolicy.js';

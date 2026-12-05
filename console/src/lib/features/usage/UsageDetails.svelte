@@ -10,8 +10,8 @@
   import {
     budgetStateNote,
     budgetWindowState
-  } from '#lib/features/access/index.js';
-  import { currentBudgetLimit } from '#lib/features/budgets/index.js';
+  } from '#lib/features/access/api-keys/budgetPresentation.js';
+  import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
   import { presentUsageCompleteness } from './completenessPresentation.js';
   import type { getApiKey } from '#lib/domain/api-keys/api.js';
   import {

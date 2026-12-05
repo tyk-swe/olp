@@ -1,7 +1,7 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { RoutingPolicyEditor } from '#lib/features/routes/index.js';
+  import RoutingPolicyEditor from '#lib/features/routes/RoutingPolicyEditor.svelte';
 
   const INSTALLATION_ID = '00000000-0000-0000-0000-000000000000';
   const access = useRole();

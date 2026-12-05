@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RoutingPreferencesForm } from '#lib/features/routes/index.js';
+  import RoutingPreferencesForm from '#lib/features/routes/RoutingPreferencesForm.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';

@@ -10,8 +10,9 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
-  import { simulateRouting, decisionRows } from '#lib/features/routes/index.js';
-  import type { ExplanationRow } from '#lib/features/routes/index.js';
+  import { simulateRouting } from '#lib/features/routes/api.js';
+  import { decisionRows } from '#lib/features/routes/routingExplanation.js';
+  import type { ExplanationRow } from '#lib/features/routes/routingExplanation.js';
   import { quoteUsage, type PricingQuote } from '#lib/features/usage/quote.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
 

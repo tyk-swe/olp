@@ -5,7 +5,7 @@ import {
   listProviders,
   type ProviderSummary
 } from '#lib/domain/providers/api.js';
-import type { ProviderProfile } from '#lib/features/providers/index.js';
+import type { ProviderProfile } from '#lib/features/providers/providerProfiles.js';
 import type {
   CodeAccount,
   CodePool,

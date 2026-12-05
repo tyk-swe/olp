@@ -2,7 +2,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { errorMessage } from '#lib/management/http.js';
-  import { RunLimits } from '#lib/features/budgets/index.js';
+  import RunLimits from '#lib/features/budgets/RunLimits.svelte';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte';
   import type { RouteBehavior } from './routeBehavior';
 

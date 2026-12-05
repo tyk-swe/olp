@@ -1,4 +1,4 @@
-import { currentBudgetLimit } from '#lib/features/budgets/index.js';
+import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
 import type { components } from '#lib/management/schema.js';
 
 type Schemas = components['schemas'];

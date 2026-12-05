@@ -4,7 +4,7 @@ import {
   namedLimitsInput,
   namedLimitsError,
   type NamedLimitRow
-} from '#lib/features/budgets/index.js';
+} from '#lib/features/budgets/namedLimits.js';
 import { groupNames, groupNamesError } from '../route-groups/policy';
 import {
   attributionForm,

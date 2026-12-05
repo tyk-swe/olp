@@ -9,7 +9,7 @@
     budgetState,
     budgetStateLabel
   } from '#lib/features/access/api-keys/budgetPresentation.js';
-  import { currentBudgetLimit } from '#lib/features/budgets/index.js';
+  import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
   import {
     isApiKeyExpired,
     isApiKeyUsable

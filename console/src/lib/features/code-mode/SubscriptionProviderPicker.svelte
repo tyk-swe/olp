@@ -7,12 +7,12 @@
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
+  import { createProvider } from '#lib/features/providers/providers.js';
   import {
-    createProvider,
     listProviderProfiles,
-    pluginOptionFields,
     type ProviderProfile
-  } from '#lib/features/providers/index.js';
+  } from '#lib/features/providers/providerProfiles.js';
+  import { pluginOptionFields } from '#lib/features/providers/profiles.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     codeSubscriptionProfiles,

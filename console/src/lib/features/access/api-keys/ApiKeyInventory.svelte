@@ -13,7 +13,7 @@
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   const services = useServiceCapabilities();
   import { apiKeyKeys } from '#lib/domain/api-keys/apiKeyKeys.js';
-  import { overviewKeys } from '#lib/features/overview/index.js';
+  import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
 
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
