@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -10,6 +11,7 @@ import {
   setFieldValue
 } from '#test/mount.js';
 import RateCardsPanel from './RateCardsPanel.svelte';
+import type { RateCard } from './rateCards.js';
 
 const card = {
   id: 'card-1',
@@ -30,7 +32,7 @@ function refusal(field: string, message: string) {
   );
 }
 
-function mountPanel(refuse: () => Response) {
+function mountPanel(refuse: () => Response, ...extraCards: RateCard[]) {
   const written = vi.fn<(path: string, body: unknown) => void>();
   serve(
     async (request) => {
@@ -40,7 +42,7 @@ function mountPanel(refuse: () => Response) {
         return refuse();
       }
       if (path === '/api/v1/rate-cards')
-        return json({ items: [card], next_cursor: null });
+        return json({ items: [card, ...extraCards], next_cursor: null });
       if (path === '/api/v1/organizations')
         return json({ items: [{ id: 'org-1', name: 'Example organization' }] });
       if (path === '/api/v1/provider-kinds')
@@ -128,6 +130,39 @@ it('never publishes a revision that would drop an unfinished price', async () =>
     })
   );
 });
+
+it.each(['switching cards', 'reopening a card'])(
+  'clears the unpublished revision when %s',
+  async (transition) => {
+    const { target, written } = mountPanel(
+      () => refusal('markup', 'Unexpected revision write.'),
+      { ...card, id: 'card-2', owner: { kind: 'project', project_id: 'a' } }
+    );
+    const rows = () => target.querySelectorAll('tbody tr');
+    await eventually(() => expect(rows()).toHaveLength(2));
+    const [first, second] = rows();
+    clickButton(first, 'Publish revision');
+    const markup = findControl(target, 'Markup');
+    const form = markup.form!;
+    setFieldValue(markup, '1.25');
+    setFieldValue(findControl(form, 'Effective at'), '2099-01-01T12:00');
+    clickButton(form, 'Add explicit price');
+    setFieldValue(findControl(form, 'Model'), 'example-model');
+    await tick();
+
+    const reopen = transition === 'reopening a card';
+    if (reopen) clickButton(first, 'Close');
+    clickButton(reopen ? first : second, 'Publish revision');
+    const nextMarkup = findControl(target, 'Markup');
+    const nextForm = nextMarkup.form!;
+    expect.soft(nextMarkup.value).toBe('');
+    expect.soft(findControl(nextForm, 'Effective at').value).toBe('');
+    expect.soft(findButton(nextForm, 'Remove price')).toBeUndefined();
+    clickButton(nextForm, 'Publish revision');
+    expect(reportedError(nextMarkup)).toBe('A revision needs a markup.');
+    expect(written).not.toHaveBeenCalled();
+  }
+);
 
 it('keeps previous rate cards read only while the next page loads', async () => {
   serve(
