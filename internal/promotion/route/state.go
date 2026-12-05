@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 
@@ -20,19 +19,14 @@ import (
 
 type State struct {
 	Configuration
-	published     map[string]Route
-	drafts        map[string]draft
+	published     map[string]routes.PublishedRoute
+	drafts        map[string]routes.OpenDraft
 	directory     promotion.Directory
 	providerNames promotion.Directory
 }
 
-type draft struct {
-	id, etag string
-	route    Route
-}
-
 func (s State) DraftVersions() map[string]string {
-	return promotion.MapValues(s.drafts, func(d draft) string { return d.etag })
+	return promotion.MapValues(s.drafts, func(d routes.OpenDraft) string { return d.ETag })
 }
 
 func Read(ctx context.Context, q database.Queryer) (State, error) {
@@ -62,8 +56,10 @@ func Read(ctx context.Context, q database.Queryer) (State, error) {
 	}
 	return State{
 		Configuration: Configuration{Routes: published, Templates: templates},
-		published:     promotion.Index(published, slugOf),
-		drafts:        indexDrafts(drafts, directory, providerNames),
+		published:     promotion.Index(stored, func(r routes.PublishedRoute) string { return r.Slug }),
+		drafts: promotion.Associate(drafts, func(d routes.OpenDraft) (string, routes.OpenDraft) {
+			return draftKey(d.Slug, projectName(directory, d.ProjectID)), d
+		}),
 		directory:     directory,
 		providerNames: providerNames,
 	}, nil
@@ -78,17 +74,6 @@ func routeOf(d routes.OpenDraft, project *string, retired bool, providers promot
 			return Target{Provider: name, ProviderModel: t.ProviderModel, Priority: t.Priority, Weight: t.Weight, TimeoutMS: int(t.TimeoutMS), Tags: t.Tags, Shadow: t.Shadow}
 		}),
 	}
-}
-
-func indexDrafts(drafts []routes.OpenDraft, directory, providers promotion.Directory) map[string]draft {
-	return maps.Collect(func(yield func(string, draft) bool) {
-		for _, d := range drafts {
-			name := projectName(directory, d.ProjectID)
-			if !yield(draftKey(d.Slug, name), draft{id: d.ID, etag: d.ETag, route: routeOf(d, name, false, providers)}) {
-				return
-			}
-		}
-	})
 }
 
 func projectName(directory promotion.Directory, id *string) *string {
@@ -117,19 +102,26 @@ func projectIDOf(directory promotion.Directory, name *string) (*string, error) {
 	return &id, nil
 }
 
-func (s State) current(r Route) (Route, bool) {
-	if staged, ok := s.drafts[draftKey(r.Slug, r.Project)]; ok {
-		return staged.route, true
-	}
-	published, ok := s.published[r.Slug]
-	return published, ok
-}
-
 func (s State) unchanged(r Route) (bool, error) {
-	current, ok := s.current(r)
-	if !ok {
+	published, exists := s.published[r.Slug]
+	if staged, ok := s.drafts[draftKey(r.Slug, r.Project)]; ok {
+		previous := promotion.Index(published.Targets, func(t routing.PublishedTarget) string { return t.ProviderModelID })
+		if slices.ContainsFunc(staged.Targets, func(t routing.PublishedTarget) bool {
+			prior, ok := previous[t.ProviderModelID]
+			return ok && prior.ID != t.ID
+		}) {
+			return false, nil
+		}
+		return s.sameRoute(r, staged)
+	}
+	if !exists {
 		return false, nil
 	}
+	return s.sameRoute(r, published.OpenDraft)
+}
+
+func (s State) sameRoute(r Route, stored routes.OpenDraft) (bool, error) {
+	current := routeOf(stored, projectName(s.directory, stored.ProjectID), false, s.providerNames)
 	left, err := encodeRoute(r)
 	if err != nil {
 		return false, err
