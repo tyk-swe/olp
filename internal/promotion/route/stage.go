@@ -67,7 +67,7 @@ func lifecycle(r Route, state State) []promotion.Item {
 	switch {
 	case !ok:
 		return nil
-	case !strings.EqualFold(ptr.Value(existing.Project), ptr.Value(r.Project)):
+	case !strings.EqualFold(ptr.Value(projectName(state.directory, existing.ProjectID)), ptr.Value(r.Project)):
 		return []promotion.Item{promotion.Conflict(contract.ConfigurationPlanItemKindRoute, r.Slug, "route_project_mismatch")}
 	case r.Retired && !existing.Retired:
 		return []promotion.Item{promotion.Blocker(contract.ConfigurationPlanItemKindRoute, r.Slug, "route_lifecycle_requires_retirement")}
@@ -111,7 +111,9 @@ func stage(ctx context.Context, tx pgx.Tx, p authz.Principal, r Route, state Sta
 		Behavior: r.Behavior, Slug: r.Slug, Operations: r.Operations, OverallTimeoutMS: r.OverallTimeoutMS, MaxAttempts: r.MaxAttempts,
 		Fidelity: r.Fidelity, Targets: targetInputs,
 	}
-	targets, err := routes.ValidateAndNormalizeDraftInput(ctx, tx, &in, projectID, nil)
+	draft := state.drafts[draftKey(r.Slug, r.Project)]
+	previous := slices.Concat(draft.Targets, state.published[r.Slug].Targets)
+	targets, err := routes.ValidateAndNormalizeDraftInput(ctx, tx, &in, projectID, previous)
 	if err != nil {
 		return err
 	}
@@ -122,9 +124,9 @@ func stage(ctx context.Context, tx pgx.Tx, p authz.Principal, r Route, state Sta
 	return routes.StageDraftPolicy(ctx, tx, id, ids.New(), p.UserID(), r.RoutingPolicy)
 }
 
-func draftSlot(drafts map[string]draft, r Route, p authz.Principal, projectID *string) (routes.DraftSlot, string) {
+func draftSlot(drafts map[string]routes.OpenDraft, r Route, p authz.Principal, projectID *string) (routes.DraftSlot, string) {
 	if staged, ok := drafts[draftKey(r.Slug, r.Project)]; ok {
-		return routes.ExistingDraft{ID: staged.id}, staged.id
+		return routes.ExistingDraft{ID: staged.ID}, staged.ID
 	}
 	id := ids.New()
 	return routes.NewDraft{ID: id, CreatedBy: p.UserID(), ProjectID: projectID}, id

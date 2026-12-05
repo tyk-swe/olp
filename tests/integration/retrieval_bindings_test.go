@@ -11,9 +11,16 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/oapi-codegen/nullable"
 
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	promotionserve "github.com/tyk-swe/olp/internal/promotion/serve"
+	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/retrieval"
+	"github.com/tyk-swe/olp/internal/routes"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -202,5 +209,91 @@ func TestRetrievalBindingHTTPLifecycle(t *testing.T) {
 	var auditCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM olp.audit WHERE resource_type='retrieval_binding' AND resource_id=$1 AND action IN ('retrieval_binding.create','retrieval_binding.update','retrieval_binding.retire')`, binding.ID).Scan(&auditCount); err != nil || auditCount != 3 {
 		t.Fatalf("retrieval binding audit rows = %d, want 3 (%v)", auditCount, err)
+	}
+}
+
+func TestPromotionKeepsRetrievalBindingOnPublishedTarget(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ownerID, projectID := keyOwner(t, pool)
+	const resource, addedResource, slug, providerName = "KB12345678", "KB87654321", "kb-search", "bedrock-kb"
+	providerID, modelID, addedModelID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	routeID, revisionID, targetID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	mode := contract.RouteFidelityModeTransformed
+	fidelity := contract.RouteFidelity{Mode: &mode}
+	mustExec(t, pool, `INSERT INTO olp.providers (id,name,kind,state,configuration,etag,slots_etag,created_by,project_id)
+		VALUES ($1,$2,'bedrock','active','{"kind":"bedrock","auth_mode":"default_chain","profile_id":"bedrock-knowledge-bases","profile_revision":"1","cloud_region":"us-east-1"}',$1,$1,$3,$4)`,
+		providerID, providerName, ownerID, projectID)
+	mustExec(t, pool, `INSERT INTO olp.provider_slots (id,provider_id,is_default,position,name,enabled,priority,weight,restrictions,limits)
+		VALUES ($1,$2,true,0,'default',true,0,1,'{}','{}')`, uuid.NewString(), providerID)
+	mustExec(t, pool, `INSERT INTO olp.provider_models (id,provider_id,upstream_model,display_name,enabled,capabilities)
+		VALUES ($1,$2,$3,$3,true,'[]'), ($4,$2,$5,$5,true,'[]')`, modelID, providerID, resource, addedModelID, addedResource)
+	targets := encoded(t, []routing.PublishedTarget{{
+		ID: targetID, ProviderModelID: modelID, ProviderID: providerID, ProviderModel: resource, Weight: 1, TimeoutMS: 2000,
+	}})
+	mustExec(t, pool, `INSERT INTO olp.routes (id,slug,created_by,latest_revision,latest_revision_id,state,etag,project_id)
+		VALUES ($1,$2,$3,1,$4,'active',$1,$5)`, routeID, slug, ownerID, revisionID, projectID)
+	mustExec(t, pool, `INSERT INTO olp.route_revisions (id,route_id,revision,slug,operations,overall_timeout_ms,max_attempts,targets,source_draft_id,activated_by,routing_policy,fidelity)
+		VALUES ($1,$2,1,$3,'["retrieval"]',5000,1,$4,$5,$6,'{}',$7)`,
+		revisionID, routeID, slug, targets, uuid.NewString(), ownerID, encoded(t, fidelity))
+
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, a *access.Server, security managementSecurity) {
+		(&routes.Server{Access: a}).Register(mux)
+		retrieval.NewAPI(a).Register(mux)
+		policy := &egress.Policy{}
+		promotionserve.Register(mux, promotionserve.Deps{
+			Access: a, Egress: policy, Secrets: security.store,
+			Drafts: providers.New(providers.Deps{Access: a, Egress: policy, Secrets: security.store, Getenv: func(string) string { return "" }}),
+		})
+	})
+	const bindingPath, name, backend = "/api/v1/retrieval-bindings", "Primary KB", "bedrock_knowledge_base"
+	binding := retrieval.Input{
+		ProjectID: projectID, Name: name, Route: slug, TargetID: targetID, Backend: backend, Resource: resource, Enabled: true,
+	}
+	created := expectStatus(t, "create binding", client.call(t, "POST", bindingPath, "", string(encoded(t, binding))), http.StatusCreated)
+	draft := routes.DraftInput{
+		Slug: slug, ProjectID: &projectID, Operations: []string{"retrieval"}, OverallTimeoutMS: 6000, MaxAttempts: 1, Fidelity: encoded(t, fidelity),
+		Targets: []routes.TargetInput{
+			{ProviderModelID: &addedModelID, Weight: 1, TimeoutMS: 2000},
+			{ProviderModelID: &modelID, Weight: 1, TimeoutMS: 2000},
+		},
+	}
+	staged := expectStatus(t, "create open draft", client.call(t, "POST", "/api/v1/route-drafts", "", string(encoded(t, draft))), http.StatusCreated)
+	before := expectStatus(t, "get open draft", client.call(t, "GET", staged.location, "", ""), http.StatusOK)
+	var original contract.RouteDraftDetailResponse
+	if err := json.Unmarshal(before.body, &original); err != nil || len(original.Targets) != 2 ||
+		original.Targets[0].ProviderModel != addedResource || original.Targets[0].Id == uuid.Nil {
+		t.Fatalf("open draft is missing the draft-only target: %s (%v)", before.body, err)
+	}
+	exported := expectStatus(t, "export configuration", client.call(t, "GET", "/api/v1/configuration/export", "", ""), http.StatusOK)
+	var artifact contract.ConfigurationExportResponse
+	if err := json.Unmarshal(exported.body, &artifact); err != nil {
+		t.Fatal(err)
+	}
+	request := contract.ConfigurationPromotionRequest{Document: contract.ConfigurationDocument{
+		ApiVersion: artifact.Document.ApiVersion, Pricing: artifact.Document.Pricing,
+		Providers: artifact.Document.Providers, RetrievalBindings: artifact.Document.RetrievalBindings,
+		Routes: []contract.ConfigurationRouteEntry{{
+			Slug: slug, Project: nullable.NewNullableWithValue(projectID), Operations: draft.Operations, OverallTimeoutMs: 6000, MaxAttempts: 1,
+			Fidelity: nullable.NewNullableWithValue(fidelity),
+			Targets: []contract.ConfigurationRouteTarget{
+				{Provider: providerName, ProviderModel: addedResource, Weight: 1, TimeoutMs: 2000},
+				{Provider: providerName, ProviderModel: resource, Weight: 1, TimeoutMs: 2000},
+			},
+		}},
+	}}
+	expectStatus(t, "apply route and binding", client.call(t, "POST", "/api/v1/configuration/apply", "", string(encoded(t, request))), http.StatusOK)
+	current := expectStatus(t, "get binding", client.call(t, "GET", created.location, "", ""), http.StatusOK)
+	if got := decodeRetrievalBinding(t, current.body); got.TargetID != targetID || !got.Enabled {
+		t.Fatalf("promoted binding has target %s and enabled=%t, want published target %s and enabled=true", got.TargetID, got.Enabled, targetID)
+	}
+	updated := expectStatus(t, "get promoted draft", client.call(t, "GET", staged.location, "", ""), http.StatusOK)
+	var detail contract.RouteDraftDetailResponse
+	if err := json.Unmarshal(updated.body, &detail); err != nil || len(detail.Targets) != 2 ||
+		detail.Targets[0].ProviderModel != addedResource || detail.Targets[1].Id.String() != targetID {
+		t.Fatalf("promoted draft is missing the published or draft-only target: %s (%v)", updated.body, err)
+	}
+	if got, want := detail.Targets[0].Id, original.Targets[0].Id; got != want {
+		t.Fatalf("promoted draft-only target ID = %s, want %s", got, want)
 	}
 }
