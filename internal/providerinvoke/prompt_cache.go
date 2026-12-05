@@ -25,71 +25,9 @@ func ApplyPromptCache(inv Invocation, config connectors.Config, policy *cachepol
 	root := source.Fields()
 	changed := false
 	if (inv.Wire == wire.Chat || inv.Wire == wire.Responses) && (config.Kind == "openai" || config.Kind == "azure_openai") {
-		if _, exists := root["prompt_cache_key"]; !exists && key != "" {
-			root["prompt_cache_key"], _ = json.Marshal(key)
-			changed = true
-		}
+		changed = applyOpenAIPromptCache(root, key)
 	} else if inv.Wire == wire.Anthropic && (config.Kind == "anthropic" || config.Kind == "vertex_ai" || config.Kind == "bedrock") {
-		positions := policy.Positions
-		if len(positions) == 0 {
-			positions = []string{"system", "tools", "last_user"}
-		}
-		ttl := policy.TTL
-		if ttl == "" {
-			ttl = "5m"
-		}
-		control, _ := json.Marshal(map[string]string{"type": "ephemeral", "ttl": ttl})
-		// Respect caller-owned breakpoints and the provider's four-breakpoint
-		// limit. A caller's top-level automatic policy owns all insertion.
-		if used, insertable := breakpointBudget(source.Root(), ttl); insertable {
-			if slices.Contains(positions, "tools") && used < 4 {
-				var blocks []map[string]json.RawMessage
-				if json.Unmarshal(root["tools"], &blocks) == nil && markLast(blocks, control) {
-					root["tools"], _ = json.Marshal(blocks)
-					changed = true
-					used++
-				}
-			}
-			if slices.Contains(positions, "system") && used < 4 {
-				var blocks []map[string]json.RawMessage
-				var text string
-				if json.Unmarshal(root["system"], &text) == nil && text != "" {
-					raw, _ := json.Marshal(text)
-					blocks = []map[string]json.RawMessage{{"type": json.RawMessage(`"text"`), "text": raw}}
-				} else {
-					_ = json.Unmarshal(root["system"], &blocks)
-				}
-				if markLast(blocks, control) {
-					root["system"], _ = json.Marshal(blocks)
-					changed = true
-					used++
-				}
-			}
-			if slices.Contains(positions, "last_user") && used < 4 {
-				var messages []map[string]json.RawMessage
-				if json.Unmarshal(root["messages"], &messages) == nil {
-					for i := len(messages) - 1; i >= 0; i-- {
-						if string(messages[i]["role"]) != `"user"` {
-							continue
-						}
-						var blocks []map[string]json.RawMessage
-						var text string
-						if json.Unmarshal(messages[i]["content"], &text) == nil {
-							raw, _ := json.Marshal(text)
-							blocks = []map[string]json.RawMessage{{"type": json.RawMessage(`"text"`), "text": raw}}
-						} else {
-							_ = json.Unmarshal(messages[i]["content"], &blocks)
-						}
-						if markLast(blocks, control) {
-							messages[i]["content"], _ = json.Marshal(blocks)
-							root["messages"], _ = json.Marshal(messages)
-							changed = true
-						}
-						break
-					}
-				}
-			}
-		}
+		changed = applyAnthropicPromptCache(root, source.Root(), policy)
 	}
 	if !changed {
 		return inv, nil
@@ -108,6 +46,94 @@ func ApplyPromptCache(inv Invocation, config connectors.Config, policy *cachepol
 	}
 	inv.Prepared = p.WithProvenance(inv.Prepared.Provenance()...)
 	return inv, nil
+}
+
+func applyOpenAIPromptCache(root map[string]json.RawMessage, key string) bool {
+	if _, exists := root["prompt_cache_key"]; exists || key == "" {
+		return false
+	}
+	root["prompt_cache_key"], _ = json.Marshal(key)
+	return true
+}
+
+func applyAnthropicPromptCache(root map[string]json.RawMessage, source oif.Value, policy *cachepolicy.PromptPolicy) bool {
+	positions := policy.Positions
+	if len(positions) == 0 {
+		positions = []string{"system", "tools", "last_user"}
+	}
+	ttl := policy.TTL
+	if ttl == "" {
+		ttl = "5m"
+	}
+	control, _ := json.Marshal(map[string]string{"type": "ephemeral", "ttl": ttl})
+	// Respect caller-owned breakpoints and the provider's four-breakpoint
+	// limit. A caller's top-level automatic policy owns all insertion.
+	used, insertable := breakpointBudget(source, ttl)
+	if !insertable {
+		return false
+	}
+	changed := false
+	if slices.Contains(positions, "tools") && used < 4 && markToolBreakpoint(root, control) {
+		changed = true
+		used++
+	}
+	if slices.Contains(positions, "system") && used < 4 && markSystemBreakpoint(root, control) {
+		changed = true
+		used++
+	}
+	if slices.Contains(positions, "last_user") && used < 4 && markLastUserBreakpoint(root, control) {
+		changed = true
+	}
+	return changed
+}
+
+func markToolBreakpoint(root map[string]json.RawMessage, control json.RawMessage) bool {
+	var blocks []map[string]json.RawMessage
+	if json.Unmarshal(root["tools"], &blocks) != nil || !markLast(blocks, control) {
+		return false
+	}
+	root["tools"], _ = json.Marshal(blocks)
+	return true
+}
+
+func markSystemBreakpoint(root map[string]json.RawMessage, control json.RawMessage) bool {
+	blocks := promptBlocks(root["system"], false)
+	if !markLast(blocks, control) {
+		return false
+	}
+	root["system"], _ = json.Marshal(blocks)
+	return true
+}
+
+func markLastUserBreakpoint(root map[string]json.RawMessage, control json.RawMessage) bool {
+	var messages []map[string]json.RawMessage
+	if json.Unmarshal(root["messages"], &messages) != nil {
+		return false
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if string(messages[i]["role"]) != `"user"` {
+			continue
+		}
+		blocks := promptBlocks(messages[i]["content"], true)
+		if markLast(blocks, control) {
+			messages[i]["content"], _ = json.Marshal(blocks)
+			root["messages"], _ = json.Marshal(messages)
+			return true
+		}
+		break
+	}
+	return false
+}
+
+func promptBlocks(raw json.RawMessage, allowEmptyText bool) []map[string]json.RawMessage {
+	var text string
+	if json.Unmarshal(raw, &text) == nil && (allowEmptyText || text != "") {
+		encoded, _ := json.Marshal(text)
+		return []map[string]json.RawMessage{{"type": json.RawMessage(`"text"`), "text": encoded}}
+	}
+	var blocks []map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &blocks)
+	return blocks
 }
 
 // Mixing TTLs requires ordering the long-lived breakpoints before the short
