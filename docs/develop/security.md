@@ -273,7 +273,7 @@ as handled responses.
 | Surface | Headers |
 | --- | --- |
 | Every response | `X-Content-Type-Options: nosniff` and `Strict-Transport-Security` when `OLP_PUBLIC_ORIGIN` is HTTPS |
-| Management API (`/api/`) | `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` |
+| Management API (`/api/` and `/scim/`) | `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` |
 | Console | Its script-hashed `Content-Security-Policy`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, and a `Permissions-Policy` denying device features |
 | Inference | `Cache-Control: no-store`, with CORS only for `OLP_GATEWAY_CORS_ALLOWED_ORIGINS` |
 

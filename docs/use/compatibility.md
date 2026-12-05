@@ -154,10 +154,6 @@ settlement, unknown outcomes, and call-identifier replay. The console exposes
 content-free attempt history, and capability and simulation responses use the
 same publication, price, and effective-limit inputs as execution.
 
-Explicit legacy HTTP+SSE is also supported at MCP 2024-11-05. Legacy
-deployments require connection affinity between the SSE GET and its POST
-requests, and modern sessions never fall back to the legacy transport.
-
 Experimental stdio runs natively with the gateway's OS privileges and does not
 provide a sandbox. See
 [MCP servers](mcp-servers.md#experimental-stdio-executables) for deployment,
@@ -168,7 +164,7 @@ rollback behavior.
 
 ## A2A evidence
 
-OLP supports A2A 0.3 and 1.0 JSON-RPC adapters, delegated sends, callbacks,
+OLP supports A2A 1.0 JSON-RPC adapters, delegated sends, callbacks,
 caller, agent, and pair accounting, consent, renewal, project operator access,
 and revocation. Task actions use their original grant and endpoint after
 publication replacement and refuse revoked grants. OLP cannot observe or stop
@@ -641,7 +637,7 @@ history unchanged, debit records included.
 
 On `POST /anthropic/v1/messages`, `vertex_ai` hosts Anthropic Messages natively
 through the `vertex-anthropic` profile (`vertex-2023-10-16`) and translates
-through `vertex-gemini` or automatic Vertex, while `bedrock` hosts Anthropic
+through `vertex-gemini`, while `bedrock` hosts Anthropic
 Messages natively through the `bedrock-anthropic-invoke` profile
 (`bedrock-2023-05-31`) and translates through Bedrock Converse. Neither
 `vertex-anthropic` nor `bedrock-anthropic-invoke` serves `token_count`, so
@@ -654,10 +650,9 @@ A Messages request may carry `system` messages between turns, as Claude Code
 sends them. The fields of an Anthropic beta travel with the `Anthropic-Beta`
 header, so an Anthropic upstream receives the caller's header when the route
 hands it the caller's own request on a strict route through the
-`anthropic-messages` profile, or on a transformed route to an automatic
-Anthropic provider or a profiled provider whose profile declares
-`Anthropic-Beta` as a semantic header, such as `anthropic-messages` or
-`vertex-anthropic`. A request translated from another dialect carries no
+`anthropic-messages` profile, or on a transformed route to a provider whose
+profile declares `Anthropic-Beta` as a semantic header, such as
+`anthropic-messages` or `vertex-anthropic`. A request translated from another dialect carries no
 `Anthropic-Beta` header, and neither does `bedrock-anthropic-invoke`. A provider
 whose profile publishes `Anthropic-Beta` among its semantic headers receives its
 own published betas and the caller's betas deduplicated into one list. A strict
@@ -700,9 +695,8 @@ WebSocket realtime sessions under both `/gemini/ws/...BidiGenerateContent` and
 `/ws/...BidiGenerateContent` with the same one-hour session bound and
 unbounded-budget checks as other realtime surfaces. Gemini managed agents
 require a strict route with the `gemini-agents` profile, `allow_provider_state`,
-and an `Idempotency-Key` of at most 128 bytes. Gemini context caches require
-`gemini-generation` (or automatic `gemini`) and `allow_provider_state`, and
-native Gemini files, resumable uploads, downloads, and batches require
+and an `Idempotency-Key` of at most 128 bytes. Gemini context caches require `gemini-generation` and `allow_provider_state`,
+and native Gemini files, resumable uploads, downloads, and batches require
 `allow_provider_state` on transformed routes.
 
 To publish a Decisions route, use the Google Gemini provider with the
@@ -1108,7 +1102,7 @@ APIs under `/anthropic/`, `/gemini/`, and `/native/`.
 | --- | --- | --- |
 | OpenAI and Azure OpenAI (`/v1/files`, `/v1/batches`) | Native or strict | Native and strict OpenAI-shaped files and batches. |
 | Groq (`/v1/files`, `/v1/batches`) | Reviewed native | Native OpenAI-shaped file and batch endpoints under the reviewed `groq-files-batches` contract. |
-| Together, Mistral, and Gemini (`/v1/files`, `/v1/batches`) | Managed adapter | OpenAI-shaped file uploads and batches on transformed routes (`together-files-batches`, `mistral-files-batches`, and `gemini-generation` or automatic Gemini). |
+| Together, Mistral, and Gemini (`/v1/files`, `/v1/batches`) | Managed adapter | OpenAI-shaped file uploads and batches on transformed routes (`together-files-batches`, `mistral-files-batches`, and `gemini-generation`). |
 | Anthropic (`/anthropic/v1/files`, `/anthropic/v1/messages/batches`) | Native | Native Anthropic files and Messages batch jobs on transformed routes. |
 | Gemini (`/gemini/upload/v1beta/files`, `/gemini/v1beta/files`, `/gemini/{version}/batches`, `:batchGenerateContent`) | Native | Native resumable uploads, Files list, get, delete, and download, and `batchGenerateContent` on transformed routes. |
 | Vertex AI and Bedrock (`/native/{dialect}/batch-jobs`) | Cloud batch | Transformed-only create, list, get, and cancel through `vertex-batch-prediction` (`gs://`) and `bedrock-batch-inference` (`s3://` plus `role_arn`) with operator-configured `batch_storage`. |

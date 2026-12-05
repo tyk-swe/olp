@@ -10,7 +10,7 @@ acceptance, validated native completion, durable mapping and client visibility.
 Typed upstream evidence applies uniformly to native and plugin traffic.
 
 Strict contracts are per-target and operation-owned, while transformed
-preparation owns declared defaults and translation. A gateway `call` owns
+preparation owns declared defaults and translation. A gateway `Call` owns
 authority, deadlines, financial state and the shared attempt loop. Its
 `routeLeg` owns selection and preparation, and `generationCall` and `unaryCall`
 own their respective source and operation state. Media lifetimes remain with
@@ -48,8 +48,8 @@ by default. Subscription dispatch applies the adapter-specific compatibility
 shaping implemented by `codecloak` before upstream transmission.
 An explicit published initial recovery policy permits bounded additional
 attempts only after complete supported HTTP rejection and positive
-portable-state proof. `Snapshot.CodeRoutes` and `CodeConnection` freeze route
-and provider pairs. Missing configuration refuses until republish, while pool,
+portable-state proof. `Snapshot.CodeRoutes` and `Snapshot.CodeConnections` freeze
+route and provider pairs (served through `routing.View`). Missing configuration refuses until republish, while pool,
 key and grant eligibility remains live. `codewire.PortableInitialRequest` owns
 the shared complete-request proof for initial recovery. Unknown or account-owned
 state remains on its original account, and the native first dispatch remains
@@ -143,7 +143,7 @@ is returned. Failures before dispatch refund admission. Uncertain acceptance
 after dispatch remains unknown and is never automatically resent.
 
 `agents/a2a` owns HTTP, JSON-RPC, SSE, pinned cards and the official SDK
-transports for A2A 0.3 and 1.0. It converts each incoming request once into
+transports for A2A 1.0. It converts each incoming request once into
 canonical SDK types. Card validation and dispatch use the same resolved
 credential. Protocol adapters map execution failures to client responses and
 replace upstream task identifiers with public identifiers.

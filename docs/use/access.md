@@ -224,7 +224,7 @@ Portable project `budget` omission or `null` clears the budget. `installation_bu
 
 `weekly_cost_limit` applies independently to keys, groups, templates, aggregate, end-user, key-route and attribution budgets. ISO weeks start Monday at local midnight and may cross months or years. Supply connection, slot and route budgets retain day and month dimensions, and subscription USD exemptions remain.
 
-Admission uses Valkey time, accrued spend and active reservations. Exhaustion returns 429, while unknown, stale or incomplete reconstruction returns 503. Incremental delivery cannot initialize an unknown week, and `weekly_complete` records reconstruction completion. Reports expose `weekly`, notifications accept `window_kind` set to `"week"`, and limiter metrics use `window="weekly"`. Unpriced counts remain monthly.
+Admission uses Valkey time, accrued spend and active reservations. Exhaustion returns 429, while unknown, stale or incomplete reconstruction returns 503. Reports expose `weekly`, notifications accept `window_kind` set to `"week"`, and limiter metrics use `window="weekly"`. Unpriced counts remain monthly.
 
 ## Budget time zone
 

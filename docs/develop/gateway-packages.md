@@ -1,11 +1,11 @@
 # Gateway packages
 
 `internal/gateway/kernel` is the execution kernel. It owns the `Call`, the route
-leg, the attempt loop, settlement, the generation routes and the retained steps
-that read call or pin state, which surfaces call without reaching into internal
-fields. A package under `internal/gateway/surface/` owns the routes of one
-surface and calls the kernel through its exported API. `internal/gateway` itself
-is the assembly, whose `Register` mounts the kernel and each surface and whose
+leg, the attempt loop, settlement, inference handler builders, and the retained
+steps that read call or pin state, which surfaces call without reaching into
+internal fields. A package under `internal/gateway/surface/` owns the routes of
+one surface and calls the kernel through its exported API. `internal/gateway`
+itself is the assembly, whose `Register` mounts each surface and whose
 `RegisterCode` mounts `codeforward`. The other packages hold what the kernel
 uses and never import it back.
 
@@ -30,6 +30,10 @@ uses and never import it back.
 | `gateway/managedbatch` | managed batch JSONL line translation and line identity digests, manifest metadata and OpenAI-compatible batch record projection, with shared Gemini lifecycle decoding in `batches/upstream` |
 | `gateway/kernel` | the `Call`, admission, the attempt loop, workflow execution, pinned exchanges, settlement, native and generation dispatch, and retained steps such as retained dispatch, page admission and result projection |
 | `gateway/healthprobes` | the health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and the fleet circuit |
+| `gateway/surface/openai` | OpenAI `/v1/` generation, embeddings, rerank, moderations, delegations, traces, model catalog, and preflight/unknown handlers |
+| `gateway/surface/anthropic` | Anthropic `/anthropic/v1/` messages, token counting, model catalog, and preflight/unknown handlers |
+| `gateway/surface/gemini` | Gemini `/gemini/v1/` and `/gemini/v1beta/` generation, token counting, embeddings, decisions, model catalog, and `models/{model}:{action}` dispatch |
+| `gateway/surface/native` | Native `/native/{dialect}/models/{model}` generation and unary operations |
 | `gateway/surface/anthropicstate` | Anthropic files and message batches |
 | `gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` |
 | `gateway/surface/geminilive` | Gemini Live sessions under `/gemini/ws/` and `/ws/` |
@@ -71,10 +75,11 @@ contract, as `ResponsesPath` and `BatchWindowFor` do. The refusal matrix in
 `internal/gateway/surfaces_test.go` registers the same assembly, so it covers a
 surface's routes after it moves.
 
-The kernel owns the `/gemini/{version}/models/{model}:{action}` route because
-generation lives there. A surface that serves one of those actions returns it
-from an `Actions` method on a constructed surface, as `surface/geministate` does
-for `batchGenerateContent`, and the assembly passes the map to `surface/gemini`.
+`surface/gemini` owns the `/gemini/{version}/models/{model}:{action}` routes
+and dispatches built-in generation actions alongside custom actions. A surface
+that serves one of those custom actions returns it from an `Actions` method on
+a constructed surface, as `surface/geministate` does for `batchGenerateContent`,
+and the assembly passes the map to `surface/gemini`.
 
 A handler in a surface reads as a list of steps. `surface/geminiinteractions` is
 the example for a request that admits, pins, sends and answers. Its handler

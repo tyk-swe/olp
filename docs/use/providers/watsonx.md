@@ -18,6 +18,7 @@ Clients can reach watsonx through OpenAI, Anthropic, and Gemini ingress surfaces
 
 | Field | Meaning |
 | --- | --- |
+| `profile_id` / `profile_revision` | Required explicit profile, `watsonx-chat` at revision `1` |
 | `cloud_region` | A watsonx.ai region, such as `us-south`, `eu-de`, `eu-gb`, `jp-tok`, `au-syd`, or `ca-tor` |
 | `cloud_project` | The ID of the watsonx.ai project where calls run and bill |
 | `endpoint` | Defaults to `https://{region}.ml.cloud.ibm.com`. Set an origin without a path for a private endpoint |

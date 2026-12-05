@@ -349,8 +349,9 @@ streaming instead. See the reference plugin's `reference-streaming` profile.
 
 ## Grants
 
-Grant profiles authenticate through `GrantEnroller` and optional
-`GrantRefresher` rather than pasted static credential versions.
+Grant profiles authenticate through `GrantEnroller` plus optional `GrantPoller`
+(for device flows) and `GrantRefresher` rather than pasted static credential
+versions.
 
 ```go
 plugin.Profile{
@@ -418,7 +419,7 @@ in its manifest and implementing `plugin.Guardrail`.
 
 ```go
 func (myPlugin) EvaluateGuardrail(ctx context.Context, req plugin.GuardrailRequest) (plugin.GuardrailVerdict, error) {
-	return plugin.GuardrailVerdict{Action: "allow"}, nil
+	return plugin.GuardrailVerdict{Action: "pass"}, nil
 }
 ```
 
@@ -544,7 +545,7 @@ OLP calls the methods below through `olp_call`.
 | `grant_poll` | `{"profile": "...", "options": {"account": "..."}, "session": "..."}` | Same as `grant_exchange` |
 | `grant_refresh` | `{"profile": "...", "options": {"account": "..."}, "refresh_token": "...", "facts": {"name": "value"}}` | `{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`, optionally with `principal` and `facts` |
 | `route_predicate` | `{"route": "...", "selector": "...", "operation": "generation", "input_tokens": 1200, "output_tokens": 256, "streaming": true, "tools": true, "modalities": ["text", "image"], "structured_output": false, "reasoning_effort": "high"}` | `{"match": true}` |
-| `guardrail` | `{"guardrail": "...", "phase": "input", "request_id": "...", "route": "...", "segments": [{"id": "s1", "role": "user", "text": "..."}]}` | `{"action": "allow", "categories": ["..."], "redactions": [{"segment": "s1", "start": 0, "end": 4, "replacement": "..."}]}` |
+| `guardrail` | `{"guardrail": "...", "phase": "input", "request_id": "...", "route": "...", "segments": [{"id": "s1", "role": "user", "text": "..."}]}` | `{"action": "pass"}` or `{"action": "redact", "categories": ["..."], "redactions": [{"segment": "s1", "start": 0, "end": 4, "replacement": "..."}]}` |
 
 OLP calls `sign` only for profiles that declare `"signing": true`. It calls the
 grant steps only for profiles that declare `"grant"`, calling `grant_exchange`

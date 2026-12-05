@@ -23,16 +23,15 @@ Vertex credentials are bound strictly to Google's endpoint for the configured lo
 | `options.semantic_headers` | Optional | Profile-allowed static headers (for example `Anthropic-Beta` on `vertex-anthropic`), at most 16 entries and 2048 bytes per value. |
 | `options.query_settings` | Optional | Profile-allowed query settings (`$xgafv` set to `"1"` or `"2"` on profiles that declare it). |
 
-Model identifiers follow the hosting profile's grammar. Publisher models on Automatic, `vertex-gemini`, `vertex-anthropic`, `vertex-batch-prediction`, and `vertex-realtime` match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` after stripping any leading `models/` prefix and cannot end with a dot. The `vertex-openai` profile requires `publisher/model` identifiers matching `^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$`, such as `google/gemini-3.8-flash` or `meta/llama-4-scout-17b-16e-instruct-maas`. The `vertex-rag-engine` profile requires full RAG corpus resource names inside the connection's project and location.
+Model identifiers follow the hosting profile's grammar. Publisher models on `vertex-gemini`, `vertex-anthropic`, `vertex-batch-prediction`, and `vertex-realtime` match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` after stripping any leading `models/` prefix and cannot end with a dot. The `vertex-openai` profile requires `publisher/model` identifiers matching `^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$`, such as `google/gemini-3.8-flash` or `meta/llama-4-scout-17b-16e-instruct-maas`. The `vertex-rag-engine` profile requires full RAG corpus resource names inside the connection's project and location.
 
 ## Profiles
 
-An unprofiled (Automatic) `vertex_ai` connection targets `/v1/projects/{project}/locations/{region}/publishers/google` and serves transformed routes for Gemini generation, token counting, embeddings, media, and supervised fine-tuning. Explicit versioned profiles (revision `1`) unlock strict native routes and dedicated cloud APIs.
+Every `vertex_ai` connection selects an explicit versioned profile (revision `1`), binding the publisher path, dialect, and dedicated cloud APIs.
 
 | Profile ID | Dialect and revision | Path suffix under location | Certified operations | Semantic headers and query settings |
 | --- | --- | --- | --- | --- |
-| Automatic (omitted) | Gemini `v1` default | `/publishers/google` | `generation`, `token_count`, `embeddings`, `fine_tuning`, `image_generation`, `speech`, `transcription` | None |
-| `vertex-gemini` | `gemini-generate-content` (`v1`) | `/publishers/google` | `generation`, `token_count`, `embeddings`, `fine_tuning`, `image_generation` | Query `$xgafv` |
+| `vertex-gemini` | `gemini-generate-content` (`v1`) | `/publishers/google` | `generation`, `token_count`, `embeddings`, `fine_tuning`, `image_generation`, `speech`, `transcription` | Query `$xgafv` |
 | `vertex-anthropic` | `anthropic-messages` (`vertex-2023-10-16`) | `/publishers/anthropic` | `generation` | Header `Anthropic-Beta`, query `$xgafv` |
 | `vertex-openai` | `openai-chat` (`v1`) | `/endpoints/openapi` | `generation` | None |
 | `vertex-rag-engine` | `vertex-rag-engine` (`v1`) | None (location root) | `retrieval` | None |
@@ -40,7 +39,7 @@ An unprofiled (Automatic) `vertex_ai` connection targets `/v1/projects/{project}
 | `vertex-document-processing-ocr` | `vertex-document-processing-ocr` (`v1`) | None (Document AI location root) | `ocr` | None |
 | `vertex-batch-prediction` | `vertex-batch-prediction` (`v1`) | `/publishers/google` | `batch` | Query `$xgafv` |
 
-### Google publisher (`vertex-gemini` and Automatic)
+### Google publisher (`vertex-gemini`)
 
 The Google publisher hosting calls `/models/{model}:generateContent` for unary generation, `/models/{model}:streamGenerateContent?alt=sse` for streaming, `/models/{model}:countTokens` for token counting, and `/models/{model}:predict` for Vertex text embeddings (`vertex-embeddings`). Because Vertex AI offers a costless `countTokens` endpoint on Google publisher models, the default connection test probes `token_count` rather than billable generation whenever the selected profile supports it.
 
@@ -91,7 +90,7 @@ In `service_account` mode, OLP parses the sealed JSON key strictly as a Google s
 
 ## Fine-tuning (Vertex tuning jobs)
 
-Vertex Google publisher connections (`vertex-gemini` or Automatic) serve supervised fine-tuning jobs through the retained resource endpoints under `/native/vertex-tuning/jobs` (`POST /native/vertex-tuning/jobs`, `GET /native/vertex-tuning/jobs`, `GET /native/vertex-tuning/jobs/{id}`, and `POST /native/vertex-tuning/jobs/{id}/cancel`), which map upstream to `/v1/projects/{project}/locations/{region}/tuningJobs` and `:cancel`.
+Vertex Google publisher connections (`vertex-gemini`) serve supervised fine-tuning jobs through the retained resource endpoints under `/native/vertex-tuning/jobs` (`POST /native/vertex-tuning/jobs`, `GET /native/vertex-tuning/jobs`, `GET /native/vertex-tuning/jobs/{id}`, and `POST /native/vertex-tuning/jobs/{id}/cancel`), which map upstream to `/v1/projects/{project}/locations/{region}/tuningJobs` and `:cancel`.
 
 Certification probes `GET .../tuningJobs?pageSize=1` without creating a job. Creating a tuning job is a metered retained operation, so callers must hold `allow_provider_state` policy permission and satisfy the accounting owner's acceptance rules.
 

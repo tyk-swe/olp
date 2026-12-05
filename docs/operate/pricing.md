@@ -158,8 +158,7 @@ which rates apply. When usage is complete, the breakdown distinguishes a missing
 model price from a selected price that lacks a required component.
 
 The report reads the cause recorded during accounting. It does not look up
-current prices, change pricing revisions, or recalculate past charges. Rows
-from before cause tracking show **Cause not recorded**. Retained hourly totals
+current prices, change pricing revisions, or recalculate past charges. Retained hourly totals
 keep the cause counts for whole hours. Sample requests are only linked when
 their detail is still available to you.
 
@@ -354,9 +353,10 @@ Simulation decisions carry `estimated_cost` per target. The `minimum` figure
 prices the input estimate at the cheapest input-side rate of the selected tier
 plus the per-request fee, scaled by the window multiplier at the instant and
 the pinned discount. The `maximum` value is the bound the gateway would
-reserve, using the highest input-side rate for the estimate, the declared or
-default reply allowance for generation, the per-request fee, the window
-multiplier at the instant, and the attempt's pinned discount. Generation
+reserve, using the highest applicable input-side rate (including checking lower
+tier thresholds so a higher-priced lower tier cannot be under-reserved), the
+declared or default reply allowance for generation, the per-request fee, the
+window multiplier at the instant, and the attempt's pinned discount. Generation
 estimates also carry the priced input tokens and reserved output tokens behind
 the maximum, and each decision separately carries the effective `max_cost`
 ceiling, null when unset. The `bounded_cost` routing strategy orders generation

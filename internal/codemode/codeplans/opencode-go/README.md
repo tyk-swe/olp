@@ -42,7 +42,7 @@ headers.
 Build the confined plugin from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildmode=c-shared -o opencode-go.wasm ./internal/codemode/codeplans/opencode-go
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o opencode-go.wasm ./internal/codemode/codeplans/opencode-go
 ```
 
 Install it through `POST /api/v1/plugins` with `Content-Type: application/wasm`,
@@ -82,6 +82,20 @@ values (`free`, `balance`, `go`, `go-plus` or `byok`), optional `list_cost`,
 is an observation only and never influences account admission or ordering.
 OpenCode Go reports `allowance_signal` as `none` and has no qualified replay
 proof.
+
+## Cooldowns
+
+On HTTP 429 and 403 JSON error responses, OLP classifies recognized error codes
+and types into typed cooldowns using `Retry-After` or the default backoff.
+Quota errors (`insufficient_quota`, `quota_exceeded`, `plan_limit_exceeded`,
+`allowance_exceeded`) set a credential-scoped `quota` cooldown, rate errors
+(`rate_limit_error`, `rate_limit_exceeded`, `too_many_requests`) set a
+credential-scoped `rate` cooldown, overload errors (`overloaded_error`,
+`server_overloaded`, `service_unavailable`) set a model-scoped `capacity`
+cooldown, and HTTP 403 entitlement denials (`forbidden`, `permission_error`,
+`invalid_session`, `client_unsupported`) set a credential-scoped `entitlement`
+cooldown. These envelopes do not prove nonexecution and cannot authorize
+replay.
 
 See [code mode](../../../../docs/use/code-mode.md) for routes and client
 configuration, and [qualification](../../../../docs/develop/qualification.md)

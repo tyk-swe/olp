@@ -62,7 +62,7 @@ normalization.
 Build the confined plugin from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildmode=c-shared -o codex.wasm ./internal/codemode/codexauth/codex
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o codex.wasm ./internal/codemode/codexauth/codex
 ```
 
 Install through `POST /api/v1/plugins` with `Content-Type: application/wasm`
@@ -173,15 +173,17 @@ account to the authorizer.
 `codeaccounts.Authorizer` structurally implements `codeforward.Authorizer`
 without importing `internal/gateway`. It verifies the approved plugin profile,
 immutable configuration, provider, project and credential identity, revocation,
-lapse, expiry and observed principal. It permits network options while refusing
-semantic headers, query, default or model transforms and unknown endpoints.
+lapse, expiry and observed principal. It permits network options (and model aliases for Codex) while refusing
+semantic headers, query or default transforms and unknown endpoints.
 Only upstream authentication headers and principal leave this boundary.
 
 `GET /api/v1/code/routes/{id}/client-config` is registered and declared in
 OpenAPI with code-route read authority, a UUID path parameter, required
 `gateway_url`, and optional `model`, `client`, `platform` (`linux`, `macos` or
 `windows`), `plan_model` and `small_model` (Codex rejects `plan_model` and
-`small_model`). Contracts and the authorization golden are generated from it.
+`small_model`). Contracts are generated from it, and the authorization golden
+matrix in `internal/access/testdata/authorization.golden.json` verifies its
+route access policy.
 The handler enforces project visibility and reads the published revision rather
 than the mutable draft. The console supplies the separately configurable public
 gateway address.
@@ -201,7 +203,7 @@ to another principal.
 ## Qualification limits
 
 The fixture qualification gate (`make qualify-code`) installs the
-lockfile-pinned Codex CLI (`@openai/codex@0.171.0` from
+lockfile-pinned Codex CLI (`@openai/codex@0.172.0` from
 `tests/qualification/clients/package.json`) through
 `scripts/qualification-clients.sh` and runs one HTTP `responses` journey
 against a scripted vendor proxy. The `client-config` API response still reports

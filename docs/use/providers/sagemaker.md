@@ -13,7 +13,7 @@ A SageMaker provider's models are its endpoints. Name a single-model endpoint by
 
 SageMaker has no model-list API for these endpoints, so declare each model and let the connection test certify it. The URL selects the model, and OLP sends an empty `model` field in the request body, following AWS's own example, because containers such as vLLM refuse a model name they do not serve.
 
-Generation is served on the OpenAI surface in unary and streaming modes. A SageMaker endpoint does not gain an Anthropic, Gemini, or Bedrock surface, and it does not serve embeddings, token counting, or media. The `sagemaker-openai-chat` profile serves the same address as a strict native Chat Completions profile.
+Generation is served on the OpenAI surface in unary and streaming modes. A SageMaker endpoint does not gain an Anthropic, Gemini, or Bedrock surface, and it does not serve embeddings, token counting, or media. Every `sagemaker` connection uses the `sagemaker-openai-chat` profile (revision `1`), which serves this address as a strict native Chat Completions profile.
 
 ## Region and endpoint
 

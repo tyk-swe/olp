@@ -54,11 +54,12 @@ the new owner can sign in before continuing.
 
 ## Connect and activate a provider
 
-1. In **Providers**, choose **Add provider**. Select the vendor, endpoint and
-   authentication method. Leave **Project** set to **Installation-wide** for
-   this quickstart so **Compare models and create routes** can target the
-   connection directly. If you prefer project isolation, create a project first
-   and assign the connection to that project instead.
+1. In **Providers**, choose **Add provider**. Select the vendor, API profile,
+   endpoint and authentication method. Leave **Project** set to
+   **Installation-wide** for this quickstart so **Compare models and create
+   routes** can target the connection directly. If you prefer project
+   isolation, create a project first and assign the connection to that project
+   instead.
 2. Choose **Save and test connection**. Run **Discover upstream models** or
    enter the exact upstream model identifiers, then enable the models this
    installation should serve. Some providers require an explicit probe model.
@@ -99,7 +100,7 @@ the draft, validate it and activate it.
 Clients use the route slug as the model name. Strict fidelity is the default
 because it preserves the target provider's native contract. Choose transformed
 fidelity only when the route must translate between dialects, redact content or
-use an Automatic provider without a profile. The certified capabilities on the
+use a non-strict profile. The certified capabilities on the
 route determine which requests it can accept.
 [Route fidelity](use/provider-routing.md#route-fidelity) explains the choice in
 more detail.

@@ -17,7 +17,7 @@ and arm64. macOS and musl are unqualified.
 | `make setup` | Install modules, the pnpm workspace, the Playwright browser and a local Air watcher, then generate contracts |
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
 | `make check` | Check contract freshness, Go, console, docs, Helm and the unit tier without rewriting tracked files |
-| `make check-go` | Check migration numbers, Go formatting, vet, and pinned static analysis |
+| `make check-go` | Check migration numbers, indexed plugin digests, Go formatting, vet, and pinned static analysis |
 | `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
@@ -114,9 +114,11 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 `PascalCase.svelte` components. Keep Svelte route components thin and use the
 [console design system](console/README.md#design-system).
 
-`make lint` checks the whole tree for unchecked error returns, unclosed HTTP
-response bodies, discarded database rows, unchecked row iteration errors and,
-outside test code, unchecked type assertions.
+`make lint` checks the whole tree for package import boundaries, function and
+file size limits, unchecked error returns, unclosed HTTP response bodies,
+discarded database rows, unchecked row iteration errors, error wrapping,
+parallel tests, staticcheck rules and, outside test code, unchecked type
+assertions.
 
 Place Go unit tests beside their feature as `*_test.go`, console unit tests
 as Vitest `*.test.ts` in the `unit` project, and reactive Svelte tests as
@@ -175,9 +177,7 @@ production JavaScript packages. The Go license check ignores the root module
 itself and rejects third-party strong-copyleft dependencies (such as AGPL, GPL
 or LGPL) so the repository stays eligible for future relicensing and commercial
 licensing. `scripts/check-helm.sh` also verifies that `deploy/helm/LICENSE`
-matches the root `LICENSE`. A reachable advisory that was reviewed and does
-not apply is accepted in `scripts/check-dependencies.sh` by pinning its ID and
-`modified` time, so a revised record fails the check again. Image qualification
+matches the root `LICENSE`. Image qualification
 also scans runtime and build SBOMs and retains native linking and license
 evidence.
 

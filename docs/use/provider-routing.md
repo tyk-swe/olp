@@ -4,7 +4,7 @@ Published route names form OLP's public model API. A vendor identifies an upstre
 
 ## Connect and qualify models
 
-1. Choose **Add provider** under Providers and select a vendor. Review the connector, endpoint, authentication, and optional seed model. Vendor identity remains in `configuration.options.vendor_id` when an endpoint is customized.
+1. Choose **Add provider** under Providers and select a vendor. Review the connector, API profile, endpoint, authentication, and optional seed model. Vendor identity remains in `configuration.options.vendor_id` when an endpoint is customized.
 2. Test the connection, discover models or enter exact upstream identifiers, and select the models to enable. A vendor that publishes no OpenAI-shaped model list, such as Cohere, Voyage, Together, or an account-scoped platform, uses an explicit model for its connection probe.
 3. Use **Validate models in bulk**. Keep configured capabilities or choose a generation, embedding, or token-count contract. The console reports failures per model, can stop after the current model, and can retry only failures. Capability probes within a model certification run sequentially, and the server's prober bounds total concurrent outbound probe requests to at most four. The completed-draft probe also checks every enabled model assigned to the default credential, including after rotation.
 4. Review the completed draft, test it, and activate. Discovery and model changes remain drafts until activation. Operator model facts are stored separately from discovered identifiers and survive discovery refreshes.

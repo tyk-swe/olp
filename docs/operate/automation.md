@@ -234,16 +234,14 @@ references to destination UUIDs. All binding files are sent only to the
 destination and are **never saved in the plan**, so supply the same binding
 files at both stages.
 
-Saved plans use CLI format version 2 and are capped at 32 MiB. They record the
+Saved plans use CLI format version 1 and are capped at 32 MiB. They record the
 destination origin and `destination_digest`, `external_bindings_digest`,
 `code_bindings_digest`, the secret-free desired `document`, the server `plan`
 (actions, conflicts, blockers and plan digest), and `intent_digest` as a local
 intent consistency checksum. Indentation changes preserve that checksum, while
 changing native object member order or numeric representations does not. The
 checksum is a local consistency check, and the server decides authorization
-and whether to mutate. Regenerate existing version 1 plan files with
-`config plan`. This CLI artifact format change does not change the
-configuration document or management API.
+and whether to mutate.
 
 Planning saves the artifact even when blockers or conflicts cause a nonzero
 exit. Apply refuses plans with conflicts or blockers, a different destination,
@@ -316,8 +314,8 @@ be a regular file and never a symlink) against a published Code Mode route via
 `get_code_client_configuration`:
 
 ```sh
-olp code-setup preview --route ROUTE_ID --gateway-url https://olp.example.com [--model MODEL]
-olp code-setup apply --route ROUTE_ID --gateway-url https://olp.example.com [--model MODEL] [--revision REVISION_ID]
+olp code-setup preview --route SLUG_OR_ID --gateway-url https://olp.example.com [--project ID] [--model MODEL]
+olp code-setup apply --route SLUG_OR_ID --gateway-url https://olp.example.com [--project ID] [--model MODEL] [--revision REVISION_ID]
 olp code-setup status
 olp code-setup detach
 ```

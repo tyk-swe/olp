@@ -14,10 +14,10 @@ and region explicitly and can write through a caller-owned transaction.
 Application shutdown waits for every registered worker, including workflow
 recovery, before closing its dependencies.
 
-Routing has no runtime-manager or database dependency. `Snapshot.Validate`
-checks configuration without replacing compiled contracts, and
-`Snapshot.Compile` publishes a complete set of derived contracts only after
-every target succeeds. Runtime owns installation and live credentials.
+Routing has no runtime-manager or database dependency. `Snapshot.Compile`
+validates configuration and publishes a complete set of derived contracts only
+after every target succeeds, while `Snapshot.ValidateRouteContracts` checks
+route contracts independently. Runtime owns installation and live credentials.
 Management boundaries translate routing validation failures to HTTP problems.
 
 `Snapshot.Clone` and `connectors.Config.Clone` give new owners independent
