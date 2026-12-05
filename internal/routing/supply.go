@@ -247,6 +247,7 @@ func applySupply(route Route, rows []rankedCandidate, state *SupplyState) {
 			reason = state.spendReason(row.attempt.ProviderID, "connection")
 		}
 		if !route.CallerCostExempt && reason == "" && len(row.slots) > 0 {
+			skippedBeforeSpend := len(row.skipped)
 			row.slots = slices.DeleteFunc(row.slots, func(slot Slot) bool {
 				if slot.Costs() == nil {
 					return false
@@ -258,7 +259,7 @@ func applySupply(route Route, rows []rankedCandidate, state *SupplyState) {
 				return false
 			})
 			if len(row.slots) == 0 {
-				reason = noSlotReason(row.skipped)
+				reason = row.skipped[skippedBeforeSpend].reason
 			}
 		}
 		if reason != "" {
