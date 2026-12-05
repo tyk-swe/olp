@@ -5,6 +5,7 @@ import (
 	"errors"
 	"iter"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
@@ -305,4 +306,41 @@ func TestMonitorCancelsOnlyExpiredOrRevokedTasks(t *testing.T) {
 			t.Fatal("monitor canceled an authorized unexpired task")
 		}
 	}
+}
+
+func TestMonitorRecordsCompletedTaskAfterCancellationRefusal(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		completed := &protocol.Task{ID: "remote-task", ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateCompleted}}
+		draft := fixtureCall().Publication.Definition
+		task := tasks.Remote{ID: "expired", ProjectID: draft.ProjectID, UpstreamID: string(completed.ID), Definition: draft, Deadline: time.Now().Add(-time.Second)}
+		peer := peerFixture{
+			cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+				return nil, protocol.NewError(protocol.ErrTaskNotCancelable, "task already completed")
+			},
+			get: func(request *protocol.GetTaskRequest) (*protocol.Task, error) {
+				if request.ID != completed.ID {
+					return nil, protocol.ErrTaskNotFound
+				}
+				if request.HistoryLength == nil || *request.HistoryLength != 0 {
+					return nil, errors.New("peer response exceeds size limit")
+				}
+				return completed, nil
+			},
+		}
+		states := make(chan tasks.State, 4)
+		operations := agents.NewTaskOperations(taskFixture{states: states}, peerFactory{peer: peer, opened: make(chan agentcontract.Definition, 4)}, nil)
+		monitor := agents.NewMonitor(monitorFixture{pending: []tasks.Remote{task}, claims: make(chan string, 4)}, operations, taskAuthority{}, nil)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		monitor.Run(ctx)
+
+		close(states)
+		for range len(states) - 1 {
+			<-states
+		}
+		if got := <-states; got != tasks.Completed {
+			t.Fatalf("monitor recorded %q for the completed remote task, want %q", got, tasks.Completed)
+		}
+	})
 }
