@@ -27,10 +27,11 @@ type StreamWriter struct {
 	// Headers adds the streamed request's own headers, once as the stream is
 	// committed and once as it finishes. A writer that only reports an error
 	// has none.
-	Headers         StreamHeaders
-	Committed       bool
-	rc              *http.ResponseController
-	deadlineUpdated time.Time
+	Headers          StreamHeaders
+	Committed        bool
+	SSEErrorDeadline time.Time
+	rc               *http.ResponseController
+	deadlineUpdated  time.Time
 }
 
 type StreamHeaders interface {
@@ -64,7 +65,16 @@ func (sw *StreamWriter) refreshDeadline(rc *http.ResponseController) {
 }
 
 func (sw *StreamWriter) Emit(frame []byte) error {
+	return sw.EmitBefore(frame, time.Time{})
+}
+
+func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 	rc := sw.controller()
+	if !deadline.IsZero() {
+		now := time.Now()
+		_ = rc.SetWriteDeadline(now.Add(min(deadline.Sub(now), ResponseWriteTimeout)))
+		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+	}
 	if !sw.Committed {
 		h := sw.W.Header()
 		h.Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -78,7 +88,9 @@ func (sw *StreamWriter) Emit(frame []byte) error {
 		sw.W.WriteHeader(http.StatusOK)
 		sw.Committed = true
 	}
-	sw.refreshDeadline(rc)
+	if deadline.IsZero() {
+		sw.refreshDeadline(rc)
+	}
 	if _, err := sw.W.Write(frame); err != nil {
 		return fmt.Errorf("%w: %v", ErrClientWrite, err)
 	}
@@ -119,11 +131,14 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		_ = rc.Flush()
 		return http.StatusOK
 	}
+	if !sw.SSEErrorDeadline.IsZero() && time.Until(sw.SSEErrorDeadline) <= 0 {
+		return http.StatusOK
+	}
 	frame := "data: " + string(failure.SurfaceBody(sw.Family.Surface())) + "\n\n"
 	if sw.Family == wire.Responses || sw.Family.Surface() == "anthropic" {
 		frame = "event: error\n" + frame
 	}
-	_ = sw.Emit([]byte(frame))
+	_ = sw.EmitBefore([]byte(frame), sw.SSEErrorDeadline)
 	return http.StatusOK
 }
 

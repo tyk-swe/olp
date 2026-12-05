@@ -75,7 +75,9 @@ func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kerne
 		},
 	})
 	if attempted.Err != nil {
-		status := (&fault.StreamWriter{W: w, Family: x.Family(), Committed: attempted.Committed}).Finish(attempted.Err, attempted.Cancelled)
+		deadline, _ := ctx.Deadline()
+		writer := fault.StreamWriter{W: w, Family: x.Family(), Committed: attempted.Committed, SSEErrorDeadline: deadline}
+		status := writer.Finish(attempted.Err, attempted.Cancelled)
 		s.kernel.Finish(x, &kernel.Outcome{Err: attempted.Err, Committed: attempted.Committed, Cancelled: attempted.Cancelled}, status)
 		return
 	}
