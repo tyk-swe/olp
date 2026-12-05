@@ -174,9 +174,7 @@ func (s *Server) runPruningDecision(ctx context.Context, parent *Call, route *ro
 	if problem != nil {
 		return nil, problem
 	}
-	result := runAttempts(stepCtx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(attemptCtx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-		return s.unaryAttempt(attemptCtx, x, attempt, provider, slot, fact)
-	}})
+	result := s.runUnaryAttempts(stepCtx, x)
 	quota.SettleKey(ctx, lease, x.stepDispatched, x.settledTokensFor(x.facts[priorFacts:], x.estimate), s.Log)
 	parent.facts, parent.spent = x.facts, x.spent
 	if result.err != nil {

@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -271,42 +270,11 @@ func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guard
 }
 
 func (s *Server) executeSemanticEmbeddings(ctx context.Context, x *Call, route *routing.Route, body []byte) ([]byte, *Outcome, error) {
-	if route.Fidelity.Strict() {
-		codec, _ := operationregistry.Lookup("openai-embeddings")
-		source, parseErr := unary.Parse("openai-embeddings", body, int(s.Config.MaxBodyBytes))
-		if parseErr != nil {
-			return nil, nil, guardrails.ErrSurface
-		}
-		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug, surface: "openai"}
-		if prepareErr := s.prepareUnary(ctx, x); prepareErr != nil {
-			return nil, &Outcome{Err: prepareErr}, nil
-		}
-		embeddingCtx, cancel := x.routeContext(ctx)
-		defer cancel()
-		if admissionErr := s.admitClassifier(embeddingCtx, x); admissionErr != nil {
-			return nil, &Outcome{Err: admissionErr}, nil
-		}
-		result := runAttempts(embeddingCtx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(attemptCtx context.Context, a routing.Attempt, p *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-			return s.unaryAttempt(attemptCtx, x, a, p, slot, fact)
-		}})
-		return result.result.Body, &Outcome{Err: result.err, Committed: result.committed, Cancelled: result.cancelled}, nil
-	}
-	parsed, parseErr := protocols.Parse(wire.Embeddings, body, "")
-	if parseErr != nil {
+	raw, out, err := s.executeEmbeddingCall(ctx, x, route, body, guardrailAuthorizer(s, x))
+	if err != nil {
 		return nil, nil, guardrails.ErrSurface
 	}
-	x.generation.parsed = parsed
-	if prepareErr := s.prepare(ctx, x, guardrailAuthorizer(s, x)); prepareErr != nil {
-		return nil, &Outcome{Err: prepareErr}, nil
-	}
-	if admissionErr := s.admitClassifier(ctx, x); admissionErr != nil {
-		return nil, &Outcome{Err: admissionErr}, nil
-	}
-	out := s.execute(ctx, x)
-	if out.Completion != nil {
-		return out.Completion.Body, out, nil
-	}
-	return nil, out, nil
+	return raw, out, nil
 }
 
 func (s *Server) runRuleModelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, rule guardrails.ModelRule, text string) (guardrails.Verdict, error) {
@@ -344,9 +312,7 @@ func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routi
 		if e := s.admitClassifier(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
-		result := runAttempts(ctx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(ctx context.Context, a routing.Attempt, p *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-			return s.unaryAttempt(ctx, x, a, p, slot, fact)
-		}})
+		result := s.runUnaryAttempts(ctx, x)
 		return result.result.Body, &Outcome{Err: result.err, Committed: result.committed, Cancelled: result.cancelled}, nil
 	}
 	if !slices.Contains(route.Operations, "generation") {

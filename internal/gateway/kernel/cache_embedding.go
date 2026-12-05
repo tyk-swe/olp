@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operationregistry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -44,48 +44,11 @@ func (s *Server) cacheEmbedding(ctx context.Context, parent *Call, text string) 
 	}()
 	body, _ := json.Marshal(map[string]any{"model": route.Slug, "input": text, "encoding_format": "float"})
 	x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
-	var raw []byte
-	if route.Fidelity.Strict() {
-		codec, _ := operationregistry.Lookup("openai-embeddings")
-		source, err := unary.Parse("openai-embeddings", body, int(s.Config.MaxBodyBytes))
-		if err != nil {
-			return nil, "", err
-		}
-		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug, surface: "openai"}
-		if e := s.prepareUnary(ctx, x); e != nil {
-			out = &Outcome{Err: e}
-			return nil, "", e
-		}
-		ctx, cancel := x.routeContext(ctx)
-		defer cancel()
-		if e := s.admitClassifier(ctx, x); e != nil {
-			out = &Outcome{Err: e}
-			return nil, "", e
-		}
-		result := runAttempts(ctx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(ctx context.Context, a routing.Attempt, p *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-			return s.unaryAttempt(ctx, x, a, p, slot, fact)
-		}})
-		out = &Outcome{Err: result.err, Committed: result.committed, Cancelled: result.cancelled}
-		raw = result.result.Body
-	} else {
-		parsed, err := protocols.Parse(wire.Embeddings, body, "")
-		if err != nil {
-			return nil, "", err
-		}
-		x.generation.parsed = parsed
-		if e := s.prepare(ctx, x, s.keyAuthorizer(x.authority)); e != nil {
-			out = &Outcome{Err: e}
-			return nil, "", e
-		}
-		if e := s.admitClassifier(ctx, x); e != nil {
-			out = &Outcome{Err: e}
-			return nil, "", e
-		}
-		out = s.execute(ctx, x)
-		if out.Completion != nil {
-			raw = out.Completion.Body
-		}
+	raw, executed, err := s.executeEmbeddingCall(ctx, x, &route, body, s.keyAuthorizer(x.authority))
+	if err != nil {
+		return nil, "", err
 	}
+	out = executed
 	if out.Err != nil {
 		return nil, "", out.Err
 	}
@@ -109,4 +72,41 @@ func (s *Server) cacheEmbedding(ctx context.Context, parent *Call, text string) 
 	fact := x.facts[len(x.facts)-1]
 	identity, _ := json.Marshal([]string{fact.ProviderID, fact.ProviderRevisionID, fact.UpstreamModel})
 	return vector, hexDigest(identity), nil
+}
+
+func (s *Server) executeEmbeddingCall(ctx context.Context, x *Call, route *routing.Route, body []byte, authorize func(*routing.Route) *fault.Error) ([]byte, *Outcome, error) {
+	if route.Fidelity.Strict() {
+		codec, _ := operationregistry.Lookup("openai-embeddings")
+		source, err := unary.Parse("openai-embeddings", body, int(s.Config.MaxBodyBytes))
+		if err != nil {
+			return nil, nil, err
+		}
+		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug, surface: "openai"}
+		if e := s.prepareUnary(ctx, x); e != nil {
+			return nil, &Outcome{Err: e}, nil
+		}
+		embeddingCtx, cancel := x.routeContext(ctx)
+		defer cancel()
+		if e := s.admitClassifier(embeddingCtx, x); e != nil {
+			return nil, &Outcome{Err: e}, nil
+		}
+		result := s.runUnaryAttempts(embeddingCtx, x)
+		return result.result.Body, &Outcome{Err: result.err, Committed: result.committed, Cancelled: result.cancelled}, nil
+	}
+	parsed, err := protocols.Parse(wire.Embeddings, body, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	x.generation.parsed = parsed
+	if e := s.prepare(ctx, x, authorize); e != nil {
+		return nil, &Outcome{Err: e}, nil
+	}
+	if e := s.admitClassifier(ctx, x); e != nil {
+		return nil, &Outcome{Err: e}, nil
+	}
+	out := s.execute(ctx, x)
+	if out.Completion != nil {
+		return out.Completion.Body, out, nil
+	}
+	return nil, out, nil
 }

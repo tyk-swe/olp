@@ -24,25 +24,17 @@ func (s surface) getPinnedFile(ctx context.Context, w http.ResponseWriter, x *ke
 	if e != nil {
 		return e
 	}
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, path, nil)
-	if err != nil {
-		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-	}
-	resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
-	if failure != nil {
-		if failure.Status == http.StatusNotFound {
+	body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		Method: http.MethodGet, Path: path,
+		NotFound: func() *fault.Error {
 			if err := s.store.Tombstone(ctx, res.ID); err != nil {
 				return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The missing file state could not be recorded.")
 			}
 			return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
-		}
-		return kernel.UpstreamError(failure)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
-	if err != nil {
-		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
+		},
+	})
+	if e != nil {
+		return e
 	}
 	if e := s.verifyProviderFile(res, adapter, body); e != nil {
 		return e
@@ -52,14 +44,14 @@ func (s surface) getPinnedFile(ctx context.Context, w http.ResponseWriter, x *ke
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned malformed file metadata.")
 	}
 	if err != nil {
-		resp.Exchange.Interrupt(kernel.ClassProtocol, true)
+		exchange.Interrupt(kernel.ClassProtocol, true)
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The stored file mapping is malformed.")
 	}
-	out, e := s.commitRefreshedFile(ctx, authority.ID, res, adapter, body, refreshed, resp.Exchange)
+	out, e := s.commitRefreshedFile(ctx, authority.ID, res, adapter, body, refreshed, exchange)
 	if e != nil {
 		return e
 	}
-	s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
+	s.kernel.WriteStateJSON(w, x, out, exchange)
 	return nil
 }
 

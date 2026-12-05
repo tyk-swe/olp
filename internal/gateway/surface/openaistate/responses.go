@@ -178,24 +178,19 @@ func (s surface) cancelResponse(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), nil)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
-		if failure != nil {
-			if failure.Status == http.StatusNotFound {
+		result, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+			Method: http.MethodDelete, Path: p.Provider.Connector().ResponsesPath("/" + url.PathEscape(res.UpstreamID)),
+			NotFound: func() *fault.Error {
 				commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 				defer stopCommit()
 				_ = s.store.Tombstone(commitCtx, res.ID)
 				return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")
-			}
-			return kernel.UpstreamError(failure)
+			},
+		})
+		if e != nil {
+			return e
 		}
-		defer func() { _ = resp.Body.Close() }()
-
-		result, _ := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
-		resp.Exchange.Complete(kernel.ClassSuccess)
+		exchange.Complete(kernel.ClassSuccess)
 		// The provider already deleted the response: the mapping must follow
 		// even when the client has gone.
 		commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
@@ -210,7 +205,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 				"id": encoded, "object": json.RawMessage(`"response"`), "deleted": json.RawMessage(`true`),
 			})
 		}
-		s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
+		s.kernel.WriteStateJSON(w, x, out, exchange)
 		return nil
 	})
 }
