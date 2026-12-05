@@ -43,8 +43,8 @@ func TestExportCreateAuthorizesTargetBeforeValidatingReferences(t *testing.T) {
 		VALUES($1,$2,'Project viewer','developer','assigned',$1)`, viewerID, viewerID+"@example.test")
 	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by)
 		VALUES($1,$3,'viewer',$4),($2,$3,'viewer',$4)`, f.projectID, filterProject, viewerID, f.ownerID)
-	owner := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server) {
-		destination.NewAPI(server, &egress.Policy{}).Register(mux)
+	owner := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		destination.NewAPI(server, &egress.Policy{}, security.store).Register(mux)
 		capture.NewAPI(server).Register(mux)
 	})
 	viewer := owner.as(t, viewerID)
@@ -233,8 +233,8 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 		t.Fatalf("dropped receipt after expiry = %+v, want delivery_unconfirmed, never expired", got)
 	}
 
-	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server) {
-		destination.NewAPI(server, policy).Register(mux)
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		destination.NewAPI(server, policy, security.store).Register(mux)
 	})
 	get := func(sink, attempt string) destination.MeteringDelivery {
 		t.Helper()
@@ -420,8 +420,8 @@ func TestExportRetryPreservesSettings(t *testing.T) {
 				armRetry()
 			}
 			run()
-			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server) {
-				destination.NewAPI(server, policy).Register(mux)
+			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+				destination.NewAPI(server, policy, security.store).Register(mux)
 			})
 			expectStatus(t, "PATCH export sink", client.call(t, http.MethodPatch, "/api/v1/observability/sinks/"+sink, `"`+sink+`"`, patch), http.StatusOK)
 

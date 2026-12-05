@@ -32,5 +32,5 @@ func (a *API) lookupEndUser(r *http.Request, p authz.Principal) (httpkit.Reply, 
 		return httpkit.Reply{}, problem.Invalid("identifier", "Provide an end-user machine token of 1–128 characters.")
 	}
 	// Deliberately no mutation replay, audit payload, or raw-identifier query.
-	return httpkit.OK(map[string]string{"end_user_digest": secrets.DigestEndUser(a.server.Auth, projectID, input.Identifier)}), nil
+	return httpkit.OK(map[string]string{"end_user_digest": secrets.DigestEndUser(a.auth, projectID, input.Identifier)}), nil
 }

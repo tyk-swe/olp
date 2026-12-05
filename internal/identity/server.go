@@ -11,6 +11,8 @@ import (
 )
 
 type Config struct {
+	Secrets                     access.SecretStore
+	Auth                        *secrets.AuthKey
 	Bootstrap                   func() (string, bool)
 	SeedSettings                func(context.Context, pgx.Tx, string) error
 	ManagementNetworkRestricted bool
@@ -40,8 +42,14 @@ func (g *passwordGate) run(r *http.Request, work func()) error {
 	}
 }
 
+type serviceSecrets struct {
+	store access.SecretStore
+	auth  *secrets.AuthKey
+}
+
 type accountService struct {
 	access                      *access.Server
+	secrets                     serviceSecrets
 	bootstrap                   func() (string, bool)
 	seedSettings                func(context.Context, pgx.Tx, string) error
 	managementNetworkRestricted bool
@@ -53,26 +61,31 @@ type accountService struct {
 
 type sessionService struct {
 	access    *access.Server
+	secrets   serviceSecrets
 	passwords *passwordGate
 }
 
 type mfaService struct {
 	access   *access.Server
+	secrets  serviceSecrets
 	sessions *sessionService
 }
 
 type oidcService struct {
 	access   *access.Server
+	secrets  serviceSecrets
 	sessions *sessionService
 }
 
 type samlService struct {
 	access   *access.Server
+	secrets  serviceSecrets
 	sessions *sessionService
 }
 
 type scimService struct {
-	access *access.Server
+	access  *access.Server
+	secrets serviceSecrets
 }
 
 type Server struct {
@@ -90,13 +103,15 @@ func New(server *access.Server, cfg Config) *Server {
 		bootstrap = func() (string, bool) { return "", false }
 	}
 	passwords := newPasswordGate()
-	sessions := &sessionService{access: server, passwords: passwords}
-	mfa := &mfaService{access: server, sessions: sessions}
-	oidc := &oidcService{access: server, sessions: sessions}
-	saml := &samlService{access: server, sessions: sessions}
-	scim := &scimService{access: server}
+	security := serviceSecrets{store: cfg.Secrets, auth: cfg.Auth}
+	sessions := &sessionService{access: server, secrets: security, passwords: passwords}
+	mfa := &mfaService{access: server, secrets: security, sessions: sessions}
+	oidc := &oidcService{access: server, secrets: security, sessions: sessions}
+	saml := &samlService{access: server, secrets: security, sessions: sessions}
+	scim := &scimService{access: server, secrets: security}
 	accounts := &accountService{
 		access:                      server,
+		secrets:                     security,
 		bootstrap:                   bootstrap,
 		seedSettings:                cfg.SeedSettings,
 		managementNetworkRestricted: cfg.ManagementNetworkRestricted,

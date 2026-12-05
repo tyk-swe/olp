@@ -3,16 +3,19 @@ package apikeys
 import (
 	"net/http"
 
+	"github.com/tyk-swe/olp/internal/platform/secrets"
+
 	"github.com/tyk-swe/olp/internal/access"
 )
 
 type API struct {
 	server   *access.Server
 	overlaps *OverlapRecorder
+	auth     *secrets.AuthKey
 }
 
-func NewAPI(server *access.Server, overlaps *OverlapRecorder) *API {
-	return &API{server: server, overlaps: overlaps}
+func NewAPI(server *access.Server, overlaps *OverlapRecorder, auth *secrets.AuthKey) *API {
+	return &API{server: server, overlaps: overlaps, auth: auth}
 }
 
 func (a *API) Register(mux *http.ServeMux) {

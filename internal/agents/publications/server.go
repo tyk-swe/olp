@@ -14,9 +14,11 @@ import (
 )
 
 type Server struct {
-	access        *access.Server
-	egress        *egress.Policy
-	validateAgent func(context.Context, agentcontract.Definition) error
+	access           *access.Server
+	egress           *egress.Policy
+	validateAgent    func(context.Context, agentcontract.Definition) error
+	secrets          access.SecretStore
+	runtimePublisher func(context.Context, pgx.Tx, string) error
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -106,6 +108,6 @@ type publicationSummary struct {
 	Retired    bool    `json:"retired"`
 }
 
-func New(a *access.Server, policy *egress.Policy, validate func(context.Context, agentcontract.Definition) error) *Server {
-	return &Server{access: a, egress: policy, validateAgent: validate}
+func New(a *access.Server, policy *egress.Policy, validate func(context.Context, agentcontract.Definition) error, store access.SecretStore, publish func(context.Context, pgx.Tx, string) error) *Server {
+	return &Server{access: a, egress: policy, validateAgent: validate, secrets: store, runtimePublisher: publish}
 }

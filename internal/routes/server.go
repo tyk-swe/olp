@@ -32,12 +32,13 @@ import (
 
 // Server serves the route management surface.
 type Server struct {
-	Region          string
-	Access          *access.Server
-	Inputs          func() *routinginputs.Inputs
-	Workflows       mcp.WorkflowResolver
-	WorkflowRelease func() *release.Release
-	InlineMedia     protocols.InlineMediaLimits
+	Region              string
+	Access              *access.Server
+	DurableContinuation bool
+	Inputs              func() *routinginputs.Inputs
+	Workflows           mcp.WorkflowResolver
+	WorkflowRelease     func() *release.Release
+	InlineMedia         protocols.InlineMediaLimits
 	// Catalog is the reference catalog this release ships, whose documented
 	// retirements targets carry.
 	Catalog *catalog.Signed

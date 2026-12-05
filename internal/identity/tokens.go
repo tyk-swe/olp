@@ -205,7 +205,7 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var createdAt time.Time
-		if err := tx.QueryRow(r.Context(), "INSERT INTO olp.management_tokens(id,lookup_id,digest,name,scopes,all_projects,project_ids,created_by,etag,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING created_at", id, lookup, s.access.Auth.Digest(secrets.ManagementTokenDigest, secret), name, scopes, allProjects, projectData, p.ID, etag, input.ExpiresAt).Scan(&createdAt); err != nil {
+		if err := tx.QueryRow(r.Context(), "INSERT INTO olp.management_tokens(id,lookup_id,digest,name,scopes,all_projects,project_ids,created_by,etag,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING created_at", id, lookup, s.secrets.auth.Digest(secrets.ManagementTokenDigest, secret), name, scopes, allProjects, projectData, p.ID, etag, input.ExpiresAt).Scan(&createdAt); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		body := createdManagementToken{

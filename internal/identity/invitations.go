@@ -124,7 +124,7 @@ func (s *accountService) createInvitation(r *http.Request, _ authz.Principal) (h
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.invitations SET revoked_at=now(),revoked_by=$2 WHERE email=$1 AND accepted_at IS NULL AND revoked_at IS NULL", address, p.UserID()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err := tx.Exec(r.Context(), "INSERT INTO olp.invitations(id,email,role,digest,invited_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)", id, address, input.Role, s.access.Auth.Digest(secrets.InvitationDigest, token), p.UserID(), time.Now().Add(time.Duration(hours)*time.Hour)); err != nil {
+		if _, err := tx.Exec(r.Context(), "INSERT INTO olp.invitations(id,email,role,digest,invited_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)", id, address, input.Role, s.secrets.auth.Digest(secrets.InvitationDigest, token), p.UserID(), time.Now().Add(time.Duration(hours)*time.Hour)); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		record, err := invitation(r, tx, id)
@@ -177,7 +177,7 @@ func (s *accountService) acceptInvitation(r *http.Request) (httpkit.Reply, error
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := admitAuth(s.access, r, "invitation", input.Token); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "invitation", input.Token); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := password(input.Password); err != nil {
@@ -202,7 +202,7 @@ func (s *accountService) completeInvitationAcceptance(r *http.Request, tx pgx.Tx
 		return httpkit.Reply{}, err
 	}
 	var id, address, role string
-	err := tx.QueryRow(r.Context(), "SELECT id::text,email,role FROM olp.invitations WHERE digest=$1 AND expires_at>now() AND accepted_at IS NULL AND revoked_at IS NULL", s.access.Auth.Digest(secrets.InvitationDigest, token)).Scan(&id, &address, &role)
+	err := tx.QueryRow(r.Context(), "SELECT id::text,email,role FROM olp.invitations WHERE digest=$1 AND expires_at>now() AND accepted_at IS NULL AND revoked_at IS NULL", s.secrets.auth.Digest(secrets.InvitationDigest, token)).Scan(&id, &address, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpkit.Reply{}, problem.Fail(410, "invitation_invalid", "The invitation is expired, retired, or already used.")
 	}

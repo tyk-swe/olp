@@ -97,8 +97,8 @@ func fixtureTool(name, description, schema string) upstream.ListedTool {
 
 func catalogManagement(t *testing.T, pool *pgxpool.Pool, ownerID string, policy *egress.Policy) *managementClient {
 	t.Helper()
-	return managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server) {
-		registration.New(server, policy, registration.NewExecutables(nil, pool)).Register(mux)
+	return managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		registration.New(server, policy, registration.NewExecutables(nil, pool), security.store, nil).Register(mux)
 	})
 }
 
@@ -319,7 +319,7 @@ func TestMCPManualSettlementPreservesPricingState(t *testing.T) {
 			if _, err := pool.Exec(ctx, sql); err != nil {
 				t.Fatal(err)
 			}
-			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, a *access.Server) {
+			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, a *access.Server, security managementSecurity) {
 				accounting.NewAPI(a).Register(mux)
 			})
 			for range 2 {

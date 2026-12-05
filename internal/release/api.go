@@ -17,10 +17,11 @@ import (
 type API struct {
 	server  *access.Server
 	manager *Manager
+	auth    *secrets.AuthKey
 }
 
-func NewAPI(server *access.Server, manager *Manager) *API {
-	return &API{server: server, manager: manager}
+func NewAPI(server *access.Server, manager *Manager, auth *secrets.AuthKey) *API {
+	return &API{server: server, manager: manager, auth: auth}
 }
 
 func (a *API) Register(mux *http.ServeMux) {
@@ -53,7 +54,7 @@ func (a *API) listDelegations(r *http.Request, p authz.Principal) (httpkit.Reply
 	if delegation != "" && !ids.Valid(delegation) {
 		return httpkit.Reply{}, problem.Invalid("delegation_id", "Use a canonical delegation UUID.")
 	}
-	records, recordsErr := delegationRecords(r.Context(), a.server.Pool, a.server.Auth, delegationFilter{principal: p, page: page, project: project, delegation: delegation})
+	records, recordsErr := delegationRecords(r.Context(), a.server.Pool, a.auth, delegationFilter{principal: p, page: page, project: project, delegation: delegation})
 	if recordsErr != nil {
 		return httpkit.Reply{}, recordsErr
 	}

@@ -177,9 +177,15 @@ func notificationKeys(t *testing.T, pool *pgxpool.Pool) (*secrets.KeyRing, strin
 	return keys, installation
 }
 
+type managementSecurity struct {
+	store access.SecretStore
+	auth  *secrets.AuthKey
+}
+
 type managementClient struct {
 	pool      *pgxpool.Pool
 	access    *access.Server
+	security  managementSecurity
 	auth      *secrets.AuthKey
 	server    *httptest.Server
 	sessionID string
@@ -188,12 +194,12 @@ type managementClient struct {
 	cookies   []*http.Cookie
 }
 
-func managementHTTPAs(t *testing.T, pool *pgxpool.Pool, userID string, register func(*http.ServeMux, *access.Server), configure ...func(access.Config) access.Config) *managementClient {
+func managementHTTPAs(t *testing.T, pool *pgxpool.Pool, userID string, register func(*http.ServeMux, *access.Server, managementSecurity), configure ...func(access.Config) access.Config) *managementClient {
 	t.Helper()
 	return managementHTTP(t, pool, register, configure...).as(t, userID)
 }
 
-func managementHTTP(t *testing.T, pool *pgxpool.Pool, register func(*http.ServeMux, *access.Server), configure ...func(access.Config) access.Config) *managementClient {
+func managementHTTP(t *testing.T, pool *pgxpool.Pool, register func(*http.ServeMux, *access.Server, managementSecurity), configure ...func(access.Config) access.Config) *managementClient {
 	t.Helper()
 	ctx := t.Context()
 	keys, installation := notificationKeys(t, pool)
@@ -211,10 +217,11 @@ func managementHTTP(t *testing.T, pool *pgxpool.Pool, register func(*http.ServeM
 	}
 	accessServer := access.New(config)
 	mux := http.NewServeMux()
-	register(mux, accessServer)
+	security := managementSecurity{store: access.SecretStore{Installation: installation, Keys: keys}, auth: auth}
+	register(mux, accessServer, security)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	return &managementClient{pool: pool, access: accessServer, auth: auth, server: server}
+	return &managementClient{pool: pool, access: accessServer, security: security, auth: auth, server: server}
 }
 
 func (c *managementClient) as(t *testing.T, userID string) *managementClient {
@@ -228,6 +235,7 @@ func (c *managementClient) as(t *testing.T, userID string) *managementClient {
 	return &managementClient{
 		pool:      c.pool,
 		access:    c.access,
+		security:  c.security,
 		auth:      c.auth,
 		server:    c.server,
 		sessionID: sessionID,

@@ -303,7 +303,7 @@ func (s *oidcService) saveOIDCClientSecret(ctx context.Context, tx pgx.Tx, confi
 	var previous []byte
 	var err error
 	if hadSecret {
-		previous, err = s.access.Keys.Read(ctx, tx, s.access.Installation, configID, secrets.OIDCClientSecret)
+		previous, err = s.secrets.store.Keys.Read(ctx, tx, s.secrets.store.Installation, configID, secrets.OIDCClientSecret)
 		if err != nil {
 			return false, err
 		}
@@ -318,7 +318,7 @@ func (s *oidcService) saveOIDCClientSecret(ctx context.Context, tx pgx.Tx, confi
 	}
 	hasSecret := secret != ""
 	if hasSecret {
-		return true, s.access.Keys.Store(ctx, tx, s.access.Installation, configID, secrets.OIDCClientSecret, []byte(secret), nil)
+		return true, s.secrets.store.Keys.Store(ctx, tx, s.secrets.store.Installation, configID, secrets.OIDCClientSecret, []byte(secret), nil)
 	}
 	_, err = secrets.DeleteByID(ctx, tx, configID)
 	return false, err

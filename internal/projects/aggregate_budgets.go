@@ -35,7 +35,7 @@ func (s *Server) putInstallationBudget(r *http.Request, p authz.Principal) (http
 
 // Table names are selected internally, never supplied by the request.
 func (s *Server) budgetBoundary(r *http.Request, p authz.Principal, project, change bool) (id, table, etagColumn, level string, err error) {
-	id, table, etagColumn, level = s.access.Installation, "olp.installation", "budget_etag", "installation"
+	id, table, etagColumn, level = s.installation, "olp.installation", "budget_etag", "installation"
 	if r.PathValue("organization_id") != "" {
 		table, etagColumn, level = "olp.organizations", "etag", "organization"
 		id, err = httpkit.IDParam(r, "organization_id")

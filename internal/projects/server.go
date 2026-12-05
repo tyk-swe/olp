@@ -7,10 +7,13 @@ import (
 )
 
 type Server struct {
-	access *access.Server
+	access       *access.Server
+	installation string
 }
 
-func New(auth *access.Server) *Server { return &Server{access: auth} }
+func New(auth *access.Server, installation string) *Server {
+	return &Server{access: auth, installation: installation}
+}
 
 func (s *Server) Register(mux *http.ServeMux) {
 	for pattern, handler := range map[string]access.Handler{

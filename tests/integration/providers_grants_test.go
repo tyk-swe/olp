@@ -74,9 +74,10 @@ func newProviderAPITestEnv(t *testing.T, external *stubExternalSecrets) provider
 	}
 	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
 	var server *providers.Server
-	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server) {
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server, security managementSecurity) {
 		deps := providers.Deps{
 			Access:    accessServer,
+			Secrets:   security.store,
 			Egress:    &policy,
 			Getenv:    func(string) string { return "" },
 			Activated: func(context.Context, pgx.Tx, string, string) error { return nil },
@@ -337,7 +338,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if err := env.client.access.Keys.Store(ctx, tx, env.client.access.Installation, id, secrets.GrantEnrollment, []byte("device-session"), &expires); err != nil {
+		if err := env.client.security.store.Keys.Store(ctx, tx, env.client.security.store.Installation, id, secrets.GrantEnrollment, []byte("device-session"), &expires); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO olp.grant_enrollments(id,provider_id,slot_id,plugin_digest,profile_id,started_by,expires_at,poll_interval,poll_at)
@@ -345,7 +346,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 			id, providerID, slotID, env.ownerID, expires, intervalSeconds); err != nil {
 			t.Fatal(err)
 		}
-		claimed, standing, err := grants.Watch(ctx, tx, env.client.access, providerID, id, env.ownerID)
+		claimed, standing, err := grants.Watch(ctx, tx, env.client.security.store, providerID, id, env.ownerID)
 		if err != nil || claimed == nil {
 			t.Fatalf("Watch claimed=%v standing=%+v err=%v", claimed, standing, err)
 		}
@@ -651,7 +652,7 @@ func TestEndingAGrantEnrollmentDiscardsOnlyItsSessionSecret(t *testing.T) {
 			SELECT $1::uuid,$2::uuid,false,count(*),$1::text,true,0,1,'{}','{}' FROM olp.provider_slots WHERE provider_id=$2::uuid`, slotID, providerID)
 		expires := time.Now().Add(10 * time.Minute)
 		if err := pgx.BeginFunc(ctx, env.pool, func(tx pgx.Tx) error {
-			if err := env.client.access.Keys.Store(ctx, tx, env.client.access.Installation, id, secrets.GrantEnrollment, []byte("session"), &expires); err != nil {
+			if err := env.client.security.store.Keys.Store(ctx, tx, env.client.security.store.Installation, id, secrets.GrantEnrollment, []byte("session"), &expires); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `INSERT INTO olp.grant_enrollments(id,provider_id,slot_id,plugin_digest,profile_id,started_by,expires_at)
@@ -668,7 +669,7 @@ func TestEndingAGrantEnrollmentDiscardsOnlyItsSessionSecret(t *testing.T) {
 		end          func(*testing.T, pgx.Tx, grants.Enrollment) error
 	}{
 		{name: "claim", end: func(_ *testing.T, tx pgx.Tx, e grants.Enrollment) error {
-			_, err := grants.Claim(ctx, tx, env.client.access, e.ProviderID, e.ID, env.ownerID)
+			_, err := grants.Claim(ctx, tx, env.client.security.store, e.ProviderID, e.ID, env.ownerID)
 			return err
 		}},
 		{name: "cancellation", end: func(_ *testing.T, tx pgx.Tx, e grants.Enrollment) error {
@@ -733,7 +734,7 @@ func TestRevokingAndRetiringAGrantDiscardItsRefreshToken(t *testing.T) {
 	if secretStored(t, env.pool, revoked.token) || !secretStored(t, env.pool, unused.token) {
 		t.Fatal("revoking a grant must discard its refresh token and no other")
 	}
-	refresher := &grants.Refresher{Pool: env.pool, Keys: env.client.access.Keys, Installation: env.client.access.Installation,
+	refresher := &grants.Refresher{Pool: env.pool, Keys: env.client.security.store.Keys, Installation: env.client.security.store.Installation,
 		Plugins: plugins.NewHost(nil, env.pool), Egress: &egress.Policy{}, Log: slog.New(slog.DiscardHandler)}
 	if outcome, progress := refresher.Pass(ctx); outcome != workerhealth.OutcomeSuccess || !progress {
 		t.Fatalf("retirement pass = %v, progress = %t", outcome, progress)
@@ -762,7 +763,7 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	exec(`INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1::uuid,$1::text||'@example.com','Owner','owner',$1::uuid)`, ownerID)
 	exec(`INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'uninstall-fixture','openai_compatible','draft',$2,$3,$3,$4)`,
 		providerID, providerEndpoint, uuid.NewString(), ownerID)
-	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server) {
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server, security managementSecurity) {
 		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, pool), nil, grants.RetireByPlugin).Register(mux)
 	})
 	removed, kept, unused := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)

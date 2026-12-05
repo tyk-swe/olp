@@ -282,7 +282,7 @@ func (s *Server) effectiveSecret(ctx context.Context, tx pgx.Tx, id string, curr
 	if err := tx.QueryRow(ctx, readDestinationSecretSQL, id).Scan(&secretID); err != nil || secretID == nil {
 		return nil, err
 	}
-	return s.access.Keys.Read(ctx, tx, s.access.Installation, *secretID, secrets.NotificationSecret)
+	return s.secrets.Keys.Read(ctx, tx, s.secrets.Installation, *secretID, secrets.NotificationSecret)
 }
 
 const (
@@ -331,7 +331,7 @@ func (s *Server) storeSecret(ctx context.Context, tx pgx.Tx, secret []byte) (*st
 		return nil, nil
 	}
 	id := ids.New()
-	if err := s.access.Keys.Store(ctx, tx, s.access.Installation, id, secrets.NotificationSecret, secret, nil); err != nil {
+	if err := s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.NotificationSecret, secret, nil); err != nil {
 		return nil, err
 	}
 	return &id, nil

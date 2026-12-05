@@ -216,7 +216,7 @@ func (a *API) storeCredential(ctx context.Context, tx pgx.Tx, raw json.RawMessag
 		return nil, nil
 	}
 	id := ids.New()
-	return &id, a.server.Keys.Store(ctx, tx, a.server.Installation, id, secrets.SinkCredential, raw, nil)
+	return &id, a.secrets.Keys.Store(ctx, tx, a.secrets.Installation, id, secrets.SinkCredential, raw, nil)
 }
 
 func present(raw json.RawMessage) bool {

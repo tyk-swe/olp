@@ -795,7 +795,7 @@ func TestCodeDecisionListSelectsOnlyRequestedAttemptsInVisibleProjects(t *testin
 		mustExec(t, pool, `INSERT INTO olp.code_decisions(id,attempt_id,project_id,route_id,route_revision_id,api_key_id,binding_id,root_id,chosen_account_id,reason,skipped)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,'chosen','[]')`, uuid.NewString(), attempt, project, route, revision, key, binding, account)
 	}
-	clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
+	clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&reports.API{Access: server}).Register(mux)
 	})
 	path := "/api/v1/code/decisions?attempt_ids=" + url.QueryEscape(attempts[0]+","+attempts[2])
@@ -1025,7 +1025,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 			true,true,true,true,false,false,false,false,false,false,false,false)`, attempt, observed, key, provider); err != nil {
 			t.Fatal(err)
 		}
-		clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
+		clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 			(&reports.API{Access: server}).Register(mux)
 		})
 		assertSettled := func() {

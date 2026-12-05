@@ -68,7 +68,7 @@ func (a *API) target(r *http.Request, tx pgx.Tx, p authz.Principal, t BudgetTarg
 		}
 		var policy *keyauthority.BudgetPolicy
 		err := tx.QueryRow(ctx, "SELECT budget_policy FROM olp.installation WHERE singleton").Scan(&policy)
-		return limits.AggregateBudgetID("installation", a.server.Installation), nil, policy, err
+		return limits.AggregateBudgetID("installation", a.installation), nil, policy, err
 	}
 	if t.Kind == "organization" {
 		if err := p.Authorize(authz.ManageOrganization); err != nil {

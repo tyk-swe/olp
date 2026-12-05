@@ -135,7 +135,7 @@ func (s *Server) leg(m *simulation, slug string, via usage.LegVia) (simulatedLeg
 	workflowReason := s.workflowInspectionReason(m, named, route, key, parsed)
 	workflowCapability := s.workflowInspectionCapability(m, named, route, key, parsed)
 	if input.Operation == "generation" {
-		if err = inspectionClientContract(input.ClientContract, &semantic, s.Access.Keys != nil); err != nil {
+		if err = inspectionClientContract(input.ClientContract, &semantic, s.DurableContinuation); err != nil {
 			return simulatedLeg{}, routing.Plan{}, false, err
 		}
 	}

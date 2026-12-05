@@ -41,7 +41,7 @@ func (s *Server) saveEntraClientSecret(ctx context.Context, tx pgx.Tx, in Input,
 		id := ids.New()
 		material := []byte(*in.EntraClientSecret)
 		defer clear(material)
-		if err := s.access.Keys.Store(ctx, tx, s.access.Installation, id, secrets.MCPEntraClient, material, nil); err != nil {
+		if err := s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.MCPEntraClient, material, nil); err != nil {
 			return nil, err
 		}
 		return &id, nil

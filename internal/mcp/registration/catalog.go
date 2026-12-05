@@ -146,7 +146,7 @@ func (s *Server) storedCredential(ctx context.Context, saved *Definition) ([]byt
 	if saved.CredentialID == nil {
 		return nil, nil
 	}
-	material, err := s.access.Keys.Read(ctx, s.access.Pool, s.access.Installation, *saved.CredentialID, secrets.MCPCredential)
+	material, err := s.secrets.Keys.Read(ctx, s.access.Pool, s.secrets.Installation, *saved.CredentialID, secrets.MCPCredential)
 	if err != nil {
 		return nil, problem.Fail(422, "mcp_credential_unavailable", "The registered credential is unavailable.")
 	}

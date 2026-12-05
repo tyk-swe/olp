@@ -34,8 +34,8 @@ type API struct {
 	vault  Vault
 }
 
-func NewAPI(server *access.Server) *API {
-	return &API{server: server, vault: Vault{Keys: server.Keys, Installation: server.Installation}}
+func NewAPI(server *access.Server, store access.SecretStore) *API {
+	return &API{server: server, vault: Vault{Keys: store.Keys, Installation: store.Installation}}
 }
 
 func (a *API) Register(mux *http.ServeMux) {

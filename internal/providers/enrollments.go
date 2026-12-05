@@ -138,7 +138,7 @@ func (s *enrollmentService) startGrantEnrollment(r *http.Request, p authz.Princi
 		return httpkit.Reply{}, s.failedEnrollment(r, providerID, err)
 	}
 	reply, err := access.Transact(s.access, r, unchangedSince(ctx, current, "grant enrollment"), func(tx pgx.Tx, _ authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
-		if err := enrollment.Save(ctx, tx, s.access); err != nil {
+		if err := enrollment.Save(ctx, tx, s.secrets); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Reply{Status: 201, Body: started(enrollment)}, access.Event{}, nil
@@ -187,7 +187,7 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 		if err := principal.Project(current.ProjectID, authz.Change); err != nil {
 			return claimedEnrollment{}, access.Event{}, err
 		}
-		enrollment, err := grants.Claim(ctx, tx, s.access, providerID, enrollmentID, principal.ID)
+		enrollment, err := grants.Claim(ctx, tx, s.secrets, providerID, enrollmentID, principal.ID)
 		return claimedEnrollment{provider: current, enrollment: enrollment}, access.Event{}, err
 	})
 	if err != nil {
@@ -262,7 +262,7 @@ func (s *enrollmentService) storeGrantCredential(ctx context.Context, tx pgx.Tx,
 		id, providerID, digest, grant.Principal, facts, profileID).Scan(&version); err != nil {
 		return "", 0, err
 	}
-	if err = grants.Store(ctx, tx, s.access, id, digest, profileID, grant); err != nil {
+	if err = grants.Store(ctx, tx, s.secrets, id, digest, profileID, grant); err != nil {
 		return "", 0, err
 	}
 	return id, version, nil
@@ -322,7 +322,7 @@ func (s *enrollmentService) pollGrantEnrollment(r *http.Request, _ authz.Princip
 		if err := principal.Project(current.ProjectID, authz.Change); err != nil {
 			return watchedEnrollment{}, access.Event{}, err
 		}
-		enrollment, standing, err := grants.Watch(ctx, tx, s.access, providerID, enrollmentID, principal.ID)
+		enrollment, standing, err := grants.Watch(ctx, tx, s.secrets, providerID, enrollmentID, principal.ID)
 		if err != nil {
 			return watchedEnrollment{}, access.Event{}, err
 		}

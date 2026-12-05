@@ -106,6 +106,6 @@ func (a *API) updateBranding(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	}, func(tx pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		identity := newBrandingIdentity(input.Name, logo, accent, ids.New())
 		err := database.SetInstallationBranding(r.Context(), tx, identity.Name, identity.Logo, identity.Accent, identity.ETag)
-		return httpkit.Detail(identity, identity.ETag), access.Event{Action: "branding.update", Resource: "installation", ID: a.server.Installation}, err
+		return httpkit.Detail(identity, identity.ETag), access.Event{Action: "branding.update", Resource: "installation", ID: a.installation}, err
 	})
 }

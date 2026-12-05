@@ -80,7 +80,7 @@ func TestA2ACancellationAuditsProjectActorBeforePeerDispatch(t *testing.T) {
 		return &protocol.Task{ID: request.ID, ContextID: "peer-context", Status: protocol.TaskStatus{State: protocol.TaskStateCanceled}}, nil
 	}}
 	store := tasks.New(pool, tasks.Limits{}, nil, slog.New(slog.DiscardHandler))
-	call := managementHTTPAs(t, pool, actor, func(mux *http.ServeMux, server *access.Server) {
+	call := managementHTTPAs(t, pool, actor, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		a2a.NewManagement(server, store, agents.NewTaskOperations(store, peer, nil)).Register(mux)
 	})
 	if result := call.call(t, "POST", "/api/v1/a2a-tasks/"+completedTask+"/cancel", "", ""); result.status != http.StatusOK {

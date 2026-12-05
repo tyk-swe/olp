@@ -14,11 +14,11 @@ import (
 )
 
 func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
-	release.NewAPI(m.Access, m.core.rt).Register(mux)
+	release.NewAPI(m.Access, m.core.rt, m.core.auth).Register(mux)
 	cacheadmin.NewAPI(m.Access, m.core.responseCache).Register(mux)
 	(&modelcatalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
 	routeServer := &routes.Server{
-		Access: m.Access, InlineMedia: m.serving.gateway.InlineMediaLimits(),
+		Access: m.Access, DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.InlineMediaLimits(),
 		Workflows: m.serving.gateway.WorkflowResolver(), WorkflowRelease: m.core.rt.Release,
 		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
 		Catalog: m.documents.catalog,

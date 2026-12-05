@@ -86,7 +86,7 @@ func TestRetrievalBindingHTTPLifecycle(t *testing.T) {
 			user.project, user.id, f.ownerID)
 	}
 
-	register := func(mux *http.ServeMux, a *access.Server) {
+	register := func(mux *http.ServeMux, a *access.Server, security managementSecurity) {
 		retrieval.NewAPI(a).Register(mux)
 	}
 	manager := managementHTTPAs(t, pool, managerID, register)

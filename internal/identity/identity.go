@@ -113,7 +113,7 @@ func parseSetupInput(r *http.Request) (setupInput, error) {
 }
 
 func (s *accountService) setup(r *http.Request) (httpkit.Reply, error) {
-	if err := admitAuth(s.access, r, "setup", ""); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "setup", ""); err != nil {
 		return httpkit.Reply{}, err
 	}
 	token, configured := s.bootstrap()
@@ -155,7 +155,7 @@ func (s *accountService) completeSetup(r *http.Request, tx pgx.Tx, input setupIn
 	if err := s.seedSettings(r.Context(), tx, id); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := access.Audit(r.Context(), tx, r, authz.UserActor(id), "installation.setup", "installation", s.access.Installation, "success"); err != nil {
+	if err := access.Audit(r.Context(), tx, r, authz.UserActor(id), "installation.setup", "installation", s.secrets.store.Installation, "success"); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return s.sessions.newSession(r, tx, id, sessionAuth{Method: "local"})
@@ -405,7 +405,7 @@ func (s *accountService) login(r *http.Request) (httpkit.Reply, error) {
 		return httpkit.Reply{}, err
 	}
 	address := strings.ToLower(strings.TrimSpace(input.Email))
-	if err := admitAuth(s.access, r, "login", address); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "login", address); err != nil {
 		return httpkit.Reply{}, err
 	}
 	userID, encoded, valid, err := s.verifyLocalLogin(r, address, input.Password)
@@ -447,7 +447,7 @@ func (s *accountService) reauthenticate(r *http.Request, p authz.Principal) (htt
 	if err := validatePurpose(input.Purpose, input.Resource); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := admitAuth(s.access, r, "reauthentication", p.ID); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "reauthentication", p.ID); err != nil {
 		return httpkit.Reply{}, err
 	}
 	hash, err := s.verifyReauthPassword(r, p.ID, input.Password)

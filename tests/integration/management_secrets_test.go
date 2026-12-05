@@ -20,9 +20,9 @@ func TestManagementWritesDiscardTheSecretsTheyRetire(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
-	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server) {
-		credential.NewAPI(server).Register(mux)
-		sinks.NewAPI(server, &egress.Policy{}).Register(mux)
+	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		credential.NewAPI(server, security.store).Register(mux)
+		sinks.NewAPI(server, &egress.Policy{}, security.store).Register(mux)
 	})
 	created := func(step, path, body string) (string, string) {
 		t.Helper()

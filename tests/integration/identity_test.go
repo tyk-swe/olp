@@ -175,8 +175,10 @@ func TestSAMLFlowSecretsAreDiscardedWhenTheirSignInOrConfigurationEnds(t *testin
 func TestSetupNamesTheInstallationAndAdmitsOneOwner(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
-	client := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
+	client := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		identity.New(server, identity.Config{
+			Secrets:      security.store,
+			Auth:         security.auth,
 			Bootstrap:    func() (string, bool) { return "bootstrap-token", true },
 			SeedSettings: settings.SeedDefaults,
 		}).Register(mux)
@@ -241,8 +243,8 @@ func identityOwner(t *testing.T, pool *pgxpool.Pool) (string, string) {
 
 func identityHTTP(t *testing.T, pool *pgxpool.Pool, userID string, configure ...func(access.Config) access.Config) *managementClient {
 	t.Helper()
-	return managementHTTPAs(t, pool, userID, func(mux *http.ServeMux, server *access.Server) {
-		identity.New(server, identity.Config{}).Register(mux)
+	return managementHTTPAs(t, pool, userID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		identity.New(server, identity.Config{Secrets: security.store, Auth: security.auth}).Register(mux)
 	}, configure...)
 }
 

@@ -90,7 +90,7 @@ func (s *samlService) beginSecuredSAML(r *http.Request, kind string) (httpkit.Re
 }
 
 func (s *samlService) prepareSAMLBegin(r *http.Request, kind string) (preparedSAMLBegin, error) {
-	if err := admitAuth(s.access, r, "saml_begin", ""); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "saml_begin", ""); err != nil {
 		return preparedSAMLBegin{}, err
 	}
 	input, err := parseFederatedBeginInput(r, kind, false)
@@ -164,10 +164,10 @@ func (s *samlService) storeSAMLFlow(r *http.Request, tx pgx.Tx, prep preparedSAM
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := s.access.Keys.Store(r.Context(), tx, s.access.Installation, flow.ID, secrets.SAMLFlow, raw, &flow.Expires); err != nil {
+	if err := s.secrets.store.Keys.Store(r.Context(), tx, s.secrets.store.Installation, flow.ID, secrets.SAMLFlow, raw, &flow.Expires); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.saml_flows(id,state_digest,cookie_digest,configuration_etag,request_id,expires_at) VALUES($1,$2,$3,$4,$5,$6)", flow.ID, s.access.Auth.Digest(secrets.SAMLStateDigest, prep.state), s.access.Auth.Digest(secrets.SAMLCookieDigest, prep.browser), prep.config.ETag, prep.requestID, flow.Expires); err != nil {
+	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.saml_flows(id,state_digest,cookie_digest,configuration_etag,request_id,expires_at) VALUES($1,$2,$3,$4,$5,$6)", flow.ID, s.secrets.auth.Digest(secrets.SAMLStateDigest, prep.state), s.secrets.auth.Digest(secrets.SAMLCookieDigest, prep.browser), prep.config.ETag, prep.requestID, flow.Expires); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{
@@ -184,14 +184,14 @@ func (s *samlService) readSAMLFlow(r *http.Request, q database.Queryer, state st
 	if state == "" || len(state) > 256 {
 		return f, nil, nil, problem.Fail(403, "saml_flow_invalid", "Start SAML sign-in again.")
 	}
-	err := q.QueryRow(r.Context(), "SELECT id::text,cookie_digest,received_at FROM olp.saml_flows WHERE state_digest=$1 AND expires_at>clock_timestamp()", s.access.Auth.Digest(secrets.SAMLStateDigest, state)).Scan(&f.ID, &digest, &received)
+	err := q.QueryRow(r.Context(), "SELECT id::text,cookie_digest,received_at FROM olp.saml_flows WHERE state_digest=$1 AND expires_at>clock_timestamp()", s.secrets.auth.Digest(secrets.SAMLStateDigest, state)).Scan(&f.ID, &digest, &received)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, nil, nil, problem.Fail(403, "saml_flow_invalid", "Start SAML sign-in again.")
 	}
 	if err != nil {
 		return f, nil, nil, err
 	}
-	raw, err := s.access.Keys.Read(r.Context(), q, s.access.Installation, f.ID, secrets.SAMLFlow)
+	raw, err := s.secrets.store.Keys.Read(r.Context(), q, s.secrets.store.Installation, f.ID, secrets.SAMLFlow)
 	if err != nil {
 		return f, nil, nil, err
 	}
@@ -201,7 +201,7 @@ func (s *samlService) readSAMLFlow(r *http.Request, q database.Queryer, state st
 }
 
 func (s *samlService) samlACS(r *http.Request) (httpkit.Reply, error) {
-	if err := admitAuth(s.access, r, "saml_callback", ""); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "saml_callback", ""); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if r.URL.RawQuery != "" || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") || r.ParseForm() != nil || len(r.PostForm) != 2 || len(r.PostForm["SAMLResponse"]) != 1 || len(r.PostForm["RelayState"]) != 1 {
@@ -298,7 +298,7 @@ func (s *samlService) recordSAMLAssertion(r *http.Request, c samlConfiguration, 
 		if err != nil {
 			return httpkit.Reply{}, false, err
 		}
-		result, err := tx.Exec(r.Context(), "INSERT INTO olp.saml_assertion_replays(digest,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING", s.access.Auth.Digest(secrets.SAMLAssertionDigest, string(replayInput)), assertion.Conditions.NotOnOrAfter.Add(samlidentity.Skew))
+		result, err := tx.Exec(r.Context(), "INSERT INTO olp.saml_assertion_replays(digest,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING", s.secrets.auth.Digest(secrets.SAMLAssertionDigest, string(replayInput)), assertion.Conditions.NotOnOrAfter.Add(samlidentity.Skew))
 		if err != nil {
 			return httpkit.Reply{}, false, err
 		}
@@ -319,7 +319,7 @@ func (s *samlService) recordSAMLAssertion(r *http.Request, c samlConfiguration, 
 			return httpkit.Reply{}, false, err
 		}
 		defer clear(data)
-		if err = s.access.Keys.Store(r.Context(), tx, s.access.Installation, updated.ID, secrets.SAMLFlow, data, &updated.Expires); err != nil {
+		if err = s.secrets.store.Keys.Store(r.Context(), tx, s.secrets.store.Installation, updated.ID, secrets.SAMLFlow, data, &updated.Expires); err != nil {
 			return httpkit.Reply{}, false, err
 		}
 		return httpkit.Reply{Status: 303, Location: "/api/v1/saml/complete?state=" + url.QueryEscape(state)}, true, nil
@@ -335,7 +335,7 @@ func (s *samlService) completeSAML(r *http.Request) (httpkit.Reply, error) {
 		if err != nil {
 			return httpkit.Reply{}, false, err
 		}
-		if received == nil || flow.Facts == nil || !hmac.Equal(digest, s.access.Auth.Digest(secrets.SAMLCookieDigest, access.CookieValue(r, "__Host-olp_saml_"+flow.ID))) {
+		if received == nil || flow.Facts == nil || !hmac.Equal(digest, s.secrets.auth.Digest(secrets.SAMLCookieDigest, access.CookieValue(r, "__Host-olp_saml_"+flow.ID))) {
 			return httpkit.Reply{}, false, problem.Fail(403, "saml_flow_invalid", "Use the browser that started SAML sign-in.")
 		}
 		c, err := loadSAML(r.Context(), tx)

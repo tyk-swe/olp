@@ -69,7 +69,7 @@ func (s *oidcService) beginSecuredOIDC(r *http.Request, kind string) (httpkit.Re
 }
 
 func (s *oidcService) prepareOIDCBegin(r *http.Request, kind string) (preparedOIDCBegin, error) {
-	if err := admitAuth(s.access, r, "oidc_begin", ""); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "oidc_begin", ""); err != nil {
 		return preparedOIDCBegin{}, err
 	}
 	input, err := parseFederatedBeginInput(r, kind, true)
@@ -141,10 +141,10 @@ func (s *oidcService) storeOIDCFlow(r *http.Request, tx pgx.Tx, prep preparedOID
 	if err = secrets.DeleteExpired(r.Context(), tx, expiredCleanupLimit); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err = s.access.Keys.Store(r.Context(), tx, s.access.Installation, id, secrets.OIDCFlow, data, &expires); err != nil {
+	if err = s.secrets.store.Keys.Store(r.Context(), tx, s.secrets.store.Installation, id, secrets.OIDCFlow, data, &expires); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err = tx.Exec(r.Context(), "INSERT INTO olp.oidc_flows(id,state_digest,cookie_digest,configuration_etag,expires_at) VALUES($1,$2,$3,$4,$5)", id, s.access.Auth.Digest(secrets.OIDCStateDigest, flow.State), s.access.Auth.Digest(secrets.OIDCCookieDigest, cookieToken), prep.config.ETag, expires); err != nil {
+	if _, err = tx.Exec(r.Context(), "INSERT INTO olp.oidc_flows(id,state_digest,cookie_digest,configuration_etag,expires_at) VALUES($1,$2,$3,$4,$5)", id, s.secrets.auth.Digest(secrets.OIDCStateDigest, flow.State), s.secrets.auth.Digest(secrets.OIDCCookieDigest, cookieToken), prep.config.ETag, expires); err != nil {
 		return httpkit.Reply{}, err
 	}
 	options := []oauth2.AuthCodeOption{oidc.Nonce(flow.Nonce), oauth2.S256ChallengeOption(flow.Verifier)}
@@ -171,17 +171,17 @@ func (s *oidcService) consumeFlow(r *http.Request) (oidcFlow, oidcConfiguration,
 		state := r.URL.Query().Get("state")
 		var id, etag string
 		var digest []byte
-		err := tx.QueryRow(r.Context(), "SELECT id::text,configuration_etag::text,cookie_digest FROM olp.oidc_flows WHERE state_digest=$1 AND expires_at>now()", s.access.Auth.Digest(secrets.OIDCStateDigest, state)).Scan(&id, &etag, &digest)
+		err := tx.QueryRow(r.Context(), "SELECT id::text,configuration_etag::text,cookie_digest FROM olp.oidc_flows WHERE state_digest=$1 AND expires_at>now()", s.secrets.auth.Digest(secrets.OIDCStateDigest, state)).Scan(&id, &etag, &digest)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpkit.Reply{}, false, problem.Fail(403, "oidc_flow_invalid", "This sign-in request expired or was already used.")
 		}
 		if err != nil {
 			return httpkit.Reply{}, false, err
 		}
-		if !hmac.Equal(digest, s.access.Auth.Digest(secrets.OIDCCookieDigest, access.CookieValue(r, "__Host-olp_oidc_login_"+id))) {
+		if !hmac.Equal(digest, s.secrets.auth.Digest(secrets.OIDCCookieDigest, access.CookieValue(r, "__Host-olp_oidc_login_"+id))) {
 			return httpkit.Reply{}, false, problem.Fail(403, "oidc_flow_invalid", "The sign-in request belongs to a different browser.")
 		}
-		data, err := s.access.Keys.Read(r.Context(), tx, s.access.Installation, id, secrets.OIDCFlow)
+		data, err := s.secrets.store.Keys.Read(r.Context(), tx, s.secrets.store.Installation, id, secrets.OIDCFlow)
 		if err != nil {
 			return httpkit.Reply{}, false, err
 		}
@@ -264,7 +264,7 @@ func (s *oidcService) exchangeOIDCIdentity(r *http.Request, flow oidcFlow, c oid
 		return verifiedOIDCIdentity{}, err
 	}
 	if c.HasClientSecret {
-		data, err := s.access.Keys.Read(r.Context(), s.access.Pool, s.access.Installation, c.ID, secrets.OIDCClientSecret)
+		data, err := s.secrets.store.Keys.Read(r.Context(), s.access.Pool, s.secrets.store.Installation, c.ID, secrets.OIDCClientSecret)
 		if err != nil {
 			return verifiedOIDCIdentity{}, err
 		}
@@ -299,7 +299,7 @@ func (s *oidcService) oidcCallback(r *http.Request) (reply httpkit.Reply, callba
 			callbackErr = nil
 		}
 	}()
-	if err := admitAuth(s.access, r, "oidc_callback", ""); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "oidc_callback", ""); err != nil {
 		return httpkit.Reply{}, err
 	}
 	consumed, c, err := s.consumeFlow(r)

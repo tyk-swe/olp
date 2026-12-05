@@ -22,12 +22,13 @@ import (
 const maxSinks = 1000
 
 type API struct {
-	server *access.Server
-	egress *egress.Policy
+	server  *access.Server
+	egress  *egress.Policy
+	secrets access.SecretStore
 }
 
-func NewAPI(server *access.Server, policy *egress.Policy) *API {
-	return &API{server: server, egress: policy}
+func NewAPI(server *access.Server, policy *egress.Policy, store access.SecretStore) *API {
+	return &API{server: server, egress: policy, secrets: store}
 }
 
 func (a *API) Register(mux *http.ServeMux) {

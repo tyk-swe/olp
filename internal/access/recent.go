@@ -16,5 +16,5 @@ func (s *Server) ConsumeRecent(r *http.Request, tx pgx.Tx, p authz.Principal, pu
 	if s.consumeRecent == nil {
 		return errors.New("recent authentication consumer is not configured")
 	}
-	return s.consumeRecent(r.Context(), tx, s.Auth.Digest(secrets.RecentAuthDigest, CookieValue(r, RecentCookie)), p.SessionID, purpose, resource)
+	return s.consumeRecent(r.Context(), tx, s.auth.Digest(secrets.RecentAuthDigest, CookieValue(r, RecentCookie)), p.SessionID, purpose, resource)
 }

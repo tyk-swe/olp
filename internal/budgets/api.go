@@ -6,9 +6,14 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 )
 
-type API struct{ server *access.Server }
+type API struct {
+	server       *access.Server
+	installation string
+}
 
-func NewAPI(server *access.Server) *API { return &API{server: server} }
+func NewAPI(server *access.Server, installation string) *API {
+	return &API{server: server, installation: installation}
+}
 
 func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/budget-groups", a.groups)
