@@ -68,16 +68,8 @@ func (s *accountService) invitations(r *http.Request, _ authz.Principal) (httpki
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []invitationRecord{}
-	for rows.Next() {
-		rec, err := scanInvitation(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, rec)
-	}
-	if err := rows.Err(); err != nil {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (invitationRecord, error) { return scanInvitation(row) })
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(items, p, func(rec invitationRecord) string { return rec.ID }), nil

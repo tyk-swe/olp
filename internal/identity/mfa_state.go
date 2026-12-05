@@ -123,16 +123,7 @@ func loadWebAuthnFactorIDs(ctx context.Context, tx pgx.Tx, userID string) ([]str
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var factorIDs []string
-	for rows.Next() {
-		var factorID string
-		if err := rows.Scan(&factorID); err != nil {
-			return nil, err
-		}
-		factorIDs = append(factorIDs, factorID)
-	}
-	return factorIDs, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func ReadLocalMFARequired(ctx context.Context, q database.Queryer) (bool, error) {

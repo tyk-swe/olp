@@ -78,16 +78,12 @@ func (s *samlService) samlIdentities(r *http.Request, p authz.Principal) (httpki
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []samlIdentityItem{}
-	for rows.Next() {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (samlIdentityItem, error) {
 		var item samlIdentityItem
-		if err := rows.Scan(&item.ID, &item.Issuer, &item.Subject, &item.EmailAtLink, &item.CreatedAt, &item.LastLoginAt); err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
+		err := row.Scan(&item.ID, &item.Issuer, &item.Subject, &item.EmailAtLink, &item.CreatedAt, &item.LastLoginAt)
+		return item, err
+	})
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	usable, err := usableSAMLIdentities(r, s.access.Pool, p)

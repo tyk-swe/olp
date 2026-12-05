@@ -170,16 +170,8 @@ func (s *accountService) users(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []authz.User{}
-	for rows.Next() {
-		u, err := access.ScanUser(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, u)
-	}
-	if err := rows.Err(); err != nil {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (authz.User, error) { return access.ScanUser(row) })
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(items, p, func(u authz.User) string { return u.ID }), nil

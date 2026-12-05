@@ -110,14 +110,5 @@ func collectMFASecretIDs(ctx context.Context, tx pgx.Tx, userID string) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var secretIDs []string
-	for rows.Next() {
-		var secretID string
-		if err := rows.Scan(&secretID); err != nil {
-			return nil, err
-		}
-		secretIDs = append(secretIDs, secretID)
-	}
-	return secretIDs, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

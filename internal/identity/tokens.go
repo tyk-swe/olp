@@ -158,16 +158,8 @@ func (s *accountService) managementTokens(r *http.Request, _ authz.Principal) (h
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []managementTokenRecord{}
-	for rows.Next() {
-		rec, err := scanManagementToken(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, rec)
-	}
-	if err := rows.Err(); err != nil {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (managementTokenRecord, error) { return scanManagementToken(row) })
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(items, p, func(rec managementTokenRecord) string { return rec.ID }), nil
