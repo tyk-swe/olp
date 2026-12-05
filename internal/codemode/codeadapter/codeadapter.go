@@ -83,7 +83,7 @@ type Client struct {
 	Protocol                codemode.Protocol
 }
 
-type Translation struct {
+type translation struct {
 	ClientPath       string
 	UpstreamEndpoint string
 	Protocol         codemode.Protocol
@@ -98,7 +98,7 @@ type Vendor struct {
 	profiles                []string
 	manifest                func() abi.Manifest
 	endpoints               []Endpoint
-	translations            []Translation
+	translations            []translation
 	modelProtocol           func(model string) codemode.Protocol
 	credential              func([]byte, string, string, Endpoint, time.Time) (codemode.Authorization, error)
 	classify                func(Endpoint, int, []byte, http.Header, time.Time) (Classification, bool)

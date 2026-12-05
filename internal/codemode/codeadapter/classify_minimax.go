@@ -1,6 +1,7 @@
 package codeadapter
 
 import (
+	"github.com/tyk-swe/olp/internal/codemode"
 	"math"
 	"net/http"
 	"strconv"
@@ -20,11 +21,11 @@ func classifyMiniMax(_ Endpoint, status int, body []byte, headers http.Header, n
 	}
 	switch code {
 	case "2056", "2067":
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "minimax_" + code}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "minimax_" + code}, true
 	case "2061":
-		return Classification{Class: CooldownEntitlement, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "minimax_2061"}, true
+		return Classification{Class: codemode.CooldownEntitlement, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "minimax_2061"}, true
 	case "2062", "1002", "1039":
-		return Classification{Class: CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "minimax_" + code}, true
+		return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "minimax_" + code}, true
 	}
 	return Classification{}, false
 }

@@ -1,6 +1,7 @@
 package codeadapter
 
 import (
+	"github.com/tyk-swe/olp/internal/codemode"
 	"net/http"
 	"strings"
 	"time"
@@ -8,7 +9,7 @@ import (
 
 const edgeMinCooldown = 10 * time.Second
 
-func IsCloudflareChallenge(status int, headers http.Header, body []byte) bool {
+func isCloudflareChallenge(status int, headers http.Header, body []byte) bool {
 	if status >= 520 && status <= 526 || status != http.StatusForbidden {
 		return false
 	}
@@ -22,30 +23,30 @@ func IsCloudflareChallenge(status int, headers http.Header, body []byte) bool {
 	return strings.Contains(lower, "just a moment") && strings.Contains(lower, "cloudflare")
 }
 
-func IsRegionBlocked(status int, body []byte) bool {
+func isRegionBlocked(status int, body []byte) bool {
 	if status != http.StatusBadRequest && status != http.StatusForbidden {
 		return false
 	}
 	return strings.Contains(strings.ToLower(string(body)), "user location is not supported")
 }
 
-func ClassifyEdge(status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
-	if IsCloudflareChallenge(status, headers, body) {
+func classifyEdge(status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if isCloudflareChallenge(status, headers, body) {
 		retryAt := retryAtWithDefault(time.Time{}, false, headers, now, edgeMinCooldown)
 		if retryAt.Before(now.Add(edgeMinCooldown)) {
 			retryAt = now.Add(edgeMinCooldown)
 		}
 		return Classification{
-			Class:         CooldownRate,
+			Class:         codemode.CooldownRate,
 			Scope:         ScopeCredential,
 			RetryAt:       retryAt,
 			Envelope:      "edge_cloudflare_challenge",
 			EvictEdgePool: true,
 		}, true
 	}
-	if IsRegionBlocked(status, body) {
+	if isRegionBlocked(status, body) {
 		return Classification{
-			Class:         CooldownCapacity,
+			Class:         codemode.CooldownCapacity,
 			Scope:         ScopeCredential,
 			RetryAt:       now.Add(edgeMinCooldown),
 			Envelope:      "edge_region_blocked",

@@ -67,7 +67,7 @@ func TestClassifyKimiQuotaMessagesAreCredentialQuotaWithoutReplay(t *testing.T) 
 			"messages": {messages, kimiMessagesBody(tc.message)},
 		} {
 			got, ok := vendor.Classify(attempt.endpoint, 429, attempt.body, http.Header{}, now)
-			if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(now.Add(time.Minute)) || got.Envelope != tc.envelope || got.NotExecuted || got.SuppressFallback {
+			if !ok || got.Class != codemode.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(now.Add(time.Minute)) || got.Envelope != tc.envelope || got.NotExecuted || got.SuppressFallback {
 				t.Fatalf("Classify(%s, %s) = %+v, %v", tc.envelope, name, got, ok)
 			}
 		}
@@ -108,12 +108,12 @@ func TestClassifyKimiShortOutcomesStayApartAndNeverReplay(t *testing.T) {
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		message, envelope string
-		class             codeadapter.CooldownClass
+		class             codemode.CooldownClass
 		scope             codeadapter.CooldownScope
 	}{
-		{kimiConcurrentLimit, "kimi_concurrent_limit", codeadapter.CooldownConcurrency, codeadapter.ScopeCredential},
-		{kimiTooManyRequests, "kimi_too_many_requests", codeadapter.CooldownRate, codeadapter.ScopeCredential},
-		{kimiEngineOverloaded, "kimi_engine_overloaded", codeadapter.CooldownCapacity, codeadapter.ScopeModel},
+		{kimiConcurrentLimit, "kimi_concurrent_limit", codemode.CooldownConcurrency, codeadapter.ScopeCredential},
+		{kimiTooManyRequests, "kimi_too_many_requests", codemode.CooldownRate, codeadapter.ScopeCredential},
+		{kimiEngineOverloaded, "kimi_engine_overloaded", codemode.CooldownCapacity, codeadapter.ScopeModel},
 	}
 	for _, tc := range cases {
 		for _, body := range [][]byte{kimiChatBody(tc.message), kimiMessagesBody(tc.message)} {
@@ -138,7 +138,7 @@ func TestClassifyKimiNearMissMessagesAndShapesStayUnclassified(t *testing.T) {
 		"overload prefix only":             kimiChatBody("The engine is currently overloaded"),
 	} {
 		got, ok := vendor.Classify(chat, 429, body, http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownRate || got.Scope != codeadapter.ScopeCredential || got.Envelope != "kimi_rate_limit_exceeded" || got.NotExecuted {
+		if !ok || got.Class != codemode.CooldownRate || got.Scope != codeadapter.ScopeCredential || got.Envelope != "kimi_rate_limit_exceeded" || got.NotExecuted {
 			t.Fatalf("Classify(%s) = %+v, %v, want structured rate and never quota", name, got, ok)
 		}
 	}
@@ -182,7 +182,7 @@ func TestClassifyKimiStructuredQuotaCodesKeepCooldownWithoutReplay(t *testing.T)
 		"messages type insufficient":  {messages, []byte(`{"type":"error","error":{"type":"insufficient_quota","message":"quota exceeded"}}`), "kimi_insufficient_quota"},
 	} {
 		got, ok := vendor.Classify(attempt.endpoint, 429, attempt.body, http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(now.Add(time.Minute)) || got.Envelope != attempt.envelope || got.NotExecuted || got.SuppressFallback {
+		if !ok || got.Class != codemode.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(now.Add(time.Minute)) || got.Envelope != attempt.envelope || got.NotExecuted || got.SuppressFallback {
 			t.Fatalf("Classify(%s) = %+v, %v", name, got, ok)
 		}
 		if rejection, ok := vendor.InitialRejection(attempt.endpoint, 429, attempt.body, http.Header{}, now); ok {
@@ -203,7 +203,7 @@ func TestClassifyKimiStructuredQuotaOnDifferentEndpointKeepsCooldownWithoutRepla
 		"messages envelope on chat endpoint": {chat, []byte(`{"type":"error","error":{"type":"insufficient_quota","message":"quota exceeded"}}`), "kimi_insufficient_quota"},
 	} {
 		got, ok := vendor.Classify(attempt.endpoint, 429, attempt.body, http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownQuota || got.Envelope != attempt.envelope || got.NotExecuted {
+		if !ok || got.Class != codemode.CooldownQuota || got.Envelope != attempt.envelope || got.NotExecuted {
 			t.Fatalf("Classify(%s) = %+v, %v, want quota cooldown without proof", name, got, ok)
 		}
 		if rejection, ok := vendor.InitialRejection(attempt.endpoint, 429, attempt.body, http.Header{}, now); ok {
@@ -223,7 +223,7 @@ func TestKimiInitialRejectionHoldsUnprovenEnvelopes(t *testing.T) {
 		"message-only messages quota": {messages, kimiMessagesBody(kimiQuotaFiveHour)},
 	} {
 		got, ok := vendor.Classify(attempt.endpoint, 429, attempt.body, http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownQuota || got.NotExecuted {
+		if !ok || got.Class != codemode.CooldownQuota || got.NotExecuted {
 			t.Fatalf("Classify(%s) = %+v, %v, want quota cooldown without proof", name, got, ok)
 		}
 		if rejection, ok := vendor.InitialRejection(attempt.endpoint, 429, attempt.body, http.Header{"Retry-After": {"300"}}, now); ok {
@@ -265,22 +265,22 @@ func TestClassifyKimiStructuredOverloadAndRateCodesAreCapacityAndRateNeverQuota(
 	for name, attempt := range map[string]struct {
 		endpoint codeadapter.Endpoint
 		body     []byte
-		class    codeadapter.CooldownClass
+		class    codemode.CooldownClass
 		scope    codeadapter.CooldownScope
 		envelope string
 	}{
-		"chat overloaded_error":                     {chat, []byte(`{"error":{"message":"overloaded","type":"overloaded_error","code":"overloaded_error"}}`), codeadapter.CooldownCapacity, codeadapter.ScopeModel, "kimi_overloaded_error"},
-		"chat engine_overloaded_error code":         {chat, []byte(`{"error":{"message":"overloaded","code":"engine_overloaded_error"}}`), codeadapter.CooldownCapacity, codeadapter.ScopeModel, "kimi_engine_overloaded_error"},
-		"chat overloaded type with rate code":       {chat, []byte(`{"error":{"message":"overloaded","type":"engine_overloaded_error","code":"rate_limit_exceeded"}}`), codeadapter.CooldownCapacity, codeadapter.ScopeModel, "kimi_engine_overloaded_error"},
-		"chat quota message with overload code":     {chat, []byte(`{"error":{"message":"` + kimiQuotaFiveHour + `","type":"rate_limit_error","code":"engine_overloaded_error"}}`), codeadapter.CooldownCapacity, codeadapter.ScopeModel, "kimi_engine_overloaded_error"},
-		"chat rate_limit_exceeded code":             {chat, []byte(`{"error":{"message":"slow down","type":"rate_limit_error","code":"rate_limit_exceeded"}}`), codeadapter.CooldownRate, codeadapter.ScopeCredential, "kimi_rate_limit_exceeded"},
-		"chat rate_limit_reached_error type":        {chat, []byte(`{"error":{"message":"slow down","type":"rate_limit_reached_error"}}`), codeadapter.CooldownRate, codeadapter.ScopeCredential, "kimi_rate_limit_reached_error"},
-		"messages overloaded_error":                 {messages, []byte(`{"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}`), codeadapter.CooldownCapacity, codeadapter.ScopeModel, "kimi_overloaded_error"},
-		"messages quota message with overload type": {messages, []byte(`{"type":"error","error":{"type":"overloaded_error","message":"` + kimiQuotaFiveHour + `"}}`), codeadapter.CooldownCapacity, codeadapter.ScopeModel, "kimi_overloaded_error"},
-		"messages rate_limit_error":                 {messages, []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`), codeadapter.CooldownRate, codeadapter.ScopeCredential, "kimi_rate_limit_error"},
+		"chat overloaded_error":                     {chat, []byte(`{"error":{"message":"overloaded","type":"overloaded_error","code":"overloaded_error"}}`), codemode.CooldownCapacity, codeadapter.ScopeModel, "kimi_overloaded_error"},
+		"chat engine_overloaded_error code":         {chat, []byte(`{"error":{"message":"overloaded","code":"engine_overloaded_error"}}`), codemode.CooldownCapacity, codeadapter.ScopeModel, "kimi_engine_overloaded_error"},
+		"chat overloaded type with rate code":       {chat, []byte(`{"error":{"message":"overloaded","type":"engine_overloaded_error","code":"rate_limit_exceeded"}}`), codemode.CooldownCapacity, codeadapter.ScopeModel, "kimi_engine_overloaded_error"},
+		"chat quota message with overload code":     {chat, []byte(`{"error":{"message":"` + kimiQuotaFiveHour + `","type":"rate_limit_error","code":"engine_overloaded_error"}}`), codemode.CooldownCapacity, codeadapter.ScopeModel, "kimi_engine_overloaded_error"},
+		"chat rate_limit_exceeded code":             {chat, []byte(`{"error":{"message":"slow down","type":"rate_limit_error","code":"rate_limit_exceeded"}}`), codemode.CooldownRate, codeadapter.ScopeCredential, "kimi_rate_limit_exceeded"},
+		"chat rate_limit_reached_error type":        {chat, []byte(`{"error":{"message":"slow down","type":"rate_limit_reached_error"}}`), codemode.CooldownRate, codeadapter.ScopeCredential, "kimi_rate_limit_reached_error"},
+		"messages overloaded_error":                 {messages, []byte(`{"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}`), codemode.CooldownCapacity, codeadapter.ScopeModel, "kimi_overloaded_error"},
+		"messages quota message with overload type": {messages, []byte(`{"type":"error","error":{"type":"overloaded_error","message":"` + kimiQuotaFiveHour + `"}}`), codemode.CooldownCapacity, codeadapter.ScopeModel, "kimi_overloaded_error"},
+		"messages rate_limit_error":                 {messages, []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`), codemode.CooldownRate, codeadapter.ScopeCredential, "kimi_rate_limit_error"},
 	} {
 		got, ok := vendor.Classify(attempt.endpoint, 429, attempt.body, http.Header{}, now)
-		if !ok || got.Class != attempt.class || got.Class == codeadapter.CooldownQuota || got.Scope != attempt.scope || got.Envelope != attempt.envelope || !got.RetryAt.Equal(now.Add(time.Minute)) || got.NotExecuted {
+		if !ok || got.Class != attempt.class || got.Class == codemode.CooldownQuota || got.Scope != attempt.scope || got.Envelope != attempt.envelope || !got.RetryAt.Equal(now.Add(time.Minute)) || got.NotExecuted {
 			t.Fatalf("Classify(%s) = %+v, %v", name, got, ok)
 		}
 		if rejection, ok := vendor.InitialRejection(attempt.endpoint, 429, attempt.body, http.Header{}, now); ok {

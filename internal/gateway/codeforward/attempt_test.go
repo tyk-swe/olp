@@ -188,7 +188,7 @@ func TestTranslatedRejectionRespondsBeforeReadingUpstream(t *testing.T) {
 			if writer.Code != status || !strings.Contains(writer.Body.String(), "code_upstream_rejected") {
 				t.Fatalf("response = %d %s", writer.Code, writer.Body.String())
 			}
-			if status == 429 && (len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codeadapter.CooldownCapacity) {
+			if status == 429 && (len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codemode.CooldownCapacity) {
 				t.Fatalf("cooldowns = %+v", ledger.cooldowns)
 			}
 			if status == 503 && len(ledger.health) != 1 {
@@ -310,7 +310,7 @@ func TestWebSocketHandshakeRejectionPreservesBodyAndQuota(t *testing.T) {
 			if writer.Code != http.StatusTooManyRequests || !bytes.Equal(writer.Body.Bytes(), body) || writer.Header().Get("Content-Encoding") != header.Get("Content-Encoding") {
 				t.Fatalf("forwarded response = %d %v, body differs: %t", writer.Code, writer.Header(), !bytes.Equal(writer.Body.Bytes(), body))
 			}
-			if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codeadapter.CooldownQuota || ledger.cooldowns[0].classification.Scope != codeadapter.ScopeCredential || !ledger.cooldowns[0].classification.RetryAt.Equal(now.Add(10*time.Minute)) {
+			if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codemode.CooldownQuota || ledger.cooldowns[0].classification.Scope != codeadapter.ScopeCredential || !ledger.cooldowns[0].classification.RetryAt.Equal(now.Add(10*time.Minute)) {
 				t.Fatalf("cooldowns = %+v, health = %+v", ledger.cooldowns, ledger.health)
 			}
 			if len(ledger.settlements) != 0 || ledger.confirmations != 0 {
@@ -397,7 +397,7 @@ func TestWebSocketHandshakeCapacityCooldownUsesSelectedModel(t *testing.T) {
 				t.Fatalf("cooldowns = %+v, health = %+v", ledger.cooldowns, ledger.health)
 			}
 			cooldown := ledger.cooldowns[0]
-			if cooldown.account != ledger.connectionPermit.Account.ID || cooldown.model != tc.model || cooldown.classification.Class != codeadapter.CooldownCapacity || cooldown.classification.Scope != codeadapter.ScopeModel || !cooldown.classification.RetryAt.Equal(now.Add(2*time.Minute)) {
+			if cooldown.account != ledger.connectionPermit.Account.ID || cooldown.model != tc.model || cooldown.classification.Class != codemode.CooldownCapacity || cooldown.classification.Scope != codeadapter.ScopeModel || !cooldown.classification.RetryAt.Equal(now.Add(2*time.Minute)) {
 				t.Fatalf("cooldown = %+v", cooldown)
 			}
 		})
@@ -440,7 +440,7 @@ func TestTranslatedRejectionRecordsModelCooldown(t *testing.T) {
 				if writer.Code != 429 || !strings.Contains(writer.Body.String(), "code_upstream_rejected") {
 					t.Fatalf("response = %d %s", writer.Code, writer.Body.String())
 				}
-				if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].model != "gpt-model" || ledger.cooldowns[0].classification.Class != codeadapter.CooldownCapacity || !ledger.cooldowns[0].classification.RetryAt.Equal(now.Add(2*time.Minute)) || len(ledger.health) != 0 {
+				if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].model != "gpt-model" || ledger.cooldowns[0].classification.Class != codemode.CooldownCapacity || !ledger.cooldowns[0].classification.RetryAt.Equal(now.Add(2*time.Minute)) || len(ledger.health) != 0 {
 					t.Fatalf("cooldowns = %+v, health = %+v", ledger.cooldowns, ledger.health)
 				}
 				if len(ledger.outcomes) != 1 || ledger.outcomes[0].Kind != "rejected" || len(ledger.settlements) != 1 || ledger.settlements[0].Total != nil || ledger.confirmations != 0 {
@@ -666,7 +666,7 @@ func TestCodeAttemptUnaryCapacity429WritesOnlyModelCooldown(t *testing.T) {
 		t.Fatalf("cooldowns = %+v, want one model cooldown", ledger.cooldowns)
 	}
 	got := ledger.cooldowns[0]
-	if got.account != "account" || got.model != "gpt-model" || got.classification.Class != codeadapter.CooldownCapacity || got.classification.Scope != codeadapter.ScopeModel || !got.classification.RetryAt.Equal(now.Add(120*time.Second)) {
+	if got.account != "account" || got.model != "gpt-model" || got.classification.Class != codemode.CooldownCapacity || got.classification.Scope != codeadapter.ScopeModel || !got.classification.RetryAt.Equal(now.Add(120*time.Second)) {
 		t.Fatalf("cooldown = %+v", got)
 	}
 }
@@ -697,7 +697,7 @@ func TestCodeAttemptRecoveryRecordsQuotaCooldown(t *testing.T) {
 				}
 				return
 			}
-			if recovery == nil || len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codeadapter.CooldownQuota || ledger.cooldowns[0].classification.Scope != codeadapter.ScopeCredential || !ledger.cooldowns[0].classification.RetryAt.Equal(now.Add(10*time.Minute)) || len(ledger.health) != 0 {
+			if recovery == nil || len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codemode.CooldownQuota || ledger.cooldowns[0].classification.Scope != codeadapter.ScopeCredential || !ledger.cooldowns[0].classification.RetryAt.Equal(now.Add(10*time.Minute)) || len(ledger.health) != 0 {
 				t.Fatalf("recovery = %+v, cooldowns %+v, health %+v", recovery, ledger.cooldowns, ledger.health)
 			}
 		})
@@ -755,7 +755,7 @@ func TestTranslatedRecoveryKeepsProvenReplay(t *testing.T) {
 	response := &http.Response{StatusCode: 429, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"usage_limit_reached","resets_in_seconds":600}}`))}
 	attempt.response(t.Context(), response.StatusCode, response.Header)
 	recovery, err := attempt.recover(t.Context(), response, codemode.Route{InitialRecoveryAttempts: 1}, nil, true)
-	if err != nil || recovery == nil || ledger.confirmations != 1 || len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codeadapter.CooldownQuota {
+	if err != nil || recovery == nil || ledger.confirmations != 1 || len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != codemode.CooldownQuota {
 		t.Fatalf("recovery = %+v, error = %v, confirmations = %d, cooldowns = %+v", recovery, err, ledger.confirmations, ledger.cooldowns)
 	}
 }

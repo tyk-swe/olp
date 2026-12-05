@@ -1,4 +1,4 @@
-package codeadapter_test
+package codeadapter
 
 import (
 	"net/http"
@@ -7,12 +7,11 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
 )
 
-func claudeVendor(t *testing.T) (codeadapter.Vendor, codeadapter.Endpoint) {
+func loadClaudeVendor(t *testing.T) (Vendor, Endpoint) {
 	t.Helper()
-	vendor, ok := codeadapter.Lookup(codemode.AdapterClaude)
+	vendor, ok := Lookup(codemode.AdapterClaude)
 	if !ok {
 		t.Fatal("claude vendor missing")
 	}
@@ -24,7 +23,7 @@ func claudeVendor(t *testing.T) (codeadapter.Vendor, codeadapter.Endpoint) {
 }
 
 func TestClassifyClaudeUnifiedWindowsSeparateQuotaOverageAndRPM(t *testing.T) {
-	vendor, endpoint := claudeVendor(t)
+	vendor, endpoint := loadClaudeVendor(t)
 	now := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	reset5h := now.Add(4 * time.Hour)
 	reset7d := now.Add(48 * time.Hour)
@@ -38,7 +37,7 @@ func TestClassifyClaudeUnifiedWindowsSeparateQuotaOverageAndRPM(t *testing.T) {
 			"Anthropic-Ratelimit-Unified-Reset":          {strconv.FormatInt(reset5h.Unix(), 10)},
 		}
 		got, ok := vendor.Classify(endpoint, 429, rateBody, headers, now)
-		if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || got.Envelope != "claude_unified_5h" || !got.RetryAt.Equal(reset5h) {
+		if !ok || got.Class != codemode.CooldownQuota || got.Scope != ScopeCredential || got.Envelope != "claude_unified_5h" || !got.RetryAt.Equal(reset5h) {
 			t.Fatalf("Classify(5h) = %+v, %v", got, ok)
 		}
 	})
@@ -52,7 +51,7 @@ func TestClassifyClaudeUnifiedWindowsSeparateQuotaOverageAndRPM(t *testing.T) {
 			"Anthropic-Ratelimit-Unified-Reset":     {strconv.FormatInt(reset5h.Unix(), 10)},
 		}
 		got, ok := vendor.Classify(endpoint, 429, rateBody, headers, now)
-		if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || got.Envelope != "claude_unified_7d" || !got.RetryAt.Equal(reset7d) {
+		if !ok || got.Class != codemode.CooldownQuota || got.Scope != ScopeCredential || got.Envelope != "claude_unified_7d" || !got.RetryAt.Equal(reset7d) {
 			t.Fatalf("Classify(7d) = %+v, %v", got, ok)
 		}
 	})
@@ -73,7 +72,7 @@ func TestClassifyClaudeUnifiedWindowsSeparateQuotaOverageAndRPM(t *testing.T) {
 			}
 			headers[tc.header] = []string{"rejected"}
 			got, ok := vendor.Classify(endpoint, 429, rateBody, headers, now)
-			if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeModel || got.Envelope != tc.envelope || !got.RetryAt.Equal(reset5h) {
+			if !ok || got.Class != codemode.CooldownQuota || got.Scope != ScopeModel || got.Envelope != tc.envelope || !got.RetryAt.Equal(reset5h) {
 				t.Fatalf("Classify(%s) = %+v, %v", tc.header, got, ok)
 			}
 		}
@@ -89,18 +88,18 @@ func TestClassifyClaudeUnifiedWindowsSeparateQuotaOverageAndRPM(t *testing.T) {
 			"Retry-After":                                {"15"},
 		}
 		got, ok := vendor.Classify(endpoint, 429, rateBody, headers, now)
-		if !ok || got.Class != codeadapter.CooldownRate || got.Scope != codeadapter.ScopeCredential || got.Envelope != "claude_rate_limit" || !got.RetryAt.Equal(now.Add(15*time.Second)) {
+		if !ok || got.Class != codemode.CooldownRate || got.Scope != ScopeCredential || got.Envelope != "claude_rate_limit" || !got.RetryAt.Equal(now.Add(15*time.Second)) {
 			t.Fatalf("Classify(RPM) = %+v, %v", got, ok)
 		}
 	})
 
 	t.Run("overloaded 529 and billing 429", func(t *testing.T) {
 		got, ok := vendor.Classify(endpoint, 529, []byte(`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`), http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownCapacity || got.Scope != codeadapter.ScopeModel || got.Envelope != "claude_overloaded" {
+		if !ok || got.Class != codemode.CooldownCapacity || got.Scope != ScopeModel || got.Envelope != "claude_overloaded" {
 			t.Fatalf("Classify(529) = %+v, %v", got, ok)
 		}
 		billing, ok := vendor.Classify(endpoint, 429, []byte(`{"type":"error","error":{"type":"billing_error","message":"Credit exhausted"}}`), http.Header{}, now)
-		if !ok || billing.Class != codeadapter.CooldownQuota || billing.Scope != codeadapter.ScopeCredential || billing.Envelope != "claude_billing_error" {
+		if !ok || billing.Class != codemode.CooldownQuota || billing.Scope != ScopeCredential || billing.Envelope != "claude_billing_error" {
 			t.Fatalf("Classify(billing) = %+v, %v", billing, ok)
 		}
 	})
@@ -114,11 +113,11 @@ func TestParseClaudeRateLimitExtractsUtilizationAndResets(t *testing.T) {
 		"Anthropic-Ratelimit-Unified-7d-Utilization": {"0.41"},
 		"Anthropic-Ratelimit-Unified-Reset":          {strconv.FormatInt(reset.Unix(), 10)},
 	}
-	parsed, ok := codeadapter.ParseClaudeRateLimit(headers)
+	parsed, ok := parseClaudeRateLimit(headers)
 	if !ok || parsed.Status != "allowed_warning" || parsed.FiveHourUtil == nil || *parsed.FiveHourUtil != 0.82 || parsed.SevenDayUtil == nil || *parsed.SevenDayUtil != 0.41 || parsed.ResetAt == nil || !parsed.ResetAt.Equal(reset) {
 		t.Fatalf("ParseClaudeRateLimit = %+v, %v", parsed, ok)
 	}
-	if _, ok := codeadapter.ParseClaudeRateLimit(http.Header{}); ok {
+	if _, ok := parseClaudeRateLimit(http.Header{}); ok {
 		t.Fatal("empty headers should not report unified rate limit")
 	}
 }

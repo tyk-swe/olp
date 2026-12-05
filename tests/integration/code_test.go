@@ -534,7 +534,7 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 			}
 		})
 	}
-	if err := store.ObserveCooldownClass(t.Context(), healthy, "model", codeadapter.Classification{Class: codeadapter.CooldownRate, Scope: codeadapter.ScopeModel, RetryAt: countReset, Envelope: "fixture_rate"}, observed); err != nil {
+	if err := store.ObserveCooldownClass(t.Context(), healthy, "model", codeadapter.Classification{Class: codemode.CooldownRate, Scope: codeadapter.ScopeModel, RetryAt: countReset, Envelope: "fixture_rate"}, observed); err != nil {
 		t.Fatal(err)
 	}
 	for _, allowance := range []codemode.Allowance{
@@ -906,7 +906,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if fresh.Status != codemode.ThreadUnknown || fresh.RetryAt != nil || fresh.LastObservedAt != nil {
 		t.Fatalf("fresh thread status = %+v, want unknown without evidence", fresh)
 	}
-	if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codeadapter.CooldownRate, Scope: codeadapter.ScopeCredential, RetryAt: retry}, base); err != nil {
+	if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codemode.CooldownRate, Scope: codeadapter.ScopeCredential, RetryAt: retry}, base); err != nil {
 		t.Fatal(err)
 	}
 	cooling, err := status(base.Add(2*time.Minute), route, key, identity)

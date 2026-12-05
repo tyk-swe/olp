@@ -1,6 +1,7 @@
 package codeadapter
 
 import (
+	"github.com/tyk-swe/olp/internal/codemode"
 	"math"
 	"net/http"
 	"strconv"
@@ -8,7 +9,7 @@ import (
 	"time"
 )
 
-type ClaudeRateLimit struct {
+type claudeRateLimit struct {
 	Status          string
 	FiveHourStatus  string
 	SevenDayStatus  string
@@ -21,8 +22,8 @@ type ClaudeRateLimit struct {
 	SevenDayResetAt *time.Time
 }
 
-func ParseClaudeRateLimit(headers http.Header) (ClaudeRateLimit, bool) {
-	info := ClaudeRateLimit{
+func parseClaudeRateLimit(headers http.Header) (claudeRateLimit, bool) {
+	info := claudeRateLimit{
 		Status:          strings.ToLower(headerValue(headers, "Anthropic-Ratelimit-Unified-Status")),
 		FiveHourStatus:  strings.ToLower(headerValue(headers, "Anthropic-Ratelimit-Unified-5h-Status")),
 		SevenDayStatus:  strings.ToLower(headerValue(headers, "Anthropic-Ratelimit-Unified-7d-Status")),
@@ -42,12 +43,12 @@ func ParseClaudeRateLimit(headers http.Header) (ClaudeRateLimit, bool) {
 
 func classifyClaude(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
 	if status == 529 {
-		return Classification{Class: CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_overloaded"}, true
+		return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_overloaded"}, true
 	}
 	if status != http.StatusTooManyRequests {
 		return Classification{}, false
 	}
-	if unified, ok := ParseClaudeRateLimit(headers); ok {
+	if unified, ok := parseClaudeRateLimit(headers); ok {
 		if classified, matched := classifyClaudeUnified(unified, headers, now); matched {
 			return classified, true
 		}
@@ -59,39 +60,39 @@ func classifyClaude(_ Endpoint, status int, body []byte, headers http.Header, no
 	message, _ := lookupText(document, "/error/message")
 	switch typeName {
 	case "overloaded_error":
-		return Classification{Class: CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_overloaded"}, true
+		return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_overloaded"}, true
 	case "rate_limit_error":
 		// RPM/TPM 429s must not inherit multi-hour unified 5h/7d reset timestamps.
-		return Classification{Class: CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_rate_limit"}, true
+		return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_rate_limit"}, true
 	case "billing_error":
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_billing_error"}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_billing_error"}, true
 	}
 	if strings.Contains(strings.ToLower(message), "overloaded") {
-		return Classification{Class: CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_overloaded"}, true
+		return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_overloaded"}, true
 	}
 	return Classification{}, false
 }
 
-func classifyClaudeUnified(u ClaudeRateLimit, headers http.Header, now time.Time) (Classification, bool) {
+func classifyClaudeUnified(u claudeRateLimit, headers http.Header, now time.Time) (Classification, bool) {
 	if u.SevenDayStatus == "rejected" || u.Status == "rejected" && u.SevenDayUtil != nil && *u.SevenDayUtil >= 1 {
 		reset, hasReset := firstTime(u.SevenDayResetAt, u.ResetAt)
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_7d"}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_7d"}, true
 	}
 	if u.FiveHourStatus == "rejected" || u.Status == "rejected" && u.FiveHourUtil != nil && *u.FiveHourUtil >= 1 {
 		reset, hasReset := firstTime(u.FiveHourResetAt, u.ResetAt)
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_5h"}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_5h"}, true
 	}
 	if u.SevenDayOI == "rejected" {
 		reset, hasReset := firstTime(u.ResetAt)
-		return Classification{Class: CooldownQuota, Scope: ScopeModel, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_7d_oi"}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeModel, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_7d_oi"}, true
 	}
 	if u.OverageStatus == "rejected" {
 		reset, hasReset := firstTime(u.ResetAt)
-		return Classification{Class: CooldownQuota, Scope: ScopeModel, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_overage"}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeModel, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_overage"}, true
 	}
 	if u.Status == "rejected" {
 		reset, hasReset := firstTime(u.ResetAt)
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_quota"}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "claude_unified_quota"}, true
 	}
 	return Classification{}, false
 }

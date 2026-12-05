@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-const QwenQuotaEnvelope = "qwen_insufficient_quota"
+const qwenQuotaEnvelope = "qwen_insufficient_quota"
 
 const (
 	qwenRateEnvelope        = "qwen_requests_rate_limit_exceeded"
@@ -30,13 +30,13 @@ func classifyQwen(_ Endpoint, status int, body []byte, headers http.Header, now 
 		return Classification{}, false
 	}
 	if code == "insufficient_quota" && message == qwenQuotaMessage {
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: QwenQuotaEnvelope}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: qwenQuotaEnvelope}, true
 	}
 	if code == qwenRateCode && strings.HasPrefix(message, qwenRatePrefix) {
-		return Classification{Class: CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: qwenRateEnvelope}, true
+		return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: qwenRateEnvelope}, true
 	}
 	if (code == "Throttling.AllocationQuota" || code == "insufficient_quota") && strings.HasPrefix(message, qwenAllocatedPrefix) {
-		return Classification{Class: CooldownConcurrency, Scope: ScopeCredential, RetryAt: retryAtWithDefault(time.Time{}, false, headers, now, qwenConcurrencyBackoff), Envelope: qwenConcurrencyEnvelope, RetryInPlace: true}, true
+		return Classification{Class: codemode.CooldownConcurrency, Scope: ScopeCredential, RetryAt: retryAtWithDefault(time.Time{}, false, headers, now, qwenConcurrencyBackoff), Envelope: qwenConcurrencyEnvelope, RetryInPlace: true}, true
 	}
 	return Classification{}, false
 }
@@ -54,7 +54,7 @@ func RejectionWithCycleReset(rejection Rejection, cycleAnchor *string, now time.
 }
 
 func cycleResetAt(envelope string, retryAt time.Time, cycleAnchor *string, now time.Time) time.Time {
-	if envelope != QwenQuotaEnvelope || cycleAnchor == nil {
+	if envelope != qwenQuotaEnvelope || cycleAnchor == nil {
 		return retryAt
 	}
 	reset, ok := codemode.NextMonthlyReset(*cycleAnchor, now)

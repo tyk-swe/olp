@@ -13,16 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/upstream"
 )
 
-type CooldownClass = codemode.CooldownClass
-
-const (
-	CooldownQuota       = codemode.CooldownQuota
-	CooldownEntitlement = codemode.CooldownEntitlement
-	CooldownRate        = codemode.CooldownRate
-	CooldownCapacity    = codemode.CooldownCapacity
-	CooldownConcurrency = codemode.CooldownConcurrency
-)
-
 type CooldownScope string
 
 const (
@@ -43,7 +33,7 @@ type Classification struct {
 }
 
 func (v Vendor) Classify(endpoint Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
-	if edge, ok := ClassifyEdge(status, body, headers, now); ok {
+	if edge, ok := classifyEdge(status, body, headers, now); ok {
 		return edge, true
 	}
 	if v.classify == nil {
@@ -66,14 +56,14 @@ func classifyCodex(endpoint Endpoint, status int, body []byte, headers http.Head
 			outcome := (upstream.Classifier{AtMostOnce: true}).Classify(upstream.Evidence{Reached: true, Status: status, Error: &wire.UpstreamError{Type: typeName, Code: code}})
 			notExecuted = outcome.Acceptance == upstream.Terminal && outcome.Class == upstream.RateLimit
 		}
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: rejectionRetryAt(document, headers, now), Envelope: "codex_usage_limit_reached", NotExecuted: notExecuted}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: rejectionRetryAt(document, headers, now), Envelope: "codex_usage_limit_reached", NotExecuted: notExecuted}, true
 	}
 	if slices.Contains([]string{"turn_rate_limit_exceeded", "model_at_capacity", "model_is_at_capacity"}, typeName) || slices.Contains([]string{"turn_rate_limit_exceeded", "model_at_capacity", "model_is_at_capacity"}, code) {
 		envelope := "codex_model_at_capacity"
 		if typeName == "turn_rate_limit_exceeded" || code == "turn_rate_limit_exceeded" {
 			envelope = "codex_turn_rate_limit_exceeded"
 		}
-		return Classification{Class: CooldownCapacity, Scope: ScopeModel, RetryAt: rejectionRetryAt(document, headers, now), Envelope: envelope}, true
+		return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: rejectionRetryAt(document, headers, now), Envelope: envelope}, true
 	}
 	return Classification{}, false
 }

@@ -44,7 +44,7 @@ func TestClassifyGLMQuotaCodesAreCredentialQuotaWithTemplateReset(t *testing.T) 
 	}
 	for _, tc := range cases {
 		got, ok := vendor.Classify(endpoint, 429, glmBody(tc.code, tc.message), http.Header{"Retry-After": {"99999"}}, now)
-		if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(reset) || got.Envelope != "glm_"+tc.code || got.NotExecuted {
+		if !ok || got.Class != codemode.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(reset) || got.Envelope != "glm_"+tc.code || got.NotExecuted {
 			t.Fatalf("Classify(%s) = %+v, %v", tc.code, got, ok)
 		}
 	}
@@ -76,7 +76,7 @@ func TestClassifyGLMResetRequiresFullTemplateAndUnambiguousTimestamp(t *testing.
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := vendor.Classify(endpoint, 429, glmBody(tc.code, tc.message), tc.headers, now)
-			if !ok || got.Class != codeadapter.CooldownQuota || !got.RetryAt.Equal(tc.want) {
+			if !ok || got.Class != codemode.CooldownQuota || !got.RetryAt.Equal(tc.want) {
 				t.Fatalf("Classify = %+v, %v want retry at %s", got, ok, tc.want)
 			}
 		})
@@ -89,12 +89,12 @@ func TestClassifyGLMRateCapacityAndEntitlementStayShortAndApart(t *testing.T) {
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		code, message string
-		class         codeadapter.CooldownClass
+		class         codemode.CooldownClass
 		scope         codeadapter.CooldownScope
 	}{
-		{"1302", "Rate limit reached for requests", codeadapter.CooldownRate, codeadapter.ScopeCredential},
-		{"1305", "The service may be temporarily overloaded, please try again later", codeadapter.CooldownCapacity, codeadapter.ScopeModel},
-		{"1311", "Your current subscription plan does not yet include access to glm-5.2", codeadapter.CooldownEntitlement, codeadapter.ScopeModel},
+		{"1302", "Rate limit reached for requests", codemode.CooldownRate, codeadapter.ScopeCredential},
+		{"1305", "The service may be temporarily overloaded, please try again later", codemode.CooldownCapacity, codeadapter.ScopeModel},
+		{"1311", "Your current subscription plan does not yet include access to glm-5.2", codemode.CooldownEntitlement, codeadapter.ScopeModel},
 	}
 	for _, tc := range cases {
 		got, ok := vendor.Classify(endpoint, 429, glmBody(tc.code, tc.message), http.Header{}, now)

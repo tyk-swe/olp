@@ -1,6 +1,7 @@
 package codeadapter
 
 import (
+	"github.com/tyk-swe/olp/internal/codemode"
 	"net/http"
 	"strings"
 	"time"
@@ -19,13 +20,13 @@ func classifyGLM(_ Endpoint, status int, body []byte, headers http.Header, now t
 	switch code {
 	case "1308", "1310", "1316", "1317", "1318", "1319", "1320", "1321":
 		reset, hasReset := glmReset(code, message)
-		return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "glm_" + code}, true
+		return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAtFrom(reset, hasReset, headers, now), Envelope: "glm_" + code}, true
 	case "1311":
-		return Classification{Class: CooldownEntitlement, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "glm_1311"}, true
+		return Classification{Class: codemode.CooldownEntitlement, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "glm_1311"}, true
 	case "1302":
-		return Classification{Class: CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "glm_1302"}, true
+		return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "glm_1302"}, true
 	case "1305":
-		return Classification{Class: CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "glm_1305"}, true
+		return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "glm_1305"}, true
 	case "1309", "1314":
 		return Classification{SuppressFallback: true, Envelope: "glm_" + code}, true
 	}

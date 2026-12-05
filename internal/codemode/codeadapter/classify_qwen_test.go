@@ -31,7 +31,7 @@ func TestClassifyQwenInsufficientQuotaIsCredentialQuota(t *testing.T) {
 	vendor, endpoint := qwenVendor(t)
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	got, ok := vendor.Classify(endpoint, 429, qwenQuotaBody(), http.Header{}, now)
-	if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || got.Envelope != "qwen_insufficient_quota" || got.NotExecuted || !got.RetryAt.Equal(now.Add(time.Minute)) {
+	if !ok || got.Class != codemode.CooldownQuota || got.Scope != codeadapter.ScopeCredential || got.Envelope != "qwen_insufficient_quota" || got.NotExecuted || !got.RetryAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("Classify = %+v, %v", got, ok)
 	}
 	got, ok = vendor.Classify(endpoint, 429, qwenQuotaBody(), http.Header{"Retry-After": {"3600"}}, now)
@@ -39,11 +39,11 @@ func TestClassifyQwenInsufficientQuotaIsCredentialQuota(t *testing.T) {
 		t.Fatalf("Classify with retry-after = %+v, %v", got, ok)
 	}
 	got, ok = vendor.Classify(endpoint, 429, []byte(`{"type":"error","error":{"type":"rate_limit_error","code":"insufficient_quota","message":"Your token-plan quota has been exhausted."}}`), http.Header{}, now)
-	if !ok || got.Class != codeadapter.CooldownQuota || got.Envelope != "qwen_insufficient_quota" || got.NotExecuted {
+	if !ok || got.Class != codemode.CooldownQuota || got.Envelope != "qwen_insufficient_quota" || got.NotExecuted {
 		t.Fatalf("Classify messages shape = %+v, %v", got, ok)
 	}
 	got, ok = vendor.Classify(endpoint, 429, []byte(`{"code":"insufficient_quota","message":"Your token-plan quota has been exhausted.","request_id":"649b2bbc-c541-9e16-9845-db7fe4fe5b2d"}`), http.Header{}, now)
-	if !ok || got.Class != codeadapter.CooldownQuota || got.Envelope != "qwen_insufficient_quota" {
+	if !ok || got.Class != codemode.CooldownQuota || got.Envelope != "qwen_insufficient_quota" {
 		t.Fatalf("Classify native shape = %+v, %v", got, ok)
 	}
 }
@@ -58,7 +58,7 @@ func TestClassifyQwenRequestsRateLimitIsShortRate(t *testing.T) {
 		[]byte(`{"code":"Throttling.RateQuota","message":"Requests rate limit exceeded, please try again later.","request_id":"649b2bbc-c541-9e16-9845-db7fe4fe5b2d"}`),
 	} {
 		got, ok := vendor.Classify(endpoint, 429, body, http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownRate || got.Scope != codeadapter.ScopeCredential || got.Envelope != "qwen_requests_rate_limit_exceeded" || got.NotExecuted || !got.RetryAt.Equal(now.Add(time.Minute)) {
+		if !ok || got.Class != codemode.CooldownRate || got.Scope != codeadapter.ScopeCredential || got.Envelope != "qwen_requests_rate_limit_exceeded" || got.NotExecuted || !got.RetryAt.Equal(now.Add(time.Minute)) {
 			t.Fatalf("Classify(%s) = %+v, %v", body, got, ok)
 		}
 	}
@@ -73,7 +73,7 @@ func TestClassifyQwenAllocatedQuotaIsShortConcurrency(t *testing.T) {
 		[]byte(`{"code":"Throttling.AllocationQuota","message":"Allocated quota exceeded."}`),
 	} {
 		got, ok := vendor.Classify(endpoint, 429, body, http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownConcurrency || got.Scope != codeadapter.ScopeCredential || !got.RetryInPlace || got.NotExecuted || got.Envelope != "qwen_allocated_quota_busy" || !got.RetryAt.Equal(now.Add(2*time.Second)) {
+		if !ok || got.Class != codemode.CooldownConcurrency || got.Scope != codeadapter.ScopeCredential || !got.RetryInPlace || got.NotExecuted || got.Envelope != "qwen_allocated_quota_busy" || !got.RetryAt.Equal(now.Add(2*time.Second)) {
 			t.Fatalf("Classify(%s) = %+v, %v", body, got, ok)
 		}
 	}

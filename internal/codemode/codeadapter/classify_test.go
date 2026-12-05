@@ -30,7 +30,7 @@ func TestClassifyCodexUsageLimitIsCredentialQuotaWithVendorReset(t *testing.T) {
 	reset := now.Add(2 * time.Hour)
 	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":` + itoa(reset.Unix()) + `,"resets_in_seconds":60}}`)
 	got, ok := vendor.Classify(endpoint, 429, body, http.Header{"Retry-After": {"30"}}, now)
-	if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(reset) || got.Envelope != "codex_usage_limit_reached" || !got.NotExecuted {
+	if !ok || got.Class != codemode.CooldownQuota || got.Scope != codeadapter.ScopeCredential || !got.RetryAt.Equal(reset) || got.Envelope != "codex_usage_limit_reached" || !got.NotExecuted {
 		t.Fatalf("Classify = %+v, %v", got, ok)
 	}
 }
@@ -75,7 +75,7 @@ func TestClassifyCodexCapacityIsShortModelCooldownOnlyForExactCodes(t *testing.T
 		`{"error":{"type":"rate_limit_error","code":"model_is_at_capacity"}}`,
 	} {
 		got, ok := vendor.Classify(endpoint, 429, []byte(body), http.Header{}, now)
-		if !ok || got.Class != codeadapter.CooldownCapacity || got.Scope != codeadapter.ScopeModel || !got.RetryAt.Equal(now.Add(time.Minute)) || got.NotExecuted {
+		if !ok || got.Class != codemode.CooldownCapacity || got.Scope != codeadapter.ScopeModel || !got.RetryAt.Equal(now.Add(time.Minute)) || got.NotExecuted {
 			t.Fatalf("Classify(%s) = %+v, %v", body, got, ok)
 		}
 	}
@@ -102,7 +102,7 @@ func TestClassifyStreamWrappedUsageLimitCoolsButIsNotProvenNotExecuted(t *testin
 	now := time.Unix(1_800_000_000, 0).UTC()
 	body := []byte(`{"type":"error","error":{"type":"usage_limit_reached","resets_in_seconds":900}}`)
 	got, ok := vendor.Classify(endpoint, 429, body, http.Header{}, now)
-	if !ok || got.Class != codeadapter.CooldownQuota || got.NotExecuted || !got.RetryAt.Equal(now.Add(900*time.Second)) {
+	if !ok || got.Class != codemode.CooldownQuota || got.NotExecuted || !got.RetryAt.Equal(now.Add(900*time.Second)) {
 		t.Fatalf("Classify = %+v, %v", got, ok)
 	}
 	if rejection, ok := vendor.InitialRejection(endpoint, 429, body, http.Header{}, now); ok {
@@ -159,7 +159,7 @@ func TestUnqualifiedQuotaEnvelopesDoNotAuthorizeReplay(t *testing.T) {
 		}
 		now := time.Unix(1_800_000_000, 0).UTC()
 		classification, ok := vendor.Classify(endpoint, 429, []byte(tc.body), http.Header{}, now)
-		if !ok || classification.Class != codeadapter.CooldownQuota || classification.NotExecuted {
+		if !ok || classification.Class != codemode.CooldownQuota || classification.NotExecuted {
 			t.Errorf("%s classification = %+v, %v", tc.adapter, classification, ok)
 		}
 		if rejection, ok := vendor.InitialRejection(endpoint, 429, []byte(tc.body), http.Header{}, now); ok {

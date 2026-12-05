@@ -46,7 +46,7 @@ func codeCooldownClassesScopeSelectionNeverShortenAndNameRefusalRecovery(t *test
 	base := time.Now().UTC().Truncate(time.Second)
 	modelRetry := base.Add(30 * time.Minute)
 	credentialRetry := base.Add(3 * time.Hour)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: modelRetry, Envelope: "codex_model_at_capacity"}, base); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: modelRetry, Envelope: "codex_model_at_capacity"}, base); err != nil {
 		t.Fatal(err)
 	}
 	permit, err := journey.store.Admit(t.Context(), journey.admission("model", "cooldown-model-conversation"))
@@ -60,7 +60,7 @@ func codeCooldownClassesScopeSelectionNeverShortenAndNameRefusalRecovery(t *test
 	if len(decision.Skipped) != 1 || decision.Skipped[0].AccountID != journey.first || decision.Skipped[0].Class != codemode.SkipCooldown {
 		t.Fatalf("model cooldown decision = %+v", decision)
 	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.second, "", codeadapter.Classification{Class: codeadapter.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: credentialRetry, Envelope: "codex_usage_limit_reached"}, base.Add(time.Second)); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.second, "", codeadapter.Classification{Class: codemode.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: credentialRetry, Envelope: "codex_usage_limit_reached"}, base.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	other, err := journey.store.Admit(t.Context(), journey.admission("other", "cooldown-other-conversation"))
@@ -75,10 +75,10 @@ func codeCooldownClassesScopeSelectionNeverShortenAndNameRefusalRecovery(t *test
 	if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(modelRetry) {
 		t.Fatalf("refusal = %v (%+v), want recovery at %s", err, refusal, modelRetry)
 	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: base.Add(10 * time.Minute)}, base.Add(2*time.Second)); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: base.Add(10 * time.Minute)}, base.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.second, "", codeadapter.Classification{Class: codeadapter.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: base.Add(time.Hour)}, base.Add(3*time.Second)); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.second, "", codeadapter.Classification{Class: codemode.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: base.Add(time.Hour)}, base.Add(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var modelStored, credentialStored, unavailable time.Time
@@ -119,7 +119,7 @@ func codeModelLessConnectionChecksEveryModelCooldown(t *testing.T, pool *pgxpool
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	late := now.Add(20 * time.Minute)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "other", codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: late}, now); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "other", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: late}, now); err != nil {
 		t.Fatal(err)
 	}
 	reconnected, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, codemode.Identity{Conversation: "pinned-model-less"}, "", providers)
@@ -150,7 +150,7 @@ func codeModelLessConnectionChecksEveryModelCooldown(t *testing.T, pool *pgxpool
 	if err != nil || hinted.Account.ID != journey.first {
 		t.Fatalf("hinted connection = %+v, %v", hinted, err)
 	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now); err != nil {
 		t.Fatal(err)
 	}
 	reconnectedAll, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, codemode.Identity{Conversation: "pinned-model-less"}, "", providers)
@@ -166,7 +166,7 @@ func codeModelLessConnectionChecksEveryModelCooldown(t *testing.T, pool *pgxpool
 		t.Fatalf("new model-less connection = %v (%+v), want retry at %s", err, refusal, late)
 	}
 	credentialReset := now.Add(30 * time.Minute)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "", codeadapter.Classification{Class: codeadapter.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: credentialReset}, now); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "", codeadapter.Classification{Class: codemode.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: credentialReset}, now); err != nil {
 		t.Fatal(err)
 	}
 	_, err = journey.store.BindConnection(t.Context(), journey.route, journey.key, codemode.Identity{Conversation: "pinned-model-less"}, "", providers)
@@ -196,14 +196,14 @@ func codeModelLessConnectionRequiresUsefulModelHint(t *testing.T, pool *pgxpool.
 			now := time.Now().UTC().Truncate(time.Second)
 			if tc.credential {
 				for i, account := range []string{journey.first, journey.second} {
-					if err := journey.store.ObserveCooldownClass(t.Context(), account, "", codeadapter.Classification{Class: codeadapter.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: now.Add(time.Duration(i+1) * 10 * time.Minute)}, now); err != nil {
+					if err := journey.store.ObserveCooldownClass(t.Context(), account, "", codeadapter.Classification{Class: codemode.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: now.Add(time.Duration(i+1) * 10 * time.Minute)}, now); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
 			if tc.splitModels {
 				for i, account := range []string{journey.first, journey.second} {
-					if err := journey.store.ObserveCooldownClass(t.Context(), account, journey.route.Models[i], codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now); err != nil {
+					if err := journey.store.ObserveCooldownClass(t.Context(), account, journey.route.Models[i], codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -245,7 +245,7 @@ func codeModelCooldownFollowsAliasTarget(t *testing.T, pool *pgxpool.Pool) {
 	}
 	observed := time.Now().UTC().Truncate(time.Second)
 	reset := observed.Add(time.Hour)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: reset}, observed); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: reset}, observed); err != nil {
 		t.Fatal(err)
 	}
 	route := journey.route
@@ -346,14 +346,14 @@ func codeRecoveryRecordsActualDestinationSelection(t *testing.T, pool *pgxpool.P
 	}
 	settleRejectedCodeAttempt(t, journey.store, first.Attempt.ID, 429)
 	now := time.Now().UTC()
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "", codeadapter.Classification{Class: codeadapter.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: now.Add(time.Hour)}, now); err != nil {
+	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "", codeadapter.Classification{Class: codemode.CooldownQuota, Scope: codeadapter.ScopeCredential, RetryAt: now.Add(time.Hour)}, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=true WHERE id=ANY($1::uuid[])`, []string{journey.second, third}); err != nil {
 		t.Fatal(err)
 	}
 	for _, account := range []string{journey.second, third} {
-		if err := journey.store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: now.Add(time.Hour)}, now); err != nil {
+		if err := journey.store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: now.Add(time.Hour)}, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -416,7 +416,7 @@ func codeTreeRefusalUsesPreferredAccountRecovery(t *testing.T, pool *pgxpool.Poo
 		account string
 		retryAt time.Time
 	}{{journey.first, preferredRetry}, {alternative, base.Add(5 * time.Minute)}} {
-		if err := journey.store.ObserveCooldownClass(t.Context(), observation.account, "other", codeadapter.Classification{Class: codeadapter.CooldownRate, Scope: codeadapter.ScopeModel, RetryAt: observation.retryAt}, base); err != nil {
+		if err := journey.store.ObserveCooldownClass(t.Context(), observation.account, "other", codeadapter.Classification{Class: codemode.CooldownRate, Scope: codeadapter.ScopeModel, RetryAt: observation.retryAt}, base); err != nil {
 			t.Fatal(err)
 		}
 	}
