@@ -73,16 +73,21 @@ type geminiOutput struct {
 	InlinedResponses inlineResponses `json:"inlinedResponses"`
 }
 
+type GeminiBatchStats struct {
+	RequestCount *Count `json:"requestCount"`
+	Successful   *Count `json:"successfulRequestCount"`
+	Failed       *Count `json:"failedRequestCount"`
+}
+
 type geminiFields struct {
-	State       string       `json:"state"`
-	CreateTime  string       `json:"createTime"`
-	InputConfig *geminiInput `json:"inputConfig"`
-	InputSnake  *geminiInput `json:"input_config"`
-	BatchStats  *struct {
-		RequestCount *Count `json:"requestCount"`
-	} `json:"batchStats"`
-	Output   *geminiOutput `json:"output"`
-	Response *geminiOutput `json:"response"`
+	State       string            `json:"state"`
+	CreateTime  json.RawMessage   `json:"createTime"`
+	EndTime     json.RawMessage   `json:"endTime"`
+	InputConfig *geminiInput      `json:"inputConfig"`
+	InputSnake  *geminiInput      `json:"input_config"`
+	BatchStats  *GeminiBatchStats `json:"batchStats"`
+	Output      *geminiOutput     `json:"output"`
+	Response    *geminiOutput     `json:"response"`
 }
 
 func (f geminiFields) inputFile() string {
@@ -106,16 +111,19 @@ func (f geminiFields) outputs() []geminiOutput {
 }
 
 type GeminiBatch struct {
-	ID         string
-	State      string
-	InputFile  string
-	OutputFile string
-	CreatedAt  time.Time
-	Expected   *int64
-	inline     inlineResponses
+	ID              string
+	State           string
+	InputFile       string
+	OutputFile      string
+	CreatedAt       time.Time
+	CreatedAtUnix   *int64
+	CompletedAtUnix *int64
+	Stats           *GeminiBatchStats
+	Expected        *int64
+	inline          inlineResponses
 }
 
-func DecodeGeminiBatch(body []byte) (GeminiBatch, error) {
+func DecodeGeminiLifecycle(body []byte) (GeminiBatch, error) {
 	var object struct {
 		Name     string        `json:"name"`
 		Metadata *geminiFields `json:"metadata"`
@@ -124,23 +132,34 @@ func DecodeGeminiBatch(body []byte) (GeminiBatch, error) {
 	if json.Unmarshal(body, &object) != nil {
 		return GeminiBatch{}, ErrProviderConflict
 	}
-	id, ok := strings.CutPrefix(object.Name, "batches/")
-	if !ok || id == "" || strings.Contains(id, "/") {
-		return GeminiBatch{}, ErrProviderConflict
-	}
+	id, _ := strings.CutPrefix(object.Name, "batches/")
 	layers := []geminiFields{object.geminiFields}
 	if object.Metadata != nil {
 		layers = []geminiFields{*object.Metadata, object.geminiFields}
 	}
 	return GeminiBatch{
-		ID:         id,
-		State:      firstLayer(layers, func(f geminiFields) string { return f.State }),
-		InputFile:  firstLayer(layers, geminiFields.inputFile),
-		OutputFile: firstLayer(layers, geminiOutputFile),
-		CreatedAt:  firstLayer(layers, geminiCreatedAt),
-		Expected:   firstLayer(layers, geminiRequestCount),
-		inline:     geminiInline(layers),
+		ID:              id,
+		State:           firstLayer(layers, func(f geminiFields) string { return f.State }),
+		InputFile:       firstLayer(layers, geminiFields.inputFile),
+		OutputFile:      firstLayer(layers, geminiOutputFile),
+		CreatedAt:       firstLayer(layers, geminiCreatedAt),
+		CreatedAtUnix:   firstLayer(layers, geminiCreatedUnix),
+		CompletedAtUnix: firstLayer(layers, geminiCompletedUnix),
+		Stats:           firstLayer(layers, geminiStats),
+		Expected:        firstLayer(layers, geminiRequestCount),
+		inline:          geminiInline(layers),
 	}, nil
+}
+
+func DecodeGeminiBatch(body []byte) (GeminiBatch, error) {
+	batch, err := DecodeGeminiLifecycle(body)
+	if err != nil {
+		return GeminiBatch{}, err
+	}
+	if batch.ID == "" || strings.Contains(batch.ID, "/") {
+		return GeminiBatch{}, ErrProviderConflict
+	}
+	return batch, nil
 }
 
 func firstLayer[T comparable](layers []geminiFields, get func(geminiFields) T) T {
@@ -161,12 +180,26 @@ func geminiOutputFile(f geminiFields) string {
 	return cmp.Or(files...)
 }
 
+func geminiUnix(raw json.RawMessage) *int64 {
+	seconds, ok := UnixSeconds(raw)
+	if !ok {
+		return nil
+	}
+	return &seconds
+}
+
+func geminiCreatedUnix(f geminiFields) *int64 { return geminiUnix(f.CreateTime) }
+
+func geminiCompletedUnix(f geminiFields) *int64 { return geminiUnix(f.EndTime) }
+
+func geminiStats(f geminiFields) *GeminiBatchStats { return f.BatchStats }
+
 func geminiCreatedAt(f geminiFields) time.Time {
-	parsed, err := time.Parse(time.RFC3339Nano, f.CreateTime)
-	if err != nil {
+	seconds := geminiCreatedUnix(f)
+	if seconds == nil {
 		return time.Time{}
 	}
-	return parsed
+	return time.Unix(*seconds, 0).UTC()
 }
 
 func geminiRequestCount(f geminiFields) *int64 {
