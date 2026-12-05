@@ -1,5 +1,7 @@
 <script lang="ts">
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type {
     BillingField,
@@ -52,37 +54,31 @@
   <fieldset disabled={busy}>
     <div class="form-grid">
       {#if kind === 'bedrock'}
-        <FormField label="Payer account ID" error={errors.payerAccount}>
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={form.payerAccount} />
-          {/snippet}
-        </FormField>
-        <FormField label="S3 bucket" error={errors.bucket}>
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={form.bucket} />
-          {/snippet}
-        </FormField>
-        <FormField label="CUR report prefix" error={errors.reportPrefix}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              placeholder="prefix/report-name"
-              bind:value={form.reportPrefix}
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="S3 region" error={errors.region}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              placeholder="us-east-1"
-              bind:value={form.region}
-            />
-          {/snippet}
-        </FormField>
+        <InputField
+          label="Payer account ID"
+          error={errors.payerAccount}
+          bind:value={form.payerAccount}
+        />
+        <InputField
+          label="S3 bucket"
+          error={errors.bucket}
+          bind:value={form.bucket}
+        />
+        <InputField
+          label="CUR report prefix"
+          error={errors.reportPrefix}
+          placeholder="prefix/report-name"
+          bind:value={form.reportPrefix}
+        />
+        <InputField
+          label="S3 region"
+          error={errors.region}
+          placeholder="us-east-1"
+          bind:value={form.region}
+        />
         <FormField label="Linked account IDs" error={errors.linkedAccounts}>
           {#snippet control(attributes)}
-            <textarea {...attributes} rows="3" bind:value={form.linkedAccounts}
+            <textarea {...attributes} rows={3} bind:value={form.linkedAccounts}
             ></textarea><small>
               One 12-digit ID per line, leave empty for all linked accounts
             </small>
@@ -108,26 +104,20 @@
             </select>
           </div>
           {#if form.awsAuthMode === 'static'}
-            <FormField label="Access key ID" error={errors.accessKeyId}>
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  type="password"
-                  autocomplete="off"
-                  bind:value={form.accessKeyId}
-                />
-              {/snippet}
-            </FormField>
-            <FormField label="Secret access key" error={errors.secretAccessKey}>
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  type="password"
-                  autocomplete="off"
-                  bind:value={form.secretAccessKey}
-                />
-              {/snippet}
-            </FormField>
+            <InputField
+              label="Access key ID"
+              error={errors.accessKeyId}
+              type="password"
+              autocomplete="off"
+              bind:value={form.accessKeyId}
+            />
+            <InputField
+              label="Secret access key"
+              error={errors.secretAccessKey}
+              type="password"
+              autocomplete="off"
+              bind:value={form.secretAccessKey}
+            />
             <div class="form-field">
               <label for="aws-token">Session token (optional)</label><input
                 id="aws-token"
@@ -143,29 +133,26 @@
           list and read access to this report
         </p>
       {:else if azure}
-        <FormField
+        <InputField
           label="Billing scope resource ID"
           error={errors.billingScope}
-        >
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={form.billingScope} />
-          {/snippet}
-        </FormField>
-        <FormField label="Export name" error={errors.exportName}>
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={form.exportName} />
-          {/snippet}
-        </FormField>
-        <FormField label="Storage account" error={errors.storageAccount}>
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={form.storageAccount} />
-          {/snippet}
-        </FormField>
-        <FormField label="Container" error={errors.container}>
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={form.container} />
-          {/snippet}
-        </FormField>
+          bind:value={form.billingScope}
+        />
+        <InputField
+          label="Export name"
+          error={errors.exportName}
+          bind:value={form.exportName}
+        />
+        <InputField
+          label="Storage account"
+          error={errors.storageAccount}
+          bind:value={form.storageAccount}
+        />
+        <InputField
+          label="Container"
+          error={errors.container}
+          bind:value={form.container}
+        />
         <div class="form-field">
           <label for="billing-azure-prefix">
             Storage directory prefix
@@ -173,45 +160,42 @@
         </div>
         <FormField label="Subscription IDs" error={errors.scopeText}>
           {#snippet control(attributes)}
-            <textarea {...attributes} rows="3" bind:value={form.scopeText}
+            <textarea {...attributes} rows={3} bind:value={form.scopeText}
             ></textarea><small>
               One ID per line. Empty includes all subscriptions in the export.
             </small>
           {/snippet}
         </FormField>
-        <FormField label="Azure credential" error={errors.authMode}>
-          {#snippet control(attributes)}
-            <select {...attributes} bind:value={form.authMode}>
-              <option value="">
-                {editing ? 'Keep stored credential' : 'Choose a credential'}
-              </option>
-              {#each Object.entries(azureAuthModeLabels) as [value, label] (value)}
-                <option {value}>{label}</option>
-              {/each}
-            </select>
-          {/snippet}
-        </FormField>
+        <SelectField
+          label="Azure credential"
+          error={errors.authMode}
+          bind:value={form.authMode}
+        >
+          <option value="">
+            {editing ? 'Keep stored credential' : 'Choose a credential'}
+          </option>
+          {#each Object.entries(azureAuthModeLabels) as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
+        </SelectField>
         {#if form.authMode === 'azure_client_secret'}
-          <FormField label="Tenant ID" error={errors.tenantId}>
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={form.tenantId} />
-            {/snippet}
-          </FormField>
-          <FormField label="Client ID" error={errors.clientId}>
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={form.clientId} />
-            {/snippet}
-          </FormField>
-          <FormField label="Client secret" error={errors.clientSecret}>
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                type="password"
-                autocomplete="off"
-                bind:value={form.clientSecret}
-              />
-            {/snippet}
-          </FormField>
+          <InputField
+            label="Tenant ID"
+            error={errors.tenantId}
+            bind:value={form.tenantId}
+          />
+          <InputField
+            label="Client ID"
+            error={errors.clientId}
+            bind:value={form.clientId}
+          />
+          <InputField
+            label="Client secret"
+            error={errors.clientSecret}
+            type="password"
+            autocomplete="off"
+            bind:value={form.clientSecret}
+          />
         {/if}
       {:else}
         {#if kind === 'vertex_ai'}
@@ -234,55 +218,46 @@
           </div>
         {/if}
         {#if kind !== 'vertex_ai' || form.googleAuthMode === 'service_account'}
-          <FormField
+          <InputField
             label={kind === 'vertex_ai' ? 'Service account JSON' : 'Admin key'}
             error={errors.adminKey}
-          >
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                type="password"
-                autocomplete="off"
-                bind:value={form.adminKey}
-                placeholder={kind === 'vertex_ai'
-                  ? 'Paste the service account JSON'
-                  : editing
-                    ? 'Blank keeps the stored key'
-                    : 'sk-admin-…'}
-              />
-            {/snippet}
-          </FormField>
+            type="password"
+            autocomplete="off"
+            bind:value={form.adminKey}
+            placeholder={kind === 'vertex_ai'
+              ? 'Paste the service account JSON'
+              : editing
+                ? 'Blank keeps the stored key'
+                : 'sk-admin-…'}
+          />
         {/if}
         {#if kind === 'vertex_ai'}
-          <FormField label="Billing account ID" error={errors.billingAccountID}>
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={form.billingAccountID} />
-            {/snippet}
-          </FormField>
-          <FormField
+          <InputField
+            label="Billing account ID"
+            error={errors.billingAccountID}
+            bind:value={form.billingAccountID}
+          />
+          <InputField
             label="BigQuery project ID"
             error={errors.bigQueryProjectID}
-          >
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={form.bigQueryProjectID} />
-            {/snippet}
-          </FormField>
-          <FormField label="Dataset ID" error={errors.datasetID}>
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={form.datasetID} />
-            {/snippet}
-          </FormField>
-          <FormField label="Detailed export table ID" error={errors.tableID}>
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={form.tableID} />
-            {/snippet}
-          </FormField>
+            bind:value={form.bigQueryProjectID}
+          />
+          <InputField
+            label="Dataset ID"
+            error={errors.datasetID}
+            bind:value={form.datasetID}
+          />
+          <InputField
+            label="Detailed export table ID"
+            error={errors.tableID}
+            bind:value={form.tableID}
+          />
         {/if}
         <FormField label={scopeLabel} error={errors.scopeText}>
           {#snippet control(attributes)}
             <textarea
               {...attributes}
-              rows="3"
+              rows={3}
               bind:value={form.scopeText}
               placeholder={kind === 'vertex_ai'
                 ? 'workload-project'

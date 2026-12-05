@@ -13,7 +13,7 @@
   import { login as passwordLogin } from '#lib/session/authentication.js';
   import { oidcFailureMessage } from '#lib/features/identity/login/oidcFailure.js';
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -163,28 +163,22 @@
 
     {#if capabilities.local_login_enabled}
       <form onsubmit={submit} novalidate>
-        <FormField label="Email" error={login.fieldErrors.email}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              type="email"
-              autocomplete="username"
-              bind:value={email}
-              disabled={login.busy}
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="Password" error={login.fieldErrors.password}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              type="password"
-              autocomplete="current-password"
-              bind:value={password}
-              disabled={login.busy}
-            />
-          {/snippet}
-        </FormField>
+        <InputField
+          label="Email"
+          error={login.fieldErrors.email}
+          type="email"
+          autocomplete="username"
+          bind:value={email}
+          disabled={login.busy}
+        />
+        <InputField
+          label="Password"
+          error={login.fieldErrors.password}
+          type="password"
+          autocomplete="current-password"
+          bind:value={password}
+          disabled={login.busy}
+        />
         <button
           class="button button-primary"
           type="submit"

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
@@ -80,60 +81,52 @@
       Optional hard UTC token caps. All matching enabled budgets apply together,
       and scope cannot change after creation.
     </p>
-    <FormField label="Route scope" error={undefined} full>
-      {#snippet control(attributes)}
-        <select {...attributes} bind:value={routeId} disabled={!!current}>
-          <option value="">All project routes</option>
-          {#each routes as route (route.id)}
-            <option value={route.id}>/code/{route.slug}</option>
-          {/each}
-          {#if routeId && !routes.some((r) => r.id === routeId)}
-            <option value={routeId}>{routeId} · current selection</option>
-          {/if}
-        </select>
-      {/snippet}
-    </FormField>
-    <FormField label="API key scope" error={undefined} full>
-      {#snippet control(attributes)}
-        <select {...attributes} bind:value={keyId} disabled={!!current}>
-          <option value="">All project keys</option>
-          {#each projectKeysList as key (key.id)}
-            <option value={key.id}>{key.name}</option>
-          {/each}
-          {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
-            <option value={keyId}>{keyId} · current selection</option>
-          {/if}
-        </select>
-      {/snippet}
-    </FormField>
-    <FormField
+    <SelectField
+      label="Route scope"
+      error={undefined}
+      full
+      bind:value={routeId}
+      disabled={!!current}
+    >
+      <option value="">All project routes</option>
+      {#each routes as route (route.id)}
+        <option value={route.id}>/code/{route.slug}</option>
+      {/each}
+      {#if routeId && !routes.some((r) => r.id === routeId)}
+        <option value={routeId}>{routeId} · current selection</option>
+      {/if}
+    </SelectField>
+    <SelectField
+      label="API key scope"
+      error={undefined}
+      full
+      bind:value={keyId}
+      disabled={!!current}
+    >
+      <option value="">All project keys</option>
+      {#each projectKeysList as key (key.id)}
+        <option value={key.id}>{key.name}</option>
+      {/each}
+      {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
+        <option value={keyId}>{keyId} · current selection</option>
+      {/if}
+    </SelectField>
+    <InputField
       label="Daily hard token limit (UTC)"
       error={fieldErrors.daily}
       full
-    >
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          inputmode="numeric"
-          bind:value={daily}
-          placeholder="No daily cap"
-        />
-      {/snippet}
-    </FormField>
-    <FormField
+      inputmode="numeric"
+      bind:value={daily}
+      placeholder="No daily cap"
+    />
+    <InputField
       label="Monthly hard token limit (UTC)"
       error={fieldErrors.monthly}
       full
-    >
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          inputmode="numeric"
-          bind:value={monthly}
-          placeholder="No monthly cap"
-        />
-      {/snippet}
-    </FormField>
+      inputmode="numeric"
+      bind:value={monthly}
+      placeholder="No monthly cap"
+    />
     <label class="check-field">
       <input type="checkbox" bind:checked={enabled} />Enabled
     </label>

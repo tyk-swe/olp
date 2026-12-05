@@ -8,6 +8,8 @@
   } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -171,38 +173,29 @@
                   />
                 {/snippet}
               </FormField>
-              <FormField
+              <SelectField
                 label="Budget window"
                 error={create.fieldErrors.window}
+                bind:value={draft.window}
               >
-                {#snippet control(attributes)}
-                  <select {...attributes} bind:value={draft.window}>
-                    {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
-                      <option {value}>{label}</option>
-                    {/each}
-                  </select>
-                {/snippet}
-              </FormField>
-              <FormField
+                {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
+                  <option {value}>{label}</option>
+                {/each}
+              </SelectField>
+              <InputField
                 label="Additional USD"
                 error={create.fieldErrors.amount}
-              >
-                {#snippet control(attributes)}
-                  <input
-                    {...attributes}
-                    bind:value={draft.amount}
-                    inputmode="decimal"
-                    required
-                  />
-                {/snippet}
-              </FormField>
+                bind:value={draft.amount}
+                inputmode="decimal"
+                required
+              />
               <FormField label="Reason" error={create.fieldErrors.reason}>
                 {#snippet control(attributes)}
                   <input
                     {...attributes}
                     bind:value={draft.reason}
                     required
-                    maxlength="256"
+                    maxlength={256}
                   /><small>
                     The request binds to the current window and cap, so a
                     changed cap or a new window needs a new request.

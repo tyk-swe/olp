@@ -1,5 +1,6 @@
 <script lang="ts">
   import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { SIGNATURE_ALGORITHMS } from '#lib/management/enums.js';
   import type { IssuerDraft, IssuerField } from './issuerDraft';
@@ -25,7 +26,7 @@
       id="issuer-name"
       bind:value={draft.name}
       required
-      maxlength="100"
+      maxlength={100}
     />
   </div>
   <div class="form-field">
@@ -58,7 +59,7 @@
       id="issuer-audiences"
       bind:value={draft.audiences}
       required
-      rows="2"></textarea><small> Enter one exact audience per line. </small>
+      rows={2}></textarea><small> Enter one exact audience per line. </small>
   </div>
   <fieldset class="algorithms">
     <legend>
@@ -79,31 +80,28 @@
         {errors.algorithms}
       </p>{/if}
   </fieldset>
-  <FormField label="Maximum token lifetime (seconds)" error={errors.lifetime}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="text"
-        inputmode="numeric"
-        bind:value={draft.lifetime}
-        required
-      />
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Maximum token lifetime (seconds)"
+    error={errors.lifetime}
+    type="text"
+    inputmode="numeric"
+    bind:value={draft.lifetime}
+    required
+  />
   <div class="form-field">
     <label for="issuer-disabled-keys">
       Disabled signing key IDs (one per line)
     </label><textarea
       id="issuer-disabled-keys"
       bind:value={draft.disabledKeys}
-      rows="2"></textarea>
+      rows={2}></textarea>
   </div>
   <FormField label="Claim mappings (JSON)" error={errors.mappings}>
     {#snippet control(attributes)}
       <textarea
         {...attributes}
         bind:value={draft.mappings}
-        rows="17"
+        rows={17}
         spellcheck="false"></textarea><small>
         Ordered mappings use exact string matches at JSON pointers. Create the
         project template and route groups first. The first matching mapping

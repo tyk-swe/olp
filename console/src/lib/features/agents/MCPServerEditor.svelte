@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -8,7 +9,8 @@
     hasChanges
   } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { createServer, saveServer, type MCPServer } from './serverApi';
   import { agentKeys } from './agentKeys';
@@ -70,91 +72,72 @@
 </script>
 
 <form class="form-card" novalidate onsubmit={save}>
-  <FormField label="Name" error={action.fieldErrors.name}>
-    {#snippet control(attributes)}
-      <input {...attributes} required maxlength="100" bind:value={draft.name} />
-    {/snippet}
-  </FormField>
-  <FormField label="Project" error={action.fieldErrors.project}>
-    {#snippet control(attributes)}
-      <select
-        {...attributes}
-        required
-        disabled={Boolean(current)}
-        bind:value={draft.project}
-      >
-        <option value="">
-          Choose project
-        </option>{#each projects as item (item.id)}<option value={item.id}>
-            {item.name}
-          </option>{/each}
-      </select>
-    {/snippet}
-  </FormField>
-  <FormField label="Transport" error={action.fieldErrors.transport}>
-    {#snippet control(attributes)}
-      <select
-        {...attributes}
-        disabled={Boolean(current)}
-        bind:value={draft.transport}
-      >
-        {#each Object.entries(transportLabels) as [value, label] (value)}
-          <option {value}>{label}</option>
-        {/each}
-      </select>
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Name"
+    error={action.fieldErrors.name}
+    required
+    maxlength={100}
+    bind:value={draft.name}
+  />
+  <SelectField
+    label="Project"
+    error={action.fieldErrors.project}
+    required
+    disabled={Boolean(current)}
+    bind:value={draft.project}
+  >
+    <option value="">
+      Choose project
+    </option>{#each projects as item (item.id)}<option value={item.id}>
+        {item.name}
+      </option>{/each}
+  </SelectField>
+  <SelectField
+    label="Transport"
+    error={action.fieldErrors.transport}
+    disabled={Boolean(current)}
+    bind:value={draft.transport}
+  >
+    {#each Object.entries(transportLabels) as [value, label] (value)}
+      <option {value}>{label}</option>
+    {/each}
+  </SelectField>
   {#if draft.transport === 'stdio'}
-    <FormField
+    <InputField
       label="Approved executable"
       error={action.fieldErrors.executable}
-    >
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          required
-          disabled={Boolean(current)}
-          bind:value={draft.executable}
-        />
-      {/snippet}
-    </FormField>
-    <FormField label="Executable SHA256" error={action.fieldErrors.digest}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          required
-          disabled={Boolean(current)}
-          bind:value={draft.digest}
-        />
-      {/snippet}
-    </FormField>
+      required
+      disabled={Boolean(current)}
+      bind:value={draft.executable}
+    />
+    <InputField
+      label="Executable SHA256"
+      error={action.fieldErrors.digest}
+      required
+      disabled={Boolean(current)}
+      bind:value={draft.digest}
+    />
   {:else}
-    <FormField label="Endpoint" error={action.fieldErrors.endpoint}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="url"
-          required
-          bind:value={draft.endpoint}
-        />
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Endpoint"
+      error={action.fieldErrors.endpoint}
+      type="url"
+      required
+      bind:value={draft.endpoint}
+    />
   {/if}
   <label class="check-field">
     <input type="checkbox" bind:checked={draft.enabled} />Enabled
   </label>
   {#if draft.transport !== 'stdio'}
-    <FormField label="Bearer credential" error={action.fieldErrors.credential}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="password"
-          autocomplete="new-password"
-          bind:value={draft.credential}
-          disabled={draft.removeCredential}
-        />
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Bearer credential"
+      error={action.fieldErrors.credential}
+      type="password"
+      autocomplete="new-password"
+      bind:value={draft.credential}
+      disabled={draft.removeCredential}
+    />
     {#if baseline?.has_credential}<label class="check-field">
         <input type="checkbox" bind:checked={draft.removeCredential} />Remove
         stored bearer credential
@@ -174,14 +157,7 @@
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
-  {#if action.error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {action.error}
-    </p>{/if}
+  <FormErrorSummary message={action.error} />
   <div class="form-actions is-sticky">
     <button
       class="button button-primary"

@@ -2,6 +2,8 @@
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
@@ -65,11 +67,12 @@
     <form onsubmit={onSubmit}>
       <fieldset disabled={busy}>
         <div class="form-grid">
-          <FormField label="Rule name" error={errors.name}>
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={draft.name} required />
-            {/snippet}
-          </FormField>
+          <InputField
+            label="Rule name"
+            error={errors.name}
+            bind:value={draft.name}
+            required
+          />
           <div class="form-field">
             <label for="rule-event">Event</label><select
               id="rule-event"
@@ -110,24 +113,22 @@
                 {/each}
               </select>
             </div>
-            <FormField
+            <SelectField
               label={draft.subjectKind === 'api_key'
                 ? 'API key'
                 : 'Budget group'}
               error={errors.subjectId}
+              bind:value={watched.subjectId}
+              required
             >
-              {#snippet control(attributes)}
-                <select {...attributes} bind:value={watched.subjectId} required>
-                  <option value="" disabled>
-                    Choose a subject
-                  </option>{#each subjectOptions as subject (subject.id)}<option
-                      value={subject.id}
-                    >
-                      {subject.name}
-                    </option>{/each}
-                </select>
-              {/snippet}
-            </FormField>
+              <option value="" disabled>
+                Choose a subject
+              </option>{#each subjectOptions as subject (subject.id)}<option
+                  value={subject.id}
+                >
+                  {subject.name}
+                </option>{/each}
+            </SelectField>
             {#if draft.event === 'budget.threshold'}
               {@const budget = draft}
               <div class="form-field">
@@ -140,16 +141,13 @@
                   {/each}
                 </select>
               </div>
-              <FormField label="Threshold %" error={errors.threshold}>
-                {#snippet control(attributes)}
-                  <input
-                    {...attributes}
-                    inputmode="numeric"
-                    bind:value={budget.threshold}
-                    required
-                  />
-                {/snippet}
-              </FormField>
+              <InputField
+                label="Threshold %"
+                error={errors.threshold}
+                inputmode="numeric"
+                bind:value={budget.threshold}
+                required
+              />
             {/if}
           {/if}
           {#each notificationEvents[ruleEvent].fields as field (field.key)}
@@ -195,19 +193,20 @@
               </select>
             </div>
           {/if}
-          <FormField label="Destination" error={errors.destinationId}>
-            {#snippet control(attributes)}
-              <select {...attributes} bind:value={draft.destinationId} required>
-                <option value="" disabled>
-                  Choose a destination
-                </option>{#each destinationOptions as destination (destination.id)}<option
-                    value={destination.id}
-                  >
-                    {destination.name}
-                  </option>{/each}
-              </select>
-            {/snippet}
-          </FormField>
+          <SelectField
+            label="Destination"
+            error={errors.destinationId}
+            bind:value={draft.destinationId}
+            required
+          >
+            <option value="" disabled>
+              Choose a destination
+            </option>{#each destinationOptions as destination (destination.id)}<option
+                value={destination.id}
+              >
+                {destination.name}
+              </option>{/each}
+          </SelectField>
         </div>
       </fieldset>
       <div class="form-actions is-sticky">

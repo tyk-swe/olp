@@ -1,6 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { stateTitle } from '#lib/format.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -89,46 +90,37 @@
     </Callout>
   {/if}
   <form class="invite-form" onsubmit={invite} novalidate>
-    <FormField label="Email address" error={errors.email}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="email"
-          autocomplete="email"
-          bind:value={draft.email}
-          placeholder="person@example.com"
-          disabled={!canManage || !loginEnabled}
-        />
-      {/snippet}
-    </FormField>
-    <FormField label="Role" error={errors.role}>
-      {#snippet control(attributes)}
-        <select
-          {...attributes}
-          bind:value={draft.role}
-          disabled={!canManage || !loginEnabled}
+    <InputField
+      label="Email address"
+      error={errors.email}
+      type="email"
+      autocomplete="email"
+      bind:value={draft.email}
+      placeholder="person@example.com"
+      disabled={!canManage || !loginEnabled}
+    />
+    <SelectField
+      label="Role"
+      error={errors.role}
+      bind:value={draft.role}
+      disabled={!canManage || !loginEnabled}
+    >
+      {#each FIXED_ROLES as fixedRole (fixedRole)}<option value={fixedRole}>
+          {stateTitle(fixedRole)}
+        </option>{/each}
+    </SelectField>
+    <SelectField
+      label="Expires in"
+      error={errors.expiresInHours}
+      bind:value={draft.expiresInHours}
+      disabled={!canManage || !loginEnabled}
+    >
+      {#each expiryChoices as choice (choice.hours)}<option
+          value={choice.hours}
         >
-          {#each FIXED_ROLES as fixedRole (fixedRole)}<option value={fixedRole}>
-              {stateTitle(fixedRole)}
-            </option>{/each}
-        </select>
-      {/snippet}
-    </FormField>
-    <FormField label="Expires in" error={errors.expiresInHours}>
-      {#snippet control(attributes)}
-        <select
-          {...attributes}
-          bind:value={draft.expiresInHours}
-          disabled={!canManage || !loginEnabled}
-        >
-          {#each expiryChoices as choice (choice.hours)}<option
-              value={choice.hours}
-            >
-              {choice.label}
-            </option>{/each}
-        </select>
-      {/snippet}
-    </FormField>
+          {choice.label}
+        </option>{/each}
+    </SelectField>
     <button
       class="button button-primary"
       type="submit"

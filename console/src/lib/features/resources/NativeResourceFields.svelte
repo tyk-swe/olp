@@ -1,6 +1,9 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { stateTitle } from '#lib/format.js';
   import type { ActiveRoute } from '#lib/domain/routes/api.js';
   import type { NativeEndpoint } from './nativeLifecycle';
@@ -57,26 +60,20 @@
 
 <code class="endpoint">{endpoint.method} {endpoint.pattern}</code>
 {#if requiresRoute || endpoint.action === 'list'}
-  <FormField
+  <SelectField
     label={`Published route${requiresRoute ? '' : ' (optional)'}`}
     error={undefined}
+    bind:value={route}
+    required={requiresRoute}
+    disabled={routesPending}
   >
-    {#snippet control(attributes)}
-      <select
-        {...attributes}
-        bind:value={route}
-        required={requiresRoute}
-        disabled={routesPending}
-      >
-        <option value="">
-          {requiresRoute ? 'Choose a route' : 'All routes allowed by the key'}
-        </option>
-        {#each eligibleRoutes as item (item.slug)}<option value={item.slug}>
-            {item.slug}
-          </option>{/each}
-      </select>
-    {/snippet}
-  </FormField>
+    <option value="">
+      {requiresRoute ? 'Choose a route' : 'All routes allowed by the key'}
+    </option>
+    {#each eligibleRoutes as item (item.slug)}<option value={item.slug}>
+        {item.slug}
+      </option>{/each}
+  </SelectField>
   {#if routesError}
     <Callout tone="danger">
       {routesError}
@@ -92,75 +89,53 @@
 {/if}
 {#if endpoint.ancestors.length || hasIdField}
   <div class="resource-fields">
-    {#each endpoint.ancestors as kind, index (index)}<FormField
+    {#each endpoint.ancestors as kind, index (index)}<InputField
         label={`${kind.replaceAll('_', ' ')} parent ID`}
         error={undefined}
-      >
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            class="mono"
-            bind:value={parents[index]}
-            placeholder={`${kind}_…`}
-            required
-          />
-        {/snippet}
-      </FormField>{/each}
-    {#if hasIdField}<FormField
+        class="mono"
+        bind:value={parents[index]}
+        placeholder={`${kind}_…`}
+        required
+      />{/each}
+    {#if hasIdField}<InputField
         label={`${endpoint.kind.replaceAll('_', ' ')} ID`}
         error={undefined}
-      >
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            class="mono"
-            bind:value={id}
-            placeholder={`${endpoint.kind}_…`}
-            required
-          />
-        {/snippet}
-      </FormField>{/if}
+        class="mono"
+        bind:value={id}
+        placeholder={`${endpoint.kind}_…`}
+        required
+      />{/if}
   </div>
 {/if}
-<FormField
+<TextareaField
   label="Query parameters (JSON string values)"
   hint="Use native pagination controls and gateway cursors returned by the selected endpoint. Cache TTL updates can include updateMask."
   error={undefined}
->
-  {#snippet control(attributes)}
-    <textarea
-      {...attributes}
-      class="mono"
-      bind:value={query}
-      rows="3"
-      spellcheck="false"
-      placeholder={'{"limit":"20","after":"gateway cursor"}'}></textarea>
-  {/snippet}
-</FormField>
+  class="mono"
+  bind:value={query}
+  rows={3}
+  spellcheck="false"
+  placeholder={'{"limit":"20","after":"gateway cursor"}'}
+/>
 {#if writesBody}
   {#if supportsMultipart && !requiresMultipart}<label class="check-field">
       <input type="checkbox" bind:checked={upload} />Upload a file instead of
       referencing an existing file
     </label>{/if}
-  <FormField
+  <TextareaField
     label={multipart
       ? 'Multipart text fields (JSON string values)'
       : 'Request body (native JSON)'}
     hint="Use gateway IDs for resource references. Match the native request fields of the selected provider."
     error={undefined}
-  >
-    {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        class="mono"
-        bind:value={body}
-        rows="7"
-        spellcheck="false"
-        placeholder={endpoint.kind === 'container_file' && !multipart
-          ? '{"file_id":"gateway file ID"}'
-          : '{}'}></textarea>
-    {/snippet}
-  </FormField>
+    class="mono"
+    bind:value={body}
+    rows={7}
+    spellcheck="false"
+    placeholder={endpoint.kind === 'container_file' && !multipart
+      ? '{"file_id":"gateway file ID"}'
+      : '{}'}
+  />
   {#if multipart}
     {#key filePickerKey}<FormField
         label={requiresMultipart ? 'Skill files' : 'Container file'}

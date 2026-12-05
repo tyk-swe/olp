@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -219,14 +220,9 @@
       Lower priorities are tried first, and weights split requests within a priority.
     </p>
   </div>
-  {#if saveMutation.error || validateAction.error || grantAction.error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {saveMutation.error || validateAction.error || grantAction.error}
-    </p>{/if}
+  <FormErrorSummary
+    message={saveMutation.error || validateAction.error || grantAction.error}
+  />
   {#if pool.isError}
     <Callout tone="danger">
       Credentials could not be loaded.

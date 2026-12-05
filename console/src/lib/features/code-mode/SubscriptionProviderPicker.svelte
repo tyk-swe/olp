@@ -3,6 +3,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
@@ -259,17 +260,15 @@
           {/each}
         </div>
         {#if chosenProfile}
-          <FormField label="Connection name" error={undefined} full>
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                type="text"
-                bind:value={newProviderName}
-                maxlength="100"
-                disabled={createAction.busy}
-              />
-            {/snippet}
-          </FormField>
+          <InputField
+            label="Connection name"
+            error={undefined}
+            full
+            type="text"
+            bind:value={newProviderName}
+            maxlength={100}
+            disabled={createAction.busy}
+          />
           {#each optionFields as field (field.name)}
             <FormField
               label={field.schema.title || field.name}

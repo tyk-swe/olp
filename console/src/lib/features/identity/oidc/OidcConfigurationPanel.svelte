@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { stateTitle } from '#lib/format.js';
   import { oidcKeys } from '#lib/features/identity/oidc/oidcKeys.js';
@@ -17,7 +18,8 @@
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import ReauthenticateDialog from '#lib/features/identity/profile/ReauthenticateDialog.svelte';
@@ -201,14 +203,7 @@
     onchange={touch}
     novalidate
   >
-    {#if write.error}<div
-        class="inline-problem"
-        role="alert"
-        tabindex="-1"
-        data-error-summary
-      >
-        {write.error}
-      </div>{/if}
+    <FormErrorSummary message={write.error} flush full />
     <section class="card stack-card" aria-labelledby="oidc-heading">
       <div class="heading-row">
         <h2 id="oidc-heading">OpenID Connect</h2>
@@ -229,105 +224,76 @@
           Updated by {oidc.data.updated_by_email ?? 'a removed account'}
         </p>{/if}
       <div class="form-grid">
-        <FormField
+        <InputField
           label="Expected issuer"
           error={write.fieldErrors.issuer}
           full
-        >
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              type="url"
-              bind:value={draft.issuer}
-              placeholder="https://id.example.com"
-              disabled={!canManage}
-              required
-            />
-          {/snippet}
-        </FormField>
-        <FormField
+          type="url"
+          bind:value={draft.issuer}
+          placeholder="https://id.example.com"
+          disabled={!canManage}
+          required
+        />
+        <InputField
           label="Discovery URL"
           error={write.fieldErrors.discoveryUrl}
           full
+          type="url"
+          bind:value={draft.discoveryUrl}
+          placeholder="https://id.example.com/.well-known/openid-configuration"
+          disabled={!canManage}
+          required
+        />
+        <InputField
+          label="Client ID"
+          error={write.fieldErrors.clientId}
+          autocomplete="off"
+          bind:value={draft.clientId}
+          disabled={!canManage}
+          required
+        />
+        <InputField
+          label="Client secret"
+          error={write.fieldErrors.clientSecret}
+          type="password"
+          autocomplete="new-password"
+          bind:value={draft.clientSecret}
+          disabled={!canManage}
+          placeholder={oidc.data?.has_client_secret
+            ? 'Leave blank to keep current secret'
+            : 'Write-only secret'}
+        />
+        <InputField
+          label="Scopes"
+          error={write.fieldErrors.scopes}
+          full
+          bind:value={draft.scopes}
+          disabled={!canManage}
+        />
+        <InputField
+          label="Email claim"
+          error={write.fieldErrors.emailClaim}
+          bind:value={draft.emailClaim}
+          disabled={!canManage}
+        />
+        <InputField
+          label="Groups claim"
+          error={write.fieldErrors.groupsClaim}
+          bind:value={draft.groupsClaim}
+          disabled={!canManage}
+        />
+        <SelectField
+          label="Default role"
+          error={write.fieldErrors.defaultRole}
+          bind:value={draft.defaultRole}
+          disabled={!canManage}
         >
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              type="url"
-              bind:value={draft.discoveryUrl}
-              placeholder="https://id.example.com/.well-known/openid-configuration"
-              disabled={!canManage}
-              required
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="Client ID" error={write.fieldErrors.clientId}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              autocomplete="off"
-              bind:value={draft.clientId}
-              disabled={!canManage}
-              required
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="Client secret" error={write.fieldErrors.clientSecret}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              type="password"
-              autocomplete="new-password"
-              bind:value={draft.clientSecret}
-              disabled={!canManage}
-              placeholder={oidc.data?.has_client_secret
-                ? 'Leave blank to keep current secret'
-                : 'Write-only secret'}
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="Scopes" error={write.fieldErrors.scopes} full>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              bind:value={draft.scopes}
-              disabled={!canManage}
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="Email claim" error={write.fieldErrors.emailClaim}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              bind:value={draft.emailClaim}
-              disabled={!canManage}
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="Groups claim" error={write.fieldErrors.groupsClaim}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              bind:value={draft.groupsClaim}
-              disabled={!canManage}
-            />
-          {/snippet}
-        </FormField>
-        <FormField label="Default role" error={write.fieldErrors.defaultRole}>
-          {#snippet control(attributes)}
-            <select
-              {...attributes}
-              bind:value={draft.defaultRole}
-              disabled={!canManage}
-            >
-              <option value="">
-                No default (mapping required)
-              </option>{#each FIXED_ROLES as role (role)}<option value={role}>
-                  {stateTitle(role)}
-                </option>{/each}
-            </select>
-          {/snippet}
-        </FormField>
+          <option value="">
+            No default (mapping required)
+          </option>{#each FIXED_ROLES as role (role)}<option value={role}>
+              {stateTitle(role)}
+            </option>{/each}
+        </SelectField>
       </div>
     </section>
     <OidcRoleMappings
@@ -365,13 +331,8 @@
     margin-top: 0;
   }
 
-  .oidc-grid > .inline-problem,
   .oidc-grid > .form-actions {
     grid-column: 1 / -1;
-  }
-
-  .oidc-grid > .inline-problem {
-    margin: 0;
   }
 
   .heading-row {

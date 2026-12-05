@@ -2,7 +2,8 @@
   import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { getProvider } from '#lib/domain/providers/api.js';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
@@ -151,33 +152,27 @@
 
     {#if providerId}
       {#if enrolledGrants.length > 0 || credentialId}
-        <FormField
+        <SelectField
           label="Enrolled credential"
           error={fieldErrors.credentialId}
           hint="Replacing a credential must keep the same upstream account principal."
           full
+          bind:value={credentialId}
+          disabled={enrolling}
         >
-          {#snippet control(attributes)}
-            <select
-              {...attributes}
-              bind:value={credentialId}
-              disabled={enrolling}
-            >
-              <option value="">Choose an enrolled grant</option>
-              {#each enrolledGrants as credential (credential.id)}
-                <option value={credential.id}>
-                  Version {credential.version} · {credential.grant?.principal}
-                  {credential.revoked_at ? ' · revoked' : ''}
-                </option>
-              {/each}
-              {#if credentialId && !enrolledGrants.some((c) => c.id === credentialId)}
-                <option value={credentialId}>
-                  {credentialId} · current selection
-                </option>
-              {/if}
-            </select>
-          {/snippet}
-        </FormField>
+          <option value="">Choose an enrolled grant</option>
+          {#each enrolledGrants as credential (credential.id)}
+            <option value={credential.id}>
+              Version {credential.version} · {credential.grant?.principal}
+              {credential.revoked_at ? ' · revoked' : ''}
+            </option>
+          {/each}
+          {#if credentialId && !enrolledGrants.some((c) => c.id === credentialId)}
+            <option value={credentialId}>
+              {credentialId} · current selection
+            </option>
+          {/if}
+        </SelectField>
       {:else if fieldErrors.credentialId}
         <p class="field-error" role="alert">{fieldErrors.credentialId}</p>
       {/if}
@@ -196,16 +191,14 @@
       {/key}
     {/if}
 
-    <FormField label="Account name" error={fieldErrors.name} full>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          bind:value={name}
-          maxlength="100"
-          placeholder="e.g. Team Codex Pro"
-        />
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Account name"
+      error={fieldErrors.name}
+      full
+      bind:value={name}
+      maxlength={100}
+      placeholder="e.g. Team Codex Pro"
+    />
 
     <ModelTagInput
       label="Native models"
@@ -223,51 +216,40 @@
     </label>
 
     <Advanced label="Limits & plan options" open={hasAdvancedValues}>
-      <FormField
+      <InputField
         label="Maximum simultaneous generations"
         hint="Optional concurrency cap shared across all routes and keys."
         error={fieldErrors.maxConcurrency}
         full
-      >
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="number"
-            min="1"
-            max="2147483647"
-            step="1"
-            bind:value={maxConcurrency}
-            placeholder="No limit"
-          />
-        {/snippet}
-      </FormField>
+        type="number"
+        min="1"
+        max="2147483647"
+        step="1"
+        bind:value={maxConcurrency}
+        placeholder="No limit"
+      />
       {#if qwenTokenPlan}
-        <FormField
+        <InputField
           label="Subscription cycle anchor"
           hint="Optional. Monthly quota reset is reported on the monthly anniversary of this date."
           error={undefined}
           full
-        >
-          {#snippet control(attributes)}
-            <input {...attributes} type="date" bind:value={cycleAnchor} />
-          {/snippet}
-        </FormField>
+          type="date"
+          bind:value={cycleAnchor}
+        />
       {/if}
       {#if showsExtraUsage(extraUsageAdapter)}
-        <FormField
+        <SelectField
           label="Extra Usage (Kimi)"
           hint="Record whether paid fallback beyond plan quota is enabled on this Kimi account."
           error={undefined}
           full
+          bind:value={extraUsage}
         >
-          {#snippet control(attributes)}
-            <select {...attributes} bind:value={extraUsage}>
-              <option value="">Not recorded</option>
-              <option value="true">On</option>
-              <option value="false">Off</option>
-            </select>
-          {/snippet}
-        </FormField>
+          <option value="">Not recorded</option>
+          <option value="true">On</option>
+          <option value="false">Off</option>
+        </SelectField>
       {/if}
     </Advanced>
   {/snippet}

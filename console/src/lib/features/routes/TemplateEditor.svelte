@@ -1,8 +1,11 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import {
@@ -67,98 +70,81 @@
 
 <form class="card form-card" onsubmit={submit}>
   <h2>{current ? 'Edit template' : 'Create template'}</h2>
-  <FormField label="Name" error={errors.name}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        required
-        pattern={'[a-z0-9][a-z0-9\\-]{0,62}'}
-        bind:value={draft.name}
-      />
-    {/snippet}
-  </FormField>
-  <FormField label="Project" error={errors.project}>
-    {#snippet control(attributes)}
-      <select
-        {...attributes}
-        disabled={Boolean(baseline)}
-        bind:value={draft.project}
-      >
-        <option value="">
-          Installation
-        </option>{#each projects as item (item.id)}<option value={item.id}>
-            {item.name}
-          </option>{/each}
-      </select>
-    {/snippet}
-  </FormField>
-  <FormField label="Provider selector" error={errors.selector}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        required
-        placeholder="provider UUID or vendor ID, prefixed with provider: or vendor:"
-        bind:value={draft.selector}
-      />
-    {/snippet}
-  </FormField>
-  <FormField label="Model filter" error={errors.filter}>
-    {#snippet control(attributes)}
-      <input {...attributes} required bind:value={draft.filter} />
-    {/snippet}
-  </FormField>
-  <FormField
+  <InputField
+    label="Name"
+    error={errors.name}
+    required
+    pattern={'[a-z0-9][a-z0-9\\-]{0,62}'}
+    bind:value={draft.name}
+  />
+  <SelectField
+    label="Project"
+    error={errors.project}
+    disabled={Boolean(baseline)}
+    bind:value={draft.project}
+  >
+    <option value="">
+      Installation
+    </option>{#each projects as item (item.id)}<option value={item.id}>
+        {item.name}
+      </option>{/each}
+  </SelectField>
+  <InputField
+    label="Provider selector"
+    error={errors.selector}
+    required
+    placeholder="provider UUID or vendor ID, prefixed with provider: or vendor:"
+    bind:value={draft.selector}
+  />
+  <InputField
+    label="Model filter"
+    error={errors.filter}
+    required
+    bind:value={draft.filter}
+  />
+  <InputField
     label="Route slug pattern"
     error={errors.slug}
     hint={'Use {model} and optionally {vendor} in the slug pattern'}
+    required
+    bind:value={draft.slug}
+  />
+  <InputField
+    label="Timeout in milliseconds"
+    error={errors.timeout}
+    type="number"
+    min="1"
+    max="3600000"
+    required
+    bind:value={draft.timeout}
+  />
+  <InputField
+    label="Maximum attempts"
+    error={errors.attempts}
+    type="number"
+    min="1"
+    max="32767"
+    required
+    bind:value={draft.attempts}
+  />
+  <SelectField
+    label="Fidelity"
+    error={errors.fidelity}
+    bind:value={draft.fidelity}
   >
-    {#snippet control(attributes)}
-      <input {...attributes} required bind:value={draft.slug} />
-    {/snippet}
-  </FormField>
-  <FormField label="Timeout in milliseconds" error={errors.timeout}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="number"
-        min="1"
-        max="3600000"
-        required
-        bind:value={draft.timeout}
-      />
-    {/snippet}
-  </FormField>
-  <FormField label="Maximum attempts" error={errors.attempts}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="number"
-        min="1"
-        max="32767"
-        required
-        bind:value={draft.attempts}
-      />
-    {/snippet}
-  </FormField>
-  <FormField label="Fidelity" error={errors.fidelity}>
-    {#snippet control(attributes)}
-      <select {...attributes} bind:value={draft.fidelity}>
-        {#each fidelityOptions as option (option.value)}<option
-            value={option.value}
-          >
-            {option.label}
-          </option>{/each}
-      </select>
-    {/snippet}
-  </FormField>
-  <FormField label="Routing policy JSON" error={errors.policy} full>
-    {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        bind:value={draft.policy}
-        placeholder="Leave blank to inherit"></textarea>
-    {/snippet}
-  </FormField>
+    {#each fidelityOptions as option (option.value)}<option
+        value={option.value}
+      >
+        {option.label}
+      </option>{/each}
+  </SelectField>
+  <TextareaField
+    label="Routing policy JSON"
+    error={errors.policy}
+    full
+    bind:value={draft.policy}
+    placeholder="Leave blank to inherit"
+  />
   <label class="check-field">
     <input type="checkbox" bind:checked={draft.publish} />Automatically publish
     generated routes
@@ -170,14 +156,7 @@
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
-  {#if action.error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {action.error}
-    </p>{/if}
+  <FormErrorSummary message={action.error} />
   <div class="form-actions is-sticky">
     <button
       class="button button-primary"

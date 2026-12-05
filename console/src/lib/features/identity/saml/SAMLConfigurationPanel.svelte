@@ -1,5 +1,9 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -95,14 +99,7 @@
     failure={errorMessage(query.error, 'SAML configuration is unavailable.')}
   >
     <form bind:this={form} onsubmit={save}>
-      {#if saml.error}<p
-          class="inline-problem"
-          role="alert"
-          tabindex="-1"
-          data-error-summary
-        >
-          {saml.error}
-        </p>{/if}
+      <FormErrorSummary message={saml.error} flush />
       <fieldset disabled={saml.busy || !editable}>
         <legend>Identity provider</legend><label class="check-field">
           <input type="checkbox" bind:checked={draft.enabled} />Enable SAML
@@ -125,76 +122,54 @@
         >
           Import metadata
         </button>
-        <FormField
+        <TextareaField
           label="Identity provider metadata XML"
           error={saml.fieldErrors.metadata}
-        >
-          {#snippet control(attributes)}
-            <textarea
-              {...attributes}
-              class="mono"
-              bind:value={draft.metadata}
-              rows="8"
-              required
-              maxlength="1048576"></textarea>
-          {/snippet}
-        </FormField>
+          class="mono"
+          bind:value={draft.metadata}
+          rows={8}
+          required
+          maxlength={1048576}
+        />
         <div class="attributes">
-          <FormField label="Email attribute" error={saml.fieldErrors.email}>
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                bind:value={draft.email}
-                required
-                maxlength="256"
-              />
-            {/snippet}
-          </FormField>
-          <FormField label="Groups attribute" error={saml.fieldErrors.groups}>
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                bind:value={draft.groups}
-                maxlength="256"
-              />
-            {/snippet}
-          </FormField>
-          <FormField
+          <InputField
+            label="Email attribute"
+            error={saml.fieldErrors.email}
+            bind:value={draft.email}
+            required
+            maxlength={256}
+          />
+          <InputField
+            label="Groups attribute"
+            error={saml.fieldErrors.groups}
+            bind:value={draft.groups}
+            maxlength={256}
+          />
+          <InputField
             label="Display name attribute"
             error={saml.fieldErrors.display}
-          >
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                bind:value={draft.display}
-                maxlength="256"
-              />
-            {/snippet}
-          </FormField>
+            bind:value={draft.display}
+            maxlength={256}
+          />
         </div>
-        <FormField label="Default role" error={saml.fieldErrors.defaultRole}>
-          {#snippet control(attributes)}
-            <select {...attributes} bind:value={draft.defaultRole}>
-              <option value="">
-                Deny unless explicitly mapped
-              </option>{#each roles as role (role)}<option value={role}>
-                  {stateTitle(role)}
-                </option>{/each}
-            </select>
-          {/snippet}
-        </FormField>
-        <FormField
+        <SelectField
+          label="Default role"
+          error={saml.fieldErrors.defaultRole}
+          bind:value={draft.defaultRole}
+        >
+          <option value="">
+            Deny unless explicitly mapped
+          </option>{#each roles as role (role)}<option value={role}>
+              {stateTitle(role)}
+            </option>{/each}
+        </SelectField>
+        <TextareaField
           label="Email role mappings (JSON)"
           error={saml.fieldErrors.emailMappings}
-        >
-          {#snippet control(attributes)}
-            <textarea
-              {...attributes}
-              class="mono"
-              bind:value={draft.emailMappings}
-              rows="4"></textarea>
-          {/snippet}
-        </FormField>
+          class="mono"
+          bind:value={draft.emailMappings}
+          rows={4}
+        />
         <FormField
           label="Group role mappings (JSON)"
           error={saml.fieldErrors.groupMappings}
@@ -204,7 +179,7 @@
               {...attributes}
               class="mono"
               bind:value={draft.groupMappings}
-              rows="4"></textarea>
+              rows={4}></textarea>
             <small>
               Use arrays of objects with claim_value and role. Exact email
               mappings take precedence and the highest matching group role wins.
@@ -262,7 +237,7 @@
           class="mono"
           readonly
           value={query.data.signing_certificate}
-          rows="5"></textarea>
+          rows={5}></textarea>
       </div>{/if}
   </QueryView>
 </section>
@@ -287,10 +262,6 @@
   legend {
     margin-bottom: 0.75rem;
     font-weight: 600;
-  }
-
-  .inline-problem {
-    margin: 0;
   }
 
   .attributes {
