@@ -269,16 +269,10 @@ func (t *fingerprintTransport) checkRedirect(*http.Request, []*http.Request) err
 }
 
 func (t *fingerprintTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if request.URL == nil || request.URL.Opaque != "" || request.URL.Fragment != "" {
-		return nil, errors.New("provider request URL is invalid")
-	}
-	endpoint := *request.URL
-	endpoint.RawQuery = ""
-	endpoint.ForceQuery = false
-	if _, err := t.policy.ValidateEndpoint(endpoint.String()); err != nil {
+	request, err := prepareProviderRequest(t.policy, request)
+	if err != nil {
 		return nil, err
 	}
-	request = request.WithContext(context.WithValue(request.Context(), connectionRequestContextKey{}, request.Context()))
 	if t.retired.Load() {
 		request.Close = true
 	}
