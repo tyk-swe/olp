@@ -145,7 +145,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		_, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		exchange, e := s.kernel.DoPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), AddressMessage: "The Gemini file address could not be resolved.",
 			NotFound: func() *fault.Error {
 				_ = s.store.Tombstone(ctx, res.ID)

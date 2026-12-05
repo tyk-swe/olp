@@ -184,7 +184,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
-		_, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		exchange, e := s.kernel.DoPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
 			NotFound: func() *fault.Error {
 				_ = s.store.Tombstone(ctx, res.ID)
