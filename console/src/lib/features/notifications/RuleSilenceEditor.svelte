@@ -1,6 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import {
     useMutation,
     type ActionFeedback
@@ -125,28 +125,22 @@
     </button>
   {:else}
     <form class="silence-fields" novalidate onsubmit={schedule}>
-      <FormField label="Start (UTC)" error={action.fieldErrors.startsAt}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="datetime-local"
-            required
-            bind:value={startsAt}
-            disabled={disabled || action.busy}
-          />
-        {/snippet}
-      </FormField>
-      <FormField label="End (UTC)" error={action.fieldErrors.endsAt}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="datetime-local"
-            required
-            bind:value={endsAt}
-            disabled={disabled || action.busy}
-          />
-        {/snippet}
-      </FormField>
+      <InputField
+        label="Start (UTC)"
+        error={action.fieldErrors.startsAt}
+        type="datetime-local"
+        required
+        bind:value={startsAt}
+        disabled={disabled || action.busy}
+      />
+      <InputField
+        label="End (UTC)"
+        error={action.fieldErrors.endsAt}
+        type="datetime-local"
+        required
+        bind:value={endsAt}
+        disabled={disabled || action.busy}
+      />
       <div class="page-actions">
         <button
           class="button button-secondary button-sm"

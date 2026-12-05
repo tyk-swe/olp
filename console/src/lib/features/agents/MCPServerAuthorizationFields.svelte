@@ -1,5 +1,6 @@
 <script lang="ts">
-  import FormField from '#lib/components/FormField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ServerDraft, ServerField } from './serverDraft';
   let {
@@ -18,66 +19,55 @@
     grants
   </label>
   {#if draft.oauth}
-    <FormField label="Client ID" error={errors.clientID}>
-      {#snippet control(attributes)}
-        <input {...attributes} required bind:value={draft.clientID} />
-      {/snippet}
-    </FormField>
-    <FormField label="Audience" error={errors.audience}>
-      {#snippet control(attributes)}
-        <input {...attributes} required bind:value={draft.audience} />
-      {/snippet}
-    </FormField>
-    <FormField label="Scopes separated by spaces" error={errors.scopes}>
-      {#snippet control(attributes)}
-        <input {...attributes} required bind:value={draft.scopes} />
-      {/snippet}
-    </FormField>
-    <FormField
+    <InputField
+      label="Client ID"
+      error={errors.clientID}
+      required
+      bind:value={draft.clientID}
+    />
+    <InputField
+      label="Audience"
+      error={errors.audience}
+      required
+      bind:value={draft.audience}
+    />
+    <InputField
+      label="Scopes separated by spaces"
+      error={errors.scopes}
+      required
+      bind:value={draft.scopes}
+    />
+    <InputField
       label="Authorization endpoint"
       error={errors.authorizationEndpoint}
-    >
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="url"
-          bind:value={draft.authorizationEndpoint}
-        />
-      {/snippet}
-    </FormField>
-    <FormField label="Token endpoint" error={errors.tokenEndpoint}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="url"
-          required
-          bind:value={draft.tokenEndpoint}
-        />
-      {/snippet}
-    </FormField>
-    <FormField
+      type="url"
+      bind:value={draft.authorizationEndpoint}
+    />
+    <InputField
+      label="Token endpoint"
+      error={errors.tokenEndpoint}
+      type="url"
+      required
+      bind:value={draft.tokenEndpoint}
+    />
+    <InputField
       label="Device authorization endpoint"
       error={errors.deviceEndpoint}
-    >
-      {#snippet control(attributes)}
-        <input {...attributes} type="url" bind:value={draft.deviceEndpoint} />
-      {/snippet}
-    </FormField>
-    <FormField label="Entra delegated issuer" error={errors.entraIssuer}>
-      {#snippet control(attributes)}
-        <input {...attributes} bind:value={draft.entraIssuer} />
-      {/snippet}
-    </FormField>
-    <FormField label="Entra client secret" error={errors.entraSecret}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="password"
-          autocomplete="new-password"
-          bind:value={draft.entraSecret}
-        />
-      {/snippet}
-    </FormField>
+      type="url"
+      bind:value={draft.deviceEndpoint}
+    />
+    <InputField
+      label="Entra delegated issuer"
+      error={errors.entraIssuer}
+      bind:value={draft.entraIssuer}
+    />
+    <InputField
+      label="Entra client secret"
+      error={errors.entraSecret}
+      type="password"
+      autocomplete="new-password"
+      bind:value={draft.entraSecret}
+    />
   {/if}
 </fieldset>
 <fieldset>
@@ -86,28 +76,25 @@
     <input type="checkbox" bind:checked={draft.delegation} />Enable delegation
   </label>
   {#if draft.delegation}
-    <FormField label="Issuer" error={errors.delegationIssuer}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="url"
-          required
-          bind:value={draft.delegationIssuer}
-        />
-      {/snippet}
-    </FormField>
-    <FormField label="Audience" error={errors.delegationAudience}>
-      {#snippet control(attributes)}
-        <input {...attributes} required bind:value={draft.delegationAudience} />
-      {/snippet}
-    </FormField>
-    <FormField label="PKCS8 Ed25519 private key" error={errors.privateKey} full>
-      {#snippet control(attributes)}
-        <textarea
-          {...attributes}
-          autocomplete="off"
-          bind:value={draft.privateKey}></textarea>
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Issuer"
+      error={errors.delegationIssuer}
+      type="url"
+      required
+      bind:value={draft.delegationIssuer}
+    />
+    <InputField
+      label="Audience"
+      error={errors.delegationAudience}
+      required
+      bind:value={draft.delegationAudience}
+    />
+    <TextareaField
+      label="PKCS8 Ed25519 private key"
+      error={errors.privateKey}
+      full
+      autocomplete="off"
+      bind:value={draft.privateKey}
+    />
   {/if}
 </fieldset>

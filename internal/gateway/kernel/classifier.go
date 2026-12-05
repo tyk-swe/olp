@@ -14,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/operationregistry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -170,9 +169,7 @@ func (s *Server) predict(ctx context.Context, x *Call, slug, text string) (class
 	if e := s.admitClassifier(ctx, x); e != nil {
 		return failed, &Outcome{Err: e}
 	}
-	result := runAttempts(ctx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(ctx context.Context, a routing.Attempt, p *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-		return s.unaryAttempt(ctx, x, a, p, slot, fact)
-	}})
+	result := s.runUnaryAttempts(ctx, x)
 	if result.err != nil {
 		return failed, &Outcome{Err: result.err, Committed: result.committed, Cancelled: result.cancelled}
 	}

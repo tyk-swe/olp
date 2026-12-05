@@ -1,6 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -127,16 +128,18 @@
   </Callout>
 {/if}
 <form novalidate onsubmit={save}>
-  <FormField label="Project" error={saveAction.fieldErrors.projectId}>
-    {#snippet control(attributes)}
-      <select {...attributes} name="project_id" required bind:value={projectID}>
-        <option value="">Choose a project</option>
-        {#each writableProjects as project (project.id)}
-          <option value={project.id}>{project.name}</option>
-        {/each}
-      </select>
-    {/snippet}
-  </FormField>
+  <SelectField
+    label="Project"
+    error={saveAction.fieldErrors.projectId}
+    name="project_id"
+    required
+    bind:value={projectID}
+  >
+    <option value="">Choose a project</option>
+    {#each writableProjects as project (project.id)}
+      <option value={project.id}>{project.name}</option>
+    {/each}
+  </SelectField>
   <fieldset>
     <legend>Filters</legend>
     <div class="form-grid">

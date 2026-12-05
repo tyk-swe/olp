@@ -1,5 +1,7 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { stateTitle } from '#lib/format.js';
   import PriceFields from './PriceFields.svelte';
@@ -39,18 +41,15 @@
 
 <form class="revision-form" novalidate onsubmit={onSubmit}>
   <div class="form-grid">
-    <FormField label="Markup" error={fieldErrors.markup}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          bind:value={draft.markup}
-          inputmode="decimal"
-          placeholder="1.25"
-          required
-          disabled={!canEdit}
-        />
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Markup"
+      error={fieldErrors.markup}
+      bind:value={draft.markup}
+      inputmode="decimal"
+      placeholder="1.25"
+      required
+      disabled={!canEdit}
+    />
     <FormField label="Effective at" error={fieldErrors.effectiveAt}>
       {#snippet control(attributes)}
         <input
@@ -100,16 +99,13 @@
               </option>{/each}
           </select>
         </div>
-        <FormField label="Model" error={fieldErrors[`model-${index}`]}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              bind:value={row.model}
-              required
-              disabled={!canEdit}
-            />
-          {/snippet}
-        </FormField>
+        <InputField
+          label="Model"
+          error={fieldErrors[`model-${index}`]}
+          bind:value={row.model}
+          required
+          disabled={!canEdit}
+        />
         <div class="form-field">
           <label for={`card-operation-${index}`}>Operation</label><select
             id={`card-operation-${index}`}
@@ -150,14 +146,7 @@
   >
     Add explicit price
   </button>
-  {#if error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {error}
-    </p>{/if}
+  <FormErrorSummary message={error} />
   <div class="form-actions">
     <button
       class="button button-primary"

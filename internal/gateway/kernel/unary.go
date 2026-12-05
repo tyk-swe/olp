@@ -27,6 +27,12 @@ type unaryCall struct {
 	route, surface string
 }
 
+func (s *Server) runUnaryAttempts(ctx context.Context, x *Call) attemptOutcome[unary.Result] {
+	return runAttempts(ctx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
+		return s.unaryAttempt(ctx, x, attempt, provider, slot, fact)
+	}})
+}
+
 func (x *Call) OperationName() string {
 	if x.operationOverride != "" {
 		return x.operationOverride

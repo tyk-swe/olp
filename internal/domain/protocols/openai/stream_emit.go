@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/jsonshape"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -192,104 +193,24 @@ func responseDetailValue(usageVal oif.Value, parent, name string) (*int64, error
 	return &n, nil
 }
 
-func sortedMemberOrder(root oif.Value, buf []int) []int {
-	n := root.Len()
-	var order []int
-	if n <= len(buf) {
-		order = buf[:n]
-	} else {
-		order = make([]int, n)
-	}
-	for i := range n {
-		order[i] = i
-	}
-	for i := 1; i < n; i++ {
-		cur := order[i]
-		curName, _, _, _, _, _ := root.MemberEntry(cur)
-		j := i - 1
-		for j >= 0 {
-			prevName, _, _, _, _, _ := root.MemberEntry(order[j])
-			if prevName <= curName {
-				break
-			}
-			order[j+1] = order[j]
-			j--
-		}
-		order[j+1] = cur
-	}
-	return order
-}
-
 func spliceChatFrame(raw string, root oif.Value, quotedRoute string, dropUsage bool) []byte {
 	hasNewline := strings.IndexByte(raw, '\n') >= 0 || strings.IndexByte(raw, '\r') >= 0
-	buf := emitSortedObject(raw, root, "model", quotedRoute, false, dropUsage, true)
-	if !hasNewline {
-		return buf
+	drop := ""
+	if dropUsage {
+		drop = "usage"
 	}
-	return compactSSEData(buf[6 : len(buf)-2])
+	body := jsonshape.Sorted(raw, root, "model", quotedRoute, false, drop)
+	if hasNewline {
+		return compactSSEData(body)
+	}
+	out := make([]byte, 0, len(body)+8)
+	out = append(out, "data: "...)
+	out = append(out, body...)
+	return append(out, '\n', '\n')
 }
 
 func spliceModelBody(raw string, root oif.Value, quotedRoute string, setIfAbsent bool) []byte {
-	return emitSortedObject(raw, root, "model", quotedRoute, setIfAbsent, false, false)
-}
-
-func emitSortedObject(raw string, root oif.Value, replaceKey, replacement string, setIfAbsent, dropUsage, sseWrap bool) []byte {
-	var stack [16]int
-	order := sortedMemberOrder(root, stack[:])
-	extra := len(replacement) + 16
-	if sseWrap {
-		extra += 8
-	}
-	out := make([]byte, 0, len(raw)+extra)
-	if sseWrap {
-		out = append(out, "data: "...)
-	}
-	out = append(out, '{')
-	first := true
-	inserted := !setIfAbsent
-	for _, idx := range order {
-		name, keyStart, keyEnd, valStart, valEnd, _ := root.MemberEntry(idx)
-		if dropUsage && name == "usage" {
-			continue
-		}
-		if !inserted && name > replaceKey {
-			if !first {
-				out = append(out, ',')
-			}
-			first = false
-			out = append(out, '"')
-			out = append(out, replaceKey...)
-			out = append(out, `":`...)
-			out = append(out, replacement...)
-			inserted = true
-		}
-		if !first {
-			out = append(out, ',')
-		}
-		first = false
-		out = append(out, raw[keyStart:keyEnd]...)
-		out = append(out, ':')
-		if name == replaceKey {
-			out = append(out, replacement...)
-			inserted = true
-		} else {
-			out = append(out, raw[valStart:valEnd]...)
-		}
-	}
-	if !inserted {
-		if !first {
-			out = append(out, ',')
-		}
-		out = append(out, '"')
-		out = append(out, replaceKey...)
-		out = append(out, `":`...)
-		out = append(out, replacement...)
-	}
-	out = append(out, '}')
-	if sseWrap {
-		out = append(out, '\n', '\n')
-	}
-	return out
+	return jsonshape.Sorted(raw, root, "model", quotedRoute, setIfAbsent, "")
 }
 
 func compactSSEData(raw []byte) []byte {

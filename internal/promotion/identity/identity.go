@@ -111,17 +111,6 @@ func Planner(d Desired) promotion.Planner {
 	}
 }
 
-func action(exists, same bool) contract.ConfigurationPlanItemAction {
-	switch {
-	case !exists:
-		return contract.ConfigurationPlanItemActionCreate
-	case same:
-		return contract.ConfigurationPlanItemActionReuse
-	default:
-		return contract.ConfigurationPlanItemActionReplace
-	}
-}
-
 func listed[T any](items []T) nullable.Nullable[[]T] {
 	if len(items) == 0 {
 		return nullable.Nullable[[]T]{}

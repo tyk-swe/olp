@@ -27,15 +27,7 @@ func Planner(desired []Publication, names promotion.Names, bindings promotion.Bi
 		return promotion.Planner{}
 	}
 	return promotion.Planner{
-		Claims: slices.Collect(func(yield func(promotion.Claim) bool) {
-			for _, publication := range desired {
-				for _, ref := range publication.refs() {
-					if !yield(promotion.Claim{Ref: ref, Accept: promotion.AcceptBearer}) {
-						return
-					}
-				}
-			}
-		}),
+		Claims: promotion.BearerClaims(promotion.ConcatMap(desired, Publication.refs)),
 		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
 			directory, err := project.ReadDirectory(ctx, q)
 			if err != nil {
@@ -64,15 +56,10 @@ func planPublication(ctx context.Context, q database.Queryer, names promotion.Na
 		return nil, err
 	}
 	credentials := publication.Kind.bearers()
-	unbound := slices.Collect(func(yield func(promotion.Item) bool) {
-		for index, slot := range []slot{{credentials.Credential, &publication.Draft, draftOf(current)}, {credentials.PublishedCredential, publication.Published, previous}} {
-			if index == 1 && credentials.shared() {
-				continue
-			}
-			if slot.ref != nil && bindings[*slot.ref] == nil && !reusableCredential(slot.prior, slot.desired) && !yield(promotion.Blocker(kind, key, "Supply the destination agent bearer credential binding for the declared definition.")) {
-				return
-			}
-		}
+	unbound := promotion.ConcatMapIndex([]slot{{credentials.Credential, &publication.Draft, draftOf(current)}, {credentials.PublishedCredential, publication.Published, previous}}, func(index int, slot slot) []promotion.Item {
+		required := index != 1 || !credentials.shared()
+		missing := slot.ref != nil && bindings[*slot.ref] == nil && !reusableCredential(slot.prior, slot.desired)
+		return promotion.When(required && missing, promotion.Blocker(kind, key, "Supply the destination agent bearer credential binding for the declared definition."))
 	})
 	blocked, err := referencesBlocked(ctx, q, publication, current, referenceProject(projectID, present))
 	if err != nil {

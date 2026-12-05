@@ -1,6 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
@@ -215,45 +215,33 @@
       {#if message || accept.error}
         <Callout tone="danger">{message || accept.error}</Callout>
       {/if}
-      <FormField label="Display name" error={errors.displayName}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            autocomplete="name"
-            maxlength="100"
-            bind:value={values.displayName}
-            disabled={accept.busy}
-          />
-        {/snippet}
-      </FormField>
-      <FormField
+      <InputField
+        label="Display name"
+        error={errors.displayName}
+        autocomplete="name"
+        maxlength={100}
+        bind:value={values.displayName}
+        disabled={accept.busy}
+      />
+      <InputField
         label="Password"
         error={errors.password}
         hint={PASSWORD_TOO_SHORT}
-      >
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="password"
-            autocomplete="new-password"
-            minlength={PASSWORD_MIN_LENGTH}
-            maxlength={PASSWORD_MAX_LENGTH}
-            bind:value={values.password}
-            disabled={accept.busy}
-          />
-        {/snippet}
-      </FormField>
-      <FormField label="Confirm password" error={errors.confirmPassword}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="password"
-            autocomplete="new-password"
-            bind:value={values.confirmPassword}
-            disabled={accept.busy}
-          />
-        {/snippet}
-      </FormField>
+        type="password"
+        autocomplete="new-password"
+        minlength={PASSWORD_MIN_LENGTH}
+        maxlength={PASSWORD_MAX_LENGTH}
+        bind:value={values.password}
+        disabled={accept.busy}
+      />
+      <InputField
+        label="Confirm password"
+        error={errors.confirmPassword}
+        type="password"
+        autocomplete="new-password"
+        bind:value={values.confirmPassword}
+        disabled={accept.busy}
+      />
 
       <button
         class="button button-primary"

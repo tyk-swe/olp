@@ -2,7 +2,8 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -239,43 +240,34 @@
     <form onsubmit={run}>
       <fieldset disabled={action.busy}>
         <div class="resource-fields">
-          <FormField label="Resource family" error={undefined}>
-            {#snippet control(attributes)}
-              <select
-                {...attributes}
-                bind:value={operation}
-                onchange={selectEndpoint}
-              >
-                {#each operations as value (value)}<option {value}>
-                    {stateTitle(value)}
-                  </option>{/each}
-              </select>
-            {/snippet}
-          </FormField>
-          <FormField label="Action" error={undefined}>
-            {#snippet control(attributes)}
-              <select
-                {...attributes}
-                bind:value={endpointKey}
-                onchange={selectEndpoint}
-              >
-                {#each available as item (key(item))}<option value={key(item)}>
-                    {stateTitle(item.action)} · {item.kind.replaceAll('_', ' ')} ({item.surface})
-                  </option>{/each}
-              </select>
-            {/snippet}
-          </FormField>
-          <FormField label="Inference API key" error={undefined}>
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                type="password"
-                autocomplete="off"
-                bind:value={apiKey}
-                required
-              />
-            {/snippet}
-          </FormField>
+          <SelectField
+            label="Resource family"
+            error={undefined}
+            bind:value={operation}
+            onchange={selectEndpoint}
+          >
+            {#each operations as value (value)}<option {value}>
+                {stateTitle(value)}
+              </option>{/each}
+          </SelectField>
+          <SelectField
+            label="Action"
+            error={undefined}
+            bind:value={endpointKey}
+            onchange={selectEndpoint}
+          >
+            {#each available as item (key(item))}<option value={key(item)}>
+                {stateTitle(item.action)} · {item.kind.replaceAll('_', ' ')} ({item.surface})
+              </option>{/each}
+          </SelectField>
+          <InputField
+            label="Inference API key"
+            error={undefined}
+            type="password"
+            autocomplete="off"
+            bind:value={apiKey}
+            required
+          />
         </div>
         {#if endpoint}
           <NativeResourceFields

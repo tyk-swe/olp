@@ -1,9 +1,11 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { providerOptions } from '#lib/domain/providers/providerOptions.js';
@@ -111,40 +113,32 @@
     </ReadOnlyNote>{/if}
   <form class="card stack-card" novalidate onsubmit={addDiscount}>
     <div class="form-grid">
-      <FormField label="Provider kind" error={create.fieldErrors.providerKind}>
-        {#snippet control(attributes)}
-          <select
-            {...attributes}
-            bind:value={draft.providerKind}
-            disabled={!canEdit ||
-              providerKinds.isPending ||
-              providerKinds.isError}
+      <SelectField
+        label="Provider kind"
+        error={create.fieldErrors.providerKind}
+        bind:value={draft.providerKind}
+        disabled={!canEdit || providerKinds.isPending || providerKinds.isError}
+      >
+        {#each providerKinds.data ?? [] as option (option.kind)}<option
+            value={option.kind}
           >
-            {#each providerKinds.data ?? [] as option (option.kind)}<option
-                value={option.kind}
-              >
-                {option.label}
-              </option>{/each}
-          </select>
-        {/snippet}
-      </FormField>
-      <FormField label="Vendor scope" error={create.fieldErrors.vendorId}>
-        {#snippet control(attributes)}
-          <select
-            {...attributes}
-            bind:value={draft.vendorId}
-            disabled={!canEdit}
+            {option.label}
+          </option>{/each}
+      </SelectField>
+      <SelectField
+        label="Vendor scope"
+        error={create.fieldErrors.vendorId}
+        bind:value={draft.vendorId}
+        disabled={!canEdit}
+      >
+        <option value="">
+          All vendors using this connector
+        </option>{#each (providerVendors.data ?? []).filter((vendor) => vendor.connector === draft.providerKind) as vendor (vendor.id)}<option
+            value={vendor.id}
           >
-            <option value="">
-              All vendors using this connector
-            </option>{#each (providerVendors.data ?? []).filter((vendor) => vendor.connector === draft.providerKind) as vendor (vendor.id)}<option
-                value={vendor.id}
-              >
-                {vendor.name}
-              </option>{/each}
-          </select>
-        {/snippet}
-      </FormField>
+            {vendor.name}
+          </option>{/each}
+      </SelectField>
       <FormField label="Provider" error={create.fieldErrors.providerId}>
         {#snippet control(attributes)}
           <EntityPicker
@@ -189,14 +183,7 @@
         {/snippet}
       </FormField>
     </div>
-    {#if create.error}<p
-        class="inline-problem"
-        role="alert"
-        tabindex="-1"
-        data-error-summary
-      >
-        {create.error}
-      </p>{/if}
+    <FormErrorSummary message={create.error} />
     <button
       class="button button-primary"
       type="submit"

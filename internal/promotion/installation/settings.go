@@ -77,12 +77,8 @@ func parseTimeZone(value nullable.Nullable[string]) (*string, error) {
 }
 
 func parseBudget(value nullable.Nullable[contract.BudgetPolicy]) (*keyauthority.BudgetPolicy, error) {
-	budget, ok := promotion.Present(value)
-	if !ok {
-		return nil, nil
-	}
-	policy, err := promotion.Convert[keyauthority.BudgetPolicy](budget)
-	if err != nil {
+	policy, err := promotion.ConvertPresent[keyauthority.BudgetPolicy](value)
+	if err != nil || policy == nil {
 		return nil, err
 	}
 	normalized, err := policy.Normalized()

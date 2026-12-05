@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,15 +22,11 @@ type group struct {
 }
 
 func groupsOf(entries []contract.ConfigurationProjectEntry) []group {
-	return slices.Concat(promotion.Map(entries, func(entry contract.ConfigurationProjectEntry) []group {
-		return slices.Collect(func(yield func(group) bool) {
-			for _, members := range entry.RouteGroups.GetOrEmpty() {
-				if !yield(group{project: strings.TrimSpace(entry.Name), members: members}) {
-					return
-				}
-			}
+	return promotion.ConcatMap(entries, func(entry contract.ConfigurationProjectEntry) []group {
+		return promotion.Map(slices.Collect(maps.Values(entry.RouteGroups.GetOrEmpty())), func(members []string) group {
+			return group{project: strings.TrimSpace(entry.Name), members: members}
 		})
-	})...)
+	})
 }
 
 func checkGroups(ctx context.Context, q database.Queryer, directory promotion.Directory, groups []group) error {

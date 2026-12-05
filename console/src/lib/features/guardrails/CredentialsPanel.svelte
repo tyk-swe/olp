@@ -1,7 +1,10 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -127,38 +130,35 @@
   </QueryView>
   {#if access.allows('POST /api/v1/guardrail-credentials')}
     <form class="card form-card" onsubmit={submit}>
-      <FormField label="Project" error={undefined}>
-        {#snippet control(attributes)}
-          <select
-            {...attributes}
-            required
-            bind:value={draft.project}
-            disabled={Boolean(projectID)}
-          >
-            <option value="">
-              Choose project
-            </option>{#each projects as item (item.id)}<option value={item.id}>
-                {item.name}
-              </option>{/each}
-          </select>
-        {/snippet}
-      </FormField>
-      <FormField label="New credential name" error={undefined}>
-        {#snippet control(attributes)}
-          <input {...attributes} required bind:value={draft.name} />
-        {/snippet}
-      </FormField>
-      <FormField label="Secret fields as JSON" error={errors.secret} full>
-        {#snippet control(attributes)}
-          <textarea
-            {...attributes}
-            class="mono"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            bind:value={draft.secret}></textarea>
-        {/snippet}
-      </FormField>
+      <SelectField
+        label="Project"
+        error={undefined}
+        required
+        bind:value={draft.project}
+        disabled={Boolean(projectID)}
+      >
+        <option value="">
+          Choose project
+        </option>{#each projects as item (item.id)}<option value={item.id}>
+            {item.name}
+          </option>{/each}
+      </SelectField>
+      <InputField
+        label="New credential name"
+        error={undefined}
+        required
+        bind:value={draft.name}
+      />
+      <TextareaField
+        label="Secret fields as JSON"
+        error={errors.secret}
+        full
+        class="mono"
+        required
+        autocomplete="off"
+        spellcheck="false"
+        bind:value={draft.secret}
+      />
       <div class="page-actions">
         <button
           class={['button', projectID ? 'button-secondary' : 'button-primary']}
@@ -168,14 +168,7 @@
           Create credential
         </button>
       </div>
-      {#if action.error}<p
-          class="inline-problem"
-          role="alert"
-          tabindex="-1"
-          data-error-summary
-        >
-          {action.error}
-        </p>{/if}
+      <FormErrorSummary message={action.error} />
     </form>
   {/if}
 </section>

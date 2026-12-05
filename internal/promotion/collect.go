@@ -48,6 +48,14 @@ func MapIndex[T, U any](values []T, convert func(int, T) U) []U {
 	})
 }
 
+func ConcatMap[T, U any](values []T, convert func(T) []U) []U {
+	return slices.Concat(Map(values, convert)...)
+}
+
+func ConcatMapIndex[T, U any](values []T, convert func(int, T) []U) []U {
+	return slices.Concat(MapIndex(values, convert)...)
+}
+
 func Filter[T any](values []T, keep func(T) bool) []T {
 	return slices.AppendSeq([]T{}, func(yield func(T) bool) {
 		for _, value := range values {
@@ -56,6 +64,10 @@ func Filter[T any](values []T, keep func(T) bool) []T {
 			}
 		}
 	})
+}
+
+func Compact[T any](values []*T) []T {
+	return Map(Filter(values, func(value *T) bool { return value != nil }), func(value *T) T { return *value })
 }
 
 func PointerIf[T any](value T, present bool) *T {
@@ -110,6 +122,17 @@ func EveryIndex[T any](values []T, check func(int, T) error) error {
 
 func Index[T any, K comparable](values []T, key func(T) K) map[K]T {
 	return Associate(values, func(value T) (K, T) { return key(value), value })
+}
+
+func AssociateIndex[T any, K comparable, V any](values []T, entry func(int, T) (K, V)) map[K]V {
+	return maps.Collect(func(yield func(K, V) bool) {
+		for i, value := range values {
+			key, mapped := entry(i, value)
+			if !yield(key, mapped) {
+				return
+			}
+		}
+	})
 }
 
 func Associate[T any, K comparable, V any](values []T, entry func(T) (K, V)) map[K]V {

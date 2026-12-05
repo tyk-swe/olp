@@ -1,6 +1,7 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -227,16 +228,13 @@
       {/if}
     </form>
     {#if current}<div class="revision-lookup">
-        <FormField label="Revision ID" error={undefined}>
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              class="mono"
-              bind:value={revision}
-              disabled={busy}
-            />
-          {/snippet}
-        </FormField>
+        <InputField
+          label="Revision ID"
+          error={undefined}
+          class="mono"
+          bind:value={revision}
+          disabled={busy}
+        />
         <button
           class="button button-secondary"
           type="button"
@@ -250,14 +248,7 @@
   {#if busy}<p class="inline-status" role="status">
       Waiting for the binding operation…
     </p>{/if}
-  {#if error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {error}
-    </p>{/if}
+  <FormErrorSummary message={error} />
   {#if inspected}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete revision.) -->
     <pre

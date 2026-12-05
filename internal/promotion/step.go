@@ -73,6 +73,17 @@ func WithFieldPrefix(err error, prefix string) error {
 	return err
 }
 
+func ChangeAction(exists, same bool) contract.ConfigurationPlanItemAction {
+	switch {
+	case !exists:
+		return contract.ConfigurationPlanItemActionCreate
+	case same:
+		return contract.ConfigurationPlanItemActionReuse
+	default:
+		return contract.ConfigurationPlanItemActionReplace
+	}
+}
+
 func UnknownProject(name string) error {
 	return problem.Fail(http.StatusConflict, "project_unknown", "Project "+name+" is not in the destination.")
 }

@@ -1,6 +1,7 @@
 <script lang="ts" generics="Values extends ProviderEditValues">
   import { createQuery } from '@tanstack/svelte-query';
   import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from './wizard/connectionValidation';
   import { listProviderProfiles } from './providerProfiles';
@@ -111,17 +112,14 @@
   }
 </script>
 
-<FormField label="Provider name" error={errors.name}>
-  {#snippet control(attributes)}
-    <input
-      {...attributes}
-      bind:value={values.name}
-      oninput={onChange}
-      disabled={fieldsDisabled}
-      required
-    />
-  {/snippet}
-</FormField>
+<InputField
+  label="Provider name"
+  error={errors.name}
+  bind:value={values.name}
+  oninput={onChange}
+  disabled={fieldsDisabled}
+  required
+/>
 <FormField label="Authentication" error={errors.authMode}>
   {#snippet control(attributes)}
     {#if authEditable || values.profileId}
@@ -176,25 +174,19 @@
 </div>
 <!-- A plugin provider's endpoint is its profile's address, which the server sets. -->
 {#if showsEndpoint(values, spec)}
-  <FormField
+  <InputField
     label={spec.kind === 'azure_openai'
       ? 'Azure resource endpoint'
       : 'Endpoint'}
     error={errors.endpoint}
     full
-  >
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="url"
-        bind:value={values.endpoint}
-        oninput={onChange}
-        readonly={endpointReadonly}
-        disabled={fieldsDisabled}
-        required={hasCustomEndpoint(spec)}
-      />
-    {/snippet}
-  </FormField>
+    type="url"
+    bind:value={values.endpoint}
+    oninput={onChange}
+    readonly={endpointReadonly}
+    disabled={fieldsDisabled}
+    required={hasCustomEndpoint(spec)}
+  />
 {/if}
 {#if hasApiVersion(spec)}
   <FormField label="API version" error={errors.apiVersion}>
@@ -220,30 +212,24 @@
   </FormField>
 {/if}
 {#if hasCloudRegion(spec)}
-  <FormField label="Cloud region" error={errors.cloudRegion}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        bind:value={values.cloudRegion}
-        oninput={onChange}
-        disabled={fieldsDisabled}
-        required
-      />
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Cloud region"
+    error={errors.cloudRegion}
+    bind:value={values.cloudRegion}
+    oninput={onChange}
+    disabled={fieldsDisabled}
+    required
+  />
 {/if}
 {#if hasCloudProject(spec)}
-  <FormField label="Cloud project" error={errors.cloudProject}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        bind:value={values.cloudProject}
-        oninput={onChange}
-        disabled={fieldsDisabled}
-        required
-      />
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Cloud project"
+    error={errors.cloudProject}
+    bind:value={values.cloudProject}
+    oninput={onChange}
+    disabled={fieldsDisabled}
+    required
+  />
 {/if}
 {#if batchStorageProfile}
   <div class="form-field full">
@@ -299,7 +285,7 @@
       oninput={(event) => setDocumentPrefixes(event.currentTarget.value)}
       disabled={fieldsDisabled}
       placeholder="gs://bucket/documents/"
-      rows="3"></textarea>
+      rows={3}></textarea>
     <small>
       One GCS prefix per line. Native document locations outside these prefixes
       are refused, and an empty list grants no document locations. Inline
@@ -309,15 +295,12 @@
   </div>
 {/if}
 {#if hasDeployment(spec)}
-  <FormField label="Cloud deployment" error={errors.deployment}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        bind:value={values.deployment}
-        oninput={onChange}
-        disabled={fieldsDisabled}
-        required={!v1}
-      />
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Cloud deployment"
+    error={errors.deployment}
+    bind:value={values.deployment}
+    oninput={onChange}
+    disabled={fieldsDisabled}
+    required={!v1}
+  />
 {/if}

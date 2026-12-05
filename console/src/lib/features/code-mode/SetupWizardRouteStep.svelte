@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import type { CodePool } from './api';
   import { poolKindLabels } from './presentation';
@@ -48,22 +49,16 @@
 </script>
 
 <div class="wizard-body">
-  <FormField
+  <InputField
     label="Route slug"
     hint={`Clients connect to /code/${routeSlug.trim() || 'your-slug'}`}
     error={undefined}
     full
-  >
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="text"
-        bind:value={routeSlug}
-        maxlength="100"
-        disabled={busy || slugLocked}
-      />
-    {/snippet}
-  </FormField>
+    type="text"
+    bind:value={routeSlug}
+    maxlength={100}
+    disabled={busy || slugLocked}
+  />
 
   {#if existingPools.length > 0 && canReusePool}
     <div class="mode-switch">
@@ -96,47 +91,39 @@
   {/if}
 
   {#if poolMode === 'existing' && canReusePool}
-    <FormField label="Account pool" error={undefined} full>
-      {#snippet control(attributes)}
-        <select
-          {...attributes}
-          bind:value={selectedPoolId}
-          disabled={busy || publishPending}
-        >
-          {#each existingPools as pool (pool.id)}
-            <option value={pool.id}>
-              {pool.name} · {poolKindLabels[pool.kind]}
-            </option>
-          {/each}
-        </select>
-      {/snippet}
-    </FormField>
+    <SelectField
+      label="Account pool"
+      error={undefined}
+      full
+      bind:value={selectedPoolId}
+      disabled={busy || publishPending}
+    >
+      {#each existingPools as pool (pool.id)}
+        <option value={pool.id}>
+          {pool.name} · {poolKindLabels[pool.kind]}
+        </option>
+      {/each}
+    </SelectField>
   {:else}
     <div class="pool-row">
-      <FormField label="Pool name" error={undefined}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="text"
-            bind:value={poolName}
-            maxlength="100"
-            disabled={busy || publishPending}
-          />
-        {/snippet}
-      </FormField>
-      <FormField label="Pool access" error={undefined}>
-        {#snippet control(attributes)}
-          <select
-            {...attributes}
-            bind:value={poolKind}
-            disabled={busy || poolKindLocked || publishPending}
-            onchange={() => (keyIds = [])}
-          >
-            <option value="personal">Personal (your keys)</option>
-            <option value="shared">Shared (selected project keys)</option>
-          </select>
-        {/snippet}
-      </FormField>
+      <InputField
+        label="Pool name"
+        error={undefined}
+        type="text"
+        bind:value={poolName}
+        maxlength={100}
+        disabled={busy || publishPending}
+      />
+      <SelectField
+        label="Pool access"
+        error={undefined}
+        bind:value={poolKind}
+        disabled={busy || poolKindLocked || publishPending}
+        onchange={() => (keyIds = [])}
+      >
+        <option value="personal">Personal (your keys)</option>
+        <option value="shared">Shared (selected project keys)</option>
+      </SelectField>
     </div>
 
     <fieldset class="keys-fieldset">

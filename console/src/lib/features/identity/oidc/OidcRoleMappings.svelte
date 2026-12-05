@@ -1,5 +1,5 @@
 <script lang="ts">
-  import FormField from '#lib/components/FormField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { OidcField } from './oidcDraft';
@@ -31,26 +31,22 @@
     One mapping per line in <code>claim-value=role</code> form. Email mappings take
     precedence over group mappings and the default.
   </p>
-  <FormField label="Email mappings" error={errors.emailMappings}>
-    {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        class="mono"
-        bind:value={emailMappings}
-        disabled={!canManage}
-        placeholder="owner@example.com=owner"></textarea>
-    {/snippet}
-  </FormField>
-  <FormField label="Group mappings" error={errors.groupMappings}>
-    {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        class="mono"
-        bind:value={groupMappings}
-        disabled={!canManage}
-        placeholder="platform-team=operator"></textarea>
-    {/snippet}
-  </FormField>
+  <TextareaField
+    label="Email mappings"
+    error={errors.emailMappings}
+    class="mono"
+    bind:value={emailMappings}
+    disabled={!canManage}
+    placeholder="owner@example.com=owner"
+  />
+  <TextareaField
+    label="Group mappings"
+    error={errors.groupMappings}
+    class="mono"
+    bind:value={groupMappings}
+    disabled={!canManage}
+    placeholder="platform-team=operator"
+  />
   {#if !oidcEnabled}
     <ReadOnlyNote role={undefined}>
       Save with OIDC enabled before linking your identity.

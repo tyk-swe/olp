@@ -3,7 +3,6 @@ package code
 import (
 	"cmp"
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -79,11 +78,11 @@ func parseCode(document contract.ConfigurationCode, names promotion.Names, deps 
 	if len(slices.Compact(slices.Sorted(slices.Values(ids)))) != len(ids) {
 		return Code{}, problem.Invalid("code", "Use distinct artifact resource references.")
 	}
-	accounts, err := promotion.TryMapIndex(accountEntries, func(_ int, e contract.ConfigurationCodeAccount) (Account, error) { return parseAccount(e) })
+	accounts, err := promotion.TryMap(accountEntries, parseAccount)
 	if err != nil {
 		return Code{}, err
 	}
-	pools, err := promotion.TryMapIndex(poolEntries, func(_ int, e contract.ConfigurationCodePool) (Pool, error) { return parsePool(e, accounts) })
+	pools, err := promotion.TryMap(poolEntries, func(e contract.ConfigurationCodePool) (Pool, error) { return parsePool(e, accounts) })
 	if err != nil {
 		return Code{}, err
 	}
@@ -93,7 +92,7 @@ func parseCode(document contract.ConfigurationCode, names promotion.Names, deps 
 	if err != nil {
 		return Code{}, err
 	}
-	budgets, err := promotion.TryMapIndex(budgetEntries, func(_ int, e contract.ConfigurationCodeBudget) (Budget, error) { return parseBudget(e, routes) })
+	budgets, err := promotion.TryMap(budgetEntries, func(e contract.ConfigurationCodeBudget) (Budget, error) { return parseBudget(e, routes) })
 	if err != nil {
 		return Code{}, err
 	}
@@ -183,13 +182,7 @@ func Applier(desired Desired, deps provider.Deps) promotion.Applier {
 		if err != nil {
 			return err
 		}
-		pending := slices.Collect(func(yield func(change) bool) {
-			for _, c := range changes {
-				if c.item.Action != contract.ConfigurationPlanItemActionNoop && !yield(c) {
-					return
-				}
-			}
-		})
+		pending := promotion.Filter(changes, func(c change) bool { return c.item.Action != contract.ConfigurationPlanItemActionNoop })
 		for _, c := range pending {
 			if err := c.write(ctx, tx, p); err != nil {
 				return err
@@ -235,19 +228,19 @@ func plan(ctx context.Context, q database.Queryer, desired Desired, deps provide
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := promotion.TryMapIndex(r.accounts, func(_ int, a resolved[codeaccounts.Input]) (change, error) { return accountChange(ctx, q, a) })
+	accounts, err := promotion.TryMap(r.accounts, func(a resolved[codeaccounts.Input]) (change, error) { return accountChange(ctx, q, a) })
 	if err != nil {
 		return nil, err
 	}
-	pools, err := promotion.TryMapIndex(r.pools, func(_ int, p resolved[codeadmin.PoolInput]) (change, error) { return poolChange(ctx, q, p) })
+	pools, err := promotion.TryMap(r.pools, func(p resolved[codeadmin.PoolInput]) (change, error) { return poolChange(ctx, q, p) })
 	if err != nil {
 		return nil, err
 	}
-	routes, err := promotion.TryMapIndex(r.routes, func(_ int, route resolved[routeInput]) (change, error) { return routeChange(ctx, q, route) })
+	routes, err := promotion.TryMap(r.routes, func(route resolved[routeInput]) (change, error) { return routeChange(ctx, q, route) })
 	if err != nil {
 		return nil, err
 	}
-	budgets, err := promotion.TryMapIndex(r.budgets, func(_ int, b resolved[codeadmin.BudgetInput]) (change, error) { return budgetChange(ctx, q, b) })
+	budgets, err := promotion.TryMap(r.budgets, func(b resolved[codeadmin.BudgetInput]) (change, error) { return budgetChange(ctx, q, b) })
 	if err != nil {
 		return nil, err
 	}
@@ -255,24 +248,24 @@ func plan(ctx context.Context, q database.Queryer, desired Desired, deps provide
 }
 
 func resolve(ctx context.Context, q database.Queryer, desired Desired, directory promotion.Directory, deps provider.Deps) (resolution, error) {
-	accounts, err := promotion.TryMapIndex(desired.Code.Accounts, func(_ int, a Account) (resolved[codeaccounts.Input], error) {
+	accounts, err := promotion.TryMap(desired.Code.Accounts, func(a Account) (resolved[codeaccounts.Input], error) {
 		return resolveAccount(ctx, q, a, directory, desired.bindings.credentials)
 	})
 	if err != nil {
 		return resolution{}, err
 	}
-	pools, err := promotion.TryMapIndex(desired.Code.Pools, func(_ int, p Pool) (resolved[codeadmin.PoolInput], error) {
+	pools, err := promotion.TryMap(desired.Code.Pools, func(p Pool) (resolved[codeadmin.PoolInput], error) {
 		return resolvePool(ctx, q, p, desired, directory, destinations(accounts))
 	})
 	if err != nil {
 		return resolution{}, err
 	}
 	in := scope{directory: directory, bindings: desired.bindings, deps: deps, accounts: accounts, pools: pools}
-	routes, err := promotion.TryMapIndex(desired.Code.Routes, func(_ int, r Route) (resolved[routeInput], error) { return resolveRoute(ctx, q, r, in) })
+	routes, err := promotion.TryMap(desired.Code.Routes, func(r Route) (resolved[routeInput], error) { return resolveRoute(ctx, q, r, in) })
 	if err != nil {
 		return resolution{}, err
 	}
-	budgets, err := promotion.TryMapIndex(desired.Code.Budgets, func(_ int, b Budget) (resolved[codeadmin.BudgetInput], error) {
+	budgets, err := promotion.TryMap(desired.Code.Budgets, func(b Budget) (resolved[codeadmin.BudgetInput], error) {
 		return resolveBudget(ctx, q, b, desired, directory, destinations(routes))
 	})
 	if err != nil {
@@ -285,11 +278,5 @@ func resolve(ctx context.Context, q database.Queryer, desired Desired, directory
 }
 
 func uuids(declared *map[string]openapi_types.UUID) map[string]string {
-	return maps.Collect(func(yield func(string, string) bool) {
-		for ref, id := range ptr.Value(declared) {
-			if !yield(ref, id.String()) {
-				return
-			}
-		}
-	})
+	return promotion.MapValues(ptr.Value(declared), openapi_types.UUID.String)
 }

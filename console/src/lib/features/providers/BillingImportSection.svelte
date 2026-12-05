@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -220,14 +221,7 @@
         amounts. Billing credentials are separate from inference credentials.
       </p>
     </div>
-    {#if error}<div
-        class="inline-problem"
-        role="alert"
-        tabindex="-1"
-        data-error-summary
-      >
-        {error}
-      </div>{/if}
+    <FormErrorSummary message={error} />
 
     {#if conflicted}
       <ConflictNotice notice="conflict" onReload={reload} disabled={busy} />

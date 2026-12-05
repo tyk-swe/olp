@@ -256,7 +256,18 @@ func (s snapshot) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
-	prices := pricing.Render(s.pricing)
+	mcpServers, err := mcpserver.Render(s.servers)
+	if err != nil {
+		return contract.ConfigurationDocument{}, err
+	}
+	prices, err := pricing.Render(s.pricing)
+	if err != nil {
+		return contract.ConfigurationDocument{}, err
+	}
+	retrieval, err := retrievalbinding.Render(s.retrieval)
+	if err != nil {
+		return contract.ConfigurationDocument{}, err
+	}
 	return contract.ConfigurationDocument{
 		ApiVersion:           contract.OpenllmproxyDevconfigv2,
 		ExportedAt:           exportedAt,
@@ -278,8 +289,8 @@ func (s snapshot) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 		Guardrails:           guardrails.Guardrails,
 		GuardrailPolicies:    guardrails.GuardrailPolicies,
 		GuardrailAttachments: guardrails.GuardrailAttachments,
-		McpServers:           mcpserver.Render(s.servers),
-		RetrievalBindings:    retrievalbinding.Render(s.retrieval),
+		McpServers:           mcpServers,
+		RetrievalBindings:    retrieval,
 		AgentPublications:    publications,
 		Code:                 codes,
 	}, nil

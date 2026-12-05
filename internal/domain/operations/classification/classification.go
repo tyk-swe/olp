@@ -4,7 +4,6 @@ package classification
 
 import (
 	"encoding/json"
-	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
@@ -105,28 +104,17 @@ func documentEstimate(view oif.View) int64 {
 	return estimate.HeuristicBytesTokens(len(source.Document().Raw()))
 }
 func boolean() operations.Field {
-	return operations.FieldSchema(map[string]any{"type": "boolean"}, func(v oif.Value) error {
-		if v.Kind() != oif.Boolean {
-			return operations.Invalid("default", "Use a native boolean.")
-		}
-		return nil
-	})
+	return operations.BooleanField("Use a native boolean.")
 }
 func nullableBool() operations.Field {
-	return operations.FieldSchema(map[string]any{"type": []string{"boolean", "null"}}, operations.NullableBool)
+	return operations.NullableBooleanField()
 }
 func truncationDirections() []string {
 	return []string{"Left", "left", "Right", "right"}
 }
 
 func direction() operations.Field {
-	directions := truncationDirections()
-	return operations.FieldSchema(map[string]any{"type": "string", "enum": directions}, func(v oif.Value) error {
-		if !slices.Contains(directions, operations.String(v)) {
-			return operations.Invalid("truncation_direction", "Use a documented native truncation direction.")
-		}
-		return nil
-	})
+	return operations.EnumField("truncation_direction", "Use a documented native truncation direction.", truncationDirections())
 }
 func validateFields(root oif.Value, fields map[string]operations.Field) error {
 	for name, field := range fields {

@@ -1,6 +1,8 @@
 <script lang="ts">
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { EntitySource } from '#lib/components/entityOptions.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { IncreaseInput } from './api';
@@ -50,17 +52,15 @@
 <form onsubmit={onSubmit}>
   <fieldset disabled={busy || submitted !== null}>
     <div class="form-grid">
-      <FormField label="Budget boundary" error={errors.kind}>
-        {#snippet control(attributes)}
-          <select {...attributes} bind:value={draft.kind}>
-            {#each targets as option (option.value)}<option
-                value={option.value}
-              >
-                {option.label}
-              </option>{/each}
-          </select>
-        {/snippet}
-      </FormField>
+      <SelectField
+        label="Budget boundary"
+        error={errors.kind}
+        bind:value={draft.kind}
+      >
+        {#each targets as option (option.value)}<option value={option.value}>
+            {option.label}
+          </option>{/each}
+      </SelectField>
       {#if targetPicker}<FormField
           label={targetPicker.label}
           error={errors.resourceId}
@@ -74,27 +74,19 @@
                 required
               />{/key}
           {/snippet}
-        </FormField>{:else if draft.kind !== 'installation'}<FormField
+        </FormField>{:else if draft.kind !== 'installation'}<InputField
           label="API key ID"
           error={errors.resourceId}
-        >
-          {#snippet control(attributes)}
-            <input
-              {...attributes}
-              class="mono"
-              bind:value={draft.resourceId}
-              required
-            />
-          {/snippet}
-        </FormField>{/if}
-      {#if draft.kind === 'key_route'}<FormField
+          class="mono"
+          bind:value={draft.resourceId}
+          required
+        />{/if}
+      {#if draft.kind === 'key_route'}<InputField
           label="Route slug"
           error={errors.route}
-        >
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={draft.route} required />
-          {/snippet}
-        </FormField>{/if}
+          bind:value={draft.route}
+          required
+        />{/if}
       {#if draft.kind === 'key_end_user' || draft.kind === 'project_end_user'}<FormField
           label="End-user digest"
           error={errors.digest}
@@ -124,25 +116,22 @@
             required
           />
         </div>{/if}
-      <FormField label="Budget window" error={errors.window}>
-        {#snippet control(attributes)}
-          <select {...attributes} bind:value={draft.window}>
-            {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-        {/snippet}
-      </FormField>
-      <FormField label="Additional USD" error={errors.amount}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            bind:value={draft.amount}
-            inputmode="decimal"
-            required
-          />
-        {/snippet}
-      </FormField>
+      <SelectField
+        label="Budget window"
+        error={errors.window}
+        bind:value={draft.window}
+      >
+        {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
+          <option {value}>{label}</option>
+        {/each}
+      </SelectField>
+      <InputField
+        label="Additional USD"
+        error={errors.amount}
+        bind:value={draft.amount}
+        inputmode="decimal"
+        required
+      />
       <FormField label="Earlier expiry (optional)" error={errors.expires}>
         {#snippet control(attributes)}
           <input
@@ -152,16 +141,13 @@
           /><small>Your local time. Blank uses the budget-window end.</small>
         {/snippet}
       </FormField>
-      <FormField label="Reason" error={errors.reason}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            bind:value={draft.reason}
-            required
-            maxlength="256"
-          />
-        {/snippet}
-      </FormField>
+      <InputField
+        label="Reason"
+        error={errors.reason}
+        bind:value={draft.reason}
+        required
+        maxlength={256}
+      />
     </div>
   </fieldset>
   {#if submitted}<p class="section-help">

@@ -69,8 +69,20 @@ func parseEntry(entry contract.ConfigurationMCPServer, prior []contract.Configur
 		!routing.MCPTransport(entry.Transport).Valid() || !certifiedDigest(entry.CatalogDigest) {
 		return Server{}, problem.Invalid("mcp_servers", "Use unique project/name pairs, a supported MCP transport and a certified catalog digest.")
 	}
+	stdio, err := promotion.ConvertPresent[routing.MCPStdioBinding](entry.Stdio)
+	if err != nil {
+		return Server{}, err
+	}
+	delegation, err := promotion.ConvertPresent[routing.MCPDelegation](entry.Delegation)
+	if err != nil {
+		return Server{}, err
+	}
+	oauth, err := promotion.ConvertPresent[routing.MCPOAuth](entry.Oauth)
+	if err != nil {
+		return Server{}, err
+	}
 	prepared, err := registration.Prepare(registration.Input{
-		Delegation: delegationOf(entry.Delegation), OAuth: oauthOf(entry.Oauth), Stdio: stdioOf(entry.Stdio),
+		Delegation: delegation, OAuth: oauth, Stdio: stdio,
 		Name: strings.TrimSpace(entry.Name), Transport: string(entry.Transport), Endpoint: ptr.Value(entry.Endpoint), Enabled: &entry.Enabled,
 		UnitPrice: promotion.Pointer(entry.UnitPrice), ToolPrices: ptr.Value(entry.ToolPrices),
 		CallsPerMinute: widen(entry.CallsPerMinute), MaxConcurrency: widen(entry.MaxConcurrency),
@@ -118,8 +130,7 @@ func byKey(a, b Server) int {
 }
 
 func refOf(identity key) promotion.Ref {
-	sum := sha256.Sum256([]byte(promotion.TupleKey(identity[:]...)))
-	return promotion.Ref("mcp/" + hex.EncodeToString(sum[:]))
+	return promotion.DerivedRef("mcp", identity[:]...)
 }
 
 func bearerOf(bound bool, ref promotion.Ref) *promotion.Ref {

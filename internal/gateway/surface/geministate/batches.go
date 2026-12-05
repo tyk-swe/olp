@@ -58,46 +58,8 @@ func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource,
 	return nil, err
 }
 
-func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin) *fault.Error) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiBatch)
-	if done {
-		return
-	}
-	defer s.kernel.Gate.Release(r.Context())
-	localID := strings.TrimPrefix(r.PathValue("name"), "batches/")
-	resource, err := s.store.Get(r.Context(), resources.KindGeminiBatch, authority.ID, localID)
-	if errors.Is(err, resources.ErrNotFound) {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No Gemini batch with this name exists for this key."))
-		return
-	}
-	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The Gemini batch mapping could not be read."))
-		return
-	}
-	p, route, pinErr := s.kernel.ResolveResource(r.Context(), x, authority, resource, "batch", use)
-	if pinErr != nil {
-		s.kernel.Refuse(x, w, pinErr)
-		return
-	}
-	if !p.Provider.Connector().Supports("batch", "gemini", "unary") || !p.Provider.Supports(p.Model, "batch", "gemini", "unary") {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No Gemini batch with this name exists for this key."))
-		return
-	}
-	if route.Fidelity.Strict() {
-		s.kernel.Refuse(x, w, kernel.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini batches."))
-		return
-	}
-	x.Route = route
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if err := s.gates(ctx, x, authority, p, route, false); err != nil {
-		s.kernel.Refuse(x, w, err)
-		return
-	}
-	if err := op(ctx, x, authority, resource, p); err != nil {
-		s.kernel.Refuse(x, w, err)
-	}
+func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op geminiStateResourceCall) {
+	s.stateResourceCall(w, r, geminiStateResource{family: wire.GeminiBatch, kind: resources.KindGeminiBatch, prefix: "batches/", noun: "batch", plural: "batches"}, use, op)
 }
 
 func (s surface) resourceObject(ctx context.Context, resource *resources.Resource, body []byte) ([]byte, error) {
@@ -129,47 +91,16 @@ func (s surface) projectResource(ctx context.Context, resource *resources.Resour
 }
 
 func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiBatch)
-	if done {
-		return
-	}
-	defer s.kernel.Gate.Release(r.Context())
-	pageSize, pageToken, cursorErr := batchPageCursor(r.URL.Query())
-	if cursorErr != nil {
-		s.kernel.Refuse(x, w, cursorErr)
-		return
-	}
-	rows, continuation, listErr := s.kernel.ListedResourcePage(authority.ID, "pageToken", pageSize, pageToken, func(cursor resources.ListCursor, count int) ([]*resources.Resource, *fault.Error) {
-		batch, err := s.store.ListKindsPage(r.Context(), []string{resources.KindGeminiBatch}, authority.ID, count, cursor, false)
-		if errors.Is(err, resources.ErrNotFound) {
-			param := "pageToken"
-			return nil, fault.InvalidRequest("invalid_value", "pageToken must identify a Gemini batch owned by this key.", &param)
-		}
-		if err != nil {
-			return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The Gemini batch list could not be read.")
-		}
-		return batch, nil
-	}, func(row *resources.Resource) *fault.Error {
-		return s.kernel.AuthorizeListedResource(r.Context(), authority, row)
+	s.listStateResources(w, r, geminiStateList{
+		family: wire.GeminiBatch, kind: resources.KindGeminiBatch, noun: "batch", responseKey: "operations", cursor: batchPageCursor,
+		project: func(ctx context.Context, row *resources.Resource) ([]byte, *fault.Error) {
+			operation, err := s.resourceObject(ctx, row, row.Metadata)
+			if err != nil {
+				return nil, projectionError(err)
+			}
+			return operation, nil
+		},
 	})
-	if listErr != nil {
-		s.kernel.Refuse(x, w, listErr)
-		return
-	}
-	operations := make([]json.RawMessage, 0, len(rows))
-	for _, row := range rows {
-		operation, projectErr := s.resourceObject(r.Context(), row, row.Metadata)
-		if projectErr != nil {
-			s.kernel.Refuse(x, w, projectionError(projectErr))
-			return
-		}
-		operations = append(operations, operation)
-	}
-	response := map[string]any{"operations": operations}
-	if continuation != "" {
-		response["nextPageToken"] = continuation
-	}
-	s.kernel.WriteStateJSON(w, x, kernel.MustJSON(response))
 }
 
 func (s surface) relayBatch(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, method string, cancel bool) {
@@ -178,31 +109,25 @@ func (s surface) relayBatch(w http.ResponseWriter, r *http.Request, use kernel.R
 		if cancel {
 			path += ":cancel"
 		}
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, path, nil)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch address could not be resolved.")
-		}
-		response, failure := s.kernel.PinnedDo(ctx, x, p, method, endpoint, nil, "")
-		if failure != nil {
-			if failure.Status == http.StatusNotFound {
+		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+			Method: method, Path: path,
+			AddressMessage: "The Gemini batch address could not be resolved.", ReadMessage: "The Gemini batch response could not be read.",
+			NotFound: func() *fault.Error {
 				_ = s.store.Tombstone(ctx, resource.ID)
 				return fault.NotFoundError("not_found", "No Gemini batch with this name exists for this key.")
-			}
-			return kernel.UpstreamError(failure)
-		}
-		defer func() { _ = response.Body.Close() }()
-		body, err := response.ReadBody(s.kernel.Config.MaxResponseBytes)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch response could not be read.")
+			},
+		})
+		if e != nil {
+			return e
 		}
 		if cancel && cancelAcknowledged(body) {
-			response.Exchange.Complete(kernel.ClassSuccess)
+			exchange.Complete(kernel.ClassSuccess)
 
 			projected, projectErr := s.resourceObject(ctx, resource, resource.Metadata)
 			if projectErr != nil {
 				return projectionError(projectErr)
 			}
-			s.kernel.WriteStateJSON(w, x, projected, response.Exchange)
+			s.kernel.WriteStateJSON(w, x, projected, exchange)
 			return nil
 		}
 		batch, decodeErr := upstream.DecodeGeminiBatch(body)
@@ -211,10 +136,10 @@ func (s surface) relayBatch(w http.ResponseWriter, r *http.Request, use kernel.R
 		}
 		names, namesErr := readInputNames(resource)
 		if namesErr != nil {
-			response.Exchange.Interrupt(kernel.ClassProtocol, true)
+			exchange.Interrupt(kernel.ClassProtocol, true)
 			return projectionError(managedbatch.ErrGeminiBatchFidelity)
 		}
-		object, metadata, metadataErr := settleResult(response.Exchange, body, batch, kernel.ResourceModel(resource), names)
+		object, metadata, metadataErr := settleResult(exchange, body, batch, kernel.ResourceModel(resource), names)
 		if metadataErr != nil {
 			return projectionError(managedbatch.ErrGeminiBatchFidelity)
 		}
@@ -226,7 +151,7 @@ func (s surface) relayBatch(w http.ResponseWriter, r *http.Request, use kernel.R
 		if projectErr != nil {
 			return projectionError(projectErr)
 		}
-		s.kernel.WriteStateJSON(w, x, projected, response.Exchange)
+		s.kernel.WriteStateJSON(w, x, projected, exchange)
 		return nil
 	})
 }

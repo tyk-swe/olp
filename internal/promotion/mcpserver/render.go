@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/promotion"
@@ -37,30 +36,41 @@ func flatten(transport Transport) wire {
 	return wire{}
 }
 
-func Render(servers []Server) *[]contract.ConfigurationMCPServer {
-	rendered := slices.Collect(func(yield func(contract.ConfigurationMCPServer) bool) {
-		for _, server := range slices.SortedFunc(slices.Values(servers), byKey) {
-			if !yield(renderServer(server)) {
-				return
-			}
-		}
-	})
-	if len(rendered) == 0 {
-		return nil
+func Render(servers []Server) (*[]contract.ConfigurationMCPServer, error) {
+	rendered, err := promotion.TryMap(slices.SortedFunc(slices.Values(servers), byKey), renderServer)
+	if err != nil || len(rendered) == 0 {
+		return nil, err
 	}
-	return &rendered
+	return &rendered, nil
 }
 
-func renderServer(server Server) contract.ConfigurationMCPServer {
+func renderServer(server Server) (contract.ConfigurationMCPServer, error) {
 	flat := flatten(server.Transport)
+	stdio, err := promotion.ConvertNullable[contract.MCPStdioBinding](flat.stdio)
+	if err != nil {
+		return contract.ConfigurationMCPServer{}, err
+	}
+	oauth, err := promotion.ConvertNullable[contract.MCPOAuthConfiguration](flat.oauth)
+	if err != nil {
+		return contract.ConfigurationMCPServer{}, err
+	}
+	if configured, ok := promotion.Present(oauth); ok {
+		configured.AuthorizationEndpoint = promotion.NonZero(ptr.Value(configured.AuthorizationEndpoint))
+		configured.DeviceAuthorizationEndpoint = promotion.NonZero(ptr.Value(configured.DeviceAuthorizationEndpoint))
+		oauth.Set(configured)
+	}
+	delegation, err := promotion.ConvertNullable[contract.MCPDelegationConfiguration](flat.delegation)
+	if err != nil {
+		return contract.ConfigurationMCPServer{}, err
+	}
 	return contract.ConfigurationMCPServer{
 		Project:              server.Project,
 		Name:                 server.Name,
 		Transport:            contract.ConfigurationMCPServerTransport(flat.transport),
 		Endpoint:             promotion.NonZero(flat.endpoint),
-		Stdio:                renderStdio(flat.stdio),
-		Oauth:                renderOAuth(flat.oauth),
-		Delegation:           renderDelegation(flat.delegation),
+		Stdio:                stdio,
+		Oauth:                oauth,
+		Delegation:           delegation,
 		CredentialRef:        (*string)(flat.bearer),
 		Enabled:              server.Enabled,
 		CatalogDigest:        server.CatalogDigest,
@@ -70,82 +80,7 @@ func renderServer(server Server) contract.ConfigurationMCPServer {
 		MaxConcurrency:       narrow(server.Limits.MaxConcurrency),
 		PerKeyCallsPerMinute: narrow(server.Limits.PerKeyCallsPerMinute),
 		PerKeyMaxConcurrency: narrow(server.Limits.PerKeyMaxConcurrency),
-	}
-}
-
-func renderStdio(binding *routing.MCPStdioBinding) nullable.Nullable[contract.MCPStdioBinding] {
-	if binding == nil {
-		return nullable.Nullable[contract.MCPStdioBinding]{}
-	}
-	return nullable.NewNullableWithValue(contract.MCPStdioBinding{Executable: binding.Executable, Digest: binding.Digest})
-}
-
-func renderDelegation(delegation *routing.MCPDelegation) nullable.Nullable[contract.MCPDelegationConfiguration] {
-	if delegation == nil {
-		return nullable.Nullable[contract.MCPDelegationConfiguration]{}
-	}
-	return nullable.NewNullableWithValue(contract.MCPDelegationConfiguration{Issuer: delegation.Issuer, Audience: delegation.Audience})
-}
-
-func renderOAuth(oauth *routing.MCPOAuth) nullable.Nullable[contract.MCPOAuthConfiguration] {
-	if oauth == nil {
-		return nullable.Nullable[contract.MCPOAuthConfiguration]{}
-	}
-	return nullable.NewNullableWithValue(contract.MCPOAuthConfiguration{
-		ClientId:                    oauth.ClientID,
-		Audience:                    oauth.Audience,
-		Scopes:                      oauth.Scopes,
-		AuthorizationEndpoint:       promotion.NonZero(oauth.AuthorizationEndpoint),
-		TokenEndpoint:               oauth.TokenEndpoint,
-		DeviceAuthorizationEndpoint: promotion.NonZero(oauth.DeviceAuthorizationEndpoint),
-		EntraObo:                    renderEntra(oauth.EntraOBO),
-	})
-}
-
-func renderEntra(entra *routing.MCPEntraOBO) *contract.MCPEntraOBO {
-	if entra == nil {
-		return nil
-	}
-	return &contract.MCPEntraOBO{Issuer: entra.Issuer}
-}
-
-func stdioOf(binding nullable.Nullable[contract.MCPStdioBinding]) *routing.MCPStdioBinding {
-	value, ok := promotion.Present(binding)
-	if !ok {
-		return nil
-	}
-	return &routing.MCPStdioBinding{Executable: value.Executable, Digest: value.Digest}
-}
-
-func delegationOf(delegation nullable.Nullable[contract.MCPDelegationConfiguration]) *routing.MCPDelegation {
-	value, ok := promotion.Present(delegation)
-	if !ok {
-		return nil
-	}
-	return &routing.MCPDelegation{Issuer: value.Issuer, Audience: value.Audience}
-}
-
-func oauthOf(oauth nullable.Nullable[contract.MCPOAuthConfiguration]) *routing.MCPOAuth {
-	value, ok := promotion.Present(oauth)
-	if !ok {
-		return nil
-	}
-	return &routing.MCPOAuth{
-		ClientID:                    value.ClientId,
-		Audience:                    value.Audience,
-		Scopes:                      value.Scopes,
-		AuthorizationEndpoint:       ptr.Value(value.AuthorizationEndpoint),
-		TokenEndpoint:               value.TokenEndpoint,
-		DeviceAuthorizationEndpoint: ptr.Value(value.DeviceAuthorizationEndpoint),
-		EntraOBO:                    entraOf(value.EntraObo),
-	}
-}
-
-func entraOf(entra *contract.MCPEntraOBO) *routing.MCPEntraOBO {
-	if entra == nil {
-		return nil
-	}
-	return &routing.MCPEntraOBO{Issuer: entra.Issuer}
+	}, nil
 }
 
 func widen(value *int) *int64 {

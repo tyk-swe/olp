@@ -4,6 +4,8 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
@@ -107,48 +109,46 @@
   referenceError={keys.error || members.error}
 >
   {#snippet children({ fieldErrors })}
-    <FormField label="Pool name" error={fieldErrors.name} full>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          bind:value={name}
-          maxlength="100"
-          placeholder="e.g. Engineering Subscriptions"
-        />
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Pool name"
+      error={fieldErrors.name}
+      full
+      bind:value={name}
+      maxlength={100}
+      placeholder="e.g. Engineering Subscriptions"
+    />
 
-    <FormField
+    <SelectField
       label="Pool access"
       error={undefined}
       hint={kind === 'personal'
         ? 'Personal pools only accept API keys issued by their owner. Pool access cannot change after creation.'
         : 'Shared pools serve any explicitly authorized project API key below.'}
       full
+      bind:value={kind}
+      disabled={!!current}
     >
-      {#snippet control(attributes)}
-        <select {...attributes} bind:value={kind} disabled={!!current}>
-          {#each Object.entries(poolKindLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      {/snippet}
-    </FormField>
+      {#each Object.entries(poolKindLabels) as [value, label] (value)}
+        <option {value}>{label}</option>
+      {/each}
+    </SelectField>
 
     {#if kind === 'personal'}
-      <FormField label="Owner" error={fieldErrors.owner} full>
-        {#snippet control(attributes)}
-          <select {...attributes} bind:value={owner} disabled={!!current}>
-            <option value="">Choose a project member</option>
-            {#each members.data ?? [] as member (member.user_id)}
-              <option value={member.user_id}>{member.email}</option>
-            {/each}
-            {#if owner && !members.data?.some((m) => m.user_id === owner)}
-              <option value={owner}>{owner}</option>
-            {/if}
-          </select>
-        {/snippet}
-      </FormField>
+      <SelectField
+        label="Owner"
+        error={fieldErrors.owner}
+        full
+        bind:value={owner}
+        disabled={!!current}
+      >
+        <option value="">Choose a project member</option>
+        {#each members.data ?? [] as member (member.user_id)}
+          <option value={member.user_id}>{member.email}</option>
+        {/each}
+        {#if owner && !members.data?.some((m) => m.user_id === owner)}
+          <option value={owner}>{owner}</option>
+        {/if}
+      </SelectField>
     {/if}
 
     <fieldset>

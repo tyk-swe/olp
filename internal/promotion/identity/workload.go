@@ -117,7 +117,7 @@ func planIssuer(ctx context.Context, q database.Queryer, issuer contract.Configu
 	if err := apikeys.ValidateWorkloadBindings(ctx, q, current.ID, config); err != nil {
 		return promotion.Item{}, err
 	}
-	return issuerItem(issuer, action(true, sameConfig(current.Config, config))), nil
+	return issuerItem(issuer, promotion.ChangeAction(true, sameConfig(current.Config, config))), nil
 }
 
 func issuerItem(issuer contract.ConfigurationWorkloadIssuer, act contract.ConfigurationPlanItemAction) promotion.Item {

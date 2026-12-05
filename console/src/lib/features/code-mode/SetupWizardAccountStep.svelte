@@ -1,5 +1,6 @@
 <script lang="ts">
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { ProviderCredential } from '#lib/domain/providers/api.js';
   import type { CodeAccount } from './api';
   import AccountEnrollment from './AccountEnrollment.svelte';
@@ -75,18 +76,19 @@
   {/if}
 
   {#if accountMode === 'existing'}
-    <FormField label="Subscription account" error={undefined} full>
-      {#snippet control(attributes)}
-        <select {...attributes} bind:value={selectedAccountId}>
-          {#each eligibleAccounts as account (account.id)}
-            <option value={account.id}>
-              {account.name} · {adapterLabel(account.adapter)} ({account.models
-                .length} models)
-            </option>
-          {/each}
-        </select>
-      {/snippet}
-    </FormField>
+    <SelectField
+      label="Subscription account"
+      error={undefined}
+      full
+      bind:value={selectedAccountId}
+    >
+      {#each eligibleAccounts as account (account.id)}
+        <option value={account.id}>
+          {account.name} · {adapterLabel(account.adapter)} ({account.models
+            .length} models)
+        </option>
+      {/each}
+    </SelectField>
   {:else}
     <SubscriptionProviderPicker
       {projectId}
@@ -101,17 +103,18 @@
 
     {#if providerId}
       {#if enrolledCredentials.length > 0}
-        <FormField label="Enrolled credential" error={undefined} full>
-          {#snippet control(attributes)}
-            <select {...attributes} bind:value={credentialId}>
-              {#each enrolledCredentials as cred (cred.id)}
-                <option value={cred.id}>
-                  Version {cred.version} · {cred.grant?.principal}
-                </option>
-              {/each}
-            </select>
-          {/snippet}
-        </FormField>
+        <SelectField
+          label="Enrolled credential"
+          error={undefined}
+          full
+          bind:value={credentialId}
+        >
+          {#each enrolledCredentials as cred (cred.id)}
+            <option value={cred.id}>
+              Version {cred.version} · {cred.grant?.principal}
+            </option>
+          {/each}
+        </SelectField>
       {/if}
       {#key providerId}
         <AccountEnrollment
@@ -123,17 +126,15 @@
         />
       {/key}
 
-      <FormField label="Account name" error={undefined} full>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="text"
-            bind:value={accountName}
-            maxlength="100"
-            placeholder="e.g. Team Codex Pro"
-          />
-        {/snippet}
-      </FormField>
+      <InputField
+        label="Account name"
+        error={undefined}
+        full
+        type="text"
+        bind:value={accountName}
+        maxlength={100}
+        placeholder="e.g. Team Codex Pro"
+      />
 
       <ModelTagInput
         label="Native models"

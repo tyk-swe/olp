@@ -151,29 +151,22 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.Ret
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files/"+url.PathEscape(res.UpstreamID), filesQuery())
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
-		if failure != nil {
-			if failure.Status == http.StatusNotFound {
+		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
+			NotFound: func() *fault.Error {
 				_ = s.store.Tombstone(ctx, res.ID)
 				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
-			}
-			return kernel.UpstreamError(failure)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		body, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
+			},
+		})
+		if e != nil {
+			return e
 		}
 		upstreamID, valid := kernel.NativeResourceID(body, s.kernel.Config.MaxResponseBytes)
 		if !valid || upstreamID != res.UpstreamID {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a mismatched file identity.")
 		}
 		metadata, state, expires := fileMetadata(body, p.Model)
-		resp.Exchange.Complete(kernel.ClassSuccess)
+		exchange.Complete(kernel.ClassSuccess)
 		if err := s.store.Update(ctx, res.ID, state, metadata, expires); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The file refresh could not be committed.")
 		}
@@ -183,7 +176,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object.")
 		}
-		s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
+		s.kernel.WriteStateJSON(w, x, out, exchange)
 		return nil
 	})
 }
@@ -191,25 +184,22 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files/"+url.PathEscape(res.UpstreamID), filesQuery())
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
-		if failure != nil {
-			if failure.Status == http.StatusNotFound {
+		exchange, e := s.kernel.DoPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
+			NotFound: func() *fault.Error {
 				_ = s.store.Tombstone(ctx, res.ID)
 				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
-			}
-			return kernel.UpstreamError(failure)
+			},
+		})
+		if e != nil {
+			return e
 		}
-		_ = resp.Body.Close()
-		resp.Exchange.Complete(kernel.ClassSuccess)
+		exchange.Complete(kernel.ClassSuccess)
 		if err := s.store.Tombstone(ctx, res.ID); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The file mapping could not be deleted.")
 		}
 
-		s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"id": res.ID, "type": "file_deleted"}), resp.Exchange)
+		s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"id": res.ID, "type": "file_deleted"}), exchange)
 		return nil
 	})
 }

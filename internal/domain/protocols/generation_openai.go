@@ -219,21 +219,12 @@ type (
 		Text string `json:"text"`
 		Type string `json:"type"`
 	}
-	oaiChatToolFn struct {
-		Arguments string `json:"arguments"`
-		Name      string `json:"name"`
-	}
-	oaiChatToolCall struct {
-		Function oaiChatToolFn `json:"function"`
-		ID       string        `json:"id"`
-		Type     string        `json:"type"`
-	}
 	oaiChatMsg struct {
-		Content    any               `json:"content"`
-		Name       string            `json:"name,omitempty"`
-		Role       string            `json:"role"`
-		ToolCallID string            `json:"tool_call_id,omitempty"`
-		ToolCalls  []oaiChatToolCall `json:"tool_calls,omitempty"`
+		Content    any            `json:"content"`
+		Name       string         `json:"name,omitempty"`
+		Role       string         `json:"role"`
+		ToolCallID string         `json:"tool_call_id,omitempty"`
+		ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
 	}
 	oaiRespFnCall struct {
 		Arguments string `json:"arguments"`
@@ -326,9 +317,9 @@ func encodeOpenAIChatMessages(input []Message) ([]oaiChatMsg, error) {
 			msg.Content = content
 		}
 		if len(m.Calls) > 0 {
-			calls := make([]oaiChatToolCall, len(m.Calls))
+			calls := make([]chatToolCall, len(m.Calls))
 			for j, t := range m.Calls {
-				calls[j] = oaiChatToolCall{Function: oaiChatToolFn{Arguments: t.Arguments, Name: t.Name}, ID: t.ID, Type: "function"}
+				calls[j] = chatToolCall{Function: chatToolFunction{Arguments: t.Arguments, Name: t.Name}, ID: t.ID, Type: "function"}
 			}
 			msg.ToolCalls = calls
 		}

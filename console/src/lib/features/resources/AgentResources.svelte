@@ -1,7 +1,9 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -138,17 +140,14 @@
     </p>
   </div>
   <div class="resource-fields">
-    <FormField label="Inference API key" error={undefined}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          type="password"
-          autocomplete="off"
-          bind:value={apiKey}
-          disabled={mutation.busy}
-        />
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Inference API key"
+      error={undefined}
+      type="password"
+      autocomplete="off"
+      bind:value={apiKey}
+      disabled={mutation.busy}
+    />
     <QueryView
       query={routes}
       loading="Loading published routes…"
@@ -161,32 +160,28 @@
           Publish a strict Gemini managed-agent route to enable creation.
         </p>
       {/snippet}
-      <FormField label="Published route" error={undefined}>
-        {#snippet control(attributes)}
-          <select {...attributes} bind:value={route} disabled={mutation.busy}>
-            <option value="">Choose a route</option>
-            {#each eligible as item (item.slug)}<option value={item.slug}>
-                {item.slug}
-              </option>{/each}
-          </select>
-        {/snippet}
-      </FormField>
+      <SelectField
+        label="Published route"
+        error={undefined}
+        bind:value={route}
+        disabled={mutation.busy}
+      >
+        <option value="">Choose a route</option>
+        {#each eligible as item (item.slug)}<option value={item.slug}>
+            {item.slug}
+          </option>{/each}
+      </SelectField>
     </QueryView>
   </div>
-  <FormField
+  <TextareaField
     label="Agent definition (JSON)"
     error={mutation.fieldErrors.definition}
-  >
-    {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        class="mono"
-        rows="7"
-        bind:value={definition}
-        disabled={mutation.busy}
-        spellcheck="false"></textarea>
-    {/snippet}
-  </FormField>
+    class="mono"
+    rows={7}
+    bind:value={definition}
+    disabled={mutation.busy}
+    spellcheck="false"
+  />
   <div class="form-actions">
     <button
       class="button button-primary"
@@ -205,17 +200,14 @@
       List my agents
     </button>
   </div>
-  <FormField label="Agent resource ID" error={undefined}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        class="mono"
-        bind:value={id}
-        disabled={mutation.busy}
-        placeholder="agent_resource_…"
-      />
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Agent resource ID"
+    error={undefined}
+    class="mono"
+    bind:value={id}
+    disabled={mutation.busy}
+    placeholder="agent_resource_…"
+  />
   <div class="form-actions">
     <button
       class="button button-secondary"

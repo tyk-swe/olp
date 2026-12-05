@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -8,7 +9,8 @@
     hasChanges
   } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { stateLabel } from '#lib/format.js';
@@ -77,38 +79,33 @@
 </script>
 
 <form class="form-card" novalidate onsubmit={submit}>
-  <FormField label="Name" error={action.fieldErrors.name}>
-    {#snippet control(attributes)}
-      <input {...attributes} required bind:value={draft.name} />
-    {/snippet}
-  </FormField>
-  <FormField label="Scope" error={action.fieldErrors.project}>
-    {#snippet control(attributes)}
-      <select
-        {...attributes}
-        required={!canInstallScope}
-        disabled={Boolean(current)}
-        bind:value={draft.project}
-      >
-        <option value="">
-          {canInstallScope ? 'Installation' : 'Choose project'}
-        </option>
-        {#each projects as item (item.id)}<option value={item.id}>
-            {item.name}
-          </option>{/each}
-      </select>
-    {/snippet}
-  </FormField>
-  <FormField label="HTTPS destination" error={action.fieldErrors.destination}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="url"
-        required
-        bind:value={draft.destination}
-      />
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Name"
+    error={action.fieldErrors.name}
+    required
+    bind:value={draft.name}
+  />
+  <SelectField
+    label="Scope"
+    error={action.fieldErrors.project}
+    required={!canInstallScope}
+    disabled={Boolean(current)}
+    bind:value={draft.project}
+  >
+    <option value="">
+      {canInstallScope ? 'Installation' : 'Choose project'}
+    </option>
+    {#each projects as item (item.id)}<option value={item.id}>
+        {item.name}
+      </option>{/each}
+  </SelectField>
+  <InputField
+    label="HTTPS destination"
+    error={action.fieldErrors.destination}
+    type="url"
+    required
+    bind:value={draft.destination}
+  />
   <fieldset>
     <legend>Streams, maximum four</legend>
     {#each SIGNED_SINK_STREAMS as stream (stream)}<label class="check-field">
@@ -129,20 +126,14 @@
         {action.fieldErrors.streams}
       </p>{/if}
   </fieldset>
-  <FormField
+  <InputField
     label="Replacement signing credential"
     error={action.fieldErrors.credential}
-  >
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="password"
-        autocomplete="new-password"
-        bind:value={draft.credential}
-        disabled={draft.removeCredential}
-      />
-    {/snippet}
-  </FormField>
+    type="password"
+    autocomplete="new-password"
+    bind:value={draft.credential}
+    disabled={draft.removeCredential}
+  />
   <p class="inline-status">
     Blank retains the current credential. {baseline?.has_credential
       ? 'A signing credential is configured'
@@ -158,14 +149,7 @@
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
-  {#if action.error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {action.error}
-    </p>{/if}
+  <FormErrorSummary message={action.error} />
   <div class="form-actions is-sticky">
     <button
       class="button button-primary"

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -131,20 +133,14 @@
       Missing evidence: {resource.retained_settlement.last_error}
     </Callout>{/if}
   {#if canReconcile}
-    <FormField
+    <InputField
       label="Upstream resource hint (optional)"
       error={controlAction.fieldErrors.hint}
-    >
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          class="mono"
-          bind:value={hint}
-          maxlength="512"
-          disabled={busy}
-        />
-      {/snippet}
-    </FormField>
+      class="mono"
+      bind:value={hint}
+      maxlength={512}
+      disabled={busy}
+    />
     <p class="section-help">
       A hint is verified against the original submission before a resource can
       be adopted.
@@ -168,21 +164,16 @@
       >
         Prepare usage evidence
       </button>
-      <FormField
+      <TextareaField
         label="Verified usage evidence"
         error={controlAction.fieldErrors.evidence}
-      >
-        {#snippet control(attributes)}
-          <textarea
-            {...attributes}
-            class="mono"
-            bind:value={evidence}
-            rows="15"
-            spellcheck="false"
-            disabled={busy}
-            required></textarea>
-        {/snippet}
-      </FormField>
+        class="mono"
+        bind:value={evidence}
+        rows={15}
+        spellcheck="false"
+        disabled={busy}
+        required
+      />
       <p class="section-help">
         Use UTC interval boundaries and an evidence SHA-256 digest. Enter
         verified quantities only; omitted quantities remain unknown. Terminal
@@ -198,14 +189,7 @@
       </button>
     </form>
   {/if}
-  {#if controlAction.error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {controlAction.error}
-    </p>{/if}
+  <FormErrorSummary message={controlAction.error} />
 </section>
 
 <style>

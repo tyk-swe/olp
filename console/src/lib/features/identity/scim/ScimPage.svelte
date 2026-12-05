@@ -1,7 +1,8 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -178,17 +179,17 @@
       </div>
       <h3>Inherited project memberships</h3>
       {#each memberships as member (member.id)}<div class="membership">
-          <FormField label="Project" error={write.fieldErrors[member.id]}>
-            {#snippet control(attributes)}
-              <select {...attributes} bind:value={member.value}>
-                <option value="">Choose a project</option>
+          <SelectField
+            label="Project"
+            error={write.fieldErrors[member.id]}
+            bind:value={member.value}
+          >
+            <option value="">Choose a project</option>
 
-                {#each projects.data ?? [] as project (project.id)}
-                  <option value={project.id}>{project.name}</option>
-                {/each}
-              </select>
-            {/snippet}
-          </FormField>
+            {#each projects.data ?? [] as project (project.id)}
+              <option value={project.id}>{project.name}</option>
+            {/each}
+          </SelectField>
           <div class="form-field">
             <label for={`scim-project-role-${member.id}`}>
               Project role
@@ -224,14 +225,7 @@
         Add project membership
       </button>
     </fieldset>
-    {#if write.error}<p
-        class="inline-problem"
-        role="alert"
-        tabindex="-1"
-        data-error-summary
-      >
-        {write.error}
-      </p>{/if}
+    <FormErrorSummary message={write.error} flush />
     <div class="form-actions is-sticky">
       {#if editable}<button class="button button-primary" disabled={write.busy}>
           {write.busy ? 'Saving…' : 'Save group access'}
@@ -292,9 +286,5 @@
   .membership > button {
     grid-column: 1 / -1;
     justify-self: start;
-  }
-
-  .inline-problem {
-    margin: 0;
   }
 </style>

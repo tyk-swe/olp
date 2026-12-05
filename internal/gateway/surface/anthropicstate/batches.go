@@ -221,21 +221,14 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel
 		if cancel {
 			path += "/cancel"
 		}
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, path, nil)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, method, endpoint, nil, "")
-		if failure != nil {
-			if failure.Status == http.StatusNotFound {
+		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+			Method: method, Path: path,
+			NotFound: func() *fault.Error {
 				return fault.NotFoundError("not_found", "No message batch with this identifier exists for this key.")
-			}
-			return kernel.UpstreamError(failure)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		body, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
+			},
+		})
+		if e != nil {
+			return e
 		}
 		view, err := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), kernel.ResourceModel(res))
 		if err != nil {
@@ -244,12 +237,12 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel
 		if view.upstreamID != res.UpstreamID {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a mismatched batch identity.")
 		}
-		resp.Exchange.Complete(kernel.ClassSuccess)
+		exchange.Complete(kernel.ClassSuccess)
 		if err := s.store.Update(ctx, res.ID, view.state, view.metadata, nil); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The batch refresh could not be committed.")
 		}
 
-		s.kernel.WriteStateJSON(w, x, view.body, resp.Exchange)
+		s.kernel.WriteStateJSON(w, x, view.body, exchange)
 		return nil
 	})
 }
@@ -267,34 +260,27 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 		if err := s.kernel.RequireBatchEvidenceSettled(ctx, res.UUID); err != nil {
 			return err
 		}
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "messages/batches/"+url.PathEscape(res.UpstreamID), nil)
-		if err != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
-		if failure != nil {
-			if failure.Status == http.StatusNotFound {
+		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+			Method: http.MethodDelete, Path: "messages/batches/" + url.PathEscape(res.UpstreamID),
+			NotFound: func() *fault.Error {
 				_ = s.store.Tombstone(ctx, res.ID)
 				return fault.NotFoundError("not_found", "No message batch with this identifier exists for this key.")
-			}
-			return kernel.UpstreamError(failure)
+			},
+		})
+		if e != nil {
+			return e
 		}
-		body, readErr := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
-		_ = resp.Body.Close()
-		if readErr != nil {
-			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
-		}
-		resp.Exchange.Complete(kernel.ClassSuccess)
+		exchange.Complete(kernel.ClassSuccess)
 		if err := s.store.Tombstone(ctx, res.ID); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The batch mapping could not be deleted.")
 		}
 
 		view, projectErr := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), kernel.ResourceModel(res))
 		if projectErr != nil {
-			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]string{"id": res.ID, "type": "message_batch_deleted"}), resp.Exchange)
+			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]string{"id": res.ID, "type": "message_batch_deleted"}), exchange)
 			return nil
 		}
-		s.kernel.WriteStateJSON(w, x, view.body, resp.Exchange)
+		s.kernel.WriteStateJSON(w, x, view.body, exchange)
 		return nil
 	})
 }

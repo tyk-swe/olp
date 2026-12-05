@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -171,14 +172,7 @@
         Unpriced attempts accrue no USD; {query.data?.usage.unpriced_attempts ??
           0} this month.
       </p>
-      {#if action.error}<p
-          class="inline-problem"
-          role="alert"
-          tabindex="-1"
-          data-error-summary
-        >
-          {action.error}
-        </p>{/if}
+      <FormErrorSummary message={action.error} />
 
       <div class="form-actions">
         {#if editable}<button

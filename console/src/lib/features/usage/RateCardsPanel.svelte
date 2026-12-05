@@ -1,9 +1,10 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import {
@@ -183,65 +184,49 @@
     </Callout>{/if}
   <form class="card stack-card" novalidate onsubmit={addCard}>
     <div class="form-grid">
-      <FormField label="Owner kind" error={create.fieldErrors.kind}>
-        {#snippet control(attributes)}
-          <select
-            {...attributes}
-            bind:value={ownerDraft.kind}
-            disabled={!canEdit}
-          >
-            {#each Object.entries(ownerKindLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-        {/snippet}
-      </FormField>
+      <SelectField
+        label="Owner kind"
+        error={create.fieldErrors.kind}
+        bind:value={ownerDraft.kind}
+        disabled={!canEdit}
+      >
+        {#each Object.entries(ownerKindLabels) as [value, label] (value)}
+          <option {value}>{label}</option>
+        {/each}
+      </SelectField>
       {#if ownerDraft.kind === 'organization'}
-        <FormField label="Organization" error={create.fieldErrors.organization}>
-          {#snippet control(attributes)}
-            <select
-              {...attributes}
-              bind:value={ownerDraft.organization}
-              disabled={!canEdit}
+        <SelectField
+          label="Organization"
+          error={create.fieldErrors.organization}
+          bind:value={ownerDraft.organization}
+          disabled={!canEdit}
+        >
+          <option value="">
+            Choose an organization
+          </option>{#each organizations.data ?? [] as org (org.id)}<option
+              value={org.id}
             >
-              <option value="">
-                Choose an organization
-              </option>{#each organizations.data ?? [] as org (org.id)}<option
-                  value={org.id}
-                >
-                  {org.name}
-                </option>{/each}
-            </select>
-          {/snippet}
-        </FormField>
+              {org.name}
+            </option>{/each}
+        </SelectField>
       {:else if ownerDraft.kind === 'project'}
-        <FormField label="Project" error={create.fieldErrors.project}>
-          {#snippet control(attributes)}
-            <select
-              {...attributes}
-              bind:value={ownerDraft.project}
-              disabled={!canEdit}
+        <SelectField
+          label="Project"
+          error={create.fieldErrors.project}
+          bind:value={ownerDraft.project}
+          disabled={!canEdit}
+        >
+          <option value="">
+            Choose a project
+          </option>{#each projects.data ?? [] as project (project.id)}<option
+              value={project.id}
             >
-              <option value="">
-                Choose a project
-              </option>{#each projects.data ?? [] as project (project.id)}<option
-                  value={project.id}
-                >
-                  {project.name}
-                </option>{/each}
-            </select>
-          {/snippet}
-        </FormField>
+              {project.name}
+            </option>{/each}
+        </SelectField>
       {/if}
     </div>
-    {#if create.error}<p
-        class="inline-problem"
-        role="alert"
-        tabindex="-1"
-        data-error-summary
-      >
-        {create.error}
-      </p>{/if}
+    <FormErrorSummary message={create.error} />
     <button
       class="button button-primary"
       type="submit"

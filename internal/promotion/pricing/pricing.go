@@ -74,12 +74,20 @@ func Read(ctx context.Context, q database.Queryer) (Desired, error) {
 	return Desired{Pricing: pricing, Discounts: discounts, RateCards: liveCards(cards)}, nil
 }
 
-func Render(state Desired) Fragment {
-	return Fragment{
-		Pricing:   promotion.Nullable(renderPricing(state.Pricing)),
-		Discounts: promotion.Optional(renderDiscounts(state.Discounts)),
-		RateCards: promotion.Optional(renderCards(state.RateCards)),
+func Render(state Desired) (Fragment, error) {
+	pricing, err := renderPricing(state.Pricing)
+	if err != nil {
+		return Fragment{}, err
 	}
+	cards, cardErr := renderCards(state.RateCards)
+	if cardErr != nil {
+		return Fragment{}, cardErr
+	}
+	return Fragment{
+		Pricing:   promotion.Nullable(pricing),
+		Discounts: promotion.Optional(renderDiscounts(state.Discounts)),
+		RateCards: promotion.Optional(cards),
+	}, nil
 }
 
 func Planner(desired Desired, names promotion.Names) promotion.Planner {
@@ -133,7 +141,11 @@ func parsePricing(value nullable.Nullable[contract.ConfigurationPricingEntry]) (
 	if len(entry.Prices) > maxPrices {
 		return nil, problem.Invalid("pricing.prices", "Declare at most "+strconv.Itoa(maxPrices)+" prices.")
 	}
-	return &Pricing{EffectiveAt: entry.EffectiveAt, Prices: promotion.Map(entry.Prices, parsePrice)}, nil
+	prices, err := promotion.TryMap(entry.Prices, parsePrice)
+	if err != nil {
+		return nil, err
+	}
+	return &Pricing{EffectiveAt: entry.EffectiveAt, Prices: prices}, nil
 }
 
 func readPricing(ctx context.Context, q database.Queryer, providers promotion.Directory) (*Pricing, error) {
@@ -149,14 +161,18 @@ func readPricing(ctx context.Context, q database.Queryer, providers promotion.Di
 	}, nil
 }
 
-func renderPricing(pricing *Pricing) *contract.ConfigurationPricingEntry {
+func renderPricing(pricing *Pricing) (*contract.ConfigurationPricingEntry, error) {
 	if pricing == nil {
-		return nil
+		return nil, nil
+	}
+	prices, err := renderPrices(pricing.Prices)
+	if err != nil {
+		return nil, err
 	}
 	return &contract.ConfigurationPricingEntry{
 		EffectiveAt: pricing.EffectiveAt.UTC().Truncate(time.Second),
-		Prices:      renderPrices(pricing.Prices),
-	}
+		Prices:      prices,
+	}, nil
 }
 
 func pricingChanged(desired, current *Pricing) bool {

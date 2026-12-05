@@ -206,24 +206,12 @@ func (s surface) batchRefresh(ctx context.Context, x *kernel.Call, res *resource
 }
 
 func (s surface) fetchBatch(ctx context.Context, x *kernel.Call, p *kernel.Pin, method, path string, body []byte) ([]byte, *kernel.PinnedExchange, *fault.Error) {
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, path, nil)
-	if err != nil {
-		return nil, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
-	}
-	resp, failure := s.kernel.PinnedDo(ctx, x, p, method, endpoint, body, "application/json")
-	if failure != nil {
-		if failure.Status == http.StatusNotFound {
-			return nil, nil, fault.NotFoundError("not_found", "No batch with this identifier exists for this key.")
-		}
-		return nil, nil, kernel.UpstreamError(failure)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	result, err := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
-	if err != nil {
-		return nil, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
-	}
-	return result, resp.Exchange, nil
+	return s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		Method: method, Path: path, Body: body, ContentType: "application/json",
+		NotFound: func() *fault.Error {
+			return fault.NotFoundError("not_found", "No batch with this identifier exists for this key.")
+		},
+	})
 }
 
 func refreshBatchMetadata(res *resources.Resource, adapter connectors.BatchAdapter, result []byte, maxBytes int64) (refreshedBatch, *fault.Error) {

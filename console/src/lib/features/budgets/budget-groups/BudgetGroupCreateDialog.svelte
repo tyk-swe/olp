@@ -1,7 +1,8 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -66,58 +67,41 @@
       <fieldset class="submission-fields" disabled={action.busy}>
         {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
         <div class="form-grid">
-          <FormField label="Group name" error={action.fieldErrors.name}>
-            {#snippet control(attributes)}
-              <input {...attributes} bind:value={draft.name} required />
-            {/snippet}
-          </FormField>
+          <InputField
+            label="Group name"
+            error={action.fieldErrors.name}
+            bind:value={draft.name}
+            required
+          />
           <ProjectScopeField id="group-project" bind:value={draft.project_id} />
-          <FormField
+          <InputField
             label="Limit template"
             error={action.fieldErrors.limit_template}
+            bind:value={draft.limit_template}
+            maxlength={100}
+          />
+          {#each rateFields as { key, label } (key)}<InputField
+              {label}
+              error={action.fieldErrors[key]}
+              bind:value={draft[key]}
+              inputmode="numeric"
+            />{/each}
+          {#each costFields as { key, label, example } (key)}<InputField
+              {label}
+              error={action.fieldErrors[key]}
+              inputmode="decimal"
+              placeholder={example}
+              bind:value={draft[key]}
+            />{/each}
+          <SelectField
+            label="Budget basis"
+            error={action.fieldErrors.cost_basis}
+            bind:value={draft.cost_basis}
           >
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                bind:value={draft.limit_template}
-                maxlength="100"
-              />
-            {/snippet}
-          </FormField>
-          {#each rateFields as { key, label } (key)}<FormField
-              {label}
-              error={action.fieldErrors[key]}
-            >
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  bind:value={draft[key]}
-                  inputmode="numeric"
-                />
-              {/snippet}
-            </FormField>{/each}
-          {#each costFields as { key, label, example } (key)}<FormField
-              {label}
-              error={action.fieldErrors[key]}
-            >
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  inputmode="decimal"
-                  placeholder={example}
-                  bind:value={draft[key]}
-                />
-              {/snippet}
-            </FormField>{/each}
-          <FormField label="Budget basis" error={action.fieldErrors.cost_basis}>
-            {#snippet control(attributes)}
-              <select {...attributes} bind:value={draft.cost_basis}>
-                {#each Object.entries(costBasisLabels) as [value, label] (value)}
-                  <option {value}>{label}</option>
-                {/each}
-              </select>
-            {/snippet}
-          </FormField>
+            {#each Object.entries(costBasisLabels) as [value, label] (value)}
+              <option {value}>{label}</option>
+            {/each}
+          </SelectField>
         </div>
         <div class="form-actions">
           <button class="button button-secondary" type="button" onclick={close}>

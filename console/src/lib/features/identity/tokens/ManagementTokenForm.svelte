@@ -1,6 +1,8 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
@@ -98,18 +100,15 @@
 {/snippet}
 
 <form class="token-form" onsubmit={create} novalidate>
-  <FormField label="Name" error={errors.name}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        type="text"
-        autocomplete="off"
-        bind:value={draft.name}
-        placeholder="deploy-automation"
-        maxlength="100"
-      />
-    {/snippet}
-  </FormField>
+  <InputField
+    label="Name"
+    error={errors.name}
+    type="text"
+    autocomplete="off"
+    bind:value={draft.name}
+    placeholder="deploy-automation"
+    maxlength={100}
+  />
   <fieldset>
     <legend>Scopes</legend>
     {#each scopes as scope (scope)}
@@ -171,25 +170,16 @@
     {/if}
     {@render problemAt('projectIds')}
   </fieldset>
-  <FormField label="Expires in" error={errors.expiresInDays}>
-    {#snippet control(attributes)}
-      <select {...attributes} bind:value={draft.expiresInDays}>
-        {#each expiryChoices as choice (choice.days)}<option
-            value={choice.days}
-          >
-            {choice.label}
-          </option>{/each}
-      </select>
-    {/snippet}
-  </FormField>
-  {#if error}<p
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-    >
-      {error}
-    </p>{/if}
+  <SelectField
+    label="Expires in"
+    error={errors.expiresInDays}
+    bind:value={draft.expiresInDays}
+  >
+    {#each expiryChoices as choice (choice.days)}<option value={choice.days}>
+        {choice.label}
+      </option>{/each}
+  </SelectField>
+  <FormErrorSummary message={error} />
   <button
     class="button button-primary"
     type="submit"

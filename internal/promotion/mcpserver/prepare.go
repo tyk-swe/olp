@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"maps"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -59,12 +58,8 @@ func Prepare(ctx context.Context, pool database.Queryer, p authz.Principal, serv
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{certifications: maps.Collect(func(yield func(key, certification) bool) {
-		for index, server := range servers {
-			if !yield(server.key(), certifications[index]) {
-				return
-			}
-		}
+	return Prepared{certifications: promotion.AssociateIndex(certifications, func(index int, certification certification) (key, certification) {
+		return servers[index].key(), certification
 	})}, nil
 }
 

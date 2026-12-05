@@ -234,44 +234,74 @@ func (p *patcher) patchArray(v Value, path string, depth int) (int, error) {
 	return index, nil
 }
 
+type objectPatchEntry struct {
+	name      string
+	childPath string
+	existing  *member
+}
+
 func (p *patcher) patchObject(v Value, path string, depth int) (int, error) {
+	return p.patchObjectMode(v, path, depth, false)
+}
+
+func (p *patcher) patchObjectSorted(v Value, path string, depth int) (int, error) {
+	return p.patchObjectMode(v, path, depth, true)
+}
+
+func (p *patcher) patchObjectMode(v Value, path string, depth int, sorted bool) (int, error) {
 	index, err := p.reserve()
 	if err != nil {
 		return 0, err
 	}
+	entries := p.objectEntries(v, path, sorted)
 	start := p.raw.Len()
 	p.raw.WriteByte('{')
-	src := v.data.nodes[v.index]
-	srcMembers := v.data.members[src.childStart : src.childStart+src.childLen]
-	var inline [8]member
+	var inline [16]member
 	members := inline[:0]
-	var seen map[string]bool
-	first := true
-	prefix := path + "/"
-	for _, m := range srcMembers {
-		childPath := Pointer(path, m.name)
-		if len(p.paths) > 1 {
-			if seen == nil {
-				seen = make(map[string]bool, len(srcMembers))
-			}
-			seen[childPath] = true
-		}
-		if pc, ok := p.byPath[childPath]; ok && pc.change.Remove {
-			continue
-		}
-		if !first {
+	if len(entries) > len(inline) {
+		members = make([]member, 0, len(entries))
+	}
+	for i, entry := range entries {
+		if i > 0 {
 			p.raw.WriteByte(',')
 		}
-		first = false
 		keyStart := p.raw.Len()
-		p.raw.WriteString(v.data.raw[m.keyStart:m.keyEnd])
+		if entry.existing != nil {
+			p.raw.WriteString(v.data.raw[entry.existing.keyStart:entry.existing.keyEnd])
+		} else {
+			appendJSONKey(&p.raw, entry.name)
+		}
 		keyEnd := p.raw.Len()
 		p.raw.WriteByte(':')
-		child, err := p.patch(Value{v.data, int(m.index)}, childPath, depth+1)
+		var childValue Value
+		if entry.existing != nil {
+			childValue = Value{v.data, int(entry.existing.index)}
+		}
+		child, err := p.patch(childValue, entry.childPath, depth+1)
 		if err != nil {
 			return 0, err
 		}
-		members = append(members, member{name: m.name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)})
+		members = append(members, member{name: entry.name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)})
+	}
+	p.raw.WriteByte('}')
+	memStart := len(p.members)
+	p.members = append(p.members, members...)
+	p.nodes[index] = node{start: int32(start), end: int32(p.raw.Len()), childStart: int32(memStart), childLen: int32(len(members)), kind: Object}
+	return index, nil
+}
+
+func (p *patcher) objectEntries(v Value, path string, sorted bool) []objectPatchEntry {
+	src := v.data.nodes[v.index]
+	srcMembers := v.data.members[src.childStart : src.childStart+src.childLen]
+	entries := make([]objectPatchEntry, 0, len(srcMembers)+len(p.paths))
+	prefix := path + "/"
+	for i := range srcMembers {
+		m := &srcMembers[i]
+		childPath := Pointer(path, m.name)
+		if pc, ok := p.byPath[childPath]; ok && pc.change.Remove {
+			continue
+		}
+		entries = append(entries, objectPatchEntry{name: m.name, childPath: childPath, existing: m})
 	}
 	for _, candidate := range p.paths {
 		if !strings.HasPrefix(candidate, prefix) {
@@ -281,34 +311,25 @@ func (p *patcher) patchObject(v Value, path string, depth int) (int, error) {
 		if strings.IndexByte(rest, '/') >= 0 {
 			continue
 		}
-		if seen != nil && seen[candidate] {
+		name, _ := unescape(rest)
+		if _, exists := v.Lookup(name); exists {
 			continue
 		}
-		name, _ := unescape(rest)
-		if seen == nil {
-			if _, exists := v.Lookup(name); exists {
-				continue
-			}
-		}
-		if !first {
-			p.raw.WriteByte(',')
-		}
-		first = false
-		keyStart := p.raw.Len()
-		appendJSONKey(&p.raw, name)
-		keyEnd := p.raw.Len()
-		p.raw.WriteByte(':')
-		child, err := p.patch(Value{}, candidate, depth+1)
-		if err != nil {
-			return 0, err
-		}
-		members = append(members, member{name: name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)})
+		entries = append(entries, objectPatchEntry{name: name, childPath: candidate})
 	}
-	p.raw.WriteByte('}')
-	memStart := len(p.members)
-	p.members = append(p.members, members...)
-	p.nodes[index] = node{start: int32(start), end: int32(p.raw.Len()), childStart: int32(memStart), childLen: int32(len(members)), kind: Object}
-	return index, nil
+	if !sorted {
+		return entries
+	}
+	for i := 1; i < len(entries); i++ {
+		cur := entries[i]
+		j := i - 1
+		for j >= 0 && entries[j].name > cur.name {
+			entries[j+1] = entries[j]
+			j--
+		}
+		entries[j+1] = cur
+	}
+	return entries
 }
 
 func (p *patcher) copySubtree(src *document, srcIdx, byteDelta, depth int) (int, error) {
@@ -367,87 +388,6 @@ func (p *patcher) copySubtree(src *document, srcIdx, byteDelta, depth int) (int,
 	}
 	p.nodes[dstIdx] = copied
 	return dstIdx, nil
-}
-
-func (p *patcher) patchObjectSorted(v Value, path string, depth int) (int, error) {
-	index, err := p.reserve()
-	if err != nil {
-		return 0, err
-	}
-	type entry struct {
-		name      string
-		childPath string
-		existing  *member
-	}
-	src := v.data.nodes[v.index]
-	srcMembers := v.data.members[src.childStart : src.childStart+src.childLen]
-	entries := make([]entry, 0, len(srcMembers)+len(p.paths))
-	prefix := path + "/"
-	for i := range srcMembers {
-		m := &srcMembers[i]
-		cp := Pointer(path, m.name)
-		if pc, ok := p.byPath[cp]; ok && pc.change.Remove {
-			continue
-		}
-		entries = append(entries, entry{name: m.name, childPath: cp, existing: m})
-	}
-	for _, candidate := range p.paths {
-		if !strings.HasPrefix(candidate, prefix) {
-			continue
-		}
-		rest := candidate[len(prefix):]
-		if strings.IndexByte(rest, '/') >= 0 {
-			continue
-		}
-		name, _ := unescape(rest)
-		if _, exists := v.Lookup(name); exists {
-			continue
-		}
-		entries = append(entries, entry{name: name, childPath: candidate})
-	}
-	for i := 1; i < len(entries); i++ {
-		cur := entries[i]
-		j := i - 1
-		for j >= 0 && entries[j].name > cur.name {
-			entries[j+1] = entries[j]
-			j--
-		}
-		entries[j+1] = cur
-	}
-	start := p.raw.Len()
-	p.raw.WriteByte('{')
-	var inline [16]member
-	members := inline[:0]
-	if len(entries) > len(inline) {
-		members = make([]member, 0, len(entries))
-	}
-	for i, e := range entries {
-		if i > 0 {
-			p.raw.WriteByte(',')
-		}
-		keyStart := p.raw.Len()
-		if e.existing != nil {
-			p.raw.WriteString(v.data.raw[e.existing.keyStart:e.existing.keyEnd])
-		} else {
-			appendJSONKey(&p.raw, e.name)
-		}
-		keyEnd := p.raw.Len()
-		p.raw.WriteByte(':')
-		var childVal Value
-		if e.existing != nil {
-			childVal = Value{v.data, int(e.existing.index)}
-		}
-		child, err := p.patch(childVal, e.childPath, depth+1)
-		if err != nil {
-			return 0, err
-		}
-		members = append(members, member{name: e.name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)})
-	}
-	p.raw.WriteByte('}')
-	memStart := len(p.members)
-	p.members = append(p.members, members...)
-	p.nodes[index] = node{start: int32(start), end: int32(p.raw.Len()), childStart: int32(memStart), childLen: int32(len(members)), kind: Object}
-	return index, nil
 }
 
 func appendJSONKey(out *strings.Builder, s string) {

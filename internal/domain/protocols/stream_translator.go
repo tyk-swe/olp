@@ -109,16 +109,19 @@ func (t *streamTranslator) start(id string) error {
 	return nil
 }
 
-func (t *streamTranslator) emitChatRoleStart() error {
-	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+128)
-	out = append(out, "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"index\":"...)
-	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
+func (t *streamTranslator) appendChatChunkEnd(out []byte) []byte {
 	out = append(out, "}],\"created\":0,\"id\":"...)
 	out = append(out, t.quotedID...)
 	out = append(out, ",\"model\":"...)
 	out = append(out, t.quotedRoute...)
-	out = append(out, ",\"object\":\"chat.completion.chunk\"}\n\n"...)
-	return t.emit(out)
+	return append(out, ",\"object\":\"chat.completion.chunk\"}\n\n"...)
+}
+
+func (t *streamTranslator) emitChatRoleStart() error {
+	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+128)
+	out = append(out, "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"index\":"...)
+	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
+	return t.emit(t.appendChatChunkEnd(out))
 }
 
 func (t *streamTranslator) emitChatDeltaString(field, text string) error {
@@ -129,12 +132,7 @@ func (t *streamTranslator) emitChatDeltaString(field, text string) error {
 	out = appendJSONString(out, text)
 	out = append(out, "},\"finish_reason\":null,\"index\":"...)
 	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
-	out = append(out, "}],\"created\":0,\"id\":"...)
-	out = append(out, t.quotedID...)
-	out = append(out, ",\"model\":"...)
-	out = append(out, t.quotedRoute...)
-	out = append(out, ",\"object\":\"chat.completion.chunk\"}\n\n"...)
-	return t.emit(out)
+	return t.emit(t.appendChatChunkEnd(out))
 }
 
 func (t *streamTranslator) emitChatToolDelta(position int, id, name, args string) error {
@@ -165,64 +163,59 @@ func (t *streamTranslator) emitChatToolDelta(position int, id, name, args string
 	}
 	out = append(out, "}]},\"finish_reason\":null,\"index\":"...)
 	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
-	out = append(out, "}],\"created\":0,\"id\":"...)
-	out = append(out, t.quotedID...)
-	out = append(out, ",\"model\":"...)
-	out = append(out, t.quotedRoute...)
-	out = append(out, ",\"object\":\"chat.completion.chunk\"}\n\n"...)
+	return t.emit(t.appendChatChunkEnd(out))
+}
+
+func (t *streamTranslator) emitAnthropicDelta(block int, field, kind, text string) error {
+	out := make([]byte, 0, len(text)+128)
+	out = append(out, "event: content_block_delta\ndata: {\"delta\":{\""...)
+	out = append(out, field...)
+	out = append(out, "\":"...)
+	out = appendJSONString(out, text)
+	out = append(out, ",\"type\":\""...)
+	out = append(out, kind...)
+	out = append(out, "\"},\"index\":"...)
+	out = strconv.AppendInt(out, int64(block), 10)
+	out = append(out, ",\"type\":\"content_block_delta\"}\n\n"...)
 	return t.emit(out)
 }
 
 func (t *streamTranslator) emitAnthropicTextDelta(block int, text string) error {
-	out := make([]byte, 0, len(text)+112)
-	out = append(out, "event: content_block_delta\ndata: {\"delta\":{\"text\":"...)
-	out = appendJSONString(out, text)
-	out = append(out, ",\"type\":\"text_delta\"},\"index\":"...)
-	out = strconv.AppendInt(out, int64(block), 10)
-	out = append(out, ",\"type\":\"content_block_delta\"}\n\n"...)
-	return t.emit(out)
+	return t.emitAnthropicDelta(block, "text", "text_delta", text)
 }
 
 func (t *streamTranslator) emitAnthropicToolDelta(block int, partial string) error {
-	out := make([]byte, 0, len(partial)+128)
-	out = append(out, "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":"...)
-	out = appendJSONString(out, partial)
-	out = append(out, ",\"type\":\"input_json_delta\"},\"index\":"...)
+	return t.emitAnthropicDelta(block, "partial_json", "input_json_delta", partial)
+}
+
+func (t *streamTranslator) emitResponsesDelta(event, prefix, itemID string, block int, delta string) error {
+	seq := t.sequence
+	t.sequence++
+	out := make([]byte, 0, len(itemID)+len(delta)+len(event)+160)
+	out = append(out, "event: "...)
+	out = append(out, event...)
+	out = append(out, "\ndata: {"...)
+	out = append(out, prefix...)
+	out = append(out, "\"delta\":"...)
+	out = appendJSONString(out, delta)
+	out = append(out, ",\"item_id\":"...)
+	out = appendJSONString(out, itemID)
+	out = append(out, ",\"output_index\":"...)
 	out = strconv.AppendInt(out, int64(block), 10)
-	out = append(out, ",\"type\":\"content_block_delta\"}\n\n"...)
+	out = append(out, ",\"sequence_number\":"...)
+	out = strconv.AppendInt(out, int64(seq), 10)
+	out = append(out, ",\"type\":\""...)
+	out = append(out, event...)
+	out = append(out, "\"}\n\n"...)
 	return t.emit(out)
 }
 
 func (t *streamTranslator) emitResponsesTextDelta(block int, text string) error {
-	seq := t.sequence
-	t.sequence++
-	out := make([]byte, 0, len(t.id)+len(text)+148)
-	out = append(out, "event: response.output_text.delta\ndata: {\"content_index\":0,\"delta\":"...)
-	out = appendJSONString(out, text)
-	out = append(out, ",\"item_id\":"...)
-	out = appendJSONString(out, "msg_"+t.id)
-	out = append(out, ",\"output_index\":"...)
-	out = strconv.AppendInt(out, int64(block), 10)
-	out = append(out, ",\"sequence_number\":"...)
-	out = strconv.AppendInt(out, int64(seq), 10)
-	out = append(out, ",\"type\":\"response.output_text.delta\"}\n\n"...)
-	return t.emit(out)
+	return t.emitResponsesDelta("response.output_text.delta", "\"content_index\":0,", "msg_"+t.id, block, text)
 }
 
 func (t *streamTranslator) emitResponsesToolDelta(callID string, block int, partial string) error {
-	seq := t.sequence
-	t.sequence++
-	out := make([]byte, 0, len(callID)+len(partial)+160)
-	out = append(out, "event: response.function_call_arguments.delta\ndata: {\"delta\":"...)
-	out = appendJSONString(out, partial)
-	out = append(out, ",\"item_id\":"...)
-	out = appendJSONString(out, "fc_"+callID)
-	out = append(out, ",\"output_index\":"...)
-	out = strconv.AppendInt(out, int64(block), 10)
-	out = append(out, ",\"sequence_number\":"...)
-	out = strconv.AppendInt(out, int64(seq), 10)
-	out = append(out, ",\"type\":\"response.function_call_arguments.delta\"}\n\n"...)
-	return t.emit(out)
+	return t.emitResponsesDelta("response.function_call_arguments.delta", "", "fc_"+callID, block, partial)
 }
 
 func (t *streamTranslator) reserve(n int) error {

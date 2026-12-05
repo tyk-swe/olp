@@ -3,7 +3,6 @@ package agentpublication
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/agents/publications"
@@ -41,12 +40,9 @@ func Read(ctx context.Context, q database.Queryer) ([]Publication, error) {
 }
 
 func labelsOf(labels []publications.PromptLabel, publication string) map[string]agentcontract.Draft {
-	return maps.Collect(func(yield func(string, agentcontract.Draft) bool) {
-		for _, label := range labels {
-			if label.PublicationID == publication && !yield(label.Label, exportDraft(label.Definition)) {
-				return
-			}
-		}
+	owned := promotion.Filter(labels, func(label publications.PromptLabel) bool { return label.PublicationID == publication })
+	return promotion.Associate(owned, func(label publications.PromptLabel) (string, agentcontract.Draft) {
+		return label.Label, exportDraft(label.Definition)
 	})
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -225,14 +226,7 @@
           The submitted configuration is locked for a safe retry. Reopen the
           issuer to change it.
         </Callout>{/if}
-      {#if saveWrite.error}<p
-          class="inline-problem"
-          role="alert"
-          tabindex="-1"
-          data-error-summary
-        >
-          {saveWrite.error}
-        </p>{/if}
+      <FormErrorSummary message={saveWrite.error} />
       <div class="form-actions">
         <button
           class="button button-primary"

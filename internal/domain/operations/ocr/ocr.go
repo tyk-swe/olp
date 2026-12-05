@@ -219,7 +219,7 @@ func outputText(result oif.Result) ([]operations.Text, error) {
 				return nil, conflict("/document_annotation")
 			}
 		default:
-			if !inert(f.Value) {
+			if !operations.Inert(f.Value) {
 				return nil, conflict(operations.Pointer("", f.Name))
 			}
 		}
@@ -232,23 +232,23 @@ func outputText(result oif.Result) ([]operations.Text, error) {
 			case "markdown", "header", "footer":
 				if f.Value.Kind() == oif.String {
 					out = append(out, operations.Text{Pointer: p, Value: operations.String(f.Value)})
-				} else if !inert(f.Value) {
+				} else if !operations.Inert(f.Value) {
 					return nil, conflict(p)
 				}
 			case "index":
 			case "dimensions":
-				if !inert(f.Value) {
+				if !operations.Inert(f.Value) {
 					if f.Value.Kind() != oif.Object {
 						return nil, conflict(p)
 					}
 					for _, m := range f.Value.Members() {
-						if !inert(m.Value) {
+						if !operations.Inert(m.Value) {
 							return nil, conflict(operations.Pointer(p, m.Name))
 						}
 					}
 				}
 			case "images":
-				if f.Value.Kind() != oif.Array && !inert(f.Value) {
+				if f.Value.Kind() != oif.Array && !operations.Inert(f.Value) {
 					return nil, conflict(p)
 				}
 				for j, image := range f.Value.Elements() {
@@ -261,14 +261,14 @@ func outputText(result oif.Result) ([]operations.Text, error) {
 								return nil, conflict(mp)
 							}
 						default:
-							if !inert(m.Value) {
+							if !operations.Inert(m.Value) {
 								return nil, conflict(mp)
 							}
 						}
 					}
 				}
 			case "tables":
-				if f.Value.Kind() != oif.Array && !inert(f.Value) {
+				if f.Value.Kind() != oif.Array && !operations.Inert(f.Value) {
 					return nil, conflict(p)
 				}
 				for j, table := range f.Value.Elements() {
@@ -279,37 +279,23 @@ func outputText(result oif.Result) ([]operations.Text, error) {
 						case "content":
 							if m.Value.Kind() == oif.String {
 								out = append(out, operations.Text{Pointer: mp, Value: operations.String(m.Value)})
-							} else if !inert(m.Value) {
+							} else if !operations.Inert(m.Value) {
 								return nil, conflict(mp)
 							}
 						case "id", "format":
 						default:
-							if !inert(m.Value) {
+							if !operations.Inert(m.Value) {
 								return nil, conflict(mp)
 							}
 						}
 					}
 				}
 			default:
-				if !inert(f.Value) {
+				if !operations.Inert(f.Value) {
 					return nil, conflict(p)
 				}
 			}
 		}
 	}
 	return out, nil
-}
-
-// inert reports whether a field carries no text the output policy could miss:
-// null, scalar and empty-container values only.
-func inert(v oif.Value) bool {
-	switch v.Kind() {
-	case oif.Absent, oif.Null, oif.Number, oif.Boolean:
-		return true
-	case oif.Array:
-		return len(v.Elements()) == 0
-	case oif.Object:
-		return len(v.Members()) == 0
-	}
-	return false
 }

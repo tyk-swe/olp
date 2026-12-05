@@ -81,13 +81,13 @@ func (t *classTable) decode(s string, i int) (class uint8, width int) {
 	return t.class(r), width
 }
 
-func (t *classTable) run(s string, i int, mask uint8) int {
+func (t *classTable) scanClass(s string, i int, mask uint8, matching bool) int {
 	for i < len(s) {
 		c, w := t.ascii[s[i]&0x7f], 1
 		if s[i] >= utf8.RuneSelf {
 			c, w = t.decode(s, i)
 		}
-		if c&mask == 0 {
+		if (c&mask != 0) != matching {
 			break
 		}
 		i += w
@@ -95,16 +95,10 @@ func (t *classTable) run(s string, i int, mask uint8) int {
 	return i
 }
 
+func (t *classTable) run(s string, i int, mask uint8) int {
+	return t.scanClass(s, i, mask, true)
+}
+
 func (t *classTable) skip(s string, i int, mask uint8) int {
-	for i < len(s) {
-		c, w := t.ascii[s[i]&0x7f], 1
-		if s[i] >= utf8.RuneSelf {
-			c, w = t.decode(s, i)
-		}
-		if c&mask != 0 {
-			break
-		}
-		i += w
-	}
-	return i
+	return t.scanClass(s, i, mask, false)
 }

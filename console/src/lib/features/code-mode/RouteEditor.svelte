@@ -3,6 +3,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { CODE_RESEARCH_SERVICES } from '#lib/management/enums.js';
   import {
     publishCodeRouteWithRecovery,
@@ -231,21 +232,15 @@
   {onCancel}
 >
   {#snippet children({ fieldErrors, markDirty })}
-    <FormField
+    <InputField
       label="Route slug"
       hint={`Clients connect to /code/${slug.trim() || 'your-slug'}`}
       error={fieldErrors.slug}
       full
-    >
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          bind:value={slug}
-          disabled={!!persisted}
-          placeholder="team-coding"
-        />
-      {/snippet}
-    </FormField>
+      bind:value={slug}
+      disabled={!!persisted}
+      placeholder="team-coding"
+    />
 
     <FormField label="Account pool" error={fieldErrors.poolId} full>
       {#snippet control(attributes)}
@@ -353,21 +348,15 @@
       label="Request limits"
       open={!!maxBodyBytes || !!fieldErrors.maxBodyBytes}
     >
-      <FormField
+      <InputField
         label="Maximum request body (bytes)"
         hint="Optional override that can only lower the installation limit."
         error={fieldErrors.maxBodyBytes}
         full
-      >
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            inputmode="numeric"
-            bind:value={maxBodyBytes}
-            placeholder="Installation limit"
-          />
-        {/snippet}
-      </FormField>
+        inputmode="numeric"
+        bind:value={maxBodyBytes}
+        placeholder="Installation limit"
+      />
     </Advanced>
   {/snippet}
 </ResourceEditorForm>

@@ -43,13 +43,8 @@ func (c PaidConnection) slotRef(slot provider.Slot) (string, bool) {
 }
 
 func (c PaidConnection) credentialRefs() []string {
-	return slices.Collect(func(yield func(string) bool) {
-		for _, slot := range c.Provider.Slots {
-			if ref, referenced := c.slotRef(slot); referenced && !yield(ref) {
-				return
-			}
-		}
-	})
+	referenced := promotion.Filter(c.Provider.Slots, func(slot provider.Slot) bool { _, ok := c.slotRef(slot); return ok })
+	return promotion.Map(referenced, func(slot provider.Slot) string { ref, _ := c.slotRef(slot); return ref })
 }
 
 func (c PaidConnection) keyRefs() []string {
@@ -155,13 +150,13 @@ func (c PaidConnection) resolve(ctx context.Context, q database.Queryer, project
 	if err := json.Unmarshal(current.Configuration, &currentConfiguration); err != nil {
 		return routing.Provider{}, err
 	}
-	models, err := promotion.TryMapIndex(entry.Models, func(_ int, model providers.DraftModel) (routing.RevisionModel, error) {
+	models, err := promotion.TryMap(entry.Models, func(model providers.DraftModel) (routing.RevisionModel, error) {
 		return frozenModel(model, currentModels)
 	})
 	if err != nil {
 		return routing.Provider{}, err
 	}
-	slots, err := promotion.TryMapIndex(entry.Slots, func(_ int, slot provider.Slot) (routing.RevisionSlot, error) {
+	slots, err := promotion.TryMap(entry.Slots, func(slot provider.Slot) (routing.RevisionSlot, error) {
 		return c.frozenSlot(ctx, q, slot, current.ID, currentSlots, project, values)
 	})
 	if err != nil {
@@ -218,7 +213,7 @@ func frozenModel(model providers.DraftModel, current []routing.RevisionModel) (r
 		return routing.RevisionModel{}, problem.Invalid("code.paid_connections.models", "Frozen models must remain enabled in the destination publication.")
 	}
 	destination := current[at]
-	capabilities, err := promotion.TryMapIndex(model.Capabilities, func(_ int, capability connection.Capability) (routing.RevisionCapability, error) {
+	capabilities, err := promotion.TryMap(model.Capabilities, func(capability connection.Capability) (routing.RevisionCapability, error) {
 		found := slices.IndexFunc(destination.Capabilities, func(c routing.RevisionCapability) bool {
 			return c.Operation == capability.Operation && c.Surface == capability.Surface && c.Mode == capability.Mode && c.Source == "certified"
 		})

@@ -2,7 +2,6 @@ package agentpublication
 
 import (
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -46,12 +45,8 @@ func Prepare(ctx context.Context, q database.Queryer, p authz.Principal, desired
 	if err != nil {
 		return nil, err
 	}
-	return maps.Collect(func(yield func(string, string) bool) {
-		for i, agent := range agents {
-			if !yield(agent.key(), stamps[i]) {
-				return
-			}
-		}
+	return promotion.AssociateIndex(stamps, func(i int, stamp string) (string, string) {
+		return agents[i].key(), stamp
 	}), nil
 }
 

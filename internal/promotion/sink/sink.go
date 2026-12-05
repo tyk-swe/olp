@@ -3,8 +3,6 @@ package sink
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"slices"
 	"strings"
 
@@ -51,8 +49,7 @@ func (s Sink) key() key {
 
 func (s Sink) ref() promotion.Ref {
 	k := s.key()
-	sum := sha256.Sum256([]byte(promotion.TupleKey(k.project, k.name)))
-	return promotion.Ref("sink/" + hex.EncodeToString(sum[:]))
+	return promotion.DerivedRef("sink", k.project, k.name)
 }
 
 func (s Sink) spec(projectID *string) sinks.Spec {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { ProviderProbe } from '#lib/features/providers/providers.js';
@@ -47,15 +47,13 @@
 </script>
 
 {#snippet declaration()}
-  <FormField label="Upstream model identifiers" {error}>
-    {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        class="mono"
-        bind:value={manualModelNames}
-        placeholder="model-a&#10;model-b"></textarea>
-    {/snippet}
-  </FormField>
+  <TextareaField
+    label="Upstream model identifiers"
+    {error}
+    class="mono"
+    bind:value={manualModelNames}
+    placeholder="model-a&#10;model-b"
+  />
   <button
     class="button button-secondary"
     type="button"

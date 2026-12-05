@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
 
   let {
     title = 'Confirm your identity',
@@ -54,18 +54,15 @@
 >
   {#snippet children(close)}
     <form onsubmit={submit} novalidate>
-      <FormField label="Current password" error={localError || undefined}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="password"
-            autocomplete="current-password"
-            bind:value={password}
-            data-autofocus
-            disabled={busy}
-          />
-        {/snippet}
-      </FormField>
+      <InputField
+        label="Current password"
+        error={localError || undefined}
+        type="password"
+        autocomplete="current-password"
+        bind:value={password}
+        data-autofocus
+        disabled={busy}
+      />
       {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
       <div class="form-actions">
         {#if onOidc}

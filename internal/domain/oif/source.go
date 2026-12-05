@@ -84,28 +84,24 @@ type Member struct {
 }
 
 func ParseJSON(data []byte, limits Limits) (Document, error) {
-	limits = limits.effective()
-	if len(data) > limits.MaxBytes {
-		return Document{}, &SourceError{Code: "byte_limit"}
-	}
-	return parseJSON(string(data), limits, true)
+	return parseJSONString(data, limits, true)
 }
 
 func ParseJSONString(data string, limits Limits) (Document, error) {
-	limits = limits.effective()
-	if len(data) > limits.MaxBytes {
-		return Document{}, &SourceError{Code: "byte_limit"}
-	}
-	return parseJSON(data, limits, true)
+	return parseJSONString(data, limits, true)
 }
 
 // ParseValidJSONString parses a JSON string whose bytes are already proven valid UTF-8.
 func ParseValidJSONString(data string, limits Limits) (Document, error) {
+	return parseJSONString(data, limits, false)
+}
+
+func parseJSONString[T ~[]byte | ~string](data T, limits Limits, validateUTF8 bool) (Document, error) {
 	limits = limits.effective()
 	if len(data) > limits.MaxBytes {
 		return Document{}, &SourceError{Code: "byte_limit"}
 	}
-	return parseJSON(data, limits, false)
+	return parseJSON(string(data), limits, validateUTF8)
 }
 
 func parseJSON(data string, limits Limits, validateUTF8 bool) (Document, error) {
