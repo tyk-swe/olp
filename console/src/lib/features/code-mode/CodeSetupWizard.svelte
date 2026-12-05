@@ -4,8 +4,6 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
-  import { getProvider } from '#lib/domain/providers/api.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -86,8 +84,7 @@
     enabled: !!providerId
   }));
   const selectedProvider = createQuery(() => ({
-    queryKey: providerKeys.detail(providerId),
-    queryFn: ({ signal }) => getProvider(providerId, signal),
+    ...providerQueries.detail(providerId),
     enabled: accountMode === 'new' && !!providerId
   }));
 

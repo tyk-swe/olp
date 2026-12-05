@@ -4,8 +4,6 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import { getProvider } from '#lib/domain/providers/api.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import {
     saveCodeAccount,
@@ -59,8 +57,7 @@
     enabled: !!providerId
   }));
   const provider = createQuery(() => ({
-    queryKey: providerKeys.detail(providerId),
-    queryFn: ({ signal }) => getProvider(providerId, signal),
+    ...providerQueries.detail(providerId),
     enabled: !!providerId
   }));
 

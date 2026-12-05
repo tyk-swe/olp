@@ -23,13 +23,9 @@
     type PublicationReceipt,
     type Revision
   } from './publicationApi';
-  import {
-    getServer,
-    listServers,
-    saveServer,
-    type MCPServer
-  } from './serverApi';
+  import { getServer, saveServer, type MCPServer } from './serverApi';
   import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
   import {
     publicationCommand,
     publicationForm,
@@ -98,8 +94,7 @@
   const items = createQuery(() => publicationQueries.list(kind));
   const projects = createQuery(projectQueries.memberships);
   const servers = createQuery(() => ({
-    queryKey: agentKeys.servers(),
-    queryFn: ({ signal }) => listServers(signal),
+    ...agentQueries.servers(),
     enabled: kind === 'toolsets'
   }));
   const canManage = $derived(access.allows('POST /api/v1/toolsets'));

@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/svelte-query';
 import {
+  getProvider,
   listProviderCredentials,
   listProviderKinds,
   listProviderVendors,
@@ -27,5 +28,10 @@ export const providerQueries = {
     queryOptions({
       queryKey: providerKeys.credentials(providerId),
       queryFn: ({ signal }) => listProviderCredentials(providerId, signal)
+    }),
+  detail: (providerId: string) =>
+    queryOptions({
+      queryKey: providerKeys.detail(providerId),
+      queryFn: ({ signal }) => getProvider(providerId, signal)
     })
 };

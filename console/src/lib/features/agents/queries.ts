@@ -8,6 +8,7 @@ import {
   listTasks
 } from './activityApi.js';
 import { getInvestigation, listInvestigations } from './investigationApi.js';
+import { listServers } from './serverApi.js';
 import { agentKeys } from './agentKeys.js';
 
 const liveQuery = {
@@ -17,6 +18,11 @@ const liveQuery = {
 } as const;
 
 export const agentQueries = {
+  servers: () =>
+    queryOptions({
+      queryKey: agentKeys.servers(),
+      queryFn: ({ signal }) => listServers(signal)
+    }),
   delegations: (project: string, cursor?: string, delegationID?: string) =>
     queryOptions({
       ...liveQuery,
