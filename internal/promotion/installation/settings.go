@@ -85,10 +85,11 @@ func parseBudget(value nullable.Nullable[contract.BudgetPolicy]) (*keyauthority.
 	if err != nil {
 		return nil, err
 	}
-	if err := policy.ValidateAndNormalize(); err != nil {
+	normalized, err := policy.Normalized()
+	if err != nil {
 		return nil, err
 	}
-	return normalizeBudget(&policy), nil
+	return normalizeBudget(normalized), nil
 }
 
 func renderBudget(policy *keyauthority.BudgetPolicy) (nullable.Nullable[contract.BudgetPolicy], error) {

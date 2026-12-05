@@ -12,21 +12,16 @@ import (
 // Templates share policy, not counters. Inline settings may only tighten them.
 type LimitTemplates map[string]AdmissionLimits
 
-func (t LimitTemplates) ValidateAndNormalize() error {
+func (t LimitTemplates) Normalized() (LimitTemplates, error) {
 	if len(t) > 64 {
-		return invalid("templates", "Use at most 64 project limit templates.")
+		return nil, invalid("templates", "Use at most 64 project limit templates.")
 	}
-	for name, limits := range t {
+	return collectNormalized(t, func(name string, limits AdmissionLimits) (AdmissionLimits, error) {
 		if !routeidentity.ValidSlug(name) {
-			return invalid("templates", "Use valid route-style names for templates.")
+			return AdmissionLimits{}, invalid("templates", "Use valid route-style names for templates.")
 		}
-		normalized, err := limits.Normalized()
-		if err != nil {
-			return err
-		}
-		t[name] = normalized
-	}
-	return nil
+		return limits.Normalized()
+	})
 }
 
 func (t LimitTemplates) JSON() ([]byte, error) {

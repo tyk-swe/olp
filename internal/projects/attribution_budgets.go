@@ -61,7 +61,8 @@ func (s *Server) putProjectAttributionBudgets(r *http.Request, _ authz.Principal
 	if input.Budgets == nil {
 		return httpkit.Reply{}, problem.Invalid("budgets", "Supply a budget map; an empty object clears caps without resetting spend.")
 	}
-	if err = input.Budgets.ValidateAndNormalize(); err != nil {
+	normalized, err := input.Budgets.Normalized()
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
@@ -75,7 +76,7 @@ func (s *Server) putProjectAttributionBudgets(r *http.Request, _ authz.Principal
 		if err = httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		_, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: input.Budgets})
+		_, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: normalized})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

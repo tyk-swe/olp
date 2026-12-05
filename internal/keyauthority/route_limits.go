@@ -6,21 +6,16 @@ import (
 
 type RouteLimits map[string]AdmissionLimits
 
-func (policies RouteLimits) ValidateAndNormalize() error {
+func (policies RouteLimits) Normalized() (RouteLimits, error) {
 	if len(policies) > 100 {
-		return invalid("route_limits", "Use at most 100 routes.")
+		return nil, invalid("route_limits", "Use at most 100 routes.")
 	}
-	for route, policy := range policies {
+	return collectNormalized(policies, func(route string, policy AdmissionLimits) (AdmissionLimits, error) {
 		if !routeidentity.ValidSlug(route) {
-			return invalid("route_limits", "Each entry must name a route slug.")
+			return AdmissionLimits{}, invalid("route_limits", "Each entry must name a route slug.")
 		}
-		normalized, err := policy.Normalized()
-		if err != nil {
-			return err
-		}
-		policies[route] = normalized
-	}
-	return nil
+		return policy.Normalized()
+	})
 }
 
 func (policies RouteLimits) Limited() bool {

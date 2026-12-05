@@ -43,7 +43,7 @@ func TestWorkloadReferencesAgreeWithProjectNames(t *testing.T) {
 	for _, name := range []string{"name", "name-a.b_c", "UPPER", "name/path", "", strings.Repeat("a", 100), strings.Repeat("a", 101)} {
 		t.Run(name, func(t *testing.T) {
 			groupErr := (keyauthority.RouteGroups{name: []string{"route"}}).Validate()
-			templateErr := (keyauthority.LimitTemplates{name: keyauthority.AdmissionLimits{}}).ValidateAndNormalize()
+			_, templateErr := (keyauthority.LimitTemplates{name: keyauthority.AdmissionLimits{}}).Normalized()
 			workloadGroupErr := issuer("template", name).Validate()
 			workloadTemplateErr := issuer(name, "group").Validate()
 			if (groupErr == nil) != (workloadGroupErr == nil) || (templateErr == nil) != (workloadTemplateErr == nil) {
@@ -149,7 +149,7 @@ func TestRequiredAttributionKeysAgreeWithCallerLabels(t *testing.T) {
 	}
 	amount := "1"
 	budgets := keyauthority.AttributionBudgets{attribution.DelegationPairKey: {strings.Repeat("a", 64): {DailyCostLimit: &amount}}}
-	if err := budgets.ValidateAndNormalize(); err != nil {
+	if _, err := budgets.Normalized(); err != nil {
 		t.Fatalf("reserved delegation budget must remain valid: %v", err)
 	}
 }

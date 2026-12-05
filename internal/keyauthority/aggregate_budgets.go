@@ -24,9 +24,9 @@ func (p *BudgetPolicy) Limited() bool {
 	return p != nil && (p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil)
 }
 
-func (p *BudgetPolicy) ValidateAndNormalize() error {
+func (p *BudgetPolicy) Normalized() (*BudgetPolicy, error) {
 	if p == nil {
-		return nil
+		return nil, nil
 	}
 	normalized, err := (AdmissionLimits{
 		DailyCostLimit:   p.DailyCostLimit,
@@ -35,10 +35,12 @@ func (p *BudgetPolicy) ValidateAndNormalize() error {
 		CostBasis:        p.CostBasis,
 	}).Normalized()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	p.DailyCostLimit = normalized.DailyCostLimit
-	p.MonthlyCostLimit = normalized.MonthlyCostLimit
-	p.WeeklyCostLimit = normalized.WeeklyCostLimit
-	return nil
+	return &BudgetPolicy{
+		DailyCostLimit:   normalized.DailyCostLimit,
+		MonthlyCostLimit: normalized.MonthlyCostLimit,
+		WeeklyCostLimit:  normalized.WeeklyCostLimit,
+		CostBasis:        p.CostBasis,
+	}, nil
 }
