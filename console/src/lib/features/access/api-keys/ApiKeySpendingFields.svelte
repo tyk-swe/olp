@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import type { ApiKeyFormState } from './apiKeyPolicy.js';
@@ -60,60 +61,30 @@
           All keys in the group share its cost budget and keep their own limits.
         </small>{/if}
     </div>
-    <div class="form-field">
-      <label for="daily-budget">Daily cost budget (optional)</label><input
-        id="daily-budget"
-        inputmode="decimal"
-        placeholder="10.00"
-        bind:value={form.dailyCostLimit}
-        disabled={!canManage}
-        aria-invalid={errors.dailyCostLimit ? 'true' : undefined}
-        aria-describedby={errors.dailyCostLimit
-          ? 'daily-budget-error'
-          : undefined}
-      />{#if errors.dailyCostLimit}<small
-          class="field-error"
-          id="daily-budget-error"
-        >
-          {errors.dailyCostLimit}
-        </small>{/if}
-    </div>
-    <div class="form-field">
-      <label for="weekly-budget">Weekly cost budget (optional)</label><input
-        id="weekly-budget"
-        inputmode="decimal"
-        placeholder="100.00"
-        bind:value={form.weeklyCostLimit}
-        disabled={!canManage}
-        aria-invalid={errors.weeklyCostLimit ? 'true' : undefined}
-        aria-describedby={errors.weeklyCostLimit
-          ? 'weekly-budget-error'
-          : undefined}
-      />{#if errors.weeklyCostLimit}<small
-          class="field-error"
-          id="weekly-budget-error"
-        >
-          {errors.weeklyCostLimit}
-        </small>{/if}
-    </div>
-    <div class="form-field">
-      <label for="monthly-budget">Monthly cost budget (optional)</label><input
-        id="monthly-budget"
-        inputmode="decimal"
-        placeholder="100.00"
-        bind:value={form.monthlyCostLimit}
-        disabled={!canManage}
-        aria-invalid={errors.monthlyCostLimit ? 'true' : undefined}
-        aria-describedby={errors.monthlyCostLimit
-          ? 'monthly-budget-error'
-          : undefined}
-      />{#if errors.monthlyCostLimit}<small
-          class="field-error"
-          id="monthly-budget-error"
-        >
-          {errors.monthlyCostLimit}
-        </small>{/if}
-    </div>
+    <InputField
+      label="Daily cost budget (optional)"
+      error={errors.dailyCostLimit}
+      inputmode="decimal"
+      placeholder="10.00"
+      bind:value={form.dailyCostLimit}
+      disabled={!canManage}
+    />
+    <InputField
+      label="Weekly cost budget (optional)"
+      error={errors.weeklyCostLimit}
+      inputmode="decimal"
+      placeholder="100.00"
+      bind:value={form.weeklyCostLimit}
+      disabled={!canManage}
+    />
+    <InputField
+      label="Monthly cost budget (optional)"
+      error={errors.monthlyCostLimit}
+      inputmode="decimal"
+      placeholder="100.00"
+      bind:value={form.monthlyCostLimit}
+      disabled={!canManage}
+    />
   </div>
   {#if editing && services.limitsEnforced}
     {@const daily = budgetWindowState(editing.budget, 'daily')}
