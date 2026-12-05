@@ -90,7 +90,11 @@ func TestRequestValidationAndBraveQueryEncoding(t *testing.T) {
 	}
 
 	brave := dialectByID(t, Brave)
-	values, err := brave.Query(searchRequest(t, Brave, `{"q":"go generics","count":4,"offset":1,"freshness":"pm"}`))
+	transport, ok := brave.Transport.(operations.QueryTransport)
+	if !ok {
+		t.Fatal("brave transport is not query")
+	}
+	values, err := transport.Query(searchRequest(t, Brave, `{"q":"go generics","count":4,"offset":1,"freshness":"pm"}`))
 	if err != nil {
 		t.Fatalf("Brave Query returned error: %v", err)
 	}

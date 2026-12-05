@@ -28,10 +28,11 @@ func azureDefinition() operations.Dialect {
 		FetchedDocument: azureFetchedDocument,
 		OutputText:      azureOutputText,
 		Usage:           operations.OnView(usageOf),
-		Transport:       operations.TransportPoll202,
-		Wire:            azureWire,
-		Poll:            azurePollState,
-		CancelPoll:      func(pollURL string) (string, string, bool) { return "DELETE", pollURL, true },
+		Transport: operations.PollTransport{
+			Wire:       azureWire,
+			Poll:       azurePollState,
+			CancelPoll: func(pollURL string) (string, string, bool) { return "DELETE", pollURL, true },
+		},
 		RequestSchema: operations.ObjectSchema(map[string]any{
 			"model":        map[string]any{"type": "string"},
 			"urlSource":    map[string]any{"type": "string"},
