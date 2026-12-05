@@ -52,9 +52,10 @@ as `anthropicstate.Register(k, mux, store, spool)` takes the resource store and
 the staging spool. Handlers stay on an unexported `surface` type that holds the
 kernel and those collaborators, and a surface with nothing more to call takes
 only `k` and `mux`. `gateway.Register` receives the `kernel.Dependencies` that
-built the kernel and passes each surface its typed fields in
-`internal/gateway/gateway.go`. The kernel keeps its own copy private, so a new
-surface cannot read dependencies from it. `retained.Register` also takes the
+built the kernel, passes each surface its typed fields in
+`internal/gateway/gateway.go`, and takes assembly-only collaborators such as the
+trace store explicitly. The kernel keeps its own copy private, so a new surface
+cannot read dependencies from it. `retained.Register` also takes the
 retrieval query handler for vector store search. `gateway.Register` passes its
 `*media.Deps` argument to `media.Register`, which mounts media routes when the
 bundle is present. `gateway.RegisterCode` mounts `codeforward` when code-mode
@@ -73,7 +74,7 @@ surface's routes after it moves.
 The kernel owns the `/gemini/{version}/models/{model}:{action}` route because
 generation lives there. A surface that serves one of those actions returns it
 from an `Actions` method on a constructed surface, as `surface/geministate` does
-for `batchGenerateContent`, and the assembly passes the map to `RegisterKernel`.
+for `batchGenerateContent`, and the assembly passes the map to `surface/gemini`.
 
 A handler in a surface reads as a list of steps. `surface/geminiinteractions` is
 the example for a request that admits, pins, sends and answers. Its handler

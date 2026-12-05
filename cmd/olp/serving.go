@@ -97,7 +97,7 @@ func newServing(f foundation) (serving, error) {
 			Transport: f.media.transport,
 			Jobs:      f.media.service,
 			Store:     jobs.NewStore(stores.pool),
-		})
+		}, assembly.traces)
 		if stores.pool != nil {
 			gateway.RegisterCode(gw, f.public, deps, &codeforward.Services{
 				Ledger:     codesessions.New(stores.pool),
