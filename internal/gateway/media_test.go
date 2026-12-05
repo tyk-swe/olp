@@ -665,6 +665,72 @@ func TestUnarySpeechWriteDeadlineFailureKeepsAttemptUncommitted(t *testing.T) {
 	}
 }
 
+func TestSpeechStreamTimeouts(t *testing.T) {
+	t.Parallel()
+	const (
+		targetTimeout = 250 * time.Millisecond
+		deltaType     = "speech.audio.delta"
+		terminalType  = "speech.audio.done"
+	)
+	for _, tc := range []struct {
+		name, class             string
+		target, route, interval time.Duration
+		deltas                  int
+		wantError               bool
+	}{
+		{"active past target timeout", kernel.ClassSuccess, targetTimeout, 2 * time.Second, targetTimeout / 5, 11, false},
+		{"idle after first frame", kernel.ClassTimeout, targetTimeout, 2 * time.Second, 2 * targetTimeout, 1, true},
+		{"active at route deadline", kernel.ClassTimeout, 2 * time.Second, targetTimeout, targetTimeout / 5, 11, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newSurfaceHarness(t, false)
+			h.republish(func(snapshot *routing.Snapshot, a, _ routing.Provider) {
+				a.Capabilities = []routing.Capability{{Model: modelA, Operation: string(media.OpSpeech), Surface: "openai", Mode: "streaming"}}
+				snapshot.Providers[a.ID] = a
+				route := snapshot.Routes[routeSlug]
+				route.Operations = []string{string(media.OpSpeech)}
+				route.OverallTimeout = tc.route.Milliseconds()
+				route.Targets = route.Targets[:1]
+				route.Targets[0].Timeout = tc.target.Milliseconds()
+				snapshot.Routes[routeSlug] = route
+			})
+			h.mock.answer("a", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				controller := http.NewResponseController(w)
+				for range tc.deltas {
+					if _, err := fmt.Fprintf(w, "data: {\"type\":%q,\"audio\":\"AAAA\"}\n\n", deltaType); err != nil || controller.Flush() != nil {
+						return
+					}
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(tc.interval):
+					}
+				}
+				_, _ = fmt.Fprintf(w, "data: {\"type\":%q,\"usage\":{\"input_tokens\":3,\"output_tokens\":9,\"total_tokens\":12}}\n\n", terminalType)
+			})
+			request := fmt.Appendf(nil, `{"model":%q,"input":"hello","voice":"alloy","stream_format":"sse"}`, routeSlug)
+			response := h.do(t.Context(), http.MethodPost, "/v1/audio/speech", fullKey, request, nil)
+			defer func() { _ = response.Body.Close() }()
+			got := h.record(t, response)
+			body := fmt.Sprint(got.Body)
+			if got.Status != http.StatusOK || !strings.Contains(body, deltaType) || strings.Contains(body, terminalType) != (tc.class == kernel.ClassSuccess) {
+				t.Fatalf("speech stream returned HTTP %d\n%s", got.Status, body)
+			}
+			if strings.Contains(body, `"error":`) != tc.wantError {
+				t.Fatalf("expected in-band error = %t, got %s", tc.wantError, body)
+			}
+			if len(got.Envelopes) != 1 || len(got.Envelopes[0].Attempts) != 1 {
+				t.Fatalf("expected one speech attempt, got %+v", got.Envelopes)
+			}
+			if attempt := got.Envelopes[0].Attempts[0]; attempt.Class != tc.class || !attempt.Committed {
+				t.Fatalf("expected a committed %s attempt, got %+v", tc.class, attempt)
+			}
+		})
+	}
+}
+
 func TestVideoReadReplyRequiresRequestedIdentity(t *testing.T) {
 	t.Parallel()
 	const requestedID = "job-requested"

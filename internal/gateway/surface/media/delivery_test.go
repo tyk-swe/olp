@@ -6,8 +6,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -20,6 +24,79 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/routinginputs"
 )
+
+type delayedMediaWriter struct {
+	*httptest.ResponseRecorder
+	stallFrame    string
+	honorDeadline bool
+	deadline      time.Time
+}
+
+func (w *delayedMediaWriter) SetWriteDeadline(deadline time.Time) error {
+	w.deadline = deadline
+	return nil
+}
+
+func (w *delayedMediaWriter) Write(data []byte) (int, error) {
+	if strings.Contains(string(data), w.stallFrame) {
+		if w.honorDeadline && !w.deadline.IsZero() && time.Until(w.deadline) < 3*time.Second {
+			time.Sleep(time.Until(w.deadline))
+			return 0, os.ErrDeadlineExceeded
+		}
+		time.Sleep(3 * time.Second)
+	}
+	return w.ResponseRecorder.Write(data)
+}
+
+func TestMediaStreamBackpressure(t *testing.T) {
+	t.Parallel()
+	const (
+		delta    = "data: {\"type\":\"speech.audio.delta\",\"audio\":\"AAAA\"}\n\n"
+		terminal = "data: {\"type\":\"speech.audio.done\"}\n\n"
+	)
+	for _, tc := range []struct {
+		name, stallFrame, wantBody string
+		route                      time.Duration
+		honorDeadline, timeout     bool
+	}{
+		{name: "slow client outlasts upstream idle window", stallFrame: delta, wantBody: delta + terminal, route: 5 * time.Second},
+		{name: "route expires with terminal buffered", stallFrame: delta, wantBody: delta, route: 2 * time.Second, timeout: true},
+		{name: "terminal write returns after route expiry", stallFrame: terminal, wantBody: delta + terminal, route: 2 * time.Second, timeout: true},
+		{name: "blocked client write hits route deadline", stallFrame: delta, route: 2 * time.Second, honorDeadline: true, timeout: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				gw := kernel.New(kernel.Dependencies{
+					Runtime: stubRuntime{},
+					Egress:  &egress.Policy{},
+					Log:     slog.New(slog.DiscardHandler),
+					Getenv:  func(string) string { return "" },
+				}, kernel.Config{MaxEventBytes: 4096})
+				s := surface{kernel: gw}
+				w := &delayedMediaWriter{ResponseRecorder: httptest.NewRecorder(), stallFrame: tc.stallFrame, honorDeadline: tc.honorDeadline}
+				r := httptest.NewRequest(http.MethodPost, "/v1/audio/speech", nil)
+				x := gw.SessionCall(w, r, wire.Speech, "streaming")
+				request, failure := media.DecodeSpeech([]byte(`{"model":"speech","input":"hello","voice":"alloy","stream_format":"sse"}`))
+				if failure != nil {
+					t.Fatal(failure)
+				}
+				route, cancelRoute := context.WithTimeout(t.Context(), tc.route)
+				defer cancelRoute()
+				ctx, idle, cancel := mediaAttemptContext(route, true, time.Second)
+				defer cancel()
+				stream := io.NopCloser(strings.NewReader(delta + terminal))
+				_, committed, end := s.streamMediaEvents(ctx, w, x, request, stream, encodedMedia{}, idle)
+				if !committed || w.Body.String() != tc.wantBody {
+					t.Fatalf("committed %t, streamed %q, want %q", committed, w.Body.String(), tc.wantBody)
+				}
+				if tc.timeout && (end == nil || end.Class() != kernel.ClassTimeout) || !tc.timeout && end != nil {
+					t.Fatalf("stream failure = %v, want timeout = %t", end, tc.timeout)
+				}
+			})
+		})
+	}
+}
 
 type stubRuntime struct {
 	release.Credentials

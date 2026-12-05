@@ -30,14 +30,12 @@ func mediaEnded(class string, spec *kernel.AttemptFailureSpec) *mediaEnd {
 
 type mediaRun struct {
 	surface  surface
-	ctx      context.Context
 	w        http.ResponseWriter
 	x        *kernel.Call
 	request  *media.Request
 	target   routing.Attempt
 	provider *routing.Provider
 	slot     routing.Slot
-	traced   context.Context
 	trace    *telemetry.AttemptTrace
 }
 
@@ -45,52 +43,60 @@ type mediaSent struct {
 	fact    events.AttemptFact
 	encoded encodedMedia
 	result  *transport.Result
-	sending context.Context
-	cancel  context.CancelFunc
 }
 
-func (sent mediaSent) release() {
-	if sent.cancel != nil {
-		sent.cancel()
+type mediaIdleTimer struct {
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func mediaAttemptContext(ctx context.Context, streaming bool, target time.Duration) (context.Context, mediaIdleTimer, context.CancelFunc) {
+	if !streaming {
+		sending, cancel := context.WithTimeout(ctx, target)
+		return sending, mediaIdleTimer{}, cancel
+	}
+	sending, cancel := context.WithCancelCause(ctx)
+	timer := time.AfterFunc(target, func() { cancel(context.DeadlineExceeded) })
+	return sending, mediaIdleTimer{timer: timer, timeout: target}, func() {
+		timer.Stop()
+		cancel(nil)
 	}
 }
 
 func (s surface) mediaAttempt(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, a routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
 	traced, trace := x.StartAttemptTrace(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
-	run := mediaRun{surface: s, ctx: ctx, w: w, x: x, request: request, target: a, provider: provider, slot: slot, traced: traced, trace: trace}
-	sent, end := run.send(fact)
-	defer sent.release()
+	run := mediaRun{surface: s, w: w, x: x, request: request, target: a, provider: provider, slot: slot, trace: trace}
+	encoded, err := encodeMedia(x, request, x.Snapshot(), *provider, a.TargetID, a.UpstreamModel)
+	if err != nil {
+		return run.fail(fact, mediaEnded(kernel.ClassProtocol, nil))
+	}
+	deadline, _ := ctx.Deadline()
+	if time.Until(deadline) <= 0 {
+		return run.fail(fact, mediaEnded(kernel.ClassTimeout, &kernel.AttemptFailureSpec{Overall: true}))
+	}
+	sending, idle, cancel := mediaAttemptContext(traced, encoded.call.Streaming(), a.Timeout)
+	defer cancel()
+
+	sent, end := run.send(sending, fact, encoded)
 	if end != nil {
 		return run.fail(sent.fact, end)
 	}
 	if end := run.verify(sent); end != nil {
 		return run.fail(sent.fact, end)
 	}
-	relayed, end := run.relay(sent)
+	relayed, end := run.relay(sending, sent, idle)
 	if end != nil {
 		return run.fail(relayed, end)
 	}
 	return run.succeed(relayed, sent.result)
 }
 
-func (run mediaRun) send(fact events.AttemptFact) (mediaSent, *mediaEnd) {
+func (run mediaRun) send(ctx context.Context, fact events.AttemptFact, encoded encodedMedia) (mediaSent, *mediaEnd) {
 	k, x := run.surface.kernel, run.x
-	encoded, err := encodeMedia(x, run.request, x.Snapshot(), *run.provider, run.target.TargetID, run.target.UpstreamModel)
-	if err != nil {
-		return mediaSent{fact: fact}, mediaEnded(kernel.ClassProtocol, nil)
-	}
 	cfg := run.provider.Connector()
-	deadline, _ := run.ctx.Deadline()
-	remaining := time.Until(deadline)
-	if remaining <= 0 {
-		return mediaSent{fact: fact, encoded: encoded}, mediaEnded(kernel.ClassTimeout, &kernel.AttemptFailureSpec{Overall: true})
-	}
-	sending, cancel := context.WithTimeout(run.traced, min(run.target.Timeout, remaining))
-	unsent := mediaSent{fact: fact, encoded: encoded, sending: sending, cancel: cancel}
-
-	secret, networkSecret, scope, err := k.ResolveSlotSecrets(sending, x, run.slot, run.provider, run.target.UpstreamModel)
+	secret, networkSecret, scope, err := k.ResolveSlotSecrets(ctx, x, run.slot, run.provider, run.target.UpstreamModel)
 	if err != nil {
-		return unsent, mediaEnded(kernel.ClassCredential, nil)
+		return mediaSent{fact: fact}, mediaEnded(kernel.ClassCredential, nil)
 	}
 	headers := http.Header{}
 	run.trace.InjectUpstream(headers)
@@ -103,11 +109,11 @@ func (run mediaRun) send(fact events.AttemptFact) (mediaSent, *mediaEnd) {
 		NetworkSecret:    networkSecret,
 		ConnectionScope:  scope,
 	}
-	result, failure := run.surface.deps.Transport.Do(sending, target, encoded.call, transport.Options{Strict: encoded.template != nil, Headers: headers})
+	result, failure := run.surface.deps.Transport.Do(ctx, target, encoded.call, transport.Options{Strict: encoded.template != nil, Headers: headers})
 	answered := fact
 	if failure != nil {
 		answered.Status = failure.Status
-		return mediaSent{fact: answered, encoded: encoded, sending: sending, cancel: cancel}, mediaEnded(mediaClass(failure), &kernel.AttemptFailureSpec{
+		return mediaSent{fact: answered}, mediaEnded(mediaClass(failure), &kernel.AttemptFailureSpec{
 			Status:     failure.Status,
 			RetryAfter: failure.RetryAfter,
 			Upstream:   failure.Upstream,
@@ -115,7 +121,7 @@ func (run mediaRun) send(fact events.AttemptFact) (mediaSent, *mediaEnd) {
 		})
 	}
 	answered.Status = result.Status
-	return mediaSent{fact: answered, encoded: encoded, result: result, sending: sending, cancel: cancel}, nil
+	return mediaSent{fact: answered, encoded: encoded, result: result}, nil
 }
 
 func (run mediaRun) verify(sent mediaSent) *mediaEnd {
@@ -140,7 +146,7 @@ func (run mediaRun) verify(sent mediaSent) *mediaEnd {
 	return nil
 }
 
-func (run mediaRun) relay(sent mediaSent) (events.AttemptFact, *mediaEnd) {
+func (run mediaRun) relay(ctx context.Context, sent mediaSent, idle mediaIdleTimer) (events.AttemptFact, *mediaEnd) {
 	result := sent.result
 	first := result.FirstByte
 	relayed := sent.fact
@@ -154,7 +160,7 @@ func (run mediaRun) relay(sent mediaSent) (events.AttemptFact, *mediaEnd) {
 	if !ok {
 		return relayed, nil
 	}
-	streamed, committed, failure := run.surface.streamMediaEvents(sent.sending, run.w, run.x, run.request, stream.Body, sent.encoded.template, sent.encoded.bound)
+	streamed, committed, failure := run.surface.streamMediaEvents(ctx, run.w, run.x, run.request, stream.Body, sent.encoded, idle)
 	relayed.Usage, relayed.Committed = streamed, committed
 	if failure == nil {
 		if relayed.Interaction != nil {

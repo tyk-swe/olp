@@ -412,11 +412,11 @@ func drainAndClose(response *http.Response) {
 }
 
 func interrupted(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
-	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-		return context.DeadlineExceeded
 	}
 	if timeout, ok := errors.AsType[interface {
 		error

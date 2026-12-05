@@ -320,14 +320,27 @@ func (s surface) streamMediaArtifact(w http.ResponseWriter, x *kernel.Call, stat
 	})
 }
 
-func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, stream io.ReadCloser, contract *mediacontract.Template, bound mediacontract.Bound) (*wire.Usage, bool, *kernel.AttemptFailure) {
+func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, stream io.ReadCloser, encoded encodedMedia, idle mediaIdleTimer) (*wire.Usage, bool, *kernel.AttemptFailure) {
 	defer func() { _ = stream.Close() }()
 	sw := x.StreamWriter(w)
+	deadline, _ := ctx.Deadline()
+	streamCause := func() error {
+		if !deadline.IsZero() && time.Until(deadline) <= 0 {
+			return context.DeadlineExceeded
+		}
+		return context.Cause(ctx)
+	}
 	var u *wire.Usage
 	var sequence uint64
 	terminal := errors.New("media stream completed")
 	decodeErr := sse.Decode(stream, int(s.kernel.Config.MaxEventBytes), func(frame sse.Frame) error {
-		event, nextSequence, err := parseMediaEvent(frame, contract, bound, sequence)
+		if !idle.timer.Stop() {
+			return context.DeadlineExceeded
+		}
+		if err := streamCause(); err != nil {
+			return err
+		}
+		event, nextSequence, err := parseMediaEvent(frame, encoded.template, encoded.bound, sequence)
 		if err != nil {
 			return err
 		}
@@ -337,24 +350,33 @@ func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x
 		if completed {
 			u = applyTerminalUnits(u, request.SeedMediaUnits())
 		}
-		if err := sw.Emit(formatSSEFrame(frame, contract != nil)); err != nil {
+		data := formatSSEFrame(frame, encoded.template != nil)
+		if err := streamCause(); err != nil {
+			return err
+		}
+		if err := sw.EmitBefore(data, deadline); err != nil {
 			return err
 		}
 		x.Delivered(s.kernel.Now())
 		if completed {
 			return terminal
 		}
+		if err := streamCause(); err != nil {
+			return err
+		}
+		idle.timer.Reset(idle.timeout)
 		return nil
 	})
-	if errors.Is(decodeErr, terminal) {
+	cause := streamCause()
+	if cause == nil && errors.Is(decodeErr, terminal) {
 		return u, sw.Committed, nil
 	}
 	class := kernel.ClassProtocol
 	switch {
-	case errors.Is(decodeErr, fault.ErrClientWrite), errors.Is(ctx.Err(), context.Canceled):
-		class = kernel.ClassCancelled
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(cause, context.DeadlineExceeded), errors.Is(decodeErr, context.DeadlineExceeded):
 		class = kernel.ClassTimeout
+	case errors.Is(decodeErr, fault.ErrClientWrite), errors.Is(cause, context.Canceled):
+		class = kernel.ClassCancelled
 	}
 	return u, sw.Committed, kernel.NewAttemptFailure(kernel.AttemptFailureSpec{Class: class, Committed: sw.Committed, Dispatched: true})
 }
