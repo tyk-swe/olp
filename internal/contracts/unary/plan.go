@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/contracts"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operationregistry"
 	"github.com/tyk-swe/olp/internal/domain/operations"
@@ -109,7 +110,14 @@ func (t *Template) Bind(source oif.Request, ctx Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	config, semantic, err := t.bindSemantic(ctx, sourceCodec.Identity == t.codec.Identity)
+	config, semanticDispositions, err := contracts.BindSemantic(contracts.SemanticBinding{
+		Provider: t.config.Provider,
+		Profile:  t.profile,
+		Headers:  ctx.Headers,
+		Query:    ctx.Query,
+		Native:   sourceCodec.Identity == t.codec.Identity,
+		Evidence: t.codec.Evidence,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +191,7 @@ func (t *Template) Bind(source oif.Request, ctx Context) (*Plan, error) {
 	if mapping != nil {
 		evidence = append(evidence, mapping.Evidence)
 	}
-	receipt := oif.Receipt{Class: class, Operation: t.codec.Operation.ID, SourceDialect: sourceCodec.Identity.ID, TargetDialect: t.codec.Identity.ID, ProfileID: t.profile.ID, ProfileRevision: t.profile.Revision, Serving: t.serving, Dispositions: append(dispositions, semantic...), Evidence: evidence, Obligations: oif.Obligations{Delivery: "unary", Lifetime: "request", Submission: "immediate", Continuation: "none", Effects: []string{"inference"}, Retry: "before_dispatch_or_definitive_rejection", MaxBodyBytes: maxBodyBytes, RejectAmbiguousFailover: true, GuardResults: true}}
+	receipt := oif.Receipt{Class: class, Operation: t.codec.Operation.ID, SourceDialect: sourceCodec.Identity.ID, TargetDialect: t.codec.Identity.ID, ProfileID: t.profile.ID, ProfileRevision: t.profile.Revision, Serving: t.serving, Dispositions: append(dispositions, semanticDispositions...), Evidence: evidence, Obligations: oif.Obligations{Delivery: "unary", Lifetime: "request", Submission: "immediate", Continuation: "none", Effects: []string{"inference"}, Retry: "before_dispatch_or_definitive_rejection", MaxBodyBytes: maxBodyBytes, RejectAmbiguousFailover: true, GuardResults: true}}
 	var estimate int64
 	if sourceCodec.Estimate != nil {
 		estimate = sourceCodec.Estimate(sourceView)
