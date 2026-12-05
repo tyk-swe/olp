@@ -15,17 +15,25 @@ func TestBudgetAndTemplateValidationNormalizeCostLimits(t *testing.T) {
 	budgetAmount, templateAmount := " 4.50 ", " 5.75 "
 	budgets := AttributionBudgets{"team": {"app": {DailyCostLimit: &budgetAmount}}}
 	templates := LimitTemplates{"template": {MonthlyCostLimit: &templateAmount}}
-	if err := budgets.ValidateAndNormalize(); err != nil {
+	normalizedBudgets, err := budgets.Normalized()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := templates.ValidateAndNormalize(); err != nil {
+	normalizedTemplates, err := templates.Normalized()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := *budgets["team"]["app"].DailyCostLimit; got != "4.50" {
+	if got := *normalizedBudgets["team"]["app"].DailyCostLimit; got != "4.50" {
 		t.Errorf("attribution budget = %q", got)
 	}
-	if got := *templates["template"].MonthlyCostLimit; got != "5.75" {
+	if got := *normalizedTemplates["template"].MonthlyCostLimit; got != "5.75" {
 		t.Errorf("template limit = %q", got)
+	}
+	if got := *budgets["team"]["app"].DailyCostLimit; got != budgetAmount {
+		t.Errorf("source attribution budget = %q", got)
+	}
+	if got := *templates["template"].MonthlyCostLimit; got != templateAmount {
+		t.Errorf("source template limit = %q", got)
 	}
 	if budgetAmount != " 4.50 " {
 		t.Errorf("budget source amount = %q", budgetAmount)
@@ -321,10 +329,10 @@ func TestDelegatedAuthorityPreservesRestrictionsAndDropsGroupRoutes(t *testing.T
 func TestValidationReturnsInvalidProblem(t *testing.T) {
 	t.Parallel()
 	badCost := "-1.00"
-	err := (&BudgetPolicy{DailyCostLimit: &badCost}).ValidateAndNormalize()
+	_, err := (&BudgetPolicy{DailyCostLimit: &badCost}).Normalized()
 	got, ok := errors.AsType[*problem.Problem](err)
 	if !ok || got.Status != 422 || got.Code != "validation_failed" || got.Field != "daily_cost_limit" || got.Detail == "" {
-		t.Fatalf("ValidateAndNormalize err = %#v, want 422 validation_failed for daily_cost_limit", err)
+		t.Fatalf("Normalized err = %#v, want 422 validation_failed for daily_cost_limit", err)
 	}
 }
 

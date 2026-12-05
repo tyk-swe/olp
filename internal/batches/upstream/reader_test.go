@@ -93,16 +93,16 @@ func TestVendorBatchFixturesDecode(t *testing.T) {
 			return parseVertexLine(line, gcsObject{Name: "out/predictions.jsonl", Generation: "1"}, number, model)
 		}},
 		{"together/batch.output.jsonl", func(line []byte, _ int64) (batches.Result, error) {
-			return ParseLine(line, "/v1/chat/completions", false)
+			return parseLine(line, "/v1/chat/completions", false)
 		}},
 		{"together/batch.error.jsonl", func(line []byte, _ int64) (batches.Result, error) {
-			return ParseLine(line, "/v1/chat/completions", true)
+			return parseLine(line, "/v1/chat/completions", true)
 		}},
 		{"mistral/batch.output.jsonl", func(line []byte, _ int64) (batches.Result, error) {
-			return ParseLine(line, "/v1/chat/completions", false)
+			return parseLine(line, "/v1/chat/completions", false)
 		}},
 		{"mistral/batch.error.jsonl", func(line []byte, _ int64) (batches.Result, error) {
-			return ParseLine(line, "/v1/chat/completions", true)
+			return parseLine(line, "/v1/chat/completions", true)
 		}},
 	}
 	for _, c := range results {

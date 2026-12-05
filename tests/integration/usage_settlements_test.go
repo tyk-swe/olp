@@ -81,7 +81,7 @@ func testRetainedSettlementPollFailure(t *testing.T, fixture usageFixture) {
 func testRetainedManagement(t *testing.T, fixture usageFixture, resource *resources.Resource) {
 	t.Helper()
 	ctx, pool := t.Context(), fixture.pool
-	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server) {
+	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		resourcesmanage.New(server).Register(mux)
 	})
 	post := func(action, body string) (int, []byte) {

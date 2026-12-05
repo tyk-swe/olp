@@ -29,7 +29,9 @@ export default {
         'Shared code under src/lib must not import a feature. Move the shared part out of the feature or pass it in.',
       test: 'Only test files import a test file or a test folder. Move what production code needs out of it.',
       routes:
-        'src/lib must not import a route. Move the shared part into src/lib.'
+        'src/lib must not import a route. Move the shared part into src/lib.',
+      barrel:
+        'Import the feature module that owns the behavior directly, not a feature index barrel.'
     }
   },
   create(context) {
@@ -41,6 +43,8 @@ export default {
      */
     const violation = (target) => {
       if (isTest(target)) return 'test';
+      if (featureOf(target) !== null && /[\\/]index\.js$/.test(target))
+        return 'barrel';
       if (outside(lib, from)) return null;
       if (!outside(routes, target)) return 'routes';
       return owner === null && featureOf(target) !== null ? 'shared' : null;

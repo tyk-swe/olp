@@ -17,11 +17,11 @@ type streamTransport struct {
 	gate        chan struct{}
 }
 
-func dialStdio(ctx context.Context, opts TransportOptions) (*Transport, error) {
-	if opts.Executables == nil {
+func dialStdio(ctx context.Context, executables ExecutableStarter, opts TransportOptions) (*transport, error) {
+	if executables == nil {
 		return nil, ErrTransport
 	}
-	process, err := opts.Executables.Start(ctx, opts.Stdio, opts.Timeout)
+	process, err := executables.Start(ctx, opts.Stdio, opts.Timeout)
 	if err != nil {
 		return nil, ErrTransport
 	}
@@ -30,7 +30,7 @@ func dialStdio(ctx context.Context, opts TransportOptions) (*Transport, error) {
 		_ = process.Close()
 		return nil, ErrTransport
 	}
-	return finishTransport(ctx, &Transport{wire: &streamTransport{connection: connection, gate: make(chan struct{}, 1), process: process}}, opts)
+	return finishTransport(ctx, &transport{wire: &streamTransport{connection: connection, gate: make(chan struct{}, 1), process: process}}, opts)
 }
 
 func (c *streamTransport) exchange(ctx context.Context, _ string, id int, method string, params json.RawMessage) (json.RawMessage, error) {

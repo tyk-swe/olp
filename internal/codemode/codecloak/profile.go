@@ -60,7 +60,7 @@ type ResponseUncloaker interface {
 
 type CloakedRequest struct {
 	Headers        http.Header
-	WireHeaders    map[string]string
+	wireHeaders    map[string]string
 	HeaderOrder    func(method, requestTarget string) []string
 	Query          string
 	Body           []byte
@@ -76,28 +76,49 @@ type openCodeIDGenerator struct {
 }
 
 type Engine struct {
-	TurnStates *TurnStateStore
-	BetaGuard  *BetaSuppressionCache
-	DatePins   *DatePinStore
-	Now        func() time.Time
+	turnStates *turnStateStore
+	betaGuard  *betaSuppressionCache
+	datePins   *datePinStore
+	clock      func() time.Time
 	openCodeID openCodeIDGenerator
 }
 
-func NewEngine() *Engine {
-	return &Engine{
-		TurnStates: NewTurnStateStore(),
-		BetaGuard:  NewBetaSuppressionCache(),
-		DatePins:   NewDatePinStore(),
-		Now:        time.Now,
+func NewEngine(clock func() time.Time) *Engine {
+	if clock == nil {
+		return newEngine(time.Now)
 	}
+	return newEngine(clock)
+}
+
+func newEngine(clock func() time.Time) *Engine {
+	return &Engine{
+		turnStates: newTurnStateStore(),
+		betaGuard:  newBetaSuppressionCache(),
+		datePins:   newDatePinStore(),
+		clock:      clock,
+	}
+}
+
+func (e *Engine) CaptureTurnState(accountID, sessionID string, headers http.Header) {
+	if e == nil || e.turnStates == nil {
+		return
+	}
+	e.turnStates.Capture(accountID, sessionID, headers)
+}
+
+func (e *Engine) RecordBetaRefusal(upstreamKey string, status int, body []byte) {
+	if e == nil || e.betaGuard == nil {
+		return
+	}
+	e.betaGuard.RecordRefusal(upstreamKey, status, body)
 }
 
 func (e *Engine) now(override time.Time) time.Time {
 	if !override.IsZero() {
 		return override
 	}
-	if e != nil && e.Now != nil {
-		return e.Now()
+	if e != nil && e.clock != nil {
+		return e.clock()
 	}
 	return time.Now()
 }
@@ -135,7 +156,7 @@ var crossClientPrefixes = []string{
 	"x-goog-",
 }
 
-func SanitizeCrossClientHeaders(src http.Header, target Profile) http.Header {
+func sanitizeCrossClientHeaders(src http.Header, target Profile) http.Header {
 	out := make(http.Header, len(src))
 	for k, vs := range src {
 		if shouldStripCrossClientHeader(k, target) {

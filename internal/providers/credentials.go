@@ -332,7 +332,7 @@ func (s *credentialService) storePlainCredential(ctx context.Context, tx pgx.Tx,
 	if err != nil {
 		return "", 0, err
 	}
-	return id, version, s.access.Keys.Store(ctx, tx, s.access.Installation, id, secrets.ProviderCredential, []byte(secret), nil)
+	return id, version, s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.ProviderCredential, []byte(secret), nil)
 }
 
 func (s *credentialService) resolveReference(ctx context.Context, reference secretstore.Reference) ([]byte, error) {
@@ -396,7 +396,7 @@ func (s *credentialService) readLocalOrRef(ctx context.Context, q database.Query
 		}
 		return nil, &reference, nil
 	}
-	secret, err := s.access.Keys.Read(ctx, q, s.access.Installation, id, secrets.ProviderCredential)
+	secret, err := s.secrets.Keys.Read(ctx, q, s.secrets.Installation, id, secrets.ProviderCredential)
 	return secret, nil, err
 }
 
@@ -412,7 +412,7 @@ func (s *credentialService) bindDraftCredential(ctx context.Context, tx pgx.Tx, 
 }
 
 func (s *credentialService) credentialEquals(ctx context.Context, q database.Queryer, credentialID, secret string) (bool, error) {
-	current, err := s.access.Keys.Read(ctx, q, s.access.Installation, credentialID, secrets.ProviderCredential)
+	current, err := s.secrets.Keys.Read(ctx, q, s.secrets.Installation, credentialID, secrets.ProviderCredential)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

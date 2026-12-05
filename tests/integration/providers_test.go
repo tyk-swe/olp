@@ -64,8 +64,8 @@ func TestProviderCredentialSlotsShowSharedQuotaFromActiveRevision(t *testing.T) 
 	if _, err := runner.ReserveRate(ctx, scripts.RateReservation{Lookup: lookup, LeaseID: uuid.NewString(), Tokens: used, TokensPerMinute: active.TokensPerMinute, TTL: time.Minute, Stated: true}); err != nil {
 		t.Fatal(err)
 	}
-	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, api *access.Server) {
-		providers.New(providers.Deps{Access: api, Egress: &egress.Policy{}, Getenv: func(string) string { return "" }, Quotas: fleet.New(runner), Log: slog.New(slog.DiscardHandler)}).Register(mux)
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, api *access.Server, security managementSecurity) {
+		providers.New(providers.Deps{Access: api, Secrets: security.store, Egress: &egress.Policy{}, Getenv: func(string) string { return "" }, Quotas: fleet.New(runner), Log: slog.New(slog.DiscardHandler)}).Register(mux)
 	})
 	type usage struct {
 		Used    int64 `json:"tokens_this_minute"`
@@ -369,8 +369,8 @@ func TestProviderListingComparisonUsesThePublishedRevisionAndWritesNothing(t *te
 
 	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
 	var server *providers.Server
-	client := managementHTTPAs(t, pool, operator, func(mux *http.ServeMux, accessServer *access.Server) {
-		server = providers.New(providers.Deps{Access: accessServer, Egress: &policy, Getenv: func(string) string { return "" }, Log: slog.New(slog.DiscardHandler)})
+	client := managementHTTPAs(t, pool, operator, func(mux *http.ServeMux, accessServer *access.Server, security managementSecurity) {
+		server = providers.New(providers.Deps{Access: accessServer, Secrets: security.store, Egress: &policy, Getenv: func(string) string { return "" }, Log: slog.New(slog.DiscardHandler)})
 		server.Register(mux)
 	})
 

@@ -33,12 +33,20 @@ func Parse(document contract.ConfigurationDocument) ([]Organization, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validate(declared); err != nil {
+	normalized, err := promotion.TryMap(declared, func(organization Organization) (Organization, error) {
+		budget, err := organization.Budget.Normalized()
+		if err != nil {
+			return Organization{}, err
+		}
+		return Organization{Name: strings.TrimSpace(organization.Name), Budget: keyauthority.NormalizedBudget(budget)}, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return slices.SortedFunc(slices.Values(promotion.Map(declared, func(organization Organization) Organization {
-		return Organization{Name: strings.TrimSpace(organization.Name), Budget: keyauthority.NormalizedBudget(organization.Budget)}
-	})), byName), nil
+	if err := validate(normalized); err != nil {
+		return nil, err
+	}
+	return slices.SortedFunc(slices.Values(normalized), byName), nil
 }
 
 func Read(ctx context.Context, q database.Queryer) ([]Organization, error) {
@@ -74,9 +82,6 @@ func validate(organizations []Organization) error {
 		}
 		if first[strings.ToLower(name)] != i {
 			return problem.Invalid("organizations", "Organization names must be unique.")
-		}
-		if err := organization.Budget.ValidateAndNormalize(); err != nil {
-			return err
 		}
 	}
 	return nil

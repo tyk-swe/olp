@@ -1,4 +1,3 @@
-import { parseNativeJSON } from './nativeJsonParser.js';
 import {
   IncompleteJSON,
   NativeNumber,
@@ -57,7 +56,7 @@ function cloneNativeTree(
       if (
         prototype !== Object.prototype &&
         prototype !== null &&
-        !(node instanceof NativeConfiguration)
+        !(node instanceof OpaqueNativeObject)
       ) {
         throw new Error('A JSON submission must contain JSON values.');
       }
@@ -101,6 +100,18 @@ export function normalizeNativeJSON(value: unknown): NativeValue {
 
 export function stringifyNativeJSON(value: unknown, indent = 0): string {
   return renderJSON(value, indent, false);
+}
+
+export function nativeObjectFromEntries(
+  entries: readonly (readonly [string, NativeValue])[]
+): NativeObject {
+  const result: NativeObject = {};
+  for (const [key, entry] of entries) defineDataProperty(result, key, entry);
+  rememberOrder(
+    result,
+    entries.map(([key]) => key)
+  );
+  return result;
 }
 
 export function nativeAt(
@@ -158,7 +169,7 @@ export function replaceNative(
 // The query cache's generic object copier assigns keys such as __proto__.
 // Keep each complete native configuration opaque to structural sharing while
 // retaining ordinary, read-only generated-contract properties for consumers.
-class NativeConfiguration {
+class OpaqueNativeObject {
   [key: string]: NativeValue;
   constructor(value: NativeObject) {
     for (const [key, entry] of nativeEntries(value)) {
@@ -175,44 +186,8 @@ class NativeConfiguration {
   }
 }
 
-export function parseManagementJSON(
-  source: string,
-  nativePaths: readonly NativePath[] = [],
-  maxBytes?: number
-): unknown {
-  const normalize = (
-    value: NativeValue,
-    path: readonly (string | number)[]
-  ): unknown => {
-    if (
-      nativePaths.some(
-        (nativePath) =>
-          nativePath.length === path.length &&
-          nativePath.every(
-            (part, index) =>
-              part === path[index] ||
-              (part === '*' && typeof path[index] === 'number')
-          )
-      )
-    )
-      return nativeObject(value)
-        ? new NativeConfiguration(value)
-        : freezeNative(value);
-    if (value instanceof NativeNumber) return Number(value.source);
-    if (Array.isArray(value))
-      return value.map((item, index) => normalize(item, [...path, index]));
-    if (!nativeObject(value)) return value;
-    const entries = nativeEntries(value).map(
-      ([key, child]) => [key, normalize(child, [...path, key])] as const
-    );
-    const result = Object.fromEntries(entries);
-    rememberOrder(
-      result,
-      entries.map(([key]) => key)
-    );
-    return result;
-  };
-  return normalize(parseNativeJSON(source, maxBytes), []);
+export function opaqueNativeObject(value: NativeObject): NativeObject {
+  return new OpaqueNativeObject(value) as NativeObject;
 }
 
 export function nativeIssue(value: NativeValue): string | null {

@@ -10,13 +10,13 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/traceingest"
 )
 
-func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler) {
+func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traces *traceingest.Store) {
 	mux.Handle("POST /v1/delegations", delegation.New(delegation.Dependencies{
 		Gate:  k.Gate,
 		Keys:  deps.Runtime,
 		Begin: func(w http.ResponseWriter, r *http.Request) { k.BeginRelease(w, r) },
 	}))
-	mux.Handle("POST /v1/traces", traceingest.New(deps.Runtime, k.Config.TrustedProxies, deps.Traces))
+	mux.Handle("POST /v1/traces", traceingest.New(deps.Runtime, k.Config.TrustedProxies, traces))
 	mux.HandleFunc("POST /v1/chat/completions", k.InferenceHandler(wire.Chat))
 	mux.HandleFunc("POST /v1/responses", k.InferenceHandler(wire.Responses))
 	mux.HandleFunc("POST /v1/completions", k.InferenceHandler(wire.Completions))

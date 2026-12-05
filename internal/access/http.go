@@ -32,8 +32,12 @@ const RecentCookie = "__Host-olp_recent_auth"
 const csrfHeader = "X-CSRF-Token"
 const SessionTTL = 24 * time.Hour
 
+type SecretStore struct {
+	Installation string
+	Keys         *secrets.KeyRing
+}
+
 type Config struct {
-	RuntimePublisher     func(context.Context, pgx.Tx, string) error
 	ConsumeRecent        func(ctx context.Context, tx pgx.Tx, digest []byte, sessionID, purpose, resource string) error
 	Pool                 *pgxpool.Pool
 	Installation, Origin string
@@ -49,11 +53,10 @@ type Config struct {
 }
 
 type Server struct {
-	RuntimePublisher     func(context.Context, pgx.Tx, string) error
 	Pool                 *pgxpool.Pool
-	Installation, Origin string
-	Auth                 *secrets.AuthKey
-	Keys                 *secrets.KeyRing
+	installation, Origin string
+	auth                 *secrets.AuthKey
+	keys                 *secrets.KeyRing
 	Egress               *egress.Policy
 
 	log                *slog.Logger
@@ -66,8 +69,8 @@ type Server struct {
 
 func New(cfg Config) *Server {
 	return &Server{
-		RuntimePublisher: cfg.RuntimePublisher, Pool: cfg.Pool, Installation: cfg.Installation,
-		Origin: strings.TrimSuffix(cfg.Origin, "/"), Auth: cfg.Auth, Keys: cfg.Keys,
+		Pool: cfg.Pool, installation: cfg.Installation,
+		Origin: strings.TrimSuffix(cfg.Origin, "/"), auth: cfg.Auth, keys: cfg.Keys,
 		Egress: cfg.Egress, log: cfg.Log, oidcClient: cmp.Or(cfg.OIDCClient, egress.IdentityHTTPClient()), resolveClientIP: cfg.ClientIP,
 		consumeRecent: cfg.ConsumeRecent, limitsEnforced: cfg.LimitsEnforced, localLoginDisabled: cfg.LocalLoginDisabled,
 	}

@@ -5,11 +5,7 @@ import createClient, {
   type MethodResponse,
   type Middleware
 } from 'openapi-fetch';
-import {
-  parseManagementJSON,
-  stringifyNativeJSON,
-  type NativePath
-} from '#lib/nativeJson.js';
+import { stringifyNativeJSON, type NativePath } from '#lib/nativeJson.js';
 import type { paths } from './schema';
 import {
   requestOutcome,
@@ -19,6 +15,7 @@ import {
   unwrapOutcome,
   type Fetched
 } from './http';
+import { parseManagementJSON } from './nativeResponse';
 
 export function createManagementClient(options: {
   origin: string;

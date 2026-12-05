@@ -20,13 +20,14 @@
     emptyCursorHistory
   } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-  import { collectCursorPages } from '#lib/management/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
+    listAllCodeAccounts,
     listCodeAccounts,
     listCodeBudgets,
+    listAllCodePools,
     listCodePools,
+    listAllCodeRoutes,
     listCodeRoutes,
     publishCodeRoute,
     type CodeAccount,
@@ -117,31 +118,15 @@
       access.allows('GET /api/v1/projects/{project_id}/members')
   }));
 
-  const pageParams = (cursor?: string) => ({
-    project_id: projectId,
-    cursor,
-    limit: COLLECTION_PAGE_SIZE
-  });
-
   const directoryRefs = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, `refs-${kind}`),
     queryFn: async ({ signal }) => {
       const [refAccounts, refPools, refRoutes] = await Promise.all([
         kind === 'pools' || kind === 'routes' || kind === 'accounts'
-          ? collectCursorPages((cursor) =>
-              listCodeAccounts(pageParams(cursor), signal)
-            )
+          ? listAllCodeAccounts(projectId, signal)
           : [],
-        kind === 'routes'
-          ? collectCursorPages((cursor) =>
-              listCodePools(pageParams(cursor), signal)
-            )
-          : [],
-        kind === 'budgets'
-          ? collectCursorPages((cursor) =>
-              listCodeRoutes(pageParams(cursor), signal)
-            )
-          : []
+        kind === 'routes' ? listAllCodePools(projectId, signal) : [],
+        kind === 'budgets' ? listAllCodeRoutes(projectId, signal) : []
       ]);
       return { accounts: refAccounts, pools: refPools, routes: refRoutes };
     }

@@ -47,7 +47,8 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 	if err = oif.DecodeStrict(body.Policy, &input.Policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The end-user policy is invalid.")
 	}
-	if err = input.Policy.ValidateAndNormalize(); err != nil {
+	normalized, err := input.Policy.Normalized()
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
@@ -68,13 +69,13 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 		if err = CheckLimitTemplates(r.Context(), tx, &id, template); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: input.Policy, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
+		etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: normalized, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(map[string]any{"policy": input.Policy, "etag": etag}, etag), access.Event{Action: "project.end_user_policy.update", Resource: "project", ID: id}, nil
+		return httpkit.Detail(map[string]any{"policy": normalized, "etag": etag}, etag), access.Event{Action: "project.end_user_policy.update", Resource: "project", ID: id}, nil
 	})
 }

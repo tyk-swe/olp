@@ -1,6 +1,6 @@
 import { validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
-import type { MCPServer, MCPServerUpdate } from './api';
+import type { MCPServer, MCPServerUpdate } from './serverApi';
 import {
   serverPricingForm,
   validateServerPricing,

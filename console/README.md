@@ -179,7 +179,8 @@ signed-in user's project memberships, and it is the example to copy.
 
 Writes stay in the feature that owns the resource, and so does a read that only
 that feature runs. A feature imports domain files directly, so a domain folder
-has no `index.ts`.
+has no `index.ts`. Cross-feature imports also name the owning module directly, so
+feature folders have no `index.ts` barrel.
 
 A factory decides the key, the call and the cache policy together, so two
 screens cannot disagree about how fresh the same data is. Pass it to

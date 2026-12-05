@@ -34,7 +34,7 @@ func (s *Server) replay(r *http.Request, tx pgx.Tx, p authz.Principal, input any
 	if err != nil {
 		return c, nil, err
 	}
-	c.Fingerprint = s.Auth.Digest(secrets.MutationDigest, string(data))
+	c.Fingerprint = s.auth.Digest(secrets.MutationDigest, string(data))
 	if err = secrets.DeleteExpired(r.Context(), tx, 100); err != nil {
 		return c, nil, err
 	}
@@ -50,7 +50,7 @@ func (s *Server) replay(r *http.Request, tx pgx.Tx, p authz.Principal, input any
 	if !hmac.Equal(stored, c.Fingerprint) {
 		return c, nil, problem.Fail(409, "idempotency_conflict", "This Idempotency-Key belongs to a different request.")
 	}
-	data, err = s.Keys.Read(r.Context(), tx, s.Installation, id, secrets.MutationReplay)
+	data, err = s.keys.Read(r.Context(), tx, s.installation, id, secrets.MutationReplay)
 	if err != nil {
 		return c, nil, err
 	}
@@ -83,7 +83,7 @@ func (s *Server) completeReplay(r *http.Request, tx pgx.Tx, c replayClaim, resul
 	// and must remain replayable in full for an otherwise valid write to commit.
 	id := ids.New()
 	expires := time.Now().Add(24 * time.Hour)
-	if err = s.Keys.Store(r.Context(), tx, s.Installation, id, secrets.MutationReplay, data, &expires); err != nil {
+	if err = s.keys.Store(r.Context(), tx, s.installation, id, secrets.MutationReplay, data, &expires); err != nil {
 		return err
 	}
 	_, err = tx.Exec(r.Context(), "INSERT INTO olp.replays(actor,key,fingerprint,secret_id,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(actor,key) DO UPDATE SET fingerprint=excluded.fingerprint,secret_id=excluded.secret_id,expires_at=excluded.expires_at", c.Actor, c.Key, c.Fingerprint, id, expires)

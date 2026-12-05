@@ -169,7 +169,7 @@ func usageComparisonClient(t *testing.T, f usageFixture, start, end time.Time) f
 		VALUES('',0,0,now()) ON CONFLICT(region) DO UPDATE SET pending_events=0,lag_events=0,checked_at=now()`); err != nil {
 		t.Fatal(err)
 	}
-	client := managementHTTPAs(t, f.pool, f.ownerID, func(mux *http.ServeMux, server *access.Server) {
+	client := managementHTTPAs(t, f.pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&reports.API{Access: server}).Register(mux)
 	})
 	return func(extra url.Values) contract.UsageComparisonResponse {

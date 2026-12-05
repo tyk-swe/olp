@@ -50,7 +50,7 @@ const (
  FROM olp.metering_delivery_receipts WHERE sink_id=$1 AND attempt_id=$2`
 )
 
-func PendingOutcome(attempts int, deliveredAt, rejectedAt *time.Time, sendMayHaveOccurred bool) MeteringDeliveryOutcome {
+func pendingOutcome(attempts int, deliveredAt, rejectedAt *time.Time, sendMayHaveOccurred bool) MeteringDeliveryOutcome {
 	switch {
 	case deliveredAt != nil:
 		return MeteringAccepted
@@ -125,7 +125,7 @@ func liveDelivery(ctx context.Context, q database.Queryer, sinkID, attemptID str
 }
 
 func (r liveRow) delivery(sinkID, attemptID string) MeteringDelivery {
-	outcome := PendingOutcome(r.attempts, r.deliveredAt, r.rejectedAt, r.sendMay)
+	outcome := pendingOutcome(r.attempts, r.deliveredAt, r.rejectedAt, r.sendMay)
 	return MeteringDelivery{
 		SinkID: sinkID, AttemptID: attemptID, Outcome: outcome, EventID: &r.eventID,
 		LastErrorCode: unlessAccepted(outcome, r.lastErrorCode), Attempts: &r.attempts, OccurredAt: &r.occurredAt,

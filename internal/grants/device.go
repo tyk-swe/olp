@@ -68,7 +68,7 @@ func (e *Enrollment) authorizeDevice(manifest abi.Manifest, device abi.DeviceAut
 	return nil
 }
 
-func Watch(ctx context.Context, tx pgx.Tx, a *access.Server, providerID, id, principal string) (*Enrollment, Standing, error) {
+func Watch(ctx context.Context, tx pgx.Tx, store access.SecretStore, providerID, id, principal string) (*Enrollment, Standing, error) {
 	e := Enrollment{ID: id, ProviderID: providerID, StartedBy: principal}
 	var interval int64
 	err := tx.QueryRow(ctx, `UPDATE olp.grant_enrollments SET poll_at=now()+$4::integer*interval '1 second'
@@ -86,7 +86,7 @@ func Watch(ctx context.Context, tx pgx.Tx, a *access.Server, providerID, id, pri
 		return nil, Standing{}, err
 	}
 	e.interval = time.Duration(interval) * time.Second
-	session, err := a.Keys.Read(ctx, tx, a.Installation, id, secrets.GrantEnrollment)
+	session, err := store.Keys.Read(ctx, tx, store.Installation, id, secrets.GrantEnrollment)
 	if err != nil {
 		return nil, Standing{}, err
 	}

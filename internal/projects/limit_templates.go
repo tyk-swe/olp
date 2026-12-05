@@ -92,7 +92,8 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 	if input.Templates == nil {
 		return httpkit.Reply{}, problem.Invalid("templates", "Provide the template map, including an empty object to clear unused templates.")
 	}
-	if err = input.Templates.ValidateAndNormalize(); err != nil {
+	normalized, err := input.Templates.Normalized()
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
@@ -106,16 +107,16 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 		if err = httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err = ValidateTemplateReferences(r.Context(), tx, id, input.Templates); err != nil {
+		if err = ValidateTemplateReferences(r.Context(), tx, id, normalized); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: input.Templates, AttributionBudgets: current.AttributionBudgets})
+		etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: normalized, AttributionBudgets: current.AttributionBudgets})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(map[string]any{"templates": input.Templates, "etag": etag}, etag), access.Event{Action: "project.limit_templates.update", Resource: "project", ID: id}, nil
+		return httpkit.Detail(map[string]any{"templates": normalized, "etag": etag}, etag), access.Event{Action: "project.limit_templates.update", Resource: "project", ID: id}, nil
 	})
 }

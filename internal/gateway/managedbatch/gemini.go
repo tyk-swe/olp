@@ -2,7 +2,6 @@ package managedbatch
 
 import (
 	"bufio"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,20 +62,11 @@ func DecodeGeminiRecord(metadata json.RawMessage) (GeminiRecord, error) {
 }
 
 func GeminiBatchMetadata(body []byte, model string, base GeminiRecord) (GeminiState, error) {
-	var provider struct {
-		State    string `json:"state"`
-		Metadata struct {
-			State      string            `json:"state"`
-			CreateTime json.RawMessage   `json:"createTime"`
-			EndTime    json.RawMessage   `json:"endTime"`
-			BatchStats *geminiBatchStats `json:"batchStats"`
-		} `json:"metadata"`
-		BatchStats *geminiBatchStats `json:"batchStats"`
-	}
-	if err := json.Unmarshal(body, &provider); err != nil {
+	batch, decodeErr := upstream.DecodeGeminiLifecycle(body)
+	if decodeErr != nil {
 		return GeminiState{}, errors.New("Gemini batch object is malformed")
 	}
-	status, ok := upstream.GeminiStatus(cmp.Or(provider.Metadata.State, provider.State))
+	status, ok := upstream.GeminiStatus(batch.State)
 	if !ok {
 		return GeminiState{}, ErrGeminiManagedBatchState
 	}
@@ -87,24 +77,18 @@ func GeminiBatchMetadata(body []byte, model string, base GeminiRecord) (GeminiSt
 	record := base
 	record.Adapter = connectors.BatchGeminiManaged
 	record.ProviderBatch, record.UpstreamModel, record.Status = lifecycle, model, status
-	record.CreatedAt = optionalUnix(provider.Metadata.CreateTime)
-	record.CompletedAt = optionalUnix(provider.Metadata.EndTime)
-	record.RequestCounts = cmp.Or(provider.Metadata.BatchStats, provider.BatchStats).counts()
+	record.CreatedAt = batch.CreatedAtUnix
+	record.CompletedAt = batch.CompletedAtUnix
+	record.RequestCounts = geminiCounts(batch.Stats)
 	encoded, err := json.Marshal(record)
 	return GeminiState{Metadata: encoded, Status: status}, err
 }
 
-type geminiBatchStats struct {
-	RequestCount *upstream.Count `json:"requestCount"`
-	Successful   *upstream.Count `json:"successfulRequestCount"`
-	Failed       *upstream.Count `json:"failedRequestCount"`
-}
-
-func (s *geminiBatchStats) counts() *GeminiCounts {
-	if s == nil || s.RequestCount == nil && s.Successful == nil && s.Failed == nil {
+func geminiCounts(stats *upstream.GeminiBatchStats) *GeminiCounts {
+	if stats == nil || stats.RequestCount == nil && stats.Successful == nil && stats.Failed == nil {
 		return nil
 	}
-	return &GeminiCounts{Total: countValue(s.RequestCount), Completed: countValue(s.Successful), Failed: countValue(s.Failed)}
+	return &GeminiCounts{Total: countValue(stats.RequestCount), Completed: countValue(stats.Successful), Failed: countValue(stats.Failed)}
 }
 
 func countValue(count *upstream.Count) *int64 {

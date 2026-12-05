@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	OpenCodeInferenceGoBase      = "https://opencode.ai/inference/go"
-	OpenCodeInferenceGoOpenAI    = OpenCodeInferenceGoBase + "/openai/v1"
-	OpenCodeInferenceGoAnthropic = OpenCodeInferenceGoBase + "/anthropic"
+	openCodeInferenceGoBase      = "https://opencode.ai/inference/go"
+	openCodeInferenceGoOpenAI    = openCodeInferenceGoBase + "/openai/v1"
+	openCodeInferenceGoAnthropic = openCodeInferenceGoBase + "/anthropic"
 )
 
 func openCodeGoVendor() Vendor {
@@ -23,9 +23,9 @@ func openCodeGoVendor() Vendor {
 		credential:    keyCredential,
 		modelProtocol: openCodeGoEndpoint,
 		endpoints: []Endpoint{
-			{ClientPath: "v1/chat/completions", UpstreamPath: "chat/completions", AlternateBaseURL: OpenCodeInferenceGoOpenAI, AlternateUpstreamPath: "chat/completions", Protocol: codemode.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
-			{ClientPath: "v1/messages", UpstreamPath: "messages", AlternateBaseURL: OpenCodeInferenceGoAnthropic, AlternateUpstreamPath: "v1/messages", Protocol: codemode.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},
-			{ClientPath: "v1/responses", UpstreamPath: "responses", AlternateBaseURL: OpenCodeInferenceGoOpenAI, AlternateUpstreamPath: "responses", Protocol: codemode.ProtocolResponses, Operation: "responses", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			{ClientPath: "v1/chat/completions", UpstreamPath: "chat/completions", AlternateBaseURL: openCodeInferenceGoOpenAI, AlternateUpstreamPath: "chat/completions", Protocol: codemode.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			{ClientPath: "v1/messages", UpstreamPath: "messages", AlternateBaseURL: openCodeInferenceGoAnthropic, AlternateUpstreamPath: "v1/messages", Protocol: codemode.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},
+			{ClientPath: "v1/responses", UpstreamPath: "responses", AlternateBaseURL: openCodeInferenceGoOpenAI, AlternateUpstreamPath: "responses", Protocol: codemode.ProtocolResponses, Operation: "responses", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 		},
 		clients:         []Client{{ID: ClientOpenCode, Provider: "opencode-go", URLSuffix: "/v1"}, {ID: ClientClaudeCode}},
 		classify:        classifyOpenCodeGo,

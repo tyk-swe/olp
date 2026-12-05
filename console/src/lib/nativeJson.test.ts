@@ -6,7 +6,6 @@ import {
   nativeEntries,
   nativeIssue,
   nativeObject,
-  parseManagementJSON,
   parseNativeJSON,
   renderNativeDraft,
   replaceNative,
@@ -126,25 +125,6 @@ describe('native JSON documents', () => {
     expect(() => stringifyNativeJSON(draft)).toThrow('Finish the value');
   });
 
-  it('keeps native configuration and result numbers exact while decoding management scalars', () => {
-    const parsed = parseManagementJSON(
-      '{"status":429,"configuration":{"kind":"custom","auth_mode":"header","limit":9007199254740993},"result":{"response":{"amount":9007199254740993},"output_text":"","tool_calls":[],"routing":{},"latency_ms":3}}',
-      [['configuration'], ['result', 'response']]
-    );
-
-    expect(nativeObject(parsed)).toBe(true);
-    if (!nativeObject(parsed)) return;
-    expect(parsed.status).toBe(429);
-    expect(stringifyNativeJSON(parsed.configuration)).toContain(
-      '"limit":9007199254740993'
-    );
-    expect(stringifyNativeJSON(nativeAt(parsed, ['result', 'response']))).toBe(
-      '{"amount":9007199254740993}'
-    );
-    expect(nativeAt(parsed, ['result', 'latency_ms'])).toBe(3);
-    expect(Object.isFrozen(parsed.configuration)).toBe(true);
-  });
-
   it('rejects values that cannot be submitted as JSON', () => {
     expect(() => stringifyNativeJSON(Number.POSITIVE_INFINITY)).toThrow(
       'Non-finite'
@@ -166,14 +146,6 @@ describe('native JSON documents', () => {
       const parsed = parseNativeJSON(source);
       expect(stringifyNativeJSON(parsed)).toBe(source);
 
-      const managed = parseManagementJSON(source, [['configuration']]) as {
-        status: number;
-        configuration: unknown;
-      };
-      expect(managed.status).toBe(200);
-      expect(stringifyNativeJSON(managed.configuration)).toBe(
-        '{"limit":9007199254740993,"rate":1.2500e+2}'
-      );
       expect(() => JSON.stringify(new NativeNumber('42'))).toThrow(
         'stringifyNativeJSON'
       );

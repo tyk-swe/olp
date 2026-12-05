@@ -534,7 +534,7 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 			}
 		})
 	}
-	if err := store.ObserveCooldownClass(t.Context(), healthy, "model", codeadapter.Classification{Class: codeadapter.CooldownRate, Scope: codeadapter.ScopeModel, RetryAt: countReset, Envelope: "fixture_rate"}, observed); err != nil {
+	if err := store.ObserveCooldownClass(t.Context(), healthy, "model", codeadapter.Classification{Class: codemode.CooldownRate, Scope: codeadapter.ScopeModel, RetryAt: countReset, Envelope: "fixture_rate"}, observed); err != nil {
 		t.Fatal(err)
 	}
 	for _, allowance := range []codemode.Allowance{
@@ -795,7 +795,7 @@ func TestCodeDecisionListSelectsOnlyRequestedAttemptsInVisibleProjects(t *testin
 		mustExec(t, pool, `INSERT INTO olp.code_decisions(id,attempt_id,project_id,route_id,route_revision_id,api_key_id,binding_id,root_id,chosen_account_id,reason,skipped)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,'chosen','[]')`, uuid.NewString(), attempt, project, route, revision, key, binding, account)
 	}
-	clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
+	clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&reports.API{Access: server}).Register(mux)
 	})
 	path := "/api/v1/code/decisions?attempt_ids=" + url.QueryEscape(attempts[0]+","+attempts[2])
@@ -906,7 +906,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if fresh.Status != codemode.ThreadUnknown || fresh.RetryAt != nil || fresh.LastObservedAt != nil {
 		t.Fatalf("fresh thread status = %+v, want unknown without evidence", fresh)
 	}
-	if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codeadapter.CooldownRate, Scope: codeadapter.ScopeCredential, RetryAt: retry}, base); err != nil {
+	if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codemode.CooldownRate, Scope: codeadapter.ScopeCredential, RetryAt: retry}, base); err != nil {
 		t.Fatal(err)
 	}
 	cooling, err := status(base.Add(2*time.Minute), route, key, identity)
@@ -1025,7 +1025,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 			true,true,true,true,false,false,false,false,false,false,false,false)`, attempt, observed, key, provider); err != nil {
 			t.Fatal(err)
 		}
-		clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server) {
+		clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 			(&reports.API{Access: server}).Register(mux)
 		})
 		assertSettled := func() {

@@ -94,7 +94,7 @@ func (s *Server) saveCredential(ctx context.Context, tx pgx.Tx, in Input, curren
 		return nil, nil
 	}
 	id := ids.New()
-	if err := s.access.Keys.Store(ctx, tx, s.access.Installation, id, secrets.MCPCredential, material, nil); err != nil {
+	if err := s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.MCPCredential, material, nil); err != nil {
 		return nil, err
 	}
 	return &id, nil

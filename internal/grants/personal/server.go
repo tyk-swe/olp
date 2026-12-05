@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -27,8 +28,8 @@ type Server struct {
 	grants  *Store
 }
 
-func New(a *access.Server, servers ServerToolsets) *Server {
-	return &Server{access: a, servers: servers, grants: NewStore(a.Pool, a.Installation, a.Auth, a.Keys, a.Egress)}
+func New(a *access.Server, servers ServerToolsets, installation string, auth *secrets.AuthKey, keys *secrets.KeyRing) *Server {
+	return &Server{access: a, servers: servers, grants: NewStore(a.Pool, installation, auth, keys, a.Egress)}
 }
 
 type StandingState string

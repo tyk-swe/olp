@@ -58,6 +58,26 @@ func (t Transport) Normalized() Transport {
 	return t
 }
 
+type TransportShape interface{ transportKind() Transport }
+
+type JSONTransport struct{}
+
+func (JSONTransport) transportKind() Transport { return TransportJSON }
+
+type QueryTransport struct {
+	Query func(oif.Request) (url.Values, error)
+}
+
+func (QueryTransport) transportKind() Transport { return TransportGetQuery }
+
+type PollTransport struct {
+	Wire       func(oif.View) (WireRequest, error)
+	Poll       func(oif.Document) (PollState, error)
+	CancelPoll func(pollURL string) (method, url string, ok bool)
+}
+
+func (PollTransport) transportKind() Transport { return TransportPoll202 }
+
 type PollState string
 
 const (
@@ -75,11 +95,10 @@ type Dialect struct {
 	Identity, Operation           oif.Identity
 	Surface, Label, Documentation string
 	Address                       Address
-	Transport                     Transport
+	Transport                     TransportShape
 	RequestSchema, ResultSchema   json.RawMessage
 	Defaults                      map[string]Field
 	Request                       func(oif.Request) (oif.View, error)
-	Query                         func(oif.Request) (url.Values, error)
 	Result                        func(oif.Request, oif.Result) (oif.View, error)
 	ValidateRoute                 func(oif.Request, string) error
 	BindModel                     func(oif.Document, string) ([]oif.Change, error)
@@ -93,9 +112,6 @@ type Dialect struct {
 	FetchedDocument               func(oif.Request) bool
 	Probe                         func(string) []byte
 	Evidence                      string
-	Wire                          func(oif.View) (WireRequest, error)
-	Poll                          func(oif.Document) (PollState, error)
-	CancelPoll                    func(pollURL string) (method, url string, ok bool)
 }
 
 // Mapping qualifies one actual source/target pair. It owns both directions;
@@ -125,7 +141,7 @@ func NewRegistry(dialects []Dialect, mappings []Mapping) (Registry, error) {
 	registered := maps.Collect(func(yield func(oif.Identity, Dialect) bool) {
 		for _, d := range dialects {
 			normalized := cloneDialect(d)
-			normalized.Transport = d.Transport.Normalized()
+			normalized.Transport = normalizedTransportShape(d.Transport)
 			if !yield(d.Identity, normalized) {
 				return
 			}
@@ -164,23 +180,31 @@ func validateDialect(d Dialect) error {
 	if d.Address.FamilyPath == "" && d.Address.RelativePath == "" || d.Address.FamilyPath != "" && d.Address.RelativePath != "" {
 		return errors.New("unary dialect requires one addressing contract")
 	}
-	switch d.Transport.Normalized() {
-	case TransportJSON:
-		if d.Query != nil || d.Wire != nil || d.Poll != nil || d.CancelPoll != nil {
-			return errors.New("json unary dialect must not lower to query parameters or polling hooks")
+	switch transport := normalizedTransportShape(d.Transport).(type) {
+	case JSONTransport:
+	case QueryTransport:
+		if transport.Query == nil {
+			return errors.New("get-query unary dialect requires query lowering")
 		}
-	case TransportGetQuery:
-		if d.Query == nil || d.Wire != nil || d.Poll != nil || d.CancelPoll != nil {
-			return errors.New("get-query unary dialect requires query lowering and no polling hooks")
-		}
-	case TransportPoll202:
-		if d.Wire == nil || d.Poll == nil || d.Query != nil {
+	case PollTransport:
+		if transport.Wire == nil || transport.Poll == nil {
 			return errors.New("poll-202 unary dialect requires a wire lowering and a poll reading")
 		}
 	default:
 		return errors.New("unary dialect transport is not registered")
 	}
 	return nil
+}
+
+func normalizedTransportShape(transport TransportShape) TransportShape {
+	if transport == nil {
+		return JSONTransport{}
+	}
+	return transport
+}
+
+func (d Dialect) TransportKind() Transport {
+	return normalizedTransportShape(d.Transport).transportKind()
 }
 
 func (r Registry) Lookup(id, revision string) (Dialect, bool) {

@@ -17,13 +17,14 @@ import (
 )
 
 type Server struct {
-	access *access.Server
-	egress egress.Policy
-	sender *Sender
+	access  *access.Server
+	egress  egress.Policy
+	sender  *Sender
+	secrets access.SecretStore
 }
 
-func NewManagement(auth *access.Server, policy egress.Policy) *Server {
-	return &Server{access: auth, egress: policy, sender: NewSender(policy)}
+func NewManagement(auth *access.Server, policy egress.Policy, store access.SecretStore) *Server {
+	return &Server{access: auth, egress: policy, sender: NewSender(policy), secrets: store}
 }
 
 func (s *Server) Register(mux *http.ServeMux) {

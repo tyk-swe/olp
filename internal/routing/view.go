@@ -127,7 +127,7 @@ func (v *View) CodeConnection(route codemode.Route, providerID string) (Configur
 	return configuration.Clone(), ok
 }
 func (v *View) CommitmentAt(providerID string, at time.Time) *Commitment {
-	commitment := v.snapshot.CommitmentAt(providerID, at)
+	commitment := v.snapshot.commitmentAt(providerID, at)
 	if commitment == nil {
 		return nil
 	}
@@ -154,7 +154,7 @@ func (v *View) CodeModelProviders(route codemode.Route, path, model string, tran
 }
 
 func (v *View) PinnedCurrent(route Route, provider Provider, target Target, slot Slot, keyID, surface, mode string) (*View, Slot, bool) {
-	pinned, selected, ok := v.snapshot.PinnedCurrent(route, provider, target, slot, keyID, surface, mode)
+	pinned, selected, ok := v.snapshot.pinnedCurrent(route, provider, target, slot, keyID, surface, mode)
 	if !ok {
 		return nil, Slot{}, false
 	}
@@ -203,37 +203,37 @@ func (v *View) resolvePolicy(route Route, keyID string, requested *Preferences) 
 }
 
 func (v *View) InteractionTemplate(slug, target string) (*interaction.Template, bool) {
-	template, ok := v.snapshot.InteractionTemplate(slug, target)
+	template, ok := v.snapshot.interactionTemplate(slug, target)
 	return ptr.Clone(template), ok
 }
 
 func (v *View) RealtimeTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := v.snapshot.RealtimeTemplate(slug, target)
+	template, ok := v.snapshot.realtimeTemplate(slug, target)
 	return ptr.Clone(template), ok
 }
 
 func (v *View) WebRTCTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := v.snapshot.WebRTCTemplate(slug, target)
+	template, ok := v.snapshot.webRTCTemplate(slug, target)
 	return ptr.Clone(template), ok
 }
 
 func (v *View) DuplexTemplate(slug, target string) (*duplex.Template, bool) {
-	template, ok := v.snapshot.DuplexTemplate(slug, target)
+	template, ok := v.snapshot.duplexTemplate(slug, target)
 	return ptr.Clone(template), ok
 }
 
 func (v *View) MediaTemplate(slug, target, operation string) (*media.Template, bool) {
-	template, ok := v.snapshot.MediaTemplate(slug, target, operation)
+	template, ok := v.snapshot.mediaTemplate(slug, target, operation)
 	return ptr.Clone(template), ok
 }
 
 func (v *View) DurableTemplate(slug, target string) (*DurableTemplate, bool) {
-	template, ok := v.snapshot.DurableTemplate(slug, target)
+	template, ok := v.snapshot.durableTemplate(slug, target)
 	return ptr.Clone(template), ok
 }
 
 func (v *View) OperationTemplate(slug, target, operation string) (*unary.Template, bool) {
-	template, ok := v.snapshot.OperationTemplate(slug, target, operation)
+	template, ok := v.snapshot.operationTemplate(slug, target, operation)
 	return ptr.Clone(template), ok
 }
 

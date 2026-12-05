@@ -24,14 +24,14 @@ func TestClassifyOpenCodeGoRatesQuotasAndForbidden(t *testing.T) {
 		name     string
 		status   int
 		body     string
-		class    codeadapter.CooldownClass
+		class    codemode.CooldownClass
 		scope    codeadapter.CooldownScope
 		envelope string
 	}{
-		{"rate limit", 429, `{"error":{"type":"rate_limit_error","message":"too many requests"}}`, codeadapter.CooldownRate, codeadapter.ScopeCredential, "opencode_rate_limit"},
-		{"quota exceeded", 429, `{"error":{"code":"plan_limit_exceeded","message":"go plan limit"}}`, codeadapter.CooldownQuota, codeadapter.ScopeCredential, "opencode_quota_exceeded"},
-		{"overloaded", 429, `{"error":{"type":"overloaded_error","message":"overloaded"}}`, codeadapter.CooldownCapacity, codeadapter.ScopeModel, "opencode_overloaded"},
-		{"forbidden session", 403, `{"error":{"code":"invalid_session","message":"bad session"}}`, codeadapter.CooldownEntitlement, codeadapter.ScopeCredential, "opencode_forbidden"},
+		{"rate limit", 429, `{"error":{"type":"rate_limit_error","message":"too many requests"}}`, codemode.CooldownRate, codeadapter.ScopeCredential, "opencode_rate_limit"},
+		{"quota exceeded", 429, `{"error":{"code":"plan_limit_exceeded","message":"go plan limit"}}`, codemode.CooldownQuota, codeadapter.ScopeCredential, "opencode_quota_exceeded"},
+		{"overloaded", 429, `{"error":{"type":"overloaded_error","message":"overloaded"}}`, codemode.CooldownCapacity, codeadapter.ScopeModel, "opencode_overloaded"},
+		{"forbidden session", 403, `{"error":{"code":"invalid_session","message":"bad session"}}`, codemode.CooldownEntitlement, codeadapter.ScopeCredential, "opencode_forbidden"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,11 +52,11 @@ func TestOpenCodeGoInferenceRouteMetadataAndRegistryValidation(t *testing.T) {
 		t.Fatalf("opencode vendor missing")
 	}
 	messages, ok := vendor.Endpoint("v1/messages")
-	if !ok || messages.AlternateBaseURL != codeadapter.OpenCodeInferenceGoAnthropic || messages.AlternateUpstreamPath != "v1/messages" {
+	if !ok || messages.AlternateBaseURL != "https://opencode.ai/inference/go/anthropic" || messages.AlternateUpstreamPath != "v1/messages" {
 		t.Fatalf("opencode messages endpoint = %+v, %v", messages, ok)
 	}
 	chat, ok := vendor.Endpoint("v1/chat/completions")
-	if !ok || chat.AlternateBaseURL != codeadapter.OpenCodeInferenceGoOpenAI || chat.AlternateUpstreamPath != "chat/completions" {
+	if !ok || chat.AlternateBaseURL != "https://opencode.ai/inference/go/openai/v1" || chat.AlternateUpstreamPath != "chat/completions" {
 		t.Fatalf("opencode chat endpoint = %+v, %v", chat, ok)
 	}
 }

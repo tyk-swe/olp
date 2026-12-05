@@ -10,16 +10,16 @@ import (
 )
 
 const (
-	ClaudeCLIVersion       = "2.1.321"
-	ClaudeUserAgent        = "claude-cli/" + ClaudeCLIVersion + " (external, cli)"
-	ClaudePackageVersion   = "0.128.0"
-	ClaudeRuntimeVersion   = "v26.12.1"
-	ClaudeStainlessOS      = "MacOS"
-	ClaudeStainlessArch    = "arm64"
-	ClaudeStainlessLang    = "js"
-	ClaudeStainlessRuntime = "node"
-	ClaudeStainlessTimeout = "600"
-	ClaudeAnthropicVersion = "2023-06-01"
+	claudeCLIVersion       = "2.1.321"
+	claudeUserAgent        = "claude-cli/" + claudeCLIVersion + " (external, cli)"
+	claudePackageVersion   = "0.128.0"
+	claudeRuntimeVersion   = "v26.12.1"
+	claudeStainlessOS      = "MacOS"
+	claudeStainlessArch    = "arm64"
+	claudeStainlessLang    = "js"
+	claudeStainlessRuntime = "node"
+	claudeStainlessTimeout = "600"
+	claudeAnthropicVersion = "2023-06-01"
 )
 
 var claudeMessagesHeaderOrder = []string{
@@ -71,7 +71,7 @@ var claudeCountTokensHeaderOrder = []string{
 	"Content-Length",
 }
 
-var claudeWireHeaderCasing = map[string]string{
+var claudeWireHeaderCaseMap = map[string]string{
 	"X-Stainless-Os":      "X-Stainless-OS",
 	"Anthropic-Beta":      "anthropic-beta",
 	"Anthropic-Version":   "anthropic-version",
@@ -80,15 +80,15 @@ var claudeWireHeaderCasing = map[string]string{
 	"Anthropic-Dangerous-Direct-Browser-Access": "anthropic-dangerous-direct-browser-access",
 }
 
-func ClaudeWireHeaderOrder(_, requestTarget string) []string {
+func claudeWireHeaderOrder(_, requestTarget string) []string {
 	if strings.HasPrefix(requestTarget, "/v1/messages/count_tokens") || strings.Contains(requestTarget, "/count_tokens") {
 		return append([]string(nil), claudeCountTokensHeaderOrder...)
 	}
 	return append([]string(nil), claudeMessagesHeaderOrder...)
 }
 
-func ClaudeWireHeaderCasing() map[string]string {
-	return maps.Clone(claudeWireHeaderCasing)
+func claudeWireHeaderCasing() map[string]string {
+	return maps.Clone(claudeWireHeaderCaseMap)
 }
 
 func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
@@ -96,10 +96,10 @@ func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 	sessionID := resolveClaudeSessionUUID(input)
 	body := append([]byte(nil), input.Body...)
 
-	var table *ToolAliasTable
+	var table *toolAliasTable
 	if !countTokens && !input.ClaudeCodeNative && len(body) > 0 {
 		secret := claudeIdentitySeed(input)
-		aliased, tbl, err := AliasClaudeTools(body, secret)
+		aliased, tbl, err := aliasClaudeTools(body, secret)
 		if err != nil {
 			return CloakedRequest{}, err
 		}
@@ -128,8 +128,8 @@ func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 	}
 	return CloakedRequest{
 		Headers:     headers,
-		WireHeaders: ClaudeWireHeaderCasing(),
-		HeaderOrder: ClaudeWireHeaderOrder,
+		wireHeaders: claudeWireHeaderCasing(),
+		HeaderOrder: claudeWireHeaderOrder,
 		Query:       query,
 		Body:        body,
 		Uncloaker:   uncloaker,
@@ -137,9 +137,9 @@ func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 }
 
 func (e *Engine) applyClaudePayloadCloaking(body []byte, input RequestInput, sessionID string, countTokens bool) ([]byte, error) {
-	deviceID := DeriveClaudeDeviceID(claudeIdentitySeed(input), sessionID)
+	deviceID := deriveClaudeDeviceID(claudeIdentitySeed(input), sessionID)
 	accountUUID := resolveClaudeAccountUUID(input)
-	updated, err := ApplyClaudeMetadataUserID(body, deviceID, accountUUID, sessionID)
+	updated, err := applyClaudeMetadataUserID(body, deviceID, accountUUID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -152,9 +152,9 @@ func (e *Engine) applyClaudePayloadCloaking(body []byte, input RequestInput, ses
 	if !input.IsSubagent {
 		turnOrigin = "human"
 	}
-	billing := GenerateBillingHeader(
+	billing := generateBillingHeader(
 		true,
-		ClaudeCLIVersion,
+		claudeCLIVersion,
 		firstUser,
 		"cli",
 		"",
@@ -163,18 +163,18 @@ func (e *Engine) applyClaudePayloadCloaking(body []byte, input RequestInput, ses
 		promptID,
 		turnOrigin,
 	)
-	pinnedDate := e.DatePins.Pin(sessionID, e.now(input.Now))
-	relocated, err := RelocateClaudeSystemPrompt(updated, billing, pinnedDate, input.IsOAuth && !input.KeepCallerSystem)
+	pinnedDate := e.datePins.Pin(sessionID, e.now(input.Now))
+	relocated, err := relocateClaudeSystemPrompt(updated, billing, pinnedDate, input.IsOAuth && !input.KeepCallerSystem)
 	if err != nil {
 		return nil, err
 	}
-	return SignClaudeBodyCCH(relocated)
+	return signClaudeBodyCCH(relocated)
 }
 
 func applyClaudeOAuthNativeIdentity(body []byte, input RequestInput, sessionID string, countTokens bool) ([]byte, error) {
-	deviceID := DeriveClaudeDeviceID(claudeIdentitySeed(input), sessionID)
+	deviceID := deriveClaudeDeviceID(claudeIdentitySeed(input), sessionID)
 	accountUUID := resolveClaudeAccountUUID(input)
-	updated, err := ApplyClaudeMetadataUserID(body, deviceID, accountUUID, sessionID)
+	updated, err := applyClaudeMetadataUserID(body, deviceID, accountUUID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -182,16 +182,16 @@ func applyClaudeOAuthNativeIdentity(body []byte, input RequestInput, sessionID s
 		return updated, nil
 	}
 	firstUser := extractFirstUserText(updated)
-	fallbackBilling := GenerateBillingHeader(true, ClaudeCLIVersion, firstUser, "cli", "", input.IsSubagent, input.PrevRequestID, "", "")
-	withCCH, err := EnsureClaudeBillingCCHPlaceholder(updated, fallbackBilling)
+	fallbackBilling := generateBillingHeader(true, claudeCLIVersion, firstUser, "cli", "", input.IsSubagent, input.PrevRequestID, "", "")
+	withCCH, err := ensureClaudeBillingCCHPlaceholder(updated, fallbackBilling)
 	if err != nil {
 		return nil, err
 	}
-	return SignClaudeBodyCCH(withCCH)
+	return signClaudeBodyCCH(withCCH)
 }
 
 func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, countTokens bool, suppressed []string) http.Header {
-	h := SanitizeCrossClientHeaders(input.Headers, ProfileClaudeCodeCLI)
+	h := sanitizeCrossClientHeaders(input.Headers, ProfileClaudeCodeCLI)
 	requestedBetas := getHeaderValuesCI(input.Headers, "anthropic-beta")
 
 	set := func(name, fallback string) {
@@ -206,19 +206,19 @@ func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, count
 		h.Set(name, fallback)
 	}
 
-	set("User-Agent", ClaudeUserAgent)
-	set("Anthropic-Version", ClaudeAnthropicVersion)
+	set("User-Agent", claudeUserAgent)
+	set("Anthropic-Version", claudeAnthropicVersion)
 	set("Anthropic-Dangerous-Direct-Browser-Access", "true")
 	set("X-App", "cli")
-	set("X-Stainless-Arch", ClaudeStainlessArch)
-	set("X-Stainless-Lang", ClaudeStainlessLang)
-	set("X-Stainless-OS", ClaudeStainlessOS)
-	set("X-Stainless-Package-Version", ClaudePackageVersion)
+	set("X-Stainless-Arch", claudeStainlessArch)
+	set("X-Stainless-Lang", claudeStainlessLang)
+	set("X-Stainless-OS", claudeStainlessOS)
+	set("X-Stainless-Package-Version", claudePackageVersion)
 	set("X-Stainless-Retry-Count", "0")
-	set("X-Stainless-Runtime", ClaudeStainlessRuntime)
-	set("X-Stainless-Runtime-Version", ClaudeRuntimeVersion)
+	set("X-Stainless-Runtime", claudeStainlessRuntime)
+	set("X-Stainless-Runtime-Version", claudeRuntimeVersion)
 	if !countTokens {
-		set("X-Stainless-Timeout", ClaudeStainlessTimeout)
+		set("X-Stainless-Timeout", claudeStainlessTimeout)
 	} else {
 		delHeaderCI(h, "X-Stainless-Timeout")
 	}
@@ -240,7 +240,7 @@ func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, count
 	delHeaderCI(h, "Connection")
 	h.Set("Connection", "keep-alive")
 
-	betas := BuildClaudeBetas(body, requestedBetas, input.IsOAuth, input.IsSubagent, countTokens, suppressed)
+	betas := buildClaudeBetas(body, requestedBetas, input.IsOAuth, input.IsSubagent, countTokens, suppressed)
 	delHeaderCI(h, "Anthropic-Beta")
 	if betas != "" {
 		h.Set("Anthropic-Beta", betas)

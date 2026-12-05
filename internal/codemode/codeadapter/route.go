@@ -2,31 +2,25 @@ package codeadapter
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/connectors"
 )
 
-func SQL(config string) string {
-	var b strings.Builder
-	b.WriteString("CASE WHEN " + config + "->>'kind'='" + string(connectors.KindPlugin) + "' AND " + config + "->>'auth_mode'='" + string(connectors.AuthGrant) + "' THEN CASE " + config + "->>'profile_id'")
-	for _, v := range vendors {
-		for _, profile := range v.profiles {
-			b.WriteString(" WHEN '" + profile + "' THEN '" + string(v.Adapter) + "'")
-		}
-	}
-	b.WriteString(" END END")
-	return b.String()
+type ProfileAdapter struct {
+	ProfileID string
+	Adapter   codemode.Adapter
 }
 
-func SQLAdapters(connections string) string {
-	order := make([]string, len(vendors))
-	for i, v := range vendors {
-		order[i] = "'" + string(v.Adapter) + "'"
-	}
-	return "(SELECT coalesce(jsonb_agg(adapter ORDER BY array_position(ARRAY[" + strings.Join(order, ",") + "],adapter)),'[]'::jsonb) FROM (SELECT DISTINCT " + SQL("c.value") +
-		" adapter FROM jsonb_each(" + connections + ") c) adapters WHERE adapter IS NOT NULL)"
+func ProfileAdapters() []ProfileAdapter {
+	return slices.Collect(func(yield func(ProfileAdapter) bool) {
+		for _, v := range vendors {
+			for _, profile := range v.profiles {
+				if !yield(ProfileAdapter{ProfileID: profile, Adapter: v.Adapter}) {
+					return
+				}
+			}
+		}
+	})
 }
 
 func RouteEndpoint(route codemode.Route, adapter Vendor, path string) (Endpoint, bool) {

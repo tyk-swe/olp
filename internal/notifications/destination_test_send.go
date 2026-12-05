@@ -132,7 +132,7 @@ func (s *Server) testTarget(ctx context.Context, tx pgx.Tx, id string) (destinat
 	if secretID == nil {
 		return target, nil, nil
 	}
-	secret, err := s.access.Keys.Read(ctx, tx, s.access.Installation, *secretID, secrets.NotificationSecret)
+	secret, err := s.secrets.Keys.Read(ctx, tx, s.secrets.Installation, *secretID, secrets.NotificationSecret)
 	return target, secret, err
 }
 

@@ -23,7 +23,7 @@ func initCodexZstd() {
 	)
 }
 
-func CompressZstd(body []byte) ([]byte, error) {
+func compressZstd(body []byte) ([]byte, error) {
 	codexZstdOnce.Do(initCodexZstd)
 	if codexZstdErr != nil {
 		return nil, codexZstdErr

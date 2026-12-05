@@ -514,7 +514,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	}
 	gw := kernel.New(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
 	mux := http.NewServeMux()
-	gateway.Register(gw, mux, dependencies, &mediaDeps)
+	gateway.Register(gw, mux, dependencies, &mediaDeps, nil)
 	returned := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() { returned <- struct{}{} }()
@@ -746,7 +746,7 @@ func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {
 			tc.clearDep(&deps)
 			gw := kernel.New(deps, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
 			mux := http.NewServeMux()
-			gateway.Register(gw, mux, deps, nil)
+			gateway.Register(gw, mux, deps, nil, nil)
 			srv := httptest.NewServer(mux)
 			t.Cleanup(srv.Close)
 

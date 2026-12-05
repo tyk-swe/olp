@@ -16,7 +16,12 @@
   import MCPServerEditor from './MCPServerEditor.svelte';
   import MCPCatalogReview from './MCPCatalogReview.svelte';
   import MCPExecutables from './MCPExecutables.svelte';
-  import { listServers, getServer, retireServer, type MCPServer } from './api';
+  import {
+    listServers,
+    getServer,
+    retireServer,
+    type MCPServer
+  } from './serverApi';
   import { agentKeys } from './agentKeys';
   import { transportLabels } from './serverDraft';
 

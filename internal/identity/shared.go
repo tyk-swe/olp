@@ -22,7 +22,7 @@ func withPoolTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) 
 	return database.WithTx(ctx, pool, fn)
 }
 
-func admitAuth(s *access.Server, r *http.Request, action, target string) error {
+func admitAuth(s *access.Server, auth *secrets.AuthKey, r *http.Request, action, target string) error {
 	source := s.ClientIP(r)
 	sourceLimit := 60
 	if action == "invitation" {
@@ -46,7 +46,7 @@ func admitAuth(s *access.Server, r *http.Request, action, target string) error {
 			err := tx.QueryRow(r.Context(), `INSERT INTO olp.auth_admission(action,digest,attempts) VALUES($1,$2,1)
 				ON CONFLICT(action,digest) DO UPDATE SET attempts=CASE WHEN auth_admission.window_started_at<=now()-interval '1 minute' THEN 1 ELSE LEAST(auth_admission.attempts+1,$3+1) END,
 				window_started_at=CASE WHEN auth_admission.window_started_at<=now()-interval '1 minute' THEN now() ELSE auth_admission.window_started_at END RETURNING attempts`,
-				action, s.Auth.Digest(secrets.AdmissionDigest, bucket.key), bucket.limit).Scan(&count)
+				action, auth.Digest(secrets.AdmissionDigest, bucket.key), bucket.limit).Scan(&count)
 			if err != nil {
 				return err
 			}

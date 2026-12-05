@@ -64,7 +64,7 @@ func (m *Management) providerHealth(r *http.Request, p authz.Principal) (httpkit
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	page, err := ReadProviderHealth(r.Context(), m.Pool, ProviderHealthQuery{
+	page, err := readProviderHealth(r.Context(), m.Pool, providerHealthQuery{
 		WindowMinutes: window,
 		Before:        &pagination.Before,
 		Limit:         pagination.Limit,
@@ -80,8 +80,8 @@ func (m *Management) providerHealth(r *http.Request, p authz.Principal) (httpkit
 		items[i] = providerHealthItem(&record)
 		if until, open := circuits[record.ProviderID.String()]; open {
 			items[i].CircuitOpenUntil = nullable.NewNullableWithValue(until.UTC())
-			if record.Status != StatusDisabled {
-				items[i].Status = string(StatusUnavailable)
+			if record.Status != statusDisabled {
+				items[i].Status = string(statusUnavailable)
 			}
 		}
 		if probe, ok := probes[record.ProviderID.String()]; ok {
@@ -137,7 +137,7 @@ func probeResult(probe limitfleet.ProbeResult) contract.ProviderProbeResult {
 }
 
 // providerHealthItem renders one record in the management wire shape.
-func providerHealthItem(record *ProviderHealthRecord) contract.ProviderHealthItem {
+func providerHealthItem(record *providerHealthRecord) contract.ProviderHealthItem {
 	item := contract.ProviderHealthItem{
 		ProviderId:          record.ProviderID,
 		ProviderName:        record.ProviderName,
@@ -170,7 +170,7 @@ func providerHealthItem(record *ProviderHealthRecord) contract.ProviderHealthIte
 	return item
 }
 
-func healthResponse(h *Health) contract.HealthResponse {
+func healthResponse(h *health) contract.HealthResponse {
 	return contract.HealthResponse{
 		Status:                                 string(h.Status),
 		Generation:                             valueOrOmitted(h.Generation),

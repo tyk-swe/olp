@@ -14,7 +14,7 @@ import (
 func TestClaudeCCHSigningInvariantsAndZeroReserialization(t *testing.T) {
 	t.Parallel()
 
-	billing := GenerateBillingHeader(true, ClaudeCLIVersion, "Hello world, please inspect main.go!", "cli", "", false, "req_prev123", "11111111-2222-3333-4444-555555555555", "human")
+	billing := generateBillingHeader(true, claudeCLIVersion, "Hello world, please inspect main.go!", "cli", "", false, "req_prev123", "11111111-2222-3333-4444-555555555555", "human")
 	if !strings.HasPrefix(billing, "x-anthropic-billing-header: cc_version=2.1.321.") {
 		t.Fatalf("unexpected billing header prefix: %q", billing)
 	}
@@ -25,11 +25,11 @@ func TestClaudeCCHSigningInvariantsAndZeroReserialization(t *testing.T) {
 	bodyA := []byte(`{"model":"claude-sonnet-4-6","max_tokens":1024,"system":[{"type":"text","text":"` + billing + `"}],"messages":[{"role":"user","content":"hi"}]}`)
 	bodyB := []byte(`{"model":"claude-opus-4-6","max_tokens":4096,"fallbacks":[{"model":"claude-opus-4-5"}],"system":[{"type":"text","text":"` + billing + `"}],"messages":[{"role":"user","content":"hi"}]}`)
 
-	signedA, err := SignClaudeBodyCCH(bodyA)
+	signedA, err := signClaudeBodyCCH(bodyA)
 	if err != nil {
 		t.Fatalf("SignClaudeBodyCCH(bodyA) error: %v", err)
 	}
-	signedB, err := SignClaudeBodyCCH(bodyB)
+	signedB, err := signClaudeBodyCCH(bodyB)
 	if err != nil {
 		t.Fatalf("SignClaudeBodyCCH(bodyB) error: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestClaudeCCHSigningInvariantsAndZeroReserialization(t *testing.T) {
 	}
 
 	bodyC := []byte(`{"model":"claude-sonnet-4-6","max_tokens":1024,"system":[{"type":"text","text":"` + billing + `"}],"messages":[{"role":"user","content":"different"}]}`)
-	signedC, err := SignClaudeBodyCCH(bodyC)
+	signedC, err := signClaudeBodyCCH(bodyC)
 	if err != nil {
 		t.Fatalf("SignClaudeBodyCCH(bodyC) error: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestClaudeCCHSigningInvariantsAndZeroReserialization(t *testing.T) {
 	if !json.Valid(normalizedTrailing) {
 		t.Fatalf("normalized trailing excluded keys produced invalid JSON: %s", normalizedTrailing)
 	}
-	signedTrailing, err := SignClaudeBodyCCH(bodyTrailing)
+	signedTrailing, err := signClaudeBodyCCH(bodyTrailing)
 	if err != nil {
 		t.Fatalf("SignClaudeBodyCCH(bodyTrailing) error: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestClaudeResolveAccountUUIDNormalizesNonUUIDPrincipal(t *testing.T) {
 	t.Parallel()
 
 	principal := "claude:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	res, err := NewEngine().Cloak(RequestInput{
+	res, err := NewEngine(nil).Cloak(RequestInput{
 		Profile:     ProfileClaudeCodeCLI,
 		Method:      http.MethodPost,
 		Path:        "v1/messages",
@@ -116,16 +116,16 @@ func TestClaudeResolveAccountUUIDNormalizesNonUUIDPrincipal(t *testing.T) {
 func TestClaudeComputeBuildHashUTF16Sampling(t *testing.T) {
 	t.Parallel()
 
-	short := ComputeClaudeBuildHash("abc", "2.1.321")
+	short := computeClaudeBuildHash("abc", "2.1.321")
 	if len(short) != 3 {
 		t.Fatalf("build hash length = %d, want 3", len(short))
 	}
-	same := ComputeClaudeBuildHash("abc", "2.1.321")
+	same := computeClaudeBuildHash("abc", "2.1.321")
 	if short != same {
 		t.Fatalf("build hash not deterministic: %q vs %q", short, same)
 	}
-	longA := ComputeClaudeBuildHash("0123A56B890123456789C", "2.1.321")
-	longB := ComputeClaudeBuildHash("xxxxAxxBxxxxxxxxxxxxC", "2.1.321")
+	longA := computeClaudeBuildHash("0123A56B890123456789C", "2.1.321")
+	longB := computeClaudeBuildHash("xxxxAxxBxxxxxxxxxxxxC", "2.1.321")
 	if longA != longB {
 		t.Fatalf("UTF-16 sampling at indices 4,7,20 should match: %q vs %q", longA, longB)
 	}
@@ -135,7 +135,7 @@ func TestStripBillingHeaderRemovesAttributionAndPreservesOtherSystem(t *testing.
 	t.Parallel()
 
 	in := []byte(`{"model":"kimi-k2","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.321.abc; cc_entrypoint=cli; cch=12345;"},{"type":"text","text":"Keep me"}],"messages":[]}`)
-	out := StripBillingHeader(in)
+	out := stripBillingHeader(in)
 	if bytes.Contains(out, []byte("x-anthropic-billing-header:")) {
 		t.Fatalf("billing header was not stripped: %s", out)
 	}
@@ -144,7 +144,7 @@ func TestStripBillingHeaderRemovesAttributionAndPreservesOtherSystem(t *testing.
 	}
 
 	single := []byte(`{"model":"kimi-k2","system":"x-anthropic-billing-header: cc_version=2.1.321.abc; cch=12345;","messages":[]}`)
-	strippedSingle := StripBillingHeader(single)
+	strippedSingle := stripBillingHeader(single)
 	if bytes.Contains(strippedSingle, []byte(`"system"`)) {
 		t.Fatalf("empty system field should be removed: %s", strippedSingle)
 	}
@@ -164,12 +164,12 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 		"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"custom_deploy_tool","input":{"record_id":9007199254740993}}]}]
 	}`)
 
-	rewritten, table, err := AliasClaudeTools(reqBody, "acct-secret-1")
+	rewritten, table, err := aliasClaudeTools(reqBody, "acct-secret-1")
 	if err != nil {
 		t.Fatalf("AliasClaudeTools error: %v", err)
 	}
 	alias, ok := table.AliasOf("custom_deploy_tool")
-	if !ok || !IsClaudeMCPToolName(alias) || len(alias) > 64 {
+	if !ok || !isClaudeMCPToolName(alias) || len(alias) > 64 {
 		t.Fatalf("invalid alias for custom_deploy_tool: ok=%v alias=%q", ok, alias)
 	}
 	if _, aliased := table.AliasOf("Read"); aliased {
@@ -222,8 +222,8 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 	t.Parallel()
 
-	engine := NewEngine()
-	engine.BetaGuard.RecordRefusal("anthropic-primary", http.StatusBadRequest, []byte("Unexpected value(s) `thinking-token-count-2026-05-13` for the `anthropic-beta` header"))
+	engine := NewEngine(nil)
+	engine.betaGuard.RecordRefusal("anthropic-primary", http.StatusBadRequest, []byte("Unexpected value(s) `thinking-token-count-2026-05-13` for the `anthropic-beta` header"))
 
 	t1 := time.Date(2026, 11, 28, 23, 55, 0, 0, time.UTC)
 	t2 := time.Date(2026, 11, 29, 0, 5, 0, 0, time.UTC)
@@ -256,8 +256,8 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 	if res1.Headers.Get("Originator") != "" || res1.Headers.Get("X-Opencode-Session") != "" || res1.Headers.Get("X-Msh-Platform") != "" {
 		t.Fatalf("cross-client headers leaked: %v", res1.Headers)
 	}
-	if res1.Headers.Get("User-Agent") != ClaudeUserAgent {
-		t.Fatalf("User-Agent = %q, want %q", res1.Headers.Get("User-Agent"), ClaudeUserAgent)
+	if res1.Headers.Get("User-Agent") != claudeUserAgent {
+		t.Fatalf("User-Agent = %q, want %q", res1.Headers.Get("User-Agent"), claudeUserAgent)
 	}
 	if res1.Query != "beta=true" {
 		t.Fatalf("Query = %q, want beta=true", res1.Query)
@@ -286,7 +286,7 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 	if err := json.Unmarshal(res1.Body, &parsed); err != nil {
 		t.Fatalf("unmarshal cloaked body: %v", err)
 	}
-	if len(parsed.System) != 2 || parsed.System[1].Text != ClaudeCodeIdentityPrompt {
+	if len(parsed.System) != 2 || parsed.System[1].Text != claudeCodeIdentityPrompt {
 		t.Fatalf("expected billing + identity in top-level system on OAuth, got %+v", parsed.System)
 	}
 	if !strings.HasPrefix(parsed.Metadata.UserID, `{"device_id":"`) || !strings.Contains(parsed.Metadata.UserID, `,"account_uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","session_id":"11111111-2222-3333-4444-555555555555"}`) {
@@ -314,7 +314,7 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 		t.Fatalf("session date pin did not hold across midnight: %s", res2.Body)
 	}
 
-	ApplyWireHeaderCasing(res1.Headers, res1.WireHeaders)
+	res1.ApplyWireHeaderCasing(res1.Headers)
 	if _, ok := res1.Headers["anthropic-beta"]; !ok { //nolint:staticcheck // SA1008: asserts raw non-canonical wire header key
 		t.Fatalf("wire header casing did not lowercase anthropic-beta")
 	}
@@ -339,7 +339,7 @@ func TestClaudeIdentityCacheControlRespectsBreakpointBudget(t *testing.T) {
 		]
 	}`)
 
-	keptOut, err := RelocateClaudeSystemPrompt(fourBreakpoints, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", false)
+	keptOut, err := relocateClaudeSystemPrompt(fourBreakpoints, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", false)
 	if err != nil {
 		t.Fatalf("RelocateClaudeSystemPrompt(keep=true, 4 breakpoints) error: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestClaudeIdentityCacheControlRespectsBreakpointBudget(t *testing.T) {
 		t.Fatalf("identity block must omit cache_control when 4 breakpoints already exist: %s", keptOut)
 	}
 
-	relocatedOut, err := RelocateClaudeSystemPrompt(fourBreakpoints, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "2026-11-29", true)
+	relocatedOut, err := relocateClaudeSystemPrompt(fourBreakpoints, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "2026-11-29", true)
 	if err != nil {
 		t.Fatalf("RelocateClaudeSystemPrompt(relocate=true, 3 surviving) error: %v", err)
 	}
@@ -361,7 +361,7 @@ func TestClaudeIdentityCacheControlRespectsBreakpointBudget(t *testing.T) {
 		"system":"Caller system",
 		"messages":[{"role":"user","content":[{"type":"text","text":"turn 1","cache_control":{"type":"ephemeral"}}]}]
 	}`)
-	underOut, err := RelocateClaudeSystemPrompt(underBudget, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", false)
+	underOut, err := relocateClaudeSystemPrompt(underBudget, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", false)
 	if err != nil {
 		t.Fatalf("RelocateClaudeSystemPrompt(under budget) error: %v", err)
 	}
@@ -370,7 +370,7 @@ func TestClaudeIdentityCacheControlRespectsBreakpointBudget(t *testing.T) {
 	}
 
 	autoPolicy := []byte(`{"model":"claude-sonnet-4-6","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hi"}]}`)
-	autoOut, err := RelocateClaudeSystemPrompt(autoPolicy, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", true)
+	autoOut, err := relocateClaudeSystemPrompt(autoPolicy, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", true)
 	if err != nil {
 		t.Fatalf("RelocateClaudeSystemPrompt(top-level cache_control) error: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestClaudeIdentityCacheControlRespectsBreakpointBudget(t *testing.T) {
 	}
 
 	longTTL := []byte(`{"model":"claude-sonnet-4-6","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`)
-	longTTLOut, err := RelocateClaudeSystemPrompt(longTTL, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", true)
+	longTTLOut, err := relocateClaudeSystemPrompt(longTTL, "x-anthropic-billing-header: cc_version=2.1.321.abc; cch=00000;", "", true)
 	if err != nil {
 		t.Fatalf("RelocateClaudeSystemPrompt(1h ttl) error: %v", err)
 	}
@@ -400,7 +400,7 @@ func hasIdentityCacheControl(t *testing.T, body []byte) bool {
 		t.Fatalf("unmarshal system blocks: %v", err)
 	}
 	for _, blk := range parsed.System {
-		if blk.Text == ClaudeCodeIdentityPrompt {
+		if blk.Text == claudeCodeIdentityPrompt {
 			return len(bytes.TrimSpace(blk.CacheControl)) > 0
 		}
 	}

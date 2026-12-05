@@ -14,18 +14,18 @@ var (
 	unsupportedBetasRe = regexp.MustCompile(`(?i)unsupported beta headers?(?:\(s\))?:\s*([a-z0-9][a-z0-9._-]*(?:\s*,\s*[a-z0-9][a-z0-9._-]*)*)`)
 )
 
-type BetaSuppressionCache struct {
+type betaSuppressionCache struct {
 	mu      sync.RWMutex
 	refused map[string]map[string]bool
 }
 
-func NewBetaSuppressionCache() *BetaSuppressionCache {
-	return &BetaSuppressionCache{
+func newBetaSuppressionCache() *betaSuppressionCache {
+	return &betaSuppressionCache{
 		refused: make(map[string]map[string]bool),
 	}
 }
 
-func (c *BetaSuppressionCache) RecordRefusal(upstreamKey string, status int, errBody []byte) []string {
+func (c *betaSuppressionCache) RecordRefusal(upstreamKey string, status int, errBody []byte) []string {
 	if c == nil || status != http.StatusBadRequest || len(errBody) == 0 {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (c *BetaSuppressionCache) RecordRefusal(upstreamKey string, status int, err
 	return fresh
 }
 
-func (c *BetaSuppressionCache) Suppressed(upstreamKey string) []string {
+func (c *betaSuppressionCache) Suppressed(upstreamKey string) []string {
 	if c == nil {
 		return nil
 	}
@@ -79,7 +79,7 @@ func (c *BetaSuppressionCache) Suppressed(upstreamKey string) []string {
 	return out
 }
 
-func (c *BetaSuppressionCache) Filter(upstreamKey string, betas []string) []string {
+func (c *betaSuppressionCache) Filter(upstreamKey string, betas []string) []string {
 	if c == nil || upstreamKey == "" || len(betas) == 0 {
 		return betas
 	}
@@ -101,10 +101,10 @@ func (c *BetaSuppressionCache) Filter(upstreamKey string, betas []string) []stri
 }
 
 func (e *Engine) suppressedBetas(upstreamKey string) []string {
-	if e == nil || e.BetaGuard == nil {
+	if e == nil || e.betaGuard == nil {
 		return nil
 	}
-	return e.BetaGuard.Suppressed(upstreamKey)
+	return e.betaGuard.Suppressed(upstreamKey)
 }
 
 func extractRefusedBetas(errBody []byte) []string {

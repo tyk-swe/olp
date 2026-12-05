@@ -4,7 +4,7 @@
     namedLimitsError,
     namedLimitForm,
     namedLimitsInput
-  } from '#lib/features/budgets/index.js';
+  } from '#lib/features/budgets/namedLimits.js';
   import {
     getProjectLimitTemplates,
     putProjectLimitTemplates,

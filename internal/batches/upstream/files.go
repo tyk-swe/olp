@@ -346,7 +346,7 @@ func (r filesReader) readFile(ctx context.Context, target Target, fileID string,
 		return fileRead{}, err
 	}
 	parse := func(line []byte, _ int64) (batches.Result, error) {
-		return ParseLine(line, endpoint, phase == batches.PhaseError)
+		return parseLine(line, endpoint, phase == batches.PhaseError)
 	}
 	return stream(ctx, r.transport, target, address, r.transport.provider(target, target.Config, nil), batches.MaxBatchBytes-total,
 		func(body io.Reader, remaining int64) (fileRead, int64, error) {

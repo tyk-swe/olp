@@ -77,7 +77,7 @@ func TestCodeAccountEndpoints(t *testing.T) {
 	store := codesessions.New(s.Pool)
 	retryAt := time.Now().Add(time.Hour)
 	for _, account := range []string{codex, minimax} {
-		if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codeadapter.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: retryAt}, time.Now()); err != nil {
+		if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: retryAt}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

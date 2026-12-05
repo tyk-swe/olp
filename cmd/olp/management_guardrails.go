@@ -25,7 +25,7 @@ func (m Management) registerGuardrails(mux *http.ServeMux) {
 		_, err := release.Publish(ctx, tx, actor)
 		return err
 	}
-	credential.NewAPI(m.Access).Register(mux)
+	credential.NewAPI(m.Access, m.installationSecrets()).Register(mux)
 	definition.NewAPI(m.Access, publish).Register(mux)
 	policy.NewAPI(m.Access, publish, func(r *http.Request, p authz.Principal, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
 		result, err := m.serving.gateway.EvaluateGuardrails(r, guardrailsMember(p), pinned, in)

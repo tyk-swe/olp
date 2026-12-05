@@ -4,7 +4,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import type { Readiness } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import type { UsageCompleteness } from '#lib/features/usage/index.js';
+  import type { UsageCompleteness } from '#lib/features/usage/usage.js';
   import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { healthTone } from '#lib/features/health/presentation.js';
   import { spoolUsage } from '#lib/features/health/spool.js';

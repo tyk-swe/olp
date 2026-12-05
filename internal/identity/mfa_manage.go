@@ -168,7 +168,7 @@ func (s *mfaService) mfaEnroll(r *http.Request, _ authz.Principal) (httpkit.Repl
 }
 
 func (s *mfaService) mfaBootstrap(r *http.Request) (httpkit.Reply, error) {
-	if err := admitAuth(s.access, r, "mfa_enrollment", ""); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "mfa_enrollment", ""); err != nil {
 		return httpkit.Reply{}, err
 	}
 	input, err := decodeMFAEnrollInput(r)
@@ -246,7 +246,7 @@ func (s *mfaService) buildTOTPEnrollment(ctx context.Context, tx pgx.Tx, u mfaUs
 	}
 	secretID := ids.New()
 	expires := time.Now().Add(mfaTTL)
-	if err := s.access.Keys.Store(ctx, tx, s.access.Installation, secretID, secrets.MFATOTP, []byte(key.Secret()), &expires); err != nil {
+	if err := s.secrets.store.Keys.Store(ctx, tx, s.secrets.store.Installation, secretID, secrets.MFATOTP, []byte(key.Secret()), &expires); err != nil {
 		return mfaFlow{}, mfaEnrollmentResponse{}, err
 	}
 	qrCode, err := encodeTOTPQRCode(key)

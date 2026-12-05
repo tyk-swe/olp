@@ -23,13 +23,15 @@ import (
 )
 
 type Server struct {
-	executables *Executables
-	access      *access.Server
-	egress      *egress.Policy
+	executables      *Executables
+	access           *access.Server
+	egress           *egress.Policy
+	secrets          access.SecretStore
+	runtimePublisher func(context.Context, pgx.Tx, string) error
 }
 
-func New(a *access.Server, policy *egress.Policy, executables *Executables) *Server {
-	return &Server{executables: executables, access: a, egress: policy}
+func New(a *access.Server, policy *egress.Policy, executables *Executables, store access.SecretStore, publish func(context.Context, pgx.Tx, string) error) *Server {
+	return &Server{executables: executables, access: a, egress: policy, secrets: store, runtimePublisher: publish}
 }
 
 func (s *Server) Toolset(ctx context.Context, id string) (string, routing.MCPToolsetTool, error) {
@@ -413,10 +415,10 @@ func (s *Server) publishChange(ctx context.Context, tx pgx.Tx, principal authz.P
 	if _, err := access.AdvanceAuthority(ctx, tx); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if s.access.RuntimePublisher == nil {
+	if s.runtimePublisher == nil {
 		return reply, nil
 	}
-	return reply, s.access.RuntimePublisher(ctx, tx, principal.UserID())
+	return reply, s.runtimePublisher(ctx, tx, principal.UserID())
 }
 
 func definitionStdio(in Input, previous *Definition) *routing.MCPStdioBinding {

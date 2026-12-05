@@ -11,27 +11,33 @@ import (
 // Callers may choose unpinned labels; such caps are allocation controls, not identity.
 type AttributionBudgets map[string]map[string]BudgetPolicy
 
-func (b AttributionBudgets) ValidateAndNormalize() error {
-	count := 0
-	for key, values := range b {
+func (b AttributionBudgets) Normalized() (AttributionBudgets, error) {
+	normalized, err := collectNormalized(b, func(key string, values map[string]BudgetPolicy) (map[string]BudgetPolicy, error) {
 		if !attribution.ValidKey(key) || len(values) == 0 {
-			return invalid("budgets", "Use valid label keys with at least one budgeted value.")
+			return nil, invalid("budgets", "Use valid label keys with at least one budgeted value.")
 		}
-		for value, policy := range values {
-			count++
+		return collectNormalized(values, func(value string, policy BudgetPolicy) (BudgetPolicy, error) {
 			if !attribution.ValidValue(value) || !policy.Limited() {
-				return invalid("budgets", "Use machine-token values with at least one positive cost cap.")
+				return BudgetPolicy{}, invalid("budgets", "Use machine-token values with at least one positive cost cap.")
 			}
-			if err := policy.ValidateAndNormalize(); err != nil {
-				return err
+			normalized, err := policy.Normalized()
+			if err != nil {
+				return BudgetPolicy{}, err
 			}
-			values[value] = policy
-		}
+			return *normalized, nil
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	count := 0
+	for _, values := range b {
+		count += len(values)
 	}
 	if count > 64 {
-		return invalid("budgets", "Configure at most 64 label/value budgets per project.")
+		return nil, invalid("budgets", "Configure at most 64 label/value budgets per project.")
 	}
-	return nil
+	return normalized, nil
 }
 
 func (b AttributionBudgets) JSON() ([]byte, error) {

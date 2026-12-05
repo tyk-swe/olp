@@ -40,11 +40,11 @@ var claudeBuiltinTools = map[string]bool{
 	"Write": true,
 }
 
-func IsClaudeBuiltinTool(name string) bool {
+func isClaudeBuiltinTool(name string) bool {
 	return claudeBuiltinTools[name]
 }
 
-func IsClaudeMCPToolName(name string) bool {
+func isClaudeMCPToolName(name string) bool {
 	if len(name) == 0 || len(name) > 64 || !strings.HasPrefix(name, "mcp__") {
 		return false
 	}
@@ -66,19 +66,19 @@ func isToolNameChar(c rune) bool {
 		(c >= '0' && c <= '9') || c == '_' || c == '-'
 }
 
-type ToolAliasTable struct {
+type toolAliasTable struct {
 	toAlias    map[string]string
 	toOriginal map[string]string
 }
 
-func (t *ToolAliasTable) Len() int {
+func (t *toolAliasTable) Len() int {
 	if t == nil {
 		return 0
 	}
 	return len(t.toAlias)
 }
 
-func (t *ToolAliasTable) AliasOf(original string) (string, bool) {
+func (t *toolAliasTable) AliasOf(original string) (string, bool) {
 	if t == nil {
 		return "", false
 	}
@@ -86,12 +86,12 @@ func (t *ToolAliasTable) AliasOf(original string) (string, bool) {
 	return a, ok
 }
 
-func AliasClaudeTools(body []byte, secret string) ([]byte, *ToolAliasTable, error) {
+func aliasClaudeTools(body []byte, secret string) ([]byte, *toolAliasTable, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(body, &root); err != nil {
 		return body, nil, nil
 	}
-	table := &ToolAliasTable{
+	table := &toolAliasTable{
 		toAlias:    make(map[string]string),
 		toOriginal: make(map[string]string),
 	}
@@ -130,7 +130,7 @@ func AliasClaudeTools(body []byte, secret string) ([]byte, *ToolAliasTable, erro
 	return out, table, nil
 }
 
-func rewriteToolDeclarations(raw json.RawMessage, secret string, table *ToolAliasTable, reserved map[string]bool) (json.RawMessage, bool) {
+func rewriteToolDeclarations(raw json.RawMessage, secret string, table *toolAliasTable, reserved map[string]bool) (json.RawMessage, bool) {
 	var tools []map[string]any
 	if decodeJSONUseNumber(raw, &tools) != nil {
 		return raw, false
@@ -146,7 +146,7 @@ func rewriteToolDeclarations(raw json.RawMessage, secret string, table *ToolAlia
 			continue
 		}
 		name, _ := tool["name"].(string)
-		if name == "" || IsClaudeBuiltinTool(name) || IsClaudeMCPToolName(name) {
+		if name == "" || isClaudeBuiltinTool(name) || isClaudeMCPToolName(name) {
 			continue
 		}
 		alias, ok := table.toAlias[name]
@@ -169,7 +169,7 @@ func rewriteToolDeclarations(raw json.RawMessage, secret string, table *ToolAlia
 	return encoded, err == nil
 }
 
-func rewriteToolChoice(raw json.RawMessage, table *ToolAliasTable) (json.RawMessage, bool) {
+func rewriteToolChoice(raw json.RawMessage, table *toolAliasTable) (json.RawMessage, bool) {
 	var choice map[string]any
 	if decodeJSONUseNumber(raw, &choice) != nil {
 		return raw, false
@@ -218,7 +218,7 @@ func rewriteMessageToolUses(raw json.RawMessage, mapping map[string]string) (jso
 	return encoded, err == nil
 }
 
-func (t *ToolAliasTable) UncloakUnary(status int, body []byte) (int, []byte, error) {
+func (t *toolAliasTable) UncloakUnary(status int, body []byte) (int, []byte, error) {
 	if t == nil || len(t.toOriginal) == 0 || len(body) == 0 {
 		return status, body, nil
 	}
@@ -255,7 +255,7 @@ func (t *ToolAliasTable) UncloakUnary(status int, body []byte) (int, []byte, err
 	return status, out, nil
 }
 
-func (t *ToolAliasTable) UncloakSSEData(data []byte) ([]byte, error) {
+func (t *toolAliasTable) UncloakSSEData(data []byte) ([]byte, error) {
 	if t == nil || len(t.toOriginal) == 0 || len(data) == 0 {
 		return data, nil
 	}
@@ -282,7 +282,7 @@ func (t *ToolAliasTable) UncloakSSEData(data []byte) ([]byte, error) {
 	return marshalNoEscape(event)
 }
 
-func (t *ToolAliasTable) UncloakSSEFrame(frame sse.RawFrame) ([]byte, error) {
+func (t *toolAliasTable) UncloakSSEFrame(frame sse.RawFrame) ([]byte, error) {
 	if !frame.HasData || t == nil || len(t.toOriginal) == 0 {
 		return frame.Bytes, nil
 	}

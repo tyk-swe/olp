@@ -267,17 +267,17 @@ func (t *Template) operationWire(effective oif.Request, view oif.View) (url.Valu
 	var query url.Values
 	var wireBody []byte
 	var err error
-	switch t.codec.Transport.Normalized() {
-	case operations.TransportGetQuery:
-		query, err = t.codec.Query(effective)
+	switch transport := t.codec.Transport.(type) {
+	case operations.QueryTransport:
+		query, err = transport.Query(effective)
 		if err != nil {
 			return nil, nil, err
 		}
 		if err := validateQuery(query); err != nil {
 			return nil, nil, err
 		}
-	case operations.TransportPoll202:
-		wire, wireErr := t.codec.Wire(view)
+	case operations.PollTransport:
+		wire, wireErr := transport.Wire(view)
 		if wireErr != nil {
 			return nil, nil, wireErr
 		}
@@ -336,7 +336,7 @@ func (p *Plan) Endpoint() (string, error) {
 	return p.config.OperationURL(p.template.codec, p.template.config.Model)
 }
 func (p *Plan) Transport() operations.Transport {
-	return p.template.codec.Transport.Normalized()
+	return p.template.codec.TransportKind()
 }
 func (p *Plan) Method() string {
 	if p.Transport() == operations.TransportGetQuery {

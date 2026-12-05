@@ -7,6 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
@@ -118,37 +119,38 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	}, nil
 }
 
-func (p *EndUserPolicy) ValidateAndNormalize() error {
+func (p *EndUserPolicy) Normalized() (*EndUserPolicy, error) {
 	if p == nil {
-		return nil
+		return nil, nil
 	}
 	if err := ValidateTemplateName(p.LimitTemplate); err != nil {
-		return err
+		return nil, err
 	}
 	if len(p.Overrides) > 256 || len(p.Blocked) > 256 {
-		return invalid("end_user_policy", "At most 256 overrides and 256 blocked digests are supported.")
+		return nil, invalid("end_user_policy", "At most 256 overrides and 256 blocked digests are supported.")
 	}
 	defaults, err := p.Defaults.Normalized()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	p.Defaults = defaults
-	for digest, policy := range p.Overrides {
+	overrides, err := collectNormalized(p.Overrides, func(digest string, policy AdmissionLimits) (AdmissionLimits, error) {
 		if !attribution.ValidEndUserDigest(digest) {
-			return invalid("end_user_policy.overrides", "Use project-scoped SHA-256 digests as override keys.")
+			return AdmissionLimits{}, invalid("end_user_policy.overrides", "Use project-scoped SHA-256 digests as override keys.")
 		}
-		normalized, err := policy.Normalized()
-		if err != nil {
-			return err
-		}
-		p.Overrides[digest] = normalized
+		return policy.Normalized()
+	})
+	if err != nil {
+		return nil, err
 	}
-	seen := make(map[string]bool, len(p.Blocked))
-	for _, digest := range p.Blocked {
-		if !attribution.ValidEndUserDigest(digest) || seen[digest] {
-			return invalid("end_user_policy.blocked", "Use unique project-scoped SHA-256 digests.")
+	for i, digest := range p.Blocked {
+		if !attribution.ValidEndUserDigest(digest) || slices.Contains(p.Blocked[:i], digest) {
+			return nil, invalid("end_user_policy.blocked", "Use unique project-scoped SHA-256 digests.")
 		}
-		seen[digest] = true
 	}
-	return nil
+	return &EndUserPolicy{
+		LimitTemplate: ptr.Clone(p.LimitTemplate),
+		Defaults:      defaults,
+		Overrides:     overrides,
+		Blocked:       slices.Clone(p.Blocked),
+	}, nil
 }

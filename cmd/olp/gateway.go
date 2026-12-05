@@ -31,6 +31,7 @@ type gatewayInputs struct {
 
 type gatewayAssembly struct {
 	deps        kernel.Dependencies
+	traces      *traceingest.Store
 	probeDeps   kernel.Dependencies
 	config      kernel.Config
 	probeConfig kernel.Config
@@ -60,7 +61,7 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			Signer:             core.pluginHost,
 			Predicates:         core.pluginHost,
 		}
-		assembly.deps.Traces = &traceingest.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth}
+		assembly.traces = &traceingest.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth}
 		assembly.deps.Batches = batches.NewStore(in.pool)
 		assembly.deps.Cache = core.responseCache
 		assembly.deps.Business = core.business

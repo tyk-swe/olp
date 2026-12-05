@@ -11,12 +11,10 @@
   import { formProblem } from '#lib/editing/validation.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { parseJson } from '#lib/editing/json.js';
-  import {
-    GrantEnrollmentPanel,
-    GrantEnrollmentState,
-    importSubscriptionCredentials,
-    requiresGrant
-  } from '#lib/features/providers/index.js';
+  import GrantEnrollmentPanel from '#lib/features/providers/GrantEnrollmentPanel.svelte';
+  import { GrantEnrollmentState } from '#lib/features/providers/grantEnrollment.svelte.js';
+  import { importSubscriptionCredentials } from '#lib/features/providers/grants.js';
+  import { requiresGrant } from '#lib/features/providers/providerKindSpec.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { readTextFile } from './inventory';
 

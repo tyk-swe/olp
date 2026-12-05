@@ -36,7 +36,7 @@ func (s *Store) ObserveCooldownClass(ctx context.Context, accountID, model strin
 		return nil
 	}
 	status := "unavailable"
-	if classification.Class == codeadapter.CooldownQuota {
+	if classification.Class == codemode.CooldownQuota {
 		status = "quota_limited"
 	}
 	return s.ObserveHealth(ctx, accountID, codemode.HealthObservation{Status: status, ObservedAt: observedAt, RetryAt: &classification.RetryAt})

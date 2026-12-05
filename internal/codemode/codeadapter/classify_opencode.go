@@ -1,6 +1,7 @@
 package codeadapter
 
 import (
+	"github.com/tyk-swe/olp/internal/codemode"
 	"net/http"
 	"slices"
 	"strings"
@@ -27,7 +28,7 @@ func classifyOpenCodeGo(_ Endpoint, status int, body []byte, headers http.Header
 	if status == http.StatusForbidden {
 		if matchesAny(openCodeDeniedCodes, code, typeName) {
 			return Classification{
-				Class:    CooldownEntitlement,
+				Class:    codemode.CooldownEntitlement,
 				Scope:    ScopeCredential,
 				RetryAt:  retryAtFrom(time.Time{}, false, headers, now),
 				Envelope: "opencode_forbidden",
@@ -37,7 +38,7 @@ func classifyOpenCodeGo(_ Endpoint, status int, body []byte, headers http.Header
 	}
 	if matchesAny(openCodeQuotaCodes, code, typeName) {
 		return Classification{
-			Class:    CooldownQuota,
+			Class:    codemode.CooldownQuota,
 			Scope:    ScopeCredential,
 			RetryAt:  retryAtFrom(time.Time{}, false, headers, now),
 			Envelope: "opencode_quota_exceeded",
@@ -45,7 +46,7 @@ func classifyOpenCodeGo(_ Endpoint, status int, body []byte, headers http.Header
 	}
 	if matchesAny(openCodeOverloadCodes, code, typeName) {
 		return Classification{
-			Class:    CooldownCapacity,
+			Class:    codemode.CooldownCapacity,
 			Scope:    ScopeModel,
 			RetryAt:  retryAtFrom(time.Time{}, false, headers, now),
 			Envelope: "opencode_overloaded",
@@ -53,7 +54,7 @@ func classifyOpenCodeGo(_ Endpoint, status int, body []byte, headers http.Header
 	}
 	if matchesAny(openCodeRateCodes, code, typeName) {
 		return Classification{
-			Class:    CooldownRate,
+			Class:    codemode.CooldownRate,
 			Scope:    ScopeCredential,
 			RetryAt:  retryAtFrom(time.Time{}, false, headers, now),
 			Envelope: "opencode_rate_limit",

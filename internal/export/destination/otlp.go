@@ -15,15 +15,15 @@ import (
 	"github.com/tyk-swe/olp/internal/management/contract"
 )
 
-type OTLPLogs struct{}
+type otlpLogsSpec struct{}
 
 func parseOTLPLogs(_ Type, settings json.RawMessage) (Spec, error) {
-	return OTLPLogs{}, decodeSettings(contract.CreateExportSinkRequestFormatOtlp, settings, &struct{}{})
+	return otlpLogsSpec{}, decodeSettings(contract.CreateExportSinkRequestFormatOtlp, settings, &struct{}{})
 }
 
 type otlpLogs struct{ headers map[string]string }
 
-func (OTLPLogs) transport(raw []byte, strict bool) (transport, error) {
+func (otlpLogsSpec) transport(raw []byte, strict bool) (transport, error) {
 	var credential struct {
 		Headers map[string]string `json:"headers"`
 	}

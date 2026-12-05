@@ -33,6 +33,7 @@ type QuotaSource interface {
 
 type Deps struct {
 	Access          *access.Server
+	Secrets         access.SecretStore
 	Egress          *egress.Policy
 	Getenv          func(string) string
 	ExternalSecrets release.ExternalSecrets
@@ -63,6 +64,7 @@ type draftService struct {
 
 type credentialService struct {
 	access   *access.Server
+	secrets  access.SecretStore
 	external release.ExternalSecrets
 	prober   *probe.Prober
 }
@@ -92,6 +94,7 @@ type inventoryService struct {
 
 type enrollmentService struct {
 	access  *access.Server
+	secrets access.SecretStore
 	plugins *plugins.Host
 	prober  *probe.Prober
 }
@@ -101,8 +104,8 @@ type revisionService struct {
 }
 
 func New(deps Deps) *Server {
-	prober := probe.New(deps.Egress, deps.Getenv, deps.Plugins, networkSecrets{server: deps.Access})
-	credentials := &credentialService{access: deps.Access, external: deps.ExternalSecrets, prober: prober}
+	prober := probe.New(deps.Egress, deps.Getenv, deps.Plugins, networkSecrets{server: deps.Access, secrets: deps.Secrets})
+	credentials := &credentialService{access: deps.Access, secrets: deps.Secrets, external: deps.ExternalSecrets, prober: prober}
 	drafts := &draftService{access: deps.Access, egress: deps.Egress, activated: deps.Activated, credentials: credentials}
 	return &Server{
 		access:      deps.Access,
@@ -111,7 +114,7 @@ func New(deps Deps) *Server {
 		slots:       &slotService{access: deps.Access, quota: deps.Quotas, prober: prober, log: deps.Log, credentials: credentials},
 		models:      &modelService{access: deps.Access, catalog: deps.Catalog, prober: prober, quota: deps.Quotas, log: deps.Log, credentials: credentials, drafts: drafts},
 		inventory:   &inventoryService{access: deps.Access, catalog: deps.Catalog},
-		enrollments: &enrollmentService{access: deps.Access, plugins: deps.Plugins, prober: prober},
+		enrollments: &enrollmentService{access: deps.Access, secrets: deps.Secrets, plugins: deps.Plugins, prober: prober},
 		revisions:   &revisionService{access: deps.Access},
 	}
 }

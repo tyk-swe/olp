@@ -1,10 +1,7 @@
 import { captureResult } from '#lib/editing/result.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
-import {
-  nativeObject,
-  parseManagementJSON,
-  type NativeObject
-} from '#lib/nativeJson.js';
+import { nativeObject, type NativeObject } from '#lib/nativeJson.js';
+import { parseManagementJSON } from '#lib/management/nativeResponse.js';
 
 export function validateDefinitionConfiguration(
   configuration: string

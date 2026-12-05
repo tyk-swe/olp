@@ -1,4 +1,4 @@
-package workflow
+package kernel
 
 import (
 	"encoding/json"

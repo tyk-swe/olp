@@ -28,7 +28,7 @@ func (s *credentialService) storeNetworkCredential(ctx context.Context, tx pgx.T
 	if _, err := tx.Exec(ctx, "INSERT INTO olp.provider_network_credentials(id,provider_id,version) VALUES($1,$2,(SELECT coalesce(max(version),0)+1 FROM olp.provider_network_credentials WHERE provider_id=$2))", id, providerID); err != nil {
 		return "", err
 	}
-	if err := s.access.Keys.Store(ctx, tx, s.access.Installation, id, secrets.ProviderCredential, []byte(secret), nil); err != nil {
+	if err := s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.ProviderCredential, []byte(secret), nil); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -120,14 +120,17 @@ func (s *credentialService) revokeNetworkCredential(r *http.Request, _ authz.Pri
 	})
 }
 
-type networkSecrets struct{ server *access.Server }
+type networkSecrets struct {
+	server  *access.Server
+	secrets access.SecretStore
+}
 
 func (n networkSecrets) NetworkSecret(ctx context.Context, providerID, credentialID string) ([]byte, error) {
 	return readTx(ctx, n.server.Pool, func(tx pgx.Tx) ([]byte, error) {
 		if err := validateNetworkReference(ctx, tx, providerID, &egress.ConnectionOptions{CredentialID: credentialID}); err != nil {
 			return nil, err
 		}
-		return n.server.Keys.Read(ctx, tx, n.server.Installation, credentialID, secrets.ProviderCredential)
+		return n.secrets.Keys.Read(ctx, tx, n.secrets.Installation, credentialID, secrets.ProviderCredential)
 	})
 }
 

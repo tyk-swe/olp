@@ -25,7 +25,7 @@ func codexVendor() Vendor {
 			{ClientPath: "responses", UpstreamPath: "responses", Protocol: codemode.ProtocolResponses, Operation: "responses", Identity: IdentityCodex, CredentialHeader: "Authorization", Observation: ObserveCodex, transports: HTTP | WebSocket},
 			{ClientPath: "responses/compact", UpstreamPath: "responses/compact", Protocol: codemode.ProtocolResponses, Operation: "responses/compact", Identity: IdentityCodex, CredentialHeader: "Authorization", Observation: ObserveCodex, transports: HTTP},
 		},
-		translations: []Translation{
+		translations: []translation{
 			{
 				ClientPath:       "v1/messages",
 				UpstreamEndpoint: "responses",

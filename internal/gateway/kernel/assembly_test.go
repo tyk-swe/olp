@@ -13,7 +13,7 @@ import (
 
 func init() {
 	kernel.RegisterGateway = func(k *kernel.Server, deps kernel.Dependencies, mux *http.ServeMux) {
-		gateway.Register(k, mux, deps, nil)
+		gateway.Register(k, mux, deps, nil, nil)
 	}
 	kernel.RegisterBedrock = bedrock.Register
 	kernel.StreamStoredResponseTest = openaistate.StreamStoredResponse

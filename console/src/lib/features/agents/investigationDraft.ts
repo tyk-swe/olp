@@ -1,5 +1,8 @@
 import { validated, type Validation } from '#lib/editing/validation.js';
-import type { InvestigationEvidence, InvestigationWrite } from './api';
+import type {
+  InvestigationEvidence,
+  InvestigationWrite
+} from './investigationApi';
 
 export type InvestigationField =
   'projectId' | 'from' | 'to' | 'minDuration' | 'maxDuration' | 'summary';

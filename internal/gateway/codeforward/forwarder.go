@@ -92,8 +92,7 @@ func New(deps Dependencies) *Forwarder {
 	if now == nil {
 		now = time.Now
 	}
-	cloak := codecloak.NewEngine()
-	cloak.Now = now
+	cloak := codecloak.NewEngine(now)
 	var pool *egress.ScopedTransportPool
 	if deps.Egress != nil {
 		pool = egress.NewScopedTransportPool(*deps.Egress, defaultTransportPoolCapacity)
@@ -118,7 +117,7 @@ func (f *Forwarder) cloakEngine() *codecloak.Engine {
 	if f != nil && f.cloak != nil {
 		return f.cloak
 	}
-	return codecloak.NewEngine()
+	return codecloak.NewEngine(nil)
 }
 
 func (f *Forwarder) statusReader() StatusReader {

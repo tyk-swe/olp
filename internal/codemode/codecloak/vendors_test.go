@@ -15,8 +15,8 @@ import (
 func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	t.Parallel()
 
-	engine := NewEngine()
-	engine.TurnStates.Capture("acct-A", "sess-1", http.Header{"X-Codex-Turn-State": {"turn-state-A"}})
+	engine := NewEngine(nil)
+	engine.turnStates.Capture("acct-A", "sess-1", http.Header{"X-Codex-Turn-State": {"turn-state-A"}})
 
 	longCallID := strings.Repeat("x", 90)
 	body := []byte(`{
@@ -43,7 +43,7 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Cloak(Codex) error: %v", err)
 	}
-	if resA.Headers.Get("User-Agent") != CodexUserAgent || resA.Headers.Get("Originator") != CodexTUIOriginator {
+	if resA.Headers.Get("User-Agent") != codexUserAgent || resA.Headers.Get("Originator") != codexTUIOriginator {
 		t.Fatalf("unexpected codex identity headers: %v", resA.Headers)
 	}
 	if resA.Headers.Get("Anthropic-Beta") != "" {
@@ -133,8 +133,8 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	if resB.Headers.Get("X-Codex-Turn-State") != "" {
 		t.Fatalf("turn-state from acct-A leaked to acct-B: %q", resB.Headers.Get("X-Codex-Turn-State"))
 	}
-	if resB.Headers.Get("Openai-Beta") != CodexWebSocketBeta {
-		t.Fatalf("expected WS beta %q, got %q", CodexWebSocketBeta, resB.Headers.Get("Openai-Beta"))
+	if resB.Headers.Get("Openai-Beta") != codexWebSocketBeta {
+		t.Fatalf("expected WS beta %q, got %q", codexWebSocketBeta, resB.Headers.Get("Openai-Beta"))
 	}
 }
 
@@ -151,7 +151,7 @@ func TestAntigravityEnvelopeKeyOrderingAndSemanticRewording(t *testing.T) {
 		}
 	}`)
 
-	res, err := NewEngine().Cloak(RequestInput{
+	res, err := NewEngine(nil).Cloak(RequestInput{
 		Profile:   ProfileAntigravity,
 		Method:    http.MethodPost,
 		Path:      "v1internal:streamGenerateContent",
@@ -163,7 +163,7 @@ func TestAntigravityEnvelopeKeyOrderingAndSemanticRewording(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Cloak(Antigravity) error: %v", err)
 	}
-	if res.Headers.Get("User-Agent") != AntigravityUserAgent || res.Headers.Get("X-Goog-Api-Client") != AntigravityAPIClientHeader {
+	if res.Headers.Get("User-Agent") != antigravityUserAgent || res.Headers.Get("X-Goog-Api-Client") != antigravityAPIClientHeader {
 		t.Fatalf("unexpected antigravity headers: %v", res.Headers)
 	}
 
@@ -195,7 +195,7 @@ func TestAntigravityEnvelopeKeyOrderingAndSemanticRewording(t *testing.T) {
 func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
 	t.Parallel()
 
-	engine := NewEngine()
+	engine := NewEngine(nil)
 	now := time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC)
 
 	ocRes, err := engine.Cloak(RequestInput{
@@ -213,7 +213,7 @@ func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
 		t.Fatalf("unexpected opencode headers: %v", ocRes.Headers)
 	}
 	sid := ocRes.Headers.Get("X-Opencode-Session")
-	if !IsValidOpenCodeSessionID(sid) || ocRes.Headers.Get("X-Session-Affinity") != sid {
+	if !isValidOpenCodeSessionID(sid) || ocRes.Headers.Get("X-Session-Affinity") != sid {
 		t.Fatalf("invalid OpenCode session ID: %q", sid)
 	}
 	if !strings.HasPrefix(ocRes.Headers.Get("Traceparent"), "00-") || ocRes.Headers.Get("B3") == "" {
@@ -250,16 +250,16 @@ func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
 	if err != nil || status != http.StatusUnauthorized || !bytes.Contains(unwrapped, []byte(`"code":"1000"`)) {
 		t.Fatalf("Zhipu 1000 unwrap failed: status=%d body=%s err=%v", status, unwrapped, err)
 	}
-	status429, _, ok429 := UnwrapZhipuEnvelope(http.StatusOK, []byte(`{"code":1113,"msg":"quota","success":false}`))
+	status429, _, ok429 := unwrapZhipuEnvelope(http.StatusOK, []byte(`{"code":1113,"msg":"quota","success":false}`))
 	if !ok429 || status429 != http.StatusTooManyRequests {
 		t.Fatalf("Zhipu 1113 unwrap failed: ok=%v status=%d", ok429, status429)
 	}
 
-	fresh := engine.BetaGuard.RecordRefusal("copilot-1", http.StatusBadRequest, []byte(`unsupported beta header(s): tool-search-tool-2025-10-19, redact-thinking-2026-02-12`))
+	fresh := engine.betaGuard.RecordRefusal("copilot-1", http.StatusBadRequest, []byte(`unsupported beta header(s): tool-search-tool-2025-10-19, redact-thinking-2026-02-12`))
 	if len(fresh) != 2 {
 		t.Fatalf("expected 2 refused betas, got %v", fresh)
 	}
-	filtered := engine.BetaGuard.Filter("copilot-1", []string{"interleaved-thinking-2025-05-14", "tool-search-tool-2025-10-19"})
+	filtered := engine.betaGuard.Filter("copilot-1", []string{"interleaved-thinking-2025-05-14", "tool-search-tool-2025-10-19"})
 	if len(filtered) != 1 || filtered[0] != "interleaved-thinking-2025-05-14" {
 		t.Fatalf("unexpected filtered betas: %v", filtered)
 	}
@@ -285,7 +285,7 @@ func TestPlanProfilesSuppressGoDefaultUserAgent(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res, err := NewEngine().Cloak(RequestInput{Profile: tc.profile, Path: tc.path, Headers: tc.headers, Body: []byte(`{"model":"m"}`)})
+			res, err := NewEngine(nil).Cloak(RequestInput{Profile: tc.profile, Path: tc.path, Headers: tc.headers, Body: []byte(`{"model":"m"}`)})
 			if err != nil {
 				t.Fatalf("Cloak error: %v", err)
 			}
@@ -301,7 +301,7 @@ func TestTurnStateStoreBoundsSessionIndexWithReusedState(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
-	store := NewTurnStateStore()
+	store := newTurnStateStore()
 	store.now = func() time.Time { return now }
 	hdr := http.Header{"X-Codex-Turn-State": {"shared-turn-state"}}
 

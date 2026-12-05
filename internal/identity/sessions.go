@@ -79,7 +79,7 @@ func (s *sessionService) register(mux *http.ServeMux) {
 
 func (s *sessionService) sessionBody(r *http.Request, q database.Queryer, u authz.User, token string) (sessionResponse, error) {
 	var sessionID string
-	err := q.QueryRow(r.Context(), "SELECT COALESCE((SELECT id::text FROM olp.sessions WHERE digest=$1),'')", s.access.Auth.Digest(secrets.SessionDigest, token)).Scan(&sessionID)
+	err := q.QueryRow(r.Context(), "SELECT COALESCE((SELECT id::text FROM olp.sessions WHERE digest=$1),'')", s.secrets.auth.Digest(secrets.SessionDigest, token)).Scan(&sessionID)
 	ops := (authz.Principal{User: u, Kind: "user", AllProjects: u.AccessScope == "global"}).Operations()
 	operations := make([]string, 0, len(ops))
 	for _, op := range ops {
@@ -108,7 +108,7 @@ func (s *sessionService) newSession(r *http.Request, tx pgx.Tx, userID string, s
 	if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE id IN(SELECT id FROM olp.sessions WHERE user_id=$1 ORDER BY created_at DESC OFFSET 19)", userID); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.sessions(id,user_id,digest,expires_at,browser_hint,auth_method,mfa_verified) VALUES($1,$2,$3,$4,$5,$6,$7)", id, userID, s.access.Auth.Digest(secrets.SessionDigest, token), time.Now().Add(access.SessionTTL), browserHint(r.UserAgent()), strength.Method, strength.MFA); err != nil {
+	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.sessions(id,user_id,digest,expires_at,browser_hint,auth_method,mfa_verified) VALUES($1,$2,$3,$4,$5,$6,$7)", id, userID, s.secrets.auth.Digest(secrets.SessionDigest, token), time.Now().Add(access.SessionTTL), browserHint(r.UserAgent()), strength.Method, strength.MFA); err != nil {
 		return httpkit.Reply{}, err
 	}
 	u, err := access.ScanUser(tx.QueryRow(r.Context(), "SELECT "+access.UserColumns+" FROM olp.users u WHERE id=$1", userID))
@@ -337,7 +337,7 @@ func (s *sessionService) preparePasswordWrite(r *http.Request, p authz.Principal
 	if err := password(input.New); err != nil {
 		return "", err
 	}
-	if err := admitAuth(s.access, r, "password", p.ID); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "password", p.ID); err != nil {
 		return "", err
 	}
 	var stored *string
@@ -435,7 +435,7 @@ func (s *sessionService) grantRecent(r *http.Request, tx pgx.Tx, p authz.Princip
 	if _, err := tx.Exec(r.Context(), "DELETE FROM olp.recent_auth WHERE session_id=$1 OR expires_at<=now()", p.SessionID); err != nil {
 		return httpkit.Reply{}, err
 	}
-	_, err := tx.Exec(r.Context(), "INSERT INTO olp.recent_auth(digest,session_id,purpose,resource_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')", s.access.Auth.Digest(secrets.RecentAuthDigest, token), p.SessionID, purpose, target)
+	_, err := tx.Exec(r.Context(), "INSERT INTO olp.recent_auth(digest,session_id,purpose,resource_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')", s.secrets.auth.Digest(secrets.RecentAuthDigest, token), p.SessionID, purpose, target)
 	return httpkit.Reply{Status: 204, Cookies: []*http.Cookie{access.NewCookie(access.RecentCookie, token, 5*time.Minute, true)}}, err
 }
 

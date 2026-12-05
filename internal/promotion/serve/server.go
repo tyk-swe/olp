@@ -34,13 +34,15 @@ import (
 const maxDocument = 4 << 20
 
 type Deps struct {
-	Access         *access.Server
-	SignIn         *signin.Server
-	Egress         *egress.Policy
-	MCPExecutables *stdioexec.Directory
-	Identity       *http.Client
-	Normalizer     pricebook.Normalizer
-	Drafts         provider.Drafts
+	Access           *access.Server
+	SignIn           *signin.Server
+	Egress           *egress.Policy
+	MCPExecutables   *stdioexec.Directory
+	Identity         *http.Client
+	Normalizer       pricebook.Normalizer
+	Drafts           provider.Drafts
+	Secrets          access.SecretStore
+	RuntimePublisher func(context.Context, pgx.Tx, string) error
 }
 
 type server struct {
@@ -75,8 +77,8 @@ type notApplicable struct {
 func (notApplicable) Error() string { return "configuration_not_applicable" }
 
 func Register(mux *http.ServeMux, deps Deps) {
-	keys := deps.Access.Keys
-	installation := deps.Access.Installation
+	keys := deps.Secrets.Keys
+	installation := deps.Secrets.Installation
 	s := server{
 		access:       deps.Access,
 		egress:       deps.Egress,
@@ -86,7 +88,7 @@ func Register(mux *http.ServeMux, deps Deps) {
 		sinks:        sinks.Credentials{Keys: keys, Installation: installation},
 		vault:        guardrail.Vault{Keys: keys, Installation: installation},
 		servers:      mcpserver.Deps{Keys: mcpserver.Keys{Ring: keys, Installation: installation}, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
-		publications: agentpublication.Deps{Keys: keys, Installation: installation, Egress: deps.Egress, RuntimePublisher: deps.Access.RuntimePublisher},
+		publications: agentpublication.Deps{Keys: keys, Installation: installation, Egress: deps.Egress, RuntimePublisher: deps.RuntimePublisher},
 	}
 	deps.Access.Route(mux, "GET /api/v1/configuration/export", s.export)
 	deps.Access.Route(mux, "POST /api/v1/configuration/plan", s.plan, access.MaxBody(maxDocument))

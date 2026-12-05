@@ -18,7 +18,7 @@
     targetUnavailable
   } from '#lib/features/routes/routeTargetModel.js';
   import type { RouteDraftEditorState } from '#lib/features/routes/routeDraftEditor.svelte.js';
-  import { lifecycleNotice } from '#lib/features/providers/index.js';
+  import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
   import type { EditableTarget } from '#lib/features/routes/routeTargetModel.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const inventoryReady = $derived(editor.providerModels.isSuccess);

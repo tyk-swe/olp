@@ -1,6 +1,6 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { ensureOk, unwrap } from '#lib/management/http.js';
+import { ApiProblem, ensureOk, unwrap } from '#lib/management/http.js';
 
 export type MCPExecutableList = components['schemas']['MCPExecutableList'];
 export type MCPExecutablePermission =
@@ -44,4 +44,8 @@ export async function revokeMCPExecutable(
       }
     )
   );
+}
+
+export function needsReauthentication(error: unknown): boolean {
+  return error instanceof ApiProblem && error.problem.status === 428;
 }

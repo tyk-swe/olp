@@ -105,7 +105,7 @@ func (s *mfaService) mfaUser(ctx context.Context, tx pgx.Tx, userID string) (mfa
 	}
 	credentials := make([]webauthn.Credential, 0, len(factorIDs))
 	for _, factorID := range factorIDs {
-		raw, err := s.access.Keys.Read(ctx, tx, s.access.Installation, factorID, secrets.MFAWebAuthn)
+		raw, err := s.secrets.store.Keys.Read(ctx, tx, s.secrets.store.Installation, factorID, secrets.MFAWebAuthn)
 		if err != nil {
 			return mfaUser{}, err
 		}
@@ -174,7 +174,7 @@ func (s *mfaService) storeMFAFlow(r *http.Request, tx pgx.Tx, f mfaFlow) (string
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	_, err = tx.Exec(r.Context(), `INSERT INTO olp.mfa_challenges(id,digest,user_id,user_etag,mfa_revision,session_id,purpose,data,secret_id,expires_at) SELECT $1,$2,u.id,u.etag,u.mfa_revision,$4,$5,$6,$7,$8 FROM olp.users u WHERE u.id=$3 AND active AND oidc_authorized`, f.ID, s.access.Auth.Digest(secrets.MFAChallengeDigest, token), f.UserID, f.SessionID, f.Purpose, data, f.SecretID, until)
+	_, err = tx.Exec(r.Context(), `INSERT INTO olp.mfa_challenges(id,digest,user_id,user_etag,mfa_revision,session_id,purpose,data,secret_id,expires_at) SELECT $1,$2,u.id,u.etag,u.mfa_revision,$4,$5,$6,$7,$8 FROM olp.users u WHERE u.id=$3 AND active AND oidc_authorized`, f.ID, s.secrets.auth.Digest(secrets.MFAChallengeDigest, token), f.UserID, f.SessionID, f.Purpose, data, f.SecretID, until)
 	return token, until, err
 }
 
@@ -191,7 +191,7 @@ func (s *mfaService) readMFAFlow(r *http.Request, q database.Queryer, token stri
 	if lock {
 		query += " FOR UPDATE OF c"
 	}
-	err := q.QueryRow(r.Context(), query, s.access.Auth.Digest(secrets.MFAChallengeDigest, token)).Scan(&f.ID, &f.UserID, &f.UserETag, &f.Revision, &f.SessionID, &f.SecretID, &f.Purpose, &f.Data)
+	err := q.QueryRow(r.Context(), query, s.secrets.auth.Digest(secrets.MFAChallengeDigest, token)).Scan(&f.ID, &f.UserID, &f.UserETag, &f.Revision, &f.SessionID, &f.SecretID, &f.Purpose, &f.Data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, problem.Fail(401, "mfa_challenge_invalid", "Start authentication again.")
 	}
@@ -321,7 +321,7 @@ func (s *mfaService) replaceRecoveryCodes(ctx context.Context, tx pgx.Tx, userID
 		}
 		formatted, normalized := formatRecoveryCode(raw)
 		codes[i] = formatted
-		if _, err := tx.Exec(ctx, "INSERT INTO olp.mfa_recovery_codes(user_id,digest) VALUES($1,$2)", userID, s.access.Auth.Digest(secrets.MFARecoveryDigest, userID+":"+normalized)); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO olp.mfa_recovery_codes(user_id,digest) VALUES($1,$2)", userID, s.secrets.auth.Digest(secrets.MFARecoveryDigest, userID+":"+normalized)); err != nil {
 			return nil, err
 		}
 	}

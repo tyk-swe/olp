@@ -7,10 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/batches"
-	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -279,30 +278,18 @@ func parseGeminiLine(line []byte, model string) (batches.Result, error) {
 	}, nil
 }
 
-func GeminiFileID(name string) (string, error) {
-	prefix, id, ok := strings.Cut(name, "/")
-	if !ok || prefix != "files" || id == "" || strings.Contains(id, "/") {
-		return "", ErrProviderConflict
-	}
-	return id, nil
-}
-
 func geminiDownloadURL(target Target, fileName string) (string, error) {
-	fileID, err := GeminiFileID(fileName)
-	if err != nil {
-		return "", err
-	}
-	return GeminiDownloadURL(target.Config, target.Model, fileID)
-}
-
-func GeminiDownloadURL(config connectors.Config, model, fileID string) (string, error) {
-	generation, err := config.URL(wire.Gemini, model, false)
+	fileID, err := geminilifecycle.FileID(fileName)
 	if err != nil {
 		return "", ErrProviderConflict
 	}
-	parsed, err := url.Parse(generation)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+	generation, err := target.Config.URL(wire.Gemini, target.Model, false)
+	if err != nil {
 		return "", ErrProviderConflict
 	}
-	return parsed.Scheme + "://" + parsed.Host + "/download/v1beta/files/" + url.PathEscape(fileID) + ":download?alt=media", nil
+	endpoint, err := geminilifecycle.DownloadURL(generation, fileID)
+	if err != nil {
+		return "", ErrProviderConflict
+	}
+	return endpoint, nil
 }

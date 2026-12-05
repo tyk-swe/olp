@@ -14,7 +14,10 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { stateTitle } from '#lib/format.js';
-  import { createInvestigation, type InvestigationEvidence } from './api';
+  import {
+    createInvestigation,
+    type InvestigationEvidence
+  } from './investigationApi';
   import {
     investigationServerFields,
     validateInvestigationDraft,

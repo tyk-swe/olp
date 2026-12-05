@@ -15,9 +15,14 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
-type API struct{ server *access.Server }
+type API struct {
+	server  *access.Server
+	secrets access.SecretStore
+}
 
-func NewAPI(server *access.Server) *API { return &API{server: server} }
+func NewAPI(server *access.Server, store access.SecretStore) *API {
+	return &API{server: server, secrets: store}
+}
 
 func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/guardrail-credentials", a.list)
@@ -87,7 +92,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	return access.Mutate(a.server, r, in, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(ctx, tx, p, &in.ProjectID)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		id, err := Create(ctx, tx, a.server.Keys, a.server.Installation, New{ProjectID: &in.ProjectID, Name: in.Name, Secret: in.Credential, CreatedBy: p.UserID()})
+		id, err := Create(ctx, tx, a.secrets.Keys, a.secrets.Installation, New{ProjectID: &in.ProjectID, Name: in.Name, Secret: in.Credential, CreatedBy: p.UserID()})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

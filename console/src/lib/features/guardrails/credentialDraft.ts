@@ -1,7 +1,8 @@
 import { captureResult } from '#lib/editing/result.js';
 import type { Validation } from '#lib/editing/validation.js';
 import { errorMessage } from '#lib/management/http.js';
-import { nativeObject, parseManagementJSON } from '#lib/nativeJson.js';
+import { nativeObject } from '#lib/nativeJson.js';
+import { parseManagementJSON } from '#lib/management/nativeResponse.js';
 import type { createCredential } from './api';
 
 type CredentialDraft = { project: string; name: string; secret: string };

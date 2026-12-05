@@ -146,8 +146,8 @@ func (a *API) store(r *http.Request, tx pgx.Tx, p authz.Principal, key, value st
 			return httpkit.Reply{}, err
 		}
 	}
-	if key == "guardrails.stream_window_bytes" && a.server.RuntimePublisher != nil {
-		if err := a.server.RuntimePublisher(r.Context(), tx, p.UserID()); err != nil {
+	if key == "guardrails.stream_window_bytes" && a.runtimePublisher != nil {
+		if err := a.runtimePublisher(r.Context(), tx, p.UserID()); err != nil {
 			return httpkit.Reply{}, problem.Invalid("value", "The window is incompatible with published guardrails.")
 		}
 	}

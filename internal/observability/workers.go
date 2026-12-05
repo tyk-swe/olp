@@ -23,18 +23,18 @@ func regionalWorkerTaskNames() []string {
 	})
 }
 
-type TaskState string
+type taskState string
 
 const (
-	TaskUnknown TaskState = "unknown"
-	TaskHealthy TaskState = "healthy"
-	TaskStale   TaskState = "stale"
+	taskUnknown taskState = "unknown"
+	taskHealthy taskState = "healthy"
+	taskStale   taskState = "stale"
 )
 
-// WorkerTaskStatus is one task's durable checkpoint picture.
-type WorkerTaskStatus struct {
+// workerTaskStatus is one task's durable checkpoint picture.
+type workerTaskStatus struct {
 	Task                  workerhealth.Task
-	State                 TaskState
+	State                 taskState
 	CheckedAt             *time.Time
 	LastSuccessAt         *time.Time
 	LastProgressAt        *time.Time
@@ -45,21 +45,21 @@ type WorkerTaskStatus struct {
 	SkippedTotal          int64
 }
 
-// WorkerTaskHealth summarizes the whole fixed-task set, filling absent rows as
+// workerTaskHealth summarizes the whole fixed-task set, filling absent rows as
 // unknown so a silent task reads honestly.
-type WorkerTaskHealth struct {
-	Tasks []WorkerTaskStatus
+type workerTaskHealth struct {
+	Tasks []workerTaskStatus
 }
 
-func unknownWorkerTasks() *WorkerTaskHealth {
-	tasks := make([]WorkerTaskStatus, len(workerhealth.Tasks))
+func unknownWorkerTasks() *workerTaskHealth {
+	tasks := make([]workerTaskStatus, len(workerhealth.Tasks))
 	for i, task := range workerhealth.Tasks {
-		tasks[i] = WorkerTaskStatus{Task: task, State: TaskUnknown}
+		tasks[i] = workerTaskStatus{Task: task, State: taskUnknown}
 	}
-	return &WorkerTaskHealth{Tasks: tasks}
+	return &workerTaskHealth{Tasks: tasks}
 }
 
-func (w *WorkerTaskHealth) Count(expected []workerhealth.Task, state TaskState) int64 {
+func (w *workerTaskHealth) Count(expected []workerhealth.Task, state taskState) int64 {
 	var count int64
 	for _, task := range expected {
 		if w.status(task).State == state {
@@ -69,7 +69,7 @@ func (w *WorkerTaskHealth) Count(expected []workerhealth.Task, state TaskState) 
 	return count
 }
 
-func (w *WorkerTaskHealth) LastProgressFor(expected []workerhealth.Task) *time.Time {
+func (w *workerTaskHealth) LastProgressFor(expected []workerhealth.Task) *time.Time {
 	var last *time.Time
 	for _, task := range expected {
 		if at := w.status(task).LastProgressAt; at != nil && (last == nil || at.After(*last)) {
@@ -79,21 +79,21 @@ func (w *WorkerTaskHealth) LastProgressFor(expected []workerhealth.Task) *time.T
 	return last
 }
 
-func (w *WorkerTaskHealth) status(task workerhealth.Task) WorkerTaskStatus {
+func (w *workerTaskHealth) status(task workerhealth.Task) workerTaskStatus {
 	for _, status := range w.Tasks {
 		if status.Task == task {
 			return status
 		}
 	}
-	return WorkerTaskStatus{Task: task, State: TaskUnknown}
+	return workerTaskStatus{Task: task, State: taskUnknown}
 }
 
-// ReadRegionalWorkerTaskHealth combines local coordination checkpoints with
+// ReadRegionalworkerTaskHealth combines local coordination checkpoints with
 // shared PostgreSQL task health. An empty region reads the global summary.
 // Ages are computed by the database against clock_timestamp(), the same clock
 // workers stamp checkpoints with, so replica clock skew cannot falsify
 // staleness.
-func ReadRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, region string) (*WorkerTaskHealth, error) {
+func readRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, region string) (*workerTaskHealth, error) {
 	rows, err := q.Query(ctx, `SELECT task, checked_at, last_success_at, last_progress_at,
 			successes_total, failures_total, skipped_total,
 			GREATEST(0, floor(extract(epoch FROM clock_timestamp() - checked_at)))::bigint AS heartbeat_age_seconds,
@@ -111,9 +111,9 @@ func ReadRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, regio
 		return nil, fmt.Errorf("read worker task health: %w", err)
 	}
 	defer rows.Close()
-	byTask := map[string]WorkerTaskStatus{}
+	byTask := map[string]workerTaskStatus{}
 	for rows.Next() {
-		var row WorkerTaskStatus
+		var row workerTaskStatus
 		var task string
 		if err := rows.Scan(&task, &row.CheckedAt, &row.LastSuccessAt, &row.LastProgressAt,
 			&row.SuccessesTotal, &row.FailuresTotal, &row.SkippedTotal,
@@ -129,28 +129,28 @@ func ReadRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, regio
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	tasks := make([]WorkerTaskStatus, len(workerhealth.Tasks))
+	tasks := make([]workerTaskStatus, len(workerhealth.Tasks))
 	for i, task := range workerhealth.Tasks {
 		tasks[i] = taskStatus(task, byTask)
 	}
-	return &WorkerTaskHealth{Tasks: tasks}, nil
+	return &workerTaskHealth{Tasks: tasks}, nil
 }
 
-func taskStatus(task workerhealth.Task, stored map[string]WorkerTaskStatus) WorkerTaskStatus {
+func taskStatus(task workerhealth.Task, stored map[string]workerTaskStatus) workerTaskStatus {
 	row, ok := stored[string(task)]
 	if !ok {
-		return WorkerTaskStatus{Task: task, State: TaskUnknown}
+		return workerTaskStatus{Task: task, State: taskUnknown}
 	}
-	row.State = TaskStale
+	row.State = taskStale
 	if row.LastSuccessAgeSeconds != nil && *row.LastSuccessAgeSeconds <= task.StaleAfter() {
-		row.State = TaskHealthy
+		row.State = taskHealthy
 	}
 	return row
 }
 
-// WorkerRecoveryCounters are the durable cross-replica counters the worker
+// workerRecoveryCounters are the durable cross-replica counters the worker
 // plane maintains.
-type WorkerRecoveryCounters struct {
+type workerRecoveryCounters struct {
 	RequestMetadataReclaimed     int64
 	RequestMetadataRecovered     int64
 	RequestMetadataDuplicates    int64
@@ -158,9 +158,9 @@ type WorkerRecoveryCounters struct {
 	MediaReconciliationGapsTotal int64
 }
 
-// ReadWorkerRecoveryCounters loads the durable async worker counters.
-func ReadWorkerRecoveryCounters(ctx context.Context, q database.Queryer) (WorkerRecoveryCounters, error) {
-	var c WorkerRecoveryCounters
+// ReadworkerRecoveryCounters loads the durable async worker counters.
+func readWorkerRecoveryCounters(ctx context.Context, q database.Queryer) (workerRecoveryCounters, error) {
+	var c workerRecoveryCounters
 	err := q.QueryRow(ctx, `SELECT request_metadata_reclaimed_total, request_metadata_recovered_total,
 			request_metadata_duplicates_total, request_metadata_processed_total,
 			media_reconciliation_gaps_total

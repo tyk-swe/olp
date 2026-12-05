@@ -37,9 +37,7 @@ type Dial func(context.Context, string, []byte, TransportOptions) (Upstream, err
 
 func NewDialer(policy *egress.Policy, executables ExecutableStarter) Dial {
 	return func(ctx context.Context, endpoint string, credential []byte, options TransportOptions) (Upstream, error) {
-		return DialTransport(ctx, policy, endpoint, credential, TransportOptions{
-			Stdio: options.Stdio, Executables: executables, ClientName: options.ClientName, Timeout: options.Timeout, Transport: options.Transport,
-		})
+		return dialTransport(ctx, policy, endpoint, credential, executables, options)
 	}
 }
 
@@ -95,7 +93,7 @@ type Upstream interface {
 	Close(ctx context.Context)
 }
 
-var _ Upstream = (*Transport)(nil)
+var _ Upstream = (*transport)(nil)
 
 type connection interface {
 	exchange(context.Context, string, int, string, json.RawMessage) (json.RawMessage, error)
@@ -103,21 +101,21 @@ type connection interface {
 	close(context.Context, string)
 }
 
-type Transport struct {
+type transport struct {
 	wire     connection
 	protocol string
 	nextID   atomic.Int64
 }
 
-func (c *Transport) ListChanged() bool         { return c.wire.changed() }
-func (c *Transport) Close(ctx context.Context) { c.wire.close(ctx, c.protocol) }
+func (c *transport) ListChanged() bool         { return c.wire.changed() }
+func (c *transport) Close(ctx context.Context) { c.wire.close(ctx, c.protocol) }
 
-func DialTransport(ctx context.Context, policy *egress.Policy, endpoint string, credential []byte, opts TransportOptions) (*Transport, error) {
+func dialTransport(ctx context.Context, policy *egress.Policy, endpoint string, credential []byte, executables ExecutableStarter, opts TransportOptions) (*transport, error) {
 	if opts.ClientName == "" || opts.Timeout <= 0 {
 		return nil, ErrTransport
 	}
 	if opts.Transport == routing.MCPStdio {
-		return dialStdio(ctx, opts)
+		return dialStdio(ctx, executables, opts)
 	}
 	if policy == nil {
 		return nil, ErrTransport
@@ -129,11 +127,11 @@ func DialTransport(ctx context.Context, policy *egress.Policy, endpoint string, 
 	if opts.Transport.OrDefault() != routing.MCPStreamableHTTP {
 		return nil, ErrTransport
 	}
-	c := &Transport{wire: &httpConnection{client: policy.Client(opts.Timeout), endpoint: u.String(), token: string(credential)}}
+	c := &transport{wire: &httpConnection{client: policy.Client(opts.Timeout), endpoint: u.String(), token: string(credential)}}
 	return finishTransport(ctx, c, opts)
 }
 
-func finishTransport(ctx context.Context, c *Transport, opts TransportOptions) (*Transport, error) {
+func finishTransport(ctx context.Context, c *transport, opts TransportOptions) (*transport, error) {
 	c.nextID.Store(1)
 	var init struct {
 		Protocol     string `json:"protocolVersion"`
@@ -154,9 +152,9 @@ func finishTransport(ctx context.Context, c *Transport, opts TransportOptions) (
 	return c, nil
 }
 
-func (c *Transport) Protocol() string { return c.protocol }
+func (c *transport) Protocol() string { return c.protocol }
 
-func (c *Transport) ListTools(ctx context.Context, cursor string) (ToolList, error) {
+func (c *transport) ListTools(ctx context.Context, cursor string) (ToolList, error) {
 	out := ToolList{}
 	if err := exchange(ctx, c, int(c.nextID.Add(1)), "tools/list", toolListParams{Cursor: cursor}, &out); err != nil {
 		return ToolList{}, err
@@ -164,7 +162,7 @@ func (c *Transport) ListTools(ctx context.Context, cursor string) (ToolList, err
 	return out, nil
 }
 
-func (c *Transport) CallTool(ctx context.Context, name string, arguments json.RawMessage) (ToolResult, error) {
+func (c *transport) CallTool(ctx context.Context, name string, arguments json.RawMessage) (ToolResult, error) {
 	var raw json.RawMessage
 	if err := exchange(ctx, c, int(c.nextID.Add(1)), "tools/call", toolCallParams{Name: name, Arguments: arguments}, &raw); err != nil {
 		return ToolResult{}, err
@@ -172,7 +170,7 @@ func (c *Transport) CallTool(ctx context.Context, name string, arguments json.Ra
 	return decodeToolResult(raw)
 }
 
-func exchange[P, R any](ctx context.Context, c *Transport, id int, method string, params P, out *R) error {
+func exchange[P, R any](ctx context.Context, c *transport, id int, method string, params P, out *R) error {
 	encoded, err := json.Marshal(params)
 	if err != nil {
 		return ErrTransport

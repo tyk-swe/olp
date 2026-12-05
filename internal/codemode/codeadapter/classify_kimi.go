@@ -1,6 +1,7 @@
 package codeadapter
 
 import (
+	"github.com/tyk-swe/olp/internal/codemode"
 	"net/http"
 	"slices"
 	"time"
@@ -10,37 +11,37 @@ import (
 
 type kimiOutcome struct {
 	envelope string
-	class    CooldownClass
+	class    codemode.CooldownClass
 	scope    CooldownScope
 }
 
 var kimiOutcomes = map[string]kimiOutcome{
 	"You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends. To continue now, purchase extra usage or upgrade your plan: https://www.kimi.com/membership/subscription?tab=quota": {
-		envelope: "kimi_quota_five_hour", class: CooldownQuota, scope: ScopeCredential,
+		envelope: "kimi_quota_five_hour", class: codemode.CooldownQuota, scope: ScopeCredential,
 	},
 	"You've reached your weekly (7-day) usage limit. Your quota will reset when the current 7-day window ends. To continue now, purchase extra usage or upgrade your plan: https://www.kimi.com/membership/subscription?tab=quota": {
-		envelope: "kimi_quota_weekly", class: CooldownQuota, scope: ScopeCredential,
+		envelope: "kimi_quota_weekly", class: codemode.CooldownQuota, scope: ScopeCredential,
 	},
 	"You've reached your monthly usage limit for this billing cycle. Your quota will be refreshed in the next cycle. To continue now, purchase extra usage or upgrade your plan: https://www.kimi.com/membership/subscription?tab=quota": {
-		envelope: "kimi_quota_monthly", class: CooldownQuota, scope: ScopeCredential,
+		envelope: "kimi_quota_monthly", class: codemode.CooldownQuota, scope: ScopeCredential,
 	},
 	"Your credit balance is insufficient. To continue, purchase extra usage or upgrade your plan: https://www.kimi.com/membership/subscription?tab=quota": {
-		envelope: "kimi_credit_insufficient", class: CooldownQuota, scope: ScopeCredential,
+		envelope: "kimi_credit_insufficient", class: codemode.CooldownQuota, scope: ScopeCredential,
 	},
 	"Your organization's Extra Usage balance has run out. Please contact your organization admin to add more Extra Usage.": {
-		envelope: "kimi_org_extra_usage_exhausted", class: CooldownQuota, scope: ScopeCredential,
+		envelope: "kimi_org_extra_usage_exhausted", class: codemode.CooldownQuota, scope: ScopeCredential,
 	},
 	"You've reached the Extra Usage limit set for your account by your organization. Please contact your organization admin to increase your limit.": {
-		envelope: "kimi_org_extra_usage_limit", class: CooldownQuota, scope: ScopeCredential,
+		envelope: "kimi_org_extra_usage_limit", class: codemode.CooldownQuota, scope: ScopeCredential,
 	},
 	"You've reached your concurrent request limit. Please wait for your ongoing requests to finish and try again.": {
-		envelope: "kimi_concurrent_limit", class: CooldownConcurrency, scope: ScopeCredential,
+		envelope: "kimi_concurrent_limit", class: codemode.CooldownConcurrency, scope: ScopeCredential,
 	},
 	"We're receiving too many requests at the moment. Please wait a moment and try again.": {
-		envelope: "kimi_too_many_requests", class: CooldownRate, scope: ScopeCredential,
+		envelope: "kimi_too_many_requests", class: codemode.CooldownRate, scope: ScopeCredential,
 	},
 	"The engine is currently overloaded, please try again later": {
-		envelope: "kimi_engine_overloaded", class: CooldownCapacity, scope: ScopeModel,
+		envelope: "kimi_engine_overloaded", class: codemode.CooldownCapacity, scope: ScopeModel,
 	},
 }
 
@@ -62,10 +63,10 @@ func classifyKimi(_ Endpoint, status int, body []byte, headers http.Header, now 
 	fields, structured := envelope.structuredFields()
 	if structured {
 		if code, ok := kimiFieldCode(fields, kimiQuotaCodes); ok {
-			return Classification{Class: CooldownQuota, Scope: ScopeCredential, RetryAt: retryAt, Envelope: "kimi_" + code}, true
+			return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAt, Envelope: "kimi_" + code}, true
 		}
 		if code, ok := kimiFieldCode(fields, kimiOverloadCodes); ok {
-			return Classification{Class: CooldownCapacity, Scope: ScopeModel, RetryAt: retryAt, Envelope: "kimi_" + code}, true
+			return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: retryAt, Envelope: "kimi_" + code}, true
 		}
 	}
 	if message, ok := envelope.message(); ok {
@@ -75,7 +76,7 @@ func classifyKimi(_ Endpoint, status int, body []byte, headers http.Header, now 
 	}
 	if structured {
 		if code, ok := kimiFieldCode(fields, kimiRateCodes); ok {
-			return Classification{Class: CooldownRate, Scope: ScopeCredential, RetryAt: retryAt, Envelope: "kimi_" + code}, true
+			return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, RetryAt: retryAt, Envelope: "kimi_" + code}, true
 		}
 	}
 	return Classification{}, false

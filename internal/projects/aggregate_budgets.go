@@ -35,7 +35,7 @@ func (s *Server) putInstallationBudget(r *http.Request, p authz.Principal) (http
 
 // Table names are selected internally, never supplied by the request.
 func (s *Server) budgetBoundary(r *http.Request, p authz.Principal, project, change bool) (id, table, etagColumn, level string, err error) {
-	id, table, etagColumn, level = s.access.Installation, "olp.installation", "budget_etag", "installation"
+	id, table, etagColumn, level = s.installation, "olp.installation", "budget_etag", "installation"
 	if r.PathValue("organization_id") != "" {
 		table, etagColumn, level = "olp.organizations", "etag", "organization"
 		id, err = httpkit.IDParam(r, "organization_id")
@@ -90,12 +90,11 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 	if err := oif.DecodeStrict(body.Policy, &policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The budget policy is invalid.")
 	}
-	if err := policy.ValidateAndNormalize(); err != nil {
+	normalized, err := policy.Normalized()
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if !policy.Limited() {
-		policy = nil
-	}
+	stored := keyauthority.NormalizedBudget(normalized)
 	type lockedBudget struct {
 		id, table, level, etag string
 	}
@@ -120,15 +119,15 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 			if readErr != nil {
 				return httpkit.Reply{}, access.Event{}, readErr
 			}
-			etag, err = WritePolicies(r.Context(), tx, target.id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: policy, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
+			etag, err = WritePolicies(r.Context(), tx, target.id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: stored, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		} else if target.level == "organization" {
-			if etag, err = SetOrganizationBudget(r.Context(), tx, target.id, policy); err != nil {
+			if etag, err = SetOrganizationBudget(r.Context(), tx, target.id, stored); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-		} else if etag, err = settings.SetInstallationBudget(r.Context(), tx, target.id, policy); err != nil {
+		} else if etag, err = settings.SetInstallationBudget(r.Context(), tx, target.id, stored); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
@@ -138,7 +137,7 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 		if err = tx.QueryRow(r.Context(), "SELECT "+aggregateReportSQL(target.level)+" FROM "+target.table+" p WHERE id=$1", target.id).Scan(&usage); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(map[string]any{"policy": policy, "etag": etag, "usage": usage}, etag), access.Event{Action: target.level + ".budget.update", Resource: target.level, ID: target.id}, nil
+		return httpkit.Detail(map[string]any{"policy": stored, "etag": etag, "usage": usage}, etag), access.Event{Action: target.level + ".budget.update", Resource: target.level, ID: target.id}, nil
 	})
 }
 

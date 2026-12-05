@@ -16,12 +16,13 @@ import (
 )
 
 type API struct {
-	server *access.Server
-	egress *egress.Policy
+	server  *access.Server
+	egress  *egress.Policy
+	secrets access.SecretStore
 }
 
-func NewAPI(server *access.Server, policy *egress.Policy) *API {
-	return &API{server: server, egress: policy}
+func NewAPI(server *access.Server, policy *egress.Policy, store access.SecretStore) *API {
+	return &API{server: server, egress: policy, secrets: store}
 }
 
 func (a *API) Register(mux *http.ServeMux) {
@@ -227,5 +228,5 @@ func (a *API) saved(r *http.Request, tx pgx.Tx, id string, credential json.RawMe
 }
 
 func (a *API) credentials() Credentials {
-	return Credentials{Keys: a.server.Keys, Installation: a.server.Installation}
+	return Credentials{Keys: a.secrets.Keys, Installation: a.secrets.Installation}
 }

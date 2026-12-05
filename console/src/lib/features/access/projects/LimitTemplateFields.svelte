@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    NamedLimitFields,
-    type NamedLimitRow
-  } from '#lib/features/budgets/index.js';
+  import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
+  import type { NamedLimitRow } from '#lib/features/budgets/namedLimits.js';
 
   let {
     form = $bindable(),

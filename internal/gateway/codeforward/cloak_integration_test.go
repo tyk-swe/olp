@@ -361,8 +361,8 @@ func TestCodexCloakZstdFallbackTurnStateIsolationAndWebSocketHeaders(t *testing.
 	if err != nil {
 		t.Fatalf("ws cloakRequest: %v", err)
 	}
-	if got := wsCloaked.Headers.Get("Openai-Beta"); got != codecloak.CodexWebSocketBeta {
-		t.Fatalf("ws Openai-Beta = %q, want %q", got, codecloak.CodexWebSocketBeta)
+	if got := wsCloaked.Headers.Get("Openai-Beta"); got != "responses_websockets=2026-02-06" {
+		t.Fatalf("ws Openai-Beta = %q, want %q", got, "responses_websockets=2026-02-06")
 	}
 
 	var wsSeenBeta, wsSeenTurnState, wsSeenUA string
@@ -402,10 +402,10 @@ func TestCodexCloakZstdFallbackTurnStateIsolationAndWebSocketHeaders(t *testing.
 	if wsResp == nil || wsResp.StatusCode != http.StatusSwitchingProtocols {
 		t.Fatalf("unexpected ws upgrade response: %+v", wsResp)
 	}
-	if wsSeenBeta != codecloak.CodexWebSocketBeta || wsSeenTurnState != "" || !strings.HasPrefix(wsSeenUA, "codex-tui/") {
+	if wsSeenBeta != "responses_websockets=2026-02-06" || wsSeenTurnState != "" || !strings.HasPrefix(wsSeenUA, "codex-tui/") {
 		t.Fatalf("ws upstream headers mismatch: beta=%q turnState=%q ua=%q", wsSeenBeta, wsSeenTurnState, wsSeenUA)
 	}
-	f.cloak.TurnStates.Capture(aA.permit.Account.ID, aA.sessionID(r.Header), wsResp.Header)
+	f.cloak.CaptureTurnState(aA.permit.Account.ID, aA.sessionID(r.Header), wsResp.Header)
 	if err := wsConn.Write(t.Context(), websocket.MessageText, []byte("ping")); err != nil {
 		t.Fatalf("ws write: %v", err)
 	}
@@ -417,7 +417,11 @@ func TestCodexCloakZstdFallbackTurnStateIsolationAndWebSocketHeaders(t *testing.
 		t.Fatalf("ws reply = %q, want echo:ping", string(reply))
 	}
 	_ = wsConn.Close(websocket.StatusNormalClosure, "bye")
-	if got := f.cloak.TurnStates.Get(aA.permit.Account.ID, aA.sessionID(r.Header)); got != "ts-ws-2" {
+	verify, err := aA.cloakRequest(r, p, false, false)
+	if err != nil {
+		t.Fatalf("cloakRequest after ws capture: %v", err)
+	}
+	if got := verify.Headers.Get("X-Codex-Turn-State"); got != "ts-ws-2" {
 		t.Fatalf("captured ws TurnState = %q, want ts-ws-2", got)
 	}
 }
@@ -459,7 +463,7 @@ func TestAntigravityCloakEnvelopeProtoOrderRewordingAndTOSDeactivation(t *testin
 	if !strings.HasPrefix(cloaked.Headers.Get("User-Agent"), "antigravity/hub/") {
 		t.Fatalf("unexpected Antigravity UA: %q", cloaked.Headers.Get("User-Agent"))
 	}
-	if cloaked.Headers.Get("X-Goog-Api-Client") != codecloak.AntigravityAPIClientHeader {
+	if cloaked.Headers.Get("X-Goog-Api-Client") != "gl-node/22.21.1" {
 		t.Fatalf("unexpected X-Goog-Api-Client: %q", cloaked.Headers.Get("X-Goog-Api-Client"))
 	}
 	bodyStr := string(cloaked.Body)
@@ -538,7 +542,8 @@ func TestPlanCloaksZhipuUnwrapResearchUAEdgeEvictAndQwenInPlaceRetry(t *testing.
 			}
 		}
 		if tc.adapter == codemode.AdapterOpenCodeGo {
-			if !codecloak.IsValidOpenCodeSessionID(cloaked.Headers.Get("X-Opencode-Session")) || cloaked.Headers.Get("B3") == "" {
+			session := cloaked.Headers.Get("X-Opencode-Session")
+			if !strings.HasPrefix(session, "ses_") || len(session) != 30 || cloaked.Headers.Get("X-Session-Affinity") != session || cloaked.Headers.Get("B3") == "" {
 				t.Fatalf("opencode missing valid session/trace headers: %v", cloaked.Headers)
 			}
 		}
@@ -679,9 +684,17 @@ func TestInspectUpstreamStatusCompressedBodiesAndUserAgentGuard(t *testing.T) {
 	if err != nil || !bytes.Equal(preserved, rawGzip400) {
 		t.Fatalf("inspectUpstreamStatus mutated compressed resp.Body: err=%v len=%d want=%d", err, len(preserved), len(rawGzip400))
 	}
-	suppressed := claudeForwarder.cloak.BetaGuard.Suppressed(claudeAttempt.upstreamKey())
-	if len(suppressed) != 1 || suppressed[0] != "prompt-caching-scope-2026-01-05" {
-		t.Fatalf("BetaGuard failed to learn refusal from gzip-compressed 400 body: got %v", suppressed)
+	probe, err := claudeForwarder.cloakEngine().Cloak(codecloak.RequestInput{
+		Profile:     codecloak.ProfileZhipuGLM,
+		Headers:     http.Header{"Anthropic-Beta": {"prompt-caching-scope-2026-01-05,interleaved-thinking-2025-05-14"}},
+		Body:        []byte(`{"model":"m"}`),
+		UpstreamKey: claudeAttempt.upstreamKey(),
+	})
+	if err != nil {
+		t.Fatalf("cloak after compressed beta refusal: %v", err)
+	}
+	if got := probe.Headers.Get("Anthropic-Beta"); got != "interleaved-thinking-2025-05-14" {
+		t.Fatalf("BetaGuard failed to suppress beta learned from gzip-compressed 400 body: got %q", got)
 	}
 
 	var qwenCalls atomic.Int32

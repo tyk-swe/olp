@@ -21,7 +21,7 @@ const (
 	billingHeaderPrefix          = "x-anthropic-billing-header:"
 )
 
-func ComputeClaudeBuildHash(firstUserText, version string) string {
+func computeClaudeBuildHash(firstUserText, version string) string {
 	units := utf16.Encode([]rune(firstUserText))
 	var sampled [3]uint16
 	for i, idx := range [...]int{4, 7, 20} {
@@ -35,14 +35,14 @@ func ComputeClaudeBuildHash(firstUserText, version string) string {
 	return hex.EncodeToString(sum[:])[:3]
 }
 
-func GenerateBillingHeader(cchSigning bool, version, firstUserText, entrypoint, workload string, isSubagent bool, prevReq, promptID, turnOrigin string) string {
+func generateBillingHeader(cchSigning bool, version, firstUserText, entrypoint, workload string, isSubagent bool, prevReq, promptID, turnOrigin string) string {
 	if entrypoint == "" {
 		entrypoint = "cli"
 	}
 	if version == "" {
-		version = ClaudeCLIVersion
+		version = claudeCLIVersion
 	}
-	buildHash := ComputeClaudeBuildHash(firstUserText, version)
+	buildHash := computeClaudeBuildHash(firstUserText, version)
 	var b strings.Builder
 	b.WriteString(billingHeaderPrefix)
 	b.WriteString(" cc_version=")
@@ -81,7 +81,7 @@ func GenerateBillingHeader(cchSigning bool, version, firstUserText, entrypoint, 
 	return b.String()
 }
 
-func EnsureClaudeBillingCCHPlaceholder(body []byte, fallbackBilling string) ([]byte, error) {
+func ensureClaudeBillingCCHPlaceholder(body []byte, fallbackBilling string) ([]byte, error) {
 	if _, ok := findCCHDigitsOffset(body); ok {
 		return body, nil
 	}
@@ -170,7 +170,7 @@ func insertCCHPlaceholder(billingText string) (string, bool) {
 	return billingText[:at] + " cch=00000;" + billingText[at:], true
 }
 
-func SignClaudeBodyCCH(body []byte) ([]byte, error) {
+func signClaudeBodyCCH(body []byte) ([]byte, error) {
 	offset, ok := findCCHDigitsOffset(body)
 	if !ok {
 		return body, nil
@@ -190,7 +190,7 @@ func SignClaudeBodyCCH(body []byte) ([]byte, error) {
 	return unsigned, nil
 }
 
-func StripBillingHeader(body []byte) []byte {
+func stripBillingHeader(body []byte) []byte {
 	if len(body) == 0 || !bytes.Contains(body, []byte(billingHeaderPrefix)) {
 		return body
 	}

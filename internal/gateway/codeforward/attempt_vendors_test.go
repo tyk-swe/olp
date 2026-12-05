@@ -60,7 +60,7 @@ func TestCodeAttemptGLMMessagesQuota429WritesCredentialCooldownWithVendorReset(t
 		t.Fatalf("cooldowns = %+v, want one credential cooldown", ledger.cooldowns)
 	}
 	got := ledger.cooldowns[0]
-	if got.account != "account" || got.classification.Class != codeadapter.CooldownQuota || got.classification.Scope != codeadapter.ScopeCredential || got.classification.Envelope != "glm_1316" || !got.classification.RetryAt.Equal(reset) {
+	if got.account != "account" || got.classification.Class != codemode.CooldownQuota || got.classification.Scope != codeadapter.ScopeCredential || got.classification.Envelope != "glm_1316" || !got.classification.RetryAt.Equal(reset) {
 		t.Fatalf("cooldown = %+v", got)
 	}
 }
@@ -138,7 +138,7 @@ func TestCodeAttemptQwenQuotaCooldownUsesCycleAnchorReset(t *testing.T) {
 	}
 	got := ledger.cooldowns[0]
 	want := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
-	if got.classification.Envelope != "qwen_insufficient_quota" || got.classification.Class != codeadapter.CooldownQuota || !got.classification.RetryAt.Equal(want) {
+	if got.classification.Envelope != "qwen_insufficient_quota" || got.classification.Class != codemode.CooldownQuota || !got.classification.RetryAt.Equal(want) {
 		t.Fatalf("cooldown = %+v, want retry at %s", got, want)
 	}
 }
@@ -215,7 +215,7 @@ func TestCodeAttemptMiniMaxMessagesUsage429WritesCredentialQuotaCooldown(t *test
 		t.Fatalf("cooldowns = %+v, want one credential cooldown", ledger.cooldowns)
 	}
 	got := ledger.cooldowns[0]
-	if got.account != "account" || got.classification.Class != codeadapter.CooldownQuota || got.classification.Scope != codeadapter.ScopeCredential || got.classification.Envelope != "minimax_2056" || !got.classification.RetryAt.Equal(now.Add(120*time.Second)) {
+	if got.account != "account" || got.classification.Class != codemode.CooldownQuota || got.classification.Scope != codeadapter.ScopeCredential || got.classification.Envelope != "minimax_2056" || !got.classification.RetryAt.Equal(now.Add(120*time.Second)) {
 		t.Fatalf("cooldown = %+v", got)
 	}
 }
@@ -232,7 +232,7 @@ func TestCodeAttemptMiniMaxChatAmbiguous2062WritesShortRateCooldownOnly(t *testi
 		t.Fatalf("cooldowns = %+v, want one rate cooldown", ledger.cooldowns)
 	}
 	got := ledger.cooldowns[0]
-	if got.classification.Class != codeadapter.CooldownRate || got.classification.Class == codeadapter.CooldownQuota || got.classification.Scope != codeadapter.ScopeCredential || got.classification.Envelope != "minimax_2062" || got.classification.NotExecuted || !got.classification.RetryAt.Equal(now.Add(time.Minute)) {
+	if got.classification.Class != codemode.CooldownRate || got.classification.Class == codemode.CooldownQuota || got.classification.Scope != codeadapter.ScopeCredential || got.classification.Envelope != "minimax_2062" || got.classification.NotExecuted || !got.classification.RetryAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("cooldown = %+v", got)
 	}
 }
@@ -249,7 +249,7 @@ func TestCodeAttemptMiniMaxDeclaredFoldingWritesModelEntitlementCooldown(t *test
 		t.Fatalf("cooldowns = %+v, want one model cooldown", ledger.cooldowns)
 	}
 	got := ledger.cooldowns[0]
-	if got.account != "account" || got.classification.Class != codeadapter.CooldownEntitlement || got.classification.Scope != codeadapter.ScopeModel || got.classification.Envelope != "minimax_2061" || got.classification.NotExecuted || !got.classification.RetryAt.Equal(now.Add(time.Minute)) {
+	if got.account != "account" || got.classification.Class != codemode.CooldownEntitlement || got.classification.Scope != codeadapter.ScopeModel || got.classification.Envelope != "minimax_2061" || got.classification.NotExecuted || !got.classification.RetryAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("cooldown = %+v", got)
 	}
 }
@@ -270,7 +270,7 @@ func TestCodeAttemptMiniMaxStandaloneErrorCoolsOnlyTargetModel(t *testing.T) {
 				attempt.response(t.Context(), response.StatusCode, response.Header)
 				attempt.deliverNativeResponse(t.Context(), httptest.NewRecorder(), response, "", nil)
 				attempt.finish(t.Context())
-				if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].model != "MiniMax-M3" || ledger.cooldowns[0].classification.Class != codeadapter.CooldownEntitlement || ledger.cooldowns[0].classification.Scope != codeadapter.ScopeModel || len(ledger.health) != 0 {
+				if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].model != "MiniMax-M3" || ledger.cooldowns[0].classification.Class != codemode.CooldownEntitlement || ledger.cooldowns[0].classification.Scope != codeadapter.ScopeModel || len(ledger.health) != 0 {
 					t.Fatalf("cooldowns = %+v, health = %+v", ledger.cooldowns, ledger.health)
 				}
 				if len(ledger.outcomes) != 1 || ledger.outcomes[0].Origin != "upstream" || ledger.outcomes[0].Kind != "rejected" || len(ledger.settlements) != 1 || ledger.settlements[0].Total != nil || ledger.confirmations != 0 {

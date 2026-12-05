@@ -422,7 +422,7 @@ func TestBoundedCostKeepsWeightedOrderWithoutTwoBounds(t *testing.T) {
 }
 
 func TestResolvePolicyDigestAndSortedJSONRoundTrip(t *testing.T) {
-	empty, err := ResolvePolicy(nil, nil, nil, nil)
+	empty, err := resolvePolicy(nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,11 +488,11 @@ func TestResolvePolicyDigestAndSortedJSONRoundTrip(t *testing.T) {
 	if string(encoded) != string(sorted) {
 		t.Fatalf("policy JSON is not canonically sorted:\ngot:  %s\nwant: %s", encoded, sorted)
 	}
-	first, err := ResolvePolicy(nil, nil, nil, &Preferences{MaxPrice: json.RawMessage(`{"output_per_million":"2.0","input_per_million":"1.5"}`)})
+	first, err := resolvePolicy(nil, nil, nil, &Preferences{MaxPrice: json.RawMessage(`{"output_per_million":"2.0","input_per_million":"1.5"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := ResolvePolicy(nil, nil, nil, &Preferences{MaxPrice: json.RawMessage(`{"input_per_million":"1.5","output_per_million":"2.0"}`)})
+	second, err := resolvePolicy(nil, nil, nil, &Preferences{MaxPrice: json.RawMessage(`{"input_per_million":"1.5","output_per_million":"2.0"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +511,7 @@ func TestCheckPreparedAndInvalidCeilingsFailClosed(t *testing.T) {
 		},
 	}
 	reqParams := true
-	policy, err := ResolvePolicy(nil, &Policy{Constraints: Preferences{RequireParameters: &reqParams}}, nil, nil)
+	policy, err := resolvePolicy(nil, &Policy{Constraints: Preferences{RequireParameters: &reqParams}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +527,7 @@ func TestCheckPreparedAndInvalidCeilingsFailClosed(t *testing.T) {
 		t.Fatalf("CheckPrepared unsupported param = %q, want parameter_not_supported", reason)
 	}
 
-	invalidPricePolicy, err := ResolvePolicy(nil, &Policy{Constraints: Preferences{MaxPrice: json.RawMessage(`{"input_per_million":"not-a-number"}`)}}, nil, nil)
+	invalidPricePolicy, err := resolvePolicy(nil, &Policy{Constraints: Preferences{MaxPrice: json.RawMessage(`{"input_per_million":"not-a-number"}`)}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

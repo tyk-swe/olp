@@ -38,7 +38,7 @@ func TestOverviewReportsOnlyUsableAPIKeys(t *testing.T) {
 	managerID := uuid.NewString()
 	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag) VALUES($1::uuid,$1::text||'@example.com','Project manager','operator','assigned',$1::uuid)`, managerID)
 	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'manager',$3)`, projectID, managerID, ownerID)
-	client := managementHTTPAs(t, pool, managerID, func(mux *http.ServeMux, server *access.Server) {
+	client := managementHTTPAs(t, pool, managerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&management.Overview{Access: server}).Register(mux)
 	})
 	addKey := func(project string, paused, expired, revoked bool) {
@@ -76,7 +76,7 @@ func TestOverviewExcludesDisabledProvidersFromReadiness(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	f := newUsageFixture(t, pool)
-	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server) {
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&management.Overview{Access: server}).Register(mux)
 	})
 	revision := uuid.NewString()
@@ -104,8 +104,8 @@ func TestRoutingPolicyWritesMoveOnlyTheirKeysETag(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	ownerID, projectID := keyOwner(t, pool)
-	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server) {
-		apikeys.NewAPI(server, apikeys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler))).Register(mux)
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		apikeys.NewAPI(server, apikeys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
 		(&routes.Server{Access: server}).Register(mux)
 	})
 	created := func(name string) (string, string) {
@@ -144,8 +144,8 @@ func TestWorkloadTokensEnrollOneKeyPerSubjectAcrossReplicas(t *testing.T) {
 	pool, _ := harness.Database(t)
 	ownerID, projectID := keyOwner(t, pool)
 	identity, sign := workloadIssuerKeys(t)
-	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server) {
-		apikeys.NewAPI(server, apikeys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler))).Register(mux)
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		apikeys.NewAPI(server, apikeys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
 	}, func(config access.Config) access.Config {
 		config.OIDCClient = identity
 		return config
@@ -159,7 +159,7 @@ func TestWorkloadTokensEnrollOneKeyPerSubjectAcrossReplicas(t *testing.T) {
 	replica := func() *release.Manager {
 		t.Helper()
 		manager := release.NewManager(release.ManagerConfig{
-			Pool: pool, Installation: client.access.Installation, Auth: client.auth, Keys: client.access.Keys,
+			Pool: pool, Installation: client.security.store.Installation, Auth: client.auth, Keys: client.security.store.Keys,
 			Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString(), IdentityClient: identity,
 		})
 		if err := manager.Refresh(t.Context()); err != nil {
@@ -211,12 +211,12 @@ func TestDelegationOptionsHideUnreachableKeysAndAnswerBesideAManagementWrite(t *
 	for keyID, project := range map[string]*string{projectKey: &projectID, globalKey: nil} {
 		mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id) VALUES($1::uuid,$1::text,decode(repeat('00',32),'hex'),$1::text,$2,'{"scopes":["delegate"]}',$1::uuid,$3)`, keyID, ownerID, project)
 	}
-	manager := managementHTTPAs(t, pool, managerID, func(mux *http.ServeMux, server *access.Server) {
-		runtime := release.NewManager(release.ManagerConfig{Pool: pool, Installation: server.Installation, Auth: server.Auth, Keys: server.Keys, Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString()})
+	manager := managementHTTPAs(t, pool, managerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		runtime := release.NewManager(release.ManagerConfig{Pool: pool, Installation: security.store.Installation, Auth: security.auth, Keys: security.store.Keys, Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString()})
 		if err := runtime.Refresh(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		release.NewAPI(server, runtime).Register(mux)
+		release.NewAPI(server, runtime, security.auth).Register(mux)
 	})
 	owner := manager.as(t, ownerID)
 	writer, err := pool.Begin(t.Context())

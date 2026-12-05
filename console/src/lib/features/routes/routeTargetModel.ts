@@ -1,8 +1,6 @@
-import { lifecycleNotice } from '#lib/features/providers/index.js';
-import type {
-  ProviderModelInventory,
-  LifecycleNotice
-} from '#lib/features/providers/index.js';
+import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
+import type { ProviderModelInventory } from '#lib/features/providers/models.js';
+import type { LifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
 
 export type EditableTarget = {
   providerModelId: string;

@@ -39,8 +39,8 @@ type budgetRequestFixture struct {
 
 func budgetRequestCaller(t *testing.T, pool *pgxpool.Pool, userID string) *managementClient {
 	t.Helper()
-	return managementHTTPAs(t, pool, userID, func(mux *http.ServeMux, server *access.Server) {
-		budgets.NewAPI(server).Register(mux)
+	return managementHTTPAs(t, pool, userID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		budgets.NewAPI(server, security.store.Installation).Register(mux)
 	})
 }
 
@@ -226,8 +226,8 @@ func TestBudgetIncreaseRequests(t *testing.T) {
 func TestInstallationBudgetWritesReplaceTheStoredPolicy(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
-	owner := managementHTTPAs(t, pool, insertBudgetRequestUser(t, pool, "owner", "global"), func(mux *http.ServeMux, server *access.Server) {
-		projects.New(server).Register(mux)
+	owner := managementHTTPAs(t, pool, insertBudgetRequestUser(t, pool, "owner", "global"), func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		projects.New(server, security.store.Installation).Register(mux)
 	})
 	const path = "/api/v1/budgets/installation"
 	read := func() (string, *keyauthority.BudgetPolicy) {

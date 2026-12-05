@@ -142,8 +142,8 @@ func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if s.access.RuntimePublisher != nil {
-			if err := s.access.RuntimePublisher(r.Context(), tx, principal.UserID()); err != nil {
+		if s.runtimePublisher != nil {
+			if err := s.runtimePublisher(r.Context(), tx, principal.UserID()); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		}
@@ -178,8 +178,8 @@ func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, err
 			if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-			if s.access.RuntimePublisher != nil {
-				if err := s.access.RuntimePublisher(r.Context(), tx, principal.UserID()); err != nil {
+			if s.runtimePublisher != nil {
+				if err := s.runtimePublisher(r.Context(), tx, principal.UserID()); err != nil {
 					return httpkit.Reply{}, access.Event{}, err
 				}
 			}

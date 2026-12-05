@@ -26,7 +26,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/traceingest"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -118,7 +117,6 @@ type Dependencies struct {
 	Debits                      *SessionDebits
 	WorkflowRuns                WorkflowRunStore
 	WorkflowTools               WorkflowToolRunner
-	Traces                      *traceingest.Store
 	Staging                     *staging.Spool
 	Uploads                     *staging.Admission
 	Capture                     *capture.Manager

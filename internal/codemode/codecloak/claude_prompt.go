@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	ClaudeCodeIdentityPrompt  = "You are Claude Code, Anthropic's official CLI for Claude."
+	claudeCodeIdentityPrompt  = "You are Claude Code, Anthropic's official CLI for Claude."
 	datePinMaxEntries         = 4096
 	datePinTTL                = 24 * time.Hour
 	maxClaudeCacheBreakpoints = 4
@@ -21,16 +21,16 @@ type datePinEntry struct {
 	expiresAt time.Time
 }
 
-type DatePinStore struct {
+type datePinStore struct {
 	mu      sync.Mutex
 	entries map[string]datePinEntry
 }
 
-func NewDatePinStore() *DatePinStore {
-	return &DatePinStore{entries: make(map[string]datePinEntry)}
+func newDatePinStore() *datePinStore {
+	return &datePinStore{entries: make(map[string]datePinEntry)}
 }
 
-func (s *DatePinStore) Pin(sessionID string, now time.Time) string {
+func (s *datePinStore) Pin(sessionID string, now time.Time) string {
 	today := now.UTC().Format("2006-01-02")
 	sessionID = strings.TrimSpace(sessionID)
 	if s == nil || sessionID == "" {
@@ -58,7 +58,7 @@ func (s *DatePinStore) Pin(sessionID string, now time.Time) string {
 	return today
 }
 
-func RelocateClaudeSystemPrompt(body []byte, billingHeader, pinnedDate string, relocateCallerSystem bool) ([]byte, error) {
+func relocateClaudeSystemPrompt(body []byte, billingHeader, pinnedDate string, relocateCallerSystem bool) ([]byte, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(body, &root); err != nil {
 		return nil, fmt.Errorf("parse claude body for system prompt: %w", err)
@@ -70,7 +70,7 @@ func RelocateClaudeSystemPrompt(body []byte, billingHeader, pinnedDate string, r
 	}
 	identityBlock := map[string]any{
 		"type": "text",
-		"text": ClaudeCodeIdentityPrompt,
+		"text": claudeCodeIdentityPrompt,
 	}
 	if canAttachIdentityCacheControl(root, callerBlocks, relocateCallerSystem) {
 		identityBlock["cache_control"] = map[string]any{"type": "ephemeral"}
@@ -102,7 +102,7 @@ func extractCallerSystemBlocks(raw json.RawMessage) []map[string]any {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
 		text = stripBillingLineFromText(text)
-		if strings.TrimSpace(text) == "" || strings.TrimSpace(text) == ClaudeCodeIdentityPrompt {
+		if strings.TrimSpace(text) == "" || strings.TrimSpace(text) == claudeCodeIdentityPrompt {
 			return nil
 		}
 		return []map[string]any{{"type": "text", "text": text}}
@@ -123,7 +123,7 @@ func extractCallerSystemBlocks(raw json.RawMessage) []map[string]any {
 				blk["text"] = rest
 				t = rest
 			}
-			if strings.TrimSpace(t) == ClaudeCodeIdentityPrompt {
+			if strings.TrimSpace(t) == claudeCodeIdentityPrompt {
 				continue
 			}
 		}

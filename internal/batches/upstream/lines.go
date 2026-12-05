@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func ParseLine(line []byte, endpoint string, errorFile bool) (batches.Result, error) {
+func parseLine(line []byte, endpoint string, errorFile bool) (batches.Result, error) {
 	evidence, err := normalizeJSON(line)
 	if err != nil {
 		return batches.Result{}, errors.New("provider batch result line is malformed")

@@ -669,7 +669,9 @@ func TestFocusHistoryAndPendingMetricsAcrossRetentionChanges(t *testing.T) {
 	mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,enabled,etag,created_by,created_at) VALUES($1,'focus','s3','s3://fixture/data',ARRAY['focus'],'csv_gzip',true,$1,$2,$3::date-1)`, sink, fixture.ownerID, day)
 	mustExec(t, pool, `INSERT INTO olp.focus_dirty_days(day,version) VALUES($1,7),($1::date-1,8)`, day)
 	mustExec(t, pool, `INSERT INTO olp.focus_datasets(sink_id,charge_date,delivered_at,revision,dirty_version) VALUES($1,$2,now(),1,7),($1,$2::date-1,now(),1,5)`, sink, day)
-	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server) { focus.NewAPI(server).Register(mux) })
+	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		focus.NewAPI(server).Register(mux)
+	})
 	worker := focus.Worker{Pool: pool, Now: time.Now}
 	check := func(pending int64) {
 		t.Helper()

@@ -17,7 +17,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -153,14 +152,14 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 	}
 	if route.ToolExecution == "gateway" && !x.generation.toolsetsSelected {
 		x.mirrors = false
-		bounds, callerBounds, bounded, boundErr := workflow.Bounds(route.RunLimits, x.authority.Policy.RunLimits, x.generation.parsed)
+		bounds, callerBounds, bounded, boundErr := workflowBounds(route.RunLimits, x.authority.Policy.RunLimits, x.generation.parsed)
 		if boundErr != nil {
 			return boundErr
 		}
 		x.generation.runLimits = bounds
 		x.generation.callerRunLimits = callerBounds
 		x.generation.parsed = bounded
-		selected, parsed, e := workflow.SelectToolsets(route.Toolsets, x.generation.parsed)
+		selected, parsed, e := workflowSelectToolsets(route.Toolsets, x.generation.parsed)
 		if e != nil {
 			return e
 		}
@@ -361,7 +360,7 @@ func normalizedDependencies(deps Dependencies) Dependencies {
 		TaskCapabilityAuthenticator: deps.TaskCapabilityAuthenticator, DelegationReauthenticator: deps.DelegationReauthenticator,
 		ObserveOverlap: deps.ObserveOverlap,
 		Sink:           configuredSink(deps.Sink, deps.Log), Admission: deps.Admission, Debits: deps.Debits, WorkflowRuns: deps.WorkflowRuns, WorkflowTools: deps.WorkflowTools,
-		Traces: deps.Traces, Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business, Resources: deps.Resources, Batches: deps.Batches, Resolver: deps.Resolver,
+		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business, Resources: deps.Resources, Batches: deps.Batches, Resolver: deps.Resolver,
 	}
 }
 

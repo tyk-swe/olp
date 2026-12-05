@@ -187,7 +187,7 @@ func (a *codeAttempt) observe(ctx context.Context, o codemode.Observation) {
 		a.warnLedger("code reference unavailable", err)
 	}
 	if a.end.status == http.StatusBadRequest && len(o.RejectionBody) > 0 && a.usesAnthropicBetas() && a.forwarder != nil && a.forwarder.cloak != nil {
-		a.forwarder.cloak.BetaGuard.RecordRefusal(a.upstreamKey(), a.end.status, o.RejectionBody)
+		a.forwarder.cloak.RecordBetaRefusal(a.upstreamKey(), a.end.status, o.RejectionBody)
 	}
 	classification, classified := a.observeCooldownClass(ctx, o)
 	switch {

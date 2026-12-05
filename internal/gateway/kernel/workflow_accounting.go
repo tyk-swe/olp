@@ -1,4 +1,4 @@
-package workflow
+package kernel
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 )
 
-func (e *Engine) SettleModelAttempt(ctx context.Context, envelope events.Envelope, onFailure func()) *fault.Error {
+func (e *workflowEngineState) SettleModelAttempt(ctx context.Context, envelope events.Envelope, onFailure func()) *fault.Error {
 	if e.SettleWorkflow == nil {
 		return e.settlementFailure(onFailure, fmt.Errorf("workflow settlement is unavailable"))
 	}
@@ -34,7 +34,7 @@ func (e *Engine) SettleModelAttempt(ctx context.Context, envelope events.Envelop
 	return nil
 }
 
-func (e *Engine) settlementFailure(onFailure func(), err error) *fault.Error {
+func (e *workflowEngineState) settlementFailure(onFailure func(), err error) *fault.Error {
 	if onFailure != nil {
 		onFailure()
 	}
@@ -44,7 +44,7 @@ func (e *Engine) settlementFailure(onFailure func(), err error) *fault.Error {
 	return fault.ServerError(http.StatusServiceUnavailable, "debit_ledger_unavailable", "The workflow model attempt could not be settled.")
 }
 
-func (e *Engine) AbandonDebit(ctx context.Context, id, claim string, dispatched bool, onFailure func()) *fault.Error {
+func (e *workflowEngineState) AbandonDebit(ctx context.Context, id, claim string, dispatched bool, onFailure func()) *fault.Error {
 	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	err := func() error {

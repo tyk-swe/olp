@@ -11,6 +11,13 @@ export function optionalDecimal(
   return { ok: true, value: decimal };
 }
 
+export function parseEffectiveIso(raw: string): Validation<string, never> {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime()))
+    return formProblem('Enter a valid effective date and time.');
+  return { ok: true, value: date.toISOString() };
+}
+
 const toolNamePattern = /^[a-z][a-z0-9_]{0,63}$/;
 
 export function toolNameText(value: string): Validation<string, never> {

@@ -1,10 +1,8 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import {
-    RoutingDecisions,
-    decisionRows
-  } from '#lib/features/routes/index.js';
+  import RoutingDecisions from '#lib/features/routes/RoutingDecisions.svelte';
+  import { decisionRows } from '#lib/features/routes/routingExplanation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import AudioTranslationPlayground from './AudioTranslationPlayground.svelte';
   import NativeOperationPlayground from './NativeOperationPlayground.svelte';

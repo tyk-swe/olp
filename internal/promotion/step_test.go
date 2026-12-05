@@ -13,7 +13,7 @@ import (
 func TestWithFieldPrefixPrefixesKeyAuthorityProblems(t *testing.T) {
 	t.Parallel()
 	badCost := "-5"
-	err := (&keyauthority.BudgetPolicy{DailyCostLimit: &badCost}).ValidateAndNormalize()
+	_, err := (&keyauthority.BudgetPolicy{DailyCostLimit: &badCost}).Normalized()
 	prefixed := promotion.WithFieldPrefix(err, "projects[0].budget")
 	got, known := httpkit.ProblemFor(prefixed)
 	if !known || got.Status != 422 || got.Code != "validation_failed" || got.Field != "projects[0].budget.daily_cost_limit" || got.Detail == "" {

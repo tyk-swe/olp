@@ -17,7 +17,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -25,21 +24,20 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-type WorkflowRunStore = workflow.RunStore
-type WorkflowToolRunner = workflow.ToolRunner
-type WorkflowTool = workflow.Tool
+type WorkflowRunStore = workflowRunStore
+type WorkflowToolRunner = workflowToolRunner
+type WorkflowTool = workflowTool
 
-func (s *Server) workflowEngine() *workflow.Engine {
+func (s *Server) workflowEngine() *workflowEngineState {
 	var session *debits.Session
 	var settle func(context.Context, *usage.Event, int) ([]limits.Snapshot, error)
 	if s.deps.Debits != nil {
 		session = s.deps.Debits.Session
 		settle = s.deps.Debits.SettleWorkflow
 	}
-	return &workflow.Engine{
+	return &workflowEngineState{
 		MaxBodyBytes:     s.Config.MaxBodyBytes,
 		MaxEventBytes:    s.Config.MaxEventBytes,
 		MaxResponseBytes: s.Config.MaxResponseBytes,
@@ -51,97 +49,6 @@ func (s *Server) workflowEngine() *workflow.Engine {
 		Log:              s.Log,
 		Now:              s.Now,
 	}
-}
-
-type workflowHost struct {
-	server *Server
-	call   *Call
-}
-
-func (s *Server) workflowHost(x *Call) workflowHost {
-	return workflowHost{server: s, call: x}
-}
-
-func (h workflowHost) Workflow() *workflow.Call          { return h.call.workflow }
-func (h workflowHost) SetWorkflow(wf *workflow.Call)     { h.call.workflow = wf }
-func (h workflowHost) Family() wire.Format               { return h.call.family }
-func (h workflowHost) Parsed() *wire.Request             { return h.call.generation.parsed }
-func (h workflowHost) SetParsed(req *wire.Request)       { h.call.generation.parsed = req }
-func (h workflowHost) SetEmit(fn func([]byte) error)     { h.call.generation.emit = fn }
-func (h workflowHost) Release() *release.Release         { return h.call.request.release }
-func (h workflowHost) Snapshot() *routing.View           { return h.call.Snapshot() }
-func (h workflowHost) Route() *routing.Route             { return h.call.Route }
-func (h workflowHost) Named() *routing.Route             { return h.call.named() }
-func (h workflowHost) Authority() keyauthority.Authority { return h.call.authority }
-func (h workflowHost) Attribution() map[string]string    { return h.call.attribution }
-func (h workflowHost) Toolsets() []string                { return h.call.generation.toolsets }
-func (h workflowHost) RunLimits() limits.WorkflowBounds  { return h.call.generation.runLimits }
-func (h workflowHost) SetRunLimits(bounds limits.WorkflowBounds) {
-	h.call.generation.runLimits = bounds
-}
-func (h workflowHost) CallerRunLimits() limits.WorkflowBounds {
-	return h.call.generation.callerRunLimits
-}
-func (h workflowHost) AccountingID() string                                  { return h.call.request.accountingID() }
-func (h workflowHost) StartedAt() time.Time                                  { return h.call.request.startedAt }
-func (h workflowHost) SettledCost() rates.Cost                               { return h.call.settledCost() }
-func (h workflowHost) GuardrailEngine() *guardrails.Engine                   { return h.call.guard.engine }
-func (h workflowHost) RecordGuardrailDecisions(v []guardrailpolicy.Evidence) { h.call.guard.record(v) }
-func (h workflowHost) GuardrailError(err error) *fault.Error                 { return guardrailError(err) }
-func (h workflowHost) RecoverySegments() []guardrails.Segment                { return h.call.workflowRecovery }
-func (h workflowHost) RecoveryCalls() []string                               { return h.call.workflowRecoveryCalls }
-func (h workflowHost) AddRecoveryCall(id string) {
-	h.call.workflowRecoveryCalls = append(h.call.workflowRecoveryCalls, id)
-}
-func (h workflowHost) SetRecoveryCalls(ids []string) { h.call.workflowRecoveryCalls = ids }
-
-func (h workflowHost) UpdateDeadline(deadline time.Time) {
-	if h.call.deadline.IsZero() || deadline.Before(h.call.deadline) {
-		h.call.deadline = deadline
-	}
-}
-
-func (h workflowHost) ModelCostKnown() bool {
-	_, known := h.call.responseCost()
-	return known
-}
-
-func (h workflowHost) HasUncertainFacts() bool {
-	return slices.ContainsFunc(h.call.facts, func(fact events.AttemptFact) bool {
-		return fact.BillingUncertain && !fact.UsageObserved
-	})
-}
-
-func (h workflowHost) ResponseMCPContractCertified() bool {
-	if len(h.call.facts) == 0 {
-		return false
-	}
-	provider, ok := h.call.Snapshot().FindProvider(h.call.facts[len(h.call.facts)-1].ProviderID)
-	return ok && workflow.ResponseMCPContractCertified(provider)
-}
-
-func (h workflowHost) CostBoundaries(authority keyauthority.Authority) keyauthority.CostBoundaries {
-	return h.call.AdmissionAuthority(authority).CostBoundaries(h.call.limitRoute())
-}
-
-func (h workflowHost) InspectGuardrailInput(ctx context.Context, doc oif.Document, recoverable bool) (oif.Document, []guardrails.Segment, error) {
-	if recoverable {
-		h.call.guard.ctx = ctx
-	}
-	return h.call.inspectGuardrailInputWithRecovery(ctx, doc, recoverable)
-}
-
-func (h workflowHost) Authorize(ctx context.Context, route *routing.Route, toolsetID string) (*keyauthority.Authority, *fault.Error) {
-	return h.server.workflowAuthority(ctx, h.call, route, toolsetID)
-}
-
-func (h workflowHost) ExecuteModelStep(ctx context.Context, parsed *wire.Request, current keyauthority.Authority) workflow.StepOutcome {
-	out := h.server.executeModelStep(ctx, h.call, parsed, current)
-	return workflow.StepOutcome{Completion: out.Completion, Approval: out.approval, Err: out.Err, Committed: out.Committed, Cancelled: out.Cancelled}
-}
-
-func (h workflowHost) RunPruningDecision(ctx context.Context, route *routing.Route, current keyauthority.Authority, policy guardrails.TypeSafePolicy, body []byte) ([]byte, *fault.Error) {
-	return h.server.runPruningDecision(ctx, h.call, route, current, policy, body)
 }
 
 func (s *Server) workflowAuthority(ctx context.Context, x *Call, route *routing.Route, toolsetID string) (*keyauthority.Authority, *fault.Error) {
@@ -165,11 +72,11 @@ func (s *Server) workflowAuthority(ctx context.Context, x *Call, route *routing.
 		return nil, fault.PermissionError("permission_denied", "This API key no longer permits the toolset.")
 	}
 	for _, tool := range x.workflow.Tools {
-		if tool.ToolsetID == "" && tool.Definition.Alias == workflow.RecoveryToolName {
+		if tool.ToolsetID == "" && tool.Definition.Alias == workflowRecoveryToolName {
 			continue
 		}
 		if err := s.deps.WorkflowTools.AuthorizeWorkflowTool(*authority, tool); err != nil {
-			return nil, workflow.Error(err)
+			return nil, workflowError(err)
 		}
 	}
 	return authority, nil
@@ -226,7 +133,7 @@ func (x *Call) workflowModelCost(attempt routing.Attempt) *fault.Error {
 	if x.unary == nil {
 		output = x.preparation().attemptEvidence(attempt).output
 	}
-	return workflow.ModelCost(x.workflow, x.generation.runLimits, x.Snapshot(), attempt, x.settledCost(), output, x.unary != nil)
+	return workflowModelCostLimit(x.workflow, x.generation.runLimits, x.Snapshot(), attempt, x.settledCost(), output, x.unary != nil)
 }
 
 func (s *Server) runPruningDecision(ctx context.Context, parent *Call, route *routing.Route, current keyauthority.Authority, policy guardrails.TypeSafePolicy, body []byte) ([]byte, *fault.Error) {
@@ -286,4 +193,40 @@ func requestMetadataForPruning(parent *Call, body []byte) request {
 		clientIP: parent.request.clientIP, startedAt: parent.request.startedAt, release: parent.request.release,
 		delegationAssertion: parent.request.delegationAssertion, callerCredential: parent.request.callerCredential,
 		body: &ingress.MeasuredBody{Decoded: int64(len(body))}}
+}
+
+func workflowStepOutcome(out *Outcome) workflowStepOutcomeResult {
+	return workflowStepOutcomeResult{Completion: out.Completion, Approval: out.approval, Err: out.Err, Committed: out.Committed, Cancelled: out.Cancelled}
+}
+
+func (x *Call) workflowModelCostKnown() bool {
+	_, known := x.responseCost()
+	return known
+}
+
+func (x *Call) workflowHasUncertainFacts() bool {
+	return slices.ContainsFunc(x.facts, func(fact events.AttemptFact) bool {
+		return fact.BillingUncertain && !fact.UsageObserved
+	})
+}
+
+func (x *Call) workflowResponseMCPContractCertified() bool {
+	if len(x.facts) == 0 {
+		return false
+	}
+	provider, ok := x.Snapshot().FindProvider(x.facts[len(x.facts)-1].ProviderID)
+	return ok && responseMCPContractCertified(provider)
+}
+
+func (x *Call) updateWorkflowDeadline(deadline time.Time) {
+	if x.deadline.IsZero() || deadline.Before(x.deadline) {
+		x.deadline = deadline
+	}
+}
+
+func (x *Call) inspectWorkflowGuardrailInput(ctx context.Context, doc oif.Document, recoverable bool) (oif.Document, []guardrails.Segment, error) {
+	if recoverable {
+		x.guard.ctx = ctx
+	}
+	return x.inspectGuardrailInputWithRecovery(ctx, doc, recoverable)
 }

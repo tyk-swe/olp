@@ -19,28 +19,28 @@ import (
 	"github.com/tyk-swe/olp/internal/management/contract"
 )
 
-type MeteringValue string
+type meteringKind string
 
 const (
-	MeterCharge       MeteringValue = "charge"
-	MeterCost         MeteringValue = "cost"
-	MeterInputTokens  MeteringValue = "input_tokens"
-	MeterOutputTokens MeteringValue = "output_tokens"
-	MeterTotalTokens  MeteringValue = "total_tokens"
-	MeterRequests     MeteringValue = "requests"
+	meterCharge       meteringKind = "charge"
+	meterCost         meteringKind = "cost"
+	meterInputTokens  meteringKind = "input_tokens"
+	meterOutputTokens meteringKind = "output_tokens"
+	meterTotalTokens  meteringKind = "total_tokens"
+	meterRequests     meteringKind = "requests"
 )
 
-func (v MeteringValue) valid() bool {
+func (v meteringKind) valid() bool {
 	switch v {
-	case MeterCharge, MeterCost, MeterInputTokens, MeterOutputTokens, MeterTotalTokens, MeterRequests:
+	case meterCharge, meterCost, meterInputTokens, meterOutputTokens, meterTotalTokens, meterRequests:
 		return true
 	}
 	return false
 }
 
-type StripeMeter struct {
+type stripeMeterSpec struct {
 	EventName   string            `json:"event_name"`
-	Value       MeteringValue     `json:"value"`
+	Value       meteringKind      `json:"value"`
 	Customers   map[string]string `json:"customers"`
 	CustomerKey string            `json:"customer_key"`
 	ValueKey    string            `json:"value_key"`
@@ -55,7 +55,7 @@ var (
 func parseStripeMeter(_ Type, settings json.RawMessage) (Spec, error) {
 	var input struct {
 		EventName   *string           `json:"event_name"`
-		Value       *MeteringValue    `json:"value"`
+		Value       *meteringKind     `json:"value"`
 		Customers   map[string]string `json:"customers"`
 		CustomerKey *string           `json:"customer_key"`
 		ValueKey    *string           `json:"value_key"`
@@ -66,7 +66,7 @@ func parseStripeMeter(_ Type, settings json.RawMessage) (Spec, error) {
 	if input.EventName == nil || !stripeEventName.MatchString(*input.EventName) {
 		return nil, problem.Invalid("settings.event_name", "event_name is required: 1 to 100 of letters, digits, underscore, dot, colon or dash")
 	}
-	spec := StripeMeter{EventName: *input.EventName, Value: MeterCharge, Customers: input.Customers, CustomerKey: "stripe_customer_id", ValueKey: "value"}
+	spec := stripeMeterSpec{EventName: *input.EventName, Value: meterCharge, Customers: input.Customers, CustomerKey: "stripe_customer_id", ValueKey: "value"}
 	if input.Value != nil {
 		if !input.Value.valid() {
 			return nil, problem.Invalid("settings.value", "value must be charge, cost, input_tokens, output_tokens, total_tokens or requests")
@@ -103,11 +103,11 @@ func parseStripeMeter(_ Type, settings json.RawMessage) (Spec, error) {
 }
 
 type stripeMeter struct {
-	spec   StripeMeter
+	spec   stripeMeterSpec
 	apiKey string
 }
 
-func (m StripeMeter) transport(raw []byte, strict bool) (transport, error) {
+func (m stripeMeterSpec) transport(raw []byte, strict bool) (transport, error) {
 	var credential struct {
 		APIKey string `json:"api_key"`
 	}
@@ -137,7 +137,7 @@ type meterReading struct {
 	value    decimal.Decimal
 }
 
-func (m StripeMeter) reading(record Record) (meterReading, error) {
+func (m stripeMeterSpec) reading(record Record) (meterReading, error) {
 	envelope, err := readEnvelope(record)
 	if err != nil {
 		return meterReading{}, sendError("endpoint", err)
@@ -198,7 +198,7 @@ func (m stripeMeter) send(ctx context.Context, s *Sender, target Target, endpoin
 	return sendError("status", fmt.Errorf("stripe meter answered %d", response.StatusCode))
 }
 
-func meteringValue(kind MeteringValue, data json.RawMessage) (decimal.Decimal, bool) {
+func meteringValue(kind meteringKind, data json.RawMessage) (decimal.Decimal, bool) {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return decimal.Zero, false
@@ -221,9 +221,9 @@ func meteringValue(kind MeteringValue, data json.RawMessage) (decimal.Decimal, b
 		return amount, err == nil
 	}
 	switch kind {
-	case MeterRequests:
+	case meterRequests:
 		return decimal.NewFromInt(1), true
-	case MeterTotalTokens:
+	case meterTotalTokens:
 		input, inputOK := field("input_tokens")
 		output, outputOK := field("output_tokens")
 		return input.Add(output), inputOK || outputOK

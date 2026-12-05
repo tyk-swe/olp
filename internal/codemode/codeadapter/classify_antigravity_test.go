@@ -49,19 +49,19 @@ func TestClassifyAntigravityQuotaAndCapacity(t *testing.T) {
 
 	quotaStamp := []byte(`{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"QUOTA_EXHAUSTED","metadata":{"quotaResetTimeStamp":"` + reset.Format(time.RFC3339) + `"}}]}}`)
 	got, ok := vendor.Classify(endpoint, 429, quotaStamp, http.Header{}, now)
-	if !ok || got.Class != codeadapter.CooldownQuota || got.Scope != codeadapter.ScopeCredential || got.Envelope != "antigravity_resource_exhausted" || !got.RetryAt.Equal(reset) || got.DeactivateCredential {
+	if !ok || got.Class != codemode.CooldownQuota || got.Scope != codeadapter.ScopeCredential || got.Envelope != "antigravity_resource_exhausted" || !got.RetryAt.Equal(reset) || got.DeactivateCredential {
 		t.Fatalf("Classify(quota stamp) = %+v, %v", got, ok)
 	}
 
 	retryDelay := []byte(`{"error":{"code":429,"message":"Rate limited","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"45s"},{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"RATE_LIMIT_EXCEEDED"}]}}`)
 	got, ok = vendor.Classify(endpoint, 429, retryDelay, http.Header{}, now)
-	if !ok || got.Class != codeadapter.CooldownRate || got.Scope != codeadapter.ScopeCredential || got.Envelope != "antigravity_rate_limit" || !got.RetryAt.Equal(now.Add(45*time.Second)) {
+	if !ok || got.Class != codemode.CooldownRate || got.Scope != codeadapter.ScopeCredential || got.Envelope != "antigravity_rate_limit" || !got.RetryAt.Equal(now.Add(45*time.Second)) {
 		t.Fatalf("Classify(rate delay) = %+v, %v", got, ok)
 	}
 
 	capacity := []byte(`{"error":{"code":429,"message":"No capacity","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"MODEL_CAPACITY_EXHAUSTED","metadata":{"quotaResetDelay":"30s"}}]}}`)
 	got, ok = vendor.Classify(endpoint, 429, capacity, http.Header{}, now)
-	if !ok || got.Class != codeadapter.CooldownCapacity || got.Scope != codeadapter.ScopeModel || got.Envelope != "antigravity_model_capacity" || !got.RetryAt.Equal(now.Add(30*time.Second)) {
+	if !ok || got.Class != codemode.CooldownCapacity || got.Scope != codeadapter.ScopeModel || got.Envelope != "antigravity_model_capacity" || !got.RetryAt.Equal(now.Add(30*time.Second)) {
 		t.Fatalf("Classify(capacity) = %+v, %v", got, ok)
 	}
 }

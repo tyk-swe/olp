@@ -19,7 +19,7 @@
   import AgentAuthorizationForm from './AgentAuthorizationForm.svelte';
   import GrantStanding from './GrantStanding.svelte';
   import GrantsServerAuthorization from './GrantsServerAuthorization.svelte';
-  import { getServer, listServers, saveServer } from './api';
+  import { getServer, listServers, saveServer } from './serverApi';
   import { listMCPGrants, revokeMCPGrant } from './grants/api';
   import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
   import { initialState, type Fields, type PageState } from './grantsState.js';

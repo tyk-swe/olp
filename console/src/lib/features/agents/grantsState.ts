@@ -1,4 +1,4 @@
-import type { MCPServer } from './api.js';
+import type { MCPServer } from './serverApi.js';
 
 export type Fields = {
   delegatedIssuer: string;

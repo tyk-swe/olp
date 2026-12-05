@@ -27,18 +27,18 @@ const (
 	maxExpiresIn = 10 * 365 * 24 * 60 * 60
 )
 
-func Store(ctx context.Context, tx pgx.Tx, a *access.Server, credentialID, digest, profileID string, grant abi.Grant) error {
+func Store(ctx context.Context, tx pgx.Tx, store access.SecretStore, credentialID, digest, profileID string, grant abi.Grant) error {
 	served, err := json.Marshal(connectors.GrantCredential{PluginDigest: digest, ProfileID: profileID, AccessToken: grant.AccessToken, Facts: grant.Facts})
 	if err != nil {
 		return err
 	}
-	if err = a.Keys.Store(ctx, tx, a.Installation, credentialID, secrets.ProviderCredential, served, nil); err != nil {
+	if err = store.Keys.Store(ctx, tx, store.Installation, credentialID, secrets.ProviderCredential, served, nil); err != nil {
 		return err
 	}
 	var refresh *string
 	if grant.RefreshToken != "" {
 		refresh = new(ids.New())
-		if err = a.Keys.Store(ctx, tx, a.Installation, *refresh, secrets.ProviderGrantRefresh, []byte(grant.RefreshToken), nil); err != nil {
+		if err = store.Keys.Store(ctx, tx, store.Installation, *refresh, secrets.ProviderGrantRefresh, []byte(grant.RefreshToken), nil); err != nil {
 			return err
 		}
 	}

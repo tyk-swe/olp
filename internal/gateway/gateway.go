@@ -25,9 +25,10 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/realtime"
 	"github.com/tyk-swe/olp/internal/gateway/surface/retained"
 	"github.com/tyk-swe/olp/internal/gateway/surface/retrieval"
+	"github.com/tyk-swe/olp/internal/gateway/traceingest"
 )
 
-func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, mediaDeps *media.Deps) {
+func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, mediaDeps *media.Deps, traces *traceingest.Store) {
 	catalog := models.New(models.Dependencies{
 		Gate:     k.Gate,
 		Begin:    k.BeginRelease,
@@ -35,7 +36,7 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, me
 		Workflow: k.WorkflowCapability,
 	})
 	geminiState := geministate.New(k, deps.Resources, deps.Staging, deps.Digester)
-	openai.Register(k, mux, deps, catalog)
+	openai.Register(k, mux, deps, catalog, traces)
 	anthropic.Register(k, mux, catalog)
 	gemini.Register(k, mux, catalog, geminiState.Actions())
 	native.Register(k, mux)

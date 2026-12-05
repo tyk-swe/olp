@@ -14,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -84,7 +83,7 @@ type callWork struct {
 	deadline           time.Time
 	authorize          func(*routing.Route) *fault.Error
 	historicalSnapshot *routing.View
-	workflow           *workflow.Call
+	workflow           *workflowCall
 	unary              *unaryCall
 	facts              []events.AttemptFact
 	callSemantics

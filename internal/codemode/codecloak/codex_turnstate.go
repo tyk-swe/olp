@@ -18,22 +18,22 @@ type turnStateRecord struct {
 	updatedAt time.Time
 }
 
-type TurnStateStore struct {
+type turnStateStore struct {
 	mu      sync.Mutex
 	now     func() time.Time
 	byTurn  map[string]turnStateRecord
 	byState map[string]turnStateRecord
 }
 
-func NewTurnStateStore() *TurnStateStore {
-	return &TurnStateStore{
+func newTurnStateStore() *turnStateStore {
+	return &turnStateStore{
 		now:     time.Now,
 		byTurn:  make(map[string]turnStateRecord),
 		byState: make(map[string]turnStateRecord),
 	}
 }
 
-func (s *TurnStateStore) Capture(accountID, sessionID string, headers http.Header) {
+func (s *turnStateStore) Capture(accountID, sessionID string, headers http.Header) {
 	if s == nil || headers == nil {
 		return
 	}
@@ -62,7 +62,7 @@ func (s *TurnStateStore) Capture(accountID, sessionID string, headers http.Heade
 	}
 }
 
-func (s *TurnStateStore) Get(accountID, sessionID string) string {
+func (s *turnStateStore) Get(accountID, sessionID string) string {
 	if s == nil {
 		return ""
 	}
@@ -85,7 +85,7 @@ func (s *TurnStateStore) Get(accountID, sessionID string) string {
 	return rec.state
 }
 
-func (s *TurnStateStore) BelongsToAccount(accountID, state string) bool {
+func (s *turnStateStore) BelongsToAccount(accountID, state string) bool {
 	if s == nil || accountID == "" || state == "" {
 		return false
 	}
@@ -100,14 +100,14 @@ func (s *TurnStateStore) BelongsToAccount(accountID, state string) bool {
 	return rec.accountID == accountID
 }
 
-func (s *TurnStateStore) clock() time.Time {
+func (s *turnStateStore) clock() time.Time {
 	if s.now != nil {
 		return s.now()
 	}
 	return time.Now()
 }
 
-func (s *TurnStateStore) evictLocked(now time.Time) {
+func (s *turnStateStore) evictLocked(now time.Time) {
 	for k, v := range s.byState {
 		if now.Sub(v.updatedAt) > turnStateTTL {
 			delete(s.byState, k)

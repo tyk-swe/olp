@@ -15,11 +15,9 @@
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { listOidcIdentities } from '#lib/domain/profile/api.js';
-  import {
-    beginIdentityReauthentication,
-    ReauthenticateDialog,
-    reauthenticateWithPassword
-  } from '#lib/features/identity/index.js';
+  import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
+  import ReauthenticateDialog from '#lib/features/identity/profile/ReauthenticateDialog.svelte';
+  import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import { agentKeys } from './agentKeys';
   import {
     listMCPExecutables,
@@ -28,7 +26,7 @@
     revokeMCPExecutable,
     needsReauthentication,
     type MCPExecutablePermission
-  } from './api';
+  } from './executables/api';
 
   const access = useRole();
   const canManage = $derived(access.allows('GET /api/v1/mcp-executables'));

@@ -1,6 +1,7 @@
 package codeadapter
 
 import (
+	"github.com/tyk-swe/olp/internal/codemode"
 	"net/http"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ func classifyAntigravity(_ Endpoint, status int, body []byte, headers http.Heade
 	reason, reset, hasReset := antigravityDetails(details, now)
 	if status == http.StatusForbidden && strings.EqualFold(rpcStatus, "PERMISSION_DENIED") && isAntigravityTOSViolation(reason, message) {
 		return Classification{
-			Class:                CooldownEntitlement,
+			Class:                codemode.CooldownEntitlement,
 			Scope:                ScopeCredential,
 			Envelope:             "antigravity_tos_violation",
 			SuppressFallback:     true,
@@ -31,17 +32,17 @@ func classifyAntigravity(_ Endpoint, status int, body []byte, headers http.Heade
 	}
 	if strings.EqualFold(reason, "MODEL_CAPACITY_EXHAUSTED") || strings.Contains(strings.ToLower(message), "model capacity") {
 		return Classification{
-			Class:    CooldownCapacity,
+			Class:    codemode.CooldownCapacity,
 			Scope:    ScopeModel,
 			RetryAt:  retryAtFrom(reset, hasReset, headers, now),
 			Envelope: "antigravity_model_capacity",
 		}, true
 	}
 	if strings.EqualFold(rpcStatus, "RESOURCE_EXHAUSTED") || strings.EqualFold(reason, "QUOTA_EXHAUSTED") || strings.EqualFold(reason, "RATE_LIMIT_EXCEEDED") {
-		class := CooldownQuota
+		class := codemode.CooldownQuota
 		envelope := "antigravity_resource_exhausted"
 		if strings.EqualFold(reason, "RATE_LIMIT_EXCEEDED") {
-			class = CooldownRate
+			class = codemode.CooldownRate
 			envelope = "antigravity_rate_limit"
 		}
 		return Classification{

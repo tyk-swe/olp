@@ -56,7 +56,8 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, 
 	if err := keyauthority.ValidateTemplateName(input.LimitTemplate); err != nil {
 		return keyInput{}, err
 	}
-	if err := input.RouteLimits.ValidateAndNormalize(); err != nil {
+	routeLimits, err := input.RouteLimits.Normalized()
+	if err != nil {
 		return keyInput{}, err
 	}
 	if err := input.RegionalLimits.Validate(); err != nil {
@@ -71,7 +72,8 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, 
 	if input.EndUserPolicy != nil && input.EndUserSource == nil {
 		return keyInput{}, problem.Invalid("end_user_source", "An end-user policy requires an identifier source.")
 	}
-	if err := input.EndUserPolicy.ValidateAndNormalize(); err != nil {
+	endUserPolicy, err := input.EndUserPolicy.Normalized()
+	if err != nil {
 		return keyInput{}, err
 	}
 	if input.EndUserSource != nil && *input.EndUserSource != "header" && *input.EndUserSource != "native" {
@@ -117,6 +119,8 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, 
 		return keyInput{}, problem.Invalid("expires_at", "Choose a future expiry.")
 	}
 	out := input
+	out.RouteLimits = routeLimits
+	out.EndUserPolicy = endUserPolicy
 	out.DailyCostLimit = normalizedLimits.DailyCostLimit
 	out.MonthlyCostLimit = normalizedLimits.MonthlyCostLimit
 	out.WeeklyCostLimit = normalizedLimits.WeeklyCostLimit

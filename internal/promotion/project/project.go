@@ -41,7 +41,10 @@ func Parse(document contract.ConfigurationDocument) ([]Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	normalized := promotion.Map(declared, Project.normalized)
+	normalized, err := promotion.TryMap(declared, Project.normalized)
+	if err != nil {
+		return nil, err
+	}
 	if err := validate(normalized, document.Routes); err != nil {
 		return nil, err
 	}
@@ -52,20 +55,44 @@ func Render(projects []Project) ([]contract.ConfigurationProjectEntry, error) {
 	return promotion.Convert[[]contract.ConfigurationProjectEntry](ptr.NonNil(slices.SortedFunc(slices.Values(projects), byName)))
 }
 
-func (p Project) normalized() Project {
+func (p Project) normalized() (Project, error) {
+	budget, err := p.Budget.Normalized()
+	if err != nil {
+		return Project{}, err
+	}
+	attributionBudgets, err := p.AttributionBudgets.Normalized()
+	if err != nil {
+		return Project{}, err
+	}
+	var templates *keyauthority.LimitTemplates
+	if p.Templates != nil {
+		normalized, err := p.Templates.Normalized()
+		if err != nil {
+			return Project{}, err
+		}
+		templates = &normalized
+	}
+	var endUserDefaults *keyauthority.AdmissionLimits
+	if p.EndUserDefaults != nil {
+		normalized, err := p.EndUserDefaults.Normalized()
+		if err != nil {
+			return Project{}, err
+		}
+		endUserDefaults = &normalized
+	}
 	return Project{
 		Name:                strings.TrimSpace(p.Name),
 		Organization:        promotion.Trimmed(p.Organization),
-		EndUserDefaults:     p.EndUserDefaults,
+		EndUserDefaults:     endUserDefaults,
 		EndUserTemplate:     p.EndUserTemplate,
 		Attribution:         p.Attribution,
 		RouteGroups:         sortedGroups(p.RouteGroups),
-		Budget:              keyauthority.NormalizedBudget(p.Budget),
-		Templates:           p.Templates,
-		AttributionBudgets:  p.AttributionBudgets,
+		Budget:              keyauthority.NormalizedBudget(budget),
+		Templates:           templates,
+		AttributionBudgets:  attributionBudgets,
 		PublicCatalog:       p.PublicCatalog,
 		PublicCatalogPrices: p.PublicCatalogPrices,
-	}
+	}, nil
 }
 
 func validate(projects []Project, routes []contract.ConfigurationRouteEntry) error {
@@ -86,17 +113,6 @@ func validate(projects []Project, routes []contract.ConfigurationRouteEntry) err
 }
 
 func (p Project) validate(routes []contract.ConfigurationRouteEntry) error {
-	if err := p.Budget.ValidateAndNormalize(); err != nil {
-		return err
-	}
-	if err := p.AttributionBudgets.ValidateAndNormalize(); err != nil {
-		return err
-	}
-	if p.Templates != nil {
-		if err := p.Templates.ValidateAndNormalize(); err != nil {
-			return err
-		}
-	}
 	if p.EndUserTemplate != nil && !routeidentity.ValidSlug(*p.EndUserTemplate) {
 		return problem.Invalid("end_user_limit_template", "Use a valid template name.")
 	}
@@ -108,13 +124,6 @@ func (p Project) validate(routes []contract.ConfigurationRouteEntry) error {
 	}
 	if p.Attribution != nil && p.Attribution.Validate() != nil {
 		return problem.Invalid("projects.attribution_policy", "Use at most four distinct valid attribution labels.")
-	}
-	if p.EndUserDefaults != nil {
-		normalized, err := p.EndUserDefaults.Normalized()
-		if err != nil {
-			return err
-		}
-		*p.EndUserDefaults = normalized
 	}
 	return nil
 }

@@ -25,7 +25,7 @@ func TestReadPagesResumesFromCheckpointWithoutDuplicates(t *testing.T) {
 		commits := 0
 		final, _, _, err := readPages(bytes.NewReader(body), from, "file-out", batches.PhaseOutput,
 			func(line []byte, _ int64) (batches.Result, error) {
-				return ParseLine(line, "/v1/chat/completions", false)
+				return parseLine(line, "/v1/chat/completions", false)
 			},
 			func(page []batches.Result, cursor batches.Cursor) error {
 				if commits == commitLimit {

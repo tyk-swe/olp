@@ -19,7 +19,7 @@ func TestRouteListNamesTheCurrentProviderOfEveryRoute(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	ownerID, projectID := keyOwner(t, pool)
-	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server) {
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&routes.Server{Access: server}).Register(mux)
 	})
 	current := map[string]string{"chat": "current-chat", "search": "current-search"}

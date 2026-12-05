@@ -18,16 +18,14 @@
     resetCursor
   } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-  import { collectCursorPages } from '#lib/management/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
-    listCodeAccounts,
+    listAllCodeAccounts,
     listCodeAttempts,
     listCodeBindings,
     listCodeDecisions,
     listCodeRefusals,
-    listCodeRoutes,
+    listAllCodeRoutes,
     listCodeTokenWindows,
     retireCodeBinding,
     type CodeAttemptsQuery,
@@ -107,24 +105,12 @@
   }));
   const accounts = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'activity-accounts'),
-    queryFn: ({ signal }) =>
-      collectCursorPages((cursor) =>
-        listCodeAccounts(
-          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-          signal
-        )
-      ),
+    queryFn: ({ signal }) => listAllCodeAccounts(projectId, signal),
     enabled: section.filters.account
   }));
   const refRoutes = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'activity-routes'),
-    queryFn: ({ signal }) =>
-      collectCursorPages((cursor) =>
-        listCodeRoutes(
-          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-          signal
-        )
-      ),
+    queryFn: ({ signal }) => listAllCodeRoutes(projectId, signal),
     enabled: section.filters.route
   }));
   const refKeys = createQuery(() => ({

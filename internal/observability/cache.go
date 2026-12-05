@@ -54,18 +54,18 @@ func (s snapshot[T]) attachFreshness(w http.ResponseWriter, now time.Time) {
 }
 
 type Cache struct {
-	readiness atomic.Pointer[snapshot[*Health]]
+	readiness atomic.Pointer[snapshot[*health]]
 	metrics   atomic.Pointer[snapshot[[]prometheus.Metric]]
 }
 
 func NewCache() *Cache {
 	c := &Cache{}
-	c.readiness.Store(&snapshot[*Health]{})
+	c.readiness.Store(&snapshot[*health]{})
 	c.metrics.Store(&snapshot[[]prometheus.Metric]{})
 	return c
 }
 
-func (c *Cache) readinessSnapshot() snapshot[*Health] { return *c.readiness.Load() }
+func (c *Cache) readinessSnapshot() snapshot[*health] { return *c.readiness.Load() }
 
 func (c *Cache) metricsSnapshot() snapshot[[]prometheus.Metric] { return *c.metrics.Load() }
 
@@ -101,7 +101,7 @@ func (c *Cache) Run(ctx context.Context, state *Sources, log *slog.Logger) {
 func (c *Cache) refreshReadiness(ctx context.Context, state *Sources, log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	health, err := CollectReadiness(ctx, state)
+	health, err := collectReadiness(ctx, state)
 	if err != nil {
 		log.Warn("observability readiness refresh failed", "error", err)
 	}
@@ -111,6 +111,6 @@ func (c *Cache) refreshReadiness(ctx context.Context, state *Sources, log *slog.
 func (c *Cache) refreshMetrics(ctx context.Context, state *Sources) {
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	metrics := CollectMetrics(ctx, state)
+	metrics := collectMetrics(ctx, state)
 	record(&c.metrics, metrics, ctx.Err())
 }

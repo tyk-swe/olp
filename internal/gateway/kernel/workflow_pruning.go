@@ -1,4 +1,4 @@
-package workflow
+package kernel
 
 import (
 	"context"
@@ -38,26 +38,26 @@ type pruningResponse struct {
 	} `json:"answers"`
 }
 
-func (e *Engine) pruneWorkflow(ctx context.Context, host Host, request *wire.Request) (*wire.Request, *fault.Error) {
-	if host.GuardrailEngine() == nil || host.Workflow() == nil {
+func (e *workflowEngineState) pruneWorkflow(ctx context.Context, s *Server, x *Call, request *wire.Request) (*wire.Request, *fault.Error) {
+	if x.guard.engine == nil || x.workflow == nil {
 		return request, nil
 	}
-	return e.pruneWorkflowPolicies(ctx, host, request, host.GuardrailEngine().TypeSafePolicies())
+	return e.pruneWorkflowPolicies(ctx, s, x, request, x.guard.engine.TypeSafePolicies())
 }
 
-func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, request *wire.Request, policies []guardrails.TypeSafePolicy) (*wire.Request, *fault.Error) {
+func (e *workflowEngineState) pruneWorkflowPolicies(ctx context.Context, s *Server, x *Call, request *wire.Request, policies []guardrails.TypeSafePolicy) (*wire.Request, *fault.Error) {
 	if len(policies) == 0 {
 		return request, nil
 	}
 	plan, err := protocols.PlanWorkflowPruning(request)
 	if err != nil {
-		return nil, host.GuardrailError(err)
+		return nil, guardrailError(err)
 	}
 	candidates := plan.Candidates()
 	if len(candidates) == 0 {
 		return request, nil
 	}
-	processed, system, problem := pruningInput(ctx, host, request)
+	processed, system, problem := pruningInput(ctx, s, x, request)
 	if problem != nil {
 		return nil, problem
 	}
@@ -66,17 +66,17 @@ func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, request *
 	}
 	processedPlan, err := protocols.PlanWorkflowPruning(processed)
 	if err != nil {
-		return nil, host.GuardrailError(err)
+		return nil, guardrailError(err)
 	}
 	processedCandidates := processedPlan.Candidates()
 	if len(processedCandidates) != len(candidates) {
-		return nil, host.GuardrailError(guardrails.ErrSurface)
+		return nil, guardrailError(guardrails.ErrSurface)
 	}
 	surface, err := guardrails.NativeSurface(processed.OIF().Document(), false)
 	if err != nil {
-		return nil, host.GuardrailError(err)
+		return nil, guardrailError(err)
 	}
-	recoveryCalls := host.RecoveryCalls()
+	recoveryCalls := x.workflowRecoveryCalls
 	indexes := slices.Collect(func(yield func(int) bool) {
 		for index, candidate := range candidates {
 			if !candidate.ContainsCallID(recoveryCalls) && !yield(index) {
@@ -103,7 +103,7 @@ func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, request *
 	defer cancel()
 	var selected []int
 	for start := 0; start < len(eligible); start += 256 {
-		batch, problem := e.typeSafeRelevance(pruneCtx, host, policies[0], processed, system, eligible[start:min(start+256, len(eligible))])
+		batch, problem := e.typeSafeRelevance(pruneCtx, s, x, policies[0], processed, system, eligible[start:min(start+256, len(eligible))])
 		if problem != nil {
 			return nil, problem
 		}
@@ -113,26 +113,26 @@ func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, request *
 	}
 	pruned, err := plan.Apply(selected)
 	if err != nil {
-		return nil, host.GuardrailError(err)
+		return nil, guardrailError(err)
 	}
-	return e.pruneWorkflowPolicies(ctx, host, pruned, policies[1:])
+	return e.pruneWorkflowPolicies(ctx, s, x, pruned, policies[1:])
 }
 
-func pruningInput(ctx context.Context, host Host, request *wire.Request) (*wire.Request, []string, *fault.Error) {
+func pruningInput(ctx context.Context, s *Server, x *Call, request *wire.Request) (*wire.Request, []string, *fault.Error) {
 	document := request.OIF().Document()
-	engine := host.GuardrailEngine()
+	engine := x.guard.engine
 	if interaction.CheckGuardrailCoverage(request.Family, document) != nil && !engine.OnlyTypeSafe() {
 		result, err := engine.Unavailable()
-		host.RecordGuardrailDecisions(result.Decisions)
-		return nil, nil, host.GuardrailError(err)
+		x.guard.record(result.Decisions)
+		return nil, nil, guardrailError(err)
 	}
 	surface, err := guardrails.NativeSurface(document, false)
 	if err != nil {
 		result, failure := engine.Unavailable()
-		host.RecordGuardrailDecisions(result.Decisions)
-		return nil, nil, host.GuardrailError(failure)
+		x.guard.record(result.Decisions)
+		return nil, nil, guardrailError(failure)
 	}
-	recoveryCalls := host.RecoveryCalls()
+	recoveryCalls := x.workflowRecoveryCalls
 	segments := slices.Clone(surface.Segments)
 	for index, segment := range segments {
 		if segment.Kind == guardrails.ToolResult && slices.Contains(recoveryCalls, segment.ToolCallID) {
@@ -141,15 +141,15 @@ func pruningInput(ctx context.Context, host Host, request *wire.Request) (*wire.
 	}
 	document, err = surface.Apply(segments)
 	if err != nil {
-		return nil, nil, host.GuardrailError(err)
+		return nil, nil, guardrailError(err)
 	}
-	document, segments, err = host.InspectGuardrailInput(ctx, document, false)
+	document, segments, err = x.inspectWorkflowGuardrailInput(ctx, document, false)
 	if err != nil {
-		return nil, nil, host.GuardrailError(err)
+		return nil, nil, guardrailError(err)
 	}
 	processed, err := wire.NewRequest(request.Family, request.Route, request.Stream, document)
 	if err != nil {
-		return nil, nil, host.GuardrailError(err)
+		return nil, nil, guardrailError(err)
 	}
 	system := slices.Collect(func(yield func(string) bool) {
 		for _, segment := range segments {
@@ -161,26 +161,26 @@ func pruningInput(ctx context.Context, host Host, request *wire.Request) (*wire.
 	return processed, system, nil
 }
 
-func (e *Engine) typeSafeRelevance(ctx context.Context, host Host, policy guardrails.TypeSafePolicy, request *wire.Request, system []string, candidates []relevanceExchange) ([]int, *fault.Error) {
-	route, ok := host.Release().Snapshot().FindRoute(policy.Config.Route)
+func (e *workflowEngineState) typeSafeRelevance(ctx context.Context, s *Server, x *Call, policy guardrails.TypeSafePolicy, request *wire.Request, system []string, candidates []relevanceExchange) ([]int, *fault.Error) {
+	route, ok := x.request.release.Snapshot().FindRoute(policy.Config.Route)
 	if !ok || !slices.Contains(route.Operations, "decision") {
-		return pruningSurfaceError(host, policy, guardrails.ErrSurface)
+		return pruningSurfaceError(s, x, policy, guardrails.ErrSurface)
 	}
-	current, problem := host.Authorize(ctx, &route, "")
+	current, problem := s.workflowAuthority(ctx, x, &route, "")
 	if problem != nil {
 		return nil, problem
 	}
 	body, err := buildPruningBody(route.Slug, request, system, candidates)
 	if err != nil {
-		return nil, host.GuardrailError(err)
+		return nil, guardrailError(err)
 	}
 	if len(body) > int(e.MaxBodyBytes) && len(candidates) > 1 {
 		middle := len(candidates) / 2
-		first, problem := e.typeSafeRelevance(ctx, host, policy, request, system, candidates[:middle])
+		first, problem := e.typeSafeRelevance(ctx, s, x, policy, request, system, candidates[:middle])
 		if problem != nil {
 			return nil, problem
 		}
-		second, problem := e.typeSafeRelevance(ctx, host, policy, request, system, candidates[middle:])
+		second, problem := e.typeSafeRelevance(ctx, s, x, policy, request, system, candidates[middle:])
 		if problem != nil {
 			return nil, problem
 		}
@@ -189,18 +189,18 @@ func (e *Engine) typeSafeRelevance(ctx context.Context, host Host, policy guardr
 		}
 		return first, nil
 	}
-	raw, problem := host.RunPruningDecision(ctx, &route, *current, policy, body)
+	raw, problem := s.runPruningDecision(ctx, x, &route, *current, policy, body)
 	if problem != nil || raw == nil {
 		return nil, problem
 	}
-	return parsePruningSelection(host, raw, len(candidates), policy)
+	return parsePruningSelection(s, x, raw, len(candidates), policy)
 }
 
-func pruningSurfaceError(host Host, policy guardrails.TypeSafePolicy, err error) ([]int, *fault.Error) {
+func pruningSurfaceError(s *Server, x *Call, policy guardrails.TypeSafePolicy, err error) ([]int, *fault.Error) {
 	if policy.Revision.OnError == guardrailpolicy.FailOpen {
 		return nil, nil
 	}
-	return nil, host.GuardrailError(err)
+	return nil, guardrailError(err)
 }
 
 func buildPruningBody(slug string, request *wire.Request, system []string, candidates []relevanceExchange) ([]byte, error) {
@@ -229,15 +229,15 @@ func buildPruningBody(slug string, request *wire.Request, system []string, candi
 	return json.Marshal(pruningRequest{Model: slug, State: string(state), Questions: questions})
 }
 
-func parsePruningSelection(host Host, raw []byte, count int, policy guardrails.TypeSafePolicy) ([]int, *fault.Error) {
+func parsePruningSelection(s *Server, x *Call, raw []byte, count int, policy guardrails.TypeSafePolicy) ([]int, *fault.Error) {
 	var decoded pruningResponse
 	if json.Unmarshal(raw, &decoded) != nil || len(decoded.Answers) != count {
-		return pruningSurfaceError(host, policy, guardrails.ErrSurface)
+		return pruningSurfaceError(s, x, policy, guardrails.ErrSurface)
 	}
 	for index := range count {
 		answer, exists := decoded.Answers[protocols.WorkflowExchangeName(index)]
 		if !exists || answer.Type != "noul" || answer.Noul == nil || *answer.Noul < 0 || *answer.Noul > 1 {
-			return pruningSurfaceError(host, policy, guardrails.ErrSurface)
+			return pruningSurfaceError(s, x, policy, guardrails.ErrSurface)
 		}
 	}
 	return slices.Collect(func(yield func(int) bool) {

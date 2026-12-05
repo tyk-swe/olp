@@ -159,7 +159,7 @@ func requestReports(t *testing.T, fixture usageFixture) func(string, string) (in
 		VALUES ($1,$2,'manager',$3)`, otherProject, otherUser, fixture.ownerID); err != nil {
 		t.Fatal(err)
 	}
-	owner := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server) {
+	owner := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&reports.API{Access: server}).Register(mux)
 	})
 	clients := map[string]*managementClient{

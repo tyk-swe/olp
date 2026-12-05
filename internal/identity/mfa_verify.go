@@ -92,7 +92,7 @@ func (s *mfaService) verifyTOTPProof(ctx context.Context, tx pgx.Tx, userID, cod
 	if err != nil {
 		return false, err
 	}
-	secret, err := s.access.Keys.Read(ctx, tx, s.access.Installation, id, secrets.MFATOTP)
+	secret, err := s.secrets.store.Keys.Read(ctx, tx, s.secrets.store.Installation, id, secrets.MFATOTP)
 	if err != nil {
 		return false, err
 	}
@@ -110,7 +110,7 @@ func (s *mfaService) verifyRecoveryProof(ctx context.Context, tx pgx.Tx, userID,
 	if !ok {
 		return false, nil
 	}
-	deleted, err := tx.Exec(ctx, "DELETE FROM olp.mfa_recovery_codes WHERE user_id=$1 AND digest=$2", userID, s.access.Auth.Digest(secrets.MFARecoveryDigest, userID+":"+code))
+	deleted, err := tx.Exec(ctx, "DELETE FROM olp.mfa_recovery_codes WHERE user_id=$1 AND digest=$2", userID, s.secrets.auth.Digest(secrets.MFARecoveryDigest, userID+":"+code))
 	return err == nil && deleted.RowsAffected() == 1, err
 }
 
@@ -142,7 +142,7 @@ func (s *mfaService) verifyWebAuthnProof(ctx context.Context, tx pgx.Tx, f mfaFl
 	if err != nil {
 		return false, err
 	}
-	if err := s.access.Keys.Store(ctx, tx, s.access.Installation, id, secrets.MFAWebAuthn, raw, nil); err != nil {
+	if err := s.secrets.store.Keys.Store(ctx, tx, s.secrets.store.Installation, id, secrets.MFAWebAuthn, raw, nil); err != nil {
 		return false, err
 	}
 	_, err = tx.Exec(ctx, "UPDATE olp.mfa_factors SET last_used_at=now() WHERE id=$1", id)
@@ -164,14 +164,14 @@ func (s *mfaService) mfaVerify(r *http.Request) (httpkit.Reply, error) {
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := admitAuth(s.access, r, "mfa_request", ""); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "mfa_request", ""); err != nil {
 		return httpkit.Reply{}, err
 	}
 	preflight, err := s.readMFAFlow(r, s.access.Pool, input.Challenge, false)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := admitAuth(s.access, r, "mfa_verify", preflight.UserID); err != nil {
+	if err := admitAuth(s.access, s.secrets.auth, r, "mfa_verify", preflight.UserID); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
@@ -229,7 +229,7 @@ func (s *mfaService) verifyTOTPEnrollment(ctx context.Context, tx pgx.Tx, f mfaF
 	if input.Method != "totp" || f.SecretID == nil {
 		return mfaVerification{}, nil
 	}
-	secret, err := s.access.Keys.Read(ctx, tx, s.access.Installation, *f.SecretID, secrets.MFATOTP)
+	secret, err := s.secrets.store.Keys.Read(ctx, tx, s.secrets.store.Installation, *f.SecretID, secrets.MFATOTP)
 	if err != nil {
 		return mfaVerification{}, err
 	}
@@ -362,7 +362,7 @@ func (s *mfaService) storeMFAFactorSecret(ctx context.Context, tx pgx.Tx, f mfaF
 		if err != nil {
 			return "", "", nil, err
 		}
-		if err := s.access.Keys.Store(ctx, tx, s.access.Installation, id, secrets.MFAWebAuthn, raw, nil); err != nil {
+		if err := s.secrets.store.Keys.Store(ctx, tx, s.secrets.store.Installation, id, secrets.MFAWebAuthn, raw, nil); err != nil {
 			return "", "", nil, err
 		}
 		return id, "webauthn", credential.ID, nil

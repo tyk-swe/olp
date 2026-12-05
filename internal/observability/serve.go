@@ -26,21 +26,21 @@ var (
 	metricsSnapshotFresh   = metric.Gauge("olp_observability_metrics_snapshot_fresh", "Whether the metrics snapshot is fresh.")
 )
 
-// Handler is the private observability listener. It has its own listener so a
+// handler is the private observability listener. It has its own listener so a
 // flooded public listener can never starve health checks.
-type Handler struct {
+type handler struct {
 	cache   *Cache
 	metrics http.Handler
 }
 
-func NewHandler(cache *Cache, live ...prometheus.Collector) (*Handler, error) {
+func NewHandler(cache *Cache, live ...prometheus.Collector) (*handler, error) {
 	registry := prometheus.NewRegistry()
 	for _, collector := range append([]prometheus.Collector{collectors.NewGoCollector(), cache.collector()}, live...) {
 		if err := registry.Register(collector); err != nil {
 			return nil, err
 		}
 	}
-	return &Handler{cache: cache, metrics: scrapeHandler(registry)}, nil
+	return &handler{cache: cache, metrics: scrapeHandler(registry)}, nil
 }
 
 func scrapeHandler(registry *prometheus.Registry) http.Handler {
@@ -82,7 +82,7 @@ func removeDurationExemplar(histogram *dto.Histogram) {
 	}
 }
 
-func (h *Handler) ServeMux() *http.ServeMux {
+func (h *handler) ServeMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", h.live)
 	mux.HandleFunc("GET /health/ready", h.ready)
@@ -90,11 +90,11 @@ func (h *Handler) ServeMux() *http.ServeMux {
 	return mux
 }
 
-func (h *Handler) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, LiveHealth())
+func (h *handler) live(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, liveHealth())
 }
 
-func (h *Handler) ready(w http.ResponseWriter, _ *http.Request) {
+func (h *handler) ready(w http.ResponseWriter, _ *http.Request) {
 	now := time.Now()
 	snapshot := h.cache.readinessSnapshot()
 	snapshot.attachFreshness(w, now)
@@ -106,12 +106,12 @@ func (h *Handler) ready(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, health)
 }
 
-func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request) {
+func (h *handler) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	h.cache.metricsSnapshot().attachFreshness(w, time.Now())
 	h.metrics.ServeHTTP(w, r)
 }
 
-func readyHealth(snapshot snapshot[*Health], now time.Time) (*Health, error) {
+func readyHealth(snapshot snapshot[*health], now time.Time) (*health, error) {
 	if snapshot.LastAttempt.IsZero() {
 		return nil, problem.Fail(http.StatusServiceUnavailable, "observability_snapshot_unavailable", "No readiness snapshot has been collected.")
 	}

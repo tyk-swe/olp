@@ -211,7 +211,7 @@ func (f *Forwarder) connectCodeWebSocket(w http.ResponseWriter, r *http.Request,
 			if sessionID == "" {
 				sessionID = connection.sessionID(r.Header)
 			}
-			f.cloak.TurnStates.Capture(connection.permit.Account.ID, sessionID, response.Header)
+			f.cloak.CaptureTurnState(connection.permit.Account.ID, sessionID, response.Header)
 		}
 		connection.response(r.Context(), response.StatusCode, response.Header)
 	}

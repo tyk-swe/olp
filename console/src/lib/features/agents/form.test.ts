@@ -9,7 +9,8 @@ import {
   toolPin,
   type ServerPricingForm
 } from './form';
-import type { MCPServer, Publication } from './api';
+import type { Publication } from './publicationApi';
+import type { MCPServer } from './serverApi';
 
 const id = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
 const server: MCPServer = {

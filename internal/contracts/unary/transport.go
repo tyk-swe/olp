@@ -56,19 +56,21 @@ func (p *Plan) PollLocation(submit string, header http.Header) (string, error) {
 }
 
 func (p *Plan) PollState(body []byte) (operations.PollState, error) {
-	if p.template.codec.Poll == nil {
+	transport, ok := p.template.codec.Transport.(operations.PollTransport)
+	if !ok || transport.Poll == nil {
 		return "", operations.Error("fidelity_protocol_violation", "/transport", "poll_reading", "The dialect has no polling reading.")
 	}
 	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: maxBodyBytes})
 	if err != nil {
 		return "", operations.Violation("/result", "Native result is malformed or exceeds its declared bounds.")
 	}
-	return p.template.codec.Poll(doc)
+	return transport.Poll(doc)
 }
 
 func (p *Plan) CancelPoll(pollURL string) (string, string, bool) {
-	if p.template.codec.CancelPoll == nil {
+	transport, ok := p.template.codec.Transport.(operations.PollTransport)
+	if !ok || transport.CancelPoll == nil {
 		return "", "", false
 	}
-	return p.template.codec.CancelPoll(pollURL)
+	return transport.CancelPoll(pollURL)
 }

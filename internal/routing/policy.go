@@ -190,7 +190,7 @@ var emptyPolicyDigest = func() string {
 	return hex.EncodeToString(hash[:])
 }()
 
-func ResolvePolicy(installation, route, key *Policy, requested *Preferences) (EffectivePolicy, error) {
+func resolvePolicy(installation, route, key *Policy, requested *Preferences) (EffectivePolicy, error) {
 	e := EffectivePolicy{Strategy: strategyWeighted, Allowed: strategies()}
 	if installation == nil && route == nil && key == nil && requested == nil {
 		e.Digest = emptyPolicyDigest

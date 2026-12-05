@@ -1,9 +1,7 @@
 import { isJsonObject, parseJson } from '#lib/editing/json.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
-import {
-  parseExternalReference,
-  type ExternalCredentialReference
-} from '#lib/features/providers/index.js';
+import { parseExternalReference } from '#lib/features/providers/externalReference.js';
+import type { ExternalCredentialReference } from '#lib/features/providers/credentials.js';
 import { errorMessage } from '#lib/management/http.js';
 import { isCodeBindings, type CodeBindings } from './api.js';
 

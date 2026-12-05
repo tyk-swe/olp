@@ -77,7 +77,7 @@ func (s *Server) credential(ctx context.Context, tx pgx.Tx, current *agentcontra
 			}
 			material := []byte(*entraSecret)
 			defer clear(material)
-			id, err := StoreEntraCredential(ctx, tx, s.access.Keys, s.access.Installation, d.ProjectID, material)
+			id, err := StoreEntraCredential(ctx, tx, s.secrets.Keys, s.secrets.Installation, d.ProjectID, material)
 			if err != nil {
 				return nil, err
 			}
@@ -105,7 +105,7 @@ func (s *Server) credential(ctx context.Context, tx pgx.Tx, current *agentcontra
 		return nil, problem.Invalid("credential", err.Error())
 	}
 	defer clear(material)
-	id, err := StoreCredential(ctx, tx, s.access.Keys, s.access.Installation, d.ProjectID, material)
+	id, err := StoreCredential(ctx, tx, s.secrets.Keys, s.secrets.Installation, d.ProjectID, material)
 	if err != nil {
 		return nil, err
 	}

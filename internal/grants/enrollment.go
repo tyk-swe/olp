@@ -71,8 +71,8 @@ func approved(manifest abi.Manifest, address string) bool {
 	return len(address) <= maxAddress && err == nil && (target.Scheme == "https" || target.Scheme == "http") && slices.Contains(manifest.Origins, connectors.Origin(target))
 }
 
-func (e Enrollment) Save(ctx context.Context, tx pgx.Tx, a *access.Server) error {
-	if err := a.Keys.Store(ctx, tx, a.Installation, e.ID, secrets.GrantEnrollment, []byte(e.session), &e.ExpiresAt); err != nil {
+func (e Enrollment) Save(ctx context.Context, tx pgx.Tx, store access.SecretStore) error {
+	if err := store.Keys.Store(ctx, tx, store.Installation, e.ID, secrets.GrantEnrollment, []byte(e.session), &e.ExpiresAt); err != nil {
 		return err
 	}
 	var interval *int64
@@ -85,7 +85,7 @@ func (e Enrollment) Save(ctx context.Context, tx pgx.Tx, a *access.Server) error
 	return err
 }
 
-func Claim(ctx context.Context, tx pgx.Tx, a *access.Server, providerID, id, principal string) (Enrollment, error) {
+func Claim(ctx context.Context, tx pgx.Tx, store access.SecretStore, providerID, id, principal string) (Enrollment, error) {
 	e := Enrollment{ID: id, ProviderID: providerID, StartedBy: principal}
 	err := tx.QueryRow(ctx, `UPDATE olp.grant_enrollments SET continued_at=now()
 		WHERE id=$1 AND provider_id=$2 AND started_by=$3 AND continued_at IS NULL AND expires_at>now() AND poll_interval IS NULL
@@ -97,7 +97,7 @@ func Claim(ctx context.Context, tx pgx.Tx, a *access.Server, providerID, id, pri
 	if err != nil {
 		return e, err
 	}
-	session, err := a.Keys.Read(ctx, tx, a.Installation, id, secrets.GrantEnrollment)
+	session, err := store.Keys.Read(ctx, tx, store.Installation, id, secrets.GrantEnrollment)
 	if err != nil {
 		return e, err
 	}

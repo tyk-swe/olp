@@ -50,6 +50,15 @@ func (m Management) fleetHealth() observability.FleetHealth {
 	return m.stores.shared.Fleet
 }
 
+func (m Management) installationSecrets() access.SecretStore {
+	return access.SecretStore{Installation: m.stores.installation, Keys: m.core.keys}
+}
+
+func publishRuntime(ctx context.Context, tx pgx.Tx, actor string) error {
+	_, err := release.Publish(ctx, tx, actor)
+	return err
+}
+
 func newManagement(startup context.Context, base foundation, served serving, documents signedDocuments) (Management, error) {
 	c, stores, core, log := base.config, base.stores, base.core, base.log
 	if err := access.PrepareInstallation(startup, stores.pool, stores.installation, core.auth, core.keys); err != nil {
@@ -58,16 +67,14 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	identityClient := egress.IdentityHTTPClient()
 	control := access.New(access.Config{
 		Pool: stores.pool, Installation: stores.installation, Origin: c.PublicOrigin, Auth: core.auth, Keys: core.keys, Egress: core.policy, Log: log,
-		OIDCClient: identityClient,
-		RuntimePublisher: func(ctx context.Context, tx pgx.Tx, actor string) error {
-			_, err := release.Publish(ctx, tx, actor)
-			return err
-		},
+		OIDCClient:         identityClient,
 		ConsumeRecent:      identity.ConsumeRecent,
 		ClientIP:           func(r *http.Request) string { return consumerauth.ClientIP(r, c.TrustedProxyCIDRs) },
 		LocalLoginDisabled: !c.LocalLoginEnabled, LimitsEnforced: stores.limiter != nil,
 	})
 	signIn := identity.New(control, identity.Config{
+		Secrets:                     access.SecretStore{Installation: stores.installation, Keys: core.keys},
+		Auth:                        core.auth,
 		Bootstrap:                   func() (string, bool) { return secrets.ReadBootstrapToken(c.BootstrapTokenFile) },
 		SeedSettings:                settings.SeedDefaults,
 		ManagementNetworkRestricted: len(c.ManagementAllowedCIDRs) != 0,

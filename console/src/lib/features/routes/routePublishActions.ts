@@ -1,4 +1,4 @@
-import { overviewKeys } from '#lib/features/overview/index.js';
+import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { nativeObject, parseNativeJSON } from '#lib/nativeJson.js';
 import { notify } from '#lib/components/toasts.svelte.js';

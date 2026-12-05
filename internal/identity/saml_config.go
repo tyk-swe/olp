@@ -194,7 +194,7 @@ func (s *samlService) samlProvider(r *http.Request, q database.Queryer, c samlCo
 	if err != nil {
 		return nil, m, err
 	}
-	raw, err := s.access.Keys.Read(r.Context(), q, s.access.Installation, c.ID, secrets.SAMLKey)
+	raw, err := s.secrets.store.Keys.Read(r.Context(), q, s.secrets.store.Installation, c.ID, secrets.SAMLKey)
 	if err != nil {
 		return nil, m, err
 	}
@@ -284,7 +284,7 @@ func (s *samlService) rotateSAMLSigningKey(ctx context.Context, tx pgx.Tx, confi
 		return "", err
 	}
 	defer clear(raw)
-	if err := s.access.Keys.Store(ctx, tx, s.access.Installation, configID, secrets.SAMLKey, raw, nil); err != nil {
+	if err := s.secrets.store.Keys.Store(ctx, tx, s.secrets.store.Installation, configID, secrets.SAMLKey, raw, nil); err != nil {
 		return "", err
 	}
 	return encodeSAMLCertificate(key.Certificate), nil
