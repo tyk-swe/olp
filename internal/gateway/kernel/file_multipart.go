@@ -40,6 +40,31 @@ func (s *Server) ParseMultipartForm(w http.ResponseWriter, r *http.Request, keyI
 	return form, nil
 }
 
+func (s *Server) writeMultipartFile(form *multipart.Writer, file *staging.Part) error {
+	opened, err := s.deps.Staging.Open(file.Handle)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errPinnedUploadRead, err)
+	}
+	defer func() { _ = opened.File.Close() }()
+	name := opened.Filename
+	if name == "" {
+		name = "upload"
+	}
+	header := textproto.MIMEHeader{}
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, stateQuote(name)))
+	contentType := opened.Artifact.ContentType
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	header.Set("Content-Type", contentType)
+	part, err := form.CreatePart(header)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(part, PinnedUploadSource{opened.File})
+	return err
+}
+
 func (s *Server) UploadMultipart(ctx context.Context, x *Call, p *Pin, endpoint, purpose string, extra map[string]string, file *staging.Part, fileFirst bool) (*PinnedResponse, *AttemptFailure) {
 	pipeR, pipeW := io.Pipe()
 	form := multipart.NewWriter(pipeW)
@@ -55,32 +80,8 @@ func (s *Server) UploadMultipart(ctx context.Context, x *Call, p *Pin, endpoint,
 			return err
 		}
 		defer panics.Recover(s.Log, "multipart upload", func(err error) { finishSend(failure(err)) })
-		writeFile := func() error {
-			opened, err := s.deps.Staging.Open(file.Handle)
-			if err != nil {
-				return fmt.Errorf("%w: %w", errPinnedUploadRead, err)
-			}
-			defer func() { _ = opened.File.Close() }()
-			name := opened.Filename
-			if name == "" {
-				name = "upload"
-			}
-			header := textproto.MIMEHeader{}
-			header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, stateQuote(name)))
-			contentType := opened.Artifact.ContentType
-			if contentType == "" {
-				contentType = "application/octet-stream"
-			}
-			header.Set("Content-Type", contentType)
-			part, err := form.CreatePart(header)
-			if err != nil {
-				return err
-			}
-			_, err = io.Copy(part, PinnedUploadSource{opened.File})
-			return err
-		}
 		if purpose != "" && fileFirst {
-			if err := writeFile(); err != nil {
+			if err := s.writeMultipartFile(form, file); err != nil {
 				finishSend(failure(err))
 				return
 			}
@@ -98,7 +99,7 @@ func (s *Server) UploadMultipart(ctx context.Context, x *Call, p *Pin, endpoint,
 			}
 		}
 		if purpose == "" || !fileFirst {
-			if err := writeFile(); err != nil {
+			if err := s.writeMultipartFile(form, file); err != nil {
 				finishSend(failure(err))
 				return
 			}
