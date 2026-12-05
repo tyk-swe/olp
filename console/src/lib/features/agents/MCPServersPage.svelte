@@ -16,21 +16,14 @@
   import MCPServerEditor from './MCPServerEditor.svelte';
   import MCPCatalogReview from './MCPCatalogReview.svelte';
   import MCPExecutables from './MCPExecutables.svelte';
-  import {
-    listServers,
-    getServer,
-    retireServer,
-    type MCPServer
-  } from './serverApi';
+  import { getServer, retireServer, type MCPServer } from './serverApi';
   import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
   import { transportLabels } from './serverDraft';
 
   const access = useRole();
   const client = useQueryClient();
-  const servers = createQuery(() => ({
-    queryKey: agentKeys.servers(),
-    queryFn: ({ signal }) => listServers(signal)
-  }));
+  const servers = createQuery(agentQueries.servers);
   const projects = createQuery(projectQueries.memberships);
   let selected = $state('');
   let editorVersion = $state(0);

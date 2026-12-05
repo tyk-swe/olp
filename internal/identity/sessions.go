@@ -181,16 +181,12 @@ func (s *sessionService) sessions(r *http.Request, p authz.Principal) (httpkit.R
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []sessionSummary{}
-	for rows.Next() {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sessionSummary, error) {
 		var item sessionSummary
-		if err := rows.Scan(&item.ID, &item.UserID, &item.Current, &item.ExpiresAt, &item.LastSeenAt, &item.BrowserHint, &item.CreatedAt); err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
+		err := row.Scan(&item.ID, &item.UserID, &item.Current, &item.ExpiresAt, &item.LastSeenAt, &item.BrowserHint, &item.CreatedAt)
+		return item, err
+	})
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(items, pagination, func(item sessionSummary) string { return item.ID }), nil
@@ -260,16 +256,12 @@ func (s *sessionService) profileBody(r *http.Request, q database.Queryer, p auth
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	projects := []projectOption{}
-	for rows.Next() {
+	projects, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (projectOption, error) {
 		var option projectOption
-		if err := rows.Scan(&option.ID, &option.Name, &option.Role); err != nil {
-			return httpkit.Reply{}, err
-		}
-		projects = append(projects, option)
-	}
-	if err := rows.Err(); err != nil {
+		err := row.Scan(&option.ID, &option.Name, &option.Role)
+		return option, err
+	})
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	body := profileResponse{

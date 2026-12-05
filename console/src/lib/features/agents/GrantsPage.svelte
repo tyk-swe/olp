@@ -15,11 +15,12 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
   import { agentKeys } from './agentKeys';
+  import { agentQueries } from './queries';
   import DelegationConsent from './DelegationConsent.svelte';
   import AgentAuthorizationForm from './AgentAuthorizationForm.svelte';
   import GrantStanding from './GrantStanding.svelte';
   import GrantsServerAuthorization from './GrantsServerAuthorization.svelte';
-  import { getServer, listServers, saveServer } from './serverApi';
+  import { getServer, saveServer } from './serverApi';
   import { listMCPGrants, revokeMCPGrant } from './grants/api';
   import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
   import { initialState, type Fields, type PageState } from './grantsState.js';
@@ -44,8 +45,7 @@
     queryFn: ({ signal }) => listMCPGrants(signal)
   }));
   const servers = createQuery(() => ({
-    queryKey: agentKeys.servers(),
-    queryFn: ({ signal }) => listServers(signal),
+    ...agentQueries.servers(),
     enabled: access.allows('GET /api/v1/mcp-servers')
   }));
   const agents = createQuery(() => ({

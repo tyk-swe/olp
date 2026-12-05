@@ -4,7 +4,6 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { getProvider } from '#lib/domain/providers/api.js';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -34,8 +33,7 @@
 
   const client = useQueryClient();
   const provider = createQuery(() => ({
-    queryKey: providerKeys.detail(providerId),
-    queryFn: ({ signal }) => getProvider(providerId, signal),
+    ...providerQueries.detail(providerId),
     enabled: !!providerId
   }));
   const kinds = createQuery(providerQueries.kinds);

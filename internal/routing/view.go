@@ -178,7 +178,6 @@ func (v *View) Historical(provider Provider, route Route) (*View, error) {
 type selectionSource interface {
 	lookupRoute(string) (Route, bool)
 	lookupProvider(string) (Provider, bool)
-	selectionPolicies(string) (*Policy, *Policy)
 	resolvePolicy(Route, string, *Preferences) (EffectivePolicy, error)
 }
 
@@ -190,14 +189,8 @@ func (s *Snapshot) lookupProvider(id string) (Provider, bool) {
 	provider, ok := s.Providers[id]
 	return provider, ok
 }
-func (s *Snapshot) selectionPolicies(key string) (*Policy, *Policy) {
-	return s.InstallationPolicy, s.KeyPolicies[key]
-}
 func (v *View) lookupRoute(slug string) (Route, bool)     { return v.snapshot.lookupRoute(slug) }
 func (v *View) lookupProvider(id string) (Provider, bool) { return v.snapshot.lookupProvider(id) }
-func (v *View) selectionPolicies(key string) (*Policy, *Policy) {
-	return v.snapshot.selectionPolicies(key)
-}
 func (v *View) resolvePolicy(route Route, keyID string, requested *Preferences) (EffectivePolicy, error) {
 	return v.snapshot.resolvePolicy(route, keyID, requested)
 }

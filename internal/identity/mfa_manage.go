@@ -103,16 +103,11 @@ func loadMFAFactors(ctx context.Context, q database.Queryer, userID string) ([]m
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	factors := []mfaFactorSummary{}
-	for rows.Next() {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (mfaFactorSummary, error) {
 		var factor mfaFactorSummary
-		if err := rows.Scan(&factor.ID, &factor.Kind, &factor.Name, &factor.CreatedAt, &factor.LastUsedAt); err != nil {
-			return nil, err
-		}
-		factors = append(factors, factor)
-	}
-	return factors, rows.Err()
+		err := row.Scan(&factor.ID, &factor.Kind, &factor.Name, &factor.CreatedAt, &factor.LastUsedAt)
+		return factor, err
+	})
 }
 
 func (s *mfaService) mfaManageChallenge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

@@ -4,11 +4,13 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -46,17 +48,7 @@ func (s *WorkflowStore) Prepare(ctx context.Context, authority keyauthority.Auth
 	if s == nil || s.pool == nil {
 		return "", debits.ErrAuthority
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	state, err := PrepareStepTx(ctx, tx, authority, intent, ordinal, owners)
-	if err != nil {
-		return "", err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", err
-	}
-	return state, nil
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (debits.State, error) {
+		return PrepareStepTx(ctx, tx, authority, intent, ordinal, owners)
+	})
 }

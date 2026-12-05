@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/jsonshape"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -38,7 +39,7 @@ func (t *streamTranslator) reasoningDelta(text string) error {
 func (t *streamTranslator) emitGeminiTextDelta(text string, thought bool) error {
 	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+len(text)+148)
 	out = append(out, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":"...)
-	out = appendJSONString(out, text)
+	out = jsonshape.AppendJSONString(out, text)
 	if thought {
 		out = append(out, ",\"thought\":true"...)
 	}

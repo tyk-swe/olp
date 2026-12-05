@@ -2,11 +2,8 @@ package quota
 
 import (
 	"context"
-	"maps"
 	"net/http"
-	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/keyauthority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -202,25 +199,9 @@ func collectCallerPendingOwners(authority *keyauthority.Authority, route string)
 
 func collectAggregateCostOwners(authority *keyauthority.Authority) []string {
 	var owners []string
-	for _, boundary := range [...]struct {
-		level, subject string
-		policy         *keyauthority.BudgetPolicy
-	}{
-		{"installation", authority.InstallationID, authority.InstallationBudget},
-		{"organization", ptr.Value(authority.OrganizationID), authority.OrganizationBudget},
-		{"project", ptr.Value(authority.ProjectID), authority.ProjectBudget},
-	} {
-		if boundary.policy.Limited() && boundary.subject != "" {
-			owners = append(owners, limits.AggregateBudgetID(boundary.level, boundary.subject))
-		}
-	}
-	if authority.ProjectID != nil {
-		labels := authority.BudgetAttribution()
-		for _, key := range slices.Sorted(maps.Keys(labels)) {
-			value := labels[key]
-			if policy, ok := authority.ProjectAttributionBudgets[key][value]; ok && policy.Limited() {
-				owners = append(owners, limits.AttributionBudgetID(*authority.ProjectID, key, value))
-			}
+	for _, boundary := range aggregateCostBoundaries(authority) {
+		if boundary.subject != "" {
+			owners = append(owners, boundary.owner)
 		}
 	}
 	return owners

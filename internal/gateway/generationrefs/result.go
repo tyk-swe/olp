@@ -75,20 +75,6 @@ func FrameHasReferenceCandidate(frame []byte) bool {
 	return len(payload) > 0 && payload[0] == '{' && hasResultReferenceCandidate(payload)
 }
 
-// ProjectResult overlays documented result references, including partial
-// stream items. It never interprets function arguments or tool output strings
-// as resource identifiers, and cannot adopt an unknown native object.
-func ProjectResult(source oif.Document, resolve Resolve) (oif.Document, error) {
-	changes, err := resolve.result(source.Root())
-	if err != nil {
-		return oif.Document{}, err
-	}
-	if len(changes) == 0 {
-		return source, nil
-	}
-	return oif.Apply(source, changes)
-}
-
 func ProjectBody(body []byte, limits oif.Limits, resolve Resolve) ([]byte, error) {
 	doc, err := oif.ParseJSON(body, limits)
 	if err != nil {

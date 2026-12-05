@@ -355,21 +355,28 @@ func (t *connectionTransport) checkRedirect(*http.Request, []*http.Request) erro
 	return ErrRedirect
 }
 
-func (t *connectionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func prepareProviderRequest(policy Policy, request *http.Request) (*http.Request, error) {
 	if request.URL == nil || request.URL.Opaque != "" || request.URL.Fragment != "" {
 		return nil, errors.New("provider request URL is invalid")
 	}
 	endpoint := *request.URL
 	endpoint.RawQuery = ""
 	endpoint.ForceQuery = false
-	if _, err := t.policy.ValidateEndpoint(endpoint.String()); err != nil {
+	if _, err := policy.ValidateEndpoint(endpoint.String()); err != nil {
 		return nil, err
 	}
 	// net/http deliberately detaches dial cancellation while retaining context
 	// values. Keep the original request context available to our connection
 	// establishment code so canceled provider work does not leave proxy/TLS
 	// negotiation running in the background.
-	request = request.WithContext(context.WithValue(request.Context(), connectionRequestContextKey{}, request.Context()))
+	return request.WithContext(context.WithValue(request.Context(), connectionRequestContextKey{}, request.Context())), nil
+}
+
+func (t *connectionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	request, err := prepareProviderRequest(t.policy, request)
+	if err != nil {
+		return nil, err
+	}
 	if t.retired.Load() {
 		request.Close = true
 	}

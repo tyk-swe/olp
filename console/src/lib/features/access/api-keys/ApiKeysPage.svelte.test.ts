@@ -596,14 +596,11 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
     findControl(editor.target, 'Model listing').click();
     findControl(editor.target, 'Allow provider-retained state').click();
     flushSync();
-    for (const [id, value] of [
-      ['rpm', '120'],
-      ['daily-budget', '25']
+    for (const [label, value] of [
+      ['Requests per minute', '120'],
+      ['Daily cost budget (optional)', '25']
     ] as const)
-      setFieldValue(
-        editor.target.querySelector<HTMLInputElement>(`#${id}`)!,
-        value
-      );
+      setFieldValue(findControl(editor.target, label), value);
     editor.submit();
 
     await eventually(() => expect(editor.patches).toHaveBeenCalledOnce());

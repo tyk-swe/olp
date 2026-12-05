@@ -134,11 +134,11 @@ func TestAResultShowsTheCallersOwnIdentifiersWhereverTheProviderNamedAResource(t
 		{"a citation without a file", `{"annotation":{"type":"file_citation","file_id":null}}`, `{"annotation":{"type":"file_citation","file_id":null}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			projected, err := generationrefs.ProjectResult(document(t, tc.body), owned)
+			projected, err := generationrefs.ProjectBody([]byte(tc.body), oif.Limits{MaxBytes: 1 << 16}, owned)
 			if err != nil {
 				t.Fatalf("refused: %v", err)
 			}
-			same(t, projected.Bytes(), tc.want)
+			same(t, projected, tc.want)
 		})
 	}
 }
@@ -159,7 +159,7 @@ func TestAResultIsRefusedWhenItNamesAResourceTheCallerDoesNotOwnOrAContainer(t *
 		{"a container call inside the response of an event", `{"response":{"output":[{"type":"code_interpreter_call"}]}}`, resources.ErrContract},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := generationrefs.ProjectResult(document(t, tc.body), owned); !errors.Is(err, tc.want) {
+			if _, err := generationrefs.ProjectBody([]byte(tc.body), oif.Limits{MaxBytes: 1 << 16}, owned); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
@@ -168,7 +168,7 @@ func TestAResultIsRefusedWhenItNamesAResourceTheCallerDoesNotOwnOrAContainer(t *
 
 func TestAResourceResolvedToNoIdentifierIsTreatedAsNotOwned(t *testing.T) {
 	unnamed := func(string, string) (string, error) { return "", nil }
-	if _, err := generationrefs.ProjectResult(document(t, `{"conversation":"provider-c"}`), unnamed); !errors.Is(err, resources.ErrNotFound) {
+	if _, err := generationrefs.ProjectBody([]byte(`{"conversation":"provider-c"}`), oif.Limits{MaxBytes: 1 << 16}, unnamed); !errors.Is(err, resources.ErrNotFound) {
 		t.Fatalf("result: got %v", err)
 	}
 	items := document(t, `{"data":[{"type":"message","content":[{"type":"input_file","file_id":"provider-f"}]}]}`)

@@ -67,6 +67,18 @@ func (r *priceRates) cost(u usage.AttemptUsage, startedAt time.Time, successful 
 
 type tokenCollector func(field string, tokens int64, rate *big.Int)
 
+type tokenShare struct {
+	tokens int64
+	chain  []rateField
+}
+
+func tokenCount(tokens *int64) int64 {
+	if tokens == nil {
+		return 0
+	}
+	return *tokens
+}
+
 func (r *priceRates) selectTier(input *int64) (*rateSet, *int64) {
 	if input == nil {
 		return &r.rateSet, nil
@@ -112,16 +124,10 @@ func inputSharesAbsent(u usage.AttemptUsage) bool {
 }
 
 func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*big.Int, bool) {
-	count := func(tokens *int64) int64 {
-		if tokens == nil {
-			return 0
-		}
-		return *tokens
-	}
-	cached, write, write5m, write1h := count(u.CachedInputTokens), count(u.CacheWriteInputTokens),
-		count(u.CacheWrite5MInputTokens), count(u.CacheWrite1HInputTokens)
-	audio, cachedAudio := count(u.AudioInputTokens), count(u.CachedAudioInputTokens)
-	image, cachedImage := count(u.ImageInputTokens), count(u.CachedImageInputTokens)
+	cached, write, write5m, write1h := tokenCount(u.CachedInputTokens), tokenCount(u.CacheWriteInputTokens),
+		tokenCount(u.CacheWrite5MInputTokens), tokenCount(u.CacheWrite1HInputTokens)
+	audio, cachedAudio := tokenCount(u.AudioInputTokens), tokenCount(u.CachedAudioInputTokens)
+	image, cachedImage := tokenCount(u.ImageInputTokens), tokenCount(u.CachedImageInputTokens)
 	remainder := func(total int64, shares ...int64) (int64, bool) {
 		left := total
 		for _, share := range shares {
@@ -140,11 +146,7 @@ func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*bi
 	if !audioOK || !imageOK || !cachedOK || !writeOK || !textOK {
 		return nil, false
 	}
-	var charge *big.Int
-	for _, share := range [...]struct {
-		tokens int64
-		chain  []rateField
-	}{
+	return s.chargeShares([]tokenShare{
 		{text, chainText},
 		{cachedText, chainCached},
 		{cachedAudio, chainCachedAudio},
@@ -154,7 +156,12 @@ func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*bi
 		{writeText, chainWrite},
 		{write5m, chainWrite5m},
 		{write1h, chainWrite1h},
-	} {
+	}, collect)
+}
+
+func (s *rateSet) chargeShares(shares []tokenShare, collect tokenCollector) (*big.Int, bool) {
+	charge := new(big.Int)
+	for _, share := range shares {
 		if share.tokens < 0 {
 			return nil, false
 		}
@@ -168,27 +175,13 @@ func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*bi
 		if collect != nil {
 			collect(field, share.tokens, rate)
 		}
-		term := new(big.Int).Mul(big.NewInt(share.tokens), rate)
-		if charge == nil {
-			charge = term
-		} else {
-			charge.Add(charge, term)
-		}
-	}
-	if charge == nil {
-		return new(big.Int), true
+		charge.Add(charge, new(big.Int).Mul(big.NewInt(share.tokens), rate))
 	}
 	return charge, true
 }
 
 func (s *rateSet) outputCharge(u usage.AttemptUsage, collect tokenCollector) (*big.Int, bool) {
-	count := func(tokens *int64) int64 {
-		if tokens == nil {
-			return 0
-		}
-		return *tokens
-	}
-	audio, image := count(u.AudioOutputTokens), count(u.ImageOutputTokens)
+	audio, image := tokenCount(u.AudioOutputTokens), tokenCount(u.ImageOutputTokens)
 	text := *u.OutputTokens
 	for _, share := range [...]int64{audio, image} {
 		if share < 0 || share > text {
@@ -196,39 +189,11 @@ func (s *rateSet) outputCharge(u usage.AttemptUsage, collect tokenCollector) (*b
 		}
 		text -= share
 	}
-	var charge *big.Int
-	for _, share := range [...]struct {
-		tokens int64
-		chain  []rateField
-	}{
+	return s.chargeShares([]tokenShare{
 		{text, chainOutput},
 		{audio, chainAudioOut},
 		{image, chainImageOut},
-	} {
-		if share.tokens < 0 {
-			return nil, false
-		}
-		if share.tokens == 0 {
-			continue
-		}
-		rate, field := s.firstRate(share.chain)
-		if rate == nil {
-			return nil, false
-		}
-		if collect != nil {
-			collect(field, share.tokens, rate)
-		}
-		term := new(big.Int).Mul(big.NewInt(share.tokens), rate)
-		if charge == nil {
-			charge = term
-		} else {
-			charge.Add(charge, term)
-		}
-	}
-	if charge == nil {
-		return new(big.Int), true
-	}
-	return charge, true
+	}, collect)
 }
 
 // quotient divides a charge in units of 10^-12 by a million the way PostgreSQL's

@@ -6,7 +6,7 @@ import (
 
 const hexDigits = "0123456789abcdef"
 
-func appendJSONString(dst []byte, s string) []byte {
+func AppendJSONString(dst []byte, s string) []byte {
 	dst = append(dst, '"')
 	start := 0
 	for i := 0; i < len(s); i++ {
@@ -88,7 +88,7 @@ func AppendSorted(out []byte, raw string, root oif.Value, replaceKey, replacemen
 				out = append(out, ',')
 			}
 			first = false
-			out = appendJSONString(out, replaceKey)
+			out = AppendJSONString(out, replaceKey)
 			out = append(out, ':')
 			out = append(out, replacement...)
 			inserted = true
@@ -110,7 +110,7 @@ func AppendSorted(out []byte, raw string, root oif.Value, replaceKey, replacemen
 		if !first {
 			out = append(out, ',')
 		}
-		out = appendJSONString(out, replaceKey)
+		out = AppendJSONString(out, replaceKey)
 		out = append(out, ':')
 		out = append(out, replacement...)
 	}

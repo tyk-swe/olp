@@ -1,11 +1,17 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import type { ApiKeyFormState } from './apiKeyPolicy.js';
   import type { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
   import { type listBudgetGroups } from '#lib/domain/budget-groups/api.js';
-  import { budgetStateNote, budgetWindowState } from './budgetPresentation.js';
+  import {
+    budgetStateNote,
+    budgetWindowState,
+    type ApiKeyBudget,
+    type BudgetState
+  } from './budgetPresentation.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
 
   let {
@@ -60,124 +66,67 @@
           All keys in the group share its cost budget and keep their own limits.
         </small>{/if}
     </div>
-    <div class="form-field">
-      <label for="daily-budget">Daily cost budget (optional)</label><input
-        id="daily-budget"
-        inputmode="decimal"
-        placeholder="10.00"
-        bind:value={form.dailyCostLimit}
-        disabled={!canManage}
-        aria-invalid={errors.dailyCostLimit ? 'true' : undefined}
-        aria-describedby={errors.dailyCostLimit
-          ? 'daily-budget-error'
-          : undefined}
-      />{#if errors.dailyCostLimit}<small
-          class="field-error"
-          id="daily-budget-error"
-        >
-          {errors.dailyCostLimit}
-        </small>{/if}
-    </div>
-    <div class="form-field">
-      <label for="weekly-budget">Weekly cost budget (optional)</label><input
-        id="weekly-budget"
-        inputmode="decimal"
-        placeholder="100.00"
-        bind:value={form.weeklyCostLimit}
-        disabled={!canManage}
-        aria-invalid={errors.weeklyCostLimit ? 'true' : undefined}
-        aria-describedby={errors.weeklyCostLimit
-          ? 'weekly-budget-error'
-          : undefined}
-      />{#if errors.weeklyCostLimit}<small
-          class="field-error"
-          id="weekly-budget-error"
-        >
-          {errors.weeklyCostLimit}
-        </small>{/if}
-    </div>
-    <div class="form-field">
-      <label for="monthly-budget">Monthly cost budget (optional)</label><input
-        id="monthly-budget"
-        inputmode="decimal"
-        placeholder="100.00"
-        bind:value={form.monthlyCostLimit}
-        disabled={!canManage}
-        aria-invalid={errors.monthlyCostLimit ? 'true' : undefined}
-        aria-describedby={errors.monthlyCostLimit
-          ? 'monthly-budget-error'
-          : undefined}
-      />{#if errors.monthlyCostLimit}<small
-          class="field-error"
-          id="monthly-budget-error"
-        >
-          {errors.monthlyCostLimit}
-        </small>{/if}
-    </div>
+    <InputField
+      label="Daily cost budget (optional)"
+      error={errors.dailyCostLimit}
+      inputmode="decimal"
+      placeholder="10.00"
+      bind:value={form.dailyCostLimit}
+      disabled={!canManage}
+    />
+    <InputField
+      label="Weekly cost budget (optional)"
+      error={errors.weeklyCostLimit}
+      inputmode="decimal"
+      placeholder="100.00"
+      bind:value={form.weeklyCostLimit}
+      disabled={!canManage}
+    />
+    <InputField
+      label="Monthly cost budget (optional)"
+      error={errors.monthlyCostLimit}
+      inputmode="decimal"
+      placeholder="100.00"
+      bind:value={form.monthlyCostLimit}
+      disabled={!canManage}
+    />
   </div>
+  {#snippet budgetWindow(
+    label: string,
+    window: ApiKeyBudget['daily'],
+    state: BudgetState
+  )}
+    {@const note = budgetStateNote(state)}
+    {@const limit = currentBudgetLimit(window)}
+    <div>
+      <span>{label} accrued / limit</span>
+      <strong class:danger-text={state === 'exhausted'}>
+        {formatBudget(window.accrued)} / {limit === null
+          ? 'No limit'
+          : formatBudget(limit)}
+      </strong>
+      <small>
+        Window ends (local time) {formatDate(window.window_ends_at)}
+      </small>
+      {#if note}<small class:danger-text={state === 'exhausted'}>
+          {note}
+        </small>{/if}
+    </div>
+  {/snippet}
+
   {#if editing && services.limitsEnforced}
     {@const daily = budgetWindowState(editing.budget, 'daily')}
     {@const monthly = budgetWindowState(editing.budget, 'monthly')}
-    {@const dailyNote = budgetStateNote(daily)}
-    {@const dailyLimit = currentBudgetLimit(editing.budget.daily)}
-    {@const monthlyNote = budgetStateNote(monthly)}
-    {@const monthlyLimit = currentBudgetLimit(editing.budget.monthly)}
     <div class="budget-detail" role="region" aria-label="Current spend budget">
-      <div>
-        <span>Daily accrued / limit</span>
-        <strong class:danger-text={daily === 'exhausted'}>
-          {formatBudget(editing.budget.daily.accrued)} / {dailyLimit === null
-            ? 'No limit'
-            : formatBudget(dailyLimit)}
-        </strong>
-        <small>
-          Window ends (local time) {formatDate(
-            editing.budget.daily.window_ends_at
-          )}
-        </small>
-        {#if dailyNote}<small class:danger-text={daily === 'exhausted'}>
-            {dailyNote}
-          </small>{/if}
-      </div>
-      {#if editing.budget.weekly}{@const weekly = budgetWindowState(
-          editing.budget,
-          'weekly'
-        )}{@const weeklyNote = budgetStateNote(weekly)}
-        {@const weeklyLimit = currentBudgetLimit(editing.budget.weekly)}
-        <div>
-          <span>Weekly accrued / limit</span>
-          <strong class:danger-text={weekly === 'exhausted'}>
-            {formatBudget(editing.budget.weekly.accrued)} / {weeklyLimit ===
-            null
-              ? 'No limit'
-              : formatBudget(weeklyLimit)}
-          </strong>
-          <small>
-            Window ends (local time) {formatDate(
-              editing.budget.weekly.window_ends_at
-            )}
-          </small>
-          {#if weeklyNote}<small class:danger-text={weekly === 'exhausted'}>
-              {weeklyNote}
-            </small>{/if}
-        </div>{/if}
-      <div>
-        <span>Monthly accrued / limit</span>
-        <strong class:danger-text={monthly === 'exhausted'}>
-          {formatBudget(editing.budget.monthly.accrued)} / {monthlyLimit ===
-          null
-            ? 'No limit'
-            : formatBudget(monthlyLimit)}
-        </strong>
-        <small>
-          Window ends (local time) {formatDate(
-            editing.budget.monthly.window_ends_at
-          )}
-        </small>
-        {#if monthlyNote}<small class:danger-text={monthly === 'exhausted'}>
-            {monthlyNote}
-          </small>{/if}
-      </div>
+      {@render budgetWindow('Daily', editing.budget.daily, daily)}
+      {#if editing.budget.weekly}
+        {@render budgetWindow(
+          'Weekly',
+          editing.budget.weekly,
+          budgetWindowState(editing.budget, 'weekly')
+        )}
+      {/if}
+      {@render budgetWindow('Monthly', editing.budget.monthly, monthly)}
       <div>
         <span>Unpriced attempts this budget month</span>
         <strong>{formatInteger(editing.budget.unpriced_attempts)}</strong>
