@@ -12,9 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
 
 type WorkflowApprovalCall struct {
@@ -72,60 +75,54 @@ func (s *WorkflowStore) Pause(ctx context.Context, authority keyauthority.Author
 	if !expires.After(now) {
 		return "", ErrApproval
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	var currency string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT btrim(currency) FROM olp.pricing_currency WHERE singleton),'USD')`).Scan(&currency); err != nil {
-		return "", err
-	}
-	principal := hex.EncodeToString(PrincipalDigest(s.auth, authority))
-	transcript := hex.EncodeToString(s.auth.Digest(secrets.ApprovalDigest, "workflow-transcript:"+string(request.Transcript)))
-	type approvalResult struct {
-		approval WorkflowApproval
-		err      error
-	}
-	results := slices.Collect(func(yield func(approvalResult) bool) {
-		for _, call := range request.Calls {
-			binding := ApprovalBinding{RunID: request.RunID, ToolsetID: call.ToolsetID, ToolsetRevisionID: call.ToolsetRevisionID, RouteRevisionID: request.RouteRevisionID, ToolAlias: call.ToolAlias, PrincipalDigest: principal, ArgumentDigest: hex.EncodeToString(s.auth.Digest(secrets.ToolInputDigest, string(call.Arguments))), TranscriptDigest: transcript, Currency: currency, MaxCost: call.MaxCost}
-			id, err := CreateApprovalTx(ctx, tx, s.auth, authority, binding, expires)
-			if !yield(approvalResult{approval: WorkflowApproval{CallID: call.CallID, ID: id, Binding: binding}, err: err}) || err != nil {
-				return
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (string, error) {
+		currency, err := pricebook.InstallationCurrency(ctx, tx)
+		if err != nil {
+			return "", err
+		}
+		principal := hex.EncodeToString(PrincipalDigest(s.auth, authority))
+		transcript := hex.EncodeToString(s.auth.Digest(secrets.ApprovalDigest, "workflow-transcript:"+string(request.Transcript)))
+		type approvalResult struct {
+			approval WorkflowApproval
+			err      error
+		}
+		results := slices.Collect(func(yield func(approvalResult) bool) {
+			for _, call := range request.Calls {
+				binding := ApprovalBinding{RunID: request.RunID, ToolsetID: call.ToolsetID, ToolsetRevisionID: call.ToolsetRevisionID, RouteRevisionID: request.RouteRevisionID, ToolAlias: call.ToolAlias, PrincipalDigest: principal, ArgumentDigest: hex.EncodeToString(s.auth.Digest(secrets.ToolInputDigest, string(call.Arguments))), TranscriptDigest: transcript, Currency: currency, MaxCost: call.MaxCost}
+				id, err := CreateApprovalTx(ctx, tx, s.auth, authority, binding, expires)
+				if !yield(approvalResult{approval: WorkflowApproval{CallID: call.CallID, ID: id, Binding: binding}, err: err}) || err != nil {
+					return
+				}
 			}
-		}
-	})
-	for _, result := range results {
-		if result.err != nil {
-			return "", result.err
-		}
-	}
-	approvals := slices.Collect(func(yield func(WorkflowApproval) bool) {
+		})
 		for _, result := range results {
-			if !yield(result.approval) {
-				return
+			if result.err != nil {
+				return "", result.err
 			}
 		}
+		approvals := slices.Collect(func(yield func(WorkflowApproval) bool) {
+			for _, result := range results {
+				if !yield(result.approval) {
+					return
+				}
+			}
+		})
+		continuation := WorkflowContinuation{RunID: request.RunID, RouteRevisionID: request.RouteRevisionID, StartOrdinal: request.StartOrdinal, State: request.State, Approvals: approvals, ExpiresAt: expires}
+		payload, err := json.Marshal(continuation)
+		if err != nil {
+			return "", err
+		}
+		id := approvals[0].ID
+		sealed, err := s.keys.Seal(s.installation, secrets.WorkflowContinuation, id, payload)
+		if err != nil {
+			return "", err
+		}
+		token := fmt.Sprintf("olpa_%d_%s_%s", s.keys.Active, id, base64.RawURLEncoding.EncodeToString(sealed))
+		if maxBytes <= 0 || len(token) > maxBytes {
+			return "", ErrApproval
+		}
+		return token, nil
 	})
-	continuation := WorkflowContinuation{RunID: request.RunID, RouteRevisionID: request.RouteRevisionID, StartOrdinal: request.StartOrdinal, State: request.State, Approvals: approvals, ExpiresAt: expires}
-	payload, err := json.Marshal(continuation)
-	if err != nil {
-		return "", err
-	}
-	id := approvals[0].ID
-	sealed, err := s.keys.Seal(s.installation, secrets.WorkflowContinuation, id, payload)
-	if err != nil {
-		return "", err
-	}
-	token := fmt.Sprintf("olpa_%d_%s_%s", s.keys.Active, id, base64.RawURLEncoding.EncodeToString(sealed))
-	if maxBytes <= 0 || len(token) > maxBytes {
-		return "", ErrApproval
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", err
-	}
-	return token, nil
 }
 
 func (s *WorkflowStore) Continue(ctx context.Context, authority keyauthority.Authority, token string, transcript json.RawMessage, arguments map[string]json.RawMessage, maxBytes int) (WorkflowContinuation, error) {
