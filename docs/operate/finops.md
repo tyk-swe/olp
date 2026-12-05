@@ -203,9 +203,7 @@ this cost basis. Such datasets have `DatasetInstanceComplete=false`, without
 fabricating rows or changing retained ledger totals. Increasing usage retention
 does not restore expired detail. New rollups track this separately for cost and
 charge. Complete cost-basis attempts preserved in the commitment ledger remain
-available, while charge-basis exports require raw facts. For hourly rows
-created before this tracking was introduced, detail availability is
-conservatively unknown. `commitment_totals.complete` continues to describe
+available, while charge-basis exports require raw facts. `commitment_totals.complete` continues to describe
 commitment reconciliation independently. This provenance applies when
 generating or restating a dataset, and existing exported artifacts are not
 rebuilt solely because raw detail expired. `metadata` follows FOCUS 1.4
@@ -602,9 +600,7 @@ uses), `invoiced_cost`, `capture_rate` and `unpriced_share`. The invoice total
 is null when the range has no coverage or includes a currency other than the
 report currency. Caller-paid and budget-exempt attempts are excluded from
 attributed cost. Hourly rollups keep the excluded attempt count and
-approximate priced and incomplete attempt counts. Rollups created before
-caller-paid status was recorded still use the budget-exempt request count
-and can include caller-paid spend.
+approximate priced and incomplete attempt counts.
 
 The exporter exposes process-local `olp_billing_imports_total{provider,outcome}`
 and `olp_billing_capture_rate{provider}` (for the last 7 closed covered days).

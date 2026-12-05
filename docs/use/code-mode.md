@@ -21,8 +21,8 @@ vendor acceptance and does not replace the qualification status in this guide.
 
 Code mode management, its durable ledger and raw transports are implemented.
 The fixture qualification gate installs lockfile-pinned official client versions
-from `tests/qualification/clients/package.json` (`@anthropic-ai/claude-code@2.1.330`,
-`@openai/codex@0.171.0` and `opencode-ai@1.19.6`) through
+from `tests/qualification/clients/package.json` (`@anthropic-ai/claude-code@2.1.332`,
+`@openai/codex@0.172.0` and `opencode-ai@1.19.6`) through
 `scripts/qualification-clients.sh` and runs one HTTP journey per client against
 controlled fixtures. Fixture qualification is not a release claim for a real
 ChatGPT, Claude, Antigravity, OpenCode Go or other coding-plan subscription.
@@ -843,7 +843,7 @@ the file by hand. Unsupported shapes, including inline OLP provider tables and
 custom keys in the OLP provider, are refused without writing.
 
 The fixture qualification gate installs the lockfile-pinned official Codex CLI
-(`@openai/codex@0.171.0` from `tests/qualification/clients/package.json`) and
+(`@openai/codex@0.172.0` from `tests/qualification/clients/package.json`) and
 runs one HTTP `responses` journey against a scripted upstream, while the
 `client-config` API response still reports `"client_version": "latest"`. This
 example shows the generated provider fragment rather than a real-account
@@ -888,7 +888,7 @@ qualified for disjoint-model pools.
 ### Claude Code
 
 The fixture qualification gate installs the lockfile-pinned official Claude Code
-CLI (`@anthropic-ai/claude-code@2.1.330` from
+CLI (`@anthropic-ai/claude-code@2.1.332` from
 `tests/qualification/clients/package.json`) and runs one HTTP `v1/messages`
 journey against a scripted upstream, while the `client-config` API response
 still reports `"client_version": "latest"`. OLP generates a POSIX shell file for

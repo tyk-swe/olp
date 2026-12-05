@@ -89,7 +89,7 @@ it, so a feature can own several top-level routes. The folders under
 | `resources`     | `/provider-resources`                                                                                           | Retained provider resources and retrieval bindings.                                                                                                                                              |
 | `routes`        | `/routes`, `/routes/templates`                                                                                  | Route drafts, route templates, activation, bulk creation from models, routing policy and inspection, with the route cache editor in `cache/`.                                                    |
 | `settings`      | `/settings`, `/settings/routing`                                                                                | Installation settings, default routing and the branding write, with declarative configuration in `configuration/`.                                                                               |
-| `usage`         | `/usage`, `/usage/routing`, `/usage/calculator`, `/requests`, `/pricing`                                        | Usage reports, routing savings, cost calculator, request records in `history/`, pricing, rate cards and reconciliation.                                                                          |
+| `usage`         | `/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`, `/requests`, `/pricing`               | Usage reports, routing savings, cost calculator, request records in `history/`, pricing, rate cards and reconciliation.                                                                          |
 
 Two pages sit under another feature's route section. `agents` renders
 `/budgets/exposure`, because the page lists agent exposure, and `identity`
@@ -132,7 +132,10 @@ inline `import('...')` types, in both `.ts` and `.svelte` files.
   parts beside it.
 - The `Idempotency-Key` and `If-Match` header names appear only in
   `src/lib/management/`.
-- A `.svelte` file has no `try` block. See "Writes" below.
+- A `.svelte` file has no `try` block and no `throw` statement. See "Writes" below.
+- Direct `authLifecycle.onPrincipalChange` subscriptions are forbidden outside `src/lib/editing/` and `src/lib/session/`.
+- Raw `<dialog>` elements are forbidden in features and components. Use the shared dialog primitives instead.
+- Feature folders do not expose `index.js` / `index.ts` barrel re-exports (`console/feature-boundary`).
 - Test files outside `tests/unit/support/eventually.ts` must use `eventually`
   from `#test/eventually.js` instead of `vi.waitFor` or `vi.waitUntil`, because
   Vitest's 50 ms polling interval slows down the console unit suite.
@@ -255,10 +258,13 @@ It is read only, so a component reports a refusal of its own through
 `action.check(formProblem(message))`.
 
 `FormField.svelte` renders a labelled control with its error and hands the
-control the `id` and ARIA attributes to spread. Set `novalidate` on the form so
-the browser does not report a second set of errors, give the form-level message
-`tabindex="-1"` and `data-error-summary`, and call `focusFormError(form)` after
-a failed check or write. `hasChanges(saved, draft)` tells the unsaved changes
+control the `id` and ARIA attributes to spread, while `InputField.svelte`,
+`SelectField.svelte` and `FormErrorSummary.svelte` wrap the common input,
+select and form-error patterns used by `SinkEditor.svelte`. Set `novalidate` on
+the form so the browser does not report a second set of errors, render form-level
+errors with `FormErrorSummary.svelte` (which provides `tabindex="-1"` and
+`data-error-summary`), and call `focusFormError(form)` after a failed check or
+write. `hasChanges(saved, draft)` tells the unsaved changes
 guard whether the draft differs from the saved record. A half typed
 `datetime-local` input reads as blank, so a form where blank has a meaning passes
 `holdsIncompleteDateTime(form)` from `src/lib/editing/dateInput.ts` to its

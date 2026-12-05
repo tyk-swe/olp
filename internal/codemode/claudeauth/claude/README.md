@@ -35,7 +35,7 @@ email addresses, plan labels, local claims and model calls do not establish it.
 Build from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildmode=c-shared -o claude.wasm ./internal/codemode/claudeauth/claude
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o claude.wasm ./internal/codemode/claudeauth/claude
 ```
 
 Install the WASM module through `POST /api/v1/plugins` with

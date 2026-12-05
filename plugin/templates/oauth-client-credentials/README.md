@@ -37,4 +37,4 @@ requires.
 Every origin the manifest lists is one OLP will let the plugin reach, so list
 only the API and the authorization server. Check that the upstream's terms allow
 a gateway to hold client credentials, and confirm what the token endpoint
-returns for a revoked client so you map it to `abi.CodeInvalidGrant`.
+returns for a revoked client so you map it to `plugin.CodeInvalidGrant`.

@@ -169,8 +169,8 @@ callers with the `guardrails` scope can invoke standalone evaluation at
 ## Agents, toolsets, prompts, MCP and workflows
 
 OLP governs agentic traffic through project-owned publications and certified
-upstream MCP servers. Operators register remote (`streamable_http` or legacy
-`sse`) or approved experimental `stdio` MCP servers, certify their immutable
+upstream MCP servers. Operators register remote (`streamable_http`) or approved experimental `stdio`
+MCP servers, certify their immutable
 tool catalogs, and compose certified tools into published toolsets alongside
 versioned prompts (with `staging` and `production` labels for expansion on
 transformed routes) and published A2A agents.
@@ -181,7 +181,7 @@ concurrency and run cost. Whenever the model invokes a tool whose classification
 is not `read_only`, OLP pauses the workflow and issues a sealed `olpa_`
 continuation token for explicit human approval through `olp_approval`.
 
-Published agents proxy A2A `0.3.0` and `1.0.0` traffic at `/a2a/{agent}` with
+Published agents proxy A2A `1.0.0` traffic at `/a2a/{agent}` with
 verified agent-card digests, background task monitoring and short-lived `olpt_`
 callback capability tokens restricted to the agent's pinned route and toolset
 revisions. OAuth-backed MCP servers and remote agents require per-user personal

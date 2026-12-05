@@ -10,7 +10,7 @@ are enforced separately by ESLint and documented in
 | Rule | Scope | Constraint |
 | --- | --- | --- |
 | `serving` | `internal/gateway/**` (non-test) | Denies `internal/access` and all of its subpackages so the gateway never depends on the management kit, principals or management HTTP helpers. Pass what a surface needs in through `cmd/olp`. |
-| `management` | `internal/access/**` (non-test) | Allows only `internal/access`, `internal/domain`, `internal/platform`, `internal/keyauthority` and `management` inside `internal/`, denying `internal/gateway` and all feature modules. Only `cmd/olp` wires serving, features and the management kit together. |
+| `management` | `internal/access/**` (non-test) | Allows only `internal/access`, `internal/domain`, `internal/platform`, `internal/keyauthority`, and the top-level `management` package, denying `internal/gateway` and all feature modules. Only `cmd/olp` wires serving, features and the management kit together. |
 | `domain` | `internal/domain/**` (non-test) | Allows only `internal/domain` inside `internal/`, and denies `net/http`, `database/sql`, `github.com/jackc/pgx` and `github.com/valkey-io`. Take values in as arguments and do I/O in the caller. |
 | `platform` | `internal/platform/**` (non-test) | Allows only `internal/platform` and `internal/domain` inside `internal/` so shared infrastructure never imports a feature. |
 

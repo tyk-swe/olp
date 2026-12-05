@@ -1,6 +1,6 @@
 # Amazon Bedrock connector
 
-The Bedrock connector reaches Amazon Bedrock through AWS SDK for Go v2 credential providers and SigV4 signing. Endpoint resolution is partition-aware, streaming responses use bounded event-stream decoding, and native `Converse`, `ConverseStream`, `CountTokens`, and foundation-model discovery use OLP's bounded HTTP transport. Model IDs and supported ARNs pass through unchanged.
+The Bedrock connector reaches Amazon Bedrock through AWS SDK for Go v2 credential providers and SigV4 signing. Every `bedrock` connection selects an explicit versioned profile at revision `1` (such as `bedrock-converse`, `bedrock-anthropic-invoke`, `bedrock-invoke`, `bedrock-knowledge-bases`, `bedrock-realtime`, or `bedrock-batch-inference`). Endpoint resolution is partition-aware, streaming responses use bounded event-stream decoding, and native `Converse`, `ConverseStream`, `CountTokens`, and foundation-model discovery use OLP's bounded HTTP transport. Model IDs and supported ARNs pass through unchanged.
 
 Two InvokeModel families also qualify by model prefix. Models matching `amazon.titan-embed-text-*` serve single-input embeddings, and models matching `amazon.titan-image-generator-*` serve `image_generation` with the `TEXT_IMAGE` task. Stability text-to-image models matching `stability.sd3-5-large-*`, `stability.stable-image-core-*`, or `stability.stable-image-ultra-*` also serve `image_generation`. They return one image per request, converting `1024x1024`, `1536x1024`, and `1024x1536` sizes to aspect ratios and accepting `png`, `jpeg`, or `webp` as `output_format`. A request refused by a Stability filter fails with `content_filter`. Both families normalize to the OpenAI surface described in the [compatibility matrix](../compatibility.md).
 
@@ -35,7 +35,7 @@ The `bedrock-batch-inference` profile is batch-only and leaves Converse generati
 
 Discovery requires `bedrock:ListFoundationModels`. Inference uses `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`, and `bedrock:CountTokens` when requested, plus `bedrock:InvokeModelWithBidirectionalStream` for `bedrock-realtime` and `polly:SynthesizeSpeech` for Amazon Polly speech. Scope IAM permissions to configured resources wherever AWS supports resource-level constraints.
 
-OLP owns retry and failover policy rather than creating an SDK inference client with a separate retry loop. Canonical connector calls enforce attempt, overall, and streaming-idle deadlines. Native Bedrock ingress pins one target and credential for the route deadline without cross-target failover. Response and event limits apply, and malformed responses fail explicitly.
+OLP owns retry and failover policy rather than creating an SDK inference client with a separate retry loop. Canonical connector calls and native Bedrock Converse routes (`/converse` and `/converse-stream`) run through the gateway kernel with attempt, overall, and streaming-idle deadlines plus normal cross-target failover. Native Bedrock Invoke routes (`/invoke` and `/invoke-with-response-stream`) pin one target and credential for the route deadline without cross-target failover. Response and event limits apply, and malformed responses fail explicitly.
 
 ## Testing
 

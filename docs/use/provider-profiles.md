@@ -19,14 +19,14 @@ Each built-in profile composition currently has OLP profile revision `1`. That r
 | `openai-chat`, `compatible-chat` | `openai`, `openai_compatible` | `/chat/completions` under the configured base |
 | `openai-responses`, `compatible-responses` | `openai`, `openai_compatible` | `/responses` under the configured base |
 | `anthropic-messages` | `anthropic` | `/messages`, Anthropic version `2023-06-01`, also serving `token_count`, `skill`, and `batch` |
-| `gemini-generation` | `gemini` | `/models/{model}:generateContent` or `:streamGenerateContent`, revision `v1beta`, also serving `token_count`, `embeddings`, `context_cache`, and `batch` |
+| `gemini-generation` | `gemini` | `/models/{model}:generateContent` or `:streamGenerateContent`, revision `v1beta`, also serving `token_count`, `embeddings`, `context_cache`, `batch`, `image_generation`, `speech`, and `transcription` |
 | `azure-legacy-chat` | `azure_openai` | `/openai/deployments/{deployment}/chat/completions` with a dated `api_version` |
 | `azure-legacy-responses` | `azure_openai` | `/openai/responses` with a dated `api_version` and deployment in the body |
 | `azure-v1-chat`, `azure-v1-responses` | `azure_openai` | `/openai/v1/chat/completions` or `/openai/v1/responses`, with no dated `api_version` |
-| `vertex-gemini` | `vertex_ai` | Configured project and location, Google publisher, and Gemini `v1` dialect, also serving `token_count`, `embeddings`, `fine_tuning`, and `image_generation` |
+| `vertex-gemini` | `vertex_ai` | Configured project and location, Google publisher, and Gemini `v1` dialect, also serving `token_count`, `embeddings`, `fine_tuning`, `image_generation`, `speech`, and `transcription` |
 | `vertex-anthropic` | `vertex_ai` | Anthropic publisher, `:rawPredict` and `:streamRawPredict`, body version `vertex-2023-10-16`, model selected in URL |
 | `vertex-openai` | `vertex_ai` | `/endpoints/openapi/chat/completions` under the configured project and location, with models named `publisher/model`, such as `google/gemini-3.8-flash` or `meta/llama-4-scout-17b-16e-instruct-maas` |
-| `bedrock-converse` | `bedrock` | `/model/{model}/converse` or `/converse-stream`, also serving `token_count`, `embeddings`, and `image_generation` |
+| `bedrock-converse` | `bedrock` | `/model/{model}/converse` or `/converse-stream`, also serving `token_count`, `embeddings`, `rerank`, `image_generation`, and `speech` |
 | `bedrock-anthropic-invoke` | `bedrock` | `/model/{model}/invoke` or `/invoke-with-response-stream`, body version `bedrock-2023-05-31`, serving `bedrock_invoke` and `generation` |
 | `bedrock-invoke` | `bedrock` | Qualified model-specific native Invoke surface (`bedrock_invoke`), with no generation or Chat fallback |
 | `sagemaker-openai-chat` | `sagemaker` | `/endpoints/{endpoint}[/inference-components/{component}]/openai/v1/chat/completions`, see [SageMaker AI](providers/sagemaker.md) |
@@ -213,7 +213,7 @@ Providers beyond the built-in profiles come from [provider plugins](plugins.md),
 
 First-party contract references consulted for these compositions include [OpenAI API migration](https://developers.openai.com/api/docs/guides/migrate-to-responses), [Azure API lifecycle](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle), [Anthropic versions](https://platform.claude.com/docs/en/api/versioning), [Claude on Vertex](https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai), [Bedrock Converse](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html), and [Bedrock Invoke](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html).
 
-A gateway using `OLP_CONNECTOR_CONFIG_FILE` without database decryption keys may supply `network_credential_file` beside `credential_file` in each mounted provider entry. A plugin provider mounts its static credential the same way, taking its profile from the plugin pinned by its published revision. The network file uses the same private JSON shape as the creation API, and its configured credential UUID must match the published provider's network reference because mounted files cannot create authority. For an explicit profile, the mounted configuration must match the published model-significant and network settings so that only secret material comes from the local file. Current revocation still applies, and mounted secrets are excluded from serialization and diagnostic formatting.
+A gateway using `OLP_CONNECTOR_CONFIG_FILE` without database decryption keys may supply `network_credential_file` beside `credential_file` in each mounted provider entry. A plugin provider mounts its static credential the same way, taking its profile from the plugin pinned by its published revision. The network file uses the same private JSON shape as the creation API, and its configured credential UUID must match the published provider's network reference because mounted files cannot create authority. The mounted configuration must match the published model-significant and network settings so that only secret material comes from the local file. Current revocation still applies, and mounted secrets are excluded from serialization and diagnostic formatting.
 
 ### Credential destination changes
 

@@ -113,10 +113,9 @@ beta travel with its header, and Anthropic's own
 [gateway guide](https://code.claude.com/docs/en/llm-gateway-protocol#feature-pass-through)
 notes that a gateway dropping one half produces `400` errors. OLP forwards
 `Anthropic-Beta` and its paired request fields unchanged on a strict route bound
-to the `anthropic-messages` profile, and on a transformed route to an automatic
-Anthropic provider or any profiled provider whose profile declares
-`Anthropic-Beta` as a semantic header (such as `anthropic-messages` or
-`vertex-anthropic`). Providers whose profiles do not declare `Anthropic-Beta`
+to the `anthropic-messages` profile, and on a transformed route to any provider
+whose profile declares `Anthropic-Beta` as a semantic header (such as
+`anthropic-messages` or `vertex-anthropic`). Providers whose profiles do not declare `Anthropic-Beta`
 (such as `bedrock-anthropic-invoke`) and translated non-Anthropic targets do not
 receive the header. Name a published route with `--model` or `ANTHROPIC_MODEL`.
 Claude Code may send background work to a Haiku model that the gateway does not

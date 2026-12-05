@@ -70,9 +70,10 @@ synthetic zero initializes a budget.
 Cost estimates use the pinned price list and planned token or media consumption.
 Holds lapse at route deadline plus five minutes and are retired in bounded
 pages, so stalled accounting can cause temporary refusals below displayed spend.
-Accrued balances are authoritative. `cost:pending` and `cost:expiry` are
-advisory, so damaged holds cannot block accounting, though losing them removes
-in-flight protection.
+Accrued balances are authoritative. Pending and expiry reservation keys
+(`{owner}:cost:pending` / `:cost:expiry` and `{owner}:charge:pending` /
+`:charge:expiry`) are advisory, so damaged holds cannot block accounting,
+though losing them removes in-flight protection.
 
 Unpriced attempts, attempts missing a rate, and price lists older than one
 minute reserve nothing. Most audio, media and lifecycle operations have no

@@ -6,7 +6,7 @@ The `azure_openai` provider kind speaks the OpenAI wire contract against an Azur
 | --- | --- | --- |
 | `azure-v1-chat` | `/openai/v1/chat/completions` | Resource origin or base ending in `/openai/v1`, no `api_version` |
 | `azure-v1-responses` | `/openai/v1/responses` | Resource origin or base ending in `/openai/v1`, no `api_version` |
-| `azure-legacy-chat` or Automatic | `/openai/deployments/{deployment}/{resource}?api-version={api_version}` | Resource origin, `deployment`, and dated `api_version` (`YYYY-MM-DD` or `YYYY-MM-DD-preview`) |
+| `azure-legacy-chat` | `/openai/deployments/{deployment}/{resource}?api-version={api_version}` | Resource origin, `deployment`, and dated `api_version` (`YYYY-MM-DD` or `YYYY-MM-DD-preview`) |
 | `azure-legacy-responses` | `/openai/responses?api-version={api_version}` | Resource origin and dated `api_version`, with the deployment named in the request body |
 
 The `azure-v1-chat` and `azure-v1-responses` profiles do not accept a dated `api_version`, `cloud_project`, or `cloud_region` field. They also serve Azure AI Foundry Models such as DeepSeek, Grok, and Llama deployments at `https://{resource}.services.ai.azure.com` with the deployment name as the model. See [provider profiles](../provider-profiles.md) for profile selection and strict-route rules.
@@ -19,7 +19,7 @@ The `azure-v1-chat` and `azure-v1-responses` profiles do not accept a dated `api
 | `azure_default` | No stored credential, using the ambient Azure identity chain (managed, workload, or local developer identity) |
 | `azure_client_secret` | Strict JSON containing only `tenant_id`, `client_id`, and `client_secret` |
 
-Microsoft Entra token scopes match the selected hosting profile. The `azure-v1-chat` and `azure-v1-responses` profiles request the `https://ai.azure.com/.default` scope. Legacy deployment profiles (`azure-legacy-chat`, `azure-legacy-responses`) and Automatic `azure_openai` connections request the `https://cognitiveservices.azure.com/.default` scope.
+Microsoft Entra token scopes match the selected hosting profile. The `azure-v1-chat` and `azure-v1-responses` profiles request the `https://ai.azure.com/.default` scope. Legacy deployment profiles (`azure-legacy-chat` and `azure-legacy-responses`) request the `https://cognitiveservices.azure.com/.default` scope.
 
 OLP caches Entra tokens against the connection fingerprint, refreshes them 30 seconds before expiry, and sends them in `Authorization: Bearer`. Token acquisition runs through a bounded authentication transport that permits only the Azure SDK's maintained identity endpoints, including Entra authority hosts and the link-local managed identity endpoint, while inference traffic follows the normal provider egress policy. Tokens and client secrets never appear in logs or diagnostics.
 

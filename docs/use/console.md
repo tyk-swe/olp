@@ -8,7 +8,7 @@ A sidebar on the left groups every page into five sections. **Build** holds Prov
 
 The console follows the light or dark appearance of the operating system. The theme toggle at the bottom of the sidebar switches between System, Light and Dark, and the browser remembers the choice. The sign-in, setup, error and public catalog pages offer the same toggle.
 
-Pages with several views show them as tabs, and every tab has its own address so a link or browser refresh returns to the same view. Breadcrumbs above the page title show where the page sits. The sidebar and tabs hide pages the signed-in member's role cannot open, and when no serving gateway is connected to the installation, navigation also hides gateway-dependent views while keeping control-plane views available.
+Pages with several views show them as tabs, and every tab has its own address so a link or browser refresh returns to the same view. Breadcrumbs above the page title show where the page sits. The sidebar and tabs hide pages the signed-in member's role cannot open.
 
 Press Ctrl+K, or Cmd+K on macOS, to open the command palette. It searches every page and tab the member can open and offers create actions such as adding a provider, creating a route, creating an API key, inviting a member or starting an investigation.
 
@@ -20,7 +20,7 @@ Many list editors open a side panel over the list so the list stays in place, wh
 
 ## Settings and your profile
 
-**Settings** (`/settings`) organizes installation-wide controls across five tabs. **General** (`/settings/general`) edits installation identity branding, `budgets.time_zone` and the Valkey outage policy (`limits.valkey_unavailable`). **Sign-in & security** (`/settings/security`) exposes owner-only switches for `auth.local_login_enabled` and `auth.mfa_required`. **Data retention** (`/settings/retention`) configures retention windows for audit records, request details and usage details. **Default routing** (`/settings/routing`) edits the installation-wide default routing policy once a gateway is connected. **Import & export** (`/settings/configuration`) runs configuration export, plan and apply.
+**Settings** (`/settings`) organizes installation-wide controls across five tabs. **General** (`/settings/general`) edits installation identity branding, `budgets.time_zone`, the Valkey outage policy (`limits.valkey_unavailable`), `trace_url_template` and `guardrails.stream_window_bytes`. **Sign-in & security** (`/settings/security`) exposes owner-only switches for `auth.local_login_enabled` and `auth.mfa_required`. **Data retention** (`/settings/retention`) configures retention windows for audit records, request details and usage details. **Default routing** (`/settings/routing`) edits the installation-wide default routing policy. **Import & export** (`/settings/configuration`) runs configuration export, plan and apply.
 
 **Your profile** (`/settings/profile`) manages the signed-in member's display name, local password, linked OIDC and SAML identities, personal active sessions and local MFA factors (one TOTP authenticator app and WebAuthn security keys). Sensitive account and security changes trigger an identity confirmation prompt requiring the current password, linked identity-provider reauthentication or an enrolled MFA factor before the write proceeds.
 

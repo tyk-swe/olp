@@ -33,7 +33,7 @@ Code and OpenAI-compatible endpoints.
 Build the confined plugin from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildmode=c-shared -o qwen-token-plan.wasm ./internal/codemode/codeplans/qwen-token-plan
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o qwen-token-plan.wasm ./internal/codemode/codeplans/qwen-token-plan
 ```
 
 Install it through `POST /api/v1/plugins` with `Content-Type: application/wasm`,
@@ -82,7 +82,12 @@ Code `insufficient_quota` with message
 `"Your token-plan quota has been exhausted."` sets a credential-scoped `quota`
 cooldown. Code `Throttling.RateQuota` with a message starting with
 `"Requests rate limit exceeded"` sets a credential-scoped `rate` cooldown.
-Deadlines honor a single valid `Retry-After` header or fall back to one minute.
+Code `Throttling.AllocationQuota` or `insufficient_quota` with a message
+starting with `"Allocated quota exceeded"` sets a credential-scoped
+`concurrency` cooldown with a two-second default backoff and in-place retry
+eligibility.
+Deadlines honor a single valid `Retry-After` header or fall back to one minute
+(two seconds for `concurrency`).
 When `cycle_anchor` is set on the account, an `insufficient_quota` cooldown
 extends its deadline to the next monthly UTC reset whenever that date is later
 than the header or fallback deadline. These cooldown envelopes do not prove

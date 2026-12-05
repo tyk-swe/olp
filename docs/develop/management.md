@@ -65,8 +65,8 @@ new values. `mcp/upstream` owns connections and catalog certification, using the
 same tool-schema compiler as routing snapshots.
 
 The `mcp` executor owns authorization, guardrails, reservation, dispatch and
-settlement through constructor-injected dependencies. JSON, Streamable HTTP,
-legacy SSE and workflow adapters translate explicit execution outcomes into
+settlement through constructor-injected dependencies. JSON, Streamable HTTP
+and workflow adapters translate explicit execution outcomes into
 their response contracts. `mcp/accounting` owns durable accounting and recovery,
 while `mcp/sessions` owns session identity, capacity, expiry and Valkey
 persistence. `mcp/messages` supplies bounded JSON-RPC handling with raw request

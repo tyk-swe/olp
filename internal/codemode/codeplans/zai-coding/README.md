@@ -37,7 +37,7 @@ other tools and the restriction to officially supported tools.
 Build the confined plugin from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildmode=c-shared -o zai-coding.wasm ./internal/codemode/codeplans/zai-coding
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o zai-coding.wasm ./internal/codemode/codeplans/zai-coding
 ```
 
 Install it through `POST /api/v1/plugins` with `Content-Type: application/wasm`,

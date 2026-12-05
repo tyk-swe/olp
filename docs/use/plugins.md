@@ -22,7 +22,7 @@ OLP stores the module by the SHA-256 digest of its bytes, which identifies the p
 | `plugin_dialect_unknown` | A declared profile names a dialect plugin profiles cannot serve, such as `manifest.profiles[0].dialect`. |
 | `plugin_timed_out`, `plugin_failed` | The module exceeded its time limit, or trapped, exited or exhausted its memory while starting or reporting its manifest. |
 
-Uploading a compatible digest that is already installed changes nothing and returns it. An incompatible build returns `plugin_abi_unsupported` even if it is already installed. Several digests of the same plugin (the manifest `name`) may be installed side by side, so a new build can be installed and reviewed before anything moves to it.
+Uploading a digest that is already installed changes nothing and returns the existing plugin record. Several digests of the same plugin (the manifest `name`) may be installed side by side, so a new build can be installed and reviewed before anything moves to it.
 
 ## Reviewing and approving
 
