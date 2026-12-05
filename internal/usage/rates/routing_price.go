@@ -35,14 +35,7 @@ func (p *RoutingPrice) CostBound(input, output int64, generation bool, at time.T
 	if p == nil {
 		return Cost{}, false
 	}
-	return p.costBound(input, output, generation, discount, p.rates.windowAt(at))
-}
-
-func (p *RoutingPrice) maximumWindowCostBound(input, output int64, discount *RoutingDiscount) (Cost, bool) {
-	if p == nil {
-		return Cost{}, false
-	}
-	return p.costBound(input, output, true, discount, p.rates.maximumWindow())
+	return p.costBoundThroughTiers(input, output, generation, discount, p.rates.windowAt(at), p.rates.tiers)
 }
 
 func (p *RoutingPrice) costBound(input, output int64, generation bool, discount *RoutingDiscount, window *big.Int) (Cost, bool) {
@@ -163,7 +156,7 @@ func (p *RoutingPrice) WorkflowModelCostBound(input, output int64, discount *Rou
 			return Cost{}, false
 		}
 	}
-	return workflowModelCostThroughTiers(p, discount, input, output, p.Tiers)
+	return p.costBoundThroughTiers(input, output, true, discount, p.rates.maximumWindow(), p.rates.tiers)
 }
 
 type RoutingPrice struct {

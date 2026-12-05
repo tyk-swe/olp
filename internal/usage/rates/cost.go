@@ -326,23 +326,17 @@ func ceilPerMillion(tokens int64, rate *big.Int) *big.Int {
 	return charge.Quo(charge, perMillion)
 }
 
-func workflowModelCostThroughTiers(price *RoutingPrice, discount *RoutingDiscount, input, output int64, tiers []PriceTier) (Cost, bool) {
+func (p *RoutingPrice) costBoundThroughTiers(input, output int64, generation bool, discount *RoutingDiscount, window *big.Int, tiers []parsedTier) (Cost, bool) {
 	if len(tiers) == 0 {
-		return price.maximumWindowCostBound(input, output, discount)
+		return p.costBound(input, output, generation, discount, window)
 	}
-	bound, ok := workflowModelCostThroughTiers(price, discount, input, output, tiers[1:])
-	if !ok {
-		return Cost{}, false
+	bound, ok := p.costBoundThroughTiers(input, output, generation, discount, window, tiers[1:])
+	if !ok || tiers[0].above >= input {
+		return bound, ok
 	}
-	if tiers[0].AboveInputTokens >= input {
-		return bound, true
-	}
-	prior, ok := price.maximumWindowCostBound(tiers[0].AboveInputTokens, output, discount)
-	if !ok {
-		return Cost{}, false
-	}
-	if prior.Cmp(bound) > 0 {
-		return prior, true
+	prior, ok := p.costBound(tiers[0].above, output, generation, discount, window)
+	if !ok || prior.Cmp(bound) > 0 {
+		return prior, ok
 	}
 	return bound, true
 }

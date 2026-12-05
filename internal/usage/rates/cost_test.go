@@ -285,20 +285,21 @@ func TestCostBoundWithComponents(t *testing.T) {
 	}
 }
 
-func TestWorkflowModelCostBoundCoversEveryApplicableTierAndWindow(t *testing.T) {
+func TestCostBoundsCoverEveryApplicableTierAndWindow(t *testing.T) {
 	t.Parallel()
 	discount, err := NewRoutingDiscount(RoutingDiscount{Multiplier: "0.5"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	startedAt := time.Date(2025, 6, 2, 10, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
-		name, toolFee string
-		input         int64
-		want          string
+		name, toolFee             string
+		input                     int64
+		wantWorkflow, wantRequest string
 	}{
-		{"middle tier at peak pricing", "0", 300_000, "12.3"},
-		{"higher tiers outside the input limit", "0", 100_000, "0.45"},
-		{"tool fee without a call limit", "0.01", 300_000, ""},
+		{"middle tier is most expensive", "0", 300_000, "12.3", "6.15"},
+		{"higher tiers outside the input limit", "0", 100_000, "0.45", "0.225"},
+		{"tool fee without a call limit", "0.01", 300_000, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -316,14 +317,17 @@ func TestWorkflowModelCostBoundCoversEveryApplicableTierAndWindow(t *testing.T) 
 				ToolCalls: map[string]string{"web_search": tc.toolFee},
 			}})
 			bound, priced := price.WorkflowModelCostBound(tc.input, 50_000, discount)
-			if tc.want == "" {
+			if tc.wantWorkflow == "" {
 				if priced {
 					t.Fatalf("WorkflowModelCostBound = %s with a paid tool fee, want no bound", bound)
 				}
 				return
 			}
-			if !priced || bound.String() != tc.want {
-				t.Fatalf("WorkflowModelCostBound = %s, priced = %t, want %s", bound, priced, tc.want)
+			if !priced || bound.String() != tc.wantWorkflow {
+				t.Fatalf("WorkflowModelCostBound = %s, priced = %t, want %s", bound, priced, tc.wantWorkflow)
+			}
+			if bound, priced := price.CostBound(tc.input, 50_000, true, startedAt, discount); !priced || bound.String() != tc.wantRequest {
+				t.Fatalf("CostBound = %s, priced = %t, want %s", bound, priced, tc.wantRequest)
 			}
 		})
 	}
