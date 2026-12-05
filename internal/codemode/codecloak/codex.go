@@ -13,12 +13,12 @@ import (
 )
 
 const (
-	CodexVersion       = "0.154.0"
-	CodexTUIOriginator = "codex-tui"
-	CodexUserAgent     = "codex-tui/" + CodexVersion + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; " + CodexVersion + ")"
-	CodexHTTPBeta      = "responses=experimental"
-	CodexWebSocketBeta = "responses_websockets=2026-02-06"
-	CodexDefaultPrompt = "You are a helpful coding assistant."
+	codexVersion       = "0.154.0"
+	codexTUIOriginator = "codex-tui"
+	codexUserAgent     = "codex-tui/" + codexVersion + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; " + codexVersion + ")"
+	codexHTTPBeta      = "responses=experimental"
+	codexWebSocketBeta = "responses_websockets=2026-02-06"
+	codexDefaultPrompt = "You are a helpful coding assistant."
 )
 
 var gptVersionRe = regexp.MustCompile(`^gpt-(\d+)(?:\.(\d+))?(?:$|-)`)
@@ -30,7 +30,7 @@ func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
 	tier := strings.TrimSpace(input.ServiceTier)
 
 	if len(body) > 0 {
-		shaped, detectedModel, detectedTier, err := ShapeCodexBody(body, sessionID, !input.IsTranslated)
+		shaped, detectedModel, detectedTier, err := shapeCodexBody(body, sessionID, !input.IsTranslated)
 		if err != nil {
 			return CloakedRequest{}, err
 		}
@@ -46,7 +46,7 @@ func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
 	headers := buildCodexHeaders(input, sessionID, model, tier, e.lookupCodexTurnState(input, sessionID))
 	contentEncoded := ""
 	if input.CompressZstd && !input.IsWebSocket && len(body) > 0 && isCodexResponsesPath(input.Path) {
-		compressed, err := CompressZstd(body)
+		compressed, err := compressZstd(body)
 		if err != nil {
 			return CloakedRequest{}, err
 		}
@@ -70,19 +70,19 @@ func (e *Engine) lookupCodexTurnState(input RequestInput, sessionID string) stri
 	if s := strings.TrimSpace(input.TurnState); s != "" {
 		return s
 	}
-	if e != nil && e.TurnStates != nil && input.AccountID != "" {
+	if e != nil && e.turnStates != nil && input.AccountID != "" {
 		if existing := strings.TrimSpace(getHeaderCI(input.Headers, "X-Codex-Turn-State")); existing != "" {
-			if e.TurnStates.BelongsToAccount(input.AccountID, existing) {
+			if e.turnStates.BelongsToAccount(input.AccountID, existing) {
 				return existing
 			}
 		}
-		return e.TurnStates.Get(input.AccountID, sessionID)
+		return e.turnStates.Get(input.AccountID, sessionID)
 	}
 	return ""
 }
 
 func buildCodexHeaders(input RequestInput, sessionID, model, tier, turnState string) http.Header {
-	h := SanitizeCrossClientHeaders(input.Headers, ProfileCodexCLI)
+	h := sanitizeCrossClientHeaders(input.Headers, ProfileCodexCLI)
 	delHeaderCI(h, "User-Agent")
 	delHeaderCI(h, "Originator")
 	delHeaderCI(h, "Session_id")
@@ -90,17 +90,17 @@ func buildCodexHeaders(input RequestInput, sessionID, model, tier, turnState str
 	delHeaderCI(h, "X-Codex-Turn-State")
 	delHeaderCI(h, "X-Codex-Routing-Hint")
 
-	h.Set("User-Agent", CodexUserAgent)
-	h.Set("Originator", CodexTUIOriginator)
+	h.Set("User-Agent", codexUserAgent)
+	h.Set("Originator", codexTUIOriginator)
 	if v := strings.TrimSpace(getHeaderCI(input.Headers, "Version")); v != "" {
 		h.Set("Version", v)
 	} else {
-		h.Set("Version", CodexVersion)
+		h.Set("Version", codexVersion)
 	}
 	if input.IsWebSocket {
-		h.Set("Openai-Beta", CodexWebSocketBeta)
+		h.Set("Openai-Beta", codexWebSocketBeta)
 	} else {
-		h.Set("Openai-Beta", CodexHTTPBeta)
+		h.Set("Openai-Beta", codexHTTPBeta)
 		if input.Stream {
 			h.Set("Accept", "text/event-stream")
 		} else {
@@ -126,7 +126,7 @@ func buildCodexHeaders(input RequestInput, sessionID, model, tier, turnState str
 	return h
 }
 
-func ShapeCodexBody(body []byte, sessionID string, native bool) ([]byte, string, string, error) {
+func shapeCodexBody(body []byte, sessionID string, native bool) ([]byte, string, string, error) {
 	var m map[string]any
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.UseNumber()
@@ -186,9 +186,9 @@ func normalizeCodexInputAndInstructions(m map[string]any, model, sessionID strin
 
 	instructions, _ := m["instructions"].(string)
 	if strings.TrimSpace(instructions) == "" && !native {
-		instructions = CodexDefaultPrompt
+		instructions = codexDefaultPrompt
 	}
-	if instructions != "" && CodexInstructionsAfterInput(model) {
+	if instructions != "" && codexInstructionsAfterInput(model) {
 		devMsg := map[string]any{
 			"type": "message",
 			"role": "developer",
@@ -222,7 +222,7 @@ func normalizeCodexItems(items []any) []any {
 			continue
 		}
 		if callID, ok := item["call_id"].(string); ok && len(callID) > 64 {
-			item["call_id"] = BoundCodexCallID(callID)
+			item["call_id"] = boundCodexCallID(callID)
 		}
 		if role, _ := item["role"].(string); role == "system" {
 			item["role"] = "developer"
@@ -251,7 +251,7 @@ func ensureCodexReasoningInclude(m map[string]any) {
 	m["include"] = append(include, "reasoning.encrypted_content")
 }
 
-func BoundCodexCallID(id string) string {
+func boundCodexCallID(id string) string {
 	if len(id) <= 64 {
 		return id
 	}
@@ -259,7 +259,7 @@ func BoundCodexCallID(id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func CodexInstructionsAfterInput(model string) bool {
+func codexInstructionsAfterInput(model string) bool {
 	if i := strings.LastIndexByte(model, '/'); i >= 0 {
 		model = model[i+1:]
 	}

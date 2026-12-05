@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func DeriveClaudeDeviceID(accountSeed, sessionID string) string {
+func deriveClaudeDeviceID(accountSeed, sessionID string) string {
 	poolSlot := 0
 	if sessionID != "" {
 		slotHash := sha256.Sum256([]byte("olp-claude-slot\x00" + sessionID))
@@ -21,7 +21,7 @@ func DeriveClaudeDeviceID(accountSeed, sessionID string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func ApplyClaudeMetadataUserID(body []byte, deviceID, accountUUID, sessionID string) ([]byte, error) {
+func applyClaudeMetadataUserID(body []byte, deviceID, accountUUID, sessionID string) ([]byte, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(body, &root); err != nil {
 		return nil, fmt.Errorf("parse claude body for metadata: %w", err)

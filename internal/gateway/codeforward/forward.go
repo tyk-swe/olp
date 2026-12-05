@@ -225,7 +225,7 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 			if sessionID == "" {
 				sessionID = attempt.sessionID(r.Header)
 			}
-			f.cloak.TurnStates.Capture(attempt.permit.Account.ID, sessionID, resp.Header)
+			f.cloak.CaptureTurnState(attempt.permit.Account.ID, sessionID, resp.Header)
 		}
 		retry, delay := f.inspectUpstreamStatus(ctx, attempt, resp, inPlace)
 		if !retry {
@@ -254,7 +254,7 @@ func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAtte
 		}
 	}
 	if resp.StatusCode == http.StatusBadRequest && attempt.usesAnthropicBetas() && f.cloak != nil {
-		f.cloak.BetaGuard.RecordRefusal(attempt.upstreamKey(), resp.StatusCode, inspected)
+		f.cloak.RecordBetaRefusal(attempt.upstreamKey(), resp.StatusCode, inspected)
 	}
 	adapter, ok := codeadapter.ForConnection(attempt.config.Kind, attempt.config.AuthMode, attempt.config.ProfileID)
 	if !ok {
@@ -347,7 +347,7 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	if ua := request.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
 		request.Header["User-Agent"] = []string{""}
 	}
-	codecloak.ApplyWireHeaderCasing(request.Header, cloaked.WireHeaders)
+	cloaked.ApplyWireHeaderCasing(request.Header)
 	return request, nil
 }
 

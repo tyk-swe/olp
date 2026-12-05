@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 )
 
-func UnwrapZhipuEnvelope(status int, body []byte) (int, []byte, bool) {
+func unwrapZhipuEnvelope(status int, body []byte) (int, []byte, bool) {
 	if status < 200 || status >= 300 || len(body) == 0 || len(body) > 64<<10 {
 		return status, body, false
 	}
@@ -72,7 +72,7 @@ func zhipuCodeToHTTPStatus(code int) int {
 type zhipuEnvelopeUncloaker struct{}
 
 func (zhipuEnvelopeUncloaker) UncloakUnary(status int, body []byte) (int, []byte, error) {
-	newStatus, newBody, _ := UnwrapZhipuEnvelope(status, body)
+	newStatus, newBody, _ := unwrapZhipuEnvelope(status, body)
 	return newStatus, newBody, nil
 }
 

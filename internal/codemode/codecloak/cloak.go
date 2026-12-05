@@ -8,7 +8,7 @@ import (
 func (e *Engine) Cloak(input RequestInput) (CloakedRequest, error) {
 	engine := e
 	if engine == nil {
-		engine = NewEngine()
+		engine = NewEngine(nil)
 	}
 	switch input.Profile {
 	case "", ProfileNone:
@@ -46,7 +46,11 @@ func passthroughRequest(input RequestInput) CloakedRequest {
 	}
 }
 
-func ApplyWireHeaderCasing(headers http.Header, wireMap map[string]string) {
+func (c CloakedRequest) ApplyWireHeaderCasing(headers http.Header) {
+	applyWireHeaderCasing(headers, c.wireHeaders)
+}
+
+func applyWireHeaderCasing(headers http.Header, wireMap map[string]string) {
 	if headers == nil || len(wireMap) == 0 {
 		return
 	}

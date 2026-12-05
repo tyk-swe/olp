@@ -12,11 +12,11 @@ import (
 )
 
 const (
-	AntigravityVersion          = "2.35.2"
-	AntigravityChangelist       = "1029311855"
-	AntigravityUserAgent        = "antigravity/hub/" + AntigravityVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + AntigravityChangelist + ")"
-	AntigravityOnboardUserAgent = AntigravityUserAgent + " google-api-nodejs-client/10.3.0"
-	AntigravityAPIClientHeader  = "gl-node/22.21.1"
+	antigravityVersion          = "2.35.2"
+	antigravityChangelist       = "1029311855"
+	antigravityUserAgent        = "antigravity/hub/" + antigravityVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + antigravityChangelist + ")"
+	antigravityOnboardUserAgent = antigravityUserAgent + " google-api-nodejs-client/10.3.0"
+	antigravityAPIClientHeader  = "gl-node/22.21.1"
 )
 
 type antigravityRewordRule struct {
@@ -62,7 +62,7 @@ var antigravityRewordRules = []antigravityRewordRule{
 	},
 }
 
-func RewordAntigravityPrompt(text string, userTurn bool) string {
+func rewordAntigravityPrompt(text string, userTurn bool) string {
 	out := text
 	for _, rule := range antigravityRewordRules {
 		if userTurn && !rule.userTurn {
@@ -74,20 +74,20 @@ func RewordAntigravityPrompt(text string, userTurn bool) string {
 }
 
 func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
-	headers := SanitizeCrossClientHeaders(input.Headers, ProfileAntigravity)
+	headers := sanitizeCrossClientHeaders(input.Headers, ProfileAntigravity)
 	delHeaderCI(headers, "User-Agent")
 	delHeaderCI(headers, "X-Goog-Api-Client")
 	if strings.Contains(strings.ToLower(input.Path), "onboarduser") {
-		headers.Set("User-Agent", AntigravityOnboardUserAgent)
+		headers.Set("User-Agent", antigravityOnboardUserAgent)
 	} else {
-		headers.Set("User-Agent", AntigravityUserAgent)
+		headers.Set("User-Agent", antigravityUserAgent)
 	}
-	headers.Set("X-Goog-Api-Client", AntigravityAPIClientHeader)
+	headers.Set("X-Goog-Api-Client", antigravityAPIClientHeader)
 	headers.Set("Content-Type", "application/json")
 
 	body := append([]byte(nil), input.Body...)
 	if len(body) > 0 {
-		shaped, err := ShapeAntigravityBody(body, input, e.now(input.Now).UnixMilli())
+		shaped, err := shapeAntigravityBody(body, input, e.now(input.Now).UnixMilli())
 		if err != nil {
 			return CloakedRequest{}, err
 		}
@@ -100,7 +100,7 @@ func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 	}, nil
 }
 
-func ShapeAntigravityBody(body []byte, input RequestInput, nowMillis int64) ([]byte, error) {
+func shapeAntigravityBody(body []byte, input RequestInput, nowMillis int64) ([]byte, error) {
 	var envelope map[string]any
 	if err := decodeJSONUseNumber(body, &envelope); err != nil || envelope == nil {
 		return body, nil
@@ -123,7 +123,7 @@ func ShapeAntigravityBody(body []byte, input RequestInput, nowMillis int64) ([]b
 
 	rewordAntigravityRequest(reqObj)
 	applyAntigravityEnvelope(envelope, reqObj, input, model, nowMillis)
-	return SerializeAntigravityPayload(envelope)
+	return serializeAntigravityPayload(envelope)
 }
 
 func applyAntigravityEnvelope(envelope, reqObj map[string]any, input RequestInput, model string, nowMillis int64) {
@@ -203,7 +203,7 @@ func rewordAntigravityParts(raw any, userTurn bool) {
 			continue
 		}
 		if text, ok := part["text"].(string); ok {
-			part["text"] = RewordAntigravityPrompt(text, userTurn)
+			part["text"] = rewordAntigravityPrompt(text, userTurn)
 		}
 	}
 }
@@ -256,7 +256,7 @@ var antigravityKeyOrders = map[string][]string{
 	"thinkingConfig":   {"includeThoughts", "thinkingLevel"},
 }
 
-func SerializeAntigravityPayload(envelope map[string]any) ([]byte, error) {
+func serializeAntigravityPayload(envelope map[string]any) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := writeOrderedObject(&buf, envelope, "envelope"); err != nil {
 		return nil, err

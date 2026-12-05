@@ -74,7 +74,7 @@ type claudeBodyFeatures struct {
 	hasThread              bool
 }
 
-func BuildClaudeBetas(body []byte, requestedValues []string, oauth, isSubagent, countTokens bool, suppressed []string) string {
+func buildClaudeBetas(body []byte, requestedValues []string, oauth, isSubagent, countTokens bool, suppressed []string) string {
 	requested, passthrough := parseRequestedBetas(requestedValues)
 	features := inspectClaudeBody(body)
 	suppressedSet := make(map[string]bool, len(suppressed))

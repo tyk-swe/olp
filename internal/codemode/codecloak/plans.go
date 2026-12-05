@@ -16,17 +16,17 @@ import (
 )
 
 const (
-	OpenCodeVersion   = "2.2.5"
-	OpenCodeUserAgent = "opencode/latest/" + OpenCodeVersion + "/cli"
-	KimiClientVersion = "1.14.0"
-	KimiUserAgent     = "KimiCLI/" + KimiClientVersion
+	openCodeVersion   = "2.2.5"
+	OpenCodeUserAgent = "opencode/latest/" + openCodeVersion + "/cli"
+	kimiClientVersion = "1.14.0"
+	kimiUserAgent     = "KimiCLI/" + kimiClientVersion
 )
 
 const openCodeBase62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 var openCodeSessionRe = regexp.MustCompile(`^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$`)
 
-func (e *Engine) NewOpenCodeSessionID(now time.Time) string {
+func (e *Engine) newOpenCodeSessionID(now time.Time) string {
 	ms := now.UnixMilli()
 	e.openCodeID.mu.Lock()
 	if ms != e.openCodeID.lastMS {
@@ -46,7 +46,7 @@ func (e *Engine) NewOpenCodeSessionID(now time.Time) string {
 	return string(buf)
 }
 
-func IsValidOpenCodeSessionID(id string) bool {
+func isValidOpenCodeSessionID(id string) bool {
 	if !openCodeSessionRe.MatchString(id) {
 		return false
 	}
@@ -54,7 +54,7 @@ func IsValidOpenCodeSessionID(id string) bool {
 	return err == nil && 0xfff-low < 16
 }
 
-func OpenCodeProjectHash(dir string) string {
+func openCodeProjectHash(dir string) string {
 	key := strings.TrimSpace(dir)
 	if key == "" {
 		key = "/workspace"
@@ -64,7 +64,7 @@ func OpenCodeProjectHash(dir string) string {
 }
 
 func (e *Engine) cloakOpenCode(input RequestInput) (CloakedRequest, error) {
-	h := SanitizeCrossClientHeaders(input.Headers, ProfileOpenCodeCLI)
+	h := sanitizeCrossClientHeaders(input.Headers, ProfileOpenCodeCLI)
 	delHeaderCI(h, "User-Agent")
 	delHeaderCI(h, "x-opencode-request")
 
@@ -73,7 +73,7 @@ func (e *Engine) cloakOpenCode(input RequestInput) (CloakedRequest, error) {
 
 	h.Set("User-Agent", OpenCodeUserAgent)
 	h.Set("X-Opencode-Client", "cli")
-	h.Set("X-Opencode-Project", OpenCodeProjectHash(input.WorkingDir))
+	h.Set("X-Opencode-Project", openCodeProjectHash(input.WorkingDir))
 	for _, name := range []string{"X-Opencode-Session", "X-Opencode-Session-Id", "X-Session-Affinity", "X-Session-Id"} {
 		h.Set(name, sessionID)
 	}
@@ -82,7 +82,7 @@ func (e *Engine) cloakOpenCode(input RequestInput) (CloakedRequest, error) {
 	h.Set("Accept", "*/*")
 
 	e.filterHeaderBetas(h, input.UpstreamKey)
-	body := StripBillingHeader(input.Body)
+	body := stripBillingHeader(input.Body)
 	return CloakedRequest{
 		Headers: h,
 		Query:   input.Query,
@@ -91,14 +91,14 @@ func (e *Engine) cloakOpenCode(input RequestInput) (CloakedRequest, error) {
 }
 
 func (e *Engine) cloakKimi(input RequestInput) (CloakedRequest, error) {
-	h := SanitizeCrossClientHeaders(input.Headers, ProfileKimiCode)
+	h := sanitizeCrossClientHeaders(input.Headers, ProfileKimiCode)
 	isMessages := strings.Contains(strings.ToLower(input.Path), "messages")
 
 	if !isMessages {
 		delHeaderCI(h, "User-Agent")
-		h.Set("User-Agent", KimiUserAgent)
+		h.Set("User-Agent", kimiUserAgent)
 		h.Set("X-Msh-Platform", "kimi_cli")
-		h.Set("X-Msh-Version", KimiClientVersion)
+		h.Set("X-Msh-Version", kimiClientVersion)
 		h.Set("X-Msh-Device-Name", kimiDeviceName())
 		h.Set("X-Msh-Device-Model", runtime.GOOS+"-"+runtime.GOARCH)
 		h.Set("X-Msh-Device-Id", kimiDeviceID(input.AccountID))
@@ -108,7 +108,7 @@ func (e *Engine) cloakKimi(input RequestInput) (CloakedRequest, error) {
 		e.filterHeaderBetas(h, input.UpstreamKey)
 	}
 
-	body := StripBillingHeader(input.Body)
+	body := stripBillingHeader(input.Body)
 	return CloakedRequest{
 		Headers: h,
 		Query:   input.Query,
@@ -117,10 +117,10 @@ func (e *Engine) cloakKimi(input RequestInput) (CloakedRequest, error) {
 }
 
 func (e *Engine) cloakZhipuGLM(input RequestInput) (CloakedRequest, error) {
-	h := SanitizeCrossClientHeaders(input.Headers, ProfileZhipuGLM)
+	h := sanitizeCrossClientHeaders(input.Headers, ProfileZhipuGLM)
 	suppressGoDefaultUserAgent(h)
 	e.filterHeaderBetas(h, input.UpstreamKey)
-	body := StripBillingHeader(input.Body)
+	body := stripBillingHeader(input.Body)
 	return CloakedRequest{
 		Headers:   h,
 		Query:     input.Query,
@@ -130,10 +130,10 @@ func (e *Engine) cloakZhipuGLM(input RequestInput) (CloakedRequest, error) {
 }
 
 func (e *Engine) cloakGenericPlan(input RequestInput) (CloakedRequest, error) {
-	h := SanitizeCrossClientHeaders(input.Headers, input.Profile)
+	h := sanitizeCrossClientHeaders(input.Headers, input.Profile)
 	suppressGoDefaultUserAgent(h)
 	e.filterHeaderBetas(h, input.UpstreamKey)
-	body := StripBillingHeader(input.Body)
+	body := stripBillingHeader(input.Body)
 	return CloakedRequest{
 		Headers: h,
 		Query:   input.Query,
@@ -150,7 +150,7 @@ func suppressGoDefaultUserAgent(h http.Header) {
 }
 
 func (e *Engine) filterHeaderBetas(h http.Header, upstreamKey string) {
-	if e == nil || e.BetaGuard == nil || upstreamKey == "" {
+	if e == nil || e.betaGuard == nil || upstreamKey == "" {
 		return
 	}
 	values := getHeaderValuesCI(h, "Anthropic-Beta")
@@ -165,7 +165,7 @@ func (e *Engine) filterHeaderBetas(h http.Header, upstreamKey string) {
 			}
 		}
 	}
-	filtered := e.BetaGuard.Filter(upstreamKey, tokens)
+	filtered := e.betaGuard.Filter(upstreamKey, tokens)
 	delHeaderCI(h, "Anthropic-Beta")
 	if len(filtered) > 0 {
 		h.Set("Anthropic-Beta", strings.Join(filtered, ","))
@@ -178,11 +178,11 @@ func (e *Engine) resolveOpenCodeSession(input RequestInput, now time.Time) strin
 		strings.TrimSpace(getHeaderCI(input.Headers, "x-opencode-session-id")),
 		strings.TrimSpace(input.SessionID),
 	} {
-		if IsValidOpenCodeSessionID(candidate) {
+		if isValidOpenCodeSessionID(candidate) {
 			return candidate
 		}
 	}
-	return e.NewOpenCodeSessionID(now)
+	return e.newOpenCodeSessionID(now)
 }
 
 func buildOpenCodeTrace(sessionID string) (b3, traceparent string) {
