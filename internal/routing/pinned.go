@@ -6,11 +6,11 @@ import (
 	"github.com/tyk-swe/olp/internal/contracts/interaction"
 )
 
-// PinnedCurrent reuses templates from an already-validated installed release
+// pinnedCurrent reuses templates from an already-validated installed release
 // only when a retained resource names that exact published provider, route,
 // target and credential slot. Historical or drifted revisions still require
 // the resource resolver's full reconstruction and validation path.
-func (s *Snapshot) PinnedCurrent(route Route, provider Provider, target Target, slot Slot, keyID, surface, mode string) (*Snapshot, Slot, bool) {
+func (s *Snapshot) pinnedCurrent(route Route, provider Provider, target Target, slot Slot, keyID, surface, mode string) (*Snapshot, Slot, bool) {
 	if s == nil {
 		return nil, Slot{}, false
 	}

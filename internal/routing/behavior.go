@@ -314,10 +314,10 @@ func (r RetryRule) Backoff(retry int, u float64, retryAfter time.Duration) time.
 	return time.Duration(u * ceiling * float64(time.Millisecond))
 }
 
-// Sampled reports whether a shadow target mirrors the request with seed. The
+// sampled reports whether a shadow target mirrors the request with seed. The
 // decision is a pure function of the target and seed, so simulation explains
 // the sample a gateway takes for the same request identity.
-func Sampled(targetID string, seed []byte, rate float64) bool {
+func sampled(targetID string, seed []byte, rate float64) bool {
 	if rate >= 1 {
 		return true
 	}
@@ -369,12 +369,12 @@ func (b Behavior) References() []string {
 	return out
 }
 
-// CheckRouteGraph refuses fallback, delegation and classifier edges that
+// checkRouteGraph refuses fallback, delegation and classifier edges that
 // form a cycle, cross a project boundary, lead a strict route to a
 // transformed one or chain more than MaxRouteDepth serving routes. References
 // to routes that are not published are left to the request path, which
 // records them as unavailable.
-func CheckRouteGraph(routes map[string]Route) error {
+func checkRouteGraph(routes map[string]Route) error {
 	slugs := slices.Sorted(maps.Keys(routes))
 	for _, slug := range slugs {
 		r := routes[slug]

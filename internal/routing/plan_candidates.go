@@ -114,7 +114,7 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 		reason = "provider_not_active"
 	case !(e.route.IsPassthrough() && e.operation == PassthroughOperation) && !provider.Supports(target.ProviderModel, e.operation, e.surface, e.mode):
 		reason = "capability_not_certified"
-	case row.shadow && (e.options.Mirror == nil || !Sampled(target.ID, e.options.Mirror, target.Shadow.SampleRate)):
+	case row.shadow && (e.options.Mirror == nil || !sampled(target.ID, e.options.Mirror, target.Shadow.SampleRate)):
 		reason = "shadow_not_sampled"
 	case !row.shadow && !e.chosen.admits(target):
 		reason = "selector_excluded"

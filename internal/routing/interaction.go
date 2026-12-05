@@ -100,9 +100,9 @@ func (s *Snapshot) compileRouteExecution(route Route) (map[string]*interaction.T
 	return templates, nil
 }
 
-// InteractionTemplate is compiled with the pinned release, never cached by a
+// interactionTemplate is compiled with the pinned release, never cached by a
 // caller-controlled prompt or schema. Its cardinality is bounded by route targets.
-func (s *Snapshot) InteractionTemplate(slug, target string) (*interaction.Template, bool) {
+func (s *Snapshot) interactionTemplate(slug, target string) (*interaction.Template, bool) {
 	template, ok := s.interactions[slug][target]
 	return template, ok
 }
@@ -233,7 +233,7 @@ func (s *Snapshot) compileRealtime(route Route) (map[string]*RealtimeTemplate, e
 	return templates, nil
 }
 
-func (s *Snapshot) RealtimeTemplate(slug, target string) (*RealtimeTemplate, bool) {
+func (s *Snapshot) realtimeTemplate(slug, target string) (*RealtimeTemplate, bool) {
 	template, ok := s.realtime[slug][target]
 	return template, ok
 }
@@ -263,7 +263,7 @@ func (s *Snapshot) compileWebRTC(route Route) (map[string]*RealtimeTemplate, err
 	return templates, nil
 }
 
-func (s *Snapshot) WebRTCTemplate(slug, target string) (*RealtimeTemplate, bool) {
+func (s *Snapshot) webRTCTemplate(slug, target string) (*RealtimeTemplate, bool) {
 	template, ok := s.webrtc[slug][target]
 	return template, ok
 }
@@ -293,7 +293,7 @@ func (s *Snapshot) compileDuplex(route Route) (map[string]*duplex.Template, erro
 	return templates, nil
 }
 
-func (s *Snapshot) DuplexTemplate(slug, target string) (*duplex.Template, bool) {
+func (s *Snapshot) duplexTemplate(slug, target string) (*duplex.Template, bool) {
 	template, ok := s.duplex[slug][target]
 	return template, ok
 }
@@ -322,7 +322,7 @@ func (s *Snapshot) compileMedia(route Route) (map[string]*media.Template, error)
 	return templates, nil
 }
 
-func (s *Snapshot) MediaTemplate(slug, target, operation string) (*media.Template, bool) {
+func (s *Snapshot) mediaTemplate(slug, target, operation string) (*media.Template, bool) {
 	template, ok := s.media[slug][operation+"/"+target]
 	return template, ok
 }
@@ -359,11 +359,11 @@ func (s *Snapshot) compileDurable(route Route) (map[string]*DurableTemplate, err
 	return templates, nil
 }
 
-func (s *Snapshot) DurableTemplate(slug, target string) (*DurableTemplate, bool) {
+func (s *Snapshot) durableTemplate(slug, target string) (*DurableTemplate, bool) {
 	template, ok := s.durable[slug][target]
 	return template, ok
 }
-func (s *Snapshot) OperationTemplate(slug, target, operation string) (*unary.Template, bool) {
+func (s *Snapshot) operationTemplate(slug, target, operation string) (*unary.Template, bool) {
 	template, ok := s.operations[slug][operation+"/"+target]
 	return template, ok
 }

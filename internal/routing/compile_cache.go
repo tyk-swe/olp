@@ -173,7 +173,7 @@ func (s *Snapshot) compileRoutingCache() {
 			r.Targets = targets
 		}
 		routes[slug] = r
-		policy, err := ResolvePolicy(s.InstallationPolicy, r.Policy, nil, nil)
+		policy, err := resolvePolicy(s.InstallationPolicy, r.Policy, nil, nil)
 		cache.routes[slug] = cachedPolicyResult{policy: policy, err: err}
 	}
 	s.Routes = routes
@@ -219,10 +219,10 @@ func (s *Snapshot) resolvePolicy(route Route, keyID string, requested *Preferenc
 					return cached.policy, cached.err
 				}
 			}
-			policy, err := ResolvePolicy(s.InstallationPolicy, route.Policy, keyPolicy, nil)
+			policy, err := resolvePolicy(s.InstallationPolicy, route.Policy, keyPolicy, nil)
 			s.policies.keyed.Store(k, cachedPolicyResult{policy: policy, err: err})
 			return policy, err
 		}
 	}
-	return ResolvePolicy(s.InstallationPolicy, route.Policy, s.KeyPolicies[keyID], requested)
+	return resolvePolicy(s.InstallationPolicy, route.Policy, s.KeyPolicies[keyID], requested)
 }

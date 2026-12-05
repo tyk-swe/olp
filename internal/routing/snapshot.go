@@ -287,20 +287,7 @@ func (s *Snapshot) validate() error {
 		}
 
 	}
-	return CheckRouteGraph(s.Routes)
-}
-
-// Validate checks published structure and contracts without replacing cached plans.
-func (s *Snapshot) Validate() error {
-	if err := s.validate(); err != nil {
-		return err
-	}
-	for _, route := range s.Routes {
-		if err := s.ValidateRouteContracts(route); err != nil {
-			return err
-		}
-	}
-	return nil
+	return checkRouteGraph(s.Routes)
 }
 
 // Compile installs all derived contracts atomically. A failed compilation leaves
@@ -392,7 +379,7 @@ func (p *Provider) Connector() connectors.Config {
 // HasBodyLimits reports whether ingress needs byte measurements for ordinary routes.
 func (s *Snapshot) HasBodyLimits() bool { return s != nil && s.hasBodyLimits }
 
-// CommitmentAt resolves published effective and pending obligations without IO.
+// commitmentAt resolves published effective and pending obligations without IO.
 func (p Provider) CommitmentAt(at time.Time) *Commitment {
 	for _, c := range []*Commitment{p.PendingCommitment, p.Commitment} {
 		if c != nil && (c.EffectiveAt == nil || !at.Before(*c.EffectiveAt)) && (c.EndsAt == nil || at.Before(*c.EndsAt)) {
@@ -402,9 +389,9 @@ func (p Provider) CommitmentAt(at time.Time) *Commitment {
 	return nil
 }
 
-// CommitmentAt also resolves obligations of removed connections, which can
+// commitmentAt also resolves obligations of removed connections, which can
 // remain payable after their serving configuration has disappeared.
-func (s *Snapshot) CommitmentAt(providerID string, at time.Time) *Commitment {
+func (s *Snapshot) commitmentAt(providerID string, at time.Time) *Commitment {
 	if s == nil {
 		return nil
 	}
