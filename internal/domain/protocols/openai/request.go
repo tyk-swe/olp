@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"strconv"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
@@ -47,17 +46,6 @@ func ParseDocumentForModel(family wire.Format, doc oif.Document, model string) (
 	return parseDocument(family, doc, model)
 }
 
-func parseFields(family wire.Format, fields map[string]json.RawMessage) (*wire.Request, error) {
-	data, err := json.Marshal(fields)
-	if err != nil {
-		return nil, err
-	}
-	doc, err := oif.ParseJSON(data, oif.Limits{})
-	if err != nil {
-		return nil, err
-	}
-	return parseDocument(family, doc, "")
-}
 func parseDocument(family wire.Format, doc oif.Document, expectedModel string) (*wire.Request, error) {
 	var read []string
 	switch family {
@@ -302,30 +290,6 @@ func numberField(fields map[string]json.RawMessage, name string) error {
 	}
 	if _, err := strconv.ParseFloat(string(bytes.TrimSpace(raw)), 64); err != nil {
 		return invalid(name, name+" must be a number.")
-	}
-	return nil
-}
-
-func ValidateDefaults(defaults map[string]json.RawMessage) error {
-	fields := map[string]json.RawMessage{
-		"model":    json.RawMessage(`"defaults-check"`),
-		"messages": json.RawMessage(`[{"role":"user","content":"check"}]`),
-		"input":    json.RawMessage(`"check"`),
-	}
-	for name, value := range defaults {
-		if strings.HasPrefix(name, "/") || len(value) > 8192 {
-			return invalid(name, "Invalid default name or oversized value.")
-		}
-		switch name {
-		case "", "model", "stream", "messages", "input", "contents", "system", "systemInstruction", "generateContentRequest", "routing", "provider", "route", "headers", "tools", "functions":
-			return invalid(name, "Defaults cannot set transport, routing, or input envelope fields.")
-		}
-		fields[name] = value
-	}
-	for _, family := range []wire.Format{wire.Chat, wire.Responses} {
-		if _, err := parseFields(family, fields); err != nil {
-			return err
-		}
 	}
 	return nil
 }
