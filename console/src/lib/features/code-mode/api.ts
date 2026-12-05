@@ -1,6 +1,10 @@
 import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import {
+  COLLECTION_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE
+} from '#lib/management/pageSizes.js';
+import { collectCursorPages } from '#lib/management/pagination.js';
 import {
   ApiProblem,
   ensureOk,
@@ -113,6 +117,18 @@ export async function listCodeAccounts(
   );
 }
 
+export async function listAllCodeAccounts(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<CodeAccount[]> {
+  return collectCursorPages((cursor) =>
+    listCodeAccounts(
+      { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
+      signal
+    )
+  );
+}
+
 export async function saveCodeAccount(command: CodeSave<CodeAccountWrite>) {
   if (command.kind === 'update')
     return unwrap(
@@ -159,6 +175,18 @@ export async function listCodePools(
   );
 }
 
+export async function listAllCodePools(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<CodePool[]> {
+  return collectCursorPages((cursor) =>
+    listCodePools(
+      { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
+      signal
+    )
+  );
+}
+
 export async function saveCodePool(command: CodeSave<CodePoolWrite>) {
   if (command.kind === 'update')
     return unwrap(
@@ -187,6 +215,18 @@ export async function listCodeRoutes(
       params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
       signal
     })
+  );
+}
+
+export async function listAllCodeRoutes(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<CodeRoute[]> {
+  return collectCursorPages((cursor) =>
+    listCodeRoutes(
+      { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
+      signal
+    )
   );
 }
 

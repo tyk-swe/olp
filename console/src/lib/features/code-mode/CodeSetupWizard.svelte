@@ -8,12 +8,10 @@
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-  import { collectCursorPages } from '#lib/management/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
-    listCodeAccounts,
-    listCodePools,
+    listAllCodeAccounts,
+    listAllCodePools,
     type CodePool,
     type CodeRoute
   } from './api';
@@ -73,23 +71,11 @@
 
   const existingAccounts = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'wizard-accounts'),
-    queryFn: ({ signal }) =>
-      collectCursorPages((cursor) =>
-        listCodeAccounts(
-          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-          signal
-        )
-      )
+    queryFn: ({ signal }) => listAllCodeAccounts(projectId, signal)
   }));
   const existingPools = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'wizard-pools'),
-    queryFn: ({ signal }) =>
-      collectCursorPages((cursor) =>
-        listCodePools(
-          { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-          signal
-        )
-      )
+    queryFn: ({ signal }) => listAllCodePools(projectId, signal)
   }));
   const keys = createQuery(() => ({
     ...apiKeyQueries.all(),
