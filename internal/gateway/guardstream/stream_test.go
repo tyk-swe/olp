@@ -181,6 +181,15 @@ func TestToolArgumentsAreHeldUntilCompleteThenRedactedInEveryFamily(t *testing.T
 	}
 }
 
+func TestGeminiStreamPreservesArgumentlessToolCall(t *testing.T) {
+	t.Parallel()
+	frame := sse(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"clock"}}]}}]}`)
+	got := play(t, guardrailpolicy.Block, false, exchange{family: wire.GeminiStream, frames: [][]byte{frame}})
+	if out := got.all(); got.err != nil || !bytes.Equal(out, frame) {
+		t.Fatalf("error = %v, output = %q, want %q", got.err, out, frame)
+	}
+}
+
 func checkBlocked(t *testing.T, e exchange) run {
 	t.Helper()
 	got := play(t, guardrailpolicy.Block, false, e)

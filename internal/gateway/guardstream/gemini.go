@@ -1,6 +1,7 @@
 package guardstream
 
 import (
+	"cmp"
 	"encoding/json"
 	"strconv"
 
@@ -33,7 +34,7 @@ func (g *Stream) collectGemini(data []byte) (bool, error) {
 			touched = true
 			call := g.tool(strconv.Itoa(i) + "_" + strconv.Itoa(j))
 			call.name, call.done = part.Function.Name, true
-			call.setArguments(string(part.Function.Args))
+			call.setArguments(cmp.Or(string(part.Function.Args), "{}"))
 		}
 	}
 	return touched, nil
