@@ -621,6 +621,30 @@ func TestPersonalDeviceEnrollmentRetriesClientSetup(t *testing.T) {
 	if secretStored(t, pool, accessID) || secretStored(t, pool, refreshID) {
 		t.Fatal("the refresh kept a token secret it replaced")
 	}
+
+	t.Run("expired enrollment allows secret cleanup", func(t *testing.T) {
+		ctx := t.Context()
+		handoff, err := store.Start(ctx, binding, &fixture.ownerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secretID := placeholderSecret(t, pool, secrets.MCPGrantEnrollment)
+		mustExec(t, pool, `UPDATE olp.mcp_grant_enrollments SET session_secret_id=$2, expires_at=now() WHERE id=$1`, handoff.EnrollmentID, secretID)
+		mustExec(t, pool, `UPDATE olp.secrets SET expires_at=now() WHERE id=$1`, secretID)
+
+		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			return secrets.DeleteExpired(ctx, tx, 100)
+		}); err != nil {
+			t.Fatalf("clean up expired secrets: %v", err)
+		}
+		if secretStored(t, pool, secretID) {
+			t.Error("expired enrollment kept its session secret")
+		}
+		var sessionCleared bool
+		if err := pool.QueryRow(ctx, `SELECT session_secret_id IS NULL FROM olp.mcp_grant_enrollments WHERE id=$1`, handoff.EnrollmentID).Scan(&sessionCleared); err != nil || !sessionCleared {
+			t.Errorf("enrollment session cleared = %t, want true (error: %v)", sessionCleared, err)
+		}
+	})
 }
 
 type seededGrant struct{ credential, token string }
