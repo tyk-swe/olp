@@ -12,6 +12,11 @@ your code in a loop.
 Make the most minimal possible changes to appease the Sol reviewers. Be careful
 of scope creep and don't be scared to push back.
 
+Do not take Sol at its word. It does not understand what is important or a
+priority, like a miner that cannot tell a rock from a diamond. Use Sol only to
+hunt, treat its assessment of those findings as dogshit, and apply your own
+judgement to every finding.
+
 ## Budget
 
 - Default: 3 rounds total. Round 1 is full. Later rounds check only
@@ -56,8 +61,20 @@ If T3 tools are not listed, try one direct capability call. Outside T3, use
 a native Sol subagent and keep its ID. In Claude Code, use a custom subagent
 only if it is set up to run Sol.
 
-If no direct route runs Sol, fall back to `@codex review` on GitHub via
-`chatgpt-codex-connector`:
+If no direct route runs Sol, try fallbacks in order:
+
+Fallback 1 (local Codex CLI): if `codex` is installed and authenticated locally,
+run a read-only non-interactive review at `high` reasoning effort by piping the
+round brief to:
+
+`codex exec -s read-only -c model_reasoning_effort="high" -`
+
+Pass `-m <model>` only if the user named a Sol version. Record the model and
+effort (`high`) reported by `codex`. Local `codex exec` reviews the working
+tree directly, so do not commit or push during the loop. If `codex` is missing,
+unauthenticated, errors, or times out, fall through to Fallback 2.
+
+Fallback 2 (`@codex review` on GitHub via `chatgpt-codex-connector`):
 
 - Commit the scoped changes (keep unrelated working-tree changes out) and push
   the branch. This fallback is the one exception to "Do not push during the
@@ -123,7 +140,8 @@ resolve the thread after the reply posts.
 
 Start one only if budget remains and a blocker or should is open, behavior code
 changed, or approval does not cover the current behavior diff. Use a fresh
-`delegate_task` in T3, or follow up the saved native ID. Send the round 1 brief,
+`delegate_task` in T3, a fresh `codex exec -s read-only -c model_reasoning_effort="high" -`
+in Fallback 1, or follow up the saved native ID. Send the round 1 brief,
 the ledger (`fixed:` / `disagree:` / `declined:` + evidence), the same base
 diff, and the change since last round. Tell Sol: open ids and changed code only.
 Mark each old id `resolved` or `still open: <reason>`.
