@@ -20,12 +20,10 @@
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
-    listAllCodeAccounts,
     listCodeAttempts,
     listCodeBindings,
     listCodeDecisions,
     listCodeRefusals,
-    listAllCodeRoutes,
     listCodeTokenWindows,
     retireCodeBinding,
     type CodeAttemptsQuery,
@@ -40,6 +38,7 @@
   import CodeBindingList from './CodeBindingList.svelte';
   import CodeDiagnosticFilters from './CodeDiagnosticFilters.svelte';
   import { codeKeys } from './codeKeys';
+  import { codeQueries } from './queries.svelte';
   import { buildCodeDirectory, shortId } from './inventory';
   import { mutationError } from './presentation';
   import {
@@ -104,13 +103,11 @@
     placeholderData: keepPreviousData
   }));
   const accounts = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, 'activity-accounts'),
-    queryFn: ({ signal }) => listAllCodeAccounts(projectId, signal),
+    ...codeQueries.allAccounts(projectId),
     enabled: section.filters.account
   }));
   const refRoutes = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, 'activity-routes'),
-    queryFn: ({ signal }) => listAllCodeRoutes(projectId, signal),
+    ...codeQueries.allRoutes(projectId),
     enabled: section.filters.route
   }));
   const refKeys = createQuery(() => ({

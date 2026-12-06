@@ -22,12 +22,9 @@
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
-    listAllCodeAccounts,
     listCodeAccounts,
     listCodeBudgets,
-    listAllCodePools,
     listCodePools,
-    listAllCodeRoutes,
     listCodeRoutes,
     publishCodeRoute,
     type CodeAccount,
@@ -36,6 +33,7 @@
   import CodeAccountList from './CodeAccountList.svelte';
   import CodeBudgetList from './CodeBudgetList.svelte';
   import { codeKeys } from './codeKeys';
+  import { useCodeManagementInventory } from './queries.svelte';
   import CodeManagementDialogs from './CodeManagementDialogs.svelte';
   import CodePoolList from './CodePoolList.svelte';
   import CodeRouteList from './CodeRouteList.svelte';
@@ -118,19 +116,10 @@
       access.allows('GET /api/v1/projects/{project_id}/members')
   }));
 
-  const directoryRefs = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, `refs-${kind}`),
-    queryFn: async ({ signal }) => {
-      const [refAccounts, refPools, refRoutes] = await Promise.all([
-        kind === 'pools' || kind === 'routes' || kind === 'accounts'
-          ? listAllCodeAccounts(projectId, signal)
-          : [],
-        kind === 'routes' ? listAllCodePools(projectId, signal) : [],
-        kind === 'budgets' ? listAllCodeRoutes(projectId, signal) : []
-      ]);
-      return { accounts: refAccounts, pools: refPools, routes: refRoutes };
-    }
-  }));
+  const refs = useCodeManagementInventory(
+    () => projectId,
+    () => kind
+  );
 
   const editorProviders = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'paid-providers'),
@@ -140,9 +129,9 @@
 
   const directory = $derived(
     buildCodeDirectory({
-      accounts: directoryRefs.data?.accounts ?? accounts.data?.items,
-      pools: directoryRefs.data?.pools ?? pools.data?.items,
-      routes: directoryRefs.data?.routes ?? routes.data?.items,
+      accounts: refs.data?.accounts ?? accounts.data?.items,
+      pools: refs.data?.pools ?? pools.data?.items,
+      routes: refs.data?.routes ?? routes.data?.items,
       providers: allProviders.data,
       keys: allKeys.data,
       members: allMembers.data,
@@ -354,8 +343,8 @@
   {editorDirty}
   {projectId}
   {allowed}
-  refsData={directoryRefs.data}
-  refsError={directoryRefs.isError ? directoryRefs.error : null}
+  refsData={refs.data}
+  refsError={refs.error}
   providers={editorProviders.data ?? []}
   {directory}
   {connectRoute}
@@ -364,7 +353,7 @@
   {gatewayURL}
   {onGatewayURLChange}
   onDraftChange={setDirty}
-  onRetryRefs={() => directoryRefs.refetch()}
+  onRetryRefs={refs.retry}
   onSaved={saved}
   onCloseEditor={() => {
     editing = null;

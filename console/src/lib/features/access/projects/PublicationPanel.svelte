@@ -32,12 +32,11 @@
   });
   async function reload() {
     const result = await publication.refetch();
-    if (result.data) {
-      enabled = result.data.enabled;
-      pricesPublic = result.data.prices_public;
-      etag = result.data.etag;
-      action.reset();
-    }
+    if (!result.isSuccess) return;
+    enabled = result.data.enabled;
+    pricesPublic = result.data.prices_public;
+    etag = result.data.etag;
+    action.reset();
   }
   async function save(event: SubmitEvent) {
     event.preventDefault();

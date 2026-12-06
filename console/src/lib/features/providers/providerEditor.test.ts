@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderPreset } from './models';
-import type { ProviderKindCapability } from '#lib/domain/providers/api.js';
+import type {
+  Provider,
+  ProviderKindCapability
+} from '#lib/domain/providers/api.js';
 import {
   buildCreateProviderInput,
   buildUpdateProviderInput,
@@ -9,7 +12,8 @@ import {
   selectPluginProfile,
   selectProviderPreset,
   setProviderDraftKind,
-  type ProviderDraft
+  type ProviderDraft,
+  type ProviderEditValues
 } from './providerEditor';
 import { requiresProbeModel } from './providerKindSpec';
 import {
@@ -107,6 +111,82 @@ describe('provider editing', () => {
         options: { credential_headers: ['X-Token', 'X-Tenant', 'X-Other'] }
       }
     });
+  });
+
+  it('trims and clears shared connection fields the same way when creating and editing', () => {
+    const configuration: Provider['configuration'] = {
+      kind: 'openai_compatible',
+      auth_mode: 'api_key',
+      profile_id: 'compatible-chat',
+      profile_revision: '1'
+    };
+    const drafts: ProviderEditValues[] = [
+      createProviderDraft(spec, configuration),
+      providerEditValues({ name: 'Service', configuration })
+    ];
+
+    for (const draft of drafts) {
+      draft.endpoint = '  https://example.test/v1  ';
+      draft.apiVersion = '  2026-01-01  ';
+      draft.cloudRegion = '  us-east-1  ';
+      draft.cloudProject = '  project-a  ';
+      draft.deployment = '  deployment-a  ';
+
+      expect(draft.document.configuration()).toMatchObject({
+        endpoint: 'https://example.test/v1',
+        api_version: '2026-01-01',
+        cloud_region: 'us-east-1',
+        cloud_project: 'project-a',
+        deployment: 'deployment-a'
+      });
+
+      draft.endpoint = '   ';
+      draft.apiVersion = '   ';
+      draft.cloudRegion = '   ';
+      draft.cloudProject = '   ';
+      draft.deployment = '   ';
+
+      expect(draft.document.configuration()).toMatchObject({
+        endpoint: null,
+        api_version: null,
+        cloud_region: null,
+        cloud_project: null,
+        deployment: null
+      });
+    }
+  });
+
+  it('resets batch storage only when the profile changes and keeps the edit kind locked', () => {
+    const batchStorage = {
+      input_uri_prefix: 's3://batch-input/',
+      output_uri_prefix: 's3://batch-output/'
+    };
+    const configuration: Provider['configuration'] = {
+      kind: 'openai_compatible',
+      auth_mode: 'api_key',
+      profile_id: 'batch-profile',
+      profile_revision: '1',
+      batch_storage: batchStorage
+    };
+    const drafts: ProviderEditValues[] = [
+      createProviderDraft(spec, configuration),
+      providerEditValues({ name: 'Service', configuration })
+    ];
+
+    for (const draft of drafts) {
+      draft.profileId = 'batch-profile';
+      expect(draft.document.configuration().batch_storage).toEqual(
+        batchStorage
+      );
+      draft.profileId = 'next-batch-profile';
+      expect(draft.document.configuration().batch_storage).toBeNull();
+    }
+
+    const edit = providerEditValues({ name: 'Service', configuration });
+    edit.document.set(['kind'], 'anthropic');
+    expect(() => buildUpdateProviderInput(edit)).toThrow(
+      'The connector kind is fixed for an existing provider.'
+    );
   });
 
   it('asks for the values a kind requires and keeps a stored credential', () => {

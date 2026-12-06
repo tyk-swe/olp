@@ -68,11 +68,10 @@
 
   async function reload() {
     const result = await identity.refetch();
-    if (result.data) {
-      load(result.data);
-      saveAction.dismiss();
-      readAction.dismiss();
-    }
+    if (!result.isSuccess) return;
+    load(result.data);
+    saveAction.dismiss();
+    readAction.dismiss();
   }
 
   async function save(event: SubmitEvent) {

@@ -52,3 +52,7 @@ func AllowanceSignalReason(config string) string {
 	}
 	return "CASE WHEN " + config + "->>'kind'='" + string(connectors.KindPlugin) + "' AND " + config + "->>'auth_mode'='" + string(connectors.AuthGrant) + "' THEN CASE " + config + "->>'profile_id' " + strings.Join(clauses, " ") + " END END"
 }
+
+func PublishedCredentialMatch(connection string) string {
+	return "c.plugin_digest=" + connection + "->>'profile_revision' AND c.profile_id=" + connection + "->>'profile_id'"
+}

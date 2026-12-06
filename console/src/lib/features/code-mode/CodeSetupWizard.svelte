@@ -7,14 +7,10 @@
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    listAllCodeAccounts,
-    listAllCodePools,
-    type CodePool,
-    type CodeRoute
-  } from './api';
+  import { type CodePool, type CodeRoute } from './api';
   import ClientConfiguration from './ClientConfiguration.svelte';
   import { codeKeys } from './codeKeys';
+  import { codeQueries } from './queries.svelte';
   import { validateAccount } from './drafts';
   import { mutationError, suggestRouteSlug } from './presentation';
   import {
@@ -67,14 +63,10 @@
   });
   let publishedRoute = $state<CodeRoute | null>(null);
 
-  const existingAccounts = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, 'wizard-accounts'),
-    queryFn: ({ signal }) => listAllCodeAccounts(projectId, signal)
-  }));
-  const existingPools = createQuery(() => ({
-    queryKey: codeKeys.inventory(projectId, 'wizard-pools'),
-    queryFn: ({ signal }) => listAllCodePools(projectId, signal)
-  }));
+  const existingAccounts = createQuery(() =>
+    codeQueries.allAccounts(projectId)
+  );
+  const existingPools = createQuery(() => codeQueries.allPools(projectId));
   const keys = createQuery(() => ({
     ...apiKeyQueries.all(),
     enabled: access.allows('GET /api/v1/api-keys')

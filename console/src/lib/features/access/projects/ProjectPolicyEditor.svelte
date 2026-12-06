@@ -65,10 +65,9 @@
 
   async function reload() {
     const result = await policy.refetch();
-    if (result.data) {
-      load(result.data);
-      action.reset();
-    }
+    if (!result.isSuccess) return;
+    load(result.data);
+    action.reset();
   }
 
   function checkForm(): Validation<Input, never> {
@@ -97,10 +96,12 @@
     query={{
       isPending: policy.isPending,
       isError: policy.isError,
+      isRefetchError: policy.isRefetchError,
       error: policy.error,
       refetch: reload
     }}
     loading={`Loading ${name}…`}
+    keepOnRefreshError
     retryLabel={`Retry ${name}`}
     compact
   >

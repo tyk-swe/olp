@@ -322,14 +322,6 @@ func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, m
 	}
 	return encodeTranslatedTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments)
 }
-func textInput(v json.RawMessage) bool {
-	var s string
-	if json.Unmarshal(v, &s) == nil {
-		return true
-	}
-	var a []string
-	return json.Unmarshal(v, &a) == nil && len(a) > 0
-}
 
 // ParameterNames is used by strict routing policies. Delivery fields never
 // become model requirements; nested native extensions remain affirmative facts.

@@ -312,37 +312,6 @@ func (s *Service) Refresh(ctx context.Context, id string) (Record, error) {
 	return s.ReconcileClaimed(ctx, claimed)
 }
 
-func (s *Service) Delete(ctx context.Context, id string) (Record, error) {
-	record, err := s.store.Get(ctx, id)
-	if err != nil || record.Lifecycle == Deleted {
-		return record, err
-	}
-	if record.Lifecycle == Creating {
-		return Record{}, busy("media job create is still in flight")
-	}
-	if record.CallerCredential {
-		return Record{}, errCallerCredential
-	}
-	claimed, ok, err := s.store.ClaimOne(ctx, id, s.now())
-	if err != nil {
-		return Record{}, err
-	}
-	if !ok {
-		return Record{}, busy("media job is being reconciled by another worker")
-	}
-	if claimed.Lifecycle != Active {
-		return s.ReconcileClaimed(ctx, claimed)
-	}
-	deleting, err := s.store.BeginDeletion(ctx, id, claimed.Fence())
-	if errors.Is(err, errClaimLost) {
-		return Record{}, busy("media job is being reconciled by another worker")
-	}
-	if err != nil {
-		return Record{}, err
-	}
-	return s.ReconcileClaimed(ctx, Claimed{Record: deleting, claim: claimed.claim})
-}
-
 func (s *Service) Content(ctx context.Context, record Record, variant string) (*staging.Artifact, error) {
 	upstream, ok := record.Upstream()
 	if !ok || !record.ContentAvailable() {

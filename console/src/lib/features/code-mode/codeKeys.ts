@@ -8,6 +8,12 @@ export const codeKeys = {
   root,
   collection: (name: string, filters: CodeFilters) =>
     [...root, name, filters] as const,
+  allAccounts: (projectId: string) =>
+    [...root, 'accounts', 'all', projectId] as const,
+  allPools: (projectId: string) =>
+    [...root, 'pools', 'all', projectId] as const,
+  allRoutes: (projectId: string) =>
+    [...root, 'routes', 'all', projectId] as const,
   attemptDecisions: (projectId: string, attemptIds: readonly string[]) =>
     [...root, 'decisions', { project_id: projectId }, attemptIds] as const,
   inventory: (project: string, kind: string) =>

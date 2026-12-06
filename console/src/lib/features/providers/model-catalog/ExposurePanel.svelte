@@ -25,11 +25,10 @@
   });
   async function reload() {
     const result = await exposure.refetch();
-    if (result.data) {
-      exposed = result.data.expose_upstream_models;
-      etag = result.data.etag;
-      action.reset();
-    }
+    if (!result.isSuccess) return;
+    exposed = result.data.expose_upstream_models;
+    etag = result.data.etag;
+    action.reset();
   }
   async function save(event: SubmitEvent) {
     event.preventDefault();

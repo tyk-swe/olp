@@ -1,6 +1,7 @@
 package protocols
 
 import (
+	"encoding/json"
 	"maps"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -55,6 +56,11 @@ func validateProfileValue(vendor string, family wire.Format, root oif.Value, def
 		}
 	}
 	return nil
+}
+
+func textInput(v json.RawMessage) bool {
+	document, err := oif.ParseJSON(v, oif.Limits{})
+	return err == nil && textInputValue(document.Root())
 }
 
 func textInputValue(v oif.Value) bool {

@@ -2,7 +2,7 @@ import {
   ConfigurationDraft,
   type ConfigurationPatch
 } from './configurationDraft.svelte';
-import type { NativeValue } from '#lib/nativeJson.js';
+import type { NativePath, NativeValue } from '#lib/nativeJson.js';
 import type { ProviderAuthMode } from './providers';
 import type { Provider, ProviderKind } from '#lib/domain/providers/api.js';
 import type { ProviderDraft, ProviderEditValues } from './providerEditor';
@@ -32,9 +32,79 @@ function parseCredentialHeaders(headers: string): string[] {
     .filter(Boolean);
 }
 
+type ProviderConfigurationAccess = Pick<
+  ProviderEditValues,
+  | 'endpoint'
+  | 'apiVersion'
+  | 'cloudRegion'
+  | 'cloudProject'
+  | 'deployment'
+  | 'authMode'
+  | 'profileId'
+  | 'profileRevision'
+  | 'options'
+>;
+
+type ProviderConfigurationAccessors = {
+  readonly [K in keyof ProviderConfigurationAccess]: TypedPropertyDescriptor<
+    ProviderConfigurationAccess[K]
+  >;
+};
+
+function trimmedConfigurationText(
+  document: ConfigurationDraft,
+  path: NativePath
+): TypedPropertyDescriptor<string> {
+  return {
+    get: () => document.text(path),
+    set: (input) => document.set(path, input.trim() || null)
+  };
+}
+
+function providerConfigurationAccessors(
+  document: ConfigurationDraft
+): ProviderConfigurationAccessors {
+  const trimmed = (path: NativePath) =>
+    trimmedConfigurationText(document, path);
+  return {
+    endpoint: trimmed(['endpoint']),
+    apiVersion: trimmed(['api_version']),
+    cloudRegion: trimmed(['cloud_region']),
+    cloudProject: trimmed(['cloud_project']),
+    deployment: trimmed(['deployment']),
+    authMode: {
+      get: () => document.text(['auth_mode']) as ProviderAuthMode,
+      set: (input) => document.set(['auth_mode'], input)
+    },
+    profileId: {
+      get: () => document.text(['profile_id']),
+      set: (input) => setProfileId(document, input)
+    },
+    profileRevision: {
+      get: () => document.text(['profile_revision']),
+      set: (input) => document.set(['profile_revision'], input || undefined)
+    },
+    options: {
+      get: () =>
+        document.at(['options']) as Provider['configuration']['options'],
+      set: (input) =>
+        document.set(['options'], input as NativeValue | undefined)
+    }
+  };
+}
+
 export class ProviderEditDraft implements ProviderEditValues {
   readonly document: ConfigurationDraft;
   name = $state('');
+  declare endpoint: string;
+  declare apiVersion: string;
+  declare cloudRegion: string;
+  declare cloudProject: string;
+  declare deployment: string;
+  declare authMode: ProviderAuthMode;
+  declare profileId: string;
+  declare profileRevision: string;
+  declare options: Provider['configuration']['options'];
 
   constructor(
     name: string,
@@ -43,71 +113,10 @@ export class ProviderEditDraft implements ProviderEditValues {
   ) {
     this.name = name;
     this.document = new ConfigurationDraft(configuration, lockedKind);
-  }
-
-  get endpoint(): string {
-    return this.document.text(['endpoint']);
-  }
-  set endpoint(input: string) {
-    this.document.set(['endpoint'], input.trim() || null);
-  }
-
-  get apiVersion(): string {
-    return this.document.text(['api_version']);
-  }
-  set apiVersion(input: string) {
-    this.document.set(['api_version'], input.trim() || null);
-  }
-
-  get cloudRegion(): string {
-    return this.document.text(['cloud_region']);
-  }
-  set cloudRegion(input: string) {
-    this.document.set(['cloud_region'], input.trim() || null);
-  }
-
-  get cloudProject(): string {
-    return this.document.text(['cloud_project']);
-  }
-  set cloudProject(input: string) {
-    this.document.set(['cloud_project'], input.trim() || null);
-  }
-
-  get deployment(): string {
-    return this.document.text(['deployment']);
-  }
-  set deployment(input: string) {
-    this.document.set(['deployment'], input.trim() || null);
-  }
-
-  get authMode(): ProviderAuthMode {
-    return this.document.text(['auth_mode']) as ProviderAuthMode;
-  }
-  set authMode(input: ProviderAuthMode) {
-    this.document.set(['auth_mode'], input);
-  }
-
-  get profileId(): string {
-    return this.document.text(['profile_id']);
-  }
-  set profileId(input: string) {
-    setProfileId(this.document, input);
-  }
-
-  get profileRevision(): string {
-    return this.document.text(['profile_revision']);
-  }
-  set profileRevision(input: string) {
-    this.document.set(['profile_revision'], input || undefined);
-  }
-
-  get options(): Provider['configuration']['options'] {
-    return this.document.at([
-      'options'
-    ]) as Provider['configuration']['options'];
-  }
-  set options(options: Provider['configuration']['options']) {
-    this.document.set(['options'], options as NativeValue | undefined);
+    Object.defineProperties(
+      this,
+      providerConfigurationAccessors(this.document)
+    );
   }
 }
 
@@ -119,9 +128,22 @@ export class ProviderCreateDraft implements ProviderDraft {
   externalCredentialReference = $state('');
   model = $state('');
   projectId = $state('');
+  declare endpoint: string;
+  declare apiVersion: string;
+  declare cloudRegion: string;
+  declare cloudProject: string;
+  declare deployment: string;
+  declare authMode: ProviderAuthMode;
+  declare profileId: string;
+  declare profileRevision: string;
+  declare options: Provider['configuration']['options'];
 
   constructor(configuration: Provider['configuration']) {
     this.document = new ConfigurationDraft(configuration);
+    Object.defineProperties(
+      this,
+      providerConfigurationAccessors(this.document)
+    );
   }
 
   get kind(): ProviderKind {
@@ -129,71 +151,6 @@ export class ProviderCreateDraft implements ProviderDraft {
   }
   set kind(input: ProviderKind) {
     this.document.set(['kind'], input);
-  }
-
-  get endpoint(): string {
-    return this.document.text(['endpoint']);
-  }
-  set endpoint(input: string) {
-    this.document.set(['endpoint'], input.trim() || null);
-  }
-
-  get apiVersion(): string {
-    return this.document.text(['api_version']);
-  }
-  set apiVersion(input: string) {
-    this.document.set(['api_version'], input.trim() || null);
-  }
-
-  get cloudRegion(): string {
-    return this.document.text(['cloud_region']);
-  }
-  set cloudRegion(input: string) {
-    this.document.set(['cloud_region'], input.trim() || null);
-  }
-
-  get cloudProject(): string {
-    return this.document.text(['cloud_project']);
-  }
-  set cloudProject(input: string) {
-    this.document.set(['cloud_project'], input.trim() || null);
-  }
-
-  get deployment(): string {
-    return this.document.text(['deployment']);
-  }
-  set deployment(input: string) {
-    this.document.set(['deployment'], input.trim() || null);
-  }
-
-  get authMode(): ProviderAuthMode {
-    return this.document.text(['auth_mode']) as ProviderAuthMode;
-  }
-  set authMode(input: ProviderAuthMode) {
-    this.document.set(['auth_mode'], input);
-  }
-
-  get profileId(): string {
-    return this.document.text(['profile_id']);
-  }
-  set profileId(input: string) {
-    setProfileId(this.document, input);
-  }
-
-  get profileRevision(): string {
-    return this.document.text(['profile_revision']);
-  }
-  set profileRevision(input: string) {
-    this.document.set(['profile_revision'], input || undefined);
-  }
-
-  get options(): Provider['configuration']['options'] {
-    return this.document.at([
-      'options'
-    ]) as Provider['configuration']['options'];
-  }
-  set options(options: Provider['configuration']['options']) {
-    this.document.set(['options'], options as NativeValue | undefined);
   }
 
   get presetId(): string {

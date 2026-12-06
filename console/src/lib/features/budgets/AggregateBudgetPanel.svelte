@@ -68,10 +68,9 @@
   });
   async function reload() {
     const result = await query.refetch();
-    if (result.data) {
-      load(result.data);
-      action.reset();
-    }
+    if (!result.isSuccess) return;
+    load(result.data);
+    action.reset();
   }
   async function submit(
     event: SubmitEvent & { currentTarget: HTMLFormElement }
@@ -101,7 +100,18 @@
     applicable budget must allow a request. Subscription token allowances remain
     separate.
   </p>
-  <QueryView {query} loading="Loading budget…" retryLabel="Retry budget">
+  <QueryView
+    query={{
+      isPending: query.isPending,
+      isError: query.isError,
+      isRefetchError: query.isRefetchError,
+      error: query.error,
+      refetch: reload
+    }}
+    loading="Loading budget…"
+    retryLabel="Retry budget"
+    keepOnRefreshError
+  >
     <form onsubmit={submit}>
       <fieldset disabled={action.busy || !editable}>
         <div class="form-field">

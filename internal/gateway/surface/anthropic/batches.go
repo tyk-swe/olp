@@ -260,27 +260,34 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 		if err := s.kernel.RequireBatchEvidenceSettled(ctx, res.UUID); err != nil {
 			return err
 		}
-		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		response, e := s.kernel.OpenPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "messages/batches/" + url.PathEscape(res.UpstreamID),
 			NotFound: func() *fault.Error {
-				_ = s.store.Tombstone(ctx, res.ID)
+				commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+				defer stopCommit()
+				_ = s.store.Tombstone(commitCtx, res.ID)
 				return fault.NotFoundError("not_found", "No message batch with this identifier exists for this key.")
 			},
 		})
 		if e != nil {
 			return e
 		}
-		exchange.Complete(kernel.ClassSuccess)
-		if err := s.store.Tombstone(ctx, res.ID); err != nil {
+		defer func() { _ = response.Body.Close() }()
+
+		body, _ := response.ReadBody(s.kernel.Config.MaxResponseBytes)
+		response.Exchange.Complete(kernel.ClassSuccess)
+		commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+		defer stopCommit()
+		if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The batch mapping could not be deleted.")
 		}
 
 		view, projectErr := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), kernel.ResourceModel(res))
 		if projectErr != nil {
-			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]string{"id": res.ID, "type": "message_batch_deleted"}), exchange)
+			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]string{"id": res.ID, "type": "message_batch_deleted"}), response.Exchange)
 			return nil
 		}
-		s.kernel.WriteStateJSON(w, x, view.body, exchange)
+		s.kernel.WriteStateJSON(w, x, view.body, response.Exchange)
 		return nil
 	})
 }

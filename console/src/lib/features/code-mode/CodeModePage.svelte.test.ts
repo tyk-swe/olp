@@ -1,17 +1,20 @@
-import { flushSync } from 'svelte';
-import { assert, expect, it, vi } from 'vitest';
+import { flushSync, getAllContexts, mount, unmount } from 'svelte';
+import { assert, expect, it, onTestFinished, vi } from 'vitest';
 import { confirmAction } from '#lib/components/confirm.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
   clickButton,
   findButton,
+  mountState,
   mountWithState,
   setFieldValue
 } from '#test/mount.js';
 import type { CodeRoute } from './api';
 import ClientConfiguration from './ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
+import CodeDiagnostics from './CodeDiagnostics.svelte';
 import CodeManagementDialogs from './CodeManagementDialogs.svelte';
 import CodeRewritingFields from './CodeRewritingFields.svelte';
 import CodeRouteList from './CodeRouteList.svelte';
@@ -34,6 +37,95 @@ function controlForLabel<T extends HTMLElement>(
 }
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
+
+it('shares complete project inventories across code-mode views', async () => {
+  const inventoryReads = { accounts: 0, pools: 0, routes: 0 };
+  const inventoryRequest = (url: URL) =>
+    url.searchParams.get('project_id') === 'atlas' &&
+    url.searchParams.get('limit') === String(COLLECTION_PAGE_SIZE);
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/code/routes' && !inventoryRequest(url)) {
+        return json({ items: [codeRoute({ slug: 'shared-coding' })] });
+      }
+      if (!inventoryRequest(url)) return json({ items: [] });
+      if (url.pathname === '/api/v1/code/accounts') {
+        inventoryReads.accounts += 1;
+        return json({
+          items: [codeAccount({ name: 'Shared subscription account' })]
+        });
+      }
+      if (url.pathname === '/api/v1/code/pools') {
+        inventoryReads.pools += 1;
+        return json({
+          items: [codePool({ name: 'Shared subscription pool' })]
+        });
+      }
+      if (url.pathname === '/api/v1/code/routes') {
+        inventoryReads.routes += 1;
+        return json({ items: [codeRoute({ slug: 'shared-coding' })] });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'configure']
+  );
+
+  const { target } = mountState(
+    ({ target: root }) => {
+      const context = getAllContexts();
+      const managementProps = {
+        projectId: 'atlas',
+        allowed: false,
+        gatewayURL: 'https://olp.example',
+        onGatewayURLChange: vi.fn(),
+        onDraftChange: vi.fn()
+      };
+      const mounted = [
+        mount(CodeManagement, {
+          target: root,
+          props: { ...managementProps, kind: 'routes' as const },
+          context
+        }),
+        mount(CodeManagement, {
+          target: root,
+          props: { ...managementProps, kind: 'budgets' as const },
+          context
+        }),
+        mount(CodeDiagnostics, {
+          target: root,
+          props: {
+            projectId: 'atlas',
+            kind: 'attempts' as const,
+            allowed: false
+          },
+          context
+        }),
+        mount(CodeSetupWizard, {
+          target: root,
+          props: {
+            projectId: 'atlas',
+            gatewayURL: 'https://olp.example',
+            onGatewayURLChange: vi.fn(),
+            onClose: vi.fn()
+          },
+          context
+        })
+      ];
+      onTestFinished(async () => {
+        for (const child of mounted) await unmount(child);
+      });
+    },
+    { attach: true }
+  );
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Shared subscription account');
+    expect(target.textContent).toContain('Shared subscription pool');
+    expect(target.textContent).toContain('/code/shared-coding');
+  });
+  expect(inventoryReads).toEqual({ accounts: 1, pools: 1, routes: 1 });
+});
 
 it('resolves pool names and exposes Connect client and Publish changes on routes', async () => {
   serve(
