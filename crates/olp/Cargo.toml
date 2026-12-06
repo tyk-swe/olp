@@ -1,0 +1,48 @@
+[package]
+name = "olp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+olp-domain.workspace = true
+olp-protocols.workspace = true
+olp-platform.workspace = true
+olp-plugins.workspace = true
+olp-connectors.workspace = true
+olp-limits.workspace = true
+olp-guardrails.workspace = true
+olp-cache.workspace = true
+olp-usage.workspace = true
+olp-access.workspace = true
+olp-routing.workspace = true
+olp-runtime.workspace = true
+olp-resources.workspace = true
+olp-code.workspace = true
+olp-agents.workspace = true
+olp-mgmt-identity.workspace = true
+olp-gateway-kernel.workspace = true
+olp-mgmt-control.workspace = true
+olp-gateway.workspace = true
+olp-mgmt-ops.workspace = true
+axum.workspace = true
+clap.workspace = true
+http.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+ipnet.workspace = true
+prometheus-client.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true

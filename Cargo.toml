@@ -1,0 +1,143 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/olp-domain",
+    "crates/olp-protocols",
+    "crates/olp-platform",
+    "crates/olp-plugins",
+    "crates/olp-connectors",
+    "crates/olp-limits",
+    "crates/olp-guardrails",
+    "crates/olp-cache",
+    "crates/olp-usage",
+    "crates/olp-access",
+    "crates/olp-routing",
+    "crates/olp-runtime",
+    "crates/olp-resources",
+    "crates/olp-code",
+    "crates/olp-agents",
+    "crates/olp-mgmt-identity",
+    "crates/olp-gateway-kernel",
+    "crates/olp-mgmt-control",
+    "crates/olp-gateway",
+    "crates/olp-mgmt-ops",
+    "crates/olp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+todo = "deny"
+unimplemented = "deny"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+too_many_lines = "deny"
+
+[workspace.dependencies]
+olp-domain = { path = "crates/olp-domain" }
+olp-protocols = { path = "crates/olp-protocols" }
+olp-platform = { path = "crates/olp-platform" }
+olp-plugins = { path = "crates/olp-plugins" }
+olp-connectors = { path = "crates/olp-connectors" }
+olp-limits = { path = "crates/olp-limits" }
+olp-guardrails = { path = "crates/olp-guardrails" }
+olp-cache = { path = "crates/olp-cache" }
+olp-usage = { path = "crates/olp-usage" }
+olp-access = { path = "crates/olp-access" }
+olp-routing = { path = "crates/olp-routing" }
+olp-runtime = { path = "crates/olp-runtime" }
+olp-resources = { path = "crates/olp-resources" }
+olp-code = { path = "crates/olp-code" }
+olp-agents = { path = "crates/olp-agents" }
+olp-mgmt-identity = { path = "crates/olp-mgmt-identity" }
+olp-gateway-kernel = { path = "crates/olp-gateway-kernel" }
+olp-mgmt-control = { path = "crates/olp-mgmt-control" }
+olp-gateway = { path = "crates/olp-gateway" }
+olp-mgmt-ops = { path = "crates/olp-mgmt-ops" }
+
+# Async, HTTP, WebSocket
+tokio = { version = "1.54", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt", "io", "codec"] }
+futures-util = "0.3"
+http = "1.4"
+http-body-util = "0.1"
+axum = { version = "0.8", features = ["ws", "macros"] }
+tower = { version = "0.5", features = ["util", "timeout", "limit", "buffer"] }
+tower-http = { version = "0.7", features = ["cors", "trace", "limit", "set-header"] }
+hyper = { version = "1.13", features = ["http1", "http2", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "http1", "http2", "server-auto", "server-graceful", "client-legacy"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1.0"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "stream", "multipart", "socks", "query", "form", "charset"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "stream", "rustls-tls-webpki-roots", "url"] }
+
+# Storage & Coordination
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "derive", "json", "uuid", "chrono", "rust_decimal", "ipnet"] }
+redis = { version = "1.8", default-features = false, features = ["streams", "script", "tokio-rustls-comp", "tls-rustls-webpki-roots", "connection-manager"] }
+
+# WASM Plugin Runtime
+wasmtime = { version = "51.0", default-features = false, features = ["cranelift", "runtime", "std", "async"] }
+wasmtime-wasi = { version = "51.0", default-features = false, features = ["p1"] }
+
+# Data, Time, Numerics, IDs
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+bytes = { version = "1.12", features = ["serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+uuid = { version = "1.29", features = ["v4", "v7", "serde"] }
+rust_decimal = { version = "1.43", features = ["serde", "serde-str"] }
+arc-swap = "1.9"
+thiserror = "2.0"
+clap = { version = "4.6", features = ["derive", "env"] }
+url = { version = "2.5", features = ["serde"] }
+ipnet = { version = "2.12", features = ["serde"] }
+regex = "1.13"
+toml = "1.2"
+jsonschema = { version = "0.64", default-features = false }
+crc32fast = "1.5"
+xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
+
+# Compression
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+brotli = "9.1"
+ruzstd = "0.9"
+
+# Crypto, Auth, SAML, WebAuthn (pure Rust / ring, zero openssl-sys)
+aes-gcm = "0.11"
+hmac = "0.13"
+sha2 = "0.11"
+ed25519-dalek = { version = "3.0", features = ["rand_core"] }
+argon2 = "0.6"
+subtle = "2.6"
+rand = "0.10"
+base64 = "0.23"
+hex = "0.4"
+jsonwebtoken = { version = "12.0", default-features = false, features = ["use_pem", "rust_crypto"] }
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
+rsa = { version = "0.10", features = ["encoding", "pkcs1v15"] }
+ciborium = "0.2"
+quick-xml = "0.42"
+roxmltree = "0.21"
+
+# Observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+opentelemetry = "0.33"
+opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
+prometheus-client = "0.26"

@@ -1,0 +1,55 @@
+[package]
+name = "olp-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+release = []
+
+[dependencies]
+olp-domain.workspace = true
+aes-gcm.workspace = true
+argon2.workspace = true
+base64.workspace = true
+brotli.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+hmac.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+ipnet.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+prometheus-client.workspace = true
+rand.workspace = true
+redis.workspace = true
+reqwest.workspace = true
+rust_decimal.workspace = true
+rustls.workspace = true
+ruzstd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-util.workspace = true
+tower.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+uuid.workspace = true
+webpki-roots.workspace = true
