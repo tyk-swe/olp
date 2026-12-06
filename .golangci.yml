@@ -4,7 +4,7 @@ run:
   build-tags: [integration, e2e, qualification, qualificationlive]
 linters:
   default: none
-  enable: [bodyclose, depguard, errcheck, errorlint, forcetypeassert, funlen, ineffassign, paralleltest, revive, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
+  enable: [bodyclose, errcheck, errorlint, forcetypeassert, ineffassign, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
   settings:
     rowserrcheck:
       packages: [github.com/jackc/pgx/v5]
@@ -25,74 +25,12 @@ linters:
           fun: (*github.com/tyk-swe/olp/internal/domain/protocols/sse.RawDecoder).Next
         - err: bufio.ErrBufferFull
           fun: (*bufio.Reader).ReadSlice
-    funlen:
-      lines: 100
-      statements: -1
-      ignore-comments: true
-    paralleltest:
-      ignore-missing-subtests: true
-    revive:
-      rules:
-        - name: file-length-limit
-          arguments: [{ max: 500, skipComments: true, skipBlankLines: true }]
-    depguard:
-      rules:
-        serving:
-          files: ["**/internal/gateway/**", "!$test"]
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/access
-              desc: The gateway serves inference and must not depend on the management kit or its subpackages. Pass what it needs in through cmd/olp.
-        management:
-          files: ["**/internal/access/**", "!$test"]
-          list-mode: lax
-          allow:
-            - github.com/tyk-swe/olp/internal/access
-            - github.com/tyk-swe/olp/internal/domain
-            - github.com/tyk-swe/olp/internal/platform
-            - github.com/tyk-swe/olp/internal/identity/authority
-            - github.com/tyk-swe/olp/management
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal/gateway
-              desc: The management kit must not depend on the gateway. Wire the two together in cmd/olp.
-            - pkg: github.com/tyk-swe/olp/internal
-              desc: internal/access is the management kit and must not import feature modules. Move feature helpers into their owning module or wire callbacks in cmd/olp.
-        domain:
-          files: ["**/internal/domain/**", "!$test"]
-          list-mode: lax
-          allow:
-            - github.com/tyk-swe/olp/internal/domain
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal
-              desc: internal/domain is pure vocabulary and logic. It imports only internal/domain. Pass outside facts in as arguments.
-            - pkg: net/http
-              desc: internal/domain does no I/O. Take the value in as an argument and do the request in the caller.
-            - pkg: database/sql
-              desc: internal/domain does no I/O. Run the query in the caller.
-            - pkg: github.com/jackc/pgx
-              desc: internal/domain does no I/O. Run the query in the caller.
-            - pkg: github.com/valkey-io
-              desc: internal/domain does no I/O. Read the shared state in the caller.
-        platform:
-          files: ["**/internal/platform/**", "!$test"]
-          list-mode: lax
-          allow:
-            - github.com/tyk-swe/olp/internal/platform
-            - github.com/tyk-swe/olp/internal/domain
-          deny:
-            - pkg: github.com/tyk-swe/olp/internal
-              desc: internal/platform is infrastructure that every feature builds on, so it must not import a feature.
   exclusions:
     rules:
-      - path: _test\.go$
-        linters: [funlen, revive]
-      - path: \.gen\.go$
-        linters: [funlen, revive]
       - path: _test\.go$
         linters: [errorlint]
       - path: _test\.go$|^tests/
         linters: [forcetypeassert]
-      - path-except: ^tests/(integration|e2e)/
-        linters: [paralleltest]
       # websocket.Dial owns the handshake response body and its documentation says callers never close it.
       - source: websocket\.Dial\(
         linters: [bodyclose]

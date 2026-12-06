@@ -1,82 +1,13 @@
 # shellcheck shell=bash
 
-report_timing() {
-  local name=$1 ran=$2 wall=${3:-}
-  if [[ -n $wall ]]; then
-    printf '%s: ran %ss (%ss wall with builds)\n' "$name" "$ran" "$wall"
-  else
-    printf '%s: ran %ss\n' "$name" "$ran"
-  fi | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-}
-
-take_test_slot() {
-  local name=$1
-  exec 9>"/tmp/olp-test-slot-$(id -u)-${name// /-}.lock"
-  flock --nonblock 9 && return
-  printf '%s: waiting for another checkout to finish this suite\n' "$name" >&2
-  flock 9
-}
-
-release_test_slot() {
-  exec 9>&-
-}
-
-go_suite() {
-  local name=$1
-  shift
-  take_test_slot "$name"
-  local log status=0 began=$SECONDS
-  log=$(mktemp)
-  test_temp_files+=("$log")
-  go test -mod=readonly -count=1 -shuffle=on "$@" 2>&1 9>&- |
-    awk '!/\[no test files\]$/ { print; fflush() }' 9>&- | tee "$log" 9>&- || status=$?
-  release_test_slot
-  local package_seconds
-  package_seconds=$(awk '($1 == "ok" || $1 == "FAIL") && $3 ~ /^[0-9.]+s$/ { sum += $3 } END { printf "%.1f", sum }' "$log")
-  rm -f -- "$log"
-  [ "$status" -eq 0 ] || return "$status"
-  report_timing "$name" "$package_seconds" "$((SECONDS - began))"
-}
-
-timed_suite() {
-  local name=$1
-  shift
-  take_test_slot "$name"
-  local status=0 began=$SECONDS
-  "$@" 9>&- || status=$?
-  release_test_slot
-  [ "$status" -eq 0 ] || return "$status"
-  report_timing "$name" "$((SECONDS - began))"
-}
-
-test_temp_files=()
-
-cleanup_temp_files() {
-  local status=$?
-  trap - EXIT INT TERM
-  if [[ ${#test_temp_files[@]} -gt 0 ]]; then
-    rm -f -- "${test_temp_files[@]}"
-  fi
-  exit "$status"
-}
-
-trap cleanup_temp_files EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
-prepare_services() {
+start_services() {
   test_scratch=$(mktemp -d)
   test_processes=()
-  test_build_pids=()
-  test_build_logs=()
   test_compose=(docker compose -p "olp-test-$$" -f deploy/compose.dev.yaml -f deploy/compose.test.yaml)
   export OLP_POSTGRES_PORT=0 OLP_VALKEY_PORT=0
   trap stop_services EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-}
-
-start_service_containers() {
   "${test_compose[@]}" up -d --wait --wait-timeout 180 postgres valkey
   local postgres valkey
   postgres=$("${test_compose[@]}" port postgres 5432 | head -n 1)
@@ -85,59 +16,19 @@ start_service_containers() {
   export OLP_TEST_VALKEY_URL="redis://:olp-local@$valkey/0"
 }
 
-start_services() {
-  prepare_services
-  start_service_containers
-}
-
-start_build() {
-  local log="$test_scratch/$1-build.log"
-  shift
-  "$@" >"$log" 2>&1 &
-  test_build_logs+=("$log")
-  test_build_pids+=("$!")
-}
-
-finish_builds() {
-  local status=0 index
-  for index in "${!test_build_pids[@]}"; do
-    if wait "${test_build_pids[$index]}"; then
-      continue
-    fi
-    cat "${test_build_logs[$index]}" >&2
-    status=1
-  done
-  test_build_pids=()
-  test_build_logs=()
-  return "$status"
-}
-
-compile_test_binary() {
+build_binary() {
   local version
   version=$(jq -er .version package.json) || return
-  CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags="-X main.Version=$version" -o "$1" ./cmd/olp
-}
-
-start_binary_build() {
   export OLP_TEST_BINARY="$test_scratch/olp"
-  start_build olp compile_test_binary "$OLP_TEST_BINARY"
+  CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags="-X main.Version=$version" -o "$OLP_TEST_BINARY" ./cmd/olp
 }
 
-build_binary() {
-  start_binary_build
-  finish_builds
-}
-
-start_vendor_build() {
-  start_build vendor go build -mod=readonly -trimpath -o "$test_scratch/vendor" ./tests/harness/cmd/vendor
+build_vendor() {
+  go build -mod=readonly -trimpath -o "$test_scratch/vendor" ./tests/harness/cmd/vendor
 }
 
 build_console() {
   pnpm --dir console api:generate && pnpm --dir console build
-}
-
-start_console_build() {
-  start_build console build_console
 }
 
 free_port() {
@@ -193,16 +84,9 @@ stop_services() {
     [[ ! -s ${test_scratch:-}/olp.log ]] || tail -n 40 "$test_scratch/olp.log" >&2
     [[ ! -s ${test_scratch:-}/vendor.log ]] || tail -n 40 "$test_scratch/vendor.log" >&2
   fi
-  if [[ ${#test_build_pids[@]} -gt 0 ]]; then
-    kill "${test_build_pids[@]}" 2>/dev/null || true
-    wait "${test_build_pids[@]}" 2>/dev/null || true
-  fi
   if [[ ${#test_processes[@]} -gt 0 ]]; then
     kill "${test_processes[@]}" 2>/dev/null || true
     wait "${test_processes[@]}" 2>/dev/null || true
-  fi
-  if [[ ${#test_temp_files[@]} -gt 0 ]]; then
-    rm -f -- "${test_temp_files[@]}"
   fi
   "${test_compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   rm -rf -- "${test_scratch:-}"

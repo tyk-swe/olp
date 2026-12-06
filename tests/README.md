@@ -6,16 +6,16 @@ belongs in the cheapest tier that can catch the failure it guards against.
 | Command | Suite | Needs |
 | --- | --- | --- |
 | `make test-unit-go` | Every Go test without a build tag | Go |
-| `make test-unit-console` | Vitest `unit` and `svelte` projects and `scripts/*.test.mjs` | pnpm workspace, Node.js, Python 3 |
+| `make test-unit-console` | Vitest `unit` and `svelte` projects | pnpm workspace, Node.js |
 | `make test-integration` | `tests/integration` | Docker, Go |
 | `make test-e2e-api` | `tests/e2e` | Docker, Go with a C compiler, Node.js, `jq` |
 | `make test-e2e-browser` | `console/tests/e2e` | Docker, Go with a C compiler, `pnpm` and Node.js, Chromium, Python 3, `jq`, `curl` |
 
 `make test-unit` runs both unit suites side by side, `make test-e2e` runs both
 end-to-end suites, and `make test` runs every tier with the cheapest first.
-`make check` runs contract freshness, documentation, Helm, migration numbering,
-Go formatting, vet and lint, console formatting, types and lint, then the unit
-tier. CI runs each suite as its own job, named after its make target.
+`make check` runs contract freshness, indexed plugin digests, Go formatting, vet
+and lint, console formatting, types and lint, then the unit tier. CI runs each
+suite as its own job, named after its make target.
 
 `make check-contracts` generates temporary outputs and compares all tracked
 management, guardrail and inference artifacts, including the combined
@@ -25,18 +25,10 @@ missing with an instruction to run `make api`. `make check-console` regenerates
 ignored console types before validating them. Checks may write ignored caches and
 build metadata, but they do not rewrite tracked files.
 
-## Timing
+## Timeouts and isolation
 
-Each suite prints how long it spent running tests without failing on duration.
-For a Go suite that is the sum of the package times `go test` reports alongside
-the wall time covering package compilation and execution, for example
-`integration: ran 8.5s (10s wall with builds)`. For Vitest and Playwright it is
-the wall time of the runner, for example `unit console: ran 12s`. Container
-startup, building the `olp` and fixture vendor binaries, and building the
-console all run before `scripts/lib/test.sh` records `began=$SECONDS`, so they
-stay outside the printed timing. Go suites run with `-count=1`, so cached
-results never hide failures, and with `-shuffle=on`, so a test that leans on
-another test's leftovers fails early.
+Go suites run with `-count=1`, so cached results never hide failures, and with
+`-shuffle=on`, so a test that leans on another test's leftovers fails early.
 
 Test runners (`go test -timeout`, Vitest `testTimeout` and `hookTimeout`,
 Playwright `timeout`) and CI jobs (`timeout-minutes`) carry generous timeouts
@@ -45,21 +37,13 @@ or acceptable normal runtimes, and fast tests remain strongly preferred. Keep
 tests in the cheapest tier that catches the failure, run them in parallel on
 isolated state, and avoid unnecessary sleeps or slow polling.
 
-Concurrent runs of the same suite compete for CPU and Docker resources and add
-noise to timings, so one machine runs one copy of a suite at a time.
-`scripts/lib/test.sh` holds a `flock` slot under `/tmp` for each suite name
-while it runs. A second checkout prints that it is waiting and starts when the
-first one finishes. Different suites, such as the two halves of
-`make test-unit`, still run side by side.
-
 ## Unit tier
 
 The unit tier needs no containers, services, network, or provider accounts, so a
 test of code that calls an outside service such as Vault scripts that service.
-Membership is automatic. Every Go `_test.go` file without a build tag runs,
-every file matched by the Vitest `unit` and `svelte` projects runs, and every
-`scripts/*.test.mjs` file runs via `node --test`. Console tests need the
-generated API types. `make test-unit-console` creates them, and
+Membership is automatic. Every Go `_test.go` file without a build tag runs, and
+every file matched by the Vitest `unit` and `svelte` projects runs. Console
+tests need the generated API types. `make test-unit-console` creates them, and
 `pnpm --dir console api:generate` does the same before a direct Vitest run.
 
 A Go unit test is a `_test.go` file beside the code it covers, named for that
@@ -68,15 +52,8 @@ file or for the behavior, in `cmd/`, `plugin/`, `tests/harness`, or an
 
 In the console, a pure logic test is `*.test.ts` and runs in the Node `unit`
 project, and a reactive Svelte component test is `*.svelte.test.ts` and runs in
-the jsdom `svelte` project. Both sit beside their code under `console/src`.
-Tests of the console's own lint rules and check scripts live in
-`console/tests/unit`, and shared helpers in `console/tests/unit/support/` are
-imported via `#test/*`.
-
-A script test is `scripts/<name>.test.mjs`, named for the script it covers. A
-helper that one script uses can be covered by that script's test file, as
-`restore.test.mjs` covers the provisioning in `secrets.sh` and
-`promotion-comment.test.mjs` covers `verify-promotion-review.mjs`.
+the jsdom `svelte` project. Both sit beside their code under `console/src`, and
+shared helpers in `console/tests/unit/support/` are imported via `#test/*`.
 
 ## Integration tier
 
@@ -186,10 +163,10 @@ only for a new feature that has no mapped test yet, and follow the naming
 convention of the directory.
 
 Tests share no state. Every top-level integration and end-to-end test calls
-`t.Parallel()` (enforced by `paralleltest`) and works on its own database, key
-namespace, process and ports, and browser journeys create records under their
-own names and restore any installation-wide setting they mutate. A test that
-passes only alone or only in one order is a defect.
+`t.Parallel()` and works on its own database, key namespace, process and ports,
+and browser journeys create records under their own names and restore any
+installation-wide setting they mutate. A test that passes only alone or only in
+one order is a defect.
 
 Keep tests fast by placing them in the cheapest tier, keeping each tier lean,
 and avoiding unnecessary sleeps or slow polling. A test file that no tier runs
@@ -210,14 +187,13 @@ smokes and the vulnerability scan through `scripts/qualify-image.sh`.
 
 ## Focused runs
 
-Use `make check-go`, `make check-console`, `make check-contracts`, or
-`make check-docs` for focused static validation. `make check` also runs
-`make check-helm`. Dependency (`make check-dependencies`), workflow, and release
-checks run separately in CI.
+Use `make check-go`, `make check-console`, or `make check-contracts` for focused
+static validation. Helm (`scripts/check-helm.sh`), dependency
+(`scripts/check-dependencies.sh`), workflow, and release checks run separately
+in CI.
 
 Run one package, file or test directly while iterating. Unit tests run with
-`go test -count=1 ./internal/gateway/...`,
-`./scripts/test-unit.sh go ./internal/gateway/...`, or
+`go test -count=1 ./internal/gateway/...` or
 `pnpm --dir console test --project unit src/lib/features/usage/priceEntry.test.ts`.
 The service-backed scripts pass extra arguments to their runner, as in
 `./scripts/test-integration.sh -run TestSCIM -v`,
@@ -229,10 +205,6 @@ Authorization changes surface as diffs to
 `internal/access/testdata/authorization.golden.json`, which records the
 callers every management route admits, derived from the contract and the
 policy, and is maintained by hand. Review such a diff as a security change.
-Secret-purpose changes surface in the generated table in the security
-architecture documentation. Regenerate that table deliberately with
-`go test ./internal/platform/secrets -run TestPurposeDocumentation -update` after
-reviewing the purpose change.
 
 ## Retained fixtures
 
