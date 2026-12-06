@@ -19,6 +19,9 @@ func TestNativeGenerationRequestsAreValidatedForTheirRoute(t *testing.T) {
 	}{
 		{wire.MistralFIM, `{"prompt":"def f():","suffix":"\n","max_tokens":16,"stream":true}`, true},
 		{wire.MistralFIM, `{"model":"code","prompt":"x"}`, true},
+		{wire.MistralFIM, `{"prompt":""}`, true},
+		{wire.MistralFIM, `{"prompt":"x","suffix":null}`, true},
+		{wire.MistralFIM, `{"prompt":null}`, false},
 		{wire.MistralFIM, `{"model":"other","prompt":"x"}`, false},
 		{wire.MistralFIM, `{"suffix":"x"}`, false},
 		{wire.MistralFIM, `{"prompt":"x","max_tokens":-1}`, false},

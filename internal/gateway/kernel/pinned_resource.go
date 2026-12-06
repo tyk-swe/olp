@@ -20,7 +20,7 @@ type PinnedResourceRequest struct {
 	NotFound       func() *fault.Error
 }
 
-func (s *Server) openPinnedResource(ctx context.Context, x *Call, p *Pin, request PinnedResourceRequest) (*PinnedResponse, *fault.Error) {
+func (s *Server) OpenPinnedResource(ctx context.Context, x *Call, p *Pin, request PinnedResourceRequest) (*PinnedResponse, *fault.Error) {
 	endpoint, err := ResourceURL(p.Provider.Connector(), p.Model, request.Path, request.Query)
 	if err != nil {
 		message := cmp.Or(request.AddressMessage, "The provider address could not be resolved.")
@@ -37,7 +37,7 @@ func (s *Server) openPinnedResource(ctx context.Context, x *Call, p *Pin, reques
 }
 
 func (s *Server) DoPinnedResource(ctx context.Context, x *Call, p *Pin, request PinnedResourceRequest) (*PinnedExchange, *fault.Error) {
-	response, failure := s.openPinnedResource(ctx, x, p, request)
+	response, failure := s.OpenPinnedResource(ctx, x, p, request)
 	if failure != nil {
 		return nil, failure
 	}
@@ -46,7 +46,7 @@ func (s *Server) DoPinnedResource(ctx context.Context, x *Call, p *Pin, request 
 }
 
 func (s *Server) ReadPinnedResource(ctx context.Context, x *Call, p *Pin, request PinnedResourceRequest) ([]byte, *PinnedExchange, *fault.Error) {
-	response, failure := s.openPinnedResource(ctx, x, p, request)
+	response, failure := s.OpenPinnedResource(ctx, x, p, request)
 	if failure != nil {
 		return nil, nil, failure
 	}

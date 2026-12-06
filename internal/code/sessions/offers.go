@@ -37,7 +37,7 @@ func Offers(ctx context.Context, db database.Queryer, revision string, keys ...s
  WHERE pa.pool_id=(v.document->>'pool_id')::uuid AND v.connections ? a.provider_id::text
  AND a.project_id=(v.document->>'project_id')::uuid AND a.enabled AND olp.code_account_available(a)
  AND p.state<>'disabled' AND p.project_id=a.project_id
- AND c.plugin_digest=v.connections->(a.provider_id::text)->>'profile_revision' AND c.profile_id=v.connections->(a.provider_id::text)->>'profile_id'
+ AND `+sql.PublishedCredentialMatch("v.connections->(a.provider_id::text)")+`
  AND c.provider_id=a.provider_id AND c.principal=a.principal AND c.revoked_at IS NULL AND `+grants.LiveCondition+`
  )a ON true WHERE v.id=$1`, revision)
 	if err != nil {

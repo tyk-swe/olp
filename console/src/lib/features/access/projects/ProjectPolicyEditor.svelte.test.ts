@@ -1,3 +1,4 @@
+import { projectKeys } from '#lib/domain/projects/projectKeys.js';
 import { assert, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
@@ -187,4 +188,48 @@ it('shows why a policy did not load and loads it on retry', async () => {
     expect(target.querySelector('textarea')?.value).toBe('alpha')
   );
   expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('preserves the unsaved edit after a policy reload fails', async () => {
+  let online = true;
+  const unavailable = 'Route groups are unavailable.';
+  serve(() =>
+    online
+      ? json({ groups: { chat: ['alpha'] }, etag: 'loaded' })
+      : json(
+          { title: 'Service Unavailable', status: 503, detail: unavailable },
+          503
+        )
+  );
+  const { target, client } = mountWithState(
+    ProjectRouteGroupsPanel,
+    { projectId },
+    {
+      attach: true,
+      configureClient: (client) =>
+        client.setDefaultOptions({ queries: { retry: false } })
+    }
+  );
+  const field = () => target.querySelector('textarea');
+  const alert = () => target.querySelector('[role="alert"]');
+  await eventually(() => expect(field()?.value).toBe('alpha'));
+  const original = field();
+  assert.instanceOf(original, HTMLTextAreaElement);
+  flushSync(() => {
+    original.value = 'beta';
+    original.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(field()?.value).toBe('beta');
+
+  online = false;
+  clickTargetButton(target, 'Reload saved policy');
+  await eventually(() => expect(alert()?.textContent).toContain(unavailable));
+  expect(field()?.value).toBe('beta');
+
+  online = true;
+  await client.invalidateQueries({
+    queryKey: projectKeys.routeGroups(projectId)
+  });
+  await eventually(() => expect(alert()).toBeNull());
+  expect(field()?.value).toBe('beta');
 });

@@ -96,6 +96,49 @@ func anthropicReplies(string, int) map[string]string {
 	}
 }
 
+func TestAnthropicBatchDeletionTombstonesWhenProviderReceiptIsTruncated(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	const slug, model = "batch-delete-receipt", "claude-model"
+	const deletePath = "DELETE /messages/batches/msgbatch_provider-owned"
+	upstream := &retainedUpstream{
+		replies: func(request string, nth int) map[string]string {
+			out := anthropicReplies(request, nth)
+			out[deletePath] = `{"id":"msgbatch_provider-owned","type":"message_batch_deleted"}`
+			return out
+		},
+		headers: func(r *http.Request) map[string]string {
+			if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/messages/batches/msgbatch_provider-owned") {
+				return map[string]string{"Content-Length": "1000"}
+			}
+			return nil
+		},
+	}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: slug, model: model, kind: "anthropic", surface: "anthropic", operations: []string{"generation", "batch"}, upstream: upstream,
+	})
+	g.key(t, "owner")
+	const batches = "/anthropic/v1/messages/batches"
+	submission := `{"requests":[{"custom_id":"one","params":{"model":"` + slug + `","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}}]}`
+	batch := g.call(t, "owner", "POST", batches, "application/json", submission, http.StatusOK)
+	mustExec(t, pool, "UPDATE olp.batch_settlements SET state='settled',closed_at=now()")
+
+	_, raw := g.send(t, http.MethodDelete, batches+"/"+batch.ID, map[string]string{"Authorization": "Bearer owner"}, "", http.StatusOK)
+	var receipt struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &receipt); err != nil || receipt.ID != batch.ID || receipt.Type != "message_batch_deleted" {
+		t.Fatalf("delete receipt = %s (%v), want the local batch deletion receipt", raw, err)
+	}
+	if listed := g.call(t, "owner", "GET", batches, "", "", http.StatusOK).identifiers(); slices.Contains(listed, batch.ID) {
+		t.Fatalf("deleted batch remains listed as %v", listed)
+	}
+	if sent := upstream.sent(deletePath); len(sent) != 1 {
+		t.Fatalf("the provider saw %d batch deletes, want 1", len(sent))
+	}
+}
+
 func TestAnthropicFilesAndBatchesHideProviderIdentifiersIsolateKeysAndKeepUnsettledBatches(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

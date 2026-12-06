@@ -29,6 +29,38 @@ func decodeEmbedding(t *testing.T, encodedWire wire.Format, body, encoding strin
 	return c
 }
 
+func TestVoyageEmbeddingTextInputValidation(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		valid bool
+	}{
+		{`"text"`, true},
+		{`""`, true},
+		{`["first","second"]`, true},
+		{`null`, false},
+		{`[]`, false},
+		{`[null]`, false},
+		{`["first",null]`, false},
+	} {
+		rawErr := validateProfile("voyage", wire.Embeddings, Object{"input": json.RawMessage(tc.input)})
+		document, err := oif.ParseJSON([]byte(`{"input":`+tc.input+`}`), oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		valueErr := validateProfileValue("voyage", wire.Embeddings, document.Root(), nil)
+		if (rawErr == nil) != tc.valid || (valueErr == nil) != tc.valid {
+			t.Fatalf("input %s: raw error %v, value error %v, valid %t", tc.input, rawErr, valueErr, tc.valid)
+		}
+	}
+	for _, input := range []string{`"text"`, `["first","second"]`} {
+		request := parseEmbeddings(t, `{"model":"route","input":`+input+`}`)
+		defaults := Object{"dimensions": json.RawMessage("256")}
+		if _, _, err := Encode(request, "openai_compatible", "voyage", "upstream-model", defaults); err != nil {
+			t.Fatalf("valid text input %s rejected: %v", input, err)
+		}
+	}
+}
+
 func TestGeminiEmbeddingDecodeReportsTheUsageOfThePrompt(t *testing.T) {
 	for _, tc := range []struct {
 		wire     wire.Format

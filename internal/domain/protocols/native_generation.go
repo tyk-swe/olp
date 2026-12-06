@@ -60,10 +60,10 @@ func parseNativeGeneration(family wire.Format, doc oif.Document, route string) (
 	}
 	switch family {
 	case wire.MistralFIM:
-		if prompt, ok := f["prompt"]; !ok || json.Unmarshal(prompt, new(string)) != nil {
+		if member(doc.Root(), "prompt").Kind() != oif.String {
 			return nil, requestError("prompt", "prompt must be a string")
 		}
-		if present(f["suffix"]) && json.Unmarshal(f["suffix"], new(string)) != nil {
+		if kind := member(doc.Root(), "suffix").Kind(); kind != oif.Absent && kind != oif.Null && kind != oif.String {
 			return nil, requestError("suffix", "suffix must be a string")
 		}
 		for _, name := range []string{"max_tokens", "min_tokens"} {

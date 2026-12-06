@@ -348,7 +348,11 @@ func TestVideoJobClaimsFenceConcurrentWorkers(t *testing.T) {
 	if _, err := operator.Refresh(ctx, caller); jobKind(t, err) != jobs.KindCallerCredential {
 		t.Fatalf("a management refresh of a caller-credential job = %v", err)
 	}
-	if _, err := operator.Delete(ctx, caller); jobKind(t, err) != jobs.KindCallerCredential {
+	callerRecord, callerErr := store.Get(ctx, caller)
+	if callerErr != nil {
+		t.Fatal(callerErr)
+	}
+	if _, _, err := store.ClaimForDelete(ctx, caller, callerRecord.ETag, now); jobKind(t, err) != jobs.KindCallerCredential {
 		t.Fatalf("a management delete of a caller-credential job = %v", err)
 	}
 	if record, err := store.Get(ctx, caller); err != nil || record.Lifecycle != jobs.CreateAmbiguous || record.ReconciliationAttempts != 0 {

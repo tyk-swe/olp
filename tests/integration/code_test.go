@@ -988,6 +988,28 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if available.Status != code.ThreadAvailable || available.RetryAt != nil {
 		t.Fatalf("recovered status = %+v, want available", available)
 	}
+	t.Run("incompatible published credential", func(t *testing.T) {
+		mismatch := uuid.NewString()
+		mustExec(t, pool, `INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id)
+			SELECT $2,provider_id,2,principal,plugin_digest,grant_facts,'claude-subscription' FROM olp.provider_credentials WHERE id=$1`, credential, mismatch)
+		mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, mismatch)
+		mustExec(t, pool, `UPDATE olp.code_accounts SET credential_id=$2 WHERE id=$1`, account, mismatch)
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(), `UPDATE olp.code_accounts SET credential_id=$2 WHERE id=$1`, account, credential); err != nil {
+				t.Error(err)
+			}
+		})
+		_, continuationErr := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: identity}, Providers: []string{provider}})
+		refusal, ok := errors.AsType[*code.Refusal](continuationErr)
+		if !ok || refusal.Status != http.StatusServiceUnavailable || refusal.Code != "code_account_unavailable" {
+			t.Fatalf("continuation admission error = %v, want 503 code_account_unavailable", continuationErr)
+		}
+		mismatched, err := status(base.Add(8*time.Minute), route, key, identity)
+		if err != nil || mismatched.Status != code.ThreadUnavailable || mismatched.RetryAt != nil ||
+			mismatched.LastObservedAt == nil || !mismatched.LastObservedAt.Equal(recovered) {
+			t.Fatalf("thread status with incompatible credential = %+v, %v, want unavailable with last observation %v", mismatched, err, recovered)
+		}
+	})
 	revised := route
 	revised.Models = []string{"other-model"}
 	revised.RevisionID, revised.Revision = uuid.NewString(), 2

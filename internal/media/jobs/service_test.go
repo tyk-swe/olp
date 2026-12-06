@@ -746,25 +746,37 @@ func TestServiceReconcileStateMachine(t *testing.T) {
 		t.Fatalf("Refresh(ambiguous with 404 delete) = (%+v, %v)", cleanedAmbig, err)
 	}
 
+	deleteManaged := func(record Record) (Record, error) {
+		claimed, needsReconcile, err := env.store.ClaimForDelete(ctx, record.ID, record.ETag, env.now)
+		if err != nil || !needsReconcile {
+			return claimed.Record, err
+		}
+		return env.service.ReconcileClaimed(ctx, claimed)
+	}
+
 	declined := env.record(Succeeded, Active, "vid_declined")
 	env.db.put(declined)
-	afterDeclined, err := env.service.Delete(ctx, declined.ID)
-	if err != nil || afterDeclined.Lifecycle != DeletePending || afterDeclined.ReconciliationError == nil || *afterDeclined.ReconciliationError != "video_delete_not_confirmed" {
-		t.Fatalf("Delete(declined) = (%+v, %v)", afterDeclined, err)
+	afterDeclined, declinedErr := deleteManaged(declined)
+	if declinedErr != nil || afterDeclined.Lifecycle != DeletePending || afterDeclined.ReconciliationError == nil || *afterDeclined.ReconciliationError != "video_delete_not_confirmed" {
+		t.Fatalf("managed delete declined = (%+v, %v)", afterDeclined, declinedErr)
 	}
 
 	serverErr := env.record(Succeeded, Active, "vid_500")
 	env.db.put(serverErr)
-	after500, err := env.service.Delete(ctx, serverErr.ID)
-	if err != nil || after500.Lifecycle != DeletePending || after500.ReconciliationError == nil || *after500.ReconciliationError != string(platformupstream.ServerError) {
-		t.Fatalf("Delete(500) = (%+v, %v)", after500, err)
+	after500, providerErr := deleteManaged(serverErr)
+	if providerErr != nil || after500.Lifecycle != DeletePending || after500.ReconciliationError == nil || *after500.ReconciliationError != string(platformupstream.ServerError) {
+		t.Fatalf("managed delete hit a provider 500 = (%+v, %v)", after500, providerErr)
 	}
 
-	alreadyDeleted := env.record(Succeeded, Deleted, "vid_deleted")
-	env.db.put(alreadyDeleted)
-	gotDeleted, err := env.service.Delete(ctx, alreadyDeleted.ID)
-	if err != nil || gotDeleted.Lifecycle != Deleted {
-		t.Fatalf("Delete(already deleted) = (%+v, %v)", gotDeleted, err)
+	repeat := env.record(Succeeded, Active, "vid_repeat")
+	env.db.put(repeat)
+	deletedRepeat, deleteErr := deleteManaged(repeat)
+	if deleteErr != nil || deletedRepeat.Lifecycle != Deleted {
+		t.Fatalf("managed delete = (%+v, %v)", deletedRepeat, deleteErr)
+	}
+	repeated, repeatErr := deleteManaged(deletedRepeat)
+	if repeatErr != nil || repeated.Lifecycle != Deleted {
+		t.Fatalf("repeated managed delete = (%+v, %v)", repeated, repeatErr)
 	}
 }
 
