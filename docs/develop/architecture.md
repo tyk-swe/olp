@@ -27,14 +27,11 @@ live under `console/src/lib/domain/`. PostgreSQL migrations live under
 | Promotion and process lifetime | `internal/promotion/` kernel, one `internal/promotion/<section>/` package per document section, `internal/promotion/admin/`, `cmd/olp/`, and `internal/platform/database/` |
 | Egress, secrets, upstream classification and telemetry | `internal/platform/` (`audit/`, `concurrency/`, `coordination/`, `database/`, `egress/`, `httpwire/`, `metric/`, `panics/`, `secrets/` with `store/`, `signing/`, `staging/`, `telemetry/`, `upstream/` and `worker/`), `internal/observability/`, and console `health/` |
 
-`make check-docs` fails when a directory directly under `internal/` or
-`console/src/lib/features/` is missing from this table.
-
 ## Area guides
 
 | Guide | Covers |
 | --- | --- |
-| [Code structure](code-structure.md) | [Structure rules](code-structure.md#structure-rules) |
+| [Code structure](code-structure.md) | [Structure conventions](code-structure.md#structure-conventions) |
 | [Management features](management.md) | [Adding a management endpoint](management.md#adding-a-management-endpoint) and [contracts and feature ownership](management.md#contracts-and-feature-ownership) |
 | [Gateway packages](gateway-packages.md) | The execution kernel, the surfaces and what each gateway package owns |
 | [Requests and responses](request-path.md) | [Request path](request-path.md#request-path), [response headers](request-path.md#response-headers) and [diagnostics](request-path.md#diagnostics) |

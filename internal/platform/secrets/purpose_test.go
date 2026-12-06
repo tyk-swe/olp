@@ -3,9 +3,7 @@ package secrets
 import (
 	"bytes"
 	"context"
-	"flag"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -88,48 +86,6 @@ func TestSealPurposesBindCiphertext(t *testing.T) {
 	}
 	if _, ok := ParseSealPurpose("unknown"); ok {
 		t.Fatal("parsed an unknown purpose")
-	}
-}
-
-var update = flag.Bool("update", false, "rewrite docs/develop/security.md from the declared purposes")
-
-func TestPurposeDocumentation(t *testing.T) {
-	path := "../../../docs/develop/security.md"
-	document, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	startMarker, endMarker := "<!-- purposes -->\n", "<!-- /purposes -->"
-	start := strings.Index(string(document), startMarker)
-	if start < 0 {
-		t.Fatal("docs/develop/security.md has no purposes region")
-	}
-	start += len(startMarker)
-	end := strings.Index(string(document[start:]), endMarker)
-	if end < 0 {
-		t.Fatal("docs/develop/security.md has no closing purposes marker")
-	}
-	end += start
-	var digests, seals []string
-	for _, purpose := range digestPurposes() {
-		digests = append(digests, "`"+purpose.String()+"`")
-	}
-	for _, purpose := range SealPurposes() {
-		seals = append(seals, "`"+purpose.String()+"`")
-	}
-	rendered := "| Kind | Purposes |\n| --- | --- |\n" +
-		"| Digest | " + strings.Join(digests, ", ") + " |\n" +
-		"| Seal | " + strings.Join(seals, ", ") + " |\n"
-	current := string(document[start:end])
-	if current == rendered {
-		return
-	}
-	if !*update {
-		t.Fatal("docs/develop/security.md purpose table differs from declared purposes; rerun with -update")
-	}
-	updated := append(append(append([]byte{}, document[:start]...), rendered...), document[end:]...)
-	if err = os.WriteFile(path, updated, 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 

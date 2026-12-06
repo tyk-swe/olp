@@ -8,16 +8,15 @@ linker plus glibc development headers. Running the development stack needs Docke
 Compose and Python 3. Dependency, end-to-end and image scripts use `jq` and
 `curl`, operational scripts need additional tools such as PostgreSQL 18 clients
 and OpenSSL, and the code-mode fixture qualification lanes (`make qualify-code`)
-need `bubblewrap`. `make check` also needs Helm and Docker for the chart checks.
-Run commands from the repository root. Release platforms are native Linux amd64
-and arm64. macOS and musl are unqualified.
+need `bubblewrap`. Run commands from the repository root. Release platforms are
+native Linux amd64 and arm64. macOS and musl are unqualified.
 
 | Command | Purpose |
 | --- | --- |
 | `make setup` | Install modules, the pnpm workspace, the Playwright browser and a local Air watcher, then generate contracts |
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
-| `make check` | Check contract freshness, Go, console, docs, Helm and the unit tier without rewriting tracked files |
-| `make check-go` | Check migration numbers, indexed plugin digests, Go formatting, vet, and pinned static analysis |
+| `make check` | Check contract freshness, Go, console, and the unit tier without rewriting tracked files |
+| `make check-go` | Check indexed plugin digests, Go formatting, vet, and static analysis |
 | `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
@@ -40,18 +39,15 @@ Focused checks, Tests, and Services and maintenance. Run `make setup` after
 cloning or changing dependencies or the watcher version. `make dev` and
 `make build` consume prepared contracts without reinstalling dependencies or
 regenerating tracked files. After editing an API schema or generator, run
-`make api` explicitly. At most once an hour, targets that build Go trim the Go
-build cache back toward 20 GiB by removing the least recently used entries.
-They never remove one used in the last two hours, so builds in other checkouts
-keep working.
+`make api` explicitly.
 
 CI runs `check-go`, `check-console`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,
 `contracts`, `helm`, `workflows`, `dependencies`, and `build`,
 each gated on the paths a change touches. The `ci-gate` job fails when any of
 them fails or is cancelled and accepts the ones that were skipped, so it is the
-single check to require on `main`. Dependency, workflow and release checks
-remain separate from the daily `make check`. Contract generation is reproducible.
+single check to require on `main`. Helm, dependency, workflow, and release checks
+run in CI rather than in the daily `make check`. Contract generation is reproducible.
 The fragments in `management/openapi/` are the source of the management
 contract. Update them alongside handlers and regenerate with `make api`, as
 [Contract fragments](docs/develop/management.md#contract-fragments) describes.
@@ -74,8 +70,7 @@ interrupt active requests. A compilation failure stops the old backend and
 prints the error while the watcher and console remain running. Fix the source
 to rebuild and resume serving. A migration failure leaves the backend stopped.
 Fix the migration and save it to retry. Applied migrations remain immutable.
-Number a new migration above the highest one on `origin/main`, or `make check-go`
-fails. Set `MIGRATIONS_BASE` to compare against another ref.
+Number each new migration sequentially above the highest existing migration.
 
 `make dev` creates missing private secrets and initializes the schema. Existing
 secrets and data survive restarts. Each checkout runs its own stack. The primary
@@ -114,11 +109,9 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 `PascalCase.svelte` components. Keep Svelte route components thin and use the
 [console design system](console/README.md#design-system).
 
-`make lint` checks the whole tree for package import boundaries, function and
-file size limits, unchecked error returns, unclosed HTTP response bodies,
-discarded database rows, unchecked row iteration errors, error wrapping,
-parallel tests, staticcheck rules and, outside test code, unchecked type
-assertions.
+`make lint` checks the whole tree for unchecked error returns, unclosed HTTP
+response bodies, discarded database rows, unchecked row iteration errors, error
+wrapping, staticcheck rules and, outside test code, unchecked type assertions.
 
 Place Go unit tests beside their feature as `*_test.go`, console unit tests
 as Vitest `*.test.ts` in the `unit` project, and reactive Svelte tests as
@@ -133,10 +126,6 @@ regression test per bug fix in the existing mapped test file.
 The end-to-end tier holds one journey per flow, so most service and browser
 behavior has no journey of its own. Validate it by running the affected
 functionality directly and record the command and output.
-
-Documentation changes are validated by `make check-docs` (running
-`node scripts/check-docs.mjs`), and the same scoped link, anchor,
-handbook-index and module-map contract runs inside `make test-unit-console`.
 
 Use conventional commit subjects and name agent-created branches `tyk-{name}`.
 Follow the [PR template](.github/PULL_REQUEST_TEMPLATE.md) and describe the problem,
@@ -170,19 +159,18 @@ across code, SDKs, plugin templates and documentation.
 
 Use current stable dependencies and update Go and pnpm through their package
 managers. Commit the corresponding lockfiles with each update.
-`scripts/check-dependencies.sh` verifies that `deploy/Dockerfile` matches the
-Go toolchain in `go.mod`, the Node.js release in `.nvmrc`, and `packageManager`
-in root `package.json`, then checks reachable Go vulnerabilities, licenses and
-production JavaScript packages. The Go license check ignores the root module
-itself and rejects third-party strong-copyleft dependencies (such as AGPL, GPL
-or LGPL) so the repository stays eligible for future relicensing and commercial
-licensing. `scripts/check-helm.sh` also verifies that `deploy/helm/LICENSE`
-matches the root `LICENSE`. Image qualification
+`scripts/check-dependencies.sh` runs in CI to check reachable Go
+vulnerabilities, Go dependency licenses, and production JavaScript packages. The
+Go license check ignores the root module itself and rejects third-party
+strong-copyleft dependencies (such as AGPL, GPL, or LGPL) so the repository
+stays eligible for future relicensing and commercial licensing.
+`scripts/check-helm.sh` runs in CI to verify `deploy/helm/LICENSE`, `helm lint`,
+and Kubernetes schema compliance via `kubeconform`. Image qualification
 also scans runtime and build SBOMs and retains native linking and license
 evidence.
 
-The embedded OpenAI token ranks carry their MIT notice and SHA-256 checks,
-while oracle fixtures use test-only tiktoken under `tests/fixtures/tokens`.
+The embedded OpenAI token ranks carry their MIT notice, while oracle fixtures
+use test-only tiktoken under `tests/fixtures/tokens`.
 
 TypeScript stays on the newest 6.0 patch until both
 [typescript-eslint](https://typescript-eslint.io/users/dependency-versions/) and

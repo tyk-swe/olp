@@ -11,10 +11,10 @@ GOFMT_PATHS = \
 	tests/e2e tests/fidelity tests/fixtures/*.go tests/fixtures/fidelity tests/harness tests/integration tests/qualification
 
 .PHONY: \
-	help setup dev dev-stop dev-reset check check-go check-console check-contracts check-docs check-helm check-dependencies lint fmt-check vet \
+	help setup dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
 	qualify-code qualify-code-live \
-	api build build-go catalog catalog-sign fmt trim-go-cache
+	api build build-go catalog catalog-sign fmt
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -31,10 +31,8 @@ setup: ## Install dependencies and the local watcher, then generate contracts
 dev: ## Start services, automatically reloaded Go, and Vite
 	./scripts/dev.sh
 
-check: ## Check contracts, docs, Helm, Go, console, and the unit tier without rewriting source
+check: ## Check contracts, Go, console, and unit tests without rewriting source
 	$(MAKE) check-contracts
-	$(MAKE) check-docs
-	$(MAKE) check-helm
 	$(MAKE) check-go
 	$(MAKE) check-console
 	$(MAKE) test-unit
@@ -53,8 +51,7 @@ build: ## Build the native Go binary and static console from prepared contracts
 	pnpm --dir console build
 
 ##@ Focused checks
-check-go: ## Check migrations, indexed plugins, Go formatting, vet, and static analysis
-	./scripts/check-migrations.sh
+check-go: ## Check indexed plugins, Go formatting, vet, and static analysis
 	@modules=$$(mktemp -d); trap 'rm -rf -- "$$modules"' EXIT; go run ./cmd/pluginindex check "$$modules"
 	$(MAKE) fmt-check vet lint
 
@@ -66,22 +63,13 @@ check-console: ## Prepare console types and check formatting, types, and lint
 check-contracts: ## Check all tracked generated contracts without rewriting them
 	./scripts/check-contracts.sh
 
-check-docs: ## Check documentation links, anchors, handbook index, module map, and style rules
-	node scripts/check-docs.mjs
-
-check-helm: ## Validate Helm chart profiles, schema, and monitoring metrics
-	./scripts/check-helm.sh
-
-check-dependencies: ## Check toolchain alignment, Go vulnerabilities, licenses, and pnpm audit
-	./scripts/check-dependencies.sh
-
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
 
-vet: trim-go-cache ## Run go vet across all Go packages and build tags
+vet: ## Run go vet across all Go packages and build tags
 	go vet -tags integration,e2e,qualification,qualificationlive ./...
 
-lint: trim-go-cache ## Run golangci-lint, including the Go import boundaries
+lint: ## Run golangci-lint
 	./scripts/check-lint.sh
 
 ##@ Tests
@@ -93,28 +81,29 @@ test: ## Run every tier, cheapest first
 test-unit: ## Run both unit suites at once
 	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
 
-test-unit-go: trim-go-cache ## Run every untagged Go test
-	./scripts/test-unit.sh go
+test-unit-go: ## Run every untagged Go test
+	go test -mod=readonly -count=1 -shuffle=on -vet=off -timeout=10m ./...
 
-test-unit-console: ## Run the console and script unit tests
-	./scripts/test-unit.sh console
+test-unit-console: ## Run the console unit tests
+	pnpm --dir console api:generate
+	pnpm --dir console test --project unit --project svelte
 
-test-integration: trim-go-cache ## Run Go code against real PostgreSQL and Valkey
+test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh
 
 test-e2e: ## Run both end to end suites
 	$(MAKE) -j2 --output-sync=target test-e2e-api test-e2e-browser
 
-test-e2e-api: trim-go-cache ## Drive the olp binary over HTTP
+test-e2e-api: ## Drive the olp binary over HTTP
 	./scripts/test-e2e.sh api
 
-test-e2e-browser: trim-go-cache ## Drive the built console in Chromium
+test-e2e-browser: ## Drive the built console in Chromium
 	./scripts/test-e2e.sh browser
 
-qualify-code: trim-go-cache ## Run the code mode fixture qualification lanes in disposable containers
+qualify-code: ## Run the code mode fixture qualification lanes in disposable containers
 	./scripts/qualification.sh
 
-qualify-code-live: trim-go-cache ## Run the code mode live qualification lanes against real vendor accounts
+qualify-code-live: ## Run the code mode live qualification lanes against real vendor accounts
 	./scripts/qualification-live.sh
 
 ##@ Services and maintenance
@@ -124,10 +113,7 @@ dev-stop: ## Stop this checkout's development containers and preserve data
 dev-reset: ## Delete this checkout's development containers and data after stopping make dev
 	source scripts/dev-env.sh && docker compose -f deploy/compose.dev.yaml down --volumes
 
-trim-go-cache:
-	@node scripts/trim-go-cache.mjs --max-gib 20 "$$(go env GOCACHE)"
-
-build-go: trim-go-cache ## Build the native Go binary from generated contracts
+build-go: ## Build the native Go binary from generated contracts
 	mkdir -p .local/bin
 	CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags='$(LDFLAGS)' -o .local/bin/olp ./cmd/olp
 

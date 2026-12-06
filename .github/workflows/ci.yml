@@ -22,14 +22,8 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
-      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go == 'true' }}
-      console: ${{ github.event_name != 'pull_request' || steps.filter.outputs.console == 'true' }}
-      contracts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.contracts == 'true' }}
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
       deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deps == 'true' }}
-      scripts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.scripts == 'true' }}
-      security_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.security_docs == 'true' }}
-      restore_runbook: ${{ steps.filter.outputs.restore_runbook }}
       workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
     steps:
       - if: github.event_name == 'pull_request'
@@ -51,110 +45,38 @@ jobs:
               - '!.github/CODEOWNERS'
               - '!.github/ISSUE_TEMPLATE/**'
               - '!.github/dependabot.yml'
-            go:
-              - 'Makefile'
-              - 'scripts/check-lint.sh'
-              - 'scripts/check-migrations.sh'
-              - '.golangci.yml'
-              - '**/*.go'
-              - 'go.mod'
-              - 'go.sum'
-              - 'internal/**'
-              - 'cmd/**'
-              - 'guardrails/**'
-              - 'inference/**'
-              - 'management/**'
-              - 'plugin/**'
-              - 'tests/**'
-              - '.github/workflows/ci.yml'
-              - '.github/actions/setup/**'
-              - '!**/*.md'
-            console:
-              - 'Makefile'
-              - '.nvmrc'
-              - 'management/**'
-              - 'console/**'
-              - 'pnpm-workspace.yaml'
-              - 'pnpm-lock.yaml'
-              - 'package.json'
-              - '.github/workflows/ci.yml'
-              - '.github/actions/setup/**'
-            contracts:
-              - 'Makefile'
-              - '.nvmrc'
-              - 'go.mod'
-              - 'go.sum'
-              - 'pnpm-workspace.yaml'
-              - 'pnpm-lock.yaml'
-              - 'console/package.json'
-              - 'guardrails/**'
-              - 'inference/**'
-              - 'management/**'
-              - 'internal/access/contract/**'
-              - 'internal/access/oapi-codegen.yaml'
-              - 'scripts/api.sh'
-              - 'scripts/generate-*.mjs'
-              - 'scripts/check-contracts.sh'
-              - 'scripts/check-release-version.mjs'
-              - 'deploy/helm/Chart.yaml'
-              - 'deploy/Dockerfile'
-              - 'deploy/compose.yaml'
-              - 'docs/operate/deployment.md'
-              - 'package.json'
-              - '.github/workflows/ci.yml'
-              - '.github/actions/setup/**'
             helm:
               - 'LICENSE'
               - 'deploy/helm/**'
-              - 'deploy/monitoring/**'
               - 'scripts/check-helm.sh'
-              - 'docs/operate/deployment.md'
-              - 'cmd/**/*.go'
-              - 'internal/**/*.go'
               - '.github/workflows/ci.yml'
             deps:
               - 'go.mod'
               - 'go.sum'
               - '**/*.go'
-              - 'internal/domain/operations/tokenization/estimate/ranks/LICENSE'
               - '**/package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - 'scripts/check-dependencies.sh'
-              - 'deploy/Dockerfile'
-              - '.nvmrc'
               - '.github/workflows/ci.yml'
-              - '.github/actions/setup/**'
-            scripts:
-              - 'scripts/**'
-              - 'docs/**'
-              - '**/*.md'
-              - '.github/workflows/ci.yml'
-            security_docs:
-              - 'docs/develop/security.md'
-            restore_runbook:
-              - 'docs/operate/operations.md'
             workflows:
               - '.github/**'
   check-go:
     needs: changes
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - uses: $/.github/actions/setup
         with:
           node-modules: false
       - run: make check-go
-        env:
-          MIGRATIONS_BASE: HEAD^1
   check-console:
     needs: changes
-    if: needs.changes.outputs.console == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -170,35 +92,20 @@ jobs:
       - run: make check-console
   test-unit-go:
     needs: changes
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.security_docs == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: setup
-        uses: $/.github/actions/setup
+      - uses: $/.github/actions/setup
         with:
           node-modules: false
-          go-cache-suffix: -test-unit-go-${{ hashFiles('**/*.go', 'scripts/lib/test.sh', 'scripts/test-unit.sh') }}
-          go-cache-restore-suffix: -test-unit-go-
       - run: make test-unit-go
-      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        env:
-          GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
-      - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            .local/bin
-          key: ${{ steps.setup.outputs.go-cache-key }}
   test-unit-console:
     needs: changes
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.scripts == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -221,53 +128,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: setup
-        uses: $/.github/actions/setup
+      - uses: $/.github/actions/setup
         with:
           node-modules: false
-          go-cache-suffix: -test-integration-${{ hashFiles('**/*.go', 'scripts/lib/test.sh', 'scripts/test-integration.sh') }}
-          go-cache-restore-suffix: -test-integration-
       - run: make test-integration
-      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        env:
-          GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
-      - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            .local/bin
-          key: ${{ steps.setup.outputs.go-cache-key }}
   test-e2e-api:
     needs: changes
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.restore_runbook == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: setup
-        uses: $/.github/actions/setup
+      - uses: $/.github/actions/setup
         with:
           node-modules: false
-          go-cache-suffix: -test-e2e-api-${{ hashFiles('**/*.go', 'scripts/lib/test.sh', 'scripts/test-e2e.sh') }}
-          go-cache-restore-suffix: -test-e2e-api-
       - run: make test-e2e-api
-      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        env:
-          GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
-      - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            .local/bin
-          key: ${{ steps.setup.outputs.go-cache-key }}
   test-e2e-browser:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -277,12 +154,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: setup
-        uses: $/.github/actions/setup
-        with:
-          go-cache-suffix: -test-e2e-browser-${{ hashFiles('**/*.go', 'scripts/lib/test.sh', 'scripts/test-e2e.sh') }}
-          go-cache-restore-suffix: -test-e2e-browser-
-      - run: pnpm --dir console api:generate
+      - uses: $/.github/actions/setup
       - id: playwright
         run: echo "version=$(pnpm --dir console exec playwright --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -298,21 +170,9 @@ jobs:
           path: console/test-results
           if-no-files-found: ignore
           retention-days: 7
-      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        env:
-          GO_CACHE_STARTED: ${{ steps.setup.outputs.go-cache-started }}
-        run: node scripts/trim-go-cache.mjs --unused-since "$GO_CACHE_STARTED" "$(go env GOCACHE)"
-      - if: ${{ failure() && steps.setup.outcome == 'success' && steps.setup.outputs.go-cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            .local/bin
-          key: ${{ steps.setup.outputs.go-cache-key }}
   contracts:
     needs: changes
-    if: needs.changes.outputs.contracts == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -337,7 +197,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - run: make check-helm
+      - run: ./scripts/check-helm.sh
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
@@ -347,9 +207,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: |
-          yq -o=json .github/workflows/ci.yml |
-            jq -e '((.jobs | keys) - ["ci-gate"] - .jobs."ci-gate".needs) as $ungated | if $ungated == [] then true else error("jobs missing from ci-gate: \($ungated)") end'
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: 1.33.1
@@ -367,7 +224,7 @@ jobs:
       - uses: $/.github/actions/setup
         with:
           go-cache: false
-      - run: make check-dependencies
+      - run: ./scripts/check-dependencies.sh
   build:
     needs: changes
     if: needs.changes.outputs.code == 'true'

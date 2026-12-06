@@ -6,22 +6,18 @@ source scripts/lib/test.sh
 case ${1:-} in
   api)
     shift
-    prepare_services
-    start_binary_build
-    start_service_containers
-    finish_builds
-    go_suite 'e2e api' -tags e2e -parallel 8 -timeout=20m ./tests/e2e "$@"
+    start_services
+    build_binary
+    go test -mod=readonly -count=1 -shuffle=on -tags e2e -parallel 8 -timeout=20m ./tests/e2e "$@"
     ;;
   browser)
     shift
-    prepare_services
-    start_binary_build
-    start_vendor_build
-    start_console_build
-    start_service_containers
-    finish_builds
+    start_services
+    build_binary
+    build_vendor
+    build_console
     launch_console_stack
-    timed_suite 'e2e browser' pnpm --dir console exec playwright test "$@"
+    pnpm --dir console exec playwright test "$@"
     ;;
   *)
     printf 'usage: %s api|browser [runner arguments]\n' "$0" >&2

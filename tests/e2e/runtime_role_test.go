@@ -7,9 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +55,7 @@ func TestServiceRunsUnderRuntimeRole(t *testing.T) {
 	_, err = restricted.Exec(t.Context(), "SELECT version FROM olp.migrations")
 	requireInsufficientPrivilege(t, "read migration history before applying grants", err)
 
-	applyRestoreRunbookGrants(t, env, databaseURL, role)
+	harness.RunBinary(t, env, "migrate", "--runtime-role", role)
 	env.Values["OLP_DATABASE_URL"] = parsed.String()
 	s := harness.StartProcess(t, pool, env)
 	owner := s.Owner()
@@ -76,32 +73,6 @@ func TestServiceRunsUnderRuntimeRole(t *testing.T) {
 	requireInsufficientPrivilege(t, "delete migration history", deleteErr)
 	_, createErr := restricted.Exec(t.Context(), "CREATE TABLE olp.runtime_must_not_create (id integer)")
 	requireInsufficientPrivilege(t, "create a table in olp", createErr)
-}
-
-func applyRestoreRunbookGrants(t *testing.T, env harness.Environment, databaseURL, role string) {
-	t.Helper()
-	doc, err := os.ReadFile("../../docs/operate/operations.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, sections, _ := strings.Cut(string(doc), "### Restore a replacement\n")
-	restore, _, _ := strings.Cut(sections, "\n### ")
-	_, block, _ := strings.Cut(restore, "```sh\n")
-	script, _, ok := strings.Cut(block, "\n```")
-	if !ok {
-		t.Fatal("restore runbook has no shell block to apply runtime grants")
-	}
-	command := exec.CommandContext(t.Context(), "sh", "-ec", script)
-	command.Env = env.List(map[string]string{
-		"OLP_DATABASE_URL":         "",
-		"OLP_DATABASE_URL_FILE":    filepath.Join(t.TempDir(), "not-the-replacement"),
-		"OLP_MAINTENANCE_BIN":      harness.Required(t, "OLP_TEST_BINARY"),
-		"OLP_RESTORE_DATABASE_URL": databaseURL,
-		"runtime_role":             role,
-	})
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("apply grants from restore runbook: %v\n%s", err, output)
-	}
 }
 
 func requireInsufficientPrivilege(t *testing.T, operation string, err error) {

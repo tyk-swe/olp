@@ -110,10 +110,9 @@ only the branding write.
 
 ## Boundaries
 
-ESLint enforces the structural rules below. `eslint.config.mjs` is their source.
-The first three resolve alias and relative imports through
-`eslint/imports.mjs` in `import` and `export` statements, dynamic imports and
-inline `import('...')` types, in both `.ts` and `.svelte` files.
+Follow these structural conventions across `console/src`. ESLint covers standard
+JavaScript, TypeScript, and Svelte checks (`svelte/prefer-const` and
+`svelte/no-navigation-without-resolve` with `ignoreLinks: true`).
 
 - The shared layers (`src/lib/*.ts`, `management/`, `session/`, `editing/`,
   `listing/`, `components/`, `domain/` and `shell/`) never import from
@@ -121,30 +120,22 @@ inline `import('...')` types, in both `.ts` and `.svelte` files.
   features need goes.
 - Nothing under `src/lib` imports from `src/routes`.
 - Only a test file imports a `*.test.ts` file, a `test/` folder, `#test/*`, or
-  `console/tests/`. Test files are exempt from these rules, so code that
-  production needs moves out of them.
-- Non-CSS local side-effect imports are forbidden by `console/side-effect-import`
-  (`eslint/side-effect-import.mjs`) because `package.json` marks only `**/*.css`
-  as having side effects, so the build drops bare JS or TS imports.
-- Programmatic navigation in Svelte files must use `$app/paths` `resolve` under
-  `svelte/no-navigation-without-resolve` (with `ignoreLinks: true`).
-- A `.svelte` file holds at most 400 lines of code. Split a larger one into
-  parts beside it.
-- The `Idempotency-Key` and `If-Match` header names appear only in
+  `console/tests/`.
+- Avoid non-CSS local side-effect imports because `package.json` marks only
+  `**/*.css` as having side effects, so the build drops bare JS or TS imports.
+- Programmatic navigation in Svelte files must use `$app/paths` `resolve`.
+- The `Idempotency-Key` and `If-Match` header names live in
   `src/lib/management/`.
-- A `.svelte` file has no `try` block and no `throw` statement. See "Writes" below.
-- Direct `authLifecycle.onPrincipalChange` subscriptions are forbidden outside `src/lib/editing/` and `src/lib/session/`.
-- Raw `<dialog>` elements are forbidden in features and components. Use the shared dialog primitives instead.
-- Feature folders do not expose `index.js` / `index.ts` barrel re-exports (`console/feature-boundary`).
-- Test files outside `tests/unit/support/eventually.ts` must use `eventually`
-  from `#test/eventually.js` instead of `vi.waitFor` or `vi.waitUntil`, because
-  Vitest's 50 ms polling interval slows down the console unit suite.
-- A `.ts` file holds at most 500 lines of code. Test files and generated files
-  are exempt.
-- A function holds at most 100 lines, counting blank lines but not comments.
-  Test files and generated files are exempt.
-- A binding that is never reassigned is declared with `const`. In a `.svelte`
-  file `$props()` and `$derived()` may stay `let`.
+- Keep `.svelte` components free of `try` blocks and `throw` statements. See
+  "Writes" below.
+- Use `usePrincipalLifetime` from `#lib/editing/mutationIntent.svelte.js`
+  instead of subscribing to `authLifecycle.onPrincipalChange` directly.
+- Compose `#lib/components/Dialog.svelte` instead of raw `<dialog>` elements.
+- Import feature modules directly instead of adding `index.ts` barrels.
+- Use `eventually` from `#test/eventually.js` in unit tests instead of
+  `vi.waitFor` or `vi.waitUntil` to avoid 50 ms polling overhead.
+- Declare bindings that are never reassigned with `const` (in `.svelte` files,
+  `$props()` and `$derived()` may stay `let`).
 
 ### Shared layers
 

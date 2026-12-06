@@ -7,66 +7,13 @@ inputs:
   go-cache:
     description: Restore and save the Go module and build caches.
     default: "true"
-  go-cache-suffix:
-    description: Distinguish jobs that build different Go artifacts.
-    default: ""
-  go-cache-restore-suffix:
-    description: Prefer artifacts from the same job before the shared cache.
-    default: ""
-outputs:
-  go-cache-key:
-    description: The Go build cache key for this toolchain and runner image.
-    value: ${{ steps.go-cache.outputs.key }}
-  go-cache-hit:
-    description: Whether the exact Go cache key was restored.
-    value: ${{ steps.go-build-cache.outputs.cache-hit }}
-  go-cache-started:
-    description: Unix seconds before the Go caches were restored, for dropping entries the job left unused.
-    value: ${{ steps.go-cache.outputs.started }}
 runs:
   using: composite
   steps:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-      id: go
       with:
         go-version-file: go.mod
-        cache: false
-    - id: go-cache
-      shell: bash
-      env:
-        GO_VERSION: ${{ steps.go.outputs.go-version }}
-        GO_SUM: ${{ hashFiles('**/go.sum') }}
-        GO_CACHE_SUFFIX: ${{ inputs.go-cache-suffix }}
-        GO_CACHE_RESTORE_SUFFIX: ${{ inputs.go-cache-restore-suffix }}
-      run: |
-        prefix="go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-"
-        {
-          echo "started=$(date +%s)"
-          echo "key=$prefix$ImageVersion-$GO_SUM$GO_CACHE_SUFFIX"
-          echo "restore-keys<<EOF"
-          if [[ -n "$GO_CACHE_RESTORE_SUFFIX" ]]; then
-            echo "$prefix$ImageVersion-$GO_SUM$GO_CACHE_RESTORE_SUFFIX"
-          fi
-          echo "$prefix"
-          echo "EOF"
-        } >> "$GITHUB_OUTPUT"
-    - id: go-build-cache
-      if: inputs.go-cache == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          ~/go/pkg/mod
-          ~/.cache/go-build
-          ~/.cache/golangci-lint
-          .local/bin
-        key: ${{ steps.go-cache.outputs.key }}
-        restore-keys: ${{ steps.go-cache.outputs.restore-keys }}
-    - shell: bash
-      run: |
-        if ! { go mod download && go mod verify; }; then
-          go clean -modcache
-          go mod download
-        fi
+        cache: ${{ inputs.go-cache == 'true' }}
     - if: inputs.node-modules == 'true'
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

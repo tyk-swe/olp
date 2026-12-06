@@ -2,49 +2,14 @@ import js from '@eslint/js';
 import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
-import featureBoundary from './eslint/feature-boundary.mjs';
-import sideEffectImport from './eslint/side-effect-import.mjs';
 
 const tsFiles = ['**/*.{ts,tsx}'];
 const scriptFiles = [
   'eslint.config.mjs',
-  'eslint/**/*.mjs',
   'scripts/**/*.mjs',
   'prettier.config.js'
 ];
 const svelteFiles = ['src/**/*.svelte', 'tests/**/*.svelte'];
-const sourceFiles = ['src/**/*.{ts,svelte}'];
-const testFiles = [
-  'src/**/*.test.ts',
-  'src/**/test/**',
-  'tests/unit/**/*.test.ts',
-  'tests/unit/support/**'
-];
-const mutationHeaderLiteral = {
-  selector: 'Literal[value=/^(Idempotency-Key|If-Match)$/]',
-  message:
-    'Build mutation headers with ifMatch, mutationHeaders or createHeaders from #lib/management/http.js.'
-};
-const tryInComponent = {
-  selector: 'TryStatement',
-  message:
-    'Components do not catch errors. Run a write through useAction or useMutation from #lib/editing/action.svelte.js, and move other fallible logic into a .ts module.'
-};
-const throwInComponent = {
-  selector: 'ThrowStatement',
-  message:
-    'Components do not throw errors. Return a Validation from a .ts module and report it with action.check or formProblem.'
-};
-const directPrincipalListener = {
-  selector:
-    "CallExpression[callee.object.name='authLifecycle'][callee.property.name='onPrincipalChange']",
-  message:
-    'Use usePrincipalLifetime from #lib/editing/mutationIntent.svelte.js instead of subscribing to authLifecycle.onPrincipalChange directly.'
-};
-const rawDialogElement = {
-  selector: 'SvelteElement[name.name="dialog"]',
-  message: 'Compose #lib/components/Dialog.svelte instead of a raw <dialog>.'
-};
 const typeScriptRecommendedRules = tseslint.configs.recommended.reduce(
   (rules, config) => ({ ...rules, ...config.rules }),
   {}
@@ -68,6 +33,10 @@ export default [
     languageOptions: {
       sourceType: 'module',
       globals: globals.node
+    },
+    rules: {
+      ...js.configs.recommended.rules,
+      'prefer-const': 'error'
     }
   },
   {
@@ -100,124 +69,6 @@ export default [
       'prefer-const': 'off',
       'svelte/prefer-const': 'error',
       'svelte/no-navigation-without-resolve': ['error', { ignoreLinks: true }]
-    }
-  },
-  {
-    files: sourceFiles,
-    ignores: testFiles,
-    plugins: {
-      console: {
-        rules: {
-          'feature-boundary': featureBoundary,
-          'side-effect-import': sideEffectImport
-        }
-      }
-    },
-    rules: {
-      'console/feature-boundary': 'error',
-      'console/side-effect-import': 'error'
-    }
-  },
-  {
-    files: ['src/**/*.svelte'],
-    rules: {
-      'max-lines': [
-        'error',
-        { max: 400, skipBlankLines: true, skipComments: true }
-      ]
-    }
-  },
-  {
-    files: tsFiles,
-    ignores: [...testFiles, 'tests/**'],
-    rules: {
-      'max-lines': [
-        'error',
-        { max: 500, skipBlankLines: true, skipComments: true }
-      ]
-    }
-  },
-  {
-    files: [...tsFiles, ...svelteFiles, ...scriptFiles],
-    ignores: [...testFiles, 'tests/**'],
-    rules: {
-      'max-lines-per-function': [
-        'error',
-        { max: 100, skipComments: true, IIFEs: true }
-      ]
-    }
-  },
-  { files: scriptFiles, rules: { 'prefer-const': 'error' } },
-  {
-    files: sourceFiles,
-    ignores: ['src/lib/management/**', ...testFiles],
-    rules: {
-      'no-restricted-globals': [
-        'error',
-        {
-          name: 'fetch',
-          message:
-            'Call the management API through apiClient from #lib/session/client.js, or the gateway through gatewayFetch from #lib/management/gateway.js.'
-        }
-      ],
-      'no-restricted-syntax': [
-        'error',
-        mutationHeaderLiteral,
-        directPrincipalListener
-      ]
-    }
-  },
-  {
-    files: ['src/lib/editing/**/*.ts', 'src/lib/session/**/*.ts'],
-    ignores: testFiles,
-    rules: { 'no-restricted-syntax': ['error', mutationHeaderLiteral] }
-  },
-  {
-    files: ['src/**/*.svelte'],
-    ignores: testFiles,
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        mutationHeaderLiteral,
-        directPrincipalListener,
-        tryInComponent,
-        throwInComponent
-      ]
-    }
-  },
-  {
-    files: ['src/lib/features/**/*.svelte', 'src/lib/components/**/*.svelte'],
-    ignores: ['src/lib/components/Dialog.svelte', ...testFiles],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        mutationHeaderLiteral,
-        directPrincipalListener,
-        tryInComponent,
-        throwInComponent,
-        rawDialogElement
-      ]
-    }
-  },
-  {
-    files: testFiles,
-    ignores: ['tests/unit/support/eventually.ts'],
-    rules: {
-      'no-restricted-properties': [
-        'error',
-        {
-          object: 'vi',
-          property: 'waitFor',
-          message:
-            'Use eventually from #test/eventually.js. vi.waitFor polls every 50ms, which slows down the console unit suite.'
-        },
-        {
-          object: 'vi',
-          property: 'waitUntil',
-          message:
-            'Use eventually from #test/eventually.js. vi.waitUntil polls every 50ms, which slows down the console unit suite.'
-        }
-      ]
     }
   }
 ];

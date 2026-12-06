@@ -196,17 +196,8 @@ also reusable through `workflow_call`. When the repository variable
 `OLP_LIVE_QUALIFICATION` is set to `required`, the release workflow calls it and
 forwards the live-lane secrets explicitly, and promotion needs it, so a red or
 missing live run blocks the release. When the variable is unset, that release
-job is skipped, claims remain fixture-scoped, and the `check-docs` guard in
-`scripts/check-docs.mjs` enforces that scope. Specifically, the guard rejects
-the hyphenated phrase `live-proven only`, the phrases `is live-proven`,
-`is live proven`, `are live-proven` and `are live proven`, and the phrases
-`live-proven ordering`, `live proven ordering`, `live-proven signal` and
-`live proven signal` (case-insensitively outside code spans) in scoped
-documentation, and its test applies the same rule to the code mode guide and
-console copy. Unhyphenated definitional wording such as "counts as live proven
-only when a lane runs green" stays allowed. Claiming live status for a pair
-therefore takes a green live run and a deliberate change to the guard in the
-same change.
+job is skipped and claims remain fixture-scoped until a green live run is
+recorded.
 
 ### Latest official clients
 

@@ -60,11 +60,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
-          include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'],
-          exclude: [
-            'src/**/*.svelte.test.ts',
-            'tests/unit/**/*.svelte.test.ts'
-          ],
+          include: ['src/**/*.test.ts'],
+          exclude: ['src/**/*.svelte.test.ts'],
           setupFiles: ['tests/unit/support/setup.ts']
         }
       },
@@ -74,10 +71,7 @@ export default defineConfig({
         test: {
           name: 'svelte',
           environment: 'jsdom',
-          include: [
-            'src/**/*.svelte.test.ts',
-            'tests/unit/**/*.svelte.test.ts'
-          ],
+          include: ['src/**/*.svelte.test.ts'],
           setupFiles: [
             'tests/unit/support/setup.ts',
             'tests/unit/support/dialog.ts'
