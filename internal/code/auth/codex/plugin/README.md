@@ -163,14 +163,14 @@ the Codex compatibility shaping documented in code mode.
 
 ## Integrated composition
 
-Process startup wires `codeforward.New` (`internal/gateway/codeforward`),
-`codesessions.New` (`internal/codesessions`) and
-`codeaccounts.Authorizer{Pool, Credentials, Plugins}`
-(`internal/codesessions/codeaccounts`). The gateway passes the immutable
+Process startup wires `code.New` (`internal/gateway/code`),
+`sessions.New` (`internal/code/sessions`) and
+`accounts.Authorizer{Pool, Credentials, Plugins}`
+(`internal/code/sessions/accounts`). The gateway passes the immutable
 `Snapshot.CodeConnection(route, providerID)` configuration and live admitted
 account to the authorizer.
 
-`codeaccounts.Authorizer` structurally implements `codeforward.Authorizer`
+`accounts.Authorizer` structurally implements `code.Authorizer`
 without importing `internal/gateway`. It verifies the approved plugin profile,
 immutable configuration, provider, project and credential identity, revocation,
 lapse, expiry and observed principal. It permits network options (and model aliases for Codex) while refusing
@@ -190,7 +190,7 @@ gateway address.
 
 ### Grant retention during slot rotation
 
-`internal/grants/refresh.go` retains credentials referenced by code accounts.
+`internal/providers/grants/refresh.go` retains credentials referenced by code accounts.
 Its selection query prefers the latest published immutable code-route
 connection with the matching provider, principal, project and plugin digest,
 before falling back to active provider revisions, mutable provider drafts with
