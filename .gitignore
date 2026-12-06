@@ -18,6 +18,7 @@ gha-creds-*.json
 *.test
 
 /olp
+/target/
 
 /playwright-report/
 /test-results/

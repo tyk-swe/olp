@@ -1,0 +1,3655 @@
+[
+  {
+    "id": "typesafe-jev",
+    "name": "TypeSafe Jev",
+    "maintainer": "TypeSafe",
+    "description": "Text-only System One decisions.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.typesafe.ai/v1",
+    "documentation": {
+      "label": "System One API",
+      "url": "https://api.typesafe.ai/redoc"
+    },
+    "discovery": false,
+    "operations": [
+      "decision"
+    ],
+    "dialects": [
+      "systemone"
+    ],
+    "parameters": [],
+    "probe_operation": "decision",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "systemone",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "maintainer": "OpenAI",
+    "description": "",
+    "connector": "openai",
+    "kind_default": true,
+    "endpoint": "https://api.openai.com/v1",
+    "documentation": {
+      "label": "OpenAI API reference",
+      "url": "https://platform.openai.com/docs/api-reference"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "token_count",
+      "embeddings",
+      "moderation",
+      "batch",
+      "realtime",
+      "image_generation",
+      "image_edit",
+      "image_variation",
+      "speech",
+      "transcription",
+      "translation",
+      "video_create",
+      "video_list",
+      "video_get",
+      "video_content",
+      "video_delete"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses",
+      "openai-completions",
+      "openai-decisions"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "openai_compatible",
+    "name": "OpenAI-compatible",
+    "maintainer": "",
+    "description": "",
+    "connector": "openai_compatible",
+    "kind_default": true,
+    "endpoint": "",
+    "documentation": {
+      "label": "OpenAI Chat Completions",
+      "url": "https://platform.openai.com/docs/api-reference/chat"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "token_count",
+      "embeddings",
+      "moderation",
+      "image_generation",
+      "image_edit",
+      "image_variation",
+      "speech",
+      "transcription",
+      "translation",
+      "video_create",
+      "video_list",
+      "video_get",
+      "video_content",
+      "video_delete"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "anthropic",
+    "name": "Anthropic",
+    "maintainer": "Anthropic",
+    "description": "",
+    "connector": "anthropic",
+    "kind_default": true,
+    "endpoint": "https://api.anthropic.com/v1",
+    "documentation": {
+      "label": "Anthropic API",
+      "url": "https://docs.anthropic.com"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "token_count",
+      "batch"
+    ],
+    "dialects": [
+      "anthropic-messages"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "google",
+    "name": "Google Gemini",
+    "maintainer": "Google",
+    "description": "",
+    "connector": "gemini",
+    "kind_default": true,
+    "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+    "documentation": {
+      "label": "Gemini API",
+      "url": "https://ai.google.dev"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "token_count",
+      "embeddings",
+      "image_generation",
+      "speech",
+      "transcription",
+      "batch",
+      "decision"
+    ],
+    "dialects": [
+      "gemini-generate-content",
+      "gemini-decisions"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "media_wires": {
+      "image_generation": "gemini",
+      "speech": "gemini",
+      "transcription": "gemini"
+    },
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "google-vertex",
+    "name": "Google Vertex AI",
+    "maintainer": "Google",
+    "description": "",
+    "connector": "vertex_ai",
+    "kind_default": true,
+    "endpoint": "",
+    "documentation": {
+      "label": "Vertex AI",
+      "url": "https://cloud.google.com/vertex-ai"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "token_count",
+      "embeddings",
+      "image_generation",
+      "speech",
+      "transcription",
+      "realtime",
+      "ocr"
+    ],
+    "dialects": [
+      "gemini-generate-content",
+      "anthropic-messages",
+      "openai-chat",
+      "vertex-realtime",
+      "vertex-document-processing-ocr"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "media_wires": {
+      "image_generation": "gemini",
+      "speech": "gemini",
+      "transcription": "gemini"
+    },
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "amazon-bedrock",
+    "name": "Amazon Bedrock",
+    "maintainer": "Amazon Web Services",
+    "description": "",
+    "connector": "bedrock",
+    "kind_default": true,
+    "endpoint": "",
+    "documentation": {
+      "label": "Amazon Bedrock",
+      "url": "https://docs.aws.amazon.com/bedrock"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "token_count",
+      "embeddings",
+      "bedrock_invoke",
+      "image_generation",
+      "rerank",
+      "speech",
+      "realtime"
+    ],
+    "dialects": [
+      "bedrock-converse",
+      "anthropic-messages",
+      "bedrock-realtime"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "rerank": {
+        "unsupported": [
+          "truncation"
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "media_wires": {
+      "speech": "polly"
+    },
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "amazon-sagemaker",
+    "name": "Amazon SageMaker AI",
+    "maintainer": "Amazon Web Services",
+    "description": "",
+    "connector": "sagemaker",
+    "kind_default": true,
+    "endpoint": "",
+    "documentation": {
+      "label": "SageMaker AI OpenAI-compatible endpoints",
+      "url": "https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-openai-compatible.html"
+    },
+    "discovery": false,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "ibm-watsonx",
+    "name": "IBM watsonx.ai",
+    "maintainer": "IBM",
+    "description": "",
+    "connector": "watsonx",
+    "kind_default": true,
+    "endpoint": "",
+    "documentation": {
+      "label": "watsonx.ai chat API",
+      "url": "https://dataplatform.cloud.ibm.com/docs/content/wsj/analyze-data/fm-api-chat.html?context=wx"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "n",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "logit_bias",
+      "user",
+      "parallel_tool_calls",
+      "store",
+      "metadata",
+      "service_tier",
+      "prediction",
+      "modalities",
+      "audio",
+      "web_search_options"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "azure",
+    "name": "Azure OpenAI",
+    "maintainer": "Microsoft",
+    "description": "",
+    "connector": "azure_openai",
+    "kind_default": true,
+    "endpoint": "",
+    "documentation": {
+      "label": "Azure OpenAI",
+      "url": "https://learn.microsoft.com/azure/ai-services/openai"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "token_count",
+      "embeddings",
+      "moderation",
+      "batch",
+      "realtime",
+      "image_generation",
+      "image_edit",
+      "image_variation",
+      "speech",
+      "transcription",
+      "translation",
+      "video_create",
+      "video_list",
+      "video_get",
+      "video_content",
+      "video_delete"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "azure-ai-search",
+    "name": "Azure AI Search",
+    "maintainer": "Microsoft",
+    "description": "",
+    "connector": "azure_ai_search",
+    "kind_default": true,
+    "endpoint": "",
+    "documentation": {
+      "label": "Azure AI Search",
+      "url": "https://learn.microsoft.com/en-us/rest/api/searchservice/documents/search-post?view=rest-searchservice-2025-09-01"
+    },
+    "discovery": false,
+    "operations": [
+      "retrieval"
+    ],
+    "dialects": [
+      "azure-ai-search"
+    ],
+    "parameters": [
+      "query",
+      "max_num_results",
+      "filters"
+    ],
+    "probe_operation": "retrieval",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": ""
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "maintainer": "Groq",
+    "description": "Groq OpenAI-compatible endpoint.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.groq.com/openai/v1",
+    "documentation": {
+      "label": "Groq OpenAI compatibility",
+      "url": "https://console.groq.com/docs/openai"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "transcription",
+      "translation",
+      "batch"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "logit_bias",
+      "logprobs",
+      "top_logprobs"
+    ],
+    "probe_operation": "",
+    "media_wires": {
+      "transcription": "groq-audio",
+      "translation": "groq-audio"
+    },
+    "account_probe": "models",
+    "batch_window": {
+      "min_hours": 24,
+      "max_hours": 168
+    },
+    "batch_endpoints": [
+      "/v1/chat/completions"
+    ],
+    "batch_api": "openai",
+    "batch_documentation": "https://console.groq.com/docs/api-reference",
+    "batch_operations": [
+      "generation"
+    ],
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral",
+    "maintainer": "Mistral AI",
+    "description": "Mistral La Plateforme.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.mistral.ai/v1",
+    "documentation": {
+      "label": "Mistral chat API",
+      "url": "https://docs.mistral.ai/api/endpoint/chat"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings",
+      "ocr",
+      "batch"
+    ],
+    "dialects": [
+      "openai-chat",
+      "mistral-fim",
+      "mistral-ocr"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          },
+          {
+            "from": "seed",
+            "to": "random_seed"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_window": {
+      "min_hours": 1,
+      "max_hours": 168
+    },
+    "batch_api": "mistral",
+    "batch_documentation": "https://docs.mistral.ai/api/endpoint/batch",
+    "batch_operations": [
+      "generation",
+      "embeddings"
+    ],
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "maintainer": "OpenRouter",
+    "description": "OpenRouter unified API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://openrouter.ai/api/v1",
+    "documentation": {
+      "label": "OpenRouter API reference",
+      "url": "https://openrouter.ai/docs/api/reference/overview"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "together",
+    "name": "Together AI",
+    "maintainer": "Together AI",
+    "description": "Together AI inference.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.together.ai/v1",
+    "documentation": {
+      "label": "Together OpenAI compatibility",
+      "url": "https://docs.together.ai/docs/openai-api-compatibility"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings",
+      "rerank",
+      "batch"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-completions"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "logit_bias",
+      "metadata",
+      "prediction",
+      "service_tier",
+      "store"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      },
+      "rerank": {
+        "unsupported": [
+          "truncation"
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "together",
+    "batch_documentation": "https://docs.together.ai/reference/batch-create",
+    "batch_operations": [
+      "generation"
+    ],
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "tgi",
+    "name": "Text Generation Inference",
+    "maintainer": "Text Generation Inference",
+    "description": "Self-hosted Hugging Face TGI server.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://tgi.example.internal/v1",
+    "documentation": {
+      "label": "TGI API",
+      "url": "https://huggingface.co/docs/text-generation-inference/reference/api_reference"
+    },
+    "discovery": false,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-completions"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "none",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "vllm",
+    "name": "vLLM",
+    "maintainer": "vLLM",
+    "description": "Self-hosted vLLM OpenAI server.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://vllm.example.internal/v1",
+    "documentation": {
+      "label": "vLLM OpenAI-compatible server",
+      "url": "https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses",
+      "openai-completions"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "user"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "none",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "maintainer": "DeepSeek",
+    "description": "DeepSeek compatible API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.deepseek.com",
+    "documentation": {
+      "label": "DeepSeek chat completion API",
+      "url": "https://api-docs.deepseek.com/api/create-chat-completion"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "frequency_penalty",
+      "presence_penalty"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "fireworks",
+    "name": "Fireworks",
+    "maintainer": "Fireworks",
+    "description": "Fireworks compatible API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.fireworks.ai/inference/v1",
+    "documentation": {
+      "label": "Fireworks OpenAI compatibility",
+      "url": "https://docs.fireworks.ai/tools-sdks/openai-compatibility"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-completions"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "Fireworks documents no OpenAI-compatible files/batches API; its dataset batch jobs return results only through provider-returned signed URLs, which the egress contract forbids.",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "deepinfra",
+    "name": "DeepInfra",
+    "maintainer": "DeepInfra",
+    "description": "DeepInfra compatible API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.deepinfra.com/v1/openai",
+    "documentation": {
+      "label": "DeepInfra chat API",
+      "url": "https://docs.deepinfra.com/chat/overview"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face",
+    "maintainer": "Hugging Face",
+    "description": "Hugging Face Inference Providers.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://router.huggingface.co/v1",
+    "documentation": {
+      "label": "Hugging Face chat completion",
+      "url": "https://huggingface.co/docs/inference-providers/tasks/chat-completion"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "cohere",
+    "name": "Cohere",
+    "maintainer": "Cohere",
+    "description": "Cohere compatible API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.cohere.ai/compatibility/v1",
+    "documentation": {
+      "label": "Cohere Compatibility API",
+      "url": "https://docs.cohere.com/docs/compatibility-api"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings",
+      "rerank"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "max_output_tokens",
+      "top_p",
+      "stop",
+      "seed",
+      "tools",
+      "response_format",
+      "encoding_format"
+    ],
+    "unsupported": [
+      "n",
+      "parallel_tool_calls",
+      "dimensions",
+      "user",
+      "store",
+      "metadata",
+      "logit_bias",
+      "top_logprobs",
+      "modalities",
+      "prediction",
+      "audio",
+      "service_tier",
+      "input_type",
+      "truncate"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      },
+      "rerank": {
+        "unsupported": [
+          "truncation"
+        ],
+        "drop": [
+          "return_documents"
+        ],
+        "text_input": false
+      }
+    },
+    "operation_endpoints": {
+      "rerank": "https://api.cohere.ai/v2/rerank"
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "cohere-native-v2",
+    "name": "Cohere native v2",
+    "maintainer": "Cohere",
+    "description": "Cohere native v2 compatible API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.cohere.ai/v2",
+    "documentation": {
+      "label": "Cohere native v2 API",
+      "url": "https://docs.cohere.com/reference/embed"
+    },
+    "discovery": false,
+    "operations": [
+      "embeddings",
+      "rerank",
+      "generation"
+    ],
+    "dialects": [
+      "cohere-chat-v2"
+    ],
+    "parameters": [
+      "input_type",
+      "texts",
+      "images",
+      "inputs",
+      "embedding_types",
+      "output_dimension",
+      "truncate",
+      "max_tokens",
+      "top_n",
+      "max_tokens_per_doc",
+      "priority",
+      "messages",
+      "documents",
+      "citation_options",
+      "tools",
+      "tool_choice",
+      "strict_tools",
+      "response_format",
+      "safety_mode",
+      "temperature",
+      "p",
+      "k",
+      "seed",
+      "stop_sequences",
+      "frequency_penalty",
+      "presence_penalty",
+      "logprobs",
+      "thinking"
+    ],
+    "probe_operation": "embeddings",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "cohere-v2",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "jina",
+    "name": "Jina AI",
+    "maintainer": "Jina AI",
+    "description": "Jina AI embeddings and reranking.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.jina.ai/v1",
+    "documentation": {
+      "label": "Jina AI API",
+      "url": "https://api.jina.ai/openapi.json"
+    },
+    "discovery": false,
+    "operations": [
+      "embeddings",
+      "rerank"
+    ],
+    "parameters": [
+      "task",
+      "dimensions",
+      "embedding_type",
+      "normalized",
+      "late_chunking",
+      "truncate",
+      "top_n",
+      "return_documents",
+      "max_doc_length"
+    ],
+    "requests": {
+      "embeddings": {
+        "rewrites": [
+          {
+            "from": "encoding_format",
+            "to": "embedding_type"
+          }
+        ],
+        "text_input": false
+      },
+      "rerank": {
+        "unsupported": [
+          "truncation"
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "embeddings",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "elevenlabs",
+    "name": "ElevenLabs",
+    "maintainer": "ElevenLabs",
+    "description": "ElevenLabs speech synthesis and transcription.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.elevenlabs.io/v1",
+    "documentation": {
+      "label": "ElevenLabs API reference",
+      "url": "https://elevenlabs.io/docs/api-reference/introduction"
+    },
+    "discovery": false,
+    "operations": [
+      "speech",
+      "transcription"
+    ],
+    "parameters": [
+      "voice",
+      "speed",
+      "response_format",
+      "language"
+    ],
+    "probe_operation": "speech",
+    "credential": {
+      "header": "Xi-Api-Key",
+      "scheme": ""
+    },
+    "media_wires": {
+      "speech": "elevenlabs",
+      "transcription": "elevenlabs"
+    },
+    "account_probe": "user",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "deepgram",
+    "name": "Deepgram",
+    "maintainer": "Deepgram",
+    "description": "Deepgram speech recognition and synthesis.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.deepgram.com/v1",
+    "documentation": {
+      "label": "Deepgram API reference",
+      "url": "https://developers.deepgram.com/reference/deepgram-api-overview"
+    },
+    "discovery": false,
+    "operations": [
+      "speech",
+      "transcription"
+    ],
+    "parameters": [
+      "voice",
+      "response_format",
+      "language"
+    ],
+    "probe_operation": "transcription",
+    "credential": {
+      "header": "Authorization",
+      "scheme": "Token "
+    },
+    "media_wires": {
+      "speech": "deepgram",
+      "transcription": "deepgram"
+    },
+    "account_probe": "projects",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "assemblyai",
+    "name": "AssemblyAI",
+    "maintainer": "AssemblyAI",
+    "description": "AssemblyAI speech recognition.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.assemblyai.com",
+    "documentation": {
+      "label": "AssemblyAI transcript API",
+      "url": "https://www.assemblyai.com/docs/pre-recorded-audio/api-reference/transcripts/submit"
+    },
+    "discovery": false,
+    "operations": [
+      "transcription"
+    ],
+    "parameters": [
+      "language",
+      "response_format"
+    ],
+    "probe_operation": "transcription",
+    "credential": {
+      "header": "Authorization",
+      "scheme": ""
+    },
+    "media_wires": {
+      "transcription": "assemblyai"
+    },
+    "account_probe": "v2/transcript?limit=1",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "runway",
+    "name": "Runway",
+    "maintainer": "Runway",
+    "description": "Runway video generation.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.dev.runwayml.com/v1",
+    "documentation": {
+      "label": "Runway API reference",
+      "url": "https://docs.dev.runwayml.com/api"
+    },
+    "discovery": false,
+    "operations": [
+      "video_create",
+      "video_list",
+      "video_get",
+      "video_content",
+      "video_delete"
+    ],
+    "parameters": [
+      "seconds",
+      "size",
+      "input_reference"
+    ],
+    "probe_operation": "video_get",
+    "headers": {
+      "X-Runway-Version": "2024-11-06"
+    },
+    "media_wires": {
+      "video_content": "runway",
+      "video_create": "runway",
+      "video_delete": "runway",
+      "video_get": "runway"
+    },
+    "account_probe": "organization",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "stability",
+    "name": "Stability AI",
+    "maintainer": "Stability AI",
+    "description": "Stability AI image generation and inpainting.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.stability.ai",
+    "documentation": {
+      "label": "Stability AI API reference",
+      "url": "https://platform.stability.ai/docs/api-reference"
+    },
+    "discovery": false,
+    "operations": [
+      "image_generation",
+      "image_edit"
+    ],
+    "parameters": [
+      "size",
+      "output_format",
+      "response_format"
+    ],
+    "probe_operation": "image_generation",
+    "media_wires": {
+      "image_edit": "stability",
+      "image_generation": "stability"
+    },
+    "error_classes": [
+      {
+        "status": 403,
+        "type": "content_moderation",
+        "class": "content_filter"
+      }
+    ],
+    "account_probe": "v1/user/balance",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "recraft",
+    "name": "Recraft",
+    "maintainer": "Recraft",
+    "description": "Recraft raster image generation.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://external.api.recraft.ai/v1",
+    "documentation": {
+      "label": "Recraft API endpoints",
+      "url": "https://www.recraft.ai/docs/api-reference/endpoints"
+    },
+    "discovery": false,
+    "operations": [
+      "image_generation"
+    ],
+    "parameters": [
+      "n",
+      "size",
+      "output_format",
+      "response_format"
+    ],
+    "probe_operation": "image_generation",
+    "media_wires": {
+      "image_generation": "recraft"
+    },
+    "account_probe": "users/me",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "bfl",
+    "name": "Black Forest Labs",
+    "maintainer": "Black Forest Labs",
+    "description": "Black Forest Labs FLUX image generation.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.bfl.ai/v1",
+    "documentation": {
+      "label": "BFL integration guidelines",
+      "url": "https://docs.bfl.ai/api_integration/integration_guidelines"
+    },
+    "discovery": false,
+    "operations": [
+      "image_generation"
+    ],
+    "parameters": [
+      "size",
+      "output_format"
+    ],
+    "probe_operation": "image_generation",
+    "credential": {
+      "header": "X-Key",
+      "scheme": ""
+    },
+    "media_wires": {
+      "image_generation": "bfl"
+    },
+    "account_probe": "credits",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "voyage",
+    "name": "Voyage AI",
+    "maintainer": "Voyage AI",
+    "description": "Voyage AI compatible API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.voyageai.com/v1",
+    "documentation": {
+      "label": "Voyage AI embeddings API",
+      "url": "https://docs.voyageai.com/reference/embeddings-api"
+    },
+    "discovery": false,
+    "operations": [
+      "embeddings",
+      "rerank"
+    ],
+    "parameters": [
+      "dimensions",
+      "input_type",
+      "truncation",
+      "output_dtype",
+      "encoding_format"
+    ],
+    "requests": {
+      "embeddings": {
+        "rewrites": [
+          {
+            "from": "dimensions",
+            "to": "output_dimension"
+          },
+          {
+            "from": "encoding_format",
+            "to": "output_dtype",
+            "value": "float"
+          }
+        ],
+        "text_input": true
+      },
+      "rerank": {
+        "rewrites": [
+          {
+            "from": "top_n",
+            "to": "top_k"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "embeddings",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "perplexity",
+    "name": "Perplexity",
+    "maintainer": "Perplexity",
+    "description": "Perplexity Search API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.perplexity.ai",
+    "documentation": {
+      "label": "Perplexity Search API",
+      "url": "https://docs.perplexity.ai/api-reference/search-post"
+    },
+    "discovery": false,
+    "operations": [
+      "search"
+    ],
+    "dialects": [
+      "perplexity-search"
+    ],
+    "parameters": [],
+    "probe_operation": "search",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "perplexity-search",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "tavily",
+    "name": "Tavily",
+    "maintainer": "Tavily",
+    "description": "Tavily Search API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.tavily.com",
+    "documentation": {
+      "label": "Tavily Search API",
+      "url": "https://docs.tavily.com/api-reference/endpoint/search"
+    },
+    "discovery": false,
+    "operations": [
+      "search"
+    ],
+    "dialects": [
+      "tavily-search"
+    ],
+    "parameters": [],
+    "probe_operation": "search",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "tavily-search",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "exa",
+    "name": "Exa",
+    "maintainer": "Exa",
+    "description": "Exa Search API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.exa.ai",
+    "documentation": {
+      "label": "Exa Search API",
+      "url": "https://docs.exa.ai/reference/search"
+    },
+    "discovery": false,
+    "operations": [
+      "search"
+    ],
+    "dialects": [
+      "exa-search"
+    ],
+    "parameters": [],
+    "probe_operation": "search",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "exa-search",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "parallel",
+    "name": "Parallel",
+    "maintainer": "Parallel",
+    "description": "Parallel Search API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.parallel.ai/v1",
+    "documentation": {
+      "label": "Parallel Search API",
+      "url": "https://docs.parallel.ai/api-reference/search"
+    },
+    "discovery": false,
+    "operations": [
+      "search"
+    ],
+    "dialects": [
+      "parallel-search"
+    ],
+    "parameters": [],
+    "probe_operation": "search",
+    "credential": {
+      "header": "X-Api-Key",
+      "scheme": ""
+    },
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "parallel-search",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "brave",
+    "name": "Brave",
+    "maintainer": "Brave",
+    "description": "Brave Search API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.search.brave.com",
+    "documentation": {
+      "label": "Brave Search API",
+      "url": "https://api-dashboard.search.brave.com/api-reference/web/search/get"
+    },
+    "discovery": false,
+    "operations": [
+      "search"
+    ],
+    "dialects": [
+      "brave-search"
+    ],
+    "parameters": [],
+    "probe_operation": "search",
+    "credential": {
+      "header": "X-Subscription-Token",
+      "scheme": ""
+    },
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "brave-search",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "azure-document-intelligence",
+    "name": "Azure Document Intelligence",
+    "maintainer": "Azure Document Intelligence",
+    "description": "Azure AI Document Intelligence document OCR.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://your-resource.cognitiveservices.azure.com",
+    "documentation": {
+      "label": "Document Intelligence analyze document",
+      "url": "https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/analyze-document"
+    },
+    "discovery": false,
+    "operations": [
+      "ocr"
+    ],
+    "dialects": [
+      "azure-document-intelligence-ocr"
+    ],
+    "parameters": [],
+    "probe_operation": "ocr",
+    "credential": {
+      "header": "Ocp-Apim-Subscription-Key",
+      "scheme": ""
+    },
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": true,
+      "profile": {
+        "id": "azure-document-intelligence-ocr",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "xai",
+    "name": "xAI",
+    "maintainer": "xAI",
+    "description": "xAI Grok API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.x.ai/v1",
+    "documentation": {
+      "label": "xAI chat completions",
+      "url": "https://docs.x.ai/developers/rest-api-reference/inference/chat-completions"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "image_generation",
+      "realtime"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses",
+      "xai-realtime"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "logit_bias"
+    ],
+    "probe_operation": "",
+    "media_wires": {
+      "image_generation": "xai-images"
+    },
+    "account_probe": "api-key",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "cerebras",
+    "name": "Cerebras",
+    "maintainer": "Cerebras",
+    "description": "Cerebras Inference.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.cerebras.ai/v1",
+    "documentation": {
+      "label": "Cerebras OpenAI compatibility",
+      "url": "https://inference-docs.cerebras.ai/resources/openai"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "prediction",
+      "service_tier"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "sambanova",
+    "name": "SambaNova",
+    "maintainer": "SambaNova",
+    "description": "SambaNova Cloud.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.sambanova.ai/v1",
+    "documentation": {
+      "label": "SambaNova OpenAI compatibility",
+      "url": "https://docs.sambanova.ai/docs/en/features/openai-compatibility"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "frequency_penalty",
+      "presence_penalty"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "nebius",
+    "name": "Nebius Token Factory",
+    "maintainer": "Nebius",
+    "description": "Nebius Token Factory, formerly AI Studio.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.tokenfactory.nebius.com/v1",
+    "documentation": {
+      "label": "Nebius Token Factory chat completions",
+      "url": "https://docs.tokenfactory.nebius.com/api-reference/inference/create-chat-completion"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "novita",
+    "name": "Novita AI",
+    "maintainer": "Novita AI",
+    "description": "Novita AI model APIs.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.novita.ai/openai/v1",
+    "documentation": {
+      "label": "Novita AI chat completions",
+      "url": "https://docs.novita.ai/api-reference/model-apis-llm-create-chat-completion"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "nvidia-nim",
+    "name": "NVIDIA NIM",
+    "maintainer": "NVIDIA",
+    "description": "NVIDIA-hosted NIM API catalog.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://integrate.api.nvidia.com/v1",
+    "documentation": {
+      "label": "NVIDIA NIM chat completions",
+      "url": "https://docs.api.nvidia.com/nim/reference/create_chat_completion_v1_chat_completions_post"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "featherless",
+    "name": "Featherless",
+    "maintainer": "Featherless",
+    "description": "Featherless serverless inference.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.featherless.ai/v1",
+    "documentation": {
+      "label": "Featherless completions",
+      "url": "https://featherless.ai/docs/completions"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "baseten",
+    "name": "Baseten",
+    "maintainer": "Baseten",
+    "description": "Baseten Model APIs.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://inference.baseten.co/v1",
+    "documentation": {
+      "label": "Baseten chat completions",
+      "url": "https://docs.baseten.co/reference/inference-api/chat-completions"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "moonshot",
+    "name": "Moonshot AI",
+    "maintainer": "Moonshot AI",
+    "description": "Moonshot AI Kimi platform.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.moonshot.ai/v1",
+    "documentation": {
+      "label": "Kimi chat API",
+      "url": "https://platform.kimi.ai/docs/api/chat"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "moonshot-cn",
+    "name": "Moonshot AI (China)",
+    "maintainer": "Moonshot AI",
+    "description": "Moonshot AI Kimi platform in mainland China.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.moonshot.cn/v1",
+    "documentation": {
+      "label": "Kimi chat API (China)",
+      "url": "https://platform.kimi.com/docs/api/chat"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "dashscope",
+    "name": "Alibaba Cloud Model Studio",
+    "maintainer": "Alibaba Cloud",
+    "description": "Alibaba Cloud Model Studio, international.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "documentation": {
+      "label": "Model Studio OpenAI Chat Completions",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "dashscope-cn",
+    "name": "Alibaba Cloud Model Studio (China)",
+    "maintainer": "Alibaba Cloud",
+    "description": "Alibaba Cloud Bailian in mainland China.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "documentation": {
+      "label": "Bailian OpenAI Chat Completions",
+      "url": "https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "zai",
+    "name": "Z.ai",
+    "maintainer": "Z.ai",
+    "description": "Z.ai GLM platform.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.z.ai/api/paas/v4",
+    "documentation": {
+      "label": "Z.ai chat completion",
+      "url": "https://docs.z.ai/api-reference/llm/chat-completion"
+    },
+    "discovery": false,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "zhipu",
+    "name": "Zhipu BigModel",
+    "maintainer": "Zhipu AI",
+    "description": "Zhipu BigModel GLM platform in mainland China.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://open.bigmodel.cn/api/paas/v4",
+    "documentation": {
+      "label": "BigModel OpenAI compatibility",
+      "url": "https://docs.bigmodel.cn/cn/guide/develop/openai/introduction"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "minimax",
+    "name": "MiniMax",
+    "maintainer": "MiniMax",
+    "description": "MiniMax platform, international.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.minimax.io/v1",
+    "documentation": {
+      "label": "MiniMax OpenAI chat",
+      "url": "https://platform.minimax.io/docs/api-reference/text-chat-openai"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "frequency_penalty",
+      "logit_bias",
+      "presence_penalty"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "minimax-cn",
+    "name": "MiniMax (China)",
+    "maintainer": "MiniMax",
+    "description": "MiniMax platform in mainland China.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.minimax.cn/v1",
+    "documentation": {
+      "label": "MiniMax OpenAI chat (China)",
+      "url": "https://platform.minimax.cn/docs/api-reference/text-chat-openai"
+    },
+    "discovery": true,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "frequency_penalty",
+      "logit_bias",
+      "presence_penalty"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "volcengine-ark",
+    "name": "Volcengine Ark",
+    "maintainer": "Volcengine",
+    "description": "Volcengine Ark in mainland China. Models may be named by endpoint ID.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://ark.cn-beijing.volces.com/api/v3",
+    "documentation": {
+      "label": "Ark chat API",
+      "url": "https://www.volcengine.com/docs/82379/1494384"
+    },
+    "discovery": false,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "byteplus-modelark",
+    "name": "BytePlus ModelArk",
+    "maintainer": "BytePlus",
+    "description": "BytePlus ModelArk, Southeast Asia. Models may be named by endpoint ID.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://ark.ap-southeast.bytepluses.com/api/v3",
+    "documentation": {
+      "label": "ModelArk chat API",
+      "url": "https://docs.byteplus.com/en/docs/ModelArk/1494384"
+    },
+    "discovery": false,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "scaleway",
+    "name": "Scaleway Generative APIs",
+    "maintainer": "Scaleway",
+    "description": "Scaleway Generative APIs.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.scaleway.ai/v1",
+    "documentation": {
+      "label": "Scaleway Chat API",
+      "url": "https://www.scaleway.com/en/docs/generative-apis/api-cli/using-chat-api/"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "audio",
+      "metadata",
+      "modalities",
+      "prediction",
+      "service_tier",
+      "store",
+      "user",
+      "web_search_options"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "ovhcloud",
+    "name": "OVHcloud AI Endpoints",
+    "maintainer": "OVHcloud",
+    "description": "OVHcloud AI Endpoints.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    "documentation": {
+      "label": "AI Endpoints capabilities",
+      "url": "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-capabilities"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "nscale",
+    "name": "Nscale",
+    "maintainer": "Nscale",
+    "description": "Nscale serverless inference.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://inference.api.nscale.com/v1",
+    "documentation": {
+      "label": "Nscale chat completions",
+      "url": "https://docs.nscale.com/api-reference/inference/create-chat-completion"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false,
+      "profile": {
+        "id": "compatible-chat",
+        "revision": "1"
+      }
+    }
+  },
+  {
+    "id": "databricks",
+    "name": "Databricks",
+    "maintainer": "Databricks",
+    "description": "Databricks Foundation Model APIs through the AI Gateway.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://your-workspace.cloud.databricks.com/ai-gateway/mlflow/v1",
+    "documentation": {
+      "label": "Foundation Model APIs reference",
+      "url": "https://docs.databricks.com/aws/en/machine-learning/foundation-model-apis/api-reference"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "snowflake-cortex",
+    "name": "Snowflake Cortex",
+    "maintainer": "Snowflake Cortex",
+    "description": "Snowflake Cortex REST API.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://your-account.snowflakecomputing.com/api/v2/cortex/v1",
+    "documentation": {
+      "label": "Cortex REST API",
+      "url": "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-rest-api"
+    },
+    "discovery": false,
+    "operations": [
+      "generation"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "service_tier",
+      "store"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_tokens",
+            "to": "max_completion_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "cloudflare-workers-ai",
+    "name": "Cloudflare Workers AI",
+    "maintainer": "Cloudflare Workers AI",
+    "description": "Cloudflare Workers AI OpenAI-compatible endpoints.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://api.cloudflare.com/client/v4/accounts/your-account-id/ai/v1",
+    "documentation": {
+      "label": "Workers AI OpenAI compatibility",
+      "url": "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "vercel-ai-gateway",
+    "name": "Vercel AI Gateway",
+    "maintainer": "Vercel",
+    "description": "Vercel AI Gateway.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://ai-gateway.vercel.sh/v1",
+    "documentation": {
+      "label": "AI Gateway Chat Completions",
+      "url": "https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "api_key",
+      "placeholder": false
+    }
+  },
+  {
+    "id": "ollama",
+    "name": "Ollama",
+    "maintainer": "Ollama",
+    "description": "Self-hosted Ollama; the server listens on port 11434 by default.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://ollama.example.internal/v1",
+    "documentation": {
+      "label": "Ollama OpenAI compatibility",
+      "url": "https://docs.ollama.com/api/openai-compatibility"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "unsupported": [
+      "logit_bias",
+      "logprobs",
+      "n",
+      "tool_choice",
+      "top_logprobs",
+      "user"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "none",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "lmstudio",
+    "name": "LM Studio",
+    "maintainer": "LM Studio",
+    "description": "Self-hosted LM Studio server; port 1234 in its examples.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://lmstudio.example.internal/v1",
+    "documentation": {
+      "label": "LM Studio OpenAI compatibility",
+      "url": "https://lmstudio.ai/docs/developer/openai-compat"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "none",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "llamacpp",
+    "name": "llama.cpp server",
+    "maintainer": "llama.cpp server",
+    "description": "Self-hosted llama-server; port 8080 by default.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://llamacpp.example.internal/v1",
+    "documentation": {
+      "label": "llama.cpp server API",
+      "url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+    },
+    "discovery": true,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat",
+      "openai-responses"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "none",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "infinity",
+    "name": "Infinity",
+    "maintainer": "Infinity",
+    "description": "Self-hosted Infinity embedding and reranking server; port 7997 by default.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://infinity.example.internal",
+    "documentation": {
+      "label": "Infinity API",
+      "url": "https://github.com/michaelfeil/infinity/blob/main/docs/assets/openapi.json"
+    },
+    "discovery": true,
+    "operations": [
+      "embeddings",
+      "rerank"
+    ],
+    "parameters": [
+      "dimensions",
+      "encoding_format",
+      "top_n",
+      "return_documents",
+      "raw_scores"
+    ],
+    "requests": {
+      "rerank": {
+        "unsupported": [
+          "truncation"
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "embeddings",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "none",
+      "placeholder": true
+    }
+  },
+  {
+    "id": "docker-model-runner",
+    "name": "Docker Model Runner",
+    "maintainer": "Docker Model Runner",
+    "description": "Docker Model Runner; port 12434 on the host by default.",
+    "connector": "openai_compatible",
+    "kind_default": false,
+    "endpoint": "https://model-runner.example.internal/engines/v1",
+    "documentation": {
+      "label": "Docker Model Runner API",
+      "url": "https://docs.docker.com/ai/model-runner/api-reference/"
+    },
+    "discovery": false,
+    "operations": [
+      "generation",
+      "embeddings"
+    ],
+    "dialects": [
+      "openai-chat"
+    ],
+    "parameters": [
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stop",
+      "tools",
+      "tool_choice",
+      "response_format",
+      "seed",
+      "presence_penalty",
+      "frequency_penalty",
+      "logit_bias",
+      "n",
+      "user",
+      "reasoning",
+      "reasoning_effort"
+    ],
+    "requests": {
+      "generation": {
+        "rewrites": [
+          {
+            "from": "max_completion_tokens",
+            "to": "max_tokens"
+          }
+        ],
+        "text_input": false
+      }
+    },
+    "probe_operation": "",
+    "account_probe": "",
+    "batch_api": "",
+    "batch_documentation": "",
+    "batch_refusal": "",
+    "preset": {
+      "auth_mode": "none",
+      "placeholder": true
+    }
+  }
+]
