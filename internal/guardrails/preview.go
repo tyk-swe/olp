@@ -1,12 +1,12 @@
 package guardrails
 
 import (
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"slices"
 )
 
 type Placement struct {
-	Scope                                          guardrailpolicy.Scope
+	Scope                                          guardrail.Scope
 	ScopeID, ProjectID, PolicyID, PolicyRevisionID string
 }
 
@@ -31,14 +31,14 @@ const (
 )
 
 type PreviewEntry struct {
-	PolicyID         string                `json:"policy_id"`
-	PolicyRevisionID string                `json:"policy_revision_id"`
-	GuardrailID      string                `json:"guardrail_id"`
-	RevisionID       string                `json:"revision_id"`
-	Scope            guardrailpolicy.Scope `json:"scope"`
-	Phase            guardrailpolicy.Phase `json:"phase"`
-	Mode             string                `json:"mode"`
-	Notes            []CompatibilityNote   `json:"notes"`
+	PolicyID         string              `json:"policy_id"`
+	PolicyRevisionID string              `json:"policy_revision_id"`
+	GuardrailID      string              `json:"guardrail_id"`
+	RevisionID       string              `json:"revision_id"`
+	Scope            guardrail.Scope     `json:"scope"`
+	Phase            guardrail.Phase     `json:"phase"`
+	Mode             string              `json:"mode"`
+	Notes            []CompatibilityNote `json:"notes"`
 }
 
 func (e *Engine) Preview(c Compatibility, visible func(Placement) bool) []PreviewEntry {
@@ -96,21 +96,21 @@ func (r compiledEntry) notes(c Compatibility, uninspected bool) []CompatibilityN
 }
 
 func (r compiledEntry) enforcesUnavailable() bool {
-	return !r.entry.Monitor && r.entry.Action != guardrailpolicy.Annotate
+	return !r.entry.Monitor && r.entry.Action != guardrail.Annotate
 }
 
 func (r compiledEntry) rewriteConflict() bool {
-	return !r.entry.Monitor && r.entry.Phase != guardrailpolicy.InputParallel && (r.entry.Action == guardrailpolicy.Redact || r.entry.Action == guardrailpolicy.Mask)
+	return !r.entry.Monitor && r.entry.Phase != guardrail.InputParallel && (r.entry.Action == guardrail.Redact || r.entry.Action == guardrail.Mask)
 }
 
 func (r compiledEntry) streamTextRewriteConflict() bool {
-	return !r.entry.Monitor && (r.entry.Phase == guardrailpolicy.Input && r.entry.Action == guardrailpolicy.Mask ||
-		r.entry.Phase == guardrailpolicy.OutputStream && r.entry.Action == guardrailpolicy.Redact && r.definition.Type != "builtin.tools")
+	return !r.entry.Monitor && (r.entry.Phase == guardrail.Input && r.entry.Action == guardrail.Mask ||
+		r.entry.Phase == guardrail.OutputStream && r.entry.Action == guardrail.Redact && r.definition.Type != "builtin.tools")
 }
 
 func (r compiledEntry) retainedOutputConflict() bool {
-	return r.entry.Phase == guardrailpolicy.Output || r.entry.Phase == guardrailpolicy.OutputStream ||
-		r.entry.Phase == guardrailpolicy.Input && !r.entry.Monitor && r.entry.Action == guardrailpolicy.Mask
+	return r.entry.Phase == guardrail.Output || r.entry.Phase == guardrail.OutputStream ||
+		r.entry.Phase == guardrail.Input && !r.entry.Monitor && r.entry.Action == guardrail.Mask
 }
 
 func (e *Engine) ValidateRewrites() error {

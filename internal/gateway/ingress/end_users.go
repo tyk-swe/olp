@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
 )
 
 type endUserIdentityKey struct{}
@@ -34,7 +34,7 @@ func (g *Gate) IdentifyEndUser(r *http.Request, authority keyauthority.Authority
 	identifier := ""
 	switch *authority.Policy.EndUserSource {
 	case "header":
-		digest, failure := consumerauth.HeaderEndUserDigest(g.auth, r, authority)
+		digest, failure := consumer.HeaderEndUserDigest(g.auth, r, authority)
 		if failure != nil {
 			if failure.Status == http.StatusBadRequest {
 				return keyauthority.Authority{}, fault.InvalidRequest(failure.Code, failure.Message, nil)

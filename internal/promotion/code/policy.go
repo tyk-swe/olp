@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oapi-codegen/nullable"
-	"github.com/tyk-swe/olp/internal/codemode"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routes"
@@ -31,7 +31,7 @@ type Policy struct {
 	PaidParticipation       bool
 	PaidTargets             map[string]PaidTarget
 	PaidFallbackTargets     map[string]PaidTarget
-	Tools                   *codemode.ResearchTools
+	Tools                   *code.ResearchTools
 	MaxBodyBytes            *int64
 }
 
@@ -46,11 +46,11 @@ func policyOf(e contract.ConfigurationCodeRoutePolicy) Policy {
 	}
 }
 
-func toolsOf(tools *contract.CodeResearchTools) *codemode.ResearchTools {
+func toolsOf(tools *contract.CodeResearchTools) *code.ResearchTools {
 	if tools == nil {
 		return nil
 	}
-	return &codemode.ResearchTools{AccountID: tools.AccountId.String(), Services: promotion.Map(tools.Services, func(s contract.CodeResearchToolsServices) string { return string(s) })}
+	return &code.ResearchTools{AccountID: tools.AccountId.String(), Services: promotion.Map(tools.Services, func(s contract.CodeResearchToolsServices) string { return string(s) })}
 }
 
 func widened(limit *int) *int64 {
@@ -60,7 +60,7 @@ func widened(limit *int) *int64 {
 	return new(int64(*limit))
 }
 
-func (p Policy) input(project, slug, pool string, tools *codemode.ResearchTools, targets, fallback map[string]codemode.PaidTarget) routes.CodeRouteInput {
+func (p Policy) input(project, slug, pool string, tools *code.ResearchTools, targets, fallback map[string]code.PaidTarget) routes.CodeRouteInput {
 	return routes.CodeRouteInput{
 		ProjectID: project, Slug: slug, PoolID: pool, Models: ptr.NonNil(slices.Clone(p.Models)), Enabled: p.Enabled,
 		ModelPools: ptr.NonNilMap(maps.Clone(p.ModelPools)), Aliases: ptr.NonNilMap(maps.Clone(p.Aliases)), InitialRecoveryAttempts: p.InitialRecoveryAttempts,
@@ -70,11 +70,11 @@ func (p Policy) input(project, slug, pool string, tools *codemode.ResearchTools,
 	}
 }
 
-func inputOf(route codemode.Route) routes.CodeRouteInput {
+func inputOf(route code.Route) routes.CodeRouteInput {
 	return stored(route, nil, nil).input(route.ProjectID, route.Slug, route.PoolID, route.Tools, route.PaidTargets, route.PaidFallbackTargets)
 }
 
-func stored(route codemode.Route, targets, fallback map[string]PaidTarget) Policy {
+func stored(route code.Route, targets, fallback map[string]PaidTarget) Policy {
 	return Policy{
 		Pool: route.PoolID, Models: route.Models, Enabled: route.Enabled, ModelPools: route.ModelPools, Aliases: route.Aliases, InitialRecoveryAttempts: route.InitialRecoveryAttempts,
 		ModelRewriting: route.ModelRewriting, CodexCLIIdentity: route.CodexCLIIdentity, ChatToCodex: route.ChatToCodex, MessagesToCodex: route.MessagesToCodex,
@@ -83,7 +83,7 @@ func stored(route codemode.Route, targets, fallback map[string]PaidTarget) Polic
 	}
 }
 
-func portablePolicy(route codemode.Route, slots map[string]PaidTarget) (Policy, error) {
+func portablePolicy(route code.Route, slots map[string]PaidTarget) (Policy, error) {
 	targets, err := portableTargets(route.PaidTargets, slots)
 	if err != nil {
 		return Policy{}, err
@@ -104,18 +104,18 @@ func (p Policy) resolve(ctx context.Context, q database.Queryer, slug, projectID
 	return p.input(projectID, slug, destinations(in.pools)[p.Pool], onAccount(p.Tools, destinations(in.accounts)), targets, fallback), nil
 }
 
-func onAccount(tools *codemode.ResearchTools, accounts map[string]string) *codemode.ResearchTools {
+func onAccount(tools *code.ResearchTools, accounts map[string]string) *code.ResearchTools {
 	if tools == nil {
 		return nil
 	}
-	return &codemode.ResearchTools{AccountID: accounts[tools.AccountID], Services: tools.Services}
+	return &code.ResearchTools{AccountID: accounts[tools.AccountID], Services: tools.Services}
 }
 
-func cloned(tools *codemode.ResearchTools) *codemode.ResearchTools {
+func cloned(tools *code.ResearchTools) *code.ResearchTools {
 	if tools == nil {
 		return nil
 	}
-	return &codemode.ResearchTools{AccountID: tools.AccountID, Services: ptr.NonNil(slices.Clone(tools.Services))}
+	return &code.ResearchTools{AccountID: tools.AccountID, Services: ptr.NonNil(slices.Clone(tools.Services))}
 }
 
 func (p Policy) paidTargets() iter.Seq2[string, PaidTarget] {
@@ -158,7 +158,7 @@ func renderPolicy(p Policy) (contract.ConfigurationCodeRoutePolicy, error) {
 	}, nil
 }
 
-func renderTools(tools *codemode.ResearchTools) (nullable.Nullable[contract.CodeResearchTools], error) {
+func renderTools(tools *code.ResearchTools) (nullable.Nullable[contract.CodeResearchTools], error) {
 	if tools == nil {
 		return nullable.Nullable[contract.CodeResearchTools]{}, nil
 	}

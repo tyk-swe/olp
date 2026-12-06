@@ -16,12 +16,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/grants"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -30,7 +30,7 @@ type createRequest struct {
 	Name                string                   `json:"name"`
 	Configuration       connection.Configuration `json:"configuration"`
 	Credential          *string                  `json:"credential"`
-	CredentialReference *secretstore.Reference   `json:"credential_reference,omitempty"`
+	CredentialReference *store.Reference         `json:"credential_reference,omitempty"`
 	DisplayName         *string                  `json:"display_name"`
 	Model               *string                  `json:"model"`
 	ProjectID           *string                  `json:"project_id"`
@@ -109,7 +109,7 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err = textfield.Validate("name", input.Name, 100); err != nil {
+	if err = problem.ValidateText("name", input.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
@@ -256,7 +256,7 @@ func normalizeSlotRestrictions(restrictions SlotRestrictions) SlotRestrictions {
 }
 
 func (s *draftService) createDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, input createRequest, credential credentialSource) (createdProvider, error) {
-	if err := textfield.Validate("name", input.Name, 100); err != nil {
+	if err := problem.ValidateText("name", input.Name, 100); err != nil {
 		return createdProvider{}, err
 	}
 	prepared, err := connection.Prepare(ctx, s.connectionPolicy(tx), input.Configuration)

@@ -14,7 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
 )
 
 func (p *Prober) certifyRealtime(ctx context.Context, t Target, model string) error {

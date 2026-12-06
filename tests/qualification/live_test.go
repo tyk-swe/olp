@@ -5,15 +5,14 @@ package qualification_test
 import (
 	"encoding/json"
 	"fmt"
+	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/tests/harness"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/tests/harness"
 )
 
 func liveBody(protocol, model string) map[string]any {

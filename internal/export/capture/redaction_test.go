@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -27,14 +27,14 @@ func testRedactor(t *testing.T, words ...string) *guardrails.Engine {
 		Type:          "builtin.keywords",
 		Configuration: config,
 		TimeoutMS:     1000,
-		OnError:       guardrailpolicy.FailClosed,
+		OnError:       guardrail.FailClosed,
 	}
 	engine, err := guardrails.Compile(
 		[]guardrails.Entry{{
 			GuardrailID: revision.GuardrailID,
 			RevisionID:  revision.ID,
-			Phase:       guardrailpolicy.Input,
-			Action:      guardrailpolicy.Redact,
+			Phase:       guardrail.Input,
+			Action:      guardrail.Redact,
 		}},
 		map[string]guardrails.Revision{revision.ID: revision},
 	)

@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
 var ErrSettlementClosed = errors.New("retained settlement is closed")
@@ -163,8 +163,8 @@ func (s *SettlementStore) HasUnresolvedMutations(ctx context.Context, id uuid.UU
 	return pending, err
 }
 
-func (s *SettlementStore) Checkpoint(ctx context.Context, outcome workerhealth.Outcome) error {
-	return workerhealth.New(workerhealth.TaskRetainedSettlement, "").Checkpoint(ctx, s.pool, outcome, false)
+func (s *SettlementStore) Checkpoint(ctx context.Context, outcome worker.Outcome) error {
+	return worker.New(worker.TaskRetainedSettlement, "").Checkpoint(ctx, s.pool, outcome, false)
 }
 
 // CloseUndispatched uses the durable submission fence as proof that no outbound

@@ -18,9 +18,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/routing"
 
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -275,7 +275,7 @@ func (s *Server) validateToolDelivery(delivery interaction.Delivery) error {
 		}
 	}
 	if int64(len(delivery.Body)) > s.Config.MaxResponseBytes {
-		return providerinvoke.ErrResponseTooLarge
+		return invoke.ErrResponseTooLarge
 	}
 	return nil
 }

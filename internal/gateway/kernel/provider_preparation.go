@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"sync"
 
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/routing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -18,11 +18,11 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/limits"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
 type preparedProvider struct {
-	invocation providerinvoke.Invocation
+	invocation invoke.Invocation
 	// admitted is what the attempt is admitted under: the larger of the
 	// caller's request and the one this provider is sent.
 	admitted           admittedEstimate
@@ -31,7 +31,7 @@ type preparedProvider struct {
 	plan               *interaction.Plan
 	receipt            *oif.Receipt
 	guardrailSegments  []guardrails.Segment
-	guardrailDecisions []guardrailpolicy.Evidence
+	guardrailDecisions []guardrail.Evidence
 }
 
 // admittedEstimate is the estimate one attempt is admitted under. Reserve is the
@@ -158,7 +158,7 @@ func (x *Call) buildStrict(targetID, model string) (preparedProvider, error) {
 	receipt := plan.Receipt()
 	admitted, demand := x.preparedEstimate(model, effective)
 	return preparedProvider{
-		plan: plan, receipt: &receipt, invocation: providerinvoke.Invocation{Prepared: plan.Prepared(), Wire: plan.Wire()},
+		plan: plan, receipt: &receipt, invocation: invoke.Invocation{Prepared: plan.Prepared(), Wire: plan.Wire()},
 		parameters: effective.parameters, guardrailSegments: input.segments,
 		guardrailDecisions: input.decisions, admitted: admitted, demand: demand,
 	}, err
@@ -207,7 +207,7 @@ func (x *Call) preparedEstimate(model string, effective requestSummary) (admitte
 	source := x.summarizeSource()
 	effective.prompt.Follow(source.prompt)
 	counter := catalog.TokenCounter(model)
-	if x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Redact) || x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Mask) {
+	if x.guard.engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
 		to := effective.prompt.Estimate(counter, nil)
 		return admittedEstimate{reserve: to.Tokens(), input: to.InputExposure(), reply: to.Reply(), provenance: to.Provenance, family: to.Family}, demandOf(to)
 	}
@@ -319,28 +319,28 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 	}
 }
 
-func (x *Call) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (providerinvoke.Invocation, error) {
-	invocation, err := providerinvoke.Prepare(x.generation.parsed, cfg, model, x.Route != nil && x.Route.ProviderFetchedDocuments)
+func (x *Call) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (invoke.Invocation, error) {
+	invocation, err := invoke.Prepare(x.generation.parsed, cfg, model, x.Route != nil && x.Route.ProviderFetchedDocuments)
 	if err == nil {
 		err = x.checkGenerationResourceDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
 	}
 	if err == nil && x.Route != nil && x.Route.PromptCache != nil {
-		invocation, err = providerinvoke.ApplyPromptCache(invocation, cfg, x.Route.PromptCache, x.promptCacheKey())
+		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.Route.PromptCache, x.promptCacheKey())
 	}
 	if err != nil || invocation.Wire != wire.Responses || x.authority.Policy.AllowProviderState {
 		return invocation, err
 	}
 	native, err := wire.NewRequest(invocation.Wire, x.generation.parsed.Route, x.generation.parsed.Stream, invocation.Prepared.Document())
 	if err != nil {
-		return providerinvoke.Invocation{}, err
+		return invoke.Invocation{}, err
 	}
 	native, err = native.WithField("store", json.RawMessage(`false`))
 	if err != nil {
-		return providerinvoke.Invocation{}, err
+		return invoke.Invocation{}, err
 	}
 	prepared, err := oif.PrepareDestination(invocation.Prepared.Request(), invocation.Prepared.Descriptor(), native.OIF().Document(), oif.ExplicitTransform, "API key forbids provider retention")
 	if err != nil {
-		return providerinvoke.Invocation{}, err
+		return invoke.Invocation{}, err
 	}
 	invocation.Prepared = prepared.WithProvenance(invocation.Prepared.Provenance()...)
 	return invocation, nil

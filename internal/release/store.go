@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -70,8 +70,8 @@ type PairBudget struct {
 
 type DelegationView struct {
 	DelegationRecord
-	BudgetPolicy *keyauthority.BudgetPolicy `json:"budget_policy"`
-	Budget       PairBudget                 `json:"budget"`
+	BudgetPolicy *authority.BudgetPolicy `json:"budget_policy"`
+	Budget       PairBudget              `json:"budget"`
 }
 
 type delegationPairRecord struct {
@@ -81,9 +81,9 @@ type delegationPairRecord struct {
 }
 
 type delegationPairBudget struct {
-	Ordinal int                        `db:"ordinal"`
-	Policy  *keyauthority.BudgetPolicy `db:"policy"`
-	Usage   *PairBudget                `db:"usage"`
+	Ordinal int                     `db:"ordinal"`
+	Policy  *authority.BudgetPolicy `db:"policy"`
+	Usage   *PairBudget             `db:"usage"`
 }
 
 type delegationFilter struct {

@@ -6,15 +6,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/media"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -68,7 +68,7 @@ func (p legPlan) prepare() (routing.PrepareCandidate, map[string]*interactionIns
 		inspected, found, effectiveRequests := inspectionAccept(p.route, p.inspectionRequest, p.semantic, p.counted, p.workflow)
 		prepare, inspections = workflowInspectionAccept(p.workflow, inspected, effectiveRequests, p.sim, p.workflowCapability), found
 	}
-	if !operationregistry.PolicyFor(p.input.Operation).BoundedWork {
+	if !registry.PolicyFor(p.input.Operation).BoundedWork {
 		prior := prepare
 		prepare = func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
 			costExempt := p.named.CallerCostExempt && provider.CredentialSource == "caller"
@@ -132,7 +132,7 @@ func (p legPlan) options(region string, prepare routing.PrepareCandidate) routin
 }
 
 func simulatedWorstCost(operation string, mediaRequest *media.Request, counted *simulatedDemand, provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount, now time.Time) (routing.CostBound, bool) {
-	if !operationregistry.PolicyFor(operation).BoundedWork || price == nil {
+	if !registry.PolicyFor(operation).BoundedWork || price == nil {
 		return routing.CostBound{}, false
 	}
 	if provider.CommitmentAt(now) != nil {

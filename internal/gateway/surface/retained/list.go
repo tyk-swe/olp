@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
 type retainedListQuery struct {
@@ -27,8 +27,8 @@ type retainedListQuery struct {
 type retainedListing struct {
 	server    surface
 	x         *kernel.Call
-	authority keyauthority.Authority
-	endpoint  retainedapi.Endpoint
+	authority authority.Authority
+	endpoint  retained.Endpoint
 	query     retainedListQuery
 }
 
@@ -60,7 +60,7 @@ type retainedAccepted struct {
 	projected   json.RawMessage
 }
 
-func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *kernel.Call, a keyauthority.Authority, e retainedapi.Endpoint, fail func(*fault.Error)) int {
+func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *kernel.Call, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
 	query, refusal := readRetainedListQuery(r, e)
 	if refusal != nil {
 		fail(refusal)
@@ -94,7 +94,7 @@ func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *
 	return http.StatusOK
 }
 
-func retainedListParameters(e retainedapi.Endpoint) (size, cursor string) {
+func retainedListParameters(e retained.Endpoint) (size, cursor string) {
 	switch {
 	case e.Surface == "gemini" || e.Surface == "native":
 		return "pageSize", "pageToken"
@@ -106,7 +106,7 @@ func retainedListParameters(e retainedapi.Endpoint) (size, cursor string) {
 	return "limit", "after"
 }
 
-func readRetainedListQuery(r *http.Request, e retainedapi.Endpoint) (retainedListQuery, *fault.Error) {
+func readRetainedListQuery(r *http.Request, e retained.Endpoint) (retainedListQuery, *fault.Error) {
 	sizeParam, cursorParam := retainedListParameters(e)
 	asked := r.URL.Query()
 	for name, values := range asked {
@@ -207,7 +207,7 @@ func (l retainedListing) advance(ctx context.Context, from retainedScan, target 
 
 func (l retainedListing) candidate(ctx context.Context, resource *resources.Resource) (kernel.RetainedListEntry, bool, *fault.Error) {
 	s, x := l.server, l.x
-	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retainedapi.Revision {
+	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return kernel.RetainedListEntry{}, false, nil
 	}
 	p, route, resolveErr := s.kernel.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)
@@ -298,7 +298,7 @@ func (l retainedListing) read(ctx context.Context, ledger *kernel.RetainedPageLe
 
 func (l retainedListing) ask(ctx context.Context, entry kernel.RetainedListEntry) (*kernel.PinnedResponse, bool, *fault.Error) {
 	e, p := l.endpoint, entry.Pin
-	object := retainedapi.Endpoint{Family: e.Family, Action: "get", Method: "GET", Pattern: e.Path + "/{id}"}
+	object := retained.Endpoint{Family: e.Family, Action: "get", Method: "GET", Pattern: e.Path + "/{id}"}
 	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": entry.Resource.UpstreamID}), nil)
 	if urlErr != nil {
 		return nil, false, kernel.PinUnavailable()
@@ -331,7 +331,7 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 	if readErr != nil || !retainedNames(e, body, resource.UpstreamID) {
 		return retainedAccepted{}, invalid
 	}
-	object := retainedapi.Endpoint{Family: e.Family, Action: "get"}
+	object := retained.Endpoint{Family: e.Family, Action: "get"}
 	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
 	if parseErr != nil {
 		return retainedAccepted{}, invalid
@@ -343,7 +343,7 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 	if observeErr != nil {
 		return retainedAccepted{}, uncommitted
 	}
-	rewrite, referenceErr := retainedapi.PrepareRewrite(source, responseRefs(object, source))
+	rewrite, referenceErr := retained.PrepareRewrite(source, responseRefs(object, source))
 	if referenceErr != nil {
 		return retainedAccepted{}, invalid
 	}
@@ -356,7 +356,7 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 	return retainedAccepted{source: source, observation: observation, projected: projected}, nil
 }
 
-func retainedNames(e retainedapi.Endpoint, body []byte, upstreamID string) bool {
+func retainedNames(e retained.Endpoint, body []byte, upstreamID string) bool {
 	object := e
 	object.Action = "get"
 	ids, err := createIDs(object, body)
@@ -365,7 +365,7 @@ func retainedNames(e retainedapi.Endpoint, body []byte, upstreamID string) bool 
 
 func (l retainedListing) commit(ctx context.Context, resource *resources.Resource, accepted retainedAccepted) *fault.Error {
 	s := l.server
-	object := retainedapi.Endpoint{Family: l.endpoint.Family, Action: "get"}
+	object := retained.Endpoint{Family: l.endpoint.Family, Action: "get"}
 	commitCtx, commitCancel := kernel.ResourceCommitContext(ctx)
 	defer commitCancel()
 	if err := s.persistResult(commitCtx, resource, object, accepted.source); err != nil {
@@ -377,7 +377,7 @@ func (l retainedListing) commit(ctx context.Context, resource *resources.Resourc
 	return nil
 }
 
-func (p retainedPage) document(e retainedapi.Endpoint) map[string]any {
+func (p retainedPage) document(e retained.Endpoint) map[string]any {
 	response := map[string]any{e.Collection: p.items}
 	continues := p.more && p.last != nil
 	if continues && (e.Surface == "gemini" || e.Surface == "native") {

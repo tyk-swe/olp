@@ -12,9 +12,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/settings"
+	"github.com/tyk-swe/olp/internal/projects/settings"
 )
 
 func (s *Server) projectBudget(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -86,7 +86,7 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 	if len(body.Policy) == 0 {
 		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
 	}
-	var policy *keyauthority.BudgetPolicy
+	var policy *authority.BudgetPolicy
 	if err := oif.DecodeStrict(body.Policy, &policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The budget policy is invalid.")
 	}
@@ -94,7 +94,7 @@ func (s *Server) writeAggregateBudget(r *http.Request, _ authz.Principal, projec
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	stored := keyauthority.NormalizedBudget(normalized)
+	stored := authority.NormalizedBudget(normalized)
 	type lockedBudget struct {
 		id, table, level, etag string
 	}
@@ -152,7 +152,7 @@ func aggregateReportSQL(level string) string {
 	}
 }
 
-func SetOrganizationBudget(ctx context.Context, tx pgx.Tx, id string, policy *keyauthority.BudgetPolicy) (string, error) {
+func SetOrganizationBudget(ctx context.Context, tx pgx.Tx, id string, policy *authority.BudgetPolicy) (string, error) {
 	if policy.Limited() {
 		if err := ledger.EnsureAggregateBudget(ctx, tx, "organization", id); err != nil {
 			return "", err

@@ -1,10 +1,10 @@
 package routes
 
 import (
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 

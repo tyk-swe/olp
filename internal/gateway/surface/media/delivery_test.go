@@ -17,12 +17,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 type delayedMediaWriter struct {
@@ -103,8 +103,8 @@ type stubRuntime struct {
 }
 
 func (stubRuntime) Release() *release.Release                               { return nil }
-func (stubRuntime) RoutingInputs() *routinginputs.Inputs                    { return nil }
-func (stubRuntime) Authenticate(string) (*keyauthority.Authority, error)    { return nil, nil }
+func (stubRuntime) RoutingInputs() *signals.Inputs                          { return nil }
+func (stubRuntime) Authenticate(string) (*authority.Authority, error)       { return nil, nil }
 func (stubRuntime) CheckRouteFidelity(context.Context, routing.Route) error { return nil }
 func (stubRuntime) GrantGeneration(string) int64                            { return 0 }
 func (stubRuntime) CredentialRefused(string, int64)                         {}

@@ -4,12 +4,12 @@ import (
 	"reflect"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 )
 
 // AuthorizeTrustChange keeps destination/card/credential trust installation-
 // controlled even when a project manager may edit ordinary draft policy.
-func AuthorizeTrustChange(p authz.Principal, current *agentcontract.Publication, next agentcontract.Draft) error {
+func AuthorizeTrustChange(p authz.Principal, current *agent.Publication, next agent.Draft) error {
 	if next.Agent == nil {
 		return nil
 	}

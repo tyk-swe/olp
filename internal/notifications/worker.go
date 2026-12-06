@@ -8,10 +8,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
 const (
@@ -39,12 +39,12 @@ type deliveryWorker struct{ DeliveryConfig }
 
 func RunDelivery(ctx context.Context, config DeliveryConfig) {
 	w := &deliveryWorker{config}
-	var health workerhealth.Execer
+	var health worker.Execer
 	if w.Pool != nil {
 		health = w.Pool
 	}
-	workerhealth.Run(ctx, workerhealth.Loop{
-		Task:        workerhealth.TaskNotificationDelivery,
+	worker.Run(ctx, worker.Loop{
+		Task:        worker.TaskNotificationDelivery,
 		Interval:    notificationEvery,
 		Budget:      notificationTimeout,
 		Health:      health,
@@ -55,10 +55,10 @@ func RunDelivery(ctx context.Context, config DeliveryConfig) {
 
 var errLockNotHeld = errors.New("another replica holds the notification claim lock")
 
-func (w *deliveryWorker) pass(ctx context.Context) (workerhealth.Outcome, bool) {
+func (w *deliveryWorker) pass(ctx context.Context) (worker.Outcome, bool) {
 	claimed, claimErr := w.claimDue(ctx)
 	if errors.Is(claimErr, errLockNotHeld) {
-		return workerhealth.OutcomeSkipped, false
+		return worker.OutcomeSkipped, false
 	}
 	if claimErr != nil {
 		w.Log.Warn("notification claim failed", "error", claimErr)
@@ -66,7 +66,7 @@ func (w *deliveryWorker) pass(ctx context.Context) (workerhealth.Outcome, bool) 
 	deliveries, err := w.pending(ctx)
 	if err != nil {
 		w.Log.Warn("pending notification query failed", "error", err)
-		return workerhealth.OutcomeFailure, claimed > 0
+		return worker.OutcomeFailure, claimed > 0
 	}
 	sent := 0
 	for _, d := range deliveries {
@@ -78,9 +78,9 @@ func (w *deliveryWorker) pass(ctx context.Context) (workerhealth.Outcome, bool) 
 		}
 	}
 	if claimErr != nil {
-		return workerhealth.OutcomeFailure, sent > 0
+		return worker.OutcomeFailure, sent > 0
 	}
-	return workerhealth.OutcomeSuccess, claimed > 0 || sent > 0
+	return worker.OutcomeSuccess, claimed > 0 || sent > 0
 }
 
 func (w *deliveryWorker) claimDue(ctx context.Context) (int, error) {

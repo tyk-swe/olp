@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 func defaultSchema(profileID, dialect, operation string) json.RawMessage {
-	codec, registered := operationregistry.Lookup(dialect)
+	codec, registered := registry.Lookup(dialect)
 	fields := map[string]any{}
 	for _, name := range defaultFields(dialect, operation) {
 		if profileID == "tgi-completions" && !slices.Contains(tgiCompletionFields, name) {

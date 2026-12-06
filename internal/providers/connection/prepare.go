@@ -11,10 +11,10 @@ import (
 	"unicode"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	pluginidentity "github.com/tyk-swe/olp/internal/domain/pluginidentity"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -103,7 +103,7 @@ func pin(ctx context.Context, plugins PluginSource, c Configuration) (*connector
 	if c.Kind != connectors.KindPlugin {
 		return nil, nil
 	}
-	if c.ProfileID == "" || !pluginidentity.ValidDigest(c.ProfileRevision) {
+	if c.ProfileID == "" || !ids.ValidPluginDigest(c.ProfileRevision) {
 		return nil, invalid("configuration.profile_revision", "Choose a plugin profile: its ID, and the plugin's digest as the profile revision.")
 	}
 	return plugins.Profile(ctx, c.ProfileRevision, c.ProfileID)
@@ -294,7 +294,7 @@ func servingVendor(p Prepared) error {
 		}
 		return nil
 	}
-	if kind, ok := vendors.Kind(providerconfig.Value(p.document.Options.VendorID)); !ok || connectors.Kind(kind) != p.document.Kind {
+	if kind, ok := vendors.Kind(config.Value(p.document.Options.VendorID)); !ok || connectors.Kind(kind) != p.document.Kind {
 		return invalid("configuration.options.vendor_id", "Vendor does not support this connector")
 	}
 	return nil
@@ -324,7 +324,7 @@ func withNormalCommitment(p Prepared) (Prepared, error) {
 	if commitment == nil {
 		return p, nil
 	}
-	amount, valid := pricingpolicy.NormalizeAmount(commitment.Amount)
+	amount, valid := pricing.NormalizeAmount(commitment.Amount)
 	if !valid || strings.Trim(amount, "0.") == "" {
 		return Prepared{}, invalid("configuration.options.commitment.amount",
 			"A commitment amount is a positive decimal with at most 12 integer and 12 fractional digits.")

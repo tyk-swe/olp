@@ -3,7 +3,7 @@ package authz
 import (
 	"time"
 
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type User struct {
@@ -26,7 +26,7 @@ type Principal struct {
 	Kind string
 	// KeyAuthority is set only by an inference-key authentication alternative.
 	// It grants consumer catalog reads, never management mutation authority.
-	KeyAuthority     *keyauthority.Authority
+	KeyAuthority     *authority.Authority
 	Creator          string
 	AllProjects      bool
 	Projects         map[string]string

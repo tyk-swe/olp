@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/tyk-swe/olp/internal/operatorcli"
+	"github.com/tyk-swe/olp/internal/cli"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 )
 
@@ -41,7 +41,7 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		if !operatorcli.WriteJSONError(os.Stderr, err) {
+		if !cli.WriteJSONError(os.Stderr, err) {
 			fmt.Fprintln(os.Stderr, "olp:", err)
 		}
 		os.Exit(1)
@@ -50,8 +50,8 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) > 0 {
-		if operatorcli.Handles(args[0]) {
-			return (operatorcli.Runner{Getenv: os.Getenv, Out: os.Stdout, Err: os.Stderr}).Run(ctx, args)
+		if cli.Handles(args[0]) {
+			return (cli.Runner{Getenv: os.Getenv, Out: os.Stdout, Err: os.Stderr}).Run(ctx, args)
 		}
 		switch args[0] {
 		case "version", "--version":

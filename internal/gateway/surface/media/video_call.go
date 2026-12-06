@@ -3,10 +3,7 @@ package media
 import (
 	"context"
 	"errors"
-	"net/http"
-	"time"
-
-	mediacontract "github.com/tyk-swe/olp/internal/contracts/media"
+	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -17,8 +14,10 @@ import (
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"net/http"
+	"time"
 )
 
 type videoJobPlan struct {

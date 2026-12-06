@@ -6,7 +6,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 const (
@@ -25,7 +25,7 @@ type SemanticRule struct {
 }
 
 func validateSemantic(rule SemanticRule) error {
-	if !guardrailpolicy.ValidCategory(rule.Category) || math.IsNaN(rule.SimilarityThreshold) || math.IsInf(rule.SimilarityThreshold, 0) || rule.SimilarityThreshold <= 0 || rule.SimilarityThreshold > 1 || len(rule.Utterances) == 0 || len(rule.Utterances) > MaxSemanticReferences {
+	if !guardrail.ValidCategory(rule.Category) || math.IsNaN(rule.SimilarityThreshold) || math.IsInf(rule.SimilarityThreshold, 0) || rule.SimilarityThreshold <= 0 || rule.SimilarityThreshold > 1 || len(rule.Utterances) == 0 || len(rule.Utterances) > MaxSemanticReferences {
 		return errEvaluation
 	}
 	size := 0

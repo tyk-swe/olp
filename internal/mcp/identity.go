@@ -3,12 +3,11 @@ package mcp
 import (
 	"context"
 	"errors"
-
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 func hookOutcome(configured, denied bool) accounting.IdentityOutcome {

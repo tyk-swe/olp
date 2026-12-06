@@ -14,7 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
-	"github.com/tyk-swe/olp/internal/mcp/stdioexec"
+	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -22,7 +22,7 @@ import (
 var ErrTransport = errors.New("upstream MCP transport failed")
 
 type ExecutableStarter interface {
-	Start(context.Context, *routing.MCPStdioBinding, time.Duration) (*stdioexec.Process, error)
+	Start(context.Context, *routing.MCPStdioBinding, time.Duration) (*stdio.Process, error)
 }
 
 type TransportOptions struct {

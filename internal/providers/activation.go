@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -91,7 +91,7 @@ type activationReply struct {
 type activationPreflight struct {
 	provider    *record
 	slots       []slotRow
-	externalRef *secretstore.Reference
+	externalRef *store.Reference
 }
 
 func checkActivationSlot(cfg connection.Configuration, slots []slotRow) (*slotRow, error) {
@@ -194,7 +194,7 @@ type activatedProvider struct {
 	Generation release.Published
 }
 
-func (s *draftService) verifyActivationCredential(ctx context.Context, tx pgx.Tx, cfg connection.Configuration, slots []slotRow, resolvedRef *secretstore.Reference) error {
+func (s *draftService) verifyActivationCredential(ctx context.Context, tx pgx.Tx, cfg connection.Configuration, slots []slotRow, resolvedRef *store.Reference) error {
 	slot, err := checkActivationSlot(cfg, slots)
 	if err != nil {
 		return err
@@ -271,7 +271,7 @@ func buildRevisionSlots(configuration connection.Configuration, models []storedM
 	return revisionSlots, credentialVersion, nil
 }
 
-func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record, resolvedRef *secretstore.Reference) (activatedProvider, error) {
+func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record, resolvedRef *store.Reference) (activatedProvider, error) {
 	prepared, err := connection.Prepare(ctx, s.connectionPolicy(tx), current.Connection.Document())
 	if err != nil {
 		return activatedProvider{}, err

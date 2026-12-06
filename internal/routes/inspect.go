@@ -17,10 +17,10 @@ import (
 	"golang.org/x/net/http/httpguts"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
 type inspectedDecision struct {
@@ -259,9 +259,9 @@ func inspectTransformedCandidate(route routing.Route, parsed *wire.Request, cont
 		return &inspectionDiagnostic{"target_capability", "/", "semantic_context", "Inspect caller semantic context on an explicit strict route."}
 	}
 	config := provider.Connector()
-	invocation, err := providerinvoke.Prepare(parsed, config, target.ProviderModel, route.ProviderFetchedDocuments)
+	invocation, err := invoke.Prepare(parsed, config, target.ProviderModel, route.ProviderFetchedDocuments)
 	if err == nil && route.PromptCache != nil {
-		invocation, err = providerinvoke.ApplyPromptCache(invocation, config, route.PromptCache, "olp-preview-key")
+		invocation, err = invoke.ApplyPromptCache(invocation, config, route.PromptCache, "olp-preview-key")
 	}
 	if err != nil {
 		return err

@@ -13,9 +13,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
-	"github.com/tyk-swe/olp/internal/signing"
+	"github.com/tyk-swe/olp/internal/platform/signing"
+	"github.com/tyk-swe/olp/internal/plugins/index"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
 const usage = `usage: olpsign keygen | fmt [-check] DOCUMENT... | sign -key-id ID [-seed-file FILE] DOCUMENT... | verify DOCUMENT...
@@ -52,8 +52,8 @@ func formatBytes(apiVersion string, document []byte) ([]byte, error) {
 	switch apiVersion {
 	case catalog.APIVersion:
 		return catalog.Format(document)
-	case pluginindex.APIVersion:
-		return pluginindex.Format(document)
+	case index.APIVersion:
+		return index.Format(document)
 	}
 	return nil, fmt.Errorf("no signed document format %q", apiVersion)
 }
@@ -105,7 +105,7 @@ func keygen(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(stdout, "public key (commit to internal/signing/keys.go): %s\n", base64.StdEncoding.EncodeToString(public)); err != nil {
+	if _, err := fmt.Fprintf(stdout, "public key (commit to internal/platform/signing/keys.go): %s\n", base64.StdEncoding.EncodeToString(public)); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(stdout, "seed (store as the OLP_SIGNING_KEY secret; never commit): %s\n", base64.StdEncoding.EncodeToString(private.Seed()))

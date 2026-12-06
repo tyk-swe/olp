@@ -21,7 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -235,7 +235,7 @@ func normalizeOIDCScopes(raw []string) ([]string, error) {
 		return nil, problem.Invalid("scopes", "Include openid and at most 20 scopes.")
 	}
 	for _, scope := range scopes {
-		if textfield.Validate("scopes", scope, 100) != nil || strings.ContainsAny(scope, " \t\r\n") {
+		if problem.ValidateText("scopes", scope, 100) != nil || strings.ContainsAny(scope, " \t\r\n") {
 			return nil, problem.Invalid("scopes", "Use individual valid scope names.")
 		}
 	}
@@ -256,7 +256,7 @@ func validateOIDCConfigFields(c oidcConfiguration, clientSecret *string) error {
 		{"groups_claim", c.GroupsClaim},
 	}
 	for _, item := range textFields {
-		if err := textfield.Validate(item.field, item.value, 255); err != nil {
+		if err := problem.ValidateText(item.field, item.value, 255); err != nil {
 			return err
 		}
 	}

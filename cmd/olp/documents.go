@@ -3,15 +3,15 @@ package main
 import (
 	"log/slog"
 
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
-	"github.com/tyk-swe/olp/internal/signing"
+	"github.com/tyk-swe/olp/internal/platform/signing"
+	"github.com/tyk-swe/olp/internal/plugins/index"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
 type signedDocuments struct {
 	catalogKeys signing.Keyring
 	catalog     *catalog.Signed
-	pluginIndex *pluginindex.Signed
+	pluginIndex *index.Signed
 }
 
 func loadSignedDocuments(log *slog.Logger) (signedDocuments, error) {
@@ -27,7 +27,7 @@ func loadSignedDocuments(log *slog.Logger) (signedDocuments, error) {
 		return signedDocuments{}, err
 	}
 	log.Info("reference catalog verified", "sha256", referenceCatalog.SHA256, "key_id", referenceCatalog.KeyID, "published_at", referenceCatalog.Catalog.PublishedAt)
-	pluginIndex, err := pluginindex.Embedded()
+	pluginIndex, err := index.Embedded()
 	if err != nil {
 		return signedDocuments{}, err
 	}

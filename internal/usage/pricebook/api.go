@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/signing"
+	"github.com/tyk-swe/olp/internal/platform/signing"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
 type API struct {

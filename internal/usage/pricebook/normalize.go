@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/toolidentity"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -119,7 +119,7 @@ func validatePriceScope(entry *rates.Price, normalizer Normalizer) error {
 	} else if entry.ProviderKind == "plugin" {
 		return problem.Invalid("prices", "Scope a plugin provider's price to that provider.")
 	}
-	if entry.Model == "" || !pricingpolicy.ValidCurrency(entry.Currency) {
+	if entry.Model == "" || !pricing.ValidCurrency(entry.Currency) {
 		return problem.Invalid("prices",
 			"Pricing entries require a model and a three-letter ISO currency.")
 	}
@@ -202,7 +202,7 @@ func normalizeToolCallFees(calls map[string]string) error {
 			"Tool call fees name 1–"+strconv.Itoa(usage.MaxToolCalls)+" tools.")
 	}
 	for tool, fee := range calls {
-		if !toolidentity.ValidMeteredName(tool) {
+		if !ids.ValidMeteredTool(tool) {
 			return problem.Invalid("prices", "A tool call fee name is malformed.")
 		}
 		value, err := normalizePriceAmount(fee)
@@ -243,9 +243,9 @@ func normalizeTiers(tiers []rates.PriceTier, entry *rates.Price) error {
 	if tiers == nil {
 		return nil
 	}
-	if len(tiers) < 1 || len(tiers) > pricingpolicy.MaxTiers {
+	if len(tiers) < 1 || len(tiers) > pricing.MaxTiers {
 		return problem.Invalid("prices",
-			"Pricing tiers name 1–"+strconv.Itoa(pricingpolicy.MaxTiers)+" thresholds.")
+			"Pricing tiers name 1–"+strconv.Itoa(pricing.MaxTiers)+" thresholds.")
 	}
 	previous := int64(0)
 	for i := range tiers {
@@ -283,19 +283,19 @@ func normalizeWindows(windows *rates.PriceWindows) error {
 	if _, err := time.LoadLocation(windows.TimeZone); err != nil {
 		return problem.Invalid("prices", "The pricing window time zone is unknown.")
 	}
-	if len(windows.Periods) < 1 || len(windows.Periods) > pricingpolicy.MaxWindowPeriods {
+	if len(windows.Periods) < 1 || len(windows.Periods) > pricing.MaxWindowPeriods {
 		return problem.Invalid("prices",
-			"Pricing windows name 1–"+strconv.Itoa(pricingpolicy.MaxWindowPeriods)+" periods.")
+			"Pricing windows name 1–"+strconv.Itoa(pricing.MaxWindowPeriods)+" periods.")
 	}
 	type span struct{ start, end int }
 	days := map[int][]span{}
 	for i := range windows.Periods {
 		period := &windows.Periods[i]
-		start, validStart := pricingpolicy.WindowMinutes(period.Start, false)
+		start, validStart := pricing.WindowMinutes(period.Start, false)
 		if !validStart {
 			return problem.Invalid("prices", "A pricing window start must be a time between 00:00 and 23:59.")
 		}
-		end, validEnd := pricingpolicy.WindowMinutes(period.End, true)
+		end, validEnd := pricing.WindowMinutes(period.End, true)
 		if !validEnd {
 			return problem.Invalid("prices", "A pricing window end must be a time between 00:01 and 24:00.")
 		}
@@ -328,7 +328,7 @@ func normalizeWindows(windows *rates.PriceWindows) error {
 }
 
 func normalizePriceAmount(value string) (string, error) {
-	if normalized, ok := pricingpolicy.NormalizeAmount(value); ok {
+	if normalized, ok := pricing.NormalizeAmount(value); ok {
 		return normalized, nil
 	}
 	return "", problem.Invalid("prices",
@@ -336,11 +336,11 @@ func normalizePriceAmount(value string) (string, error) {
 }
 
 func normalizeContainerRates(rates map[string]string) error {
-	if len(rates) > pricingpolicy.MaxContainerTiers {
+	if len(rates) > pricing.MaxContainerTiers {
 		return problem.Invalid("container_per_session", "At most sixteen memory tiers may be priced.")
 	}
 	for tier, fee := range rates {
-		if !pricingpolicy.ValidContainerTier(tier) {
+		if !pricing.ValidContainerTier(tier) {
 			return problem.Invalid("container_per_session", "Use a native memory tier such as 1g or 4g.")
 		}
 		normalized, err := normalizePriceAmount(fee)

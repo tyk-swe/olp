@@ -10,12 +10,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/definition"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/plugins"
@@ -35,7 +35,7 @@ type Guardrail struct {
 	Type          guardrails.Kind
 	Configuration json.RawMessage
 	TimeoutMS     int64
-	OnError       guardrailpolicy.OnError
+	OnError       guardrail.OnError
 	spec          guardrails.Spec
 	credentials   []reference
 }
@@ -72,7 +72,7 @@ func parseGuardrail(entry contract.ConfigurationGuardrail) (Guardrail, error) {
 		Type:          guardrails.Kind(entry.Type),
 		Configuration: configuration,
 		TimeoutMS:     cmp.Or(ptr.Value(entry.TimeoutMs), 1000),
-		OnError:       cmp.Or(guardrailpolicy.OnError(ptr.Value(entry.OnError)), guardrailpolicy.FailClosed),
+		OnError:       cmp.Or(guardrail.OnError(ptr.Value(entry.OnError)), guardrail.FailClosed),
 	}
 	spec, err := guardrails.ParseRevision(revision)
 	if err != nil {

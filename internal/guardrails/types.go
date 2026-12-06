@@ -7,7 +7,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
@@ -43,24 +43,24 @@ type Kind string
 // Revision is an immutable, fully resolved definition in a serving release.
 // Credential fields in Configuration are references, never secret values.
 type Revision struct {
-	Revision      int64                   `json:"revision,omitempty"`
-	ID            string                  `json:"id"`
-	GuardrailID   string                  `json:"guardrail_id"`
-	ProjectID     string                  `json:"project_id"`
-	Name          string                  `json:"name"`
-	Type          Kind                    `json:"type"`
-	Configuration json.RawMessage         `json:"configuration"`
-	TimeoutMS     int64                   `json:"timeout_ms"`
-	OnError       guardrailpolicy.OnError `json:"on_error"`
+	Revision      int64             `json:"revision,omitempty"`
+	ID            string            `json:"id"`
+	GuardrailID   string            `json:"guardrail_id"`
+	ProjectID     string            `json:"project_id"`
+	Name          string            `json:"name"`
+	Type          Kind              `json:"type"`
+	Configuration json.RawMessage   `json:"configuration"`
+	TimeoutMS     int64             `json:"timeout_ms"`
+	OnError       guardrail.OnError `json:"on_error"`
 }
 
 type Entry struct {
-	GuardrailID string                 `json:"guardrail_id"`
-	RevisionID  string                 `json:"revision_id"`
-	Phase       guardrailpolicy.Phase  `json:"phase"`
-	Action      guardrailpolicy.Action `json:"action"`
-	Monitor     bool                   `json:"monitor,omitempty"`
-	Mandatory   bool                   `json:"mandatory,omitempty"`
+	GuardrailID string           `json:"guardrail_id"`
+	RevisionID  string           `json:"revision_id"`
+	Phase       guardrail.Phase  `json:"phase"`
+	Action      guardrail.Action `json:"action"`
+	Monitor     bool             `json:"monitor,omitempty"`
+	Mandatory   bool             `json:"mandatory,omitempty"`
 }
 
 type PolicyRevision struct {
@@ -73,11 +73,11 @@ type PolicyRevision struct {
 }
 
 type Attachment struct {
-	ID               string                `json:"id"`
-	Scope            guardrailpolicy.Scope `json:"scope"`
-	ScopeID          string                `json:"scope_id"`
-	PolicyRevisionID string                `json:"policy_revision_id"`
-	Order            int                   `json:"order"`
+	ID               string          `json:"id"`
+	Scope            guardrail.Scope `json:"scope"`
+	ScopeID          string          `json:"scope_id"`
+	PolicyRevisionID string          `json:"policy_revision_id"`
+	Order            int             `json:"order"`
 }
 
 const InstallationProject = "installation"
@@ -130,12 +130,12 @@ func InputProvenance(input []Segment) []Segment {
 }
 
 type Evaluation struct {
-	RequestID            string                `json:"request_id"`
-	Route                string                `json:"route,omitempty"`
-	Phase                guardrailpolicy.Phase `json:"phase"`
-	Segments             []Segment             `json:"segments"`
-	CompressionExemptIDs []string              `json:"-"`
-	WorkflowRecovery     bool                  `json:"-"`
+	RequestID            string          `json:"request_id"`
+	Route                string          `json:"route,omitempty"`
+	Phase                guardrail.Phase `json:"phase"`
+	Segments             []Segment       `json:"segments"`
+	CompressionExemptIDs []string        `json:"-"`
+	WorkflowRecovery     bool            `json:"-"`
 	// InternalModel prevents recursive evaluator invocations. It is not accepted
 	// from an HTTP caller and is set only by the gateway's evaluator runner.
 	InternalModel bool `json:"-"`
@@ -189,13 +189,13 @@ type WireVerdict struct {
 }
 
 func (w WireVerdict) Verdict() (Verdict, error) {
-	switch guardrailpolicy.Action(w.Action) {
+	switch guardrail.Action(w.Action) {
 	case "pass":
 		if len(w.Categories) > 0 || len(w.Redactions) > 0 {
 			return Verdict{}, errEvaluation
 		}
 		return Verdict{}, nil
-	case guardrailpolicy.Block, guardrailpolicy.Redact, guardrailpolicy.Mask, guardrailpolicy.Annotate:
+	case guardrail.Block, guardrail.Redact, guardrail.Mask, guardrail.Annotate:
 		return Verdict{flagged: true, categories: w.Categories, redactions: w.Redactions}, nil
 	}
 	return Verdict{}, errEvaluation
@@ -203,16 +203,16 @@ func (w WireVerdict) Verdict() (Verdict, error) {
 
 type Result struct {
 	Segments     []Segment
-	Decisions    []guardrailpolicy.Evidence
+	Decisions    []guardrail.Evidence
 	Changed      bool
 	Recovery     []Segment
 	pendingWords map[string]bool
 }
 
 type Application struct {
-	PolicyRevisionID string                `json:"policy_revision_id"`
-	Phase            guardrailpolicy.Phase `json:"phase"`
-	Segments         []Segment             `json:"segments"`
+	PolicyRevisionID string          `json:"policy_revision_id"`
+	Phase            guardrail.Phase `json:"phase"`
+	Segments         []Segment       `json:"segments"`
 }
 
 type Pinned struct {
@@ -231,9 +231,9 @@ func (p Pinned) Compile() (PolicyRevision, *Engine, error) {
 }
 
 type AppliedResult struct {
-	Segments  []Segment                  `json:"segments"`
-	Decisions []guardrailpolicy.Evidence `json:"decisions"`
-	Blocked   bool                       `json:"blocked"`
+	Segments  []Segment            `json:"segments"`
+	Decisions []guardrail.Evidence `json:"decisions"`
+	Blocked   bool                 `json:"blocked"`
 }
 
 func Applied(result Result, err error) AppliedResult {
@@ -269,7 +269,7 @@ func ValidateSegments(segments []Segment) error {
 	total := 0
 	for _, s := range segments {
 		total += len(s.Text)
-		if !guardrailpolicy.ValidIdentifier(s.ID) || seen[s.ID] || !utf8.ValidString(s.Text) || total > MaxContentBytes || len(s.Role) > 32 || len(s.Kind) > 32 || len(s.ToolName) > 128 {
+		if !guardrail.ValidIdentifier(s.ID) || seen[s.ID] || !utf8.ValidString(s.Text) || total > MaxContentBytes || len(s.Role) > 32 || len(s.Kind) > 32 || len(s.ToolName) > 128 {
 			return ErrSurface
 		}
 		seen[s.ID] = true

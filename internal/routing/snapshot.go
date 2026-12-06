@@ -11,17 +11,17 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
-	"github.com/tyk-swe/olp/internal/contracts/duplex"
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
-	"github.com/tyk-swe/olp/internal/contracts/media"
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	duplexcontract "github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
+	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
+	unary2 "github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
 
@@ -97,8 +97,8 @@ type Commitment struct {
 type Provider struct {
 	metadata      map[string]decodedMetadata
 	capabilitySet map[capabilityKey]struct{}
-	providerconfig.Identity[string]
-	providerconfig.Options[string]
+	config.Identity[string]
+	config.Options[string]
 	Plugin            *connectors.PluginProfile `json:"plugin,omitempty"`
 	ID                string                    `json:"id"`
 	Name              string                    `json:"name"`
@@ -154,25 +154,25 @@ type Route struct {
 
 // Snapshot is mutable construction data. ReadOnly detaches the published view.
 type Snapshot struct {
-	AgentPublications    []agentcontract.Revision `json:"agent_publications,omitempty"`
-	MCPServers           []MCPServer              `json:"mcp_servers,omitempty"`
+	AgentPublications    []agent.Revision `json:"agent_publications,omitempty"`
+	MCPServers           []MCPServer      `json:"mcp_servers,omitempty"`
 	mcpTools             map[string]MCPToolsetResolution
 	Commitments          map[string][]Commitment `json:"commitments,omitempty"`
 	Guardrails           *guardrails.Registry    `json:"guardrails,omitempty"`
 	guardrailEngines     map[string]*guardrails.Engine
 	toolGuardrailEngines map[string]*guardrails.Engine
 	hasBodyLimits        bool
-	CodeRoutes           map[string]codemode.Route `json:"code_routes,omitempty"`
-	CodePaidConnections  map[string]Provider       `json:"code_paid_connections,omitempty"`
-	CodeConnections      map[string]Configuration  `json:"code_connections,omitempty"`
+	CodeRoutes           map[string]code.Route    `json:"code_routes,omitempty"`
+	CodePaidConnections  map[string]Provider      `json:"code_paid_connections,omitempty"`
+	CodeConnections      map[string]Configuration `json:"code_connections,omitempty"`
 	codeRevisions        map[string]codeRevision
 	interactions         map[string]map[string]*interaction.Template
-	operations           map[string]map[string]*unary.Template
-	media                map[string]map[string]*media.Template
+	operations           map[string]map[string]*unary2.Template
+	media                map[string]map[string]*mediacontract.Template
 	durable              map[string]map[string]*DurableTemplate
 	realtime             map[string]map[string]*RealtimeTemplate
 	webrtc               map[string]map[string]*RealtimeTemplate
-	duplex               map[string]map[string]*duplex.Template
+	duplex               map[string]map[string]*duplexcontract.Template
 	policies             *policyCache
 	Generation           Generation          `json:"generation"`
 	Providers            map[string]Provider `json:"providers"`
@@ -186,17 +186,17 @@ type Snapshot struct {
 // configuration yields the same digest.
 func (s *Snapshot) Digest() (string, error) {
 	encoded, err := json.Marshal(struct {
-		AgentPublications   []agentcontract.Revision  `json:"agent_publications,omitempty"`
-		MCPServers          []MCPServer               `json:"mcp_servers,omitempty"`
-		Commitments         map[string][]Commitment   `json:"commitments,omitempty"`
-		Guardrails          *guardrails.Registry      `json:"guardrails,omitempty"`
-		CodeRoutes          map[string]codemode.Route `json:"code_routes,omitempty"`
-		CodePaidConnections map[string]Provider       `json:"code_paid_connections,omitempty"`
-		CodeConnections     map[string]Configuration  `json:"code_connections,omitempty"`
-		Providers           map[string]Provider       `json:"providers"`
-		Routes              map[string]Route          `json:"routes"`
-		InstallationPolicy  *Policy                   `json:"installation_policy,omitempty"`
-		KeyPolicies         map[string]*Policy        `json:"key_policies,omitempty"`
+		AgentPublications   []agent.Revision         `json:"agent_publications,omitempty"`
+		MCPServers          []MCPServer              `json:"mcp_servers,omitempty"`
+		Commitments         map[string][]Commitment  `json:"commitments,omitempty"`
+		Guardrails          *guardrails.Registry     `json:"guardrails,omitempty"`
+		CodeRoutes          map[string]code.Route    `json:"code_routes,omitempty"`
+		CodePaidConnections map[string]Provider      `json:"code_paid_connections,omitempty"`
+		CodeConnections     map[string]Configuration `json:"code_connections,omitempty"`
+		Providers           map[string]Provider      `json:"providers"`
+		Routes              map[string]Route         `json:"routes"`
+		InstallationPolicy  *Policy                  `json:"installation_policy,omitempty"`
+		KeyPolicies         map[string]*Policy       `json:"key_policies,omitempty"`
 	}{s.AgentPublications, s.MCPServers, s.Commitments, s.Guardrails, s.CodeRoutes, s.CodePaidConnections, s.CodeConnections, s.Providers, s.Routes, s.InstallationPolicy, s.KeyPolicies})
 	if err != nil {
 		return "", err
@@ -214,7 +214,7 @@ func (p *Provider) SupportsToolCalls(model, surface, mode string) bool {
 // validate rejects snapshots that could not serve safely: dangling references,
 // non-positive budgets, malformed identifiers.
 func (s *Snapshot) validate() error {
-	if err := agentcontract.ValidateRevisions(s.AgentPublications); err != nil {
+	if err := agent.ValidateRevisions(s.AgentPublications); err != nil {
 		return err
 	}
 	if err := s.validateMCPServers(); err != nil {
@@ -260,7 +260,7 @@ func (s *Snapshot) validate() error {
 		}
 	}
 	for slug, r := range s.Routes {
-		if slug != r.Slug || !routeidentity.ValidSlug(slug) || !validUUID(r.ID) || !validUUID(r.RoutingID) {
+		if slug != r.Slug || !ids.ValidRouteSlug(slug) || !validUUID(r.ID) || !validUUID(r.RoutingID) {
 			return fmt.Errorf("route %q is malformed", slug)
 		}
 		if r.OverallTimeout < 1 || r.MaxAttempts < 1 || len(r.Operations) == 0 || len(r.Targets) == 0 {
@@ -315,12 +315,12 @@ func (s *Snapshot) Compile() error {
 		}
 	}
 	next.interactions = make(map[string]map[string]*interaction.Template)
-	next.operations = make(map[string]map[string]*unary.Template)
-	next.media = make(map[string]map[string]*media.Template)
+	next.operations = make(map[string]map[string]*unary2.Template)
+	next.media = make(map[string]map[string]*mediacontract.Template)
 	next.durable = make(map[string]map[string]*DurableTemplate)
 	next.realtime = make(map[string]map[string]*RealtimeTemplate)
 	next.webrtc = make(map[string]map[string]*RealtimeTemplate)
-	next.duplex = make(map[string]map[string]*duplex.Template)
+	next.duplex = make(map[string]map[string]*duplexcontract.Template)
 	for slug, r := range next.Routes {
 		templates, err := next.compileRouteExecution(r)
 		if err != nil {

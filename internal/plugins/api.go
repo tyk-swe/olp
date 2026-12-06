@@ -18,11 +18,11 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	pluginidentity "github.com/tyk-swe/olp/internal/domain/pluginidentity"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/management/contract"
-	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
+	"github.com/tyk-swe/olp/internal/plugins/index"
 )
 
 const (
@@ -34,11 +34,11 @@ type API struct {
 	server       *access.Server
 	runtime      *Runtime
 	host         *Host
-	pluginIndex  *pluginindex.Signed
+	pluginIndex  *index.Signed
 	retireGrants func(context.Context, pgx.Tx, string) ([]string, error)
 }
 
-func NewAPI(server *access.Server, runtime *Runtime, host *Host, pluginIndex *pluginindex.Signed, retireGrants func(context.Context, pgx.Tx, string) ([]string, error)) *API {
+func NewAPI(server *access.Server, runtime *Runtime, host *Host, pluginIndex *index.Signed, retireGrants func(context.Context, pgx.Tx, string) ([]string, error)) *API {
 	return &API{server: server, runtime: runtime, host: host, pluginIndex: pluginIndex, retireGrants: retireGrants}
 }
 
@@ -256,7 +256,7 @@ func toContract(rec Record) (contract.Plugin, error) {
 
 func digestParam(r *http.Request) (string, error) {
 	digest := r.PathValue("plugin_digest")
-	if !pluginidentity.ValidDigest(digest) {
+	if !ids.ValidPluginDigest(digest) {
 		return "", problem.Fail(http.StatusBadRequest, "invalid_identifier", "Identify the plugin by the lowercase hexadecimal SHA-256 digest of its module.")
 	}
 	return digest, nil

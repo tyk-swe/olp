@@ -30,7 +30,7 @@ Payload capture failures drop records without affecting inference. Review `olp_c
 
 ### Replicated worker health
 
-Worker mode exposes only the private observability listener. Production deployments require Valkey plus `worker` or `all` processes, and configured capability flags never prove live worker health. OLP tracks 16 checkpointed tasks in `olp.worker_task_health` (`internal/platform/workerhealth/health.go`). Three regional tasks (`request_metadata_consumer`, `cost_reconciliation`, and `health_probes`) also checkpoint per region in `olp.regional_worker_task_health` when `OLP_REGION` is set.
+Worker mode exposes only the private observability listener. Production deployments require Valkey plus `worker` or `all` processes, and configured capability flags never prove live worker health. OLP tracks 16 checkpointed tasks in `olp.worker_task_health` (`internal/platform/worker/health.go`). Three regional tasks (`request_metadata_consumer`, `cost_reconciliation`, and `health_probes`) also checkpoint per region in `olp.regional_worker_task_health` when `OLP_REGION` is set.
 
 | Task label | Stale threshold | Schedule and authority |
 | --- | --- | --- |

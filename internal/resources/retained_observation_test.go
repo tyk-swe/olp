@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
 func mustParseOIF(t *testing.T, raw string) oif.Document {
@@ -31,7 +31,7 @@ func TestEnrichRetainedAtomicOnError(t *testing.T) {
 	tests := []struct {
 		name     string
 		resource Resource
-		endpoint retainedapi.Endpoint
+		endpoint retained.Endpoint
 		body     string
 		wantErr  error
 	}{
@@ -140,13 +140,13 @@ func TestEnrichRetainedInvariants(t *testing.T) {
 	t.Run("terminal status does not regress on stale poll", func(t *testing.T) {
 		t.Parallel()
 		r := Resource{Kind: "fine_tuning_job", State: "running", Metadata: json.RawMessage(`{}`)}
-		if err := EnrichRetained(&r, retainedapi.Endpoint{}, mustParseOIF(t, `{"status":"succeeded","created_at":1777629000}`), firstAt); err != nil {
+		if err := EnrichRetained(&r, retained.Endpoint{}, mustParseOIF(t, `{"status":"succeeded","created_at":1777629000}`), firstAt); err != nil {
 			t.Fatalf("first enrich failed: %v", err)
 		}
 		if r.State != "succeeded" {
 			t.Fatalf("got state %q, want succeeded", r.State)
 		}
-		if err := EnrichRetained(&r, retainedapi.Endpoint{}, mustParseOIF(t, `{"status":"running","created_at":1777629000}`), laterAt); err != nil {
+		if err := EnrichRetained(&r, retained.Endpoint{}, mustParseOIF(t, `{"status":"running","created_at":1777629000}`), laterAt); err != nil {
 			t.Fatalf("second enrich failed: %v", err)
 		}
 		if r.State != "succeeded" {
@@ -167,7 +167,7 @@ func TestEnrichRetainedInvariants(t *testing.T) {
 	t.Run("immutable creation timestamp rejects modification", func(t *testing.T) {
 		t.Parallel()
 		r := Resource{Kind: "fine_tuning_job", State: "running", Metadata: json.RawMessage(`{"created_at":"2026-05-01T09:00:00Z"}`)}
-		err := EnrichRetained(&r, retainedapi.Endpoint{}, mustParseOIF(t, `{"created_at":"2026-05-01T09:05:00Z"}`), firstAt)
+		err := EnrichRetained(&r, retained.Endpoint{}, mustParseOIF(t, `{"created_at":"2026-05-01T09:05:00Z"}`), firstAt)
 		if err == nil {
 			t.Fatalf("expected error on immutable created_at change")
 		}
@@ -180,14 +180,14 @@ func TestEnrichRetainedInvariants(t *testing.T) {
 			State:    "active",
 			Metadata: json.RawMessage(`{"serving_model":"models/my-model"}`),
 		}
-		err := EnrichRetained(&r, retainedapi.Endpoint{Action: "get"}, mustParseOIF(t, `{"model":"my-model","usageMetadata":{"totalTokenCount":42},"expireTime":"2026-05-01T12:00:00Z"}`), firstAt)
+		err := EnrichRetained(&r, retained.Endpoint{Action: "get"}, mustParseOIF(t, `{"model":"my-model","usageMetadata":{"totalTokenCount":42},"expireTime":"2026-05-01T12:00:00Z"}`), firstAt)
 		if err != nil {
 			t.Fatalf("enrich context_cache: %v", err)
 		}
 		if r.ExpiresAt == nil || !r.ExpiresAt.Equal(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)) {
 			t.Fatalf("unexpected ExpiresAt: %v", r.ExpiresAt)
 		}
-		if err := EnrichRetained(&r, retainedapi.Endpoint{Action: "delete"}, mustParseOIF(t, `{}`), laterAt); err != nil {
+		if err := EnrichRetained(&r, retained.Endpoint{Action: "delete"}, mustParseOIF(t, `{}`), laterAt); err != nil {
 			t.Fatalf("delete action should skip context_cache meter check: %v", err)
 		}
 	})
@@ -195,7 +195,7 @@ func TestEnrichRetainedInvariants(t *testing.T) {
 	t.Run("file captures metadata fields without overwriting state", func(t *testing.T) {
 		t.Parallel()
 		r := Resource{Kind: KindFile, State: "active", Metadata: json.RawMessage(`{}`)}
-		err := EnrichRetained(&r, retainedapi.Endpoint{}, mustParseOIF(t, `{"object":"file","purpose":"fine-tune","filename":"data.jsonl","bytes":512,"status":"processed","created_at":1777629000}`), firstAt)
+		err := EnrichRetained(&r, retained.Endpoint{}, mustParseOIF(t, `{"object":"file","purpose":"fine-tune","filename":"data.jsonl","bytes":512,"status":"processed","created_at":1777629000}`), firstAt)
 		if err != nil {
 			t.Fatalf("enrich file: %v", err)
 		}
@@ -220,12 +220,12 @@ func TestObserveRetained(t *testing.T) {
 	t.Run("delete terminates storage cache and container but not fine_tuning_job", func(t *testing.T) {
 		t.Parallel()
 		for _, kind := range []string{"context_cache", "vector_store", "container"} {
-			obs, err := ObserveRetained(&Resource{Kind: kind}, retainedapi.Endpoint{Action: "delete"}, mustParseOIF(t, `{}`), now)
+			obs, err := ObserveRetained(&Resource{Kind: kind}, retained.Endpoint{Action: "delete"}, mustParseOIF(t, `{}`), now)
 			if err != nil || !obs.RemoteTerminated {
 				t.Fatalf("kind %s delete: obs=%+v err=%v", kind, obs, err)
 			}
 		}
-		obs, err := ObserveRetained(&Resource{Kind: "fine_tuning_job"}, retainedapi.Endpoint{Action: "delete"}, mustParseOIF(t, `{}`), now)
+		obs, err := ObserveRetained(&Resource{Kind: "fine_tuning_job"}, retained.Endpoint{Action: "delete"}, mustParseOIF(t, `{}`), now)
 		if err != nil || obs.RemoteTerminated {
 			t.Fatalf("fine_tuning_job delete should not terminate: obs=%+v err=%v", obs, err)
 		}
@@ -242,7 +242,7 @@ func TestObserveRetained(t *testing.T) {
 				"terminal_observed_at":"2026-05-01T10:00:05Z"
 			}`),
 		}
-		obs, err := ObserveRetained(r, retainedapi.Endpoint{}, mustParseOIF(t, `{"status":"succeeded","trained_tokens":7500}`), now)
+		obs, err := ObserveRetained(r, retained.Endpoint{}, mustParseOIF(t, `{"status":"succeeded","trained_tokens":7500}`), now)
 		if err != nil {
 			t.Fatalf("ObserveRetained failed: %v", err)
 		}
@@ -265,7 +265,7 @@ func TestObserveRetained(t *testing.T) {
 			Kind:     "fine_tuning_job",
 			Metadata: json.RawMessage(`{"upstream_model":"base-model","created_at":"2026-05-01T10:00:00Z","finished_at":"2026-05-01T10:10:00Z"}`),
 		}
-		obs, err := ObserveRetained(r, retainedapi.Endpoint{}, mustParseOIF(t, `{"status":"failed","trained_tokens":null}`), now)
+		obs, err := ObserveRetained(r, retained.Endpoint{}, mustParseOIF(t, `{"status":"failed","trained_tokens":null}`), now)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -281,7 +281,7 @@ func TestObserveRetained(t *testing.T) {
 			Metadata: json.RawMessage(`{"upstream_model":"vertex-base","create_time":"2026-05-01T10:00:00Z","finished_at":"2026-05-01T10:30:00Z"}`),
 		}
 		doc := mustParseOIF(t, `{"state":"JOB_STATE_SUCCEEDED","tuningDataStats":{"supervisedTuningDataStats":{"totalBillableTokenCount":"12345"}}}`)
-		obs, err := ObserveRetained(r, retainedapi.Endpoint{}, doc, now)
+		obs, err := ObserveRetained(r, retained.Endpoint{}, doc, now)
 		if err != nil {
 			t.Fatalf("ObserveRetained vertex failed: %v", err)
 		}
@@ -308,7 +308,7 @@ func TestObserveRetained(t *testing.T) {
 				{"model_name":"native-a","prompt_tokens":100,"completion_tokens":40,"cached_tokens":20,"total_tokens":140,"invocation_count":2}
 			]
 		}`)
-		partial, err := ObserveRetained(r, retainedapi.Endpoint{}, partialDoc, now)
+		partial, err := ObserveRetained(r, retained.Endpoint{}, partialDoc, now)
 		if err != nil {
 			t.Fatalf("partial eval observe failed: %v", err)
 		}
@@ -323,7 +323,7 @@ func TestObserveRetained(t *testing.T) {
 				{"model_name":"native-b","prompt_tokens":0,"completion_tokens":0,"cached_tokens":0,"total_tokens":0,"invocation_count":0}
 			]
 		}`)
-		full, err := ObserveRetained(r, retainedapi.Endpoint{}, fullDoc, now)
+		full, err := ObserveRetained(r, retained.Endpoint{}, fullDoc, now)
 		if err != nil {
 			t.Fatalf("full eval observe failed: %v", err)
 		}
@@ -345,7 +345,7 @@ func TestObserveRetained(t *testing.T) {
 			}`),
 		}
 		doc := mustParseOIF(t, `{"status":"completed","per_model_usage":[{"model_name":"shared-native","prompt_tokens":10,"completion_tokens":5,"cached_tokens":0,"total_tokens":15,"invocation_count":1}]}`)
-		if _, err := ObserveRetained(ambiguous, retainedapi.Endpoint{}, doc, now); err == nil {
+		if _, err := ObserveRetained(ambiguous, retained.Endpoint{}, doc, now); err == nil {
 			t.Fatalf("expected ambiguous native model error")
 		}
 
@@ -359,7 +359,7 @@ func TestObserveRetained(t *testing.T) {
 			}`),
 		}
 		badDoc := mustParseOIF(t, `{"status":"completed","per_model_usage":[{"model_name":"logical-a","prompt_tokens":10,"completion_tokens":5,"cached_tokens":11,"total_tokens":15,"invocation_count":1}]}`)
-		if _, err := ObserveRetained(badTotals, retainedapi.Endpoint{}, badDoc, now); !errors.Is(err, ErrContract) {
+		if _, err := ObserveRetained(badTotals, retained.Endpoint{}, badDoc, now); !errors.Is(err, ErrContract) {
 			t.Fatalf("got %v, want ErrContract for cached > prompt", err)
 		}
 	})
@@ -466,7 +466,7 @@ func TestObserveRetainedJobTokenCounts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			body := mustParseOIF(t, `{"status":"succeeded","trained_tokens":`+tc.count+`}`)
-			observed, err := ObserveRetained(job, retainedapi.Endpoint{}, body, time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC))
+			observed, err := ObserveRetained(job, retained.Endpoint{}, body, time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC))
 			if got := describeTraining(observed, err); got != tc.want {
 				t.Fatalf("trained tokens = %s, want %s, %v", got, tc.want, err)
 			}

@@ -18,13 +18,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/batches"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -303,7 +303,7 @@ func TestAFineTuningJobKeepsItsFilesWhenTheProviderReusesTheFileID(t *testing.T)
 			seeded := g.fixture.resource("fine_tuning_job", keyID, "ftjob-reused")
 			seeded.RouteSlug, seeded.ProviderRevisionID, seeded.RouteRevisionID = slug, g.providerRevisionID, g.routeRevisionID
 			seeded.SlotID, seeded.TargetID, seeded.CredentialID = g.slotID, g.targetID, &g.credentialID
-			seeded.State, seeded.ContractVersion = "running", new(retainedapi.Revision)
+			seeded.State, seeded.ContractVersion = "running", new(retained.Revision)
 			seeded.Metadata = json.RawMessage(`{"upstream_model":"` + model + `"}`)
 			job, err := g.store.Put(t.Context(), seeded)
 			if err != nil {

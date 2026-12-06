@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -286,7 +286,7 @@ func provisionOIDCUser(ctx context.Context, tx pgx.Tx, c oidcConfiguration, veri
 	userID := ids.New()
 	identityID := ids.New()
 	var name string
-	if raw := verified.claims["name"]; len(raw) == 0 || json.Unmarshal(raw, &name) != nil || textfield.Validate("display_name", name, 100) != nil {
+	if raw := verified.claims["name"]; len(raw) == 0 || json.Unmarshal(raw, &name) != nil || problem.ValidateText("display_name", name, 100) != nil {
 		name = verified.email
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO olp.users(id,email,display_name,role,etag,role_management) VALUES($1,$2,$3,$4,$5,'oidc')", userID, verified.email, name, role, ids.New()); err != nil {

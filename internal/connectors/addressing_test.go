@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -47,7 +47,7 @@ func amazon(kind Kind, profile string) Config {
 
 func dialect(t *testing.T, id string) func(Config, string) (string, error) {
 	t.Helper()
-	d, ok := operationregistry.Lookup(id)
+	d, ok := registry.Lookup(id)
 	if !ok {
 		t.Fatalf("operation dialect %q is not registered", id)
 	}

@@ -2,7 +2,7 @@ package usage
 
 import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
 // ObservedAttemptUsage converts provider counters to the accounting dimensions
@@ -16,7 +16,7 @@ func ObservedAttemptUsage(u *wire.Usage, complete bool, operation string) Attemp
 	// counter set is tokenless evidence, not explicit zero token
 	// dimensions, so a per-request-only price can still apply.
 	tokenless := u.MediaUnits == nil && u.InputTokens == 0 && u.OutputTokens == 0 && u.CachedInputTokens == nil &&
-		retainedapi.Operation(operation)
+		retained.Operation(operation)
 	if !tokenless && (u.MediaUnits == nil || u.InputTokens != 0 || u.OutputTokens != 0 || u.CachedInputTokens != nil) {
 		input, output := max(u.InputTokens, 0), max(u.OutputTokens, 0)
 		evidence.InputTokens, evidence.OutputTokens = &input, &output

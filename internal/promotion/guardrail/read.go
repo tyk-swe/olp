@@ -11,15 +11,15 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/tyk-swe/olp/internal/apikeys"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	guardrailattachment "github.com/tyk-swe/olp/internal/guardrails/attachment"
+	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/platform/database"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/agents/publications"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/project"
@@ -130,9 +130,9 @@ func policyName(registry *guardrails.Registry, r guardrails.NamedPolicyRevision)
 		Type      guardrails.Kind
 		Config    json.RawMessage
 		Timeout   int64
-		OnError   guardrailpolicy.OnError
-		Phase     guardrailpolicy.Phase
-		Action    guardrailpolicy.Action
+		OnError   guardrail.OnError
+		Phase     guardrail.Phase
+		Action    guardrail.Action
 		Monitor   bool
 		Mandatory bool
 	}
@@ -198,7 +198,7 @@ func scopeName(ctx context.Context, q database.Queryer, projectName namer, a gua
 	case contract.ConfigurationGuardrailAttachmentScopeToolset:
 		return unowned(publications.ToolsetName(ctx, q, a.ScopeID))
 	case contract.ConfigurationGuardrailAttachmentScopeApiKey:
-		key, found, err := apikeys.ReadAPIKey(ctx, q, a.ScopeID)
+		key, found, err := keys.ReadAPIKey(ctx, q, a.ScopeID)
 		if err != nil {
 			return "", "", err
 		}

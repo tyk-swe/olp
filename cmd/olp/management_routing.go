@@ -3,20 +3,20 @@ package main
 import (
 	"net/http"
 
-	"github.com/tyk-swe/olp/internal/cache/cacheadmin"
+	"github.com/tyk-swe/olp/internal/cache/admin"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routes"
-	"github.com/tyk-swe/olp/internal/routes/modelcatalog"
+	"github.com/tyk-swe/olp/internal/routes/catalog"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
 	release.NewAPI(m.Access, m.core.rt, m.core.auth).Register(mux)
-	cacheadmin.NewAPI(m.Access, m.core.responseCache).Register(mux)
-	(&modelcatalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
+	admin.NewAPI(m.Access, m.core.responseCache).Register(mux)
+	(&catalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
 	routeServer := &routes.Server{
 		Access: m.Access, DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.InlineMediaLimits(),
 		Workflows: m.serving.gateway.WorkflowResolver(), WorkflowRelease: m.core.rt.Release,

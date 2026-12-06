@@ -13,11 +13,10 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/grants"
+
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 )
 
 func (in slotInput) normalized(slotID string) (slotInput, error) {
@@ -25,7 +24,7 @@ func (in slotInput) normalized(slotID string) (slotInput, error) {
 	if err != nil {
 		return slotInput{}, err
 	}
-	if err := textfield.Validate("slot.name", in.Name, 100); err != nil {
+	if err := problem.ValidateText("slot.name", in.Name, 100); err != nil {
 		return slotInput{}, err
 	}
 	if in.Priority != nil && (*in.Priority < 0 || *in.Priority > 32767) {
@@ -42,7 +41,7 @@ func (in slotInput) normalized(slotID string) (slotInput, error) {
 		return slotInput{}, err
 	}
 	for _, route := range in.AllowedRoutes {
-		if !routeidentity.ValidSlug(route) {
+		if !ids.ValidRouteSlug(route) {
 			return slotInput{}, problem.Invalid("slot.allowed_routes", "Use route slugs.")
 		}
 	}

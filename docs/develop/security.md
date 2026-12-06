@@ -198,7 +198,7 @@ cryptographic randomness and redacted logging are exposed by default, and HTTP
 fetch is granted only to grant enrollment and refresh calls targeting
 owner-approved origins over provider egress.
 
-Native stdio MCP executables (`internal/mcp/stdioexec/`) are a separate,
+Native stdio MCP executables (`internal/mcp/stdio/`) are a separate,
 experimental Linux-only feature that stays disabled unless the deployment sets
 `OLP_MCP_EXECUTABLE_DIR` to an absolute path. Before launching a permitted MCP
 executable, OLP copies it into an executable memory file (`memfd_create`),

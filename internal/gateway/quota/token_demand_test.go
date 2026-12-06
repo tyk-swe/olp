@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -167,7 +167,7 @@ func TestAdmissionBatchesPendingOwnerChecks(t *testing.T) {
 	proj := projID
 	org := orgID
 	group := groupID
-	auth := keyauthority.Authority{
+	auth := authority.Authority{
 		ID:                        keyID,
 		LookupID:                  "lookup_one_abc",
 		InstallationID:            instID,
@@ -176,10 +176,10 @@ func TestAdmissionBatchesPendingOwnerChecks(t *testing.T) {
 		BudgetGroupID:             &group,
 		BudgetGroupTPM:            &tpm,
 		BudgetGroupDailyCostLimit: &cap10,
-		InstallationBudget:        &keyauthority.BudgetPolicy{DailyCostLimit: &cap10},
-		OrganizationBudget:        &keyauthority.BudgetPolicy{DailyCostLimit: &cap10},
-		ProjectBudget:             &keyauthority.BudgetPolicy{DailyCostLimit: &cap10},
-		Policy: keyauthority.KeyPolicy{
+		InstallationBudget:        &authority.BudgetPolicy{DailyCostLimit: &cap10},
+		OrganizationBudget:        &authority.BudgetPolicy{DailyCostLimit: &cap10},
+		ProjectBudget:             &authority.BudgetPolicy{DailyCostLimit: &cap10},
+		Policy: authority.KeyPolicy{
 			TokensPerMinute: &tpm,
 			DailyCostLimit:  &cap10,
 		},
@@ -228,12 +228,12 @@ func TestEndUserRejectionPrecedesPendingOwnerPrecheck(t *testing.T) {
 	cap10 := "10"
 	const keyID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
 	const blockedDigest = "blocked-digest"
-	base := keyauthority.Authority{
+	base := authority.Authority{
 		ID:       keyID,
 		LookupID: "lookup_one_abc",
-		Policy: keyauthority.KeyPolicy{
+		Policy: authority.KeyPolicy{
 			DailyCostLimit: &cap10,
-			EndUserPolicy:  &keyauthority.EndUserPolicy{Blocked: []string{blockedDigest}},
+			EndUserPolicy:  &authority.EndUserPolicy{Blocked: []string{blockedDigest}},
 		},
 	}
 

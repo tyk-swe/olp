@@ -9,20 +9,20 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/providers/connection"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
 func (p *Prober) Certify(ctx context.Context, t Target, model string, tuple connection.Capability) error {
 	if !ConfigurationCertifiable(t.Connection.Transport(), tuple) || !t.Connection.Transport().Supports(tuple.Operation, tuple.Surface, tuple.Mode) {
 		return &Failure{Reason: CapabilityUnavailable, Detail: "This connector cannot certify the requested tuple."}
 	}
-	if retainedapi.Operation(tuple.Operation) {
+	if retained.Operation(tuple.Operation) {
 		return p.certifyRetained(ctx, t, model, tuple)
 	}
 	if t.Connection.Document().ProfileID == "gemini-interactions" && tuple.Operation == "generation" && tuple.Surface == "gemini" {
@@ -247,7 +247,7 @@ func (p *Prober) certifyFamily(ctx context.Context, t Target, model string, tupl
 		return err
 	}
 	transport := t.Connection.Transport()
-	invocation, err := providerinvoke.Prepare(parsed, transport, model, false)
+	invocation, err := invoke.Prepare(parsed, transport, model, false)
 	if err != nil {
 		return err
 	}

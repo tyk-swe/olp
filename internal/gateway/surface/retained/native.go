@@ -8,11 +8,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -21,11 +21,11 @@ func retainedSubmissionFields() [2]string {
 }
 
 func retainedGeminiFileID(raw string) (string, error) {
-	if geminilifecycle.ValidFileID(raw) {
+	if gemini.ValidFileID(raw) {
 		return raw, nil
 	}
 	local := strings.TrimPrefix(raw, "files/")
-	if local != raw && geminilifecycle.ValidFileID(local) {
+	if local != raw && gemini.ValidFileID(local) {
 		return local, nil
 	}
 	uri, err := url.Parse(raw)
@@ -33,7 +33,7 @@ func retainedGeminiFileID(raw string) (string, error) {
 		return "", resources.ErrNotFound
 	}
 	local = strings.TrimPrefix(uri.Path, "/gemini/v1beta/files/")
-	if local == uri.Path || !geminilifecycle.ValidFileID(local) {
+	if local == uri.Path || !gemini.ValidFileID(local) {
 		return "", resources.ErrNotFound
 	}
 	return local, nil
@@ -139,7 +139,7 @@ func retainedEvalSlots(route *routing.Route, owner string, source oif.Document, 
 	}, nil
 }
 
-func validateEvalSource(root oif.Value, e retainedapi.Endpoint) error {
+func validateEvalSource(root oif.Value, e retained.Endpoint) error {
 	if source, present := root.Lookup("data_source_config"); present {
 		kind, _ := source.Lookup("type")
 		text, _ := kind.Text()
@@ -210,7 +210,7 @@ func validateEvalSource(root oif.Value, e retainedapi.Endpoint) error {
 
 // A correlation marker is sent only by native APIs with a documented metadata
 // dictionary. Its value is a gateway-generated identity, never a caller hint.
-func retainedCorrelationBody(e retainedapi.Endpoint, r *resources.Resource, body []byte) ([]byte, error) {
+func retainedCorrelationBody(e retained.Endpoint, r *resources.Resource, body []byte) ([]byte, error) {
 	if r != nil && e.Kind == "vertex_tuning_job" && e.Action == "create" {
 		source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
 		if err != nil {

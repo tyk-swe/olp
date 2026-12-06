@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 func planningFixture() (Snapshot, string, []string) {
@@ -24,8 +24,8 @@ func planningFixture() (Snapshot, string, []string) {
 		target := uuid.NewString()
 		s.Providers[id] = Provider{
 			ID: id, Name: id, Enabled: true, RevisionID: uuid.NewString(),
-			Identity:     providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
-			Options:      providerconfig.Options[string]{VendorID: "openai"},
+			Identity:     config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+			Options:      config.Options[string]{VendorID: "openai"},
 			Capabilities: []Capability{{Model: "wire-model", Operation: "generation", Surface: "openai", Mode: "unary"}},
 		}
 		route.Targets = append(route.Targets, Target{ID: target, RoutingID: target, ProviderID: id, ProviderModel: "wire-model", Weight: int64(i + 1), Timeout: 1000})
@@ -138,7 +138,7 @@ func TestModelFactsFollowSnapshotRecompilation(t *testing.T) {
 func TestPricePriorityFallbackAndPerformanceShareOneOrdering(t *testing.T) {
 	s, slug, ids := planningFixture()
 	now := time.Now()
-	inputs := &routinginputs.Inputs{RefreshedAt: now, Performance: map[string]routinginputs.Performance{}}
+	inputs := &signals.Inputs{RefreshedAt: now, Performance: map[string]signals.Performance{}}
 	for i, id := range ids[:2] {
 		amount := []string{"0.000000000002", "0.000000000001"}[i]
 		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "generation", InputPerMillion: &amount, OutputPerMillion: &amount, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)}))
@@ -149,7 +149,7 @@ func TestPricePriorityFallbackAndPerformanceShareOneOrdering(t *testing.T) {
 		t.Fatalf("exact prices: %+v %v", plan, e)
 	}
 	t.Run("equivalent prices keep rendezvous order", func(t *testing.T) {
-		tied := &routinginputs.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
+		tied := &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
 			inputs.Prices[0],
 			*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &ids[1], ProviderKind: "openai", Model: "wire-model", Operation: "generation", InputPerMillion: new("0.0000000000010"), OutputPerMillion: new("0.00000000000300"), Currency: "USD"}, EffectiveAt: now.Add(-time.Hour)}),
 		}}
@@ -179,7 +179,7 @@ func TestPricePriorityFallbackAndPerformanceShareOneOrdering(t *testing.T) {
 	}
 	route.Targets[0].Priority = 0
 	s.Routes[slug] = route
-	inputs.Performance[routinginputs.PerformanceKey(ids[1], "wire-model", "generation", "unary")] = routinginputs.Performance{SampleCount: 20, LatencyMS: 5, ObservedAt: now}
+	inputs.Performance[signals.PerformanceKey(ids[1], "wire-model", "generation", "unary")] = signals.Performance{SampleCount: 20, LatencyMS: 5, ObservedAt: now}
 	options.Preferences = &Preferences{Strategy: new("latency")}
 	plan, e = Select(&s, slug, "generation", "openai", "unary", []byte("seed"), options)
 	if e != nil || plan.Attempts[0].ProviderID != ids[1] {
@@ -207,7 +207,7 @@ func TestDecisionPriceStrategyUsesTokenRates(t *testing.T) {
 		s.Providers[id] = p
 	}
 	now := time.Now()
-	inputs := &routinginputs.Inputs{RefreshedAt: now}
+	inputs := &signals.Inputs{RefreshedAt: now}
 	for i, id := range ids[:2] {
 		amount := []string{"2", "1"}[i]
 		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "decision", InputPerMillion: &amount, OutputPerMillion: &amount, Currency: "USD"}, EffectiveAt: now.Add(-time.Hour)}))
@@ -224,11 +224,11 @@ func TestDecisionPriceStrategyUsesTokenRates(t *testing.T) {
 func TestThroughputStrategyOrdersProvidersByMeasuredThroughput(t *testing.T) {
 	snapshot, slug, ids := planningFixture()
 	now := time.Now()
-	inputs := &routinginputs.Inputs{
+	inputs := &signals.Inputs{
 		RefreshedAt: now,
-		Performance: map[string]routinginputs.Performance{
-			routinginputs.PerformanceKey(ids[0], "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 5, Throughput: new(10.0), ObservedAt: now},
-			routinginputs.PerformanceKey(ids[1], "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 5, Throughput: new(20.0), ObservedAt: now},
+		Performance: map[string]signals.Performance{
+			signals.PerformanceKey(ids[0], "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 5, Throughput: new(10.0), ObservedAt: now},
+			signals.PerformanceKey(ids[1], "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 5, Throughput: new(20.0), ObservedAt: now},
 		},
 	}
 	plan, err := Select(&snapshot, slug, "generation", "openai", "unary", []byte("seed"), Options{
@@ -247,11 +247,11 @@ func TestLatencyStrategyOrdersProvidersByMeasuredLatency(t *testing.T) {
 		t.Fatalf("weighted plan: %+v %v", weighted, err)
 	}
 	slow, fast, unknown := weighted.Attempts[0].ProviderID, weighted.Attempts[1].ProviderID, weighted.Attempts[2].ProviderID
-	inputs := &routinginputs.Inputs{
+	inputs := &signals.Inputs{
 		RefreshedAt: now,
-		Performance: map[string]routinginputs.Performance{
-			routinginputs.PerformanceKey(slow, "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 10, ObservedAt: now},
-			routinginputs.PerformanceKey(fast, "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 5, ObservedAt: now},
+		Performance: map[string]signals.Performance{
+			signals.PerformanceKey(slow, "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 10, ObservedAt: now},
+			signals.PerformanceKey(fast, "wire-model", "generation", "unary"): {SampleCount: 20, LatencyMS: 5, ObservedAt: now},
 		},
 	}
 	plan, err := Select(&snapshot, slug, "generation", "openai", "unary", []byte("seed"), Options{
@@ -294,7 +294,7 @@ func TestPublishedRoutingOwnsConfigurationAndReturnedValues(t *testing.T) {
 }
 
 func boundedCostOptions(now time.Time, prices map[string][2]string, demand TokenDemand, preferences Preferences) Options {
-	inputs := &routinginputs.Inputs{RefreshedAt: now}
+	inputs := &signals.Inputs{RefreshedAt: now}
 	for id, rate := range prices {
 		input, output := rate[0], rate[1]
 		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "generation", InputPerMillion: &input, OutputPerMillion: &output, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)}))
@@ -504,7 +504,7 @@ func TestResolvePolicyDigestAndSortedJSONRoundTrip(t *testing.T) {
 func TestCheckPreparedAndInvalidCeilingsFailClosed(t *testing.T) {
 	provider := Provider{
 		ID: "p1",
-		Options: providerconfig.Options[string]{
+		Options: config.Options[string]{
 			Models: map[string]json.RawMessage{
 				"m1": json.RawMessage(`{"context_length":100,"max_output_tokens":50,"supported_parameters":["temperature"]}`),
 			},

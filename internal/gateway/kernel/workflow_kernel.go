@@ -7,18 +7,18 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
 	"github.com/tyk-swe/olp/internal/domain/operations/decision"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/release"
@@ -137,13 +137,13 @@ func (x *Call) workflowModelCost(attempt routing.Attempt) *fault.Error {
 }
 
 func (s *Server) runPruningDecision(ctx context.Context, parent *Call, route *routing.Route, current keyauthority.Authority, policy guardrails.TypeSafePolicy, body []byte) ([]byte, *fault.Error) {
-	codec, ok := operationregistry.Lookup(decision.SystemOne)
+	codec, ok := registry.Lookup(decision.SystemOne)
 	if !ok {
 		return nil, guardrailError(guardrails.ErrSurface)
 	}
 	source, err := unary.Parse(decision.SystemOne, body, int(s.Config.MaxBodyBytes))
 	if err != nil {
-		if policy.Revision.OnError == guardrailpolicy.FailOpen {
+		if policy.Revision.OnError == guardrail.FailOpen {
 			return nil, nil
 		}
 		return nil, guardrailError(err)
@@ -178,7 +178,7 @@ func (s *Server) runPruningDecision(ctx context.Context, parent *Call, route *ro
 	quota.SettleKey(ctx, lease, x.stepDispatched, x.settledTokensFor(x.facts[priorFacts:], x.estimate), s.Log)
 	parent.facts, parent.spent = x.facts, x.spent
 	if result.err != nil {
-		if policy.Revision.OnError == guardrailpolicy.FailOpen && (x.sessionDebit == nil || !x.sessionDebit.dispatched) && (result.err.Code == "upstream_unavailable" || result.err.Code == "gateway_timeout") {
+		if policy.Revision.OnError == guardrail.FailOpen && (x.sessionDebit == nil || !x.sessionDebit.dispatched) && (result.err.Code == "upstream_unavailable" || result.err.Code == "gateway_timeout") {
 			return nil, nil
 		}
 		return nil, result.err

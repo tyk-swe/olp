@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -41,7 +41,7 @@ var vocabulary = []Capability{
 func Vocabulary() []Capability { return slices.Clone(vocabulary) }
 
 func (c Capability) available() bool {
-	return slices.Contains(vocabulary, c) || operationregistry.Catalog().Supports(c.Operation, c.Surface, c.Mode)
+	return slices.Contains(vocabulary, c) || registry.Catalog().Supports(c.Operation, c.Surface, c.Mode)
 }
 
 func ValidCapabilities(declared []Capability) ([]Capability, error) {

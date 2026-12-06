@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
 // Generic retained families share the managed-agent lifecycle contracts:
@@ -25,7 +25,7 @@ func retainedSurfaceFormat(surface string) wire.Format {
 }
 
 func (s surface) registerRetainedGeneric(mux *http.ServeMux) {
-	for _, endpoint := range retainedapi.Endpoints() {
+	for _, endpoint := range retained.Endpoints() {
 		if endpoint.Operation == "agent_resource" {
 			continue
 		}
@@ -38,7 +38,7 @@ func (s surface) registerRetainedGeneric(mux *http.ServeMux) {
 
 // retainedUpstreamPath maps a gateway pattern to the provider-relative path by
 // substituting upstream IDs and stripping the gateway surface prefix.
-func retainedUpstreamPath(e retainedapi.Endpoint, ids map[string]string) string {
+func retainedUpstreamPath(e retained.Endpoint, ids map[string]string) string {
 	path := e.Pattern
 	for name, id := range ids {
 		if e.Surface == "gemini" {

@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type agentWorkAdmission uint8
@@ -14,7 +14,7 @@ const (
 	admittedAgentWork
 )
 
-func (admission agentWorkAdmission) authority(a keyauthority.Authority) keyauthority.Authority {
+func (admission agentWorkAdmission) authority(a authority.Authority) authority.Authority {
 	if admission == newAgentWork {
 		return a
 	}
@@ -40,7 +40,7 @@ func (m *Manager) authorizeAgentTask(keyID, projectID, publicationID, revisionID
 	if principal.WorkloadIssuerID != nil && (principal.WorkloadDigest == "" || callerExpiresAt == nil || workloadRevision == "") {
 		return problem.Forbidden()
 	}
-	identity := keyauthority.Authority{
+	identity := authority.Authority{
 		ID:               principal.ID,
 		WorkloadDigest:   principal.WorkloadDigest,
 		WorkloadIssuerID: principal.WorkloadIssuerID,
@@ -53,7 +53,7 @@ func (m *Manager) authorizeAgentTask(keyID, projectID, publicationID, revisionID
 	return auth.authorizeTaskPublication(projectID, publicationID, revisionID)
 }
 
-func (state authorityState) taskPrincipal(keyID string) (keyauthority.Authority, bool) {
+func (state authorityState) taskPrincipal(keyID string) (authority.Authority, bool) {
 	if principal, ok := state.agentPrincipals[keyID]; ok {
 		return principal, true
 	}
@@ -62,7 +62,7 @@ func (state authorityState) taskPrincipal(keyID string) (keyauthority.Authority,
 			return principal, true
 		}
 	}
-	return keyauthority.Authority{}, false
+	return authority.Authority{}, false
 }
 
 func (state authorityState) authorizeTaskPublication(projectID, publicationID, revisionID string) error {

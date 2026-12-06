@@ -22,7 +22,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 
-	"github.com/tyk-swe/olp/internal/connectors/cloudidentity"
+	"github.com/tyk-swe/olp/internal/connectors/cloud"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -229,9 +229,9 @@ func (c countedCredential) GetToken(context.Context, policy.TokenRequestOptions)
 }
 
 func authTrusting(authority tokenAuthority, getenv func(string) string) *Auth {
-	dependencies := cloudidentity.Standard(&egress.Policy{}, getenv)
+	dependencies := cloud.Standard(&egress.Policy{}, getenv)
 	dependencies.Public, dependencies.IAMEndpoint = authority.Client().Transport, authority.URL
-	dependencies.AzureCredential = func(cloudidentity.Credential) (azcore.TokenCredential, error) {
+	dependencies.AzureCredential = func(cloud.Credential) (azcore.TokenCredential, error) {
 		return countedCredential{authority.exchanges}, nil
 	}
 	return newAuth(dependencies)

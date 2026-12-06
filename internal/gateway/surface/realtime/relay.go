@@ -9,11 +9,10 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/duplexrelay"
+	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/realtimeresponses"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -28,12 +27,12 @@ type relayState struct {
 	usage     *wire.Usage
 	have      bool
 	observed  bool
-	responses realtimeresponses.Tracker
+	responses Tracker
 }
 
 func (s surface) relayRealtime(ctx context.Context, x *kernel.Call, p *kernel.Pin, client, conn kernel.DuplexPeer, token, keyID string) (*wire.Usage, bool, error) {
 	st := &relayState{surface: s, x: x, p: p, token: token, keyID: keyID, usage: &wire.Usage{}}
-	res := duplexrelay.Run(ctx, duplexrelay.Config{
+	res := duplex.Run(ctx, duplex.Config{
 		Name:                    "realtime relay",
 		Log:                     s.kernel.Log,
 		Client:                  client,
@@ -59,16 +58,16 @@ func (st *relayState) onClientFrame(typ websocket.MessageType, data []byte) ([]b
 	return data, nil
 }
 
-func (st *relayState) onProviderFrame(typ websocket.MessageType, data []byte) (duplexrelay.FrameAction, error) {
+func (st *relayState) onProviderFrame(typ websocket.MessageType, data []byte) (duplex.FrameAction, error) {
 	st.observeProviderFrame(typ, data)
 	if typ == websocket.MessageText && (bytes.Contains(data, []byte(`"error"`)) || bytes.Contains(data, []byte(`\u`))) {
 		scrubbed, err := redactRealtimeError(data, st.x.Sensitive())
 		if err != nil {
-			return duplexrelay.FrameAction{}, err
+			return duplex.FrameAction{}, err
 		}
 		data = scrubbed
 	}
-	return duplexrelay.FrameAction{Payload: data}, nil
+	return duplex.FrameAction{Payload: data}, nil
 }
 
 func (st *relayState) onProviderDelivered() {
@@ -88,7 +87,7 @@ func (st *relayState) reauthorize(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-func (st *relayState) resolveClose(first duplexrelay.Result) (websocket.StatusCode, error) {
+func (st *relayState) resolveClose(first duplex.Result) (websocket.StatusCode, error) {
 	code := first.CloseCode
 	if code == 0 {
 		code = websocket.CloseStatus(first.FirstErr)
@@ -105,7 +104,7 @@ func (st *relayState) resolveClose(first duplexrelay.Result) (websocket.StatusCo
 	return code, first.FirstErr
 }
 
-func (st *relayState) finalize(res duplexrelay.Result) (*wire.Usage, bool, error) {
+func (st *relayState) finalize(res duplex.Result) (*wire.Usage, bool, error) {
 	st.usageMu.Lock()
 	defer st.usageMu.Unlock()
 	var observedUsage *wire.Usage

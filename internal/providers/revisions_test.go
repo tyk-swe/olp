@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -58,7 +58,7 @@ func TestDiffRevisionsReportsChangesAndPropagatesErrors(t *testing.T) {
 			Revision: 1,
 			Name:     "primary",
 			Configuration: connection.Configuration{
-				Identity: providerconfig.Identity[*string]{
+				Identity: config.Identity[*string]{
 					Kind:     connectors.KindOpenAI,
 					AuthMode: connectors.AuthAPIKey,
 					Endpoint: new("https://api.example/v1"),
@@ -106,7 +106,7 @@ func TestDiffRevisionsReportsChangesAndPropagatesErrors(t *testing.T) {
 			Revision: 1,
 			Name:     "old-name",
 			Configuration: connection.Configuration{
-				Identity: providerconfig.Identity[*string]{
+				Identity: config.Identity[*string]{
 					Kind:     connectors.KindOpenAI,
 					AuthMode: connectors.AuthAPIKey,
 					Endpoint: new("https://old.example/v1"),
@@ -133,14 +133,14 @@ func TestDiffRevisionsReportsChangesAndPropagatesErrors(t *testing.T) {
 			Revision: 2,
 			Name:     "new-name",
 			Configuration: connection.Configuration{
-				Identity: providerconfig.Identity[*string]{
+				Identity: config.Identity[*string]{
 					Kind:       connectors.KindOpenAI,
 					AuthMode:   connectors.AuthAPIKey,
 					Endpoint:   new("https://new.example/v1"),
 					APIVersion: new("2025-01-01"),
 				},
 				Options: connection.Options{
-					Options: providerconfig.Options[*string]{
+					Options: config.Options[*string]{
 						PluginOptions: map[string]string{"tier": "enterprise"},
 					},
 				},
@@ -191,7 +191,7 @@ func TestDiffRevisionsReportsChangesAndPropagatesErrors(t *testing.T) {
 			Revision: 1,
 			Configuration: connection.Configuration{
 				Options: connection.Options{
-					Options: providerconfig.Options[*string]{
+					Options: config.Options[*string]{
 						OperationDefaults: map[string]connectors.DefaultSet{
 							"generation": {Values: map[string]json.RawMessage{"temperature": json.RawMessage("{invalid")}},
 						},

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/oapi-codegen/nullable"
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 func TestPriceConversionPreservesNullableAndWindowShape(t *testing.T) {

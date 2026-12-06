@@ -4,10 +4,10 @@ import (
 	"context"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/codemode/codeadmin"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/code/admin"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
@@ -81,7 +81,7 @@ func (c Connection) resolve(ctx context.Context, q database.Queryer, name, proje
 }
 
 func enrolled(ctx context.Context, q database.Queryer, providerID string, configuration connection.Configuration, pool string, in scope) error {
-	at := slices.IndexFunc(in.pools, func(p resolved[codeadmin.PoolInput]) bool { return p.ref == pool })
+	at := slices.IndexFunc(in.pools, func(p resolved[admin.PoolInput]) bool { return p.ref == pool })
 	if at < 0 {
 		return problem.Invalid("code.routes.published", "Resolve the published pool before its credential bindings.")
 	}
@@ -90,7 +90,7 @@ func enrolled(ctx context.Context, q database.Queryer, providerID string, config
 		if account.input.ProviderID != providerID || !slices.Contains(members, account.to.id) {
 			continue
 		}
-		matches, err := codeaccounts.CredentialEnrolledFor(ctx, q, account.input.CredentialID, configuration.ProfileRevision, configuration.ProfileID)
+		matches, err := accounts.CredentialEnrolledFor(ctx, q, account.input.CredentialID, configuration.ProfileRevision, configuration.ProfileID)
 		if err != nil {
 			return err
 		}

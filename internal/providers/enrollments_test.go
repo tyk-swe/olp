@@ -9,7 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/grants"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 )
 
 func TestEnrollmentStatusReplyCarriesOnlyWhatItsStatusNeeds(t *testing.T) {

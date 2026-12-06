@@ -21,9 +21,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	limitdebits "github.com/tyk-swe/olp/internal/limits/debits"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
@@ -157,14 +157,14 @@ func TestMCPCatalogReviewApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	publicationID, toolsetRevisionID := uuid.NewString(), uuid.NewString()
-	pin := func(name string) agentcontract.Tool {
-		return agentcontract.Tool{ServerID: saved.ID, RevisionID: saved.RevisionID, CatalogDigest: certified.Digest, Name: name, Alias: agentcontract.ToolAlias(saved.ID, name)}
+	pin := func(name string) agent.Tool {
+		return agent.Tool{ServerID: saved.ID, RevisionID: saved.RevisionID, CatalogDigest: certified.Digest, Name: name, Alias: agent.ToolAlias(saved.ID, name)}
 	}
-	draft := agentcontract.Draft{ProjectID: projectID, Name: "Fixture tools", Toolset: &agentcontract.Toolset{Tools: []agentcontract.Tool{pin("status"), pin("lookup")}}}
+	draft := agent.Draft{ProjectID: projectID, Name: "Fixture tools", Toolset: &agent.Toolset{Tools: []agent.Tool{pin("status"), pin("lookup")}}}
 	if _, err := tx.Exec(ctx, `INSERT INTO olp.agent_publications(id,project_id,kind,name,draft,etag,created_by) VALUES($1,$2,'toolset','Fixture tools',$3,$4,$5)`, publicationID, projectID, draft, uuid.NewString(), ownerID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO olp.agent_publication_revisions(id,publication_id,project_id,kind,definition,digest,created_by) VALUES($1,$2,$3,'toolset',$4,$5,$6)`, toolsetRevisionID, publicationID, projectID, draft, agentcontract.DraftDigest(draft), ownerID); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO olp.agent_publication_revisions(id,publication_id,project_id,kind,definition,digest,created_by) VALUES($1,$2,$3,'toolset',$4,$5,$6)`, toolsetRevisionID, publicationID, projectID, draft, agent.DraftDigest(draft), ownerID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE olp.agent_publications SET latest_revision_id=$2 WHERE id=$1`, publicationID, toolsetRevisionID); err != nil {

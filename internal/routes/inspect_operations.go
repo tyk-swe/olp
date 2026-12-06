@@ -9,16 +9,16 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/routing"
 
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
-	mediacontract "github.com/tyk-swe/olp/internal/contracts/media"
-	"github.com/tyk-swe/olp/internal/contracts/unary"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
+	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/media"
 )
 
 func (s *Server) inspectorAnyRequest(raw json.RawMessage, operation, surface, mode, dialect, slug string, strict bool) (*wire.Request, *oif.Request, *media.Request, error) {
-	if !strict && !operationregistry.PolicyFor(operation).TransformedUnary || operation == "generation" {
+	if !strict && !registry.PolicyFor(operation).TransformedUnary || operation == "generation" {
 		request, err := inspectorRequest(raw, operation, surface, mode, dialect, slug, strict)
 		return request, nil, nil, err
 	}
@@ -56,7 +56,7 @@ func (s *Server) inspectorAnyRequest(raw json.RawMessage, operation, surface, mo
 		defaults := map[string]string{"openai/decision": "openai-decisions", "gemini/decision": "gemini-decisions", "openai/embeddings": "openai-embeddings", "openai/rerank": "rerank", "openai/moderation": "openai-moderation", "openai/token_count": "openai-input-tokens", "openai/ocr": "mistral-ocr", "openai/search": "perplexity-search", "anthropic/token_count": "anthropic-count-tokens", "gemini/token_count": "gemini-count-tokens", "gemini/embeddings": "gemini-embeddings", "bedrock/token_count": "bedrock-count-tokens"}
 		dialect = defaults[surface+"/"+operation]
 	}
-	codec, ok := operationregistry.Lookup(dialect)
+	codec, ok := registry.Lookup(dialect)
 	if !ok || codec.Operation.ID != operation || mode != "unary" || surface != "native" && surface != codec.Surface {
 		return nil, nil, nil, problem.Invalid("dialect", "Choose a registered unary dialect for this operation and surface.")
 	}

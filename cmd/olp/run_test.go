@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/agents"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -283,7 +283,7 @@ func TestDoctorSkipConsoleBehavior(t *testing.T) {
 func TestMountedGatewayRefusesStoredAgentCredential(t *testing.T) {
 	t.Parallel()
 	gateway := foundation{config: Config{Mode: Gateway}}
-	definition := agentcontract.Definition{CredentialID: new("stored")}
+	definition := agent.Definition{CredentialID: new("stored")}
 	_, err := gateway.agentPlane().peers.Card(t.Context(), definition)
 	if !errors.Is(err, agents.ErrCredential) {
 		t.Fatalf("stored credential on a mounted gateway: %v", err)

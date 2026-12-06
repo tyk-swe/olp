@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/antigravityauth"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/codemode/codeplans"
-	"github.com/tyk-swe/olp/internal/codemode/codexauth"
+	"github.com/tyk-swe/olp/internal/code"
+	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/antigravity"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	"github.com/tyk-swe/olp/internal/code/plans"
 )
 
 func TestResearchAbsentPreservesLegacySnapshotDigest(t *testing.T) {
@@ -33,8 +33,8 @@ func TestResearchAbsentPreservesLegacySnapshotDigest(t *testing.T) {
 }
 
 func TestResearchSnapshotCloneOwnsBindingAndServices(t *testing.T) {
-	tools := &codemode.ResearchTools{AccountID: "account", Services: []string{"search", "reader"}}
-	input := &Snapshot{CodeRoutes: map[string]codemode.Route{"coding": {Tools: tools}}}
+	tools := &code.ResearchTools{AccountID: "account", Services: []string{"search", "reader"}}
+	input := &Snapshot{CodeRoutes: map[string]code.Route{"coding": {Tools: tools}}}
 	frozen := input.Clone()
 	before, err := frozen.Digest()
 	if err != nil {
@@ -49,13 +49,13 @@ func TestResearchSnapshotCloneOwnsBindingAndServices(t *testing.T) {
 }
 
 func TestPublishedCodexIdentityFreezesSeparatePolicy(t *testing.T) {
-	input := &Snapshot{CodeRoutes: map[string]codemode.Route{"coding": {CodexCLIIdentity: true}}}
+	input := &Snapshot{CodeRoutes: map[string]code.Route{"coding": {CodexCLIIdentity: true}}}
 	frozen := input.Clone()
-	adapter, _ := codeadapter.Lookup(codemode.AdapterCodex)
+	adapter, _ := codeadapter.Lookup(code.AdapterCodex)
 	if adapter.CompatibilityOriginator(frozen.CodeRoutes["coding"]) == "" {
 		t.Fatal("publication dropped explicit identity policy")
 	}
-	input.CodeRoutes["coding"] = codemode.Route{MessagesToCodex: true, ChatToCodex: true}
+	input.CodeRoutes["coding"] = code.Route{MessagesToCodex: true, ChatToCodex: true}
 	if adapter.CompatibilityOriginator(frozen.CodeRoutes["coding"]) == "" || adapter.CompatibilityOriginator(input.Clone().CodeRoutes["coding"]) != "" {
 		t.Fatal("draft edit changed an existing publication or translation enabled identity")
 	}
@@ -73,22 +73,22 @@ func TestPublishedMessagesPolicySelectsEligibleFrozenProviders(t *testing.T) {
 	publishedAt := time.Date(2026, time.October, 30, 0, 0, 0, 0, time.UTC)
 	snapshot := Snapshot{
 		Generation: Generation{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607", Ordinal: 1},
-		CodeRoutes: map[string]codemode.Route{
+		CodeRoutes: map[string]code.Route{
 			"native":      {ID: "native-route", ProjectID: "project", Slug: "native", PoolID: "pool", Models: []string{"gpt-fixture-model", "minimax-fixture-model", "gemini-fixture-model"}, Enabled: true, RevisionID: "native-revision", Revision: 1, PublishedAt: &publishedAt, ModelRewriting: true, Aliases: map[string]string{"client-messages": "minimax-fixture-model"}},
 			"antigravity": {ID: "antigravity-route", ProjectID: "project", Slug: "antigravity", PoolID: "pool", Models: []string{"gemini-fixture-model", "minimax-fixture-model"}, Enabled: true, RevisionID: "antigravity-revision", Revision: 1, PublishedAt: &publishedAt, ChatToAntigravity: true},
 			"translated":  {ID: "translated-route", ProjectID: "project", Slug: "translated", PoolID: "pool", Models: []string{"gpt-fixture-model", "minimax-fixture-model", "gemini-fixture-model"}, Enabled: true, RevisionID: "translated-revision", Revision: 1, PublishedAt: &publishedAt, ChatToCodex: true, MessagesToCodex: true, ModelRewriting: true, Aliases: map[string]string{"client-stable": "gpt-fixture-model"}},
 		},
 		CodeConnections: map[string]Configuration{
-			"native-revision:antigravity":      {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: antigravityauth.ProfileID}},
-			"translated-revision:antigravity":  {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: antigravityauth.ProfileID}},
-			"antigravity-revision:antigravity": {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: antigravityauth.ProfileID}},
-			"antigravity-revision:a-native":    {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.OpenCodeGoProfile}},
-			"native-revision:a-native":         {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.OpenCodeGoProfile}},
-			"native-revision:b-codex":          {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID}},
-			"translated-revision:a-native":     {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codeplans.OpenCodeGoProfile}},
-			"translated-revision:b-codex":      {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID}},
-			"translated-revision:wrong-auth":   {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "api_key", ProfileID: codexauth.ProfileID}},
-			"other-revision:foreign-codex":     {Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codexauth.ProfileID}},
+			"native-revision:antigravity":      {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: antigravity.ProfileID}},
+			"translated-revision:antigravity":  {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: antigravity.ProfileID}},
+			"antigravity-revision:antigravity": {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: antigravity.ProfileID}},
+			"antigravity-revision:a-native":    {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: plans.OpenCodeGoProfile}},
+			"native-revision:a-native":         {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: plans.OpenCodeGoProfile}},
+			"native-revision:b-codex":          {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codex.ProfileID}},
+			"translated-revision:a-native":     {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: plans.OpenCodeGoProfile}},
+			"translated-revision:b-codex":      {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codex.ProfileID}},
+			"translated-revision:wrong-auth":   {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "api_key", ProfileID: codex.ProfileID}},
+			"other-revision:foreign-codex":     {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codex.ProfileID}},
 		},
 	}
 	encoded, err := json.Marshal(snapshot)
@@ -136,7 +136,7 @@ func TestPublishedMessagesPolicySelectsEligibleFrozenProviders(t *testing.T) {
 		})
 	}
 	t.Run("unpublished-policy-cannot-expand-compiled-membership", func(t *testing.T) {
-		draft := codemode.Route{RevisionID: published.CodeRoutes["native"].RevisionID, MessagesToCodex: true, ChatToCodex: true, ChatToAntigravity: true}
+		draft := code.Route{RevisionID: published.CodeRoutes["native"].RevisionID, MessagesToCodex: true, ChatToCodex: true, ChatToAntigravity: true}
 		for _, path := range []string{"v1/messages", "v1/chat/completions"} {
 			if got := published.CodeProviders(draft, path, codeadapter.HTTP); !slices.Equal(got, []string{"a-native"}) {
 				t.Fatalf("unpublished policy changed compiled providers on %s, got %v", path, got)
@@ -159,7 +159,7 @@ func TestPublishedMessagesPolicySelectsEligibleFrozenProviders(t *testing.T) {
 func TestExactAliasSnapshotFreezesPublishedModelMapping(t *testing.T) {
 	aliases := map[string]string{"team-code": "native-model"}
 	pools := map[string][]string{"team-code": {"native-model", "native-next"}}
-	input := &Snapshot{CodeRoutes: map[string]codemode.Route{"coding": {Models: []string{"native-model", "native-next", "native-other"}, Aliases: aliases, ModelRewriting: true, ModelPools: pools}}}
+	input := &Snapshot{CodeRoutes: map[string]code.Route{"coding": {Models: []string{"native-model", "native-next", "native-other"}, Aliases: aliases, ModelRewriting: true, ModelPools: pools}}}
 	frozen := input.Clone()
 	before, err := frozen.Digest()
 	if err != nil {
@@ -171,11 +171,11 @@ func TestExactAliasSnapshotFreezesPublishedModelMapping(t *testing.T) {
 	if err != nil || after != before {
 		t.Fatalf("draft alias edit changed frozen publication %s, %s, %v", before, after, err)
 	}
-	resolved, err := frozen.CodeRoutes["coding"].ResolveModel(codemode.Operation{Model: "team-code"})
+	resolved, err := frozen.CodeRoutes["coding"].ResolveModel(code.Operation{Model: "team-code"})
 	if err != nil || resolved.Model != "native-model" {
 		t.Fatalf("frozen alias no longer resolves to published target %+v, %v", resolved, err)
 	}
-	operations, err := frozen.CodeRoutes["coding"].RecoveryModels(codemode.Operation{Model: "team-code"}, nil)
+	operations, err := frozen.CodeRoutes["coding"].RecoveryModels(code.Operation{Model: "team-code"}, nil)
 	if err != nil || len(operations) != 2 || operations[1].Model != "native-next" {
 		t.Fatalf("draft pool edit changed frozen recovery %+v, %v", operations, err)
 	}

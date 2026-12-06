@@ -8,9 +8,9 @@ import (
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/workload"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 )
 
 type Failure string
@@ -30,7 +30,7 @@ const (
 )
 
 type TaskStore interface {
-	Find(context.Context, keyauthority.Authority, string, string) (tasks.Task, error)
+	Find(context.Context, authority.Authority, string, string) (tasks.Task, error)
 	Prepare(context.Context, tasks.SendIntent) (tasks.Dispatch, error)
 	RecordState(context.Context, string, tasks.State) error
 }
@@ -45,16 +45,16 @@ type Peer interface {
 	Close()
 }
 type Peers interface {
-	Open(context.Context, agentcontract.Definition, []byte, bool) (Peer, error)
+	Open(context.Context, agent.Definition, []byte, bool) (Peer, error)
 }
 type Grants interface {
-	AgentBinding(keyauthority.Authority, string, agentcontract.Definition) (string, error)
-	ResolveAgent(context.Context, keyauthority.Authority, string, agentcontract.Definition) ([]byte, string, error)
-	ResolveAgentEntra(context.Context, keyauthority.Authority, string, agentcontract.Definition, workload.UserAssertion) ([]byte, string, error)
-	ResolveAgentTask(context.Context, string, string, string, string, agentcontract.Definition) ([]byte, error)
+	AgentBinding(authority.Authority, string, agent.Definition) (string, error)
+	ResolveAgent(context.Context, authority.Authority, string, agent.Definition) ([]byte, string, error)
+	ResolveAgentEntra(context.Context, authority.Authority, string, agent.Definition, workload.UserAssertion) ([]byte, string, error)
+	ResolveAgentTask(context.Context, string, string, string, string, agent.Definition) ([]byte, error)
 }
 type EntraVerifier interface {
-	VerifyEntraUser(context.Context, string, keyauthority.Authority, string, string) (workload.UserAssertion, error)
+	VerifyEntraUser(context.Context, string, authority.Authority, string, string) (workload.UserAssertion, error)
 }
 type Options struct {
 	Tasks  TaskStore
@@ -74,18 +74,18 @@ func New(options Options) *Executor {
 }
 
 type Call struct {
-	Authority   keyauthority.Authority
-	Publication agentcontract.Revision
-	Revisions   []agentcontract.Revision
+	Authority   authority.Authority
+	Publication agent.Revision
+	Revisions   []agent.Revision
 	ReleaseID   string
 	Version     string
-	Revalidate  func(context.Context, agentcontract.Revision) bool
+	Revalidate  func(context.Context, agent.Revision) bool
 }
 
-func (c Call) authorized(ctx context.Context, revision agentcontract.Revision) bool {
+func (c Call) authorized(ctx context.Context, revision agent.Revision) bool {
 	return c.Revalidate != nil && c.Revalidate(ctx, revision)
 }
-func (c Call) context(parent context.Context, revision agentcontract.Revision) (context.Context, context.CancelFunc) {
+func (c Call) context(parent context.Context, revision agent.Revision) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)

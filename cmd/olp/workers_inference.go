@@ -5,13 +5,13 @@ import (
 	"os"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/batches"
-	"github.com/tyk-swe/olp/internal/batches/reconcile"
-	"github.com/tyk-swe/olp/internal/batches/upstream"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/resources/retainedworker"
+	"github.com/tyk-swe/olp/internal/resources/batches"
+	"github.com/tyk-swe/olp/internal/resources/batches/reconcile"
+	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
+	"github.com/tyk-swe/olp/internal/resources/worker"
 )
 
 func (r *running) inferenceWorkers() []func(context.Context) {
@@ -25,6 +25,6 @@ func (r *running) inferenceWorkers() []func(context.Context) {
 		Client: core.policy.Client(5 * time.Minute), Connections: egress.NewConnectionClientCache(128),
 		Limiter: r.stores.limiter, Log: r.log, Now: time.Now,
 	})
-	retained := &retainedworker.Worker{Store: resources.New(pool), Resolver: resources.NewResolver(pool), Credentials: core.rt, Auth: batchAuth, Egress: core.policy, Connections: egress.NewConnectionClientCache(128), Log: r.log}
+	retained := &worker.Worker{Store: resources.New(pool), Resolver: resources.NewResolver(pool), Credentials: core.rt, Auth: batchAuth, Egress: core.policy, Connections: egress.NewConnectionClientCache(128), Log: r.log}
 	return []func(context.Context){r.media.service.Run, batchWorker.Run, retained.Run}
 }

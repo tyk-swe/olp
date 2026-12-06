@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )

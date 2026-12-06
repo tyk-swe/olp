@@ -5,19 +5,19 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/domain/bodylimit"
+	"github.com/tyk-swe/olp/internal/code"
+	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/domain/surface"
 )
 
-func (s *Snapshot) CodeConnection(route codemode.Route, providerID string) (Configuration, bool) {
+func (s *Snapshot) CodeConnection(route code.Route, providerID string) (Configuration, bool) {
 	configuration, ok := s.CodeConnections[route.RevisionID+":"+providerID]
 	return configuration, ok
 }
 
 // codeRevision is what a published revision's frozen connections serve.
 type codeRevision struct {
-	adapters  []codemode.Adapter
+	adapters  []code.Adapter
 	providers map[codeCapability][]string
 	// vendors restrict models to the protocols their selected account serves.
 	vendors map[string]codeadapter.Vendor
@@ -28,21 +28,21 @@ type codeCapability struct {
 	transport codeadapter.Transport
 }
 
-func (s *Snapshot) HasCodeAdapters(route codemode.Route) bool {
+func (s *Snapshot) HasCodeAdapters(route code.Route) bool {
 	return len(s.codeRevisions[route.RevisionID].adapters) != 0
 }
 
 // CodeProviders returns the providers of a published route's frozen
 // connections whose adapter serves a client path over transport, ordered by ID.
-func (s *Snapshot) CodeProviders(route codemode.Route, path string, transport codeadapter.Transport) []string {
+func (s *Snapshot) CodeProviders(route code.Route, path string, transport codeadapter.Transport) []string {
 	return slices.Clone(s.codeRevisions[route.RevisionID].providers[codeCapability{path, transport}])
 }
 
-func (s *Snapshot) HasCodeProviders(route codemode.Route, path string, transport codeadapter.Transport) bool {
+func (s *Snapshot) HasCodeProviders(route code.Route, path string, transport codeadapter.Transport) bool {
 	return len(s.codeRevisions[route.RevisionID].providers[codeCapability{path, transport}]) != 0
 }
 
-func (s *Snapshot) codeProvidersWithTranslation(route codemode.Route, path string) []string {
+func (s *Snapshot) codeProvidersWithTranslation(route code.Route, path string) []string {
 	revision := s.codeRevisions[route.RevisionID]
 	return slices.Sorted(func(yield func(string) bool) {
 		for provider, adapter := range revision.vendors {
@@ -58,8 +58,8 @@ func (s *Snapshot) codeProvidersWithTranslation(route codemode.Route, path strin
 // CodeModelProviders returns the providers of CodeProviders whose adapter
 // serves a model on the path's protocol: an adapter that serves each model on
 // one endpoint serves a path only for that endpoint's models.
-func (s *Snapshot) CodeModelProviders(route codemode.Route, path string, model string, transport codeadapter.Transport) []string {
-	resolved, err := route.ResolveModel(codemode.Operation{Model: model})
+func (s *Snapshot) CodeModelProviders(route code.Route, path string, model string, transport codeadapter.Transport) []string {
+	resolved, err := route.ResolveModel(code.Operation{Model: model})
 	if err != nil {
 		return nil
 	}
@@ -89,13 +89,13 @@ func (s *Snapshot) validateCodeMode() error {
 		if err := route.Tools.Validate(); err != nil {
 			return err
 		}
-		if !bodylimit.Valid(route.MaxBodyBytes) {
+		if !surface.ValidBodyLimit(route.MaxBodyBytes) {
 			return fmt.Errorf("invalid code route body limit for %s", slug)
 		}
 		if route.Slug != slug || route.ID == "" || route.ProjectID == "" || route.PoolID == "" || route.RevisionID == "" || route.Revision < 1 || route.PublishedAt == nil {
 			return fmt.Errorf("invalid code route %s", slug)
 		}
-		if err := codemode.ValidateModels(route.Models); err != nil {
+		if err := code.ValidateModels(route.Models); err != nil {
 			return err
 		}
 		if _, exists := s.Routes[slug]; exists {

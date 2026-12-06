@@ -18,13 +18,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/codemode/codexauth"
-	"github.com/tyk-swe/olp/internal/codesessions"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	"github.com/tyk-swe/olp/internal/code/sessions"
+	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -39,7 +39,7 @@ func TestCodexCodeAccountAuthorizesConnectionWithModelMetadata(t *testing.T) {
 	pool, _ := harness.Database(t)
 	owner, project, provider, credential := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	digest := strings.Repeat("a", 64)
-	identity := codexauth.Identity{Account: "fixture-account", User: "fixture-user", ExpiresAt: time.Now().Add(time.Hour)}
+	identity := codex.Identity{Account: "fixture-account", User: "fixture-user", ExpiresAt: time.Now().Add(time.Hour)}
 	claims := encoded(t, struct {
 		Expiry int64             `json:"exp"`
 		Auth   map[string]string `json:"https://api.openai.com/auth"`
@@ -49,22 +49,22 @@ func TestCodexCodeAccountAuthorizesConnectionWithModelMetadata(t *testing.T) {
 	})
 	token := "fixture." + base64.RawURLEncoding.EncodeToString(claims) + ".fixture"
 	configuration := routing.Configuration{
-		Identity: providerconfig.Identity[string]{Kind: connectors.KindPlugin, AuthMode: connectors.AuthGrant, ProfileID: codexauth.ProfileID, ProfileRevision: digest},
-		Options:  routing.ConfigurationOptions{Options: providerconfig.Options[string]{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`{"max_output_tokens":512}`)}}},
+		Identity: config.Identity[string]{Kind: connectors.KindPlugin, AuthMode: connectors.AuthGrant, ProfileID: codex.ProfileID, ProfileRevision: digest},
+		Options:  routing.ConfigurationOptions{Options: config.Options[string]{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`{"max_output_tokens":512}`)}}},
 	}
 	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1,'owner@example.test','Owner','owner',$1)`, owner)
 	mustExec(t, pool, `INSERT INTO olp.projects(id,name,etag,created_by) VALUES($1,'model-limits',$1,$2)`, project, owner)
 	mustExec(t, pool, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by,approved_by,approved_at)
-		VALUES($1,$2,$3,'\x00',1,$4,$4,$4,now())`, digest, abi.Version, encoded(t, codexauth.Manifest()), owner)
+		VALUES($1,$2,$3,'\x00',1,$4,$4,$4,now())`, digest, abi.Version, encoded(t, codex.Manifest()), owner)
 	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by,project_id)
 		VALUES($1,'model-limits','plugin','active',$2,$1,$1,$3,$4)`, provider, encoded(t, configuration), owner, project)
 	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id,provider_id,version,plugin_digest,principal,grant_facts,profile_id)
-		VALUES($1,$2,1,$3,$4,$5,$6)`, credential, provider, digest, identity.Principal(), encoded(t, identity.Facts()), codexauth.ProfileID)
+		VALUES($1,$2,1,$3,$4,$5,$6)`, credential, provider, digest, identity.Principal(), encoded(t, identity.Facts()), codex.ProfileID)
 	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id,expires_at) VALUES($1,$2)`, credential, identity.ExpiresAt)
-	served := encoded(t, connectors.GrantCredential{PluginDigest: digest, ProfileID: codexauth.ProfileID, AccessToken: token, Facts: identity.Facts()})
+	served := encoded(t, connectors.GrantCredential{PluginDigest: digest, ProfileID: codex.ProfileID, AccessToken: token, Facts: identity.Facts()})
 	authorizer := codeaccounts.Authorizer{Pool: pool, Plugins: plugins.NewHost(nil, pool), Credentials: codeGrantCredentials{secret: served}}
-	account := codemode.Account{ProviderID: provider, ProjectID: project, CredentialID: credential, Principal: identity.Principal(), Enabled: true}
-	dispatch := codemode.Dispatch{Adapter: codemode.AdapterCodex, Protocol: codemode.ProtocolResponses, ClientPath: "responses"}
+	account := code.Account{ProviderID: provider, ProjectID: project, CredentialID: credential, Principal: identity.Principal(), Enabled: true}
+	dispatch := code.Dispatch{Adapter: code.AdapterCodex, Protocol: code.ProtocolResponses, ClientPath: "responses"}
 	auth, err := authorizer.AuthorizeCode(t.Context(), configuration, account, dispatch)
 	if err != nil || auth.Principal != account.Principal || auth.CredentialID != account.CredentialID || auth.Headers.Get("Authorization") != "Bearer "+token {
 		t.Fatalf("authorize Codex connection with model limits: %v", err)
@@ -98,7 +98,7 @@ func TestCodeDecisionJourneys(t *testing.T) {
 			name, digest string
 			profile      *string
 		}{
-			{"different plugin revision", strings.Repeat("1", 64), new(codexauth.ProfileID)},
+			{"different plugin revision", strings.Repeat("1", 64), new(codex.ProfileID)},
 			{"different profile", strings.Repeat("0", 64), new("claude-subscription")},
 			{"missing profile", strings.Repeat("0", 64), nil},
 		} {
@@ -108,7 +108,7 @@ func TestCodeDecisionJourneys(t *testing.T) {
 			mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES ($1)`, credential)
 			mustExec(t, pool, `UPDATE olp.code_accounts SET credential_id=$2 WHERE id=$1`, journey.first, credential)
 			permit, err := journey.store.Admit(t.Context(), admission)
-			if refusal, ok := errors.AsType[*codemode.Refusal](err); !ok || refusal.Status != http.StatusServiceUnavailable || refusal.Code != "code_account_unavailable" {
+			if refusal, ok := errors.AsType[*code.Refusal](err); !ok || refusal.Status != http.StatusServiceUnavailable || refusal.Code != "code_account_unavailable" {
 				t.Fatalf("%s: admission chose account %q with error %v, want 503 code_account_unavailable", tc.name, permit.Account.ID, err)
 			}
 		}
@@ -126,7 +126,7 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 	healthyCredential, coolingCredential := uuid.NewString(), uuid.NewString()
 	healthy, cooling := uuid.NewString(), uuid.NewString()
 	key, poolID, routeID, revisionID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
-	route := codemode.Route{ID: routeID, ProjectID: project, Slug: "decision-journey", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
+	route := code.Route{ID: routeID, ProjectID: project, Slug: "decision-journey", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
 	document, err := json.Marshal(route)
 	if err != nil {
 		t.Fatal(err)
@@ -160,8 +160,8 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 			t.Fatal(err)
 		}
 	}
-	store := codesessions.New(pool)
-	admission := codesessions.Admission{Route: route, APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: "journey-conversation"}}, Providers: []string{provider}}
+	store := sessions.New(pool)
+	admission := sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: "journey-conversation"}}, Providers: []string{provider}}
 	permit, err := store.Admit(t.Context(), admission)
 	if err != nil {
 		t.Fatal(err)
@@ -170,8 +170,8 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 		t.Fatalf("first admission chose %s, want the available account %s", permit.Account.ID, healthy)
 	}
 	decision := codeDecisionForAttempt(t, pool, permit.Attempt.ID)
-	if decision.Reason != codemode.DecisionChosen || decision.ChosenAccountID != healthy ||
-		len(decision.Skipped) != 1 || decision.Skipped[0].AccountID != cooling || decision.Skipped[0].Class != codemode.SkipCooldown ||
+	if decision.Reason != code.DecisionChosen || decision.ChosenAccountID != healthy ||
+		len(decision.Skipped) != 1 || decision.Skipped[0].AccountID != cooling || decision.Skipped[0].Class != code.SkipCooldown ||
 		decision.RecoveryEnvelope != nil || decision.RecoveryOrdinal != nil {
 		t.Fatalf("first decision = %+v", decision)
 	}
@@ -183,10 +183,10 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 		t.Fatalf("pinned turn moved to %s", second.Account.ID)
 	}
 	pinned := codeDecisionForAttempt(t, pool, second.Attempt.ID)
-	if pinned.Reason != codemode.DecisionPin || pinned.ChosenAccountID != healthy || len(pinned.Skipped) != 0 {
+	if pinned.Reason != code.DecisionPin || pinned.ChosenAccountID != healthy || len(pinned.Skipped) != 0 {
 		t.Fatalf("pinned decision = %+v", pinned)
 	}
-	bound, err := store.BindConnection(t.Context(), route, key, codemode.Identity{Conversation: "connection-conversation"}, "model", []string{provider})
+	bound, err := store.BindConnection(t.Context(), route, key, code.Identity{Conversation: "connection-conversation"}, "model", []string{provider})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,23 +194,23 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 		t.Fatalf("connection bound to %s, want the available account %s", bound.Account.ID, healthy)
 	}
 	connection := codeConnectionDecisions(t, pool, bound.Binding.RootID)
-	if len(connection) != 1 || connection[0].AttemptID != nil || connection[0].Reason != codemode.DecisionConnection ||
+	if len(connection) != 1 || connection[0].AttemptID != nil || connection[0].Reason != code.DecisionConnection ||
 		connection[0].ChosenAccountID != healthy || connection[0].BindingID != bound.Binding.ID || connection[0].RootID != bound.Binding.RootID ||
-		len(connection[0].Skipped) != 1 || connection[0].Skipped[0].AccountID != cooling || connection[0].Skipped[0].Class != codemode.SkipCooldown {
+		len(connection[0].Skipped) != 1 || connection[0].Skipped[0].AccountID != cooling || connection[0].Skipped[0].Class != code.SkipCooldown {
 		t.Fatalf("connection decision = %+v", connection)
 	}
-	rebound, err := store.BindConnection(t.Context(), route, key, codemode.Identity{Conversation: "connection-conversation"}, "model", []string{provider})
+	rebound, err := store.BindConnection(t.Context(), route, key, code.Identity{Conversation: "connection-conversation"}, "model", []string{provider})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rebound.Binding.RootID != bound.Binding.RootID || rebound.Account.ID != healthy {
 		t.Fatalf("reconnected permit = %+v", rebound)
 	}
-	generation, err := store.Admit(t.Context(), codesessions.Admission{Route: route, APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: "connection-conversation"}}, Providers: []string{provider}})
+	generation, err := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: "connection-conversation"}}, Providers: []string{provider}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pinnedReconnect, err := store.BindConnection(t.Context(), route, key, codemode.Identity{Conversation: "connection-conversation"}, "model", []string{provider})
+	pinnedReconnect, err := store.BindConnection(t.Context(), route, key, code.Identity{Conversation: "connection-conversation"}, "model", []string{provider})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 	recordedConnections := codeConnectionDecisions(t, pool, bound.Binding.RootID)
 	emptySkipped := 0
 	for _, recorded := range recordedConnections {
-		if recorded.AttemptID != nil || recorded.Reason != codemode.DecisionConnection || recorded.ChosenAccountID != healthy {
+		if recorded.AttemptID != nil || recorded.Reason != code.DecisionConnection || recorded.ChosenAccountID != healthy {
 			t.Fatalf("connection decisions = %+v", recordedConnections)
 		}
 		if len(recorded.Skipped) == 0 {
@@ -259,8 +259,8 @@ func codeAdmissionRecordsChosenAndPinnedDecisions(t *testing.T, pool *pgxpool.Po
 
 func percentAllowanceJSON(t *testing.T, remaining float64, resetsAt *time.Time, observedAt time.Time) []byte {
 	t.Helper()
-	document, err := json.Marshal(codemode.Allowance{
-		Windows:    []codemode.AllowanceWindow{{LimitID: "codex", Window: "primary", Unit: codemode.AllowanceUnitPercent, Evidence: codemode.AllowanceEvidencePassive, UsedPercent: 100 - remaining, RemainingPercent: remaining, ResetsAt: resetsAt, ObservedAt: observedAt}},
+	document, err := json.Marshal(code.Allowance{
+		Windows:    []code.AllowanceWindow{{LimitID: "codex", Window: "primary", Unit: code.AllowanceUnitPercent, Evidence: code.AllowanceEvidencePassive, UsedPercent: 100 - remaining, RemainingPercent: remaining, ResetsAt: resetsAt, ObservedAt: observedAt}},
 		ObservedAt: observedAt,
 	})
 	if err != nil {
@@ -350,10 +350,10 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 			args []any
 		}{`INSERT INTO olp.code_pool_keys(pool_id, api_key_id) VALUES($1, $2)`, []any{membership.poolID, key}})
 	}
-	bySlug := map[string]codemode.Route{}
+	bySlug := map[string]code.Route{}
 	for _, seeded := range routes {
 		revisionID := uuid.NewString()
-		route := codemode.Route{ID: seeded.id, ProjectID: project, Slug: seeded.slug, PoolID: seeded.poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
+		route := code.Route{ID: seeded.id, ProjectID: project, Slug: seeded.slug, PoolID: seeded.poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
 		bySlug[seeded.slug] = route
 		document, err := json.Marshal(route)
 		if err != nil {
@@ -379,16 +379,16 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 			t.Fatal(err)
 		}
 	}
-	store := codesessions.New(pool)
-	admit := func(route codemode.Route, conversation string) codesessions.Permit {
+	store := sessions.New(pool)
+	admit := func(route code.Route, conversation string) sessions.Permit {
 		t.Helper()
-		permit, err := store.Admit(t.Context(), codesessions.Admission{Route: route, APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: conversation}}, Providers: []string{provider}})
+		permit, err := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: conversation}}, Providers: []string{provider}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return permit
 	}
-	skippedClass := func(decision codemode.Decision, accountID string) codemode.SkipClass {
+	skippedClass := func(decision code.Decision, accountID string) code.SkipClass {
 		t.Helper()
 		for _, skipped := range decision.Skipped {
 			if skipped.AccountID == accountID {
@@ -404,7 +404,7 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 		t.Fatalf("selection chose %s, want the weighted score winner %s", chosen.Account.ID, low)
 	}
 	decision := codeDecisionForAttempt(t, pool, chosen.Attempt.ID)
-	if decision.Reason != codemode.DecisionChosen || skippedClass(decision, healthy) != codemode.SkipWeight || skippedClass(decision, unknown) != codemode.SkipWeight {
+	if decision.Reason != code.DecisionChosen || skippedClass(decision, healthy) != code.SkipWeight || skippedClass(decision, unknown) != code.SkipWeight {
 		t.Fatalf("chosen decision = %+v", decision)
 	}
 
@@ -426,7 +426,7 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 	if pinned.Account.ID != low {
 		t.Fatalf("pinned turn moved to %s after allowances flipped", pinned.Account.ID)
 	}
-	if decision = codeDecisionForAttempt(t, pool, pinned.Attempt.ID); decision.Reason != codemode.DecisionPin {
+	if decision = codeDecisionForAttempt(t, pool, pinned.Attempt.ID); decision.Reason != code.DecisionPin {
 		t.Fatalf("pinned decision = %+v", decision)
 	}
 	other := seedCooldownJourney(t, pool)
@@ -438,11 +438,11 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 	}
 	for _, tc := range []struct {
 		name      string
-		allowance codemode.Allowance
+		allowance code.Allowance
 		retryAt   *time.Time
 	}{
-		{"exhausted window", codemode.Allowance{Windows: []codemode.AllowanceWindow{{LimitID: "codex", Window: "primary", Unit: codemode.AllowanceUnitPercent, Evidence: codemode.AllowanceEvidencePassive, UsedPercent: 100, RemainingPercent: 0, ResetsAt: &reset, ObservedAt: base}}, ObservedAt: base}, &reset},
-		{"stale resetless count", codemode.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &codemode.CountObservation{ObservedAt: base.Add(-time.Hour)}, ObservedAt: base.Add(-time.Hour)}, nil},
+		{"exhausted window", code.Allowance{Windows: []code.AllowanceWindow{{LimitID: "codex", Window: "primary", Unit: code.AllowanceUnitPercent, Evidence: code.AllowanceEvidencePassive, UsedPercent: 100, RemainingPercent: 0, ResetsAt: &reset, ObservedAt: base}}, ObservedAt: base}, &reset},
+		{"stale resetless count", code.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &code.CountObservation{ObservedAt: base.Add(-time.Hour)}, ObservedAt: base.Add(-time.Hour)}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			document, err := json.Marshal(tc.allowance)
@@ -453,8 +453,8 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 				t.Fatal(err)
 			}
 			for _, conversation := range []string{uuid.NewString(), "select-conv-0"} {
-				_, err = store.Admit(t.Context(), codesessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: conversation}}, Providers: []string{provider}})
-				var refusal *codemode.Refusal
+				_, err = store.Admit(t.Context(), sessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: conversation}}, Providers: []string{provider}})
+				var refusal *code.Refusal
 				if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || (tc.retryAt == nil && refusal.RetryAt != nil) || (tc.retryAt != nil && (refusal.RetryAt == nil || !refusal.RetryAt.Equal(*tc.retryAt))) {
 					t.Fatalf("admission for %s = %v (%+v), want refusal with retry at %v", conversation, err, refusal, tc.retryAt)
 				}
@@ -467,30 +467,30 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 	if _, err := other.store.Admit(t.Context(), other.admission("model", "other-project-second")); err != nil {
 		t.Fatalf("other project admission after root selection: %v", err)
 	}
-	window := func(family string, unit codemode.AllowanceUnit, evidence codemode.AllowanceEvidence, remainingPercent float64, remainingValue *float64, observation time.Time, resetAt *time.Time) codemode.AllowanceWindow {
+	window := func(family string, unit code.AllowanceUnit, evidence code.AllowanceEvidence, remainingPercent float64, remainingValue *float64, observation time.Time, resetAt *time.Time) code.AllowanceWindow {
 		usedPercent := func() float64 {
-			if unit == codemode.AllowanceUnitPercent {
+			if unit == code.AllowanceUnitPercent {
 				return 100 - remainingPercent
 			}
 			return 0
 		}()
-		return codemode.AllowanceWindow{LimitID: family, Window: "primary", Unit: unit, Evidence: evidence, UsedPercent: usedPercent, RemainingPercent: remainingPercent, RemainingValue: remainingValue, ObservedAt: observation, ResetsAt: resetAt}
+		return code.AllowanceWindow{LimitID: family, Window: "primary", Unit: unit, Evidence: evidence, UsedPercent: usedPercent, RemainingPercent: remainingPercent, RemainingValue: remainingValue, ObservedAt: observation, ResetsAt: resetAt}
 	}
 	cases := []struct {
 		name      string
-		allowance codemode.Allowance
+		allowance code.Allowance
 		available bool
 	}{
-		{"active exhausted only", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitPercent, codemode.AllowanceEvidenceActive, 0, nil, observed, &reset)}, ObservedAt: observed}, true},
-		{"positive count", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitCount, codemode.AllowanceEvidencePassive, 0, new(float64(9)), observed, &reset)}, ObservedAt: observed}, true},
-		{"positive credits", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitCredits, codemode.AllowanceEvidencePassive, 0, new(float64(9)), observed, &reset)}, ObservedAt: observed}, true},
-		{"positive cents", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitCents, codemode.AllowanceEvidencePassive, 0, new(float64(9)), observed, &reset)}, ObservedAt: observed}, true},
-		{"fresh exhausted", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitPercent, codemode.AllowanceEvidencePassive, 0, nil, observed, &reset)}, ObservedAt: observed}, false},
-		{"stale no reset", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitPercent, codemode.AllowanceEvidencePassive, 0, nil, base.Add(-time.Hour), nil)}, ObservedAt: base.Add(-time.Hour)}, false},
-		{"stale future reset", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitPercent, codemode.AllowanceEvidencePassive, 0, nil, base.Add(-time.Hour), &reset)}, ObservedAt: base.Add(-time.Hour)}, false},
-		{"stale token count", codemode.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &codemode.CountObservation{ObservedAt: base.Add(-time.Hour), ResetsAt: &reset}, ObservedAt: observed}, false},
-		{"fresh request count", codemode.Allowance{RemainingRequests: new(int64(0)), RequestObservation: &codemode.CountObservation{ObservedAt: observed, ResetsAt: &reset}, ObservedAt: observed}, false},
-		{"unrelated family", codemode.Allowance{Windows: []codemode.AllowanceWindow{window("special_model", codemode.AllowanceUnitPercent, codemode.AllowanceEvidencePassive, 0, nil, observed, &reset)}, ObservedAt: observed}, false},
+		{"active exhausted only", code.Allowance{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitPercent, code.AllowanceEvidenceActive, 0, nil, observed, &reset)}, ObservedAt: observed}, true},
+		{"positive count", code.Allowance{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitCount, code.AllowanceEvidencePassive, 0, new(float64(9)), observed, &reset)}, ObservedAt: observed}, true},
+		{"positive credits", code.Allowance{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitCredits, code.AllowanceEvidencePassive, 0, new(float64(9)), observed, &reset)}, ObservedAt: observed}, true},
+		{"positive cents", code.Allowance{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitCents, code.AllowanceEvidencePassive, 0, new(float64(9)), observed, &reset)}, ObservedAt: observed}, true},
+		{"fresh exhausted", code.Allowance{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitPercent, code.AllowanceEvidencePassive, 0, nil, observed, &reset)}, ObservedAt: observed}, false},
+		{"stale no reset", code.Allowance{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitPercent, code.AllowanceEvidencePassive, 0, nil, base.Add(-time.Hour), nil)}, ObservedAt: base.Add(-time.Hour)}, false},
+		{"stale future reset", code.Allowance{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitPercent, code.AllowanceEvidencePassive, 0, nil, base.Add(-time.Hour), &reset)}, ObservedAt: base.Add(-time.Hour)}, false},
+		{"stale token count", code.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &code.CountObservation{ObservedAt: base.Add(-time.Hour), ResetsAt: &reset}, ObservedAt: observed}, false},
+		{"fresh request count", code.Allowance{RemainingRequests: new(int64(0)), RequestObservation: &code.CountObservation{ObservedAt: observed, ResetsAt: &reset}, ObservedAt: observed}, false},
+		{"unrelated family", code.Allowance{Windows: []code.AllowanceWindow{window("special_model", code.AllowanceUnitPercent, code.AllowanceEvidencePassive, 0, nil, observed, &reset)}, ObservedAt: observed}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -502,14 +502,14 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 				t.Fatal(err)
 			}
 			route := bySlug["select-weighted"]
-			permit, err := store.Admit(t.Context(), codesessions.Admission{Route: route, APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
+			permit, err := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
 			if tc.available && (err != nil || permit.Account.ID != healthy) {
 				t.Fatalf("admission = %+v, %v", permit, err)
 			}
 			if !tc.available && err == nil {
 				t.Fatalf("admitted exhausted account %+v", permit)
 			}
-			offers, err := codesessions.Offers(t.Context(), pool, route.RevisionID)
+			offers, err := sessions.Offers(t.Context(), pool, route.RevisionID)
 			if err != nil || (len(offers) > 0) != tc.available {
 				t.Fatalf("offers = %+v, %v; available %t", offers, err, tc.available)
 			}
@@ -517,13 +517,13 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 	}
 	countReset := base.Add(30 * time.Minute)
 	activeReset := base.Add(4 * time.Hour)
-	blocked := codemode.Allowance{
+	blocked := code.Allowance{
 		RemainingTokens:  new(int64(0)),
-		TokenObservation: &codemode.CountObservation{ObservedAt: observed, ResetsAt: &countReset},
+		TokenObservation: &code.CountObservation{ObservedAt: observed, ResetsAt: &countReset},
 		ObservedAt:       observed,
-		Windows: []codemode.AllowanceWindow{
-			window("special_model", codemode.AllowanceUnitPercent, codemode.AllowanceEvidencePassive, 0, nil, observed, &reset),
-			window("codex", codemode.AllowanceUnitPercent, codemode.AllowanceEvidenceActive, 0, nil, observed, &activeReset),
+		Windows: []code.AllowanceWindow{
+			window("special_model", code.AllowanceUnitPercent, code.AllowanceEvidencePassive, 0, nil, observed, &reset),
+			window("codex", code.AllowanceUnitPercent, code.AllowanceEvidenceActive, 0, nil, observed, &activeReset),
 		},
 	}
 	blockedJSON, err := json.Marshal(blocked)
@@ -533,18 +533,18 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET allowance=$2 WHERE id=$1`, healthy, blockedJSON); err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.Admit(t.Context(), codesessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
-	if refusal := (*codemode.Refusal)(nil); !errors.As(err, &refusal) || refusal.RetryAt == nil || !refusal.RetryAt.Equal(reset) {
+	_, err = store.Admit(t.Context(), sessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
+	if refusal := (*code.Refusal)(nil); !errors.As(err, &refusal) || refusal.RetryAt == nil || !refusal.RetryAt.Equal(reset) {
 		t.Fatalf("refusal = %+v, want retry at %s", err, reset)
 	}
 	for _, tc := range []struct {
 		name      string
-		allowance codemode.Allowance
+		allowance code.Allowance
 	}{
-		{"token freshness", codemode.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &codemode.CountObservation{ObservedAt: observed}, ObservedAt: observed}},
-		{"request freshness", codemode.Allowance{RemainingRequests: new(int64(0)), RequestObservation: &codemode.CountObservation{ObservedAt: observed}, ObservedAt: observed}},
-		{"latest freshness", codemode.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &codemode.CountObservation{ObservedAt: observed.Add(-time.Minute)}, RemainingRequests: new(int64(0)), RequestObservation: &codemode.CountObservation{ObservedAt: observed}, ObservedAt: observed}},
-		{"later vendor reset", codemode.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &codemode.CountObservation{ObservedAt: observed}, RemainingRequests: new(int64(0)), RequestObservation: &codemode.CountObservation{ObservedAt: observed, ResetsAt: &countReset}, ObservedAt: observed}},
+		{"token freshness", code.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &code.CountObservation{ObservedAt: observed}, ObservedAt: observed}},
+		{"request freshness", code.Allowance{RemainingRequests: new(int64(0)), RequestObservation: &code.CountObservation{ObservedAt: observed}, ObservedAt: observed}},
+		{"latest freshness", code.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &code.CountObservation{ObservedAt: observed.Add(-time.Minute)}, RemainingRequests: new(int64(0)), RequestObservation: &code.CountObservation{ObservedAt: observed}, ObservedAt: observed}},
+		{"later vendor reset", code.Allowance{RemainingTokens: new(int64(0)), TokenObservation: &code.CountObservation{ObservedAt: observed}, RemainingRequests: new(int64(0)), RequestObservation: &code.CountObservation{ObservedAt: observed, ResetsAt: &countReset}, ObservedAt: observed}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			document, err := json.Marshal(tc.allowance)
@@ -554,18 +554,18 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 			if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET allowance=$2 WHERE id=$1`, healthy, document); err != nil {
 				t.Fatal(err)
 			}
-			_, err = store.Admit(t.Context(), codesessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
-			if refusal := (*codemode.Refusal)(nil); !errors.As(err, &refusal) || refusal.RetryAt != nil {
+			_, err = store.Admit(t.Context(), sessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
+			if refusal := (*code.Refusal)(nil); !errors.As(err, &refusal) || refusal.RetryAt != nil {
 				t.Fatalf("refusal = %+v, want no retry time", err)
 			}
 		})
 	}
-	if err := store.ObserveCooldownClass(t.Context(), healthy, "model", codeadapter.Classification{Class: codemode.CooldownRate, Scope: codeadapter.ScopeModel, RetryAt: countReset, Envelope: "fixture_rate"}, observed); err != nil {
+	if err := store.ObserveCooldownClass(t.Context(), healthy, "model", adapter.Classification{Class: code.CooldownRate, Scope: adapter.ScopeModel, RetryAt: countReset, Envelope: "fixture_rate"}, observed); err != nil {
 		t.Fatal(err)
 	}
-	for _, allowance := range []codemode.Allowance{
-		{Windows: []codemode.AllowanceWindow{window("codex", codemode.AllowanceUnitPercent, codemode.AllowanceEvidencePassive, 0, nil, observed, nil)}, ObservedAt: observed},
-		{RemainingTokens: new(int64(0)), TokenObservation: &codemode.CountObservation{ObservedAt: base.Add(-time.Hour)}, ObservedAt: base.Add(-time.Hour)},
+	for _, allowance := range []code.Allowance{
+		{Windows: []code.AllowanceWindow{window("codex", code.AllowanceUnitPercent, code.AllowanceEvidencePassive, 0, nil, observed, nil)}, ObservedAt: observed},
+		{RemainingTokens: new(int64(0)), TokenObservation: &code.CountObservation{ObservedAt: base.Add(-time.Hour)}, ObservedAt: base.Add(-time.Hour)},
 	} {
 		withoutReset, err := json.Marshal(allowance)
 		if err != nil {
@@ -574,8 +574,8 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 		if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET allowance=$2 WHERE id=$1`, healthy, withoutReset); err != nil {
 			t.Fatal(err)
 		}
-		_, err = store.Admit(t.Context(), codesessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: codemode.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
-		if refusal := (*codemode.Refusal)(nil); !errors.As(err, &refusal) || refusal.RetryAt != nil {
+		_, err = store.Admit(t.Context(), sessions.Admission{Route: bySlug["select-weighted"], APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: uuid.NewString()}}, Providers: []string{provider}})
+		if refusal := (*code.Refusal)(nil); !errors.As(err, &refusal) || refusal.RetryAt != nil {
 			t.Fatalf("resetless refusal = %+v, want no retry time", err)
 		}
 	}
@@ -598,20 +598,20 @@ func attemptAllowanceCharge(t *testing.T, pool *pgxpool.Pool, attemptID string) 
 	return charge
 }
 
-func codeConnectionDecisions(t *testing.T, pool *pgxpool.Pool, rootID string) []codemode.Decision {
+func codeConnectionDecisions(t *testing.T, pool *pgxpool.Pool, rootID string) []code.Decision {
 	t.Helper()
 	rows, err := pool.Query(t.Context(), `SELECT to_jsonb(x) FROM olp.code_decisions x WHERE x.root_id=$1 AND x.reason='connection' AND x.attempt_id IS NULL ORDER BY x.created_at,x.id`, rootID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	decisions := []codemode.Decision{}
+	decisions := []code.Decision{}
 	for rows.Next() {
 		var document []byte
 		if err := rows.Scan(&document); err != nil {
 			t.Fatal(err)
 		}
-		var decision codemode.Decision
+		var decision code.Decision
 		if err := json.Unmarshal(document, &decision); err != nil {
 			t.Fatal(err)
 		}
@@ -623,13 +623,13 @@ func codeConnectionDecisions(t *testing.T, pool *pgxpool.Pool, rootID string) []
 	return decisions
 }
 
-func codeDecisionForAttempt(t *testing.T, pool *pgxpool.Pool, attemptID string) codemode.Decision {
+func codeDecisionForAttempt(t *testing.T, pool *pgxpool.Pool, attemptID string) code.Decision {
 	t.Helper()
 	var document []byte
 	if err := pool.QueryRow(t.Context(), `SELECT to_jsonb(x) FROM olp.code_decisions x WHERE x.attempt_id=$1`, attemptID).Scan(&document); err != nil {
 		t.Fatal(err)
 	}
-	var decision codemode.Decision
+	var decision code.Decision
 	if err := json.Unmarshal(document, &decision); err != nil {
 		t.Fatal(err)
 	}
@@ -637,8 +637,8 @@ func codeDecisionForAttempt(t *testing.T, pool *pgxpool.Pool, attemptID string) 
 }
 
 type cooldownJourney struct {
-	store    *codesessions.Store
-	route    codemode.Route
+	store    *sessions.Store
+	route    code.Route
 	key      string
 	provider string
 	first    string
@@ -651,7 +651,7 @@ func seedCooldownJourney(t *testing.T, pool *pgxpool.Pool) cooldownJourney {
 	firstCredential, secondCredential := uuid.NewString(), uuid.NewString()
 	first, second := uuid.NewString(), uuid.NewString()
 	key, poolID, routeID, revisionID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
-	route := codemode.Route{ID: routeID, ProjectID: project, Slug: "cooldown-" + routeID, PoolID: poolID, Models: []string{"model", "other"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
+	route := code.Route{ID: routeID, ProjectID: project, Slug: "cooldown-" + routeID, PoolID: poolID, Models: []string{"model", "other"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
 	document, err := json.Marshal(route)
 	if err != nil {
 		t.Fatal(err)
@@ -684,11 +684,11 @@ func seedCooldownJourney(t *testing.T, pool *pgxpool.Pool) cooldownJourney {
 			t.Fatal(err)
 		}
 	}
-	return cooldownJourney{store: codesessions.New(pool), route: route, key: key, provider: provider, first: first, second: second}
+	return cooldownJourney{store: sessions.New(pool), route: route, key: key, provider: provider, first: first, second: second}
 }
 
-func (j cooldownJourney) admission(model, conversation string) codesessions.Admission {
-	return codesessions.Admission{Route: j.route, APIKeyID: j.key, Operation: codemode.Operation{Name: "responses", Model: model, Identity: codemode.Identity{Conversation: conversation}}, Providers: []string{j.provider}}
+func (j cooldownJourney) admission(model, conversation string) sessions.Admission {
+	return sessions.Admission{Route: j.route, APIKeyID: j.key, Operation: code.Operation{Name: "responses", Model: model, Identity: code.Identity{Conversation: conversation}}, Providers: []string{j.provider}}
 }
 
 func secondCodeReplica(t *testing.T, pool *pgxpool.Pool, address string, j cooldownJourney) cooldownJourney {
@@ -723,7 +723,7 @@ func secondCodeReplica(t *testing.T, pool *pgxpool.Pool, address string, j coold
 			t.Fatal(err)
 		}
 	}
-	return cooldownJourney{store: codesessions.New(replica), route: route, key: key, provider: j.provider, first: j.first, second: j.second}
+	return cooldownJourney{store: sessions.New(replica), route: route, key: key, provider: j.provider, first: j.first, second: j.second}
 }
 
 func TestCodeDecisionsKeepRecordsContentFree(t *testing.T) {
@@ -761,12 +761,12 @@ func TestCodeDecisionsKeepRecordsContentFree(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT to_jsonb(x) FROM olp.code_decisions x WHERE x.attempt_id=$1 AND x.chosen_account_id=$2`, attempt, account).Scan(&document); err != nil {
 		t.Fatal(err)
 	}
-	var decision codemode.Decision
+	var decision code.Decision
 	if err := json.Unmarshal(document, &decision); err != nil {
 		t.Fatal(err)
 	}
-	if decision.Reason != codemode.DecisionChosen ||
-		len(decision.Skipped) != 1 || decision.Skipped[0].AccountID != other || decision.Skipped[0].Class != codemode.SkipCooldown ||
+	if decision.Reason != code.DecisionChosen ||
+		len(decision.Skipped) != 1 || decision.Skipped[0].AccountID != other || decision.Skipped[0].Class != code.SkipCooldown ||
 		decision.RecoveryEnvelope == nil || *decision.RecoveryEnvelope != "codex_usage_limit_reached" || decision.RecoveryOrdinal == nil || *decision.RecoveryOrdinal != 1 {
 		t.Fatalf("decision projection = %s", document)
 	}
@@ -828,7 +828,7 @@ func TestCodeDecisionListSelectsOnlyRequestedAttemptsInVisibleProjects(t *testin
 	selected := func(user string) []string {
 		reply := expectStatus(t, "list decisions", clients.as(t, user).call(t, "GET", path, "", ""), http.StatusOK)
 		var page struct {
-			Items []codemode.Decision `json:"items"`
+			Items []code.Decision `json:"items"`
 		}
 		if err := json.Unmarshal(reply.body, &page); err != nil {
 			t.Fatal(err)
@@ -856,8 +856,8 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	key, otherKey, poolID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	routeID, revisionID := uuid.NewString(), uuid.NewString()
 	otherRouteID, otherRevisionID := uuid.NewString(), uuid.NewString()
-	route := codemode.Route{ID: routeID, ProjectID: project, Slug: "thread-status", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
-	otherRoute := codemode.Route{ID: otherRouteID, ProjectID: project, Slug: "thread-status-other", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: otherRevisionID, Revision: 1, ETag: uuid.NewString()}
+	route := code.Route{ID: routeID, ProjectID: project, Slug: "thread-status", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
+	otherRoute := code.Route{ID: otherRouteID, ProjectID: project, Slug: "thread-status-other", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: otherRevisionID, Revision: 1, ETag: uuid.NewString()}
 	connections := `{"` + provider + `":{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription","profile_revision":"` + strings.Repeat("0", 64) + `"}}`
 	statements := []struct {
 		sql  string
@@ -885,7 +885,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	}
 	for _, published := range []struct {
 		routeID, revisionID string
-		document            codemode.Route
+		document            code.Route
 	}{{routeID, revisionID, route}, {otherRouteID, otherRevisionID, otherRoute}} {
 		document, err := json.Marshal(published.document)
 		if err != nil {
@@ -898,18 +898,18 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	store := codesessions.New(pool)
-	identity := codemode.Identity{Conversation: "status-thread"}
-	admit := func(id codemode.Identity) codesessions.Permit {
+	store := sessions.New(pool)
+	identity := code.Identity{Conversation: "status-thread"}
+	admit := func(id code.Identity) sessions.Permit {
 		t.Helper()
-		permit, err := store.Admit(t.Context(), codesessions.Admission{Route: route, APIKeyID: key, Operation: codemode.Operation{Name: "responses", Model: "model", Identity: id}, Providers: []string{provider}})
+		permit, err := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: id}, Providers: []string{provider}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return permit
 	}
 	permit := admit(identity)
-	child := admit(codemode.Identity{Conversation: "status-child", Parent: "status-thread"})
+	child := admit(code.Identity{Conversation: "status-child", Parent: "status-thread"})
 	attemptCount := func() int {
 		t.Helper()
 		var count int
@@ -921,7 +921,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	baseline := attemptCount()
 	base := time.Now().UTC().Truncate(time.Second)
 	retry := base.Add(5 * time.Minute)
-	status := func(at time.Time, onRoute codemode.Route, withKey string, id codemode.Identity) (codemode.ThreadStatus, error) {
+	status := func(at time.Time, onRoute code.Route, withKey string, id code.Identity) (code.ThreadStatus, error) {
 		t.Helper()
 		return store.ThreadStatus(t.Context(), onRoute, withKey, id, at)
 	}
@@ -929,35 +929,35 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fresh.Status != codemode.ThreadUnknown || fresh.RetryAt != nil || fresh.LastObservedAt != nil {
+	if fresh.Status != code.ThreadUnknown || fresh.RetryAt != nil || fresh.LastObservedAt != nil {
 		t.Fatalf("fresh thread status = %+v, want unknown without evidence", fresh)
 	}
-	if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codemode.CooldownRate, Scope: codeadapter.ScopeCredential, RetryAt: retry}, base); err != nil {
+	if err := store.ObserveCooldownClass(t.Context(), account, "model", adapter.Classification{Class: code.CooldownRate, Scope: adapter.ScopeCredential, RetryAt: retry}, base); err != nil {
 		t.Fatal(err)
 	}
 	cooling, err := status(base.Add(2*time.Minute), route, key, identity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cooling.Status != codemode.ThreadUnavailable || cooling.RetryAt == nil || !cooling.RetryAt.Equal(retry) ||
+	if cooling.Status != code.ThreadUnavailable || cooling.RetryAt == nil || !cooling.RetryAt.Equal(retry) ||
 		cooling.LastObservedAt == nil || !cooling.LastObservedAt.Equal(base) || !cooling.CheckedAt.Equal(base.Add(2*time.Minute)) {
 		t.Fatalf("cooling status = %+v, want unavailable with retry %v observed %v", cooling, retry, base)
 	}
-	childStatus, err := status(base.Add(2*time.Minute), route, key, codemode.Identity{Conversation: child.Binding.Conversation, Parent: "status-thread"})
-	if err != nil || childStatus.Status != codemode.ThreadUnavailable {
+	childStatus, err := status(base.Add(2*time.Minute), route, key, code.Identity{Conversation: child.Binding.Conversation, Parent: "status-thread"})
+	if err != nil || childStatus.Status != code.ThreadUnavailable {
 		t.Fatalf("child status = %+v, %v, want unavailable on the tree account", childStatus, err)
 	}
 	expired, err := status(base.Add(6*time.Minute), route, key, identity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if expired.Status != codemode.ThreadUnknown || expired.RetryAt != nil ||
+	if expired.Status != code.ThreadUnknown || expired.RetryAt != nil ||
 		expired.LastObservedAt == nil || !expired.LastObservedAt.Equal(base) || !expired.CheckedAt.Equal(base.Add(6*time.Minute)) {
 		t.Fatalf("expired status = %+v, want unknown without a retry time", expired)
 	}
-	notFound := func(err error) *codemode.Refusal {
+	notFound := func(err error) *code.Refusal {
 		t.Helper()
-		refusal, ok := errors.AsType[*codemode.Refusal](err)
+		refusal, ok := errors.AsType[*code.Refusal](err)
 		if !ok || refusal.Status != 404 || refusal.Code != "code_thread_not_found" {
 			t.Fatalf("status error = %v, want the missing-thread refusal", err)
 		}
@@ -965,8 +965,8 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	}
 	_, wrongKeyErr := status(base, route, otherKey, identity)
 	_, wrongRouteErr := status(base, otherRoute, key, identity)
-	_, wrongParentErr := status(base, route, key, codemode.Identity{Conversation: "status-child", Parent: "someone-else"})
-	_, missingErr := status(base, route, key, codemode.Identity{Conversation: "never-bound"})
+	_, wrongParentErr := status(base, route, key, code.Identity{Conversation: "status-child", Parent: "someone-else"})
+	_, missingErr := status(base, route, key, code.Identity{Conversation: "never-bound"})
 	if *notFound(wrongKeyErr) != *notFound(missingErr) || *notFound(wrongRouteErr) != *notFound(missingErr) || *notFound(wrongParentErr) != *notFound(missingErr) {
 		t.Fatal("wrong key, route or lineage must look the same as a missing thread")
 	}
@@ -985,7 +985,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if available.Status != codemode.ThreadAvailable || available.RetryAt != nil {
+	if available.Status != code.ThreadAvailable || available.RetryAt != nil {
 		t.Fatalf("recovered status = %+v, want available", available)
 	}
 	revised := route
@@ -1002,9 +1002,9 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_routes SET latest_revision_id=$2 WHERE id=$1`, routeID, revised.RevisionID); err != nil {
 		t.Fatal(err)
 	}
-	for _, installed := range []codemode.Route{route, revised} {
+	for _, installed := range []code.Route{route, revised} {
 		removed, err := status(base.Add(8*time.Minute), installed, key, identity)
-		if err != nil || removed.Status != codemode.ThreadUnavailable || removed.RetryAt != nil ||
+		if err != nil || removed.Status != code.ThreadUnavailable || removed.RetryAt != nil ||
 			removed.LastObservedAt == nil || !removed.LastObservedAt.Equal(recovered) {
 			t.Fatalf("revision %d without its published pinned model returned %+v, %v, want unavailable with last observation %v", installed.Revision, removed, err, recovered)
 		}
@@ -1019,7 +1019,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if unpublished.Status != codemode.ThreadUnavailable || unpublished.RetryAt != nil {
+	if unpublished.Status != code.ThreadUnavailable || unpublished.RetryAt != nil {
 		t.Fatalf("status without the pinned provider's connection = %+v, want unavailable", unpublished)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_route_revisions SET connections=$2 WHERE id=$1`, revisionID, connections); err != nil {
@@ -1080,23 +1080,23 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 		}
 		assertSettled()
 	})
-	paid := codemode.Identity{Conversation: "status-paid"}
+	paid := code.Identity{Conversation: "status-paid"}
 	paidLive, err := status(base.Add(8*time.Minute), route, key, paid)
-	if err != nil || paidLive.Status != codemode.ThreadUnknown {
+	if err != nil || paidLive.Status != code.ThreadUnknown {
 		t.Fatalf("paid status = %+v, %v, want unknown while its subscription tree is live", paidLive, err)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_bindings SET retired_at=now() WHERE id=$1`, permit.Binding.RootID); err != nil {
 		t.Fatal(err)
 	}
 	paidRetired, err := status(base.Add(9*time.Minute), route, key, paid)
-	if err != nil || paidRetired.Status != codemode.ThreadUnavailable {
+	if err != nil || paidRetired.Status != code.ThreadUnavailable {
 		t.Fatalf("paid status = %+v, %v, want unavailable once its subscription tree retires", paidRetired, err)
 	}
 	retired, err := status(base.Add(9*time.Minute), route, key, identity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retired.Status != codemode.ThreadUnavailable || retired.RetryAt != nil {
+	if retired.Status != code.ThreadUnavailable || retired.RetryAt != nil {
 		t.Fatalf("retired status = %+v, want unavailable without a retry time", retired)
 	}
 	if checked := attemptCount(); checked != baseline {

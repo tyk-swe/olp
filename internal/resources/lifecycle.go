@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
 var ErrSubmissionConflict = errors.New("retained submission identity conflicts")
@@ -20,7 +20,7 @@ var ErrSubmissionConflict = errors.New("retained submission identity conflicts")
 var ErrRetainedMetadata = errors.New("retained creation metadata is invalid")
 
 type CreationObservation struct {
-	Endpoint retainedapi.Endpoint
+	Endpoint retained.Endpoint
 	Document oif.Document
 	At       time.Time
 }

@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -122,14 +122,14 @@ func validate(i int, r Route, first map[string]int, providers map[string]provide
 	if first[r.Slug] != i {
 		return problem.Invalid(prefix+".slug", "Route slugs must be unique.")
 	}
-	if !routeidentity.ValidSlug(r.Slug) {
+	if !ids.ValidRouteSlug(r.Slug) {
 		return problem.Invalid(prefix+".slug", "Use 1-100 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit.")
 	}
 	if len(r.Targets) > maxTargets {
 		return problem.Invalid(prefix+".targets", "Declare at most "+strconv.Itoa(maxTargets)+" targets per route.")
 	}
 	if r.Project != nil {
-		if err := textfield.Validate(prefix+".project", *r.Project, 100); err != nil {
+		if err := problem.ValidateText(prefix+".project", *r.Project, 100); err != nil {
 			return err
 		}
 	}

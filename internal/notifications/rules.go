@@ -15,8 +15,8 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 type ruleInput struct {
@@ -99,7 +99,7 @@ type ruleTarget struct {
 }
 
 func parseRule(input ruleInput, projectID *string) (ruleTarget, error) {
-	if err := textfield.Validate("name", input.Name, nameLimit); err != nil {
+	if err := problem.ValidateText("name", input.Name, nameLimit); err != nil {
 		return ruleTarget{}, err
 	}
 	spec, ok := events[input.Event]

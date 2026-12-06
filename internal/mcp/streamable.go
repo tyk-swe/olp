@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/release"
@@ -408,7 +408,7 @@ func (s *Server) pinnedToolset(current sessions.Record) (resolvedToolset, *relea
 	if failure != nil {
 		return resolvedToolset{}, nil, nil, failure
 	}
-	pinned := slices.ContainsFunc(snapshot.AgentPublications(), func(revision agentcontract.Revision) bool {
+	pinned := slices.ContainsFunc(snapshot.AgentPublications(), func(revision agent.Revision) bool {
 		return revision.ID == current.ToolsetRevisionID && revision.PublicationID == current.ToolsetID &&
 			revision.ProjectID == current.Binding.ProjectID() && revision.Kind == "toolset"
 	})

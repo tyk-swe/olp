@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type authorizationGolden struct {
@@ -41,8 +41,8 @@ func (a authorizationArchetype) principal(t *testing.T) authz.Principal {
 	if a.Kind == "key" {
 		return authz.Principal{
 			Kind: a.Kind,
-			KeyAuthority: &keyauthority.Authority{
-				Policy: keyauthority.KeyPolicy{Scopes: a.Scopes},
+			KeyAuthority: &authority.Authority{
+				Policy: authority.KeyPolicy{Scopes: a.Scopes},
 			},
 		}
 	}

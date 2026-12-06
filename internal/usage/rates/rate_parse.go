@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 )
 
 // rateSet is the per-million rates of a price, or of one of its tiers: a tier
@@ -166,7 +166,7 @@ func parseRates(p *Price) *priceRates {
 		}
 	}
 	for tier, fee := range p.ContainerPerSession {
-		if !pricingpolicy.ValidContainerTier(tier) {
+		if !pricing.ValidContainerTier(tier) {
 			return fail()
 		}
 		if _, ok := scaledDecimal(fee, costDigits); !ok {
@@ -217,8 +217,8 @@ func parseRates(p *Price) *priceRates {
 		}
 		r.location = location
 		for _, period := range p.Windows.Periods {
-			start, validStart := pricingpolicy.WindowMinutes(period.Start, false)
-			end, validEnd := pricingpolicy.WindowMinutes(period.End, true)
+			start, validStart := pricing.WindowMinutes(period.Start, false)
+			end, validEnd := pricing.WindowMinutes(period.End, true)
 			multiplier, ok := scaledDecimal(period.Multiplier, costDigits)
 			if !validStart || !validEnd || !ok {
 				return fail()

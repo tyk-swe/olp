@@ -10,12 +10,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -34,9 +34,9 @@ type Drafts interface {
 	StageDraftInventory(ctx context.Context, tx pgx.Tx, providerID string, models []providers.DraftModel, slots []providers.DraftSlot) error
 	BindDraftCredential(ctx context.Context, tx pgx.Tx, providerID, slotID, credentialID string) error
 	CredentialEquals(ctx context.Context, q database.Queryer, credentialID, secret string) (bool, error)
-	ExternalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference secretstore.Reference) (bool, error)
+	ExternalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference store.Reference) (bool, error)
 	StoreCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, int, error)
-	StoreExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference secretstore.Reference) (string, int, error)
+	StoreExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference store.Reference) (string, int, error)
 	StoreNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error)
 }
 
@@ -88,7 +88,7 @@ func ParseAll(entries []contract.ConfigurationProviderEntry, names promotion.Nam
 }
 
 func parse(entry contract.ConfigurationProviderEntry, at path, names promotion.Names, policy *egress.Policy) (Entry, error) {
-	if err := textfield.Validate(at.field("name"), entry.Name, 100); err != nil {
+	if err := problem.ValidateText(at.field("name"), entry.Name, 100); err != nil {
 		return Entry{}, err
 	}
 	project, declared := promotion.Present(entry.Project)
@@ -135,7 +135,7 @@ func validProject(project string, declared bool, at path) error {
 	if !declared {
 		return nil
 	}
-	return textfield.Validate(at.field("project"), project, 100)
+	return problem.ValidateText(at.field("project"), project, 100)
 }
 
 func parseModels(models []contract.ConfigurationModelEntry, at path) ([]providers.DraftModel, error) {

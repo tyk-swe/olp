@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
@@ -207,7 +207,7 @@ func TestRPCRequestIDsRoundTripWithoutConversion(t *testing.T) {
 func TestSharedSessionRejectsOtherIdentities(t *testing.T) {
 	issuer := "issuer"
 	binding := func(installation, project, individual, delegation string) sessions.Binding {
-		return sessions.BindingOf(keyauthority.Authority{ID: "key", InstallationID: installation, ProjectID: &project, WorkloadIssuerID: &issuer, WorkloadDigest: "workload", EndUserDigest: individual, DelegationTokenDigest: delegation})
+		return sessions.BindingOf(authority.Authority{ID: "key", InstallationID: installation, ProjectID: &project, WorkloadIssuerID: &issuer, WorkloadDigest: "workload", EndUserDigest: individual, DelegationTokenDigest: delegation})
 	}
 	owner := binding("installation", "project", "person", "delegation")
 	store, err := sessions.New(&sessionReplySource{}, "test")

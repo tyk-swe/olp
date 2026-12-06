@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/plugins"
-	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
+	"github.com/tyk-swe/olp/internal/plugins/index"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -87,13 +87,13 @@ func build(ctx context.Context, runtime *plugins.Runtime, dir string) (built, er
 	return built{module: module, manifest: manifest}, nil
 }
 
-func (b built) release(commit string, reviewed time.Time) pluginindex.Release {
+func (b built) release(commit string, reviewed time.Time) index.Release {
 	digest := sha256.Sum256(b.module)
 	var profiles []string
 	for _, profile := range b.manifest.Profiles {
 		profiles = append(profiles, profile.ID)
 	}
-	return pluginindex.Release{Version: b.manifest.Version, Digest: hex.EncodeToString(digest[:]), ABIVersion: abi.Version, SizeBytes: int64(len(b.module)),
+	return index.Release{Version: b.manifest.Version, Digest: hex.EncodeToString(digest[:]), ABIVersion: abi.Version, SizeBytes: int64(len(b.module)),
 		Origins: b.manifest.Origins, Profiles: profiles, Commit: commit, ReviewedAt: reviewed}
 }
 
@@ -114,10 +114,10 @@ func entries(ctx context.Context, runtime *plugins.Runtime, dirs []string, stdou
 			return err
 		}
 		entry := struct {
-			Name        string              `json:"name"`
-			Description string              `json:"description"`
-			Path        string              `json:"path"`
-			Release     pluginindex.Release `json:"release"`
+			Name        string        `json:"name"`
+			Description string        `json:"description"`
+			Path        string        `json:"path"`
+			Release     index.Release `json:"release"`
 		}{b.manifest.Name, b.manifest.Description, filepath.ToSlash(filepath.Clean(dir)), b.release(commit, time.Now().UTC().Truncate(time.Second))}
 		encoded, _ := json.MarshalIndent(entry, "", "  ")
 		if _, err := fmt.Fprintln(stdout, string(encoded)); err != nil {
@@ -128,7 +128,7 @@ func entries(ctx context.Context, runtime *plugins.Runtime, dirs []string, stdou
 }
 
 func check(ctx context.Context, runtime *plugins.Runtime, out string, stdout io.Writer) error {
-	signed, err := pluginindex.Embedded()
+	signed, err := index.Embedded()
 	if err != nil {
 		return err
 	}

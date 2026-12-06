@@ -13,11 +13,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/management/contract"
 )
 
 type Include = contract.CapturePolicyInclude
@@ -86,7 +86,7 @@ func (p Settings) validate() error {
 	if !distinct(p.Include, func(i Include) (Include, bool) { return i, i.Valid() }) {
 		return invalid("include must contain distinct input, output or tool_calls values")
 	}
-	if len(p.Redact) > guardrailpolicy.MaxEntries {
+	if len(p.Redact) > guardrail.MaxEntries {
 		return invalid("redact supports at most 128 local detectors")
 	}
 	if !distinct(p.Redact, func(name string) (string, bool) { return strings.ToLower(name), detectorName(name) }) {

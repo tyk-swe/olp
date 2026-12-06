@@ -17,11 +17,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources"
-	resourcesmanage "github.com/tyk-swe/olp/internal/resources/manage"
-	"github.com/tyk-swe/olp/internal/resources/retainedworker"
+	"github.com/tyk-swe/olp/internal/resources/admin"
+	retainedworker "github.com/tyk-swe/olp/internal/resources/worker"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -82,7 +82,7 @@ func testRetainedManagement(t *testing.T, fixture usageFixture, resource *resour
 	t.Helper()
 	ctx, pool := t.Context(), fixture.pool
 	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		resourcesmanage.New(server).Register(mux)
+		admin.New(server).Register(mux)
 	})
 	post := func(action, body string) (int, []byte) {
 		t.Helper()

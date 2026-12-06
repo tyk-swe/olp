@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 func TestEveryPublishedEventHasOneSpec(t *testing.T) {

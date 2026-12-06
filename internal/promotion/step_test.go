@@ -6,14 +6,14 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
 func TestWithFieldPrefixPrefixesKeyAuthorityProblems(t *testing.T) {
 	t.Parallel()
 	badCost := "-5"
-	_, err := (&keyauthority.BudgetPolicy{DailyCostLimit: &badCost}).Normalized()
+	_, err := (&authority.BudgetPolicy{DailyCostLimit: &badCost}).Normalized()
 	prefixed := promotion.WithFieldPrefix(err, "projects[0].budget")
 	got, known := httpkit.ProblemFor(prefixed)
 	if !known || got.Status != 422 || got.Code != "validation_failed" || got.Field != "projects[0].budget.daily_cost_limit" || got.Detail == "" {

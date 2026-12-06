@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 )
 
@@ -16,14 +16,14 @@ import (
 const ReauthInterval = 5 * time.Second
 
 type Gate struct {
-	auth    consumerauth.Authenticator
+	auth    consumer.Authenticator
 	pool    *concurrency.Pool
 	trusted []netip.Prefix
 	maxBody int64
 	now     func() time.Time
 }
 
-func NewGate(auth consumerauth.Authenticator, pool *concurrency.Pool, trusted []netip.Prefix, maxBody int64, now func() time.Time) *Gate {
+func NewGate(auth consumer.Authenticator, pool *concurrency.Pool, trusted []netip.Prefix, maxBody int64, now func() time.Time) *Gate {
 	return &Gate{auth: auth, pool: pool, trusted: trusted, maxBody: maxBody, now: now}
 }
 

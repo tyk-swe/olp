@@ -9,9 +9,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
-	"github.com/tyk-swe/olp/internal/domain/toolidentity"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
+
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -48,14 +48,14 @@ func approvalDigest(key *secrets.AuthKey, b ApprovalBinding) ([]byte, error) {
 	if b.RouteRevisionID != "" && !ids.Valid(b.RouteRevisionID) {
 		return nil, ErrApproval
 	}
-	if key == nil || !toolidentity.ValidAlias(b.ToolAlias) || b.MaxCost != "0" && !limits.ValidCostLimit(b.MaxCost) || !pricingpolicy.ValidCurrency(b.Currency) {
+	if key == nil || !ids.ValidToolAlias(b.ToolAlias) || b.MaxCost != "0" && !limits.ValidCostLimit(b.MaxCost) || !pricing.ValidCurrency(b.Currency) {
 		return nil, ErrApproval
 	}
 	data, _ := json.Marshal(b)
 	return key.Digest(secrets.ApprovalDigest, string(data)), nil
 }
 
-func CreateApprovalTx(ctx context.Context, tx pgx.Tx, key *secrets.AuthKey, a keyauthority.Authority, b ApprovalBinding, expires time.Time) (string, error) {
+func CreateApprovalTx(ctx context.Context, tx pgx.Tx, key *secrets.AuthKey, a authority.Authority, b ApprovalBinding, expires time.Time) (string, error) {
 	now := time.Now()
 	if a.ProjectID == nil || !a.AllowsResource("tools", b.ToolsetID, *a.ProjectID, now) {
 		return "", ErrApproval
@@ -88,7 +88,7 @@ func CreateApprovalTx(ctx context.Context, tx pgx.Tx, key *secrets.AuthKey, a ke
 // ConsumeApprovalTx must share a transaction with debits.MarkDispatchedTx.
 // The supplied authority must be freshly resolved by runtime; the database also
 // refuses revoked/expired principals and retired resources at consumption.
-func ConsumeApprovalTx(ctx context.Context, tx pgx.Tx, key *secrets.AuthKey, a keyauthority.Authority, id, dispatch string, b ApprovalBinding) error {
+func ConsumeApprovalTx(ctx context.Context, tx pgx.Tx, key *secrets.AuthKey, a authority.Authority, id, dispatch string, b ApprovalBinding) error {
 	if a.ProjectID == nil || !a.AllowsResource("tools", b.ToolsetID, *a.ProjectID, time.Now()) {
 		return ErrApproval
 	}

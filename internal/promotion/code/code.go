@@ -9,11 +9,11 @@ import (
 	"github.com/oapi-codegen/nullable"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/codemode/codeadmin"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/code/admin"
+	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/project"
@@ -46,9 +46,9 @@ type change struct {
 
 type resolution struct {
 	accounts []resolved[codeaccounts.Input]
-	pools    []resolved[codeadmin.PoolInput]
+	pools    []resolved[admin.PoolInput]
 	routes   []resolved[routeInput]
-	budgets  []resolved[codeadmin.BudgetInput]
+	budgets  []resolved[admin.BudgetInput]
 }
 
 func Parse(document *contract.ConfigurationCode, declared *contract.ConfigurationCodeBindings, names promotion.Names, deps provider.Deps) (Desired, error) {
@@ -232,7 +232,7 @@ func plan(ctx context.Context, q database.Queryer, desired Desired, deps provide
 	if err != nil {
 		return nil, err
 	}
-	pools, err := promotion.TryMap(r.pools, func(p resolved[codeadmin.PoolInput]) (change, error) { return poolChange(ctx, q, p) })
+	pools, err := promotion.TryMap(r.pools, func(p resolved[admin.PoolInput]) (change, error) { return poolChange(ctx, q, p) })
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +240,7 @@ func plan(ctx context.Context, q database.Queryer, desired Desired, deps provide
 	if err != nil {
 		return nil, err
 	}
-	budgets, err := promotion.TryMap(r.budgets, func(b resolved[codeadmin.BudgetInput]) (change, error) { return budgetChange(ctx, q, b) })
+	budgets, err := promotion.TryMap(r.budgets, func(b resolved[admin.BudgetInput]) (change, error) { return budgetChange(ctx, q, b) })
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,7 @@ func resolve(ctx context.Context, q database.Queryer, desired Desired, directory
 	if err != nil {
 		return resolution{}, err
 	}
-	pools, err := promotion.TryMap(desired.Code.Pools, func(p Pool) (resolved[codeadmin.PoolInput], error) {
+	pools, err := promotion.TryMap(desired.Code.Pools, func(p Pool) (resolved[admin.PoolInput], error) {
 		return resolvePool(ctx, q, p, desired, directory, destinations(accounts))
 	})
 	if err != nil {
@@ -265,7 +265,7 @@ func resolve(ctx context.Context, q database.Queryer, desired Desired, directory
 	if err != nil {
 		return resolution{}, err
 	}
-	budgets, err := promotion.TryMap(desired.Code.Budgets, func(b Budget) (resolved[codeadmin.BudgetInput], error) {
+	budgets, err := promotion.TryMap(desired.Code.Budgets, func(b Budget) (resolved[admin.BudgetInput], error) {
 		return resolveBudget(ctx, q, b, desired, directory, destinations(routes))
 	})
 	if err != nil {

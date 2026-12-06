@@ -14,8 +14,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
@@ -192,7 +192,7 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 			}
 		}
 	}
-	if (expectedModel == "" && !routeidentity.ValidSlug(model)) || (expectedModel != "" && model != expectedModel) {
+	if (expectedModel == "" && !ids.ValidRouteSlug(model)) || (expectedModel != "" && model != expectedModel) {
 		return nil, requestError("model", "model must name a published route slug")
 	}
 	if family.Operation() != "generation" && stream {

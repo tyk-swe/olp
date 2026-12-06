@@ -11,31 +11,31 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
-	"github.com/tyk-swe/olp/internal/connectors/cloudidentity"
+	"github.com/tyk-swe/olp/internal/connectors/cloud"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 var (
-	ErrAuthentication     = cloudidentity.ErrUnavailable
-	ErrCredentialRejected = cloudidentity.ErrRejected
+	ErrAuthentication     = cloud.ErrUnavailable
+	ErrCredentialRejected = cloud.ErrRejected
 )
 
 type Auth struct {
 	Signer Signer
-	cloud  *cloudidentity.Source
+	cloud  *cloud.Source
 }
 
 func NewAuth(policy *egress.Policy, getenv func(string) string) *Auth {
-	return newAuth(cloudidentity.Standard(policy, getenv))
+	return newAuth(cloud.Standard(policy, getenv))
 }
 
 func NewSigningAuth(policy *egress.Policy, getenv func(string) string, signer Signer) *Auth {
-	return &Auth{Signer: signer, cloud: cloudidentity.NewSource(cloudidentity.Standard(policy, getenv))}
+	return &Auth{Signer: signer, cloud: cloud.NewSource(cloud.Standard(policy, getenv))}
 }
 
-func newAuth(dependencies cloudidentity.Dependencies) *Auth {
-	return &Auth{cloud: cloudidentity.NewSource(dependencies)}
+func newAuth(dependencies cloud.Dependencies) *Auth {
+	return &Auth{cloud: cloud.NewSource(dependencies)}
 }
 
 func (a *Auth) Apply(ctx context.Context, req *http.Request, c Config, secret, body []byte) (egress.Sensitive, error) {
@@ -266,15 +266,15 @@ func sigV4Signature(authorization string) string {
 	return signature
 }
 
-func cacheKey(c Config, secret []byte) cloudidentity.Key {
+func cacheKey(c Config, secret []byte) cloud.Key {
 	return sha256.Sum256(append([]byte(string(c.Kind)+"\x00"+string(c.AuthMode)+"\x00"+c.CloudRegion+"\x00"+c.CloudProject+"\x00"+c.ProfileID+"\x00"+c.ProfileRevision+"\x00"+c.azureScope()+"\x00"), secret...))
 }
 
-func identityOf(c Config, storedMode AuthMode, secret []byte) cloudidentity.Credential {
+func identityOf(c Config, storedMode AuthMode, secret []byte) cloud.Credential {
 	if c.AuthMode == storedMode {
-		return cloudidentity.Stored(secret)
+		return cloud.Stored(secret)
 	}
-	return cloudidentity.Ambient()
+	return cloud.Ambient()
 }
 
 func (a *Auth) googleToken(ctx context.Context, c Config, secret []byte) (string, error) {

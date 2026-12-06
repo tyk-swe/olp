@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/mcp"
@@ -27,10 +27,10 @@ import (
 )
 
 type workflowRunStore interface {
-	Start(context.Context, keyauthority.Authority, string, string) (string, error)
-	Prepare(context.Context, keyauthority.Authority, debits.Intent, int, []limits.Owner) (debits.State, error)
-	Pause(context.Context, keyauthority.Authority, runs.WorkflowApprovalRequest, int) (string, error)
-	Continue(context.Context, keyauthority.Authority, string, json.RawMessage, map[string]json.RawMessage, int) (runs.WorkflowContinuation, error)
+	Start(context.Context, authority.Authority, string, string) (string, error)
+	Prepare(context.Context, authority.Authority, debits.Intent, int, []limits.Owner) (debits.State, error)
+	Pause(context.Context, authority.Authority, runs.WorkflowApprovalRequest, int) (string, error)
+	Continue(context.Context, authority.Authority, string, json.RawMessage, map[string]json.RawMessage, int) (runs.WorkflowContinuation, error)
 }
 
 type workflowTool = mcp.WorkflowTool
@@ -38,10 +38,10 @@ type workflowTool = mcp.WorkflowTool
 const workflowRecoveryToolName = "olp_recover_context"
 
 type workflowToolRunner interface {
-	Resolve(context.Context, keyauthority.Authority, *release.Release, []string) ([]workflowTool, error)
-	AuthorizeWorkflowTool(keyauthority.Authority, workflowTool) error
-	Call(context.Context, keyauthority.Authority, *release.Release, workflowTool, string, int, string, json.RawMessage) (json.RawMessage, error)
-	CallApproved(context.Context, keyauthority.Authority, *release.Release, workflowTool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error)
+	Resolve(context.Context, authority.Authority, *release.Release, []string) ([]workflowTool, error)
+	AuthorizeWorkflowTool(authority.Authority, workflowTool) error
+	Call(context.Context, authority.Authority, *release.Release, workflowTool, string, int, string, json.RawMessage) (json.RawMessage, error)
+	CallApproved(context.Context, authority.Authority, *release.Release, workflowTool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error)
 }
 
 type workflowEngineState struct {

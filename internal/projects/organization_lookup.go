@@ -5,18 +5,18 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type OrganizationBudget struct {
 	Name   string
-	Budget *keyauthority.BudgetPolicy
+	Budget *authority.BudgetPolicy
 }
 
 type LockedOrganization struct {
 	ID     string
-	Budget *keyauthority.BudgetPolicy
+	Budget *authority.BudgetPolicy
 }
 
 func ReadOrganizationBudgets(ctx context.Context, q database.Queryer) ([]OrganizationBudget, error) {

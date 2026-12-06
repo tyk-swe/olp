@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 const (
@@ -77,7 +77,7 @@ func (l *Ledger) Cap(snapshot *routing.Snapshot, slug string) {
 	}
 }
 
-func Inputs(t testing.TB, snapshot *routing.Snapshot, operations ...string) *routinginputs.Inputs {
+func Inputs(t testing.TB, snapshot *routing.Snapshot, operations ...string) *signals.Inputs {
 	t.Helper()
 	effective := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	prices := []rates.RoutingPrice{}
@@ -105,8 +105,8 @@ func Inputs(t testing.TB, snapshot *routing.Snapshot, operations ...string) *rou
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &routinginputs.Inputs{
+	return &signals.Inputs{
 		RefreshedAt: time.Now(), Prices: prices,
-		RateCards: []routinginputs.RoutingRateCard{{ID: cardID, Revisions: []rates.RoutingCardRevision{*revision}}},
+		RateCards: []signals.RoutingRateCard{{ID: cardID, Revisions: []rates.RoutingCardRevision{*revision}}},
 	}
 }

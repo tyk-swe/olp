@@ -4,15 +4,15 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/codemode"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 )
 
 func codePaidProvider(kind connectors.Kind, profile string) Provider {
 	return Provider{
 		ID: uuid.NewString(), RevisionID: uuid.NewString(), Name: "p", Enabled: true,
-		Identity: providerconfig.Identity[string]{
+		Identity: config.Identity[string]{
 			Kind: kind, Endpoint: "https://example.test/v1", AuthMode: "api_key",
 			ProfileID: profile, ProfileRevision: connectors.ProfileRevision,
 		},
@@ -25,7 +25,7 @@ func codePaidProvider(kind connectors.Kind, profile string) Provider {
 
 func TestCodePaidProtocolRefusesEnvelopedMessages(t *testing.T) {
 	t.Parallel()
-	if protocol, ok := CodePaidProtocol(codePaidProvider(connectors.KindAnthropic, "anthropic-messages"), "m"); !ok || protocol != codemode.ProtocolMessages {
+	if protocol, ok := CodePaidProtocol(codePaidProvider(connectors.KindAnthropic, "anthropic-messages"), "m"); !ok || protocol != code.ProtocolMessages {
 		t.Fatalf("direct anthropic provider: protocol=%q ok=%v", protocol, ok)
 	}
 	for _, tc := range []struct {

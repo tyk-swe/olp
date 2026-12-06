@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 // observePendingUsage keeps one provider-reported snapshot, never a tuple made

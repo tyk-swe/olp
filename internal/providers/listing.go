@@ -14,10 +14,10 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -43,8 +43,8 @@ func completeListingProvenance(cfg connection.Configuration, slot *slotRow, at t
 		return nil
 	}
 	return &routing.RevisionListing{
-		Endpoint:          providerconfig.Value(cfg.Endpoint),
-		APIVersion:        providerconfig.Value(cfg.APIVersion),
+		Endpoint:          config.Value(cfg.Endpoint),
+		APIVersion:        config.Value(cfg.APIVersion),
 		CredentialID:      *slot.CredentialID,
 		CredentialVersion: *slot.CredentialVersion,
 		ListedAt:          at,
@@ -177,7 +177,7 @@ type listingSnapshot struct {
 	cfg        connection.Configuration
 	scope      listingScope
 	credential []byte
-	reference  *secretstore.Reference
+	reference  *store.Reference
 }
 
 func (s *modelService) publishedListingTarget(ctx context.Context, p authz.Principal, id string) (probe.Target, *revisionRow, listingScope, error) {
@@ -197,7 +197,7 @@ func (s *modelService) publishedListingTarget(ctx context.Context, p authz.Princ
 			return listingSnapshot{}, err
 		}
 		cfg := revision.Configuration
-		contract, known := vendors.Lookup(providerconfig.Value(cfg.Options.VendorID))
+		contract, known := vendors.Lookup(config.Value(cfg.Options.VendorID))
 		if (known && !contract.Discovery) || cfg.Kind != connectors.KindAnthropic || cfg.AuthMode != connectors.AuthAPIKey || cfg.CredentialSource == "caller" {
 			return listingSnapshot{}, errListingUnsupported()
 		}
@@ -227,8 +227,8 @@ func (s *modelService) publishedListingTarget(ctx context.Context, p authz.Princ
 			return listingSnapshot{}, err
 		}
 		scope := listingScope{
-			endpoint:          providerconfig.Value(cfg.Endpoint),
-			apiVersion:        providerconfig.Value(cfg.APIVersion),
+			endpoint:          config.Value(cfg.Endpoint),
+			apiVersion:        config.Value(cfg.APIVersion),
 			credentialID:      *slot.CredentialID,
 			credentialVersion: *slot.CredentialVersion,
 		}

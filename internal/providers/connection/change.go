@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 )
 
 type Change struct {
@@ -47,7 +47,7 @@ func MoveCredentials(current, next Configuration) CredentialMove {
 	return CredentialMove{
 		Destination:   true,
 		GrantIdentity: current.Grant() && next.Grant() && current.credentialBoundary() == sameIdentity.credentialBoundary(),
-		Network:       current.credentialNetwork() != next.credentialNetwork() || providerconfig.Value(current.Endpoint) != providerconfig.Value(next.Endpoint),
+		Network:       current.credentialNetwork() != next.credentialNetwork() || config.Value(current.Endpoint) != config.Value(next.Endpoint),
 	}
 }
 

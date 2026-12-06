@@ -13,7 +13,7 @@ import (
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/release"
 )
@@ -111,7 +111,7 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		fail(w, request.ID, -32602, "Invalid parameters")
 		return
 	}
-	call := agents.Call{Authority: authority, Publication: revision, Revisions: snapshot.Snapshot().AgentPublications(), ReleaseID: releaseAffinity(snapshot), Version: version, Revalidate: func(ctx context.Context, pinned agentcontract.Revision) bool {
+	call := agents.Call{Authority: authority, Publication: revision, Revisions: snapshot.Snapshot().AgentPublications(), ReleaseID: releaseAffinity(snapshot), Version: version, Revalidate: func(ctx context.Context, pinned agent.Revision) bool {
 		return s.streamAuthorized(r.WithContext(ctx), authority, pinned)
 	}}
 	switch value := decoded.(type) {

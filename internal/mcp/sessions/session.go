@@ -5,9 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"time"
-
-	"github.com/tyk-swe/olp/internal/keyauthority"
 )
 
 const (

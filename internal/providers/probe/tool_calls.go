@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
 func (p *Prober) CertifyToolCalls(ctx context.Context, t Target, model string, stream bool) error {
@@ -20,7 +20,7 @@ func (p *Prober) CertifyToolCalls(ctx context.Context, t Target, model string, s
 	if err != nil {
 		return err
 	}
-	invocation, err := providerinvoke.Prepare(parsed, transport, model, false)
+	invocation, err := invoke.Prepare(parsed, transport, model, false)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func toolCallProbeRequest(transport connectors.Config, stream bool) (*wire.Reque
 	return protocols.Parse(wire.Chat, payload, "certification")
 }
 
-func toolCallProbeCompletion(body []byte, stream bool, invocation providerinvoke.Invocation, transport connectors.Config, parsed *wire.Request) (*wire.Completion, error) {
+func toolCallProbeCompletion(body []byte, stream bool, invocation invoke.Invocation, transport connectors.Config, parsed *wire.Request) (*wire.Completion, error) {
 	if !stream {
 		return protocols.DecodeRequest(invocation.Wire, parsed.Family, transport.UnwrapResponse(body), "certification", "", parsed)
 	}

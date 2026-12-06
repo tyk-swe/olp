@@ -8,7 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -16,7 +16,7 @@ import (
 )
 
 type draftRequest struct {
-	agentcontract.Draft
+	agent.Draft
 	Credential        json.RawMessage `json:"credential,omitempty"`
 	EntraClientSecret *string         `json:"entra_client_secret,omitempty"`
 }
@@ -52,7 +52,7 @@ func decodeChange(r *http.Request, kind, action string) (change, error) {
 		return change{input: json.RawMessage(`{}`)}, nil
 	}
 }
-func (s *Server) current(r *http.Request, tx pgx.Tx, p authz.Principal, kind, action string, input change) (*agentcontract.Publication, error) {
+func (s *Server) current(r *http.Request, tx pgx.Tx, p authz.Principal, kind, action string, input change) (*agent.Publication, error) {
 	if action == "create" {
 		return nil, s.access.RequireProject(r.Context(), tx, p, &input.draft.ProjectID)
 	}
@@ -69,36 +69,36 @@ func (s *Server) current(r *http.Request, tx pgx.Tx, p authz.Principal, kind, ac
 	}
 	return current, nil
 }
-func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *agentcontract.Publication, kind, action string, input change) (agentcontract.Publication, error) {
+func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *agent.Publication, kind, action string, input change) (agent.Publication, error) {
 	switch action {
 	case "create", "update":
 		credentialID, err := s.credential(r.Context(), tx, current, input.draft.Draft, input.draft.Credential, input.draft.EntraClientSecret)
 		if err != nil {
-			return agentcontract.Publication{}, err
+			return agent.Publication{}, err
 		}
 		draft := WithCredential(input.draft.Draft, credentialID)
 		if err := AuthorizeTrustChange(p, current, draft); err != nil {
-			return agentcontract.Publication{}, err
+			return agent.Publication{}, err
 		}
 		return SaveDraft(r.Context(), tx, p.UserID(), current, kind, draft, s.egress)
 	case "publish":
 		return Publish(r.Context(), tx, p.UserID(), *current)
 	case "retire", "label":
-		next := agentcontract.Publication{ID: current.ID, Kind: current.Kind, ProjectID: current.ProjectID, Name: current.Name, ETag: ids.New(), Draft: current.Draft, RevisionID: current.RevisionID, Retired: action == "retire"}
+		next := agent.Publication{ID: current.ID, Kind: current.Kind, ProjectID: current.ProjectID, Name: current.Name, ETag: ids.New(), Draft: current.Draft, RevisionID: current.RevisionID, Retired: action == "retire"}
 		if action == "label" {
 			if err := SetLabel(r.Context(), tx, next, r.PathValue("label"), input.label.RevisionID, next.ETag); err != nil {
-				return agentcontract.Publication{}, err
+				return agent.Publication{}, err
 			}
 		}
 		_, err := tx.Exec(r.Context(), `UPDATE olp.agent_publications SET retired=$2,etag=$3 WHERE id=$1`, next.ID, next.Retired, next.ETag)
 		return next, err
 	default:
-		return agentcontract.Publication{}, problem.Invalid("action", "Unknown publication action.")
+		return agent.Publication{}, problem.Invalid("action", "Unknown publication action.")
 	}
 }
 func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 	input := change{input: json.RawMessage(`{}`)}
-	preflight, replay, err := access.Preflight(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agentcontract.Publication, error) {
+	preflight, replay, err := access.Preflight(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
 		current, err := s.current(r, tx, principal, "agent", "publish", input)
 		if err != nil {
 			return nil, err
@@ -123,9 +123,9 @@ func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 	if preflight.Draft.Agent == nil || s.validateAgent == nil || s.validateAgent(r.Context(), *preflight.Draft.Agent) != nil {
 		return httpkit.Reply{}, problem.Invalid("agent", "The pinned agent card must declare the configured protocol and JSON-RPC endpoint.")
 	}
-	return access.Mutate(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agentcontract.Publication, error) {
+	return access.Mutate(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
 		return s.current(r, tx, principal, "agent", "publish", input)
-	}, func(tx pgx.Tx, principal authz.Principal, current *agentcontract.Publication) (httpkit.Reply, access.Event, error) {
+	}, func(tx pgx.Tx, principal authz.Principal, current *agent.Publication) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -156,9 +156,9 @@ func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agentcontract.Publication, error) {
+	return access.Mutate(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
 		return s.current(r, tx, principal, kind, action, input)
-	}, func(tx pgx.Tx, principal authz.Principal, current *agentcontract.Publication) (httpkit.Reply, access.Event, error) {
+	}, func(tx pgx.Tx, principal authz.Principal, current *agent.Publication) (httpkit.Reply, access.Event, error) {
 		if current != nil {
 			if err := httpkit.Match(r, current.ETag); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
@@ -187,7 +187,7 @@ func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, err
 		return publicationReply(next, action), access.Event{Action: kind + "." + action, Resource: kind, ID: next.ID, Project: &next.ProjectID}, nil
 	})
 }
-func publicationReply(publication agentcontract.Publication, action string) httpkit.Reply {
+func publicationReply(publication agent.Publication, action string) httpkit.Reply {
 	if action == "retire" {
 		return httpkit.Reply{Status: http.StatusNoContent}
 	}

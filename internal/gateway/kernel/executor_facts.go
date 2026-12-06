@@ -11,10 +11,10 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/upstream"
 	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // attemptState tracks why an attempt context ended and what the attempt
@@ -101,7 +101,7 @@ func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal 
 	return fact
 }
 
-func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, startedAt time.Time, inputs *routinginputs.Inputs, pinned ...*routing.Provider) events.AttemptFact {
+func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, startedAt time.Time, inputs *signals.Inputs, pinned ...*routing.Provider) events.AttemptFact {
 	fact := events.AttemptFact{
 		Prompt:   x.prompt,
 		Strategy: a.Strategy, PolicyDigest: a.PolicyDigest, VendorID: a.VendorID, Price: a.Price,

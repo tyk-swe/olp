@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -21,7 +21,7 @@ var (
 )
 
 type ResolvedPin struct {
-	Invocation providerinvoke.Target
+	Invocation invoke.Target
 	Route      routing.Route
 	Target     routing.Target
 }
@@ -56,7 +56,7 @@ func resolvePin(ctx context.Context, query secrets.RowQuerier, res *Resource, op
 		return ResolvedPin{}, err
 	}
 	return ResolvedPin{
-		Invocation: providerinvoke.Target{Provider: provider, Slot: selected, Model: target.ProviderModel},
+		Invocation: invoke.Target{Provider: provider, Slot: selected, Model: target.ProviderModel},
 		Route:      route,
 		Target:     target,
 	}, nil

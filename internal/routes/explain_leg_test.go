@@ -9,10 +9,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
@@ -32,14 +32,14 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		route := routing.Route{ID: routeID, RoutingID: routeID, Slug: "byok", MaxAttempts: 2, OverallTimeout: 3000, Operations: []string{"generation"},
 			Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed}, Behavior: routing.Behavior{CallerCostExempt: exempt}, Targets: []routing.Target{target(cheap, 1), target(dear, 1000)}}
 		snapshot := &routing.Snapshot{Routes: map[string]routing.Route{route.Slug: route}, Providers: map[string]routing.Provider{
-			cheap: {ID: cheap, Enabled: true, Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", CredentialSource: "caller"}, Capabilities: capabilities, Slots: slots},
-			dear:  {ID: dear, Enabled: true, Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", CredentialSource: "caller"}, Capabilities: capabilities, Slots: slots},
+			cheap: {ID: cheap, Enabled: true, Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", CredentialSource: "caller"}, Capabilities: capabilities, Slots: slots},
+			dear:  {ID: dear, Enabled: true, Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", CredentialSource: "caller"}, Capabilities: capabilities, Slots: slots},
 		}}
 		price := func(provider, input, output string) rates.RoutingPrice {
 			return *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &provider, ProviderKind: "openai", Model: "fixture-model", Operation: "generation",
 				InputPerMillion: &input, OutputPerMillion: &output, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
 		}
-		inputs := &routinginputs.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}}
+		inputs := &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}}
 		input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Seed: "seed",
 			Preferences: &routing.Preferences{Strategy: &strategy}, EstimatedInputTokens: new(int64(10000)), MaxOutputTokens: new(int64(1000))}
 		demand, err := tokenDemand(input.EstimatedInputTokens, input.MaxOutputTokens)

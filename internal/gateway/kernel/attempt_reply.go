@@ -10,9 +10,9 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/upstream"
 )
 
 func (run attemptRun) read(sent attemptSent) (attemptReply, error) {
@@ -110,7 +110,7 @@ func (run attemptRun) inspect(sent attemptSent, reply attemptReply, received err
 	fact, tooLarge := run.recordCompletion(sent.plan, reply)
 	recorded := attemptReply{fact: fact, completion: reply.completion, committed: reply.committed}
 	if tooLarge {
-		return recorded, providerinvoke.ErrResponseTooLarge
+		return recorded, invoke.ErrResponseTooLarge
 	}
 	return recorded, err
 }
@@ -169,7 +169,7 @@ func (run attemptRun) failed(reply attemptReply, status int, err error) (attempt
 	case errors.As(err, &violation):
 		f.contractCode = "fidelity_protocol_violation"
 		return reply, ended(ClassProtocol, f)
-	case errors.Is(err, providerinvoke.ErrResponseTooLarge):
+	case errors.Is(err, invoke.ErrResponseTooLarge):
 		return reply, ended(ClassProtocol, f)
 	case errors.Is(err, wire.ErrAggregateTooLarge):
 		f.aggregateTooLarge = true

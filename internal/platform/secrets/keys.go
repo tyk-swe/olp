@@ -22,7 +22,7 @@ import (
 	"sync"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"golang.org/x/sys/unix"
 )
 
@@ -89,7 +89,7 @@ type KeyRing struct {
 func (k *KeyRing) String() string { return "KeyRing([REDACTED])" }
 
 type KeyUnwrapper interface {
-	Unwrap(context.Context, secretstore.WrappedKey) ([]byte, error)
+	Unwrap(context.Context, store.WrappedKey) ([]byte, error)
 }
 
 func LoadRingWithUnwrapper(ctx context.Context, path string, unwrapper KeyUnwrapper) (*KeyRing, error) {
@@ -105,9 +105,9 @@ func ParseRingWithUnwrapper(ctx context.Context, data []byte, unwrapper KeyUnwra
 	var doc struct {
 		Active int `json:"active_version"`
 		Keys   []struct {
-			Version int                     `json:"version"`
-			Key     *string                 `json:"key,omitempty"`
-			Wrapped *secretstore.WrappedKey `json:"wrapped,omitempty"`
+			Version int               `json:"version"`
+			Key     *string           `json:"key,omitempty"`
+			Wrapped *store.WrappedKey `json:"wrapped,omitempty"`
 		} `json:"keys"`
 	}
 	if oif.DecodeStrict(data, &doc) != nil || doc.Active < 1 || len(doc.Keys) < 1 || len(doc.Keys) > 32 {

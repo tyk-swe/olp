@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -270,7 +270,7 @@ func (s *Store) getByUpstream(ctx context.Context, query secrets.RowQuerier, ide
 		AND credential_id IS NOT DISTINCT FROM $9::uuid AND upstream_id=$10
 		AND (NOT $12::boolean OR parent_id IS NOT DISTINCT FROM $11::uuid)` + choice.clause
 	args := slices.Concat([]any{identity.Kind, identity.APIKeyID, identity.ProviderID, identity.ProviderRevisionID,
-		identity.RouteSlug, identity.RouteRevisionID, identity.TargetID, identity.SlotID, identity.CredentialID, identity.UpstreamID, identity.ParentID, slices.Contains(retainedapi.Kinds(), identity.Kind)}, choice.args)
+		identity.RouteSlug, identity.RouteRevisionID, identity.TargetID, identity.SlotID, identity.CredentialID, identity.UpstreamID, identity.ParentID, slices.Contains(retained.Kinds(), identity.Kind)}, choice.args)
 	r, err := scan(query.QueryRow(ctx, statement, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

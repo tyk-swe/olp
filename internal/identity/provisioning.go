@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
 )
 
 type provisionInput struct {
@@ -58,7 +57,7 @@ func parseProvisionInput(r *http.Request) (provisionInput, error) {
 	if err != nil {
 		return provisionInput{}, err
 	}
-	if err := textfield.Validate("display_name", raw.DisplayName, 100); err != nil {
+	if err := problem.ValidateText("display_name", raw.DisplayName, 100); err != nil {
 		return provisionInput{}, err
 	}
 	if !authz.ValidRole(raw.Role) {

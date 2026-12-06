@@ -13,10 +13,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/anthropicbeta"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -30,7 +29,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
 	x.guard.input = prepared.guardrailSegments
-	reader := providerinvoke.NewResponseReader(prepared.config, prepared.wire, x.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
+	reader := invoke.NewResponseReader(prepared.config, prepared.wire, x.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
 	responseRequest, err := wire.NewRequest(prepared.wire, x.generation.parsed.Route, reader.Streaming(), prepared.document)
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
@@ -91,7 +90,7 @@ func (run attemptRun) sendingConfig(plan attemptPlan) connectors.Config {
 	if plan.contract != nil {
 		return plan.config
 	}
-	return anthropicbeta.Forward(run.x.generation.parsed.Family, plan.format, run.x.semanticHeaders, plan.config)
+	return anthropicBetaForward(run.x.generation.parsed.Family, plan.format, run.x.semanticHeaders, plan.config)
 }
 
 func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, req *http.Request) *attemptEnd {

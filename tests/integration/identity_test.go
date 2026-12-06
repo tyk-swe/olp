@@ -32,7 +32,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/settings"
+	"github.com/tyk-swe/olp/internal/projects/settings"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 

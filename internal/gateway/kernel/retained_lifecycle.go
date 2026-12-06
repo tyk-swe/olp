@@ -5,20 +5,20 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 type RetainedDispatchRequest struct {
 	Call        *Call
 	Pin         *Pin
-	Endpoint    retainedapi.Endpoint
+	Endpoint    retained.Endpoint
 	Resource    *resources.Resource
 	Parent      *resources.Resource
 	URL         string
@@ -28,7 +28,7 @@ type RetainedDispatchRequest struct {
 	Fail        func(*fault.Error)
 }
 
-func (s *Server) RetainedPayloadDigest(endpoint retainedapi.Endpoint, slug string, payload []byte) ([]byte, *fault.Error) {
+func (s *Server) RetainedPayloadDigest(endpoint retained.Endpoint, slug string, payload []byte) ([]byte, *fault.Error) {
 	digester := s.deps.Digester
 	if digester == nil {
 		return nil, fault.ServerError(503, "authority_unavailable", "Resource submission identity is unavailable.")
@@ -36,7 +36,7 @@ func (s *Server) RetainedPayloadDigest(endpoint retainedapi.Endpoint, slug strin
 	return digester.Digest(secrets.RetainedSubmissionDigest, endpoint.Operation+"\x00"+endpoint.Kind+"\x00"+slug+"\x00"+string(payload)), nil
 }
 
-func (s *Server) RetainedSubmissionDigest(endpoint retainedapi.Endpoint, slug string, body []byte) ([]byte, *fault.Error) {
+func (s *Server) RetainedSubmissionDigest(endpoint retained.Endpoint, slug string, body []byte) ([]byte, *fault.Error) {
 	normalized, err := httpwire.NormalizeJSON(body)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
@@ -120,7 +120,7 @@ func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *f
 	if x.routingInputs == nil && s.deps.Runtime != nil {
 		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
-	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt) > routinginputs.PerformanceMaxAge {
+	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt) > signals.PerformanceMaxAge {
 		return fault.ServerError(http.StatusServiceUnavailable, "pricing_unavailable", "Current resource pricing is unavailable; retry shortly.")
 	}
 	if p.attempt.Price == nil {

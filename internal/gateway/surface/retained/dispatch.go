@@ -7,17 +7,17 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
 type retainedExchange struct {
 	surface  surface
 	x        *kernel.Call
-	endpoint retainedapi.Endpoint
+	endpoint retained.Endpoint
 	resource *resources.Resource
 	parent   *resources.Resource
 	fence    *resources.Lifecycle
@@ -30,7 +30,7 @@ type retainedAnswer struct {
 	commit       context.Context
 	parsed       oif.Document
 	parseErr     error
-	rewrite      retainedapi.PreparedRewrite
+	rewrite      retained.PreparedRewrite
 	referenceErr error
 }
 
@@ -146,11 +146,11 @@ func (c retainedExchange) document(native *kernel.PinnedResponse, body []byte) [
 	return body
 }
 
-func (c retainedExchange) references(parsed oif.Document, parseErr error) (retainedapi.PreparedRewrite, error) {
-	var rewrite retainedapi.PreparedRewrite
+func (c retainedExchange) references(parsed oif.Document, parseErr error) (retained.PreparedRewrite, error) {
+	var rewrite retained.PreparedRewrite
 	var referenceErr error
 	if parseErr == nil && parsed.Root().Kind() == oif.Object {
-		rewrite, referenceErr = retainedapi.PrepareRewrite(parsed, responseRefs(c.endpoint, parsed))
+		rewrite, referenceErr = retained.PrepareRewrite(parsed, responseRefs(c.endpoint, parsed))
 	}
 	if c.endpoint.Action == "delete" && !deleteIdentityMatches(c.endpoint, parsed, c.resource, c.parent) {
 		return rewrite, resources.ErrContract
@@ -312,7 +312,7 @@ func (c retainedExchange) project(ctx context.Context, a retainedAnswer, resourc
 	return nil, projectionError(a.native.Exchange, projectErr)
 }
 
-func deleteIdentityMatches(e retainedapi.Endpoint, document oif.Document, resource, parent *resources.Resource) bool {
+func deleteIdentityMatches(e retained.Endpoint, document oif.Document, resource, parent *resources.Resource) bool {
 	identity, present := document.Root().Lookup(e.Identity)
 	if !present {
 		return true
@@ -325,7 +325,7 @@ func deleteIdentityMatches(e retainedapi.Endpoint, document oif.Document, resour
 	return valid && expected != nil && id == expected.UpstreamID
 }
 
-func (s surface) persistResult(ctx context.Context, r *resources.Resource, e retainedapi.Endpoint, source oif.Document) error {
+func (s surface) persistResult(ctx context.Context, r *resources.Resource, e retained.Endpoint, source oif.Document) error {
 	if r == nil || e.Action == "list" || e.Action == "delete" {
 		return nil
 	}

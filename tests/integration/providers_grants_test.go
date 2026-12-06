@@ -24,15 +24,15 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/grants"
-	"github.com/tyk-swe/olp/internal/grants/personal"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	secretstore "github.com/tyk-swe/olp/internal/platform/secrets/store"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers"
+	grants2 "github.com/tyk-swe/olp/internal/providers/grants"
+	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/plugin/abi"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -329,7 +329,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	claimDevice := func(t *testing.T, intervalSeconds int64) grants.Enrollment {
+	claimDevice := func(t *testing.T, intervalSeconds int64) grants2.Enrollment {
 		t.Helper()
 		id := uuid.NewString()
 		expires := time.Now().Add(10 * time.Minute)
@@ -346,7 +346,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 			id, providerID, slotID, env.ownerID, expires, intervalSeconds); err != nil {
 			t.Fatal(err)
 		}
-		claimed, standing, err := grants.Watch(ctx, tx, env.client.security.store, providerID, id, env.ownerID)
+		claimed, standing, err := grants2.Watch(ctx, tx, env.client.security.store, providerID, id, env.ownerID)
 		if err != nil || claimed == nil {
 			t.Fatalf("Watch claimed=%v standing=%+v err=%v", claimed, standing, err)
 		}
@@ -356,7 +356,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		return *claimed
 	}
 
-	settle := func(t *testing.T, enrollment grants.Enrollment, failed error, interrupted bool) (grants.Standing, error) {
+	settle := func(t *testing.T, enrollment grants2.Enrollment, failed error, interrupted bool) (grants2.Standing, error) {
 		t.Helper()
 		tx, err := env.pool.Begin(ctx)
 		if err != nil {
@@ -396,7 +396,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Settle error: %v", err)
 		}
-		if standing.Status != grants.Pending || standing.Interval != 10*time.Second || standing.Ended || standing.Failure != nil {
+		if standing.Status != grants2.Pending || standing.Interval != 10*time.Second || standing.Ended || standing.Failure != nil {
 			t.Fatalf("standing = %+v, want pending 10s", standing)
 		}
 		state := readState(t, enrollment.ID)
@@ -411,7 +411,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Settle error: %v", err)
 		}
-		if standing.Status != grants.Pending || standing.Interval != 15*time.Second || standing.Ended || standing.Failure != nil {
+		if standing.Status != grants2.Pending || standing.Interval != 15*time.Second || standing.Ended || standing.Failure != nil {
 			t.Fatalf("standing = %+v, want pending 15s", standing)
 		}
 		state := readState(t, enrollment.ID)
@@ -426,7 +426,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Settle error: %v", err)
 		}
-		if standing.Status != grants.Pending || standing.Interval != 10*time.Second || standing.Ended || standing.Failure != nil {
+		if standing.Status != grants2.Pending || standing.Interval != 10*time.Second || standing.Ended || standing.Failure != nil {
 			t.Fatalf("standing = %+v, want pending 10s", standing)
 		}
 		state := readState(t, enrollment.ID)
@@ -441,7 +441,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Settle error: %v", err)
 		}
-		if standing.Status != grants.Denied || !standing.Ended || standing.Failure != nil {
+		if standing.Status != grants2.Denied || !standing.Ended || standing.Failure != nil {
 			t.Fatalf("standing = %+v, want denied ended", standing)
 		}
 		state := readState(t, enrollment.ID)
@@ -456,7 +456,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Settle error: %v", err)
 		}
-		if standing.Status != grants.Expired || !standing.Ended || standing.Failure != nil {
+		if standing.Status != grants2.Expired || !standing.Ended || standing.Failure != nil {
 			t.Fatalf("standing = %+v, want expired ended", standing)
 		}
 		state := readState(t, enrollment.ID)
@@ -507,7 +507,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 			t.Fatal(err)
 		}
 		standing, err := enrollment.Settle(ctx, tx, &abi.Error{Code: abi.CodeAccessDenied}, false)
-		if err != nil || standing.Status != grants.Denied {
+		if err != nil || standing.Status != grants2.Denied {
 			_ = tx.Rollback(ctx)
 			t.Fatalf("Settle = (%+v, %v), want denied", standing, err)
 		}
@@ -526,7 +526,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := grants.Cancel(ctx, cancelTx, providerID, enrollment.ID, env.ownerID); err != nil {
+		if err := grants2.Cancel(ctx, cancelTx, providerID, enrollment.ID, env.ownerID); err != nil {
 			_ = cancelTx.Rollback(ctx)
 			t.Fatal(err)
 		}
@@ -534,7 +534,7 @@ func TestGrantEnrollmentSettlePersistsStandingAndSecretState(t *testing.T) {
 			t.Fatal(err)
 		}
 		standing, err := settle(t, enrollment, &abi.Error{Code: abi.CodeAccessDenied}, false)
-		if !errors.Is(err, pgx.ErrNoRows) || standing != (grants.Standing{}) {
+		if !errors.Is(err, pgx.ErrNoRows) || standing != (grants2.Standing{}) {
 			t.Fatalf("Settle after cancel = (%+v, %v), want (zero, pgx.ErrNoRows)", standing, err)
 		}
 	})
@@ -613,7 +613,7 @@ func TestPersonalDeviceEnrollmentRetriesClientSetup(t *testing.T) {
 		t.Fatalf("the completed enrollment kept %d session secrets", sessions)
 	}
 	mustExec(t, pool, "UPDATE olp.mcp_user_grants SET expires_at=now()-interval '1 second'")
-	refreshed, err := store.Resolve(ctx, keyauthority.Authority{ID: fixture.keyID, ProjectID: &fixture.projectID},
+	refreshed, err := store.Resolve(ctx, authority.Authority{ID: fixture.keyID, ProjectID: &fixture.projectID},
 		routing.MCPToolsetTool{ServerID: binding.ServerID, Endpoint: binding.Endpoint, OAuth: &binding.OAuth})
 	if err != nil || string(refreshed) != "test-access-token-2" {
 		t.Fatalf("refresh = %q, error = %v, want the second access token", refreshed, err)
@@ -669,7 +669,7 @@ func TestEndingAGrantEnrollmentDiscardsOnlyItsSessionSecret(t *testing.T) {
 			id, providerEndpoint, env.ownerID)
 		return id
 	}
-	enroll := func(t *testing.T, providerID string) grants.Enrollment {
+	enroll := func(t *testing.T, providerID string) grants2.Enrollment {
 		t.Helper()
 		id, slotID := uuid.NewString(), uuid.NewString()
 		mustExec(t, env.pool, `INSERT INTO olp.provider_slots(id,provider_id,is_default,position,name,enabled,priority,weight,restrictions,limits)
@@ -685,21 +685,21 @@ func TestEndingAGrantEnrollmentDiscardsOnlyItsSessionSecret(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return grants.Enrollment{ID: id, ProviderID: providerID, SlotID: slotID, StartedBy: env.ownerID}
+		return grants2.Enrollment{ID: id, ProviderID: providerID, SlotID: slotID, StartedBy: env.ownerID}
 	}
 	endings := []struct {
 		name         string
 		endsProvider bool
-		end          func(*testing.T, pgx.Tx, grants.Enrollment) error
+		end          func(*testing.T, pgx.Tx, grants2.Enrollment) error
 	}{
-		{name: "claim", end: func(_ *testing.T, tx pgx.Tx, e grants.Enrollment) error {
-			_, err := grants.Claim(ctx, tx, env.client.security.store, e.ProviderID, e.ID, env.ownerID)
+		{name: "claim", end: func(_ *testing.T, tx pgx.Tx, e grants2.Enrollment) error {
+			_, err := grants2.Claim(ctx, tx, env.client.security.store, e.ProviderID, e.ID, env.ownerID)
 			return err
 		}},
-		{name: "cancellation", end: func(_ *testing.T, tx pgx.Tx, e grants.Enrollment) error {
-			return grants.Cancel(ctx, tx, e.ProviderID, e.ID, env.ownerID)
+		{name: "cancellation", end: func(_ *testing.T, tx pgx.Tx, e grants2.Enrollment) error {
+			return grants2.Cancel(ctx, tx, e.ProviderID, e.ID, env.ownerID)
 		}},
-		{name: "completion", end: func(t *testing.T, tx pgx.Tx, e grants.Enrollment) error {
+		{name: "completion", end: func(t *testing.T, tx pgx.Tx, e grants2.Enrollment) error {
 			credentialID := uuid.NewString()
 			if _, err := tx.Exec(ctx, `INSERT INTO olp.provider_credentials(id,provider_id,version) VALUES($1,$2,1)`, credentialID, e.ProviderID); err != nil {
 				return err
@@ -709,11 +709,11 @@ func TestEndingAGrantEnrollmentDiscardsOnlyItsSessionSecret(t *testing.T) {
 			}
 			return e.Complete(ctx, tx, credentialID)
 		}},
-		{name: "slot removal", end: func(_ *testing.T, tx pgx.Tx, e grants.Enrollment) error {
-			return grants.DiscardSlotEnrollments(ctx, tx, e.ProviderID, e.SlotID)
+		{name: "slot removal", end: func(_ *testing.T, tx pgx.Tx, e grants2.Enrollment) error {
+			return grants2.DiscardSlotEnrollments(ctx, tx, e.ProviderID, e.SlotID)
 		}},
-		{name: "provider removal", endsProvider: true, end: func(_ *testing.T, tx pgx.Tx, e grants.Enrollment) error {
-			return grants.DiscardProvider(ctx, tx, e.ProviderID)
+		{name: "provider removal", endsProvider: true, end: func(_ *testing.T, tx pgx.Tx, e grants2.Enrollment) error {
+			return grants2.DiscardProvider(ctx, tx, e.ProviderID)
 		}},
 	}
 	for _, ending := range endings {
@@ -752,15 +752,15 @@ func TestRevokingAndRetiringAGrantDiscardItsRefreshToken(t *testing.T) {
 	mustExec(t, env.pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'unused-grants','openai_compatible','draft',$2,$1,$1,$3)`,
 		providerID, providerEndpoint, env.ownerID)
 	revoked, unused := seedRefreshGrant(t, env.pool, providerID, 1), seedRefreshGrant(t, env.pool, providerID, 2)
-	if err := pgx.BeginFunc(ctx, env.pool, func(tx pgx.Tx) error { return grants.Revoke(ctx, tx, revoked.credential) }); err != nil {
+	if err := pgx.BeginFunc(ctx, env.pool, func(tx pgx.Tx) error { return grants2.Revoke(ctx, tx, revoked.credential) }); err != nil {
 		t.Fatal(err)
 	}
 	if secretStored(t, env.pool, revoked.token) || !secretStored(t, env.pool, unused.token) {
 		t.Fatal("revoking a grant must discard its refresh token and no other")
 	}
-	refresher := &grants.Refresher{Pool: env.pool, Keys: env.client.security.store.Keys, Installation: env.client.security.store.Installation,
+	refresher := &grants2.Refresher{Pool: env.pool, Keys: env.client.security.store.Keys, Installation: env.client.security.store.Installation,
 		Plugins: plugins.NewHost(nil, env.pool), Egress: &egress.Policy{}, Log: slog.New(slog.DiscardHandler)}
-	if outcome, progress := refresher.Pass(ctx); outcome != workerhealth.OutcomeSuccess || !progress {
+	if outcome, progress := refresher.Pass(ctx); outcome != worker.OutcomeSuccess || !progress {
 		t.Fatalf("retirement pass = %v, progress = %t", outcome, progress)
 	}
 	if secretStored(t, env.pool, unused.token) {
@@ -788,7 +788,7 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	exec(`INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'uninstall-fixture','openai_compatible','draft',$2,$3,$3,$4)`,
 		providerID, providerEndpoint, uuid.NewString(), ownerID)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server, security managementSecurity) {
-		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, pool), nil, grants.RetireByPlugin).Register(mux)
+		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, pool), nil, grants2.RetireByPlugin).Register(mux)
 	})
 	removed, kept, unused := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	etag := uuid.NewString()

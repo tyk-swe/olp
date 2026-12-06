@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type fakeAuth struct {

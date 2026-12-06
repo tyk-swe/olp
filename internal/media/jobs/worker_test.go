@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/media/transport"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 func TestScheduleBackoffAndTerminal(t *testing.T) {

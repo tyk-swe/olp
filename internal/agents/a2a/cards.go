@@ -12,13 +12,13 @@ import (
 	"time"
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 const maxCardBytes = 1 << 20
 
-func loadCard(ctx context.Context, policy *egress.Policy, definition agentcontract.Definition, credential []byte) (protocol.AgentCard, error) {
+func loadCard(ctx context.Context, policy *egress.Policy, definition agent.Definition, credential []byte) (protocol.AgentCard, error) {
 	if policy == nil {
 		return protocol.AgentCard{}, errors.New("egress unavailable")
 	}
@@ -69,12 +69,12 @@ func cardBindingMatches(binding *protocol.AgentInterface) bool {
 	return binding.ProtocolBinding == protocol.TransportProtocolJSONRPC && binding.ProtocolVersion == protocol.Version
 }
 
-func (s *Peers) ValidateCard(ctx context.Context, definition agentcontract.Definition) error {
+func (s *Peers) ValidateCard(ctx context.Context, definition agent.Definition) error {
 	_, err := s.Card(ctx, definition)
 	return err
 }
 
-func ValidateCard(ctx context.Context, policy *egress.Policy, definition agentcontract.Definition, credential []byte) error {
+func ValidateCard(ctx context.Context, policy *egress.Policy, definition agent.Definition, credential []byte) error {
 	_, err := loadCard(ctx, policy, definition, credential)
 	return err
 }

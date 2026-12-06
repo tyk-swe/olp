@@ -6,13 +6,13 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/contracts/duplex"
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
-	"github.com/tyk-swe/olp/internal/contracts/media"
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/media"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -96,21 +96,21 @@ func (v *View) Providers() iter.Seq2[string, Provider] {
 }
 func (v *View) InstallationPolicy() *Policy { return v.snapshot.InstallationPolicy.Clone() }
 func (v *View) KeyPolicy(id string) *Policy { return v.snapshot.KeyPolicies[id].Clone() }
-func (v *View) AgentPublications() []agentcontract.Revision {
-	return slices.Collect(func(yield func(agentcontract.Revision) bool) {
+func (v *View) AgentPublications() []agent.Revision {
+	return slices.Collect(func(yield func(agent.Revision) bool) {
 		for _, revision := range v.snapshot.AgentPublications {
-			if !yield(agentcontract.CloneRevision(revision)) {
+			if !yield(agent.CloneRevision(revision)) {
 				return
 			}
 		}
 	})
 }
-func (v *View) FindCodeRoute(slug string) (codemode.Route, bool) {
+func (v *View) FindCodeRoute(slug string) (code.Route, bool) {
 	route, ok := v.snapshot.CodeRoutes[slug]
 	return cloneCodeRoute(route), ok
 }
-func (v *View) CodeRoutes() iter.Seq2[string, codemode.Route] {
-	return func(yield func(string, codemode.Route) bool) {
+func (v *View) CodeRoutes() iter.Seq2[string, code.Route] {
+	return func(yield func(string, code.Route) bool) {
 		for slug, route := range v.snapshot.CodeRoutes {
 			if !yield(slug, cloneCodeRoute(route)) {
 				return
@@ -122,7 +122,7 @@ func (v *View) FindCodePaidConnection(id string) (Provider, bool) {
 	provider, ok := v.snapshot.CodePaidConnections[id]
 	return cloneProvider(provider), ok
 }
-func (v *View) CodeConnection(route codemode.Route, providerID string) (Configuration, bool) {
+func (v *View) CodeConnection(route code.Route, providerID string) (Configuration, bool) {
 	configuration, ok := v.snapshot.CodeConnection(route, providerID)
 	return configuration.Clone(), ok
 }
@@ -142,14 +142,14 @@ func (v *View) ToolGuardrailEngine(toolsetID, key string) *guardrails.Engine {
 func (v *View) MCPToolset(revisionID string) (MCPToolsetResolution, bool) {
 	return v.snapshot.MCPToolset(revisionID)
 }
-func (v *View) HasCodeAdapters(route codemode.Route) bool { return v.snapshot.HasCodeAdapters(route) }
-func (v *View) CodeProviders(route codemode.Route, path string, transport codeadapter.Transport) []string {
+func (v *View) HasCodeAdapters(route code.Route) bool { return v.snapshot.HasCodeAdapters(route) }
+func (v *View) CodeProviders(route code.Route, path string, transport adapter.Transport) []string {
 	return v.snapshot.CodeProviders(route, path, transport)
 }
-func (v *View) HasCodeProviders(route codemode.Route, path string, transport codeadapter.Transport) bool {
+func (v *View) HasCodeProviders(route code.Route, path string, transport adapter.Transport) bool {
 	return v.snapshot.HasCodeProviders(route, path, transport)
 }
-func (v *View) CodeModelProviders(route codemode.Route, path, model string, transport codeadapter.Transport) []string {
+func (v *View) CodeModelProviders(route code.Route, path, model string, transport adapter.Transport) []string {
 	return v.snapshot.CodeModelProviders(route, path, model, transport)
 }
 

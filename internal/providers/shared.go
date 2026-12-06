@@ -17,7 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
@@ -305,13 +305,13 @@ type credentialSource interface{ credentialSource() }
 
 type pastedCredential string
 
-type externalCredential secretstore.Reference
+type externalCredential store.Reference
 
 func (pastedCredential) credentialSource() {}
 
 func (externalCredential) credentialSource() {}
 
-func decodeCredential(plain *string, reference *secretstore.Reference) (credentialSource, error) {
+func decodeCredential(plain *string, reference *store.Reference) (credentialSource, error) {
 	switch {
 	case plain != nil && reference != nil:
 		return nil, problem.Invalid("credential_reference", "Choose a sealed credential or an external reference.")

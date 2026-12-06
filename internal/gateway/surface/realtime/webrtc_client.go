@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/tyk-swe/olp/internal/domain/bodylimit"
+	domainsurface "github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 )
@@ -43,7 +43,7 @@ func (s surface) dialWebRTCControl(ctx context.Context, x *kernel.Call, p *kerne
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	return s.kernel.DialPinnedWebSocket(ctx, x, p, endpoint, bodylimit.Lower(limit, x.Route.MaxBodyBytes))
+	return s.kernel.DialPinnedWebSocket(ctx, x, p, endpoint, domainsurface.LowerBodyLimit(limit, x.Route.MaxBodyBytes))
 }
 
 func (s surface) hangupWebRTCCall(parent context.Context, x *kernel.Call, p *kernel.Pin, callID string, closeTimeout time.Duration) error {

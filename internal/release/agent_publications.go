@@ -7,20 +7,20 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
-func readAgentPublications(ctx context.Context, tx pgx.Tx) ([]agentcontract.Revision, error) {
+func readAgentPublications(ctx context.Context, tx pgx.Tx) ([]agent.Revision, error) {
 	rows, err := tx.Query(ctx, `SELECT v.id::text,v.publication_id::text,v.project_id::text,v.kind,v.digest,v.definition,COALESCE(p.latest_revision_id=v.id,false),COALESCE((SELECT array_agg(label ORDER BY label) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::text[]) FROM olp.agent_publication_revisions v JOIN olp.agent_publications p ON p.id=v.publication_id WHERE NOT p.retired ORDER BY v.id LIMIT 8193`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []agentcontract.Revision
+	var out []agent.Revision
 	for rows.Next() {
-		var v agentcontract.Revision
+		var v agent.Revision
 		if err = rows.Scan(&v.ID, &v.PublicationID, &v.ProjectID, &v.Kind, &v.Digest, &v.Definition, &v.Current, &v.Labels); err != nil {
 			return nil, err
 		}
@@ -29,7 +29,7 @@ func readAgentPublications(ctx context.Context, tx pgx.Tx) ([]agentcontract.Revi
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	if err = agentcontract.ValidateRevisions(out); err != nil {
+	if err = agent.ValidateRevisions(out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -65,7 +65,7 @@ func loadAgentResourceAuthority(ctx context.Context, tx pgx.Tx) (map[string]agen
 // AuthorizeAgentResource intersects fresh key policy with live publication
 // authority. Long-running callers must invoke it before each outbound step and
 // at least every PollInterval; stale authority is never accepted.
-func (m *Manager) AuthorizeAgentResource(a keyauthority.Authority, scope, id, revision, project string) error {
+func (m *Manager) AuthorizeAgentResource(a authority.Authority, scope, id, revision, project string) error {
 	if a.TaskCapability != nil && (scope != "tools" || !slices.Contains(a.TaskCapability.ToolsetRevisions, revision)) {
 		return problem.Forbidden()
 	}
@@ -87,7 +87,7 @@ func (m *Manager) AuthorizeAgentResource(a keyauthority.Authority, scope, id, re
 	return nil
 }
 
-func (state authorityState) currentAgentPrincipal(a keyauthority.Authority, scope, id, project string, now time.Time, admission agentWorkAdmission) bool {
+func (state authorityState) currentAgentPrincipal(a authority.Authority, scope, id, project string, now time.Time, admission agentWorkAdmission) bool {
 	current, ok := state.agentPrincipals[a.ID]
 	if a.WorkloadDigest != "" {
 		principal, known := state.workloadPrincipals[a.WorkloadDigest]
@@ -119,7 +119,7 @@ func (state authorityState) currentAgentPrincipal(a keyauthority.Authority, scop
 	if a.DelegationAgentLimits == nil || a.DelegationAgentLimits.ID != a.DelegationAgentID || a.DelegationAgentLimits.WorkloadDigest == "" {
 		return false
 	}
-	return state.currentAgentPrincipal(keyauthority.Authority{ID: a.DelegationAgentID, WorkloadIssuerID: a.DelegationAgentLimits.WorkloadIssuerID, WorkloadDigest: a.DelegationAgentLimits.WorkloadDigest, WorkloadRevision: a.DelegationAgentLimits.WorkloadRevision, WorkloadMapping: a.DelegationAgentLimits.WorkloadMapping}, scope, id, project, now, admission)
+	return state.currentAgentPrincipal(authority.Authority{ID: a.DelegationAgentID, WorkloadIssuerID: a.DelegationAgentLimits.WorkloadIssuerID, WorkloadDigest: a.DelegationAgentLimits.WorkloadDigest, WorkloadRevision: a.DelegationAgentLimits.WorkloadRevision, WorkloadMapping: a.DelegationAgentLimits.WorkloadMapping}, scope, id, project, now, admission)
 }
 
 type mcpToolAuthority struct {
@@ -156,7 +156,7 @@ func loadMCPToolAuthority(ctx context.Context, tx pgx.Tx) (map[string]mcpToolAut
 		}
 	}), nil
 }
-func (m *Manager) AuthorizeMCPTool(a keyauthority.Authority, id, revision, project, server, serverRevision string) error {
+func (m *Manager) AuthorizeMCPTool(a authority.Authority, id, revision, project, server, serverRevision string) error {
 	if a.TaskCapability != nil && !slices.Contains(a.TaskCapability.ToolsetRevisions, revision) {
 		return problem.Forbidden()
 	}

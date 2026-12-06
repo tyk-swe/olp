@@ -13,19 +13,19 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 // Decoding follows the endpoint contract, not just its HTTP verb. Multipart
 // bodies remain byte-for-byte intact (including boundaries and file content).
-func (s surface) readRetainedBody(r *http.Request, e retainedapi.Endpoint) ([]byte, oif.Document, string, *fault.Error) {
+func (s surface) readRetainedBody(r *http.Request, e retained.Endpoint) ([]byte, oif.Document, string, *fault.Error) {
 	var source oif.Document
 	if e.Method != http.MethodPost && e.Method != http.MethodPatch {
 		return nil, source, "", nil
@@ -42,7 +42,7 @@ func (s surface) readRetainedBody(r *http.Request, e retainedapi.Endpoint) ([]by
 			return nil, source, "", fault.ServerError(415, "unsupported_content_encoding", "Multipart uploads require identity encoding.")
 		}
 		body, err := kernel.ReadBounded(r.Body, s.kernel.Config.MaxBodyBytes)
-		if errors.Is(err, providerinvoke.ErrResponseTooLarge) {
+		if errors.Is(err, invoke.ErrResponseTooLarge) {
 			return nil, source, "", ingress.BodyTooLarge()
 		}
 		if err != nil {
@@ -101,7 +101,7 @@ func (s surface) readRetainedBody(r *http.Request, e retainedapi.Endpoint) ([]by
 	return body, source, "application/json", nil
 }
 
-func encodeRetainedRequestBody(e retainedapi.Endpoint, source oif.Document, contentType string) ([]byte, string, error) {
+func encodeRetainedRequestBody(e retained.Endpoint, source oif.Document, contentType string) ([]byte, string, error) {
 	if e.Kind != "container_file" || !strings.HasPrefix(contentType, "multipart/") {
 		return source.Bytes(), contentType, nil
 	}
@@ -121,7 +121,7 @@ func encodeRetainedRequestBody(e retainedapi.Endpoint, source oif.Document, cont
 	return body.Bytes(), writer.FormDataContentType(), nil
 }
 
-func bindRetainedModel(source oif.Document, e retainedapi.Endpoint, p *kernel.Pin) (oif.Document, error) {
+func bindRetainedModel(source oif.Document, e retained.Endpoint, p *kernel.Pin) (oif.Document, error) {
 	if e.Operation == "eval" {
 		var changes []oif.Change
 		err := walkRetainedEvalModels(source.Root(), "", func(pointer, model string) error {
@@ -218,7 +218,7 @@ func retainedFileIDs(v oif.Value) []string {
 // referencedResources resolves the retained resources a request body
 // names through the endpoint's declared references, so pin selection
 // can bind to their serving identity before dispatch.
-func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source oif.Document, e retainedapi.Endpoint) ([]*resources.Resource, error) {
+func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source oif.Document, e retained.Endpoint) ([]*resources.Resource, error) {
 	var out []*resources.Resource
 	seen := map[string]bool{}
 	resolve := func(kind, id string) error {
@@ -249,7 +249,7 @@ func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source
 		out = append(out, bound)
 		return nil
 	}
-	_, err := retainedapi.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
+	_, err := retained.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
 		if err := resolve(kind, id); err != nil {
 			return "", err
 		}
@@ -261,11 +261,11 @@ func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source
 	return out, nil
 }
 
-func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a keyauthority.Authority, p *kernel.Pin, route *routing.Route, source oif.Document, e retainedapi.Endpoint) (oif.Document, error) {
+func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a authority.Authority, p *kernel.Pin, route *routing.Route, source oif.Document, e retained.Endpoint) (oif.Document, error) {
 	if (e.Operation == "conversation" || e.Operation == "compaction") && hasItemReference(source.Root()) {
 		return oif.Document{}, errors.New("item_reference inputs are not supported")
 	}
-	rewritten, err := retainedapi.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
+	rewritten, err := retained.Rewrite(source, requestRefsForSource(e, source), func(kind, id string) (string, error) {
 		if s.store == nil {
 			return "", resources.ErrNotFound
 		}
@@ -329,7 +329,7 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a k
 
 // Only declared pagination/filter fields reach the provider. ID cursors have
 // exactly the same owner, parent and serving affinity checks as path IDs.
-func (s surface) retainedQuery(ctx context.Context, x *kernel.Call, e retainedapi.Endpoint, resource *resources.Resource, raw url.Values) (url.Values, *fault.Error) {
+func (s surface) retainedQuery(ctx context.Context, x *kernel.Call, e retained.Endpoint, resource *resources.Resource, raw url.Values) (url.Values, *fault.Error) {
 	out := url.Values{}
 	for name, values := range raw {
 		if len(values) != 1 {

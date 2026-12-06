@@ -5,11 +5,11 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 )
 
 const MaxSecret = 64 << 10
@@ -20,7 +20,7 @@ type Credential interface{ credential() }
 
 type Sealed struct{ Secret string }
 
-type External struct{ Reference secretstore.Reference }
+type External struct{ Reference store.Reference }
 
 func (Sealed) credential()   {}
 func (External) credential() {}
@@ -98,7 +98,7 @@ func externalRefused() error {
 	return problem.Invalid("external_credential_bindings", "Use a document reference and an immutable store version.")
 }
 
-func ValidateExternal(reference secretstore.Reference) error {
+func ValidateExternal(reference store.Reference) error {
 	if reference.Validate() != nil {
 		return externalRefused()
 	}
@@ -128,8 +128,8 @@ func SealedOnly(refusal string, validate func(secret string) error) func(Credent
 	}
 }
 
-func storeReference(reference contract.ExternalCredentialReference) secretstore.Reference {
-	return secretstore.Reference{
+func storeReference(reference contract.ExternalCredentialReference) store.Reference {
+	return store.Reference{
 		Store:    string(reference.Store),
 		SecretID: reference.SecretId,
 		Version:  reference.Version,

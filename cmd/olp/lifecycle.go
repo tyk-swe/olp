@@ -9,15 +9,15 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/tyk-swe/olp/internal/billing/reconciliation"
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/billing/reconcile"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
 
@@ -154,7 +154,7 @@ func (r *running) observed() *observability.Sources {
 		mediaGaps:     r.mediaGaps,
 		loss:          r.loss,
 		export: func(ctx context.Context) []prometheus.Metric {
-			captureRates, err := reconciliation.CaptureRates(ctx, stores.pool, time.Now())
+			captureRates, err := reconcile.CaptureRates(ctx, stores.pool, time.Now())
 			if err != nil {
 				log.Warn("billing capture rates could not be computed", "error", err)
 			}

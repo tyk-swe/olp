@@ -10,11 +10,11 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 )
 
-func EnsureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, b keyauthority.AttributionBudgets) error {
+func EnsureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, b authority.AttributionBudgets) error {
 	for key, values := range b {
 		for value := range values {
 			if err := ledger.EnsureAttributionBudget(ctx, tx, project, key, value); err != nil {
@@ -53,7 +53,7 @@ func (s *Server) putProjectAttributionBudgets(r *http.Request, _ authz.Principal
 		return httpkit.Reply{}, err
 	}
 	var input struct {
-		Budgets keyauthority.AttributionBudgets `json:"budgets"`
+		Budgets authority.AttributionBudgets `json:"budgets"`
 	}
 	if err = httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err

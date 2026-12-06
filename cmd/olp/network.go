@@ -9,9 +9,9 @@ import (
 	"github.com/tyk-swe/olp/internal/identity"
 
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/surface"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
 )
 
 // managementNetwork runs before routing, authentication and admission. The
@@ -29,7 +29,7 @@ func managementNetwork(allowed, trusted []netip.Prefix, next http.Handler) http.
 			next.ServeHTTP(w, r)
 			return
 		}
-		addr, err := netip.ParseAddr(consumerauth.ClientIP(r, trusted))
+		addr, err := netip.ParseAddr(consumer.ClientIP(r, trusted))
 		if err == nil && addr.Zone() == "" && slices.ContainsFunc(allowed, func(prefix netip.Prefix) bool { return prefix.Contains(addr.Unmap()) }) {
 			next.ServeHTTP(w, r)
 			return

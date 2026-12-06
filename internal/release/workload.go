@@ -9,23 +9,23 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/apikeys"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	apikeys "github.com/tyk-swe/olp/internal/identity/keys"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 type workloadIssuer struct {
 	ID, Creator, Revision string
 	Config                workload.Config
-	bindings              map[string]keyauthority.Authority
+	bindings              map[string]authority.Authority
 }
 
 type workloadProjectPolicy struct {
-	templates   keyauthority.LimitTemplates
-	groups      keyauthority.RouteGroups
-	users       *keyauthority.EndUserPolicy
+	templates   authority.LimitTemplates
+	groups      authority.RouteGroups
+	users       *authority.EndUserPolicy
 	attribution attribution.Policy
 }
 
@@ -112,11 +112,11 @@ func queryWorkloadProjectPolicies(ctx context.Context, tx pgx.Tx, issuers []work
 	return projects, rows.Err()
 }
 
-func (m *Manager) compileWorkloadBindings(issuer workloadIssuer, state *authorityState, projects map[string]workloadProjectPolicy) (map[string]keyauthority.Authority, error) {
-	bindings := make(map[string]keyauthority.Authority, len(issuer.Config.Mappings))
+func (m *Manager) compileWorkloadBindings(issuer workloadIssuer, state *authorityState, projects map[string]workloadProjectPolicy) (map[string]authority.Authority, error) {
+	bindings := make(map[string]authority.Authority, len(issuer.Config.Mappings))
 	for _, mapping := range issuer.Config.Mappings {
 		project := mapping.ProjectID
-		a := keyauthority.Authority{
+		a := authority.Authority{
 			Issuer:                    issuer.Creator,
 			ProjectID:                 &project,
 			InstallationID:            m.installation,
@@ -124,7 +124,7 @@ func (m *Manager) compileWorkloadBindings(issuer workloadIssuer, state *authorit
 			ProjectBudget:             state.projectBudgets[project],
 			ProjectAttributionBudgets: state.projectAttributionBudgets[project],
 			BudgetIncreases:           state.budgetIncreases,
-			Policy:                    keyauthority.WorkloadPolicy(mapping).InRegion(m.region),
+			Policy:                    authority.WorkloadPolicy(mapping).InRegion(m.region),
 		}
 		if org, ok := state.projectOrganizations[project]; ok {
 			a.OrganizationID = &org
@@ -147,7 +147,7 @@ func (m *Manager) compileWorkloadBindings(issuer workloadIssuer, state *authorit
 	return bindings, nil
 }
 
-func (m *Manager) authenticateWorkload(raw string) (*keyauthority.Authority, error) {
+func (m *Manager) authenticateWorkload(raw string) (*authority.Authority, error) {
 	token, e := workload.Parse(raw)
 	if e != nil {
 		return nil, ErrInvalidKey
@@ -199,7 +199,7 @@ func (m *Manager) authenticateWorkload(raw string) (*keyauthority.Authority, err
 	base.AgentPrincipal = identity.Mapping.AgentPrincipal
 	base.ExpiresAt = &identity.ExpiresAt
 	if identity.Mapping.EndUserClaim != nil {
-		if !keyauthority.ValidEndUserIdentifier(identity.EndUser) {
+		if !authority.ValidEndUserIdentifier(identity.EndUser) {
 			return nil, ErrInvalidKey
 		}
 		base.EndUserDigest = m.EndUserDigest(base.ProjectID, identity.EndUser)
@@ -217,28 +217,28 @@ func (m *Manager) authenticateWorkload(raw string) (*keyauthority.Authority, err
 
 // First sight of a verified subject registers only its digest and stable owner.
 // The installation lock serializes enrollment with issuer/policy revocation.
-func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, issuer workloadIssuer, mapping workload.Mapping, digest string) (keyauthority.Authority, error) {
+func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, issuer workloadIssuer, mapping workload.Mapping, digest string) (authority.Authority, error) {
 	m.workloadRegistration.Lock()
 	defer m.workloadRegistration.Unlock()
 	tx, e := m.pool.Begin(ctx)
 	if e != nil {
-		return keyauthority.Authority{}, ErrStaleAuthority
+		return authority.Authority{}, ErrStaleAuthority
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var current string
 	if e = tx.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton FOR SHARE").Scan(&current); e != nil || current != state.id {
-		return keyauthority.Authority{}, ErrStaleAuthority
+		return authority.Authority{}, ErrStaleAuthority
 	}
 	if e = apikeys.EnrollWorkloadKey(ctx, tx, apikeys.WorkloadSubject{IssuerID: issuer.ID, CreatedBy: issuer.Creator, Digest: digest, Mapping: mapping}); e != nil {
-		return keyauthority.Authority{}, ErrStaleAuthority
+		return authority.Authority{}, ErrStaleAuthority
 	}
-	var a keyauthority.Authority
+	var a authority.Authority
 	e = tx.QueryRow(ctx, "SELECT id::text,lookup_id,project_id::text,workload_issuer_id::text,workload_digest,workload_mapping,revoked_at,paused_at FROM olp.api_keys WHERE workload_digest=$1", digest).Scan(&a.ID, &a.LookupID, &a.ProjectID, &a.WorkloadIssuerID, &a.WorkloadDigest, &a.WorkloadMapping, &a.RevokedAt, &a.PausedAt)
 	if e != nil {
-		return keyauthority.Authority{}, ErrStaleAuthority
+		return authority.Authority{}, ErrStaleAuthority
 	}
 	if e = tx.Commit(ctx); e != nil {
-		return keyauthority.Authority{}, ErrStaleAuthority
+		return authority.Authority{}, ErrStaleAuthority
 	}
 	// This cache entry carries revocation metadata only; permissions always come
 	// from the current issuer mapping. It is discarded at authority refresh.
@@ -247,7 +247,7 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 		updated := *cur
 		updated.workloadPrincipals = maps.Clone(cur.workloadPrincipals)
 		if updated.workloadPrincipals == nil {
-			updated.workloadPrincipals = map[string]keyauthority.Authority{}
+			updated.workloadPrincipals = map[string]authority.Authority{}
 		}
 		updated.workloadPrincipals[digest] = a
 		m.authority.Store(&updated)

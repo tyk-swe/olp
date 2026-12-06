@@ -3,7 +3,7 @@ package usage
 import (
 	"errors"
 
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 // InteractionEvidence is content-free execution evidence on the existing Attempt

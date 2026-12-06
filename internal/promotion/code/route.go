@@ -9,13 +9,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadmin"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/admin"
+	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
@@ -35,7 +35,7 @@ type scope struct {
 	bindings  bindings
 	deps      provider.Deps
 	accounts  []resolved[codeaccounts.Input]
-	pools     []resolved[codeadmin.PoolInput]
+	pools     []resolved[admin.PoolInput]
 }
 
 type routeInput struct {
@@ -69,19 +69,19 @@ func parseRoute(e contract.ConfigurationCodeRoute, prior []contract.Configuratio
 }
 
 func (r Route) validPolicy(policy Policy, accounts []Account, pools []Pool) error {
-	if textfield.Validate("code", r.Project, 100) != nil || !slices.ContainsFunc(pools, func(p Pool) bool { return p.ID == policy.Pool && strings.EqualFold(p.Project, r.Project) }) {
+	if problem.ValidateText("code", r.Project, 100) != nil || !slices.ContainsFunc(pools, func(p Pool) bool { return p.ID == policy.Pool && strings.EqualFold(p.Project, r.Project) }) {
 		return problem.Invalid("code.routes.pool", "Every pool must resolve within the route project.")
 	}
 	if policy.Tools != nil && !slices.ContainsFunc(accounts, func(a Account) bool { return a.ID == policy.Tools.AccountID && strings.EqualFold(a.Project, r.Project) }) {
 		return problem.Invalid("code.routes.tools", "Research accounts must resolve within the route project.")
 	}
 	for model, target := range policy.paidTargets() {
-		if !slices.Contains(policy.Models, model) || textfield.Validate("code", target.Provider, 100) != nil || textfield.Validate("code", target.Slot, 100) != nil || textfield.Validate("code", target.CredentialRef, 300) != nil {
+		if !slices.Contains(policy.Models, model) || problem.ValidateText("code", target.Provider, 100) != nil || problem.ValidateText("code", target.Slot, 100) != nil || problem.ValidateText("code", target.CredentialRef, 300) != nil {
 			return problem.Invalid("code.paid_targets", "Use declared models and named provider, slot and explicit credential references.")
 		}
 	}
-	placeholder := func(targets map[string]PaidTarget) map[string]codemode.PaidTarget {
-		return promotion.MapValues(targets, func(PaidTarget) codemode.PaidTarget { return codemode.PaidTarget{ProviderID: r.ID, SlotID: r.ID} })
+	placeholder := func(targets map[string]PaidTarget) map[string]code.PaidTarget {
+		return promotion.MapValues(targets, func(PaidTarget) code.PaidTarget { return code.PaidTarget{ProviderID: r.ID, SlotID: r.ID} })
 	}
 	return policy.input(r.ID, r.Slug, policy.Pool, policy.Tools, placeholder(policy.PaidTargets), placeholder(policy.PaidFallbackTargets)).Validate()
 }

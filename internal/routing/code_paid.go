@@ -1,13 +1,13 @@
 package routing
 
 import (
-	"github.com/tyk-swe/olp/internal/codemode"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"reflect"
 	"slices"
 )
 
-func CodePaidProtocol(provider Provider, model string, modes ...string) (codemode.Protocol, bool) {
+func CodePaidProtocol(provider Provider, model string, modes ...string) (code.Protocol, bool) {
 	connector := provider.Connector()
 	if connector.CredentialSource == "caller" || len(provider.OperationDefaults) > 0 || len(provider.Models) > 0 || provider.Plugin != nil {
 		return "", false
@@ -19,7 +19,7 @@ func CodePaidProtocol(provider Provider, model string, modes ...string) (codemod
 	if err != nil {
 		return "", false
 	}
-	protocol, known := map[wire.Format]codemode.Protocol{wire.Responses: codemode.ProtocolResponses, wire.Anthropic: codemode.ProtocolMessages, wire.Chat: codemode.ProtocolChat}[family]
+	protocol, known := map[wire.Format]code.Protocol{wire.Responses: code.ProtocolResponses, wire.Anthropic: code.ProtocolMessages, wire.Chat: code.ProtocolChat}[family]
 	deliveries := func() []string {
 		if len(modes) > 0 {
 			return modes

@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/release"
@@ -45,9 +45,9 @@ func (in slotInput) limits() routing.Limits {
 }
 
 type slotWrite struct {
-	Slot                slotInput              `json:"slot"`
-	Credential          *string                `json:"credential"`
-	CredentialReference *secretstore.Reference `json:"credential_reference,omitempty"`
+	Slot                slotInput        `json:"slot"`
+	Credential          *string          `json:"credential"`
+	CredentialReference *store.Reference `json:"credential_reference,omitempty"`
 }
 
 type slotReply struct {

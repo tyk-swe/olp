@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -26,13 +26,13 @@ func runDebitReconciliation(ctx context.Context, pool *pgxpool.Pool, store *debi
 		_, expiryErr := toolLedger.DrainExpiredCallIdentities(expiry, 256)
 		expiryCancel()
 		err := errors.Join(reconcileErr, expiryErr)
-		outcome := workerhealth.OutcomeSuccess
+		outcome := worker.OutcomeSuccess
 		if err != nil {
-			outcome = workerhealth.OutcomeFailure
+			outcome = worker.OutcomeFailure
 			log.Warn("execution debit reconciliation failed", "error", err)
 		}
 		checkpoint, checkpointCancel := context.WithTimeout(ctx, 5*time.Second)
-		if checkpointErr := workerhealth.New(workerhealth.TaskExecutionDebits, "").Checkpoint(checkpoint, pool, outcome, err == nil); checkpointErr != nil && ctx.Err() == nil {
+		if checkpointErr := worker.New(worker.TaskExecutionDebits, "").Checkpoint(checkpoint, pool, outcome, err == nil); checkpointErr != nil && ctx.Err() == nil {
 			log.Warn("execution debit checkpoint failed", "error", checkpointErr)
 		}
 		checkpointCancel()

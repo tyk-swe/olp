@@ -13,9 +13,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -103,10 +103,10 @@ func (s Spec) Call(ctx context.Context, client *http.Client, credential Credenti
 type Info struct {
 	Transforms bool
 	Compresses bool
-	phases     []guardrailpolicy.Phase
+	phases     []guardrail.Phase
 }
 
-func (i Info) Supports(phase guardrailpolicy.Phase) bool {
+func (i Info) Supports(phase guardrail.Phase) bool {
 	return len(i.phases) == 0 || slices.Contains(i.phases, phase)
 }
 
@@ -116,8 +116,8 @@ type vendor struct {
 }
 
 var (
-	inputs      = []guardrailpolicy.Phase{guardrailpolicy.Input, guardrailpolicy.InputParallel}
-	synchronous = []guardrailpolicy.Phase{guardrailpolicy.Input}
+	inputs      = []guardrail.Phase{guardrail.Input, guardrail.InputParallel}
+	synchronous = []guardrail.Phase{guardrail.Input}
 )
 
 var vendors = map[Type]vendor{

@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
@@ -34,7 +34,7 @@ type simulation struct {
 	ctx      context.Context
 	snapshot *routing.Snapshot
 	input    simulationInput
-	inputs   *routinginputs.Inputs
+	inputs   *signals.Inputs
 	now      time.Time
 	demand   *routing.TokenDemand
 	// named is the route the request names; every leg parses the request as
@@ -75,7 +75,7 @@ type explanation struct {
 }
 
 // newSimulation reads the shared state a simulation plans with once.
-func (s *Server) newSimulation(ctx context.Context, snapshot *routing.Snapshot, input simulationInput, inputs *routinginputs.Inputs, demand *routing.TokenDemand) *simulation {
+func (s *Server) newSimulation(ctx context.Context, snapshot *routing.Snapshot, input simulationInput, inputs *signals.Inputs, demand *routing.TokenDemand) *simulation {
 	now := time.Now()
 	m := &simulation{ctx: ctx, snapshot: snapshot, input: input, inputs: inputs, now: now, demand: demand, supply: s.Supply}
 	if s.Fleet != nil {

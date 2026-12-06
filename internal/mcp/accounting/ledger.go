@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -33,7 +33,7 @@ func NewDurableLedger(pool *pgxpool.Pool, store *debits.Store, syncer *debits.Sy
 
 var errRepeatCall = errors.New("mcp repeat call")
 
-func (l *DurableLedger) prepareStepTx(ctx context.Context, tx pgx.Tx, in ReserveInput, reservation *Reservation, intent debits.Intent, boundaries keyauthority.CostBoundaries) error {
+func (l *DurableLedger) prepareStepTx(ctx context.Context, tx pgx.Tx, in ReserveInput, reservation *Reservation, intent debits.Intent, boundaries authority.CostBoundaries) error {
 	if in.RunID == "" {
 		if err := runs.StartRunTx(ctx, tx, l.auth, in.Authority, reservation.RunID, "tools", in.ToolsetID, in.ToolsetRevisionID); err != nil {
 			return err
@@ -148,7 +148,7 @@ func reservationCurrency(reservation *Reservation) *string {
 	return &currency
 }
 
-func (l *DurableLedger) recordRefusedUnpriced(ctx context.Context, in ReserveInput, reservation *Reservation, intent debits.Intent, boundaries keyauthority.CostBoundaries) error {
+func (l *DurableLedger) recordRefusedUnpriced(ctx context.Context, in ReserveInput, reservation *Reservation, intent debits.Intent, boundaries authority.CostBoundaries) error {
 	if err := database.WithTx(ctx, l.pool, func(tx pgx.Tx) error {
 		if err := l.prepareStepTx(ctx, tx, in, reservation, intent, boundaries); err != nil {
 			return err

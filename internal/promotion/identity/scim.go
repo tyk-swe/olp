@@ -12,8 +12,8 @@ import (
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/project"
@@ -51,7 +51,7 @@ func validGroup(g group) error {
 	role, hasRole := promotion.Present(g.Role)
 	_, repeated := promotion.FirstRepeat(g.Projects, func(p grant) string { return promotion.Fold(p.Project) })
 	switch {
-	case textfield.Validate("name", g.Name, 100) != nil:
+	case problem.ValidateText("name", g.Name, 100) != nil:
 		return problem.Invalid("scim_group_mappings", invalidName)
 	case g.AccessScope != "" && !g.AccessScope.Valid():
 		return problem.Invalid("scim_group_mappings", "Use assigned or global scope.")
@@ -75,7 +75,7 @@ func installationRole(role contract.ConfigurationSCIMGroupMappingRole) bool {
 }
 
 func invalidGrant(p grant) bool {
-	return textfield.Validate("project", p.Project, 100) != nil || !p.Role.Valid()
+	return problem.ValidateText("project", p.Project, 100) != nil || !p.Role.Valid()
 }
 
 func readSCIM(ctx context.Context, q database.Queryer) ([]group, error) {

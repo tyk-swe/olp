@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -24,7 +24,7 @@ type Config struct {
 	Strict        bool
 	Translated    bool
 	ToolContext   context.Context
-	Record        func([]guardrailpolicy.Evidence)
+	Record        func([]guardrail.Evidence)
 }
 
 type Stream struct {
@@ -40,7 +40,7 @@ func New(config Config) (*Stream, error) {
 	if err != nil {
 		return nil, err
 	}
-	if config.Engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Mask) {
+	if config.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 		s.Masking(config.Masks)
 	}
 	if !config.Strict {
@@ -56,10 +56,10 @@ func (c Config) request() guardrails.Evaluation {
 }
 
 func (c Config) evaluation(segments []guardrails.Segment) guardrails.Evaluation {
-	return guardrails.Evaluation{RequestID: c.RequestID, Route: c.Route, InternalModel: c.InternalModel, Phase: guardrailpolicy.OutputStream, Segments: segments}
+	return guardrails.Evaluation{RequestID: c.RequestID, Route: c.Route, InternalModel: c.InternalModel, Phase: guardrail.OutputStream, Segments: segments}
 }
 
-func (g *Stream) Decisions() []guardrailpolicy.Evidence { return g.stream.Decisions() }
+func (g *Stream) Decisions() []guardrail.Evidence { return g.stream.Decisions() }
 
 func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
 	touched, payload, err := g.collectTools(frame)

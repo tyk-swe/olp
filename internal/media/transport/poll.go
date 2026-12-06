@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/media"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 const maxSteps = 240

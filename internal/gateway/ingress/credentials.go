@@ -6,14 +6,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
 )
 
 // BearerToken is the bearer token a request's Authorization header carries.
 func BearerToken(r *http.Request) string {
-	token, _ := consumerauth.Bearer(r.Header.Get("Authorization"))
+	token, _ := consumer.Bearer(r.Header.Get("Authorization"))
 	return token
 }
 
@@ -23,7 +23,7 @@ func PresentedKey(r *http.Request) (string, *fault.Error) {
 	}
 	missing := fault.AuthenticationError("invalid_api_key", "Provide an API key as a bearer token in the Authorization header.")
 	if header := r.Header.Get("Authorization"); header != "" {
-		if token, ok := consumerauth.Bearer(header); ok {
+		if token, ok := consumer.Bearer(header); ok {
 			return token, nil
 		}
 		return "", missing
@@ -88,7 +88,7 @@ func GeminiClientKey(r *http.Request, allowedQuery ...string) (string, *fault.Er
 func bedrockPresentedKey(r *http.Request) (string, *fault.Error) {
 	token := strings.TrimSpace(r.Header.Get("X-OLP-API-Key"))
 	if header := r.Header.Get("Authorization"); token == "" && !strings.Contains(header, "AWS4-HMAC-SHA256") {
-		token, _ = consumerauth.Bearer(header)
+		token, _ = consumer.Bearer(header)
 	}
 	if token == "" {
 		return "", fault.AuthenticationError("missing_authorization", "Provide the X-OLP-API-Key header or a bearer API key.")
@@ -104,7 +104,7 @@ func (g *Gate) Authenticate(r *http.Request, scope string) (keyauthority.Authori
 	return g.AuthenticateRequest(r, token, scope)
 }
 
-func ConsumerFailure(failure *consumerauth.Failure) *fault.Error {
+func ConsumerFailure(failure *consumer.Failure) *fault.Error {
 	if failure == nil {
 		return nil
 	}
@@ -154,11 +154,11 @@ func taskCapabilityEndpoint(r *http.Request) bool {
 }
 
 func (g *Gate) CheckKeyAddress(r *http.Request, authority keyauthority.Authority) *fault.Error {
-	return ConsumerFailure(consumerauth.CheckAddress(authority, r, g.trusted))
+	return ConsumerFailure(consumer.CheckAddress(authority, r, g.trusted))
 }
 
 func (g *Gate) AuthenticateKey(r *http.Request, token, scope string) (keyauthority.Authority, *fault.Error) {
-	authority, failure := consumerauth.Authenticate(g.auth, r, token, scope, g.trusted, g.now())
+	authority, failure := consumer.Authenticate(g.auth, r, token, scope, g.trusted, g.now())
 	if failure != nil {
 		return keyauthority.Authority{}, ConsumerFailure(failure)
 	}

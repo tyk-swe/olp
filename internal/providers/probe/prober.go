@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -108,7 +108,7 @@ func (p *Prober) call(ctx context.Context, t Target, method, path string, body [
 }
 
 func (p *Prober) do(ctx context.Context, t Target, r request) (response, error) {
-	base, err := p.egress.ValidateEndpoint(providerconfig.Value(t.Connection.Document().Endpoint))
+	base, err := p.egress.ValidateEndpoint(config.Value(t.Connection.Document().Endpoint))
 	if err != nil {
 		return response{}, &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
 	}

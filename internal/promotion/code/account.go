@@ -9,12 +9,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
@@ -28,7 +28,7 @@ type Account struct {
 }
 
 func parseAccount(e contract.ConfigurationCodeAccount) (Account, error) {
-	if textfield.Validate("code", e.Project, 100) != nil || textfield.Validate("code", e.Provider, 100) != nil || textfield.Validate("code", e.CredentialRef, 200) != nil {
+	if problem.ValidateText("code", e.Project, 100) != nil || problem.ValidateText("code", e.Provider, 100) != nil || problem.ValidateText("code", e.CredentialRef, 200) != nil {
 		return Account{}, problem.Invalid("code.accounts", "Name the project, provider and destination credential reference.")
 	}
 	account := Account{ID: e.Id.String(), Project: e.Project, Provider: e.Provider, CredentialRef: e.CredentialRef, Settings: codeaccounts.Settings{Name: e.Name, Enabled: e.Enabled, Models: ptr.NonNil(slices.Clone(e.Models)), ExtraUsageEnabled: promotion.Pointer(e.ExtraUsageEnabled), CycleAnchor: anchor(promotion.Pointer(e.CycleAnchor)), MaxConcurrency: promotion.Pointer(e.MaxConcurrency)}}

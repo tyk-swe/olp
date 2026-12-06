@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
 func withTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
@@ -64,6 +64,6 @@ func knownResourceKind(kind string) bool {
 		KindGeminiFile, KindGeminiBatch, KindCloudBatch:
 		return true
 	default:
-		return slices.Contains(retainedapi.Kinds(), kind)
+		return slices.Contains(retained.Kinds(), kind)
 	}
 }

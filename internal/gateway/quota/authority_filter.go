@@ -1,9 +1,8 @@
 package quota
 
 import (
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"maps"
-
-	"github.com/tyk-swe/olp/internal/keyauthority"
 )
 
 type LimitFilter struct {

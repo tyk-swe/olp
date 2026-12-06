@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
 // Detection is what one stale-epoch pass found.
@@ -95,22 +95,22 @@ func DetectStaleEpochs(ctx context.Context, pool *pgxpool.Pool, now time.Time) (
 // safe to run on every worker: the scan skips locked rows and each epoch is
 // recorded once.
 func RunEpochDetection(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
-	var health workerhealth.Execer
+	var health worker.Execer
 	if pool != nil {
 		health = pool
 	}
-	workerhealth.Run(ctx, workerhealth.Loop{
-		Task:     workerhealth.TaskEpochDetection,
+	worker.Run(ctx, worker.Loop{
+		Task:     worker.TaskEpochDetection,
 		Interval: RecoveryInterval,
 		Health:   health,
 		Log:      log,
-		PassOutcome: func(passCtx context.Context) (workerhealth.Outcome, bool) {
+		PassOutcome: func(passCtx context.Context) (worker.Outcome, bool) {
 			report, err := DetectStaleEpochs(passCtx, pool, time.Now().UTC())
 			if err != nil {
 				if passCtx.Err() == nil && log != nil {
 					log.Warn("stale gateway epoch detection failed", "error", err)
 				}
-				return workerhealth.OutcomeFailure, false
+				return worker.OutcomeFailure, false
 			}
 			progress := report.CandidateEpochs > 0 || report.DetectedEpochs > 0
 			if log != nil {
@@ -121,7 +121,7 @@ func RunEpochDetection(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger
 					log.Warn("gateway epochs stopped checkpointing", "epochs", report.CandidateEpochs)
 				}
 			}
-			return workerhealth.OutcomeSuccess, progress
+			return worker.OutcomeSuccess, progress
 		},
 	})
 }

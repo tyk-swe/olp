@@ -139,7 +139,7 @@ Set **Trace URL template** in Settings to an HTTPS URL such as `https://traces.e
 
 ## Inbound OTLP trace ingestion
 
-The inference gateway exposes `POST /v1/traces` (`internal/gateway/traceingest`) so agent runtimes and instrumented applications can send content-free OTLP trace batches directly into OLP for correlation with agent runs and downstream export.
+The inference gateway exposes `POST /v1/traces` (`internal/gateway/traces`) so agent runtimes and instrumented applications can send content-free OTLP trace batches directly into OLP for correlation with agent runs and downstream export.
 
 Callers authenticate with `Authorization: Bearer <api_key>` using a project-owned API key granted the `traces_write` scope for that project. Keys lacking `traces_write`, unassigned keys, or keys forbidden for the project receive a protobuf error with HTTP 401 or 403. Ingestion requires both PostgreSQL and the Valkey limiter, returning HTTP 503 when either store is unavailable. In addition to the key's and budget group's configured RPM and concurrency limits, OLP enforces a built-in per-key ingestion cap of 60 requests per minute (returning HTTP 429 when exceeded).
 

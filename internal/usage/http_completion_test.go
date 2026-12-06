@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 func pendingHTTPEvent(t *testing.T) *Event {

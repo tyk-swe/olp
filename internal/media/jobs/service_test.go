@@ -24,9 +24,9 @@ import (
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
+	platformupstream "github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/upstream"
 )
 
 type stubRow struct {
@@ -756,7 +756,7 @@ func TestServiceReconcileStateMachine(t *testing.T) {
 	serverErr := env.record(Succeeded, Active, "vid_500")
 	env.db.put(serverErr)
 	after500, err := env.service.Delete(ctx, serverErr.ID)
-	if err != nil || after500.Lifecycle != DeletePending || after500.ReconciliationError == nil || *after500.ReconciliationError != string(upstream.ServerError) {
+	if err != nil || after500.Lifecycle != DeletePending || after500.ReconciliationError == nil || *after500.ReconciliationError != string(platformupstream.ServerError) {
 		t.Fatalf("Delete(500) = (%+v, %v)", after500, err)
 	}
 

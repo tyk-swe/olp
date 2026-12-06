@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/gateway/generationrefs"
 	"github.com/tyk-swe/olp/internal/gateway/guardstream"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -93,7 +93,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 
 func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, error) {
 	x := run.x
-	if !x.guard.engine.HasPhase(guardrailpolicy.OutputStream) && !x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Mask) {
+	if !x.guard.engine.HasPhase(guardrail.OutputStream) && !x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
 		return nil, nil
 	}
 	translated := format != x.family && !(format == wire.Gemini && x.family == wire.GeminiStream) && !x.Strict()
@@ -204,7 +204,7 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 			return nil, err
 		}
 	}
-	if x.family == wire.Responses && generationrefs.FrameHasReferenceCandidate(frame) {
+	if x.family == wire.Responses && refs.FrameHasReferenceCandidate(frame) {
 		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, liveResult(responseNativeIdentity(x, fact, "")), frame)
 		if err != nil {
 			return nil, &responseLocalRefusal{cause: err}

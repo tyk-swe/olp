@@ -7,7 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -20,7 +20,7 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 		return Input{}, err
 	}
 	name := strings.TrimSpace(in.Name)
-	if err := textfield.Validate("name", name, 100); err != nil {
+	if err := problem.ValidateText("name", name, 100); err != nil {
 		return Input{}, err
 	}
 	if in.Enabled == nil {

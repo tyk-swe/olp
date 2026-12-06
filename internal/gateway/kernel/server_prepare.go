@@ -9,16 +9,15 @@ import (
 	"sync"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/priority"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/anthropicbeta"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -220,7 +219,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	parsed := x.generation.parsed
 	options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(parsed) })
 	options.Demand = func(_ routing.Provider, t routing.Target) *routing.TokenDemand {
-		if x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Redact) || x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Mask) {
+		if x.guard.engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
 			return nil
 		}
 		return x.sourceDemand(t.ProviderModel)
@@ -264,7 +263,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 }
 
 func checkAnthropicBeta(x *Call) *fault.Error {
-	if x.Strict() || !anthropicbeta.HasHeader(x.semanticHeaders) {
+	if x.Strict() || !anthropicBetaHasHeader(x.semanticHeaders) {
 		return nil
 	}
 	snapshot := x.Snapshot()
@@ -273,7 +272,7 @@ func checkAnthropicBeta(x *Call) *fault.Error {
 		provider, _ := snapshot.LookupProvider(target.ProviderID)
 		targets = append(targets, provider.Connector())
 	}
-	return anthropicbeta.Check(false, x.generation.parsed.Family, x.semanticHeaders, targets)
+	return anthropicBetaCheck(false, x.generation.parsed.Family, x.semanticHeaders, targets)
 }
 
 // BindAuthority attaches the authenticated caller's authority to x and pins

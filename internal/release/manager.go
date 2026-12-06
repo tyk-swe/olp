@@ -14,14 +14,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
-	"github.com/tyk-swe/olp/internal/workload"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // Production guarantees: authority is polled every five seconds and a read
@@ -48,7 +48,7 @@ type Release struct {
 	Digest      string
 	snapshot    *routing.View
 	credentials map[string][]byte
-	references  map[string]secretstore.Reference
+	references  map[string]store.Reference
 }
 
 // releaseCandidate owns the state prepared before publication. Rotating grant
@@ -112,22 +112,22 @@ type AuthorityStatus struct {
 
 type keyRecord struct {
 	expiresAt *time.Time
-	authority keyauthority.Authority
+	authority authority.Authority
 	digest    []byte
 }
 
 type authorityState struct {
 	mcpTools                  map[string]mcpToolAuthority
-	agentPrincipals           map[string]keyauthority.Authority
+	agentPrincipals           map[string]authority.Authority
 	agentResources            map[string]agentResourceAuthority
 	workloadIssuers           map[string]workloadIssuer
-	workloadPrincipals        map[string]keyauthority.Authority
+	workloadPrincipals        map[string]authority.Authority
 	budgetIncreases           map[string]string
-	installationBudget        *keyauthority.BudgetPolicy
+	installationBudget        *authority.BudgetPolicy
 	projectOrganizations      map[string]string
-	organizationBudgets       map[string]*keyauthority.BudgetPolicy
-	projectBudgets            map[string]*keyauthority.BudgetPolicy
-	projectAttributionBudgets map[string]keyauthority.AttributionBudgets
+	organizationBudgets       map[string]*authority.BudgetPolicy
+	projectBudgets            map[string]*authority.BudgetPolicy
+	projectAttributionBudgets map[string]authority.AttributionBudgets
 	loaded                    bool
 	readAt                    time.Time
 	id                        string
@@ -187,7 +187,7 @@ type Manager struct {
 	authority atomic.Pointer[authorityState]
 	release   atomic.Pointer[Release]
 	failed    int64
-	inputs    atomic.Pointer[routinginputs.Inputs]
+	inputs    atomic.Pointer[signals.Inputs]
 	desired   atomic.Int64
 	// grants holds what the manager serves for the installed release's
 	// credential versions with grants, and refreshRequested the generation
@@ -361,7 +361,7 @@ func (m *Manager) Digest(purpose secrets.DigestPurpose, value string) []byte {
 // Authenticate resolves an API key against the last authority read. The
 // authority it returns is shared with the installed key records: callers read
 // it and copy it before changing it.
-func (m *Manager) Authenticate(secret string) (*keyauthority.Authority, error) {
+func (m *Manager) Authenticate(secret string) (*authority.Authority, error) {
 	a := m.currentAuthority()
 	if !a.loaded || time.Since(a.readAt) > AuthorityStaleAfter {
 		return nil, ErrStaleAuthority
@@ -442,16 +442,16 @@ func (m *Manager) HasHardLimits() bool {
 	return false
 }
 
-func (m *Manager) RoutingInputs() *routinginputs.Inputs {
+func (m *Manager) RoutingInputs() *signals.Inputs {
 	return m.inputs.Load()
 }
 func (m *Manager) refreshInputs(ctx context.Context) error {
 	now := time.Now()
 	current := m.RoutingInputs()
-	if current != nil && now.Sub(current.RefreshedAt) < routinginputs.RefreshInterval {
+	if current != nil && now.Sub(current.RefreshedAt) < signals.RefreshInterval {
 		return nil
 	}
-	inputs, err := routinginputs.LoadIncremental(ctx, m.pool, now, current)
+	inputs, err := signals.LoadIncremental(ctx, m.pool, now, current)
 	if err != nil {
 		return fmt.Errorf("routing measurements: %w", err)
 	}
@@ -465,12 +465,12 @@ func (m *Manager) refreshInputs(ctx context.Context) error {
 
 // BudgetAuthority gives system-origin work the same aggregate caps and freshness
 // bound as caller work, without creating an API-key or end-user identity.
-func (m *Manager) BudgetAuthority(project *string) (keyauthority.Authority, error) {
+func (m *Manager) BudgetAuthority(project *string) (authority.Authority, error) {
 	auth := m.currentAuthority()
 	if !auth.loaded || time.Since(auth.readAt) > AuthorityStaleAfter {
-		return keyauthority.Authority{}, ErrStaleAuthority
+		return authority.Authority{}, ErrStaleAuthority
 	}
-	a := keyauthority.Authority{BudgetIncreases: auth.budgetIncreases, InstallationID: m.installation, ProjectID: project, InstallationBudget: auth.installationBudget}
+	a := authority.Authority{BudgetIncreases: auth.budgetIncreases, InstallationID: m.installation, ProjectID: project, InstallationBudget: auth.installationBudget}
 	if project != nil {
 		if org, ok := auth.projectOrganizations[*project]; ok {
 			a.OrganizationID = &org

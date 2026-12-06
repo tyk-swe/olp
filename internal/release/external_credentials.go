@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 )
 
 const externalCredentialTTL = time.Minute
@@ -17,11 +17,11 @@ const maxExternalCredentials = 128
 // ExternalSecrets is transport-only; all serving eligibility, pinned identity
 // and cache decisions remain in Manager, the runtime credential source.
 type ExternalSecrets interface {
-	Resolve(context.Context, secretstore.Reference) ([]byte, error)
+	Resolve(context.Context, store.Reference) ([]byte, error)
 }
 
 type externalCredential struct {
-	reference         secretstore.Reference
+	reference         store.Reference
 	value             []byte
 	expires, lastUsed time.Time
 	loading           chan struct{}
@@ -44,7 +44,7 @@ func (c *externalCredentials) available(id string) (known, available bool) {
 	return known, known && len(entry.value) > 0 && time.Now().Before(entry.expires)
 }
 
-func (c *externalCredentials) read(ctx context.Context, resolver ExternalSecrets, id string, reference secretstore.Reference) ([]byte, error) {
+func (c *externalCredentials) read(ctx context.Context, resolver ExternalSecrets, id string, reference store.Reference) ([]byte, error) {
 	for {
 		c.mu.Lock()
 		if c.entries == nil {
@@ -128,20 +128,20 @@ func (c *externalCredentials) read(ctx context.Context, resolver ExternalSecrets
 	}
 }
 
-func readExternalReferences(ctx context.Context, q database.Queryer, ids []string) (map[string]secretstore.Reference, error) {
+func readExternalReferences(ctx context.Context, q database.Queryer, ids []string) (map[string]store.Reference, error) {
 	rows, err := q.Query(ctx, "SELECT id::text,external_reference FROM olp.provider_credentials WHERE id=ANY($1::uuid[]) AND external_reference IS NOT NULL", ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	result := map[string]secretstore.Reference{}
+	result := map[string]store.Reference{}
 	for rows.Next() {
 		var id string
 		var data []byte
 		if err = rows.Scan(&id, &data); err != nil {
 			return nil, err
 		}
-		reference, err := secretstore.ParseReference(data)
+		reference, err := store.ParseReference(data)
 		if err != nil {
 			return nil, errors.New("invalid external credential metadata")
 		}
@@ -152,7 +152,7 @@ func readExternalReferences(ctx context.Context, q database.Queryer, ids []strin
 
 // externalSecret observes live authority again after potentially slow remote
 // I/O. Cache population never overrides revocation or the freshness boundary.
-func (m *Manager) externalSecret(ctx context.Context, id string, reference secretstore.Reference) ([]byte, error) {
+func (m *Manager) externalSecret(ctx context.Context, id string, reference store.Reference) ([]byte, error) {
 	value, err := m.external.read(ctx, m.externalSecrets, id, reference)
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (m *Manager) externalSecret(ctx context.Context, id string, reference secre
 
 func (m *Manager) refreshExternalCredentials(ctx context.Context) error {
 	release := m.Release()
-	references := map[string]secretstore.Reference{}
+	references := map[string]store.Reference{}
 	m.external.mu.Lock()
 	for id, entry := range m.external.entries {
 		references[id] = entry.reference

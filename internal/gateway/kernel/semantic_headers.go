@@ -2,12 +2,10 @@ package kernel
 
 import (
 	"net/http"
-
-	"github.com/tyk-swe/olp/internal/gateway/anthropicbeta"
 )
 
 func semanticHeaders(header http.Header) http.Header {
-	needsCopy := anthropicbeta.NeedsFold(header)
+	needsCopy := anthropicBetaNeedsFold(header)
 	if !needsCopy {
 		for _, name := range [...]string{"X-Olp-Cache", "X-Olp-End-User", "X-Olp-Attribution", "X-Olp-Agent-Identity", "X-Olp-Delegating-Key", callerCredentialHeader} {
 			if _, ok := header[name]; ok {
@@ -26,6 +24,6 @@ func semanticHeaders(header http.Header) http.Header {
 	out.Del("X-Olp-Agent-Identity")
 	out.Del("X-Olp-Delegating-Key")
 	out.Del(callerCredentialHeader)
-	anthropicbeta.FoldHeader(out)
+	anthropicBetaFoldHeader(out)
 	return out
 }

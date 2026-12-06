@@ -7,7 +7,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/publishedprompt"
+	"github.com/tyk-swe/olp/internal/gateway/prompts"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -27,7 +27,7 @@ func (s *Server) parsePrompt(x *Call, family wire.Format, body []byte, pathModel
 }
 
 func (s *Server) parsePromptDocument(x *Call, family wire.Format, doc oif.Document, pathModel string, authorize func(*routing.Route) *fault.Error, bindings []oif.Change) (ParsedRequest, *fault.Error) {
-	expanded, prompt, promptErr := publishedprompt.Expand(publishedprompt.Scope{
+	expanded, prompt, promptErr := prompts.Expand(prompts.Scope{
 		Snapshot: x.Snapshot(), MaxBodyBytes: s.Config.MaxBodyBytes,
 		Admit: func(route *routing.Route) *fault.Error {
 			if e := authorize(route); e != nil {

@@ -15,7 +15,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 )
 
@@ -116,8 +116,8 @@ type sink struct {
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	workerhealth.Run(ctx, workerhealth.Loop{
-		Task:     workerhealth.TaskFocusExport,
+	worker.Run(ctx, worker.Loop{
+		Task:     worker.TaskFocusExport,
 		Interval: interval,
 		Budget:   passBudget,
 		Health:   w.Pool,

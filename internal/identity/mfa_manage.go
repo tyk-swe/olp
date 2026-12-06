@@ -18,7 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -131,7 +131,7 @@ func validateMFAEnrollInput(input mfaEnrollInput) error {
 	if input.Kind != "totp" && input.Kind != "webauthn" {
 		return problem.Invalid("kind", "Use totp or webauthn.")
 	}
-	return textfield.Validate("name", input.Name, 100)
+	return problem.ValidateText("name", input.Name, 100)
 }
 
 func decodeMFAEnrollInput(r *http.Request) (mfaEnrollInput, error) {

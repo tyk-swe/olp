@@ -7,7 +7,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/routes/modelcatalog"
+	"github.com/tyk-swe/olp/internal/routes/catalog"
 )
 
 func CatalogApplier(desired []Project) promotion.Applier {
@@ -24,7 +24,7 @@ func CatalogApplier(desired []Project) promotion.Applier {
 			if !ok {
 				return promotion.UnknownProject(project.Name)
 			}
-			if _, err := modelcatalog.SetProjectPublication(ctx, tx, existing.ID, project.PublicCatalog, project.PublicCatalogPrices); err != nil {
+			if _, err := catalog.SetProjectPublication(ctx, tx, existing.ID, project.PublicCatalog, project.PublicCatalogPrices); err != nil {
 				return err
 			}
 		}

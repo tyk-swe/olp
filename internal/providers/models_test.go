@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 )
@@ -17,11 +17,11 @@ func TestCertificationSelectsOnlyEligibleSlots(t *testing.T) {
 
 	const modelName = "target-model"
 	model := storedModel{ID: "model-id", UpstreamModel: modelName, Enabled: true}
-	apiKey := connection.Configuration{Identity: providerconfig.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
-	grant := connection.Configuration{Identity: providerconfig.Identity[*string]{
+	apiKey := connection.Configuration{Identity: config.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
+	grant := connection.Configuration{Identity: config.Identity[*string]{
 		AuthMode: connectors.AuthGrant, ProfileID: "profile", ProfileRevision: "build",
 	}}
-	noAuth := connection.Configuration{Identity: providerconfig.Identity[*string]{AuthMode: connectors.AuthNone}}
+	noAuth := connection.Configuration{Identity: config.Identity[*string]{AuthMode: connectors.AuthNone}}
 	allow := SlotRestrictions{AllowedModels: []string{modelName}}
 	exclude := SlotRestrictions{AllowedModels: []string{"different-model", model.ID}}
 	allowed := slotRow{ID: "allowed", Enabled: true, Priority: 5, Position: 3, CredentialID: new("credential-allowed"), Restrictions: allow}

@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/tyk-swe/olp/internal/media"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -26,7 +26,7 @@ type Store struct{ db Querier }
 
 func NewStore(db Querier) *Store { return &Store{db: db} }
 
-func (s *Store) Health() workerhealth.Execer { return s.db }
+func (s *Store) Health() worker.Execer { return s.db }
 
 func releaseSnapshot(ctx context.Context, q Querier, generationID string) ([]byte, error) {
 	var raw []byte

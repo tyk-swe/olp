@@ -12,11 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/cache"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 func metadataAttempt(ordinal int, providerID string, model string, committed bool) Attempt {
@@ -293,10 +293,10 @@ func TestValidateRejectsMalformedEnvelopesAndAttempts(t *testing.T) {
 		{"malformed model family", func(e *Event) { e.Attempts[1].ModelFamily = "OpenAI o200k" }},
 		{"oversized model family", func(e *Event) { e.Attempts[1].ModelFamily = "f" + strings.Repeat("a", 64) }},
 		{"malformed request guardrail evidence", func(e *Event) {
-			e.GuardrailDecisions = []guardrailpolicy.Evidence{{GuardrailID: "g", Revision: "r", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block, Outcome: "maybe"}}
+			e.GuardrailDecisions = []guardrail.Evidence{{GuardrailID: "g", Revision: "r", Phase: guardrail.Input, Action: guardrail.Block, Outcome: "maybe"}}
 		}},
 		{"malformed attempt guardrail evidence", func(e *Event) {
-			e.Attempts[1].GuardrailDecisions = []guardrailpolicy.Evidence{{GuardrailID: "g", Revision: "r", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block, Outcome: "maybe"}}
+			e.Attempts[1].GuardrailDecisions = []guardrail.Evidence{{GuardrailID: "g", Revision: "r", Phase: guardrail.Input, Action: guardrail.Block, Outcome: "maybe"}}
 		}},
 	}
 	for _, tc := range cases {
@@ -339,8 +339,8 @@ func TestRouteSlugsAgreeAcrossRequestsAccessAccountingAndCache(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, requestErr := openai.Parse(wire.Chat, request)
-			accessErr := (keyauthority.RouteGroups{"group": []string{tc.slug}}).Validate()
-			cacheErr := (&cachepolicy.Policy{Mode: "semantic", EmbeddingRoute: tc.slug, AllowUnsealedVectors: true}).Validate()
+			accessErr := (authority.RouteGroups{"group": []string{tc.slug}}).Validate()
+			cacheErr := (&cache.Policy{Mode: "semantic", EmbeddingRoute: tc.slug, AllowUnsealedVectors: true}).Validate()
 			if (accountingErr == nil) != tc.valid || (requestErr == nil) != tc.valid || (accessErr == nil) != tc.valid || (cacheErr == nil) != tc.valid {
 				t.Fatalf("accounting error = %v, request error = %v, access error = %v, cache error = %v", accountingErr, requestErr, accessErr, cacheErr)
 			}

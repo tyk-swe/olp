@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
@@ -66,7 +66,7 @@ func TestRegexRuleSizesAreBounded(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = ParseRevision(Revision{Type: "builtin.regex", Configuration: config, TimeoutMS: 1, OnError: guardrailpolicy.FailClosed})
+			_, err = ParseRevision(Revision{Type: "builtin.regex", Configuration: config, TimeoutMS: 1, OnError: guardrail.FailClosed})
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%t, error=%v", tc.valid, err)
 			}
@@ -81,18 +81,18 @@ func TestToolJSONGuardrailsInspectDecodedValuesAndPreserveOtherContent(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, phase := range []guardrailpolicy.Phase{guardrailpolicy.Input, guardrailpolicy.Output} {
+	for _, phase := range []guardrail.Phase{guardrail.Input, guardrail.Output} {
 		t.Run(string(phase), func(t *testing.T) {
 			document, err := oif.ParseJSON([]byte(original), oif.Limits{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			surface := ToolJSONSurface(document, "read", phase == guardrailpolicy.Output)
-			_, blockErr := testEngine(t, "builtin.keywords", string(configuration), phase, guardrailpolicy.Block, false, nil).Evaluate(t.Context(), Evaluation{Phase: phase, Segments: surface.Segments()}, nil)
+			surface := ToolJSONSurface(document, "read", phase == guardrail.Output)
+			_, blockErr := testEngine(t, "builtin.keywords", string(configuration), phase, guardrail.Block, false, nil).Evaluate(t.Context(), Evaluation{Phase: phase, Segments: surface.Segments()}, nil)
 			if !errors.Is(blockErr, ErrBlocked) {
 				t.Fatalf("escaped blocked text was allowed: %v", blockErr)
 			}
-			redacted, redactErr := testEngine(t, "builtin.keywords", string(configuration), phase, guardrailpolicy.Redact, false, nil).Evaluate(t.Context(), Evaluation{Phase: phase, Segments: surface.Segments()}, nil)
+			redacted, redactErr := testEngine(t, "builtin.keywords", string(configuration), phase, guardrail.Redact, false, nil).Evaluate(t.Context(), Evaluation{Phase: phase, Segments: surface.Segments()}, nil)
 			if redactErr != nil || !redacted.Changed {
 				t.Fatalf("escaped text was not transformed: %v", redactErr)
 			}
@@ -130,7 +130,7 @@ func TestTypeSafeWorkflowPolicies(t *testing.T) {
 		{"unknown field", `{"route":"relevance-route","extra":true}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			definition := Revision{Type: "typesafe", Configuration: json.RawMessage(tc.configuration), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed}
+			definition := Revision{Type: "typesafe", Configuration: json.RawMessage(tc.configuration), TimeoutMS: 1000, OnError: guardrail.FailClosed}
 			if _, err := ParseRevision(definition); (err == nil) != tc.valid {
 				t.Fatalf("valid=%t, error=%v", tc.valid, err)
 			}
@@ -138,36 +138,36 @@ func TestTypeSafeWorkflowPolicies(t *testing.T) {
 	}
 
 	definitions := map[string]Revision{
-		"active":  {ID: "active", GuardrailID: "active", Type: "typesafe", Configuration: json.RawMessage(`{"route":"relevance-route"}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailOpen},
-		"monitor": {ID: "monitor", GuardrailID: "monitor", Type: "typesafe", Configuration: json.RawMessage(`{"route":"monitor-route"}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed},
-		"output":  {ID: "output", GuardrailID: "output", Type: "typesafe", Configuration: json.RawMessage(`{"route":"output-route"}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed},
-		"keyword": {ID: "keyword", GuardrailID: "keyword", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["secret"]}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed},
+		"active":  {ID: "active", GuardrailID: "active", Type: "typesafe", Configuration: json.RawMessage(`{"route":"relevance-route"}`), TimeoutMS: 1000, OnError: guardrail.FailOpen},
+		"monitor": {ID: "monitor", GuardrailID: "monitor", Type: "typesafe", Configuration: json.RawMessage(`{"route":"monitor-route"}`), TimeoutMS: 1000, OnError: guardrail.FailClosed},
+		"output":  {ID: "output", GuardrailID: "output", Type: "typesafe", Configuration: json.RawMessage(`{"route":"output-route"}`), TimeoutMS: 1000, OnError: guardrail.FailClosed},
+		"keyword": {ID: "keyword", GuardrailID: "keyword", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["secret"]}`), TimeoutMS: 1000, OnError: guardrail.FailClosed},
 	}
 	entries := []Entry{
-		{GuardrailID: "active", RevisionID: "active", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block},
-		{GuardrailID: "monitor", RevisionID: "monitor", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block, Monitor: true},
-		{GuardrailID: "output", RevisionID: "output", Phase: guardrailpolicy.Output, Action: guardrailpolicy.Block},
-		{GuardrailID: "keyword", RevisionID: "keyword", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block},
+		{GuardrailID: "active", RevisionID: "active", Phase: guardrail.Input, Action: guardrail.Block},
+		{GuardrailID: "monitor", RevisionID: "monitor", Phase: guardrail.Input, Action: guardrail.Block, Monitor: true},
+		{GuardrailID: "output", RevisionID: "output", Phase: guardrail.Output, Action: guardrail.Block},
+		{GuardrailID: "keyword", RevisionID: "keyword", Phase: guardrail.Input, Action: guardrail.Block},
 	}
 	engine, err := Compile(entries, definitions)
 	if err != nil {
 		t.Fatal(err)
 	}
 	policies := engine.TypeSafePolicies()
-	if len(policies) != 1 || policies[0].Config.Route != "relevance-route" || policies[0].Entry.RevisionID != "active" || policies[0].Revision.OnError != guardrailpolicy.FailOpen {
+	if len(policies) != 1 || policies[0].Config.Route != "relevance-route" || policies[0].Entry.RevisionID != "active" || policies[0].Revision.OnError != guardrail.FailOpen {
 		t.Fatalf("unexpected effective policies: %+v", policies)
 	}
 	if engine.OnlyTypeSafe() || engine.WithoutModelGuardrails() == nil {
 		t.Fatal("mixed policy lost its local guardrail")
 	}
-	if _, err := evaluateText(t, engine.WithoutModelGuardrails(), "secret", guardrailpolicy.Input, nil); !errors.Is(err, ErrBlocked) {
+	if _, err := evaluateText(t, engine.WithoutModelGuardrails(), "secret", guardrail.Input, nil); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("local input policy did not remain effective: %v", err)
 	}
-	only := testEngine(t, "typesafe", `{"route":"relevance-route"}`, guardrailpolicy.Input, guardrailpolicy.Block, false, nil)
+	only := testEngine(t, "typesafe", `{"route":"relevance-route"}`, guardrail.Input, guardrail.Block, false, nil)
 	if !only.OnlyTypeSafe() || only.WithoutModelGuardrails() != nil {
 		t.Fatal("TypeSafe was not isolated from recursive model evaluations")
 	}
-	result, err := only.Evaluate(t.Context(), Evaluation{Phase: guardrailpolicy.Input, Segments: []Segment{{ID: "user", Text: "request"}}, InternalModel: true}, nil)
+	result, err := only.Evaluate(t.Context(), Evaluation{Phase: guardrail.Input, Segments: []Segment{{ID: "user", Text: "request"}}, InternalModel: true}, nil)
 	if err != nil || len(result.Decisions) != 1 || result.Decisions[0].Outcome != "skipped" {
 		t.Fatalf("internal model unexpectedly evaluated TypeSafe: %+v, %v", result, err)
 	}
@@ -175,14 +175,14 @@ func TestTypeSafeWorkflowPolicies(t *testing.T) {
 
 func TestCompressionWorkflowRecoveryRespectsRedactionAndExemptions(t *testing.T) {
 	definitions := map[string]Revision{
-		"redact": {ID: "redact", GuardrailID: "redact", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed},
-		"first":  {ID: "first", GuardrailID: "first", Type: "headroom", Configuration: json.RawMessage(`{"endpoint":"https://guardrail.example/scan","credential_ref":"credential","content_egress":true}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed},
-		"second": {ID: "second", GuardrailID: "second", Type: "compresr", Configuration: json.RawMessage(`{"endpoint":"https://guardrail.example/scan","credential_ref":"credential","content_egress":true,"parameters":{"query":"task"}}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed},
+		"redact": {ID: "redact", GuardrailID: "redact", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 1000, OnError: guardrail.FailClosed},
+		"first":  {ID: "first", GuardrailID: "first", Type: "headroom", Configuration: json.RawMessage(`{"endpoint":"https://guardrail.example/scan","credential_ref":"credential","content_egress":true}`), TimeoutMS: 1000, OnError: guardrail.FailClosed},
+		"second": {ID: "second", GuardrailID: "second", Type: "compresr", Configuration: json.RawMessage(`{"endpoint":"https://guardrail.example/scan","credential_ref":"credential","content_egress":true,"parameters":{"query":"task"}}`), TimeoutMS: 1000, OnError: guardrail.FailClosed},
 	}
 	entries := []Entry{
-		{GuardrailID: "redact", RevisionID: "redact", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Redact},
-		{GuardrailID: "first", RevisionID: "first", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Redact},
-		{GuardrailID: "second", RevisionID: "second", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Redact},
+		{GuardrailID: "redact", RevisionID: "redact", Phase: guardrail.Input, Action: guardrail.Redact},
+		{GuardrailID: "first", RevisionID: "first", Phase: guardrail.Input, Action: guardrail.Redact},
+		{GuardrailID: "second", RevisionID: "second", Phase: guardrail.Input, Action: guardrail.Redact},
 	}
 	evaluator := EvaluatorFunc(func(_ context.Context, definition Revision, _ Spec, evaluation Evaluation) (Verdict, error) {
 		for _, segment := range evaluation.Segments {
@@ -216,7 +216,7 @@ func TestCompressionWorkflowRecoveryRespectsRedactionAndExemptions(t *testing.T)
 		{"ordinary request", false, "first summary", "second summary", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := engine.Evaluate(t.Context(), Evaluation{Phase: guardrailpolicy.Input, Segments: segments, CompressionExemptIDs: []string{"recovered"}, WorkflowRecovery: tc.recovery}, nil)
+			result, err := engine.Evaluate(t.Context(), Evaluation{Phase: guardrail.Input, Segments: segments, CompressionExemptIDs: []string{"recovered"}, WorkflowRecovery: tc.recovery}, nil)
 			if err != nil || !result.Changed || len(result.Segments) != 3 {
 				t.Fatalf("evaluation failed: %+v, %v", result, err)
 			}
@@ -246,15 +246,15 @@ func TestCompressionSkipsExemptContent(t *testing.T) {
 		t.Error("exempt content was sent for compression")
 		return Verdict{}, nil
 	})
-	engine := testEngine(t, "headroom", config, guardrailpolicy.Input, guardrailpolicy.Redact, false, evaluator)
+	engine := testEngine(t, "headroom", config, guardrail.Input, guardrail.Redact, false, evaluator)
 	result, err := engine.Evaluate(t.Context(), Evaluation{
-		Phase: guardrailpolicy.Input, Segments: []Segment{{ID: "recovered", Text: "original"}},
+		Phase: guardrail.Input, Segments: []Segment{{ID: "recovered", Text: "original"}},
 		CompressionExemptIDs: []string{"recovered"}, WorkflowRecovery: true,
 	}, nil)
 	if err != nil || result.Changed || len(result.Recovery) != 0 || len(result.Segments) != 1 || result.Segments[0].Text != "original" || len(result.Decisions) != 1 || result.Decisions[0].Outcome != "skipped" {
 		t.Fatalf("exempt content was changed: %+v, %v", result, err)
 	}
-	if testEngine(t, "headroom", config, guardrailpolicy.Input, guardrailpolicy.Redact, true, evaluator).HasCompression() {
+	if testEngine(t, "headroom", config, guardrail.Input, guardrail.Redact, true, evaluator).HasCompression() {
 		t.Fatal("monitoring compression should not enable recovery")
 	}
 }
@@ -316,9 +316,9 @@ func TestNativeToolArgumentReplacementPreservesSignedContent(t *testing.T) {
 	}
 }
 
-func testEngine(t testing.TB, kind Kind, config string, phase guardrailpolicy.Phase, action guardrailpolicy.Action, monitor bool, external Evaluator) *Engine {
+func testEngine(t testing.TB, kind Kind, config string, phase guardrail.Phase, action guardrail.Action, monitor bool, external Evaluator) *Engine {
 	t.Helper()
-	d := Revision{ID: "revision", GuardrailID: "guard", ProjectID: "project", Type: kind, Configuration: json.RawMessage(config), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed}
+	d := Revision{ID: "revision", GuardrailID: "guard", ProjectID: "project", Type: kind, Configuration: json.RawMessage(config), TimeoutMS: 1000, OnError: guardrail.FailClosed}
 	e, err := compileBound([]Entry{{GuardrailID: d.GuardrailID, RevisionID: d.ID, Phase: phase, Action: action, Monitor: monitor}}, map[string]Revision{d.ID: d}, external)
 	if err != nil {
 		t.Fatal(err)
@@ -333,7 +333,7 @@ func compileBound(entries []Entry, definitions map[string]Revision, external Eva
 	}
 	return engine.Bind(external), nil
 }
-func evaluateText(t testing.TB, e *Engine, text string, phase guardrailpolicy.Phase, m *Masking) (Result, error) {
+func evaluateText(t testing.TB, e *Engine, text string, phase guardrail.Phase, m *Masking) (Result, error) {
 	t.Helper()
 	return e.Evaluate(context.Background(), Evaluation{Phase: phase, Segments: []Segment{{ID: "text", Text: text}}}, m)
 }
@@ -361,12 +361,12 @@ func TestDetectorCorpus(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.category, func(t *testing.T) {
 			config, _ := json.Marshal(entityConfig{Categories: []string{tc.category}})
-			e := testEngine(t, Kind(tc.kind), string(config), guardrailpolicy.Input, guardrailpolicy.Block, false, nil)
-			positive, err := evaluateText(t, e, tc.positive, guardrailpolicy.Input, nil)
+			e := testEngine(t, Kind(tc.kind), string(config), guardrail.Input, guardrail.Block, false, nil)
+			positive, err := evaluateText(t, e, tc.positive, guardrail.Input, nil)
 			if !errors.Is(err, ErrBlocked) {
 				t.Fatalf("missed positive: %s %+v", tc.category, positive)
 			}
-			negative, err := evaluateText(t, e, tc.negative, guardrailpolicy.Input, nil)
+			negative, err := evaluateText(t, e, tc.negative, guardrail.Input, nil)
 			if err != nil {
 				t.Fatalf("false positive: %s %+v", tc.category, negative)
 			}
@@ -375,43 +375,43 @@ func TestDetectorCorpus(t *testing.T) {
 }
 
 func TestSchemaDoesNotFetchRemoteReferences(t *testing.T) {
-	d := Revision{Type: "builtin.schema", Configuration: json.RawMessage(`{"schema":{"$ref":"https://127.0.0.1/private"}}`), TimeoutMS: 100, OnError: guardrailpolicy.FailClosed}
+	d := Revision{Type: "builtin.schema", Configuration: json.RawMessage(`{"schema":{"$ref":"https://127.0.0.1/private"}}`), TimeoutMS: 100, OnError: guardrail.FailClosed}
 	if _, err := ParseRevision(d); err == nil {
 		t.Fatal("accepted remote schema")
 	}
-	e := testEngine(t, "builtin.schema", `{"schema":{"type":"object","required":["ok"],"properties":{"ok":{"const":true}},"additionalProperties":false}}`, guardrailpolicy.Output, guardrailpolicy.Block, false, nil)
-	if _, err := evaluateText(t, e, `{"ok":true}`, guardrailpolicy.Output, nil); err != nil {
+	e := testEngine(t, "builtin.schema", `{"schema":{"type":"object","required":["ok"],"properties":{"ok":{"const":true}},"additionalProperties":false}}`, guardrail.Output, guardrail.Block, false, nil)
+	if _, err := evaluateText(t, e, `{"ok":true}`, guardrail.Output, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := evaluateText(t, e, `{"ok":false}`, guardrailpolicy.Output, nil); !errors.Is(err, ErrBlocked) {
+	if _, err := evaluateText(t, e, `{"ok":false}`, guardrail.Output, nil); !errors.Is(err, ErrBlocked) {
 		t.Fatal(err)
 	}
 }
 func TestToolsDenyOverridesAllowAndUntrustedResults(t *testing.T) {
-	e := testEngine(t, "builtin.tools", `{"allow":["*"],"deny":["delete*"],"privileged":["admin*"],"untrusted":["web"],"schemas":{"read":{"type":"object","required":["path"]}}}`, guardrailpolicy.Input, guardrailpolicy.Block, false, nil)
+	e := testEngine(t, "builtin.tools", `{"allow":["*"],"deny":["delete*"],"privileged":["admin*"],"untrusted":["web"],"schemas":{"read":{"type":"object","required":["path"]}}}`, guardrail.Input, guardrail.Block, false, nil)
 	for _, segments := range [][]Segment{
 		{{ID: "call", Kind: "tool_call", ToolName: "delete_all", Text: `{}`}},
 		{{ID: "result", Kind: "tool_result", ToolName: "web", Text: "go"}, {ID: "call", Kind: "tool_call", ToolName: "admin_run", Text: `{}`}},
 		{{ID: "call", Kind: "tool_call", ToolName: "read", Text: `{}`}},
 	} {
-		if _, err := e.Evaluate(t.Context(), Evaluation{Phase: guardrailpolicy.Input, Segments: segments}, nil); !errors.Is(err, ErrBlocked) {
+		if _, err := e.Evaluate(t.Context(), Evaluation{Phase: guardrail.Input, Segments: segments}, nil); !errors.Is(err, ErrBlocked) {
 			t.Fatal(err)
 		}
 	}
 }
 
 func BenchmarkBuiltins100KTokens(b *testing.B) {
-	e := testEngine(b, "builtin.pii", `{}`, guardrailpolicy.Input, guardrailpolicy.Block, false, nil)
+	e := testEngine(b, "builtin.pii", `{}`, guardrail.Input, guardrail.Block, false, nil)
 	text := strings.Repeat("ordinary safe prompt words ", 20000)
 	b.SetBytes(int64(len(text)))
 	b.ReportAllocs()
 	for b.Loop() {
-		_, _ = evaluateText(b, e, text, guardrailpolicy.Input, nil)
+		_, _ = evaluateText(b, e, text, guardrail.Input, nil)
 	}
 }
 func BenchmarkUnconfigured(b *testing.B) {
 	var e *Engine
-	request := Evaluation{Phase: guardrailpolicy.Input}
+	request := Evaluation{Phase: guardrail.Input}
 	b.ReportAllocs()
 	for b.Loop() {
 		_, _ = e.Evaluate(context.Background(), request, nil)
@@ -430,7 +430,7 @@ func githubFixture(entropy string) string {
 }
 
 func BenchmarkGuardrailStreaming(b *testing.B) {
-	engine := testEngine(b, "builtin.keywords", `{"words":["forbidden"]}`, guardrailpolicy.OutputStream, guardrailpolicy.Block, false, nil)
+	engine := testEngine(b, "builtin.keywords", `{"words":["forbidden"]}`, guardrail.OutputStream, guardrail.Block, false, nil)
 	frame := []byte(strings.Repeat("ordinary safe text ", 256))
 	text := string(frame)
 	b.ReportAllocs()
@@ -471,8 +471,8 @@ func TestMaskingRestoreInvalidatesReplacerOnNewPlaceholder(t *testing.T) {
 
 func TestSecretAzurePrefilterPreservesUnicodeCaseFolding(t *testing.T) {
 	t.Parallel()
-	engine := testEngine(t, "builtin.secrets", `{"categories":["secret.azure"]}`, guardrailpolicy.Input, guardrailpolicy.Block, false, nil)
-	if _, err := evaluateText(t, engine, "SharedAcce\u017fsSignature token", guardrailpolicy.Input, nil); !errors.Is(err, ErrBlocked) {
+	engine := testEngine(t, "builtin.secrets", `{"categories":["secret.azure"]}`, guardrail.Input, guardrail.Block, false, nil)
+	if _, err := evaluateText(t, engine, "SharedAcce\u017fsSignature token", guardrail.Input, nil); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("expected Unicode case-folded secret.azure input to be blocked, got err=%v", err)
 	}
 }
@@ -495,12 +495,12 @@ func TestLocalPatternDetectorStopsRulesWhenDeadlineExpires(t *testing.T) {
 	}
 	engine := &Engine{
 		entries: []compiledEntry{{
-			entry:      Entry{GuardrailID: "guard", RevisionID: "rev", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block},
-			definition: Revision{ID: "rev", GuardrailID: "guard", Type: "builtin.regex", TimeoutMS: 10, OnError: guardrailpolicy.FailClosed},
+			entry:      Entry{GuardrailID: "guard", RevisionID: "rev", Phase: guardrail.Input, Action: guardrail.Block},
+			definition: Revision{ID: "rev", GuardrailID: "guard", Type: "builtin.regex", TimeoutMS: 10, OnError: guardrail.FailClosed},
 			detector:   &patternDetector{patterns: patterns},
 		}},
 	}
-	res, err := evaluateText(t, engine, "match", guardrailpolicy.Input, nil)
+	res, err := evaluateText(t, engine, "match", guardrail.Input, nil)
 	if err == nil {
 		t.Fatalf("expected timeout error, got nil (decisions=%+v)", res.Decisions)
 	}

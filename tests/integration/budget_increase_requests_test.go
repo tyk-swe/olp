@@ -13,11 +13,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/budgets"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -230,11 +230,11 @@ func TestInstallationBudgetWritesReplaceTheStoredPolicy(t *testing.T) {
 		projects.New(server, security.store.Installation).Register(mux)
 	})
 	const path = "/api/v1/budgets/installation"
-	read := func() (string, *keyauthority.BudgetPolicy) {
+	read := func() (string, *authority.BudgetPolicy) {
 		t.Helper()
 		reply := expectStatus(t, "read installation budget", owner.call(t, "GET", path, "", ""), http.StatusOK)
 		var current struct {
-			Policy *keyauthority.BudgetPolicy `json:"policy"`
+			Policy *authority.BudgetPolicy `json:"policy"`
 		}
 		if err := json.Unmarshal(reply.body, &current); err != nil {
 			t.Fatal(err)

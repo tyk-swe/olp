@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // Attempt is one candidate in deterministic order.
@@ -28,7 +28,7 @@ type Attempt struct {
 	// Discount is the multiplier pinned at plan time; accounting prices the
 	// attempt under exactly it.
 	Discount    *rates.RoutingDiscount
-	Performance *routinginputs.Performance
+	Performance *signals.Performance
 	// Slots, when set, are the credential slots live supply state left the
 	// attempt, in the order it ranked them. Without supply state the gateway
 	// orders the target's slots itself, exactly as the plan did.

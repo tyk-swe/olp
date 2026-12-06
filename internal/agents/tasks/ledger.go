@@ -11,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/agents/runs"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	limitdebits "github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -51,7 +51,7 @@ func newReservation(price string) reservation {
 	return reservation{DispatchID: ids.New(), ClaimID: ids.New(), RunID: ids.New(), StepID: ids.New(), EventID: ids.New(), Price: price}
 }
 
-func (l *Store) reserve(ctx context.Context, authority keyauthority.Authority, revision agentcontract.Revision, releaseID string) (reservation, error) {
+func (l *Store) reserve(ctx context.Context, authority keyauthority.Authority, revision agent.Revision, releaseID string) (reservation, error) {
 	if l == nil || l.pool == nil || l.debits == nil || l.syncer == nil || l.auth == nil || authority.ProjectID == nil || revision.Definition.Agent == nil || revision.Definition.Agent.MessagePrice == "" || releaseID == "" {
 		return reservation{}, limitdebits.ErrAuthority
 	}
@@ -109,7 +109,7 @@ func (l *Store) Find(ctx context.Context, authority keyauthority.Authority, publ
 	return found, nil
 }
 
-func (l *Store) settle(ctx context.Context, res reservation, authority keyauthority.Authority, revision agentcontract.Revision, upstreamID, contextID string, state State, binding string) (string, error) {
+func (l *Store) settle(ctx context.Context, res reservation, authority keyauthority.Authority, revision agent.Revision, upstreamID, contextID string, state State, binding string) (string, error) {
 	if authority.ProjectID == nil || len(upstreamID) > 1024 || len(contextID) > 1024 || strings.ContainsRune(upstreamID, 0) || strings.ContainsRune(contextID, 0) {
 		return "", limitdebits.ErrConflict
 	}
@@ -155,7 +155,7 @@ func (l *Store) settle(ctx context.Context, res reservation, authority keyauthor
 	return taskID, nil
 }
 
-func settleTask(ctx context.Context, tx pgx.Tx, res reservation, authority keyauthority.Authority, revision agentcontract.Revision, upstreamID, contextID string, state State, binding string) (string, error) {
+func settleTask(ctx context.Context, tx pgx.Tx, res reservation, authority keyauthority.Authority, revision agent.Revision, upstreamID, contextID string, state State, binding string) (string, error) {
 	if upstreamID == "" {
 		return "", nil
 	}

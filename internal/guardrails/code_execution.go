@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"regexp"
 	"strings"
 )
@@ -73,7 +73,7 @@ func (d codeExecutionDetector) detect(ctx context.Context, evaluation Evaluation
 		if err := ctx.Err(); err != nil {
 			return Verdict{}, err
 		}
-		input := evaluation.Phase == guardrailpolicy.Input || evaluation.Phase == guardrailpolicy.InputParallel
+		input := evaluation.Phase == guardrail.Input || evaluation.Phase == guardrail.InputParallel
 		intent := hasExecutionIntent(segment.Text)
 		if input && d.intent && !intent {
 			continue

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -58,13 +58,13 @@ func listingFor(t Target) (modelListing, bool, error) {
 		}
 		// Keep the rendered address's escaped option segments. call validates
 		// absolute URLs without rebuilding their path from a normalized base.
-		listing := modelListing{path: strings.TrimRight(providerconfig.Value(t.Connection.Document().Endpoint), "/") + declared.Path, models: declared.Models, id: declared.ID}
+		listing := modelListing{path: strings.TrimRight(config.Value(t.Connection.Document().Endpoint), "/") + declared.Path, models: declared.Models, id: declared.ID}
 		if pagination := declared.Pagination; pagination != nil {
 			listing.cursor, listing.more, listing.parameter = pagination.Cursor, pagination.More, pagination.Parameter
 		}
 		return listing, true, nil
 	}
-	if contract, ok := vendors.Lookup(providerconfig.Value(t.Connection.Document().Options.VendorID)); ok && !contract.Discovery {
+	if contract, ok := vendors.Lookup(config.Value(t.Connection.Document().Options.VendorID)); ok && !contract.Discovery {
 		return modelListing{}, false, nil
 	}
 	listing := modelListing{path: "/models", models: "data", id: "id", display: "display_name"}
@@ -78,12 +78,12 @@ func listingFor(t Target) (modelListing, bool, error) {
 	case connectors.KindWatsonx:
 		// The chat-capable foundation models, in one page of the most the
 		// listing returns.
-		listing.path = "/ml/v1/foundation_model_specs?version=" + connectors.WatsonxVersion(providerconfig.Value(t.Connection.Document().APIVersion)) + "&filters=function_text_chat&limit=200"
+		listing.path = "/ml/v1/foundation_model_specs?version=" + connectors.WatsonxVersion(config.Value(t.Connection.Document().APIVersion)) + "&filters=function_text_chat&limit=200"
 		listing.models, listing.id, listing.display = "resources", "model_id", "label"
 	case connectors.KindBedrock:
 		listing.path, listing.models, listing.id, listing.display = "/foundation-models", "modelSummaries", "modelId", "modelName"
-		if providerconfig.Value(t.Connection.Document().Endpoint) == connectors.DefaultEndpoint(t.Connection.Document().Kind, providerconfig.Value(t.Connection.Document().CloudRegion), "") {
-			endpoint, err := connectors.BedrockEndpoint(providerconfig.Value(t.Connection.Document().CloudRegion), true)
+		if config.Value(t.Connection.Document().Endpoint) == connectors.DefaultEndpoint(t.Connection.Document().Kind, config.Value(t.Connection.Document().CloudRegion), "") {
+			endpoint, err := connectors.BedrockEndpoint(config.Value(t.Connection.Document().CloudRegion), true)
 			if err != nil {
 				return modelListing{}, false, err
 			}
@@ -170,7 +170,7 @@ func (p *Prober) listModelFacts(ctx context.Context, t Target, strict bool) (Lis
 				}
 			}
 			if len(facts) > 0 {
-				facts["source"], _ = json.Marshal(providerconfig.Value(t.Connection.Document().Endpoint))
+				facts["source"], _ = json.Marshal(config.Value(t.Connection.Document().Endpoint))
 				facts["observed_at"], _ = json.Marshal(time.Now().UTC())
 			}
 			out = append(out, DiscoveredModel{Name: name, Display: display, HasDisplay: hasDisplay, Metadata: facts})
@@ -213,7 +213,7 @@ func (p *Prober) probeDeclaredModels(ctx context.Context, t Target) (Listing, er
 	defer cancel()
 	names := append([]string{}, t.ProbeModels...)
 	if t.Connection.Document().Kind == connectors.KindAzureOpenAI {
-		names = append(names, providerconfig.Value(t.Connection.Document().Deployment))
+		names = append(names, config.Value(t.Connection.Document().Deployment))
 	}
 	for name := range t.Connection.Document().Options.Models {
 		names = append(names, name)

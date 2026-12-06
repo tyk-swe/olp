@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
 const (
@@ -28,7 +28,7 @@ func RetainedFileMetadataFields() []string {
 	return []string{"object", "purpose", "filename", "bytes", "status", "status_details", "expires_at", "created_at"}
 }
 
-func EnrichRetained(r *Resource, e retainedapi.Endpoint, source oif.Document, now time.Time) error {
+func EnrichRetained(r *Resource, e retained.Endpoint, source oif.Document, now time.Time) error {
 	if r == nil {
 		return ErrContract
 	}
@@ -40,7 +40,7 @@ func EnrichRetained(r *Resource, e retainedapi.Endpoint, source oif.Document, no
 	return nil
 }
 
-func enrichRetained(r Resource, e retainedapi.Endpoint, source oif.Document, now time.Time) (Resource, error) {
+func enrichRetained(r Resource, e retained.Endpoint, source oif.Document, now time.Time) (Resource, error) {
 	if source.Root().Kind() != oif.Object {
 		return Resource{}, ErrContract
 	}
@@ -150,7 +150,7 @@ func enrichStatus(r Resource, root oif.Value, now time.Time, meta map[string]jso
 	return r, putMeta(meta, metaField{"terminal_observed_at", now.UTC().Format(time.RFC3339Nano)})
 }
 
-func enrichRetainedMeter(r Resource, e retainedapi.Endpoint, root oif.Value, meta map[string]json.RawMessage) (Resource, error) {
+func enrichRetainedMeter(r Resource, e retained.Endpoint, root oif.Value, meta map[string]json.RawMessage) (Resource, error) {
 	switch r.Kind {
 	case "context_cache":
 		if e.Action != "delete" {

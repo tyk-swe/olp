@@ -11,13 +11,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/codemode"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/plugins"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/release"
@@ -152,7 +152,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credentials", s.credentials.credentials)
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials", s.credentials.rotate, access.MaxBody(65536), access.Deadline(certifyTimeout))
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials/{credential_id}/revoke", s.credentials.revoke)
-	for _, adapter := range []codemode.Adapter{codemode.AdapterCodex, codemode.AdapterClaude, codemode.AdapterAntigravity} {
+	for _, adapter := range []code.Adapter{code.AdapterCodex, code.AdapterClaude, code.AdapterAntigravity} {
 		s.access.Route(mux, "POST /api/v1/providers/{provider_id}/"+string(adapter)+"-import", s.enrollments.importCredentials(adapter), access.MaxBody(128<<10), access.Deadline(grantStepTimeout))
 	}
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments", s.enrollments.startGrantEnrollment, access.MaxBody(65536), access.Deadline(grantStepTimeout))
@@ -196,7 +196,7 @@ func (s *Server) CredentialEquals(ctx context.Context, q database.Queryer, crede
 	return s.credentials.credentialEquals(ctx, q, credentialID, secret)
 }
 
-func (s *Server) ExternalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference secretstore.Reference) (bool, error) {
+func (s *Server) ExternalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference store.Reference) (bool, error) {
 	return s.credentials.externalCredentialEquals(ctx, q, credentialID, reference)
 }
 
@@ -204,7 +204,7 @@ func (s *Server) StoreCredential(ctx context.Context, tx pgx.Tx, providerID, sec
 	return s.credentials.storePlainCredential(ctx, tx, providerID, secret)
 }
 
-func (s *Server) StoreExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference secretstore.Reference) (string, int, error) {
+func (s *Server) StoreExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference store.Reference) (string, int, error) {
 	return s.credentials.storeExternalCredential(ctx, tx, providerID, reference)
 }
 

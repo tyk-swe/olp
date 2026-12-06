@@ -612,7 +612,7 @@ A provider entry in a configuration document carries `billing_import`
 `<provider name>/billing`. A missing `secret_bindings` entry blocks apply,
 reusing a matching binding keeps the stored credential, and an entry's absence
 deletes the import. The OpenAI and Anthropic fixtures in
-`internal/billing/source/testdata` follow documented response shapes, and the
+`internal/usage/billing/source/testdata` follow documented response shapes, and the
 billing integration test builds Cost and Usage Report deliveries from the
 documented AWS [report versions](https://docs.aws.amazon.com/cur/latest/userguide/understanding-report-versions.html),
 [latest report locations](https://docs.aws.amazon.com/cur/latest/userguide/view-latest-cur.html),

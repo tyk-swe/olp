@@ -9,10 +9,10 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/generationrefs"
+	genrefs "github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -32,7 +32,7 @@ func sameGenerationAffinity(a, b *resources.Resource) bool {
 
 func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.Error {
 	parsed := x.generation.parsed
-	refs, err := generationrefs.InRequest(parsed.OIF().Document(), parsed.Family)
+	refs, err := genrefs.InRequest(parsed.OIF().Document(), parsed.Family)
 	if err != nil {
 		return fault.InvalidRequest("invalid_resource_reference", err.Error(), nil)
 	}
@@ -83,7 +83,7 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 		if err != nil || resource == nil || resource.RouteSlug != parsed.Route || RetainedUnsettled(resource.State) || resource.State == resources.StateDeleted || resource.ExpiresAt != nil && !resource.ExpiresAt.After(s.Now()) {
 			return fault.InvalidRequest("invalid_resource_reference", "The resource is unavailable to this key and model.", &ref.Pointer)
 		}
-		if ref.Kind != resources.KindFile && (resource.ContractVersion == nil || *resource.ContractVersion != retainedapi.Revision) {
+		if ref.Kind != resources.KindFile && (resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision) {
 			return fault.InvalidRequest("resource_affinity", "The resource has no compatible native reference contract.", &ref.Pointer)
 		}
 		var p *Pin
@@ -178,7 +178,7 @@ func (x *Call) resolvedGenerationResources() map[string]string {
 }
 
 func (x *Call) checkGenerationResourceDestination(provider *routing.Provider, model string, destination wire.Format, source oif.Document) error {
-	refs, err := generationrefs.InRequest(source, destination)
+	refs, err := genrefs.InRequest(source, destination)
 	if err != nil {
 		return &oif.Incompatibility{Code: "resource_affinity", Requirement: "native_resource_destination", Message: "The destination contains an invalid resource reference."}
 	}

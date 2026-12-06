@@ -8,9 +8,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/surface/playground"
-	jobsmanage "github.com/tyk-swe/olp/internal/media/jobs/manage"
-	resourcesmanage "github.com/tyk-swe/olp/internal/resources/manage"
-	"github.com/tyk-swe/olp/internal/retrieval"
+	"github.com/tyk-swe/olp/internal/media/jobs/admin"
+	resourcesadmin "github.com/tyk-swe/olp/internal/resources/admin"
+	"github.com/tyk-swe/olp/internal/resources/retrieval"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -44,6 +44,6 @@ func (m Management) registerInference(mux *http.ServeMux) {
 	m.Access.Stream(mux, "POST /api/v1/playground/stream", func(w http.ResponseWriter, r *http.Request, principal authz.Principal) error {
 		return runner.Stream(w, r, playgroundCaller(principal))
 	}, playgroundLimits...)
-	(&jobsmanage.API{Access: m.Access, Jobs: m.media.service, Spool: m.media.spool, Log: m.log}).Register(mux)
-	resourcesmanage.New(m.Access).Register(mux)
+	(&admin.API{Access: m.Access, Jobs: m.media.service, Spool: m.media.spool, Log: m.log}).Register(mux)
+	resourcesadmin.New(m.Access).Register(mux)
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
@@ -17,7 +17,7 @@ import (
 // ValidateTemplateReferences prevents removing templates still used by live local
 // keys/groups, enabled workload mappings or the project policy, including during
 // configuration promotion. Workload principals derive limits from their issuer.
-func ValidateTemplateReferences(ctx context.Context, q database.Queryer, project string, t keyauthority.LimitTemplates) error {
+func ValidateTemplateReferences(ctx context.Context, q database.Queryer, project string, t authority.LimitTemplates) error {
 	var names []string
 	err := q.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT name FROM (
  SELECT policy->>'limit_template' name FROM olp.api_keys WHERE project_id=$1 AND workload_issuer_id IS NULL AND revoked_at IS NULL
@@ -50,12 +50,12 @@ func CheckLimitTemplates(ctx context.Context, q database.Queryer, project *strin
 	if project == nil {
 		return problem.Invalid("limit_template", "Templates require a project.")
 	}
-	var templates keyauthority.LimitTemplates
+	var templates authority.LimitTemplates
 	if err := q.QueryRow(ctx, "SELECT limit_templates FROM olp.projects WHERE id=$1", *project).Scan(&templates); err != nil {
 		return err
 	}
 	for _, name := range names {
-		if _, err := templates.Resolve(name, keyauthority.AdmissionLimits{}); err != nil {
+		if _, err := templates.Resolve(name, authority.AdmissionLimits{}); err != nil {
 			return err
 		}
 	}
@@ -70,7 +70,7 @@ func (s *Server) projectLimitTemplates(r *http.Request, p authz.Principal) (http
 	if err = p.Project(&id, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
-	var templates keyauthority.LimitTemplates
+	var templates authority.LimitTemplates
 	var etag string
 	if err = s.access.Pool.QueryRow(r.Context(), "SELECT limit_templates,etag::text FROM olp.projects WHERE id=$1", id).Scan(&templates, &etag); err != nil {
 		return httpkit.Reply{}, err
@@ -84,7 +84,7 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 		return httpkit.Reply{}, err
 	}
 	var input struct {
-		Templates keyauthority.LimitTemplates `json:"templates"`
+		Templates authority.LimitTemplates `json:"templates"`
 	}
 	if err = httpwire.DecodeUnique(r, &input, 64<<10); err != nil {
 		return httpkit.Reply{}, err

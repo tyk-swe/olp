@@ -3,7 +3,7 @@ package pricebook
 import (
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -138,7 +138,7 @@ func TestPriceValidationComponents(t *testing.T) {
 		}},
 		{"too many tiers", func() rates.Price {
 			p := basePrice()
-			for index := range pricingpolicy.MaxTiers + 1 {
+			for index := range pricing.MaxTiers + 1 {
 				p.Tiers = append(p.Tiers, rates.PriceTier{AboveInputTokens: int64(index + 1),
 					InputPerMillion: rate("2"), OutputPerMillion: rate("4")})
 			}

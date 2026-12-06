@@ -12,16 +12,16 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/cache"
-	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	cachepolicy "github.com/tyk-swe/olp/internal/domain/cache"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -89,7 +89,7 @@ func (s *Server) initializeCache(x *Call) *fault.Error {
 		return nil
 	}
 	// New endpoint contracts require explicit cache qualification.
-	if x.prompt != nil || x.family == wire.Completions || !operationregistry.PolicyFor(x.OperationName()).CacheEligible {
+	if x.prompt != nil || x.family == wire.Completions || !registry.PolicyFor(x.OperationName()).CacheEligible {
 		return nil
 	}
 	if x.Route.Cache == nil && x.request.cacheDirectives == "" {
@@ -116,7 +116,7 @@ func (s *Server) initializeCache(x *Call) *fault.Error {
 		x.noteCacheLookupReason(usage.CacheLookupUnavailable)
 		return nil
 	}
-	if x.guard.engine.HasAction(guardrailpolicy.Input, guardrailpolicy.Mask) {
+	if x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
 		return nil
 	}
 	doc := x.requestDocument()

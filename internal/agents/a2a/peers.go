@@ -11,7 +11,7 @@ import (
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/tyk-swe/olp/internal/agents"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -23,7 +23,7 @@ type Peers struct {
 func NewPeers(policy *egress.Policy, credentials func(context.Context, string) ([]byte, error)) *Peers {
 	return &Peers{egress: policy, credentials: credentials}
 }
-func (p *Peers) credential(ctx context.Context, definition agentcontract.Definition, oauth []byte) ([]byte, error) {
+func (p *Peers) credential(ctx context.Context, definition agent.Definition, oauth []byte) ([]byte, error) {
 	if len(oauth) > 0 {
 		return append([]byte(nil), oauth...), nil
 	}
@@ -40,7 +40,7 @@ func (p *Peers) credential(ctx context.Context, definition agentcontract.Definit
 	}
 	return credential, nil
 }
-func (p *Peers) Card(ctx context.Context, definition agentcontract.Definition) (protocol.AgentCard, error) {
+func (p *Peers) Card(ctx context.Context, definition agent.Definition) (protocol.AgentCard, error) {
 	credential, err := p.credential(ctx, definition, nil)
 	defer clear(credential)
 	if err != nil {
@@ -48,7 +48,7 @@ func (p *Peers) Card(ctx context.Context, definition agentcontract.Definition) (
 	}
 	return loadCard(ctx, p.egress, definition, credential)
 }
-func (p *Peers) Open(ctx context.Context, definition agentcontract.Definition, oauth []byte, validateCard bool) (agents.Peer, error) {
+func (p *Peers) Open(ctx context.Context, definition agent.Definition, oauth []byte, validateCard bool) (agents.Peer, error) {
 	if !supportedProtocol(definition.Protocol) || p.egress == nil {
 		return nil, agents.ErrInternal
 	}

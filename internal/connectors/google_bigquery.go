@@ -4,12 +4,12 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/tyk-swe/olp/internal/connectors/cloudidentity"
+	"github.com/tyk-swe/olp/internal/connectors/cloud"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 func NewBillingAuth(policy *egress.Policy, client *http.Client, getenv func(string) string) *Auth {
-	return newAuth(cloudidentity.Billing(policy, client.Transport, getenv))
+	return newAuth(cloud.Billing(policy, client.Transport, getenv))
 }
 
 func (a *Auth) ApplyGoogleBigQuery(ctx context.Context, req *http.Request, mode AuthMode, secret []byte) (egress.Sensitive, error) {

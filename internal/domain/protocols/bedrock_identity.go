@@ -5,8 +5,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 )
 
 // ParseBedrockRequest retains the native Converse document. Its model and
@@ -19,7 +19,7 @@ func ParseBedrockRequest(body []byte, model string, stream bool) (*wire.Request,
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return nil, &wire.RequestError{Code: "invalid_json", Message: "The request body must be unambiguous valid JSON."}
 	}
-	if !routeidentity.ValidSlug(model) {
+	if !ids.ValidRouteSlug(model) {
 		return nil, &wire.RequestError{Code: "invalid_value", Param: "model", Message: "The model must name a published route."}
 	}
 	for _, name := range []string{"model", "stream"} {

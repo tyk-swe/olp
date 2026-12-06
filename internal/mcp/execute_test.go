@@ -15,9 +15,10 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
@@ -25,7 +26,6 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 func TestToolLookupFailureMapping(t *testing.T) {
@@ -153,7 +153,7 @@ func TestNegotiateProtocolFallsBackToPreferred(t *testing.T) {
 }
 
 func TestExecuteSettlementAndReplay(t *testing.T) {
-	decisions := []guardrailpolicy.Evidence{{Phase: guardrailpolicy.Output, Outcome: "evaluated"}}
+	decisions := []guardrail.Evidence{{Phase: guardrail.Output, Outcome: "evaluated"}}
 	for _, tc := range []struct {
 		name    string
 		isError bool
@@ -170,10 +170,10 @@ func TestExecuteSettlementAndReplay(t *testing.T) {
 				defer cancel()
 				fixture := newExecutionFixture(t, executionScenario{isError: tc.isError, settlementFails: settlementFails, cancel: cancel,
 					guard: func(_ context.Context, evaluation GuardrailEvaluation) (guardrails.Result, error) {
-						if evaluation.Phase == guardrailpolicy.Input {
+						if evaluation.Phase == guardrail.Input {
 							return guardrails.Result{Segments: evaluation.Segments}, nil
 						}
-						if evaluation.Phase != guardrailpolicy.Output || evaluation.RequestID != "attempt" {
+						if evaluation.Phase != guardrail.Output || evaluation.RequestID != "attempt" {
 							t.Fatalf("unexpected guardrail evaluation: %+v", evaluation)
 						}
 						return guardrails.Result{Changed: true, Segments: slices.Collect(func(yield func(guardrails.Segment) bool) {
@@ -321,8 +321,8 @@ func newExecutionFixture(t *testing.T, scenario executionScenario) executionFixt
 		if scenario.guard == nil {
 			return nil
 		}
-		engine, err := guardrails.Compile([]guardrails.Entry{{GuardrailID: "guard", RevisionID: "revision", Phase: guardrailpolicy.Output, Action: guardrailpolicy.Redact}}, map[string]guardrails.Revision{
-			"revision": {ID: "revision", GuardrailID: "guard", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["original"]}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed},
+		engine, err := guardrails.Compile([]guardrails.Entry{{GuardrailID: "guard", RevisionID: "revision", Phase: guardrail.Output, Action: guardrail.Redact}}, map[string]guardrails.Revision{
+			"revision": {ID: "revision", GuardrailID: "guard", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["original"]}`), TimeoutMS: 1000, OnError: guardrail.FailClosed},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -335,7 +335,7 @@ func newExecutionFixture(t *testing.T, scenario executionScenario) executionFixt
 		},
 		Ledger: ledger, Limiter: executionLimiter{}, Auth: secrets.NewAuthKey(make([]byte, 32), "installation"), Guardrails: scenario.guard,
 	})
-	return executionFixture{executor: executor, ledger: ledger, peer: peer, request: CallRequest{Authority: keyauthority.Authority{ID: "principal", ProjectID: &project},
+	return executionFixture{executor: executor, ledger: ledger, peer: peer, request: CallRequest{Authority: authority.Authority{ID: "principal", ProjectID: &project},
 		ToolsetID: "toolset", ToolsetRevisionID: "toolset-revision", CallID: "call", Arguments: json.RawMessage(`{}`), Policies: policy,
 		Tool: routing.MCPToolsetTool{ServerID: "server", ServerRevisionID: "revision", Name: "lookup", Alias: "lookup", CatalogDigest: digest, OAuth: func() *routing.MCPOAuth {
 			if scenario.revokedGrant {
@@ -361,32 +361,32 @@ type executionAuthority struct {
 	checks     chan struct{}
 }
 
-func (a executionAuthority) AuthorizeMCPTool(keyauthority.Authority, string, string, string, string, string) error {
+func (a executionAuthority) AuthorizeMCPTool(authority.Authority, string, string, string, string, string) error {
 	a.checks <- struct{}{}
 	if a.denySecond && len(a.checks) == 2 {
 		return errors.New("authority revoked")
 	}
 	return nil
 }
-func (executionAuthority) AdmitTaskCapabilityAttempt(context.Context, keyauthority.Authority, string, string, string, *string, string) error {
+func (executionAuthority) AdmitTaskCapabilityAttempt(context.Context, authority.Authority, string, string, string, *string, string) error {
 	return nil
 }
-func (executionAuthority) VerifyEntraUser(context.Context, string, keyauthority.Authority, string, string) (workload.UserAssertion, error) {
+func (executionAuthority) VerifyEntraUser(context.Context, string, authority.Authority, string, string) (workload.UserAssertion, error) {
 	return workload.UserAssertion{}, errors.New("not configured")
 }
 
 type executionGrants struct{ revoked bool }
 
-func (executionGrants) Resolve(context.Context, keyauthority.Authority, routing.MCPToolsetTool) ([]byte, error) {
+func (executionGrants) Resolve(context.Context, authority.Authority, routing.MCPToolsetTool) ([]byte, error) {
 	return []byte("credential"), nil
 }
-func (executionGrants) ResolveEntra(context.Context, keyauthority.Authority, routing.MCPToolsetTool, workload.UserAssertion) ([]byte, error) {
+func (executionGrants) ResolveEntra(context.Context, authority.Authority, routing.MCPToolsetTool, workload.UserAssertion) ([]byte, error) {
 	return nil, errors.New("not configured")
 }
-func (executionGrants) Delegate(context.Context, keyauthority.Authority, routing.MCPToolsetTool) ([]byte, error) {
+func (executionGrants) Delegate(context.Context, authority.Authority, routing.MCPToolsetTool) ([]byte, error) {
 	return nil, errors.New("not configured")
 }
-func (g executionGrants) CheckGrant(context.Context, keyauthority.Authority, routing.MCPToolsetTool) error {
+func (g executionGrants) CheckGrant(context.Context, authority.Authority, routing.MCPToolsetTool) error {
 	if g.revoked {
 		return errors.New("grant revoked")
 	}

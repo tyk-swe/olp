@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
+	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -192,14 +192,14 @@ func TestNearestMissesWhenPurgeFollowsTicketResolution(t *testing.T) {
 		Installation: "installation",
 	}
 	space := Space{Project: "project", Route: "route", NamedRoute: "named", Scope: "key", Fingerprint: "caller"}
-	policy := cachepolicy.Policy{Mode: "semantic", EmbeddingRoute: "embeddings", AllowUnsealedVectors: true, TTLSeconds: 60}
+	policy := cache.Policy{Mode: "semantic", EmbeddingRoute: "embeddings", AllowUnsealedVectors: true, TTLSeconds: 60}
 	vector := []float32{1, 0}
 	stored, err := store.Begin(t.Context(), space, []byte("request"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored.VectorSpace = "embed"
-	if err := store.Put(t.Context(), stored, Entry{Body: []byte("answer")}, policy, cachepolicy.Controls{}, vector); err != nil {
+	if err := store.Put(t.Context(), stored, Entry{Body: []byte("answer")}, policy, cache.Controls{}, vector); err != nil {
 		t.Fatal(err)
 	}
 	ticket, err := store.Begin(t.Context(), space, []byte("similar request"))
@@ -208,7 +208,7 @@ func TestNearestMissesWhenPurgeFollowsTicketResolution(t *testing.T) {
 	}
 	ticket.VectorSpace = "embed"
 	t.Run("before purge", func(t *testing.T) {
-		entry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cachepolicy.Controls{})
+		entry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{})
 		if err != nil || entry == nil || string(entry.Body) != "answer" {
 			t.Fatalf("got entry %v and %v before any purge, want the stored answer", entry, err)
 		}
@@ -216,19 +216,19 @@ func TestNearestMissesWhenPurgeFollowsTicketResolution(t *testing.T) {
 	t.Run("failed search", func(t *testing.T) {
 		client.searchErr = errors.New("search timed out")
 		defer func() { client.searchErr = nil }()
-		entry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cachepolicy.Controls{})
+		entry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{})
 		if entry != nil || !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("got entry %v and %v from partial search results, want cache unavailable", entry, err)
 		}
 	})
 	bare := Ticket{Key: ticket.Key, Bucket: ticket.Bucket, VectorSpace: ticket.VectorSpace}
-	if entry, _, err := store.Nearest(t.Context(), bare, vector, policy, cachepolicy.Controls{}); err != nil || entry != nil {
+	if entry, _, err := store.Nearest(t.Context(), bare, vector, policy, cache.Controls{}); err != nil || entry != nil {
 		t.Errorf("got entry %v and %v for a ticket without generation data, want a miss", entry, err)
 	}
 	if err := store.Purge(t.Context(), "project", space.Project); err != nil {
 		t.Fatal(err)
 	}
-	entry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cachepolicy.Controls{})
+	entry, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{})
 	if err != nil || entry != nil {
 		t.Fatalf("got entry %v and %v after purging the project, want a miss", entry, err)
 	}
@@ -264,7 +264,7 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 		Installation: "installation",
 	}
 	space := Space{Project: "project", Route: "route", Scope: "key", Fingerprint: "caller"}
-	policy := cachepolicy.Policy{Mode: "semantic", EmbeddingRoute: "embeddings", AllowUnsealedVectors: true, TTLSeconds: 60}
+	policy := cache.Policy{Mode: "semantic", EmbeddingRoute: "embeddings", AllowUnsealedVectors: true, TTLSeconds: 60}
 	vector := []float32{1, 0}
 
 	stored, err := store.Begin(t.Context(), space, []byte("first"))
@@ -272,18 +272,18 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored.VectorSpace = "embed"
-	if err := store.Put(t.Context(), stored, Entry{Body: []byte("answer")}, policy, cachepolicy.Controls{}, vector); err != nil {
+	if err := store.Put(t.Context(), stored, Entry{Body: []byte("answer")}, policy, cache.Controls{}, vector); err != nil {
 		t.Fatal(err)
 	}
 	if client.evalCalls != 2 || client.evalSHACalls != 2 {
 		t.Fatalf("after cold Begin+Put: evalCalls=%d evalSHACalls=%d, want 2 and 2", client.evalCalls, client.evalSHACalls)
 	}
 
-	ticket, entry, err := store.Lookup(t.Context(), space, []byte("first"), cachepolicy.Controls{})
+	ticket, entry, err := store.Lookup(t.Context(), space, []byte("first"), cache.Controls{})
 	if err != nil || entry == nil {
 		t.Fatalf("warm Lookup failed: entry=%v err=%v", entry, err)
 	}
-	if err := store.Put(t.Context(), stored, Entry{Body: []byte("answer-2")}, policy, cachepolicy.Controls{}, vector); err != nil {
+	if err := store.Put(t.Context(), stored, Entry{Body: []byte("answer-2")}, policy, cache.Controls{}, vector); err != nil {
 		t.Fatal(err)
 	}
 	if client.evalCalls != 2 || client.evalSHACalls != 4 {
@@ -291,7 +291,7 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 	}
 
 	ticket.VectorSpace = "embed"
-	if _, _, err := store.Nearest(t.Context(), ticket, vector, policy, cachepolicy.Controls{}); err != nil {
+	if _, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{}); err != nil {
 		t.Fatal(err)
 	}
 	if client.ftCreateCalls != 1 {
@@ -300,7 +300,7 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 
 	// Observed from FT.SEARCH on the cache image in deploy/compose.yaml on 2026-12-01.
 	client.searchErrOnce = &coordination.CommandError{Cause: errors.New("Index with name 'olp:installation:cache:vectors:2' not found in database 0")}
-	got, _, err := store.Nearest(t.Context(), ticket, vector, policy, cachepolicy.Controls{})
+	got, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{})
 	if err != nil || got == nil || string(got.Body) != "answer-2" {
 		t.Fatalf("Nearest after missing index: entry=%v err=%v", got, err)
 	}
@@ -309,7 +309,7 @@ func TestStoreCachesVectorIndexAndUsesEvalSHA(t *testing.T) {
 	}
 
 	client.searchErrOnce = &coordination.CommandError{Ambiguous: true, Cause: errors.New("i/o timeout")}
-	if _, _, err := store.Nearest(t.Context(), ticket, vector, policy, cachepolicy.Controls{}); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := store.Nearest(t.Context(), ticket, vector, policy, cache.Controls{}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("got %v on timeout, want ErrUnavailable", err)
 	}
 	if client.ftCreateCalls != 2 {

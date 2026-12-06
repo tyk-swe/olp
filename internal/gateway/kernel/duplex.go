@@ -13,15 +13,15 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/duplexrelay"
+	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-type DuplexPeer = duplexrelay.Peer
+type DuplexPeer = duplex.Peer
 
 type streamContextPeer struct {
 	DuplexPeer
@@ -173,9 +173,9 @@ func (s *Server) ReauthorizeDuplexSession(ctx context.Context, x *Call, token st
 	case SessionAuthorized:
 		return "", nil
 	case SessionBudgetChanged:
-		return "consumption budget changed", duplexrelay.ErrAuthority
+		return "consumption budget changed", duplex.ErrAuthority
 	default:
-		return "authority revoked", duplexrelay.ErrAuthority
+		return "authority revoked", duplex.ErrAuthority
 	}
 }
 
@@ -201,13 +201,13 @@ func FinishDuplexRelay(x *Call, usageRecord *wire.Usage, usageComplete bool, rel
 		return http.StatusBadGateway, nil
 	}
 	switch {
-	case errors.Is(relayErr, duplexrelay.ErrProviderError):
+	case errors.Is(relayErr, duplex.ErrProviderError):
 		x.Failure = faults.ProviderError
-	case errors.Is(relayErr, duplexrelay.ErrProtocol):
+	case errors.Is(relayErr, duplex.ErrProtocol):
 		x.Failure = faults.Protocol
-	case errors.Is(relayErr, duplexrelay.ErrClientProtocol):
+	case errors.Is(relayErr, duplex.ErrClientProtocol):
 		x.Failure = faults.ClientProtocol
-	case errors.Is(relayErr, duplexrelay.ErrAuthority):
+	case errors.Is(relayErr, duplex.ErrAuthority):
 		x.Failure = faults.Authority
 	case class == ClassCancelled:
 		x.Failure = ClassFailure(ClassCancelled)
@@ -222,13 +222,13 @@ func classifyDuplexRelayError(strict bool, relayErr error) (string, bool) {
 		return ClassProtocol, false
 	}
 	switch {
-	case errors.Is(relayErr, duplexrelay.ErrProviderError):
+	case errors.Is(relayErr, duplex.ErrProviderError):
 		return ClassUpstreamServer, false
-	case errors.Is(relayErr, duplexrelay.ErrClientClosed), errors.Is(relayErr, context.Canceled):
+	case errors.Is(relayErr, duplex.ErrClientClosed), errors.Is(relayErr, context.Canceled):
 		return ClassCancelled, true
-	case errors.Is(relayErr, duplexrelay.ErrClientProtocol), errors.Is(relayErr, duplexrelay.ErrProtocol):
+	case errors.Is(relayErr, duplex.ErrClientProtocol), errors.Is(relayErr, duplex.ErrProtocol):
 		return ClassProtocol, false
-	case errors.Is(relayErr, duplexrelay.ErrAuthority):
+	case errors.Is(relayErr, duplex.ErrAuthority):
 		return ClassCredential, false
 	case errors.Is(relayErr, context.DeadlineExceeded):
 		return ClassTimeout, false
@@ -250,7 +250,7 @@ func recordDuplexRelayFact(fact *events.AttemptFact, usageRecord *wire.Usage, us
 	if relayErr != nil {
 		fact.Class = class
 		if fact.Interaction != nil {
-			if errors.Is(relayErr, duplexrelay.ErrProviderError) {
+			if errors.Is(relayErr, duplex.ErrProviderError) {
 				fact.Interaction.UpstreamState = upstream.Terminal
 			} else {
 				fact.Interaction.UpstreamState = upstream.Unknown

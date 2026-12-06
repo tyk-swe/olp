@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 )
 
 // RevisionModel is the published shape of one enabled model inside a provider
@@ -49,7 +49,7 @@ type RevisionSlot struct {
 }
 
 type ConfigurationOptions struct {
-	providerconfig.Options[string]
+	config.Options[string]
 	Limits            *Limits            `json:"limits"`
 	Commitment        *Commitment        `json:"commitment,omitempty"`
 	HealthProbe       *HealthProbe       `json:"health_probe,omitempty"`
@@ -58,7 +58,7 @@ type ConfigurationOptions struct {
 
 // Configuration is the subset of a provider configuration the gateway needs.
 type Configuration struct {
-	providerconfig.Identity[string]
+	config.Identity[string]
 	Options ConfigurationOptions `json:"options"`
 }
 

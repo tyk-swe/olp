@@ -8,8 +8,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
 	"github.com/tyk-swe/olp/internal/domain/operations"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
@@ -293,7 +293,7 @@ func operationProfile(d operations.Dialect) Profile {
 
 func operationProfiles() []Profile {
 	var out []Profile
-	for _, d := range operationregistry.Catalog().Dialects() {
+	for _, d := range registry.Catalog().Dialects() {
 		if !slices.Contains(nativelyHostedDialects, d.Identity.ID) {
 			out = append(out, operationProfile(d))
 		}

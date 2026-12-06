@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func ObserveRetained(r *Resource, e retainedapi.Endpoint, source oif.Document, now time.Time) (RetainedObservation, error) {
+func ObserveRetained(r *Resource, e retained.Endpoint, source oif.Document, now time.Time) (RetainedObservation, error) {
 	out := RetainedObservation{ObservedAt: now.UTC()}
 	if r == nil || source.Root().Kind() != oif.Object {
 		return out, ErrContract

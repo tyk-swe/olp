@@ -7,26 +7,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type externalResolveFunc func(context.Context, secretstore.Reference) ([]byte, error)
+type externalResolveFunc func(context.Context, store.Reference) ([]byte, error)
 
-func (f externalResolveFunc) Resolve(ctx context.Context, reference secretstore.Reference) ([]byte, error) {
+func (f externalResolveFunc) Resolve(ctx context.Context, reference store.Reference) ([]byte, error) {
 	return f(ctx, reference)
 }
-func externalReference(version string) secretstore.Reference {
-	return secretstore.Reference{Store: "gcp", SecretID: "projects/project/secrets/key", Version: version}
+func externalReference(version string) store.Reference {
+	return store.Reference{Store: "gcp", SecretID: "projects/project/secrets/key", Version: version}
 }
 
 func TestExternalCredentialFailuresBecomePlanIneligibilityWithoutStaleFallback(t *testing.T) {
 	reference := externalReference("1")
 	m := &Manager{}
 	m.authority.Store(&authorityState{loaded: true, readAt: time.Now(), ineligible: map[string]routing.Eligibility{}})
-	m.release.Store(&Release{references: map[string]secretstore.Reference{"credential": reference}})
+	m.release.Store(&Release{references: map[string]store.Reference{"credential": reference}})
 	var fail atomic.Bool
-	m.externalSecrets = externalResolveFunc(func(context.Context, secretstore.Reference) ([]byte, error) {
+	m.externalSecrets = externalResolveFunc(func(context.Context, store.Reference) ([]byte, error) {
 		if fail.Load() {
 			return nil, errors.New("private-store-failure")
 		}

@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -29,8 +29,8 @@ func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpen
 		Slot:  routing.Slot{Enabled: true},
 		Provider: routing.Provider{
 			ID: "provider-1", Capabilities: capable(judge, sampler, "alias-model"),
-			Identity: providerconfig.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1"},
-			Options: providerconfig.Options[string]{
+			Identity: config.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1"},
+			Options: config.Options[string]{
 				TuningDatasetURIPrefixes: []string{"gs://tuning/owned/"},
 				Bindings:                 map[string]connectors.Binding{"alias-model": {Model: judge}},
 			},
@@ -104,7 +104,7 @@ func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpen
 			if err != nil {
 				t.Fatal(err)
 			}
-			endpoint := retainedapi.Endpoint{Family: retainedapi.Family{Kind: tc.kind, Operation: tc.operation}, Action: tc.action}
+			endpoint := retained.Endpoint{Family: retained.Family{Kind: tc.kind, Operation: tc.operation}, Action: tc.action}
 			fields, err := retainedInputMetadata(pin, route, owner, endpoint, source, tc.parent)
 			if tc.refused != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.refused) {
@@ -115,7 +115,7 @@ func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpen
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fields.UpstreamModel != judge || fields.ContractRevision != retainedapi.Revision {
+			if fields.UpstreamModel != judge || fields.ContractRevision != retained.Revision {
 				t.Fatalf("kept %+v, want the provider model and contract revision", fields)
 			}
 			raw, err := json.Marshal(fields)

@@ -5,16 +5,16 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-func RevisionDefinitions(ctx context.Context, q database.Queryer, publicationID string) ([]agentcontract.Draft, error) {
+func RevisionDefinitions(ctx context.Context, q database.Queryer, publicationID string) ([]agent.Draft, error) {
 	rows, err := q.Query(ctx, `SELECT definition FROM olp.agent_publication_revisions WHERE publication_id=$1`, publicationID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[agentcontract.Draft])
+	return pgx.CollectRows(rows, pgx.RowTo[agent.Draft])
 }
 
 func RevisionIDByDigest(ctx context.Context, q database.Queryer, publicationID, digest string) (string, bool, error) {

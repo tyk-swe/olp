@@ -7,8 +7,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/providers/connection"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
 func (p *Prober) certifyRetained(ctx context.Context, t Target, model string, tuple connection.Capability) error {
@@ -52,7 +52,7 @@ func (p *Prober) certifyRetained(ctx context.Context, t Target, model string, tu
 	default:
 		return &Failure{Reason: CapabilityUnavailable, Detail: "This connector cannot certify the requested tuple."}
 	}
-	if !retainedapi.Supports(string(t.Connection.Document().Kind), tuple.Operation, tuple.Surface, tuple.Mode) {
+	if !retained.Supports(string(t.Connection.Document().Kind), tuple.Operation, tuple.Surface, tuple.Mode) {
 		return &Failure{Reason: CapabilityUnavailable, Detail: "This connector cannot certify the requested tuple."}
 	}
 	endpoint, err := t.Connection.Transport().ResourceURL(model, path, query)

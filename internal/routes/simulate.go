@@ -14,14 +14,14 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
+	domainids "github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
@@ -53,7 +53,7 @@ func validTuple(operation, surface, mode string) error {
 	if operation == "realtime" && surface == "native" && mode == "realtime" {
 		return nil
 	}
-	if operationregistry.Catalog().Supports(operation, surface, mode) || operation == "generation" && surface == "native" && (mode == "unary" || mode == "streaming") {
+	if registry.Catalog().Supports(operation, surface, mode) || operation == "generation" && surface == "native" && (mode == "unary" || mode == "streaming") {
 		return nil
 	}
 	if !slices.Contains(supportedOperations, operation) && !registeredOperation(operation) {
@@ -260,7 +260,7 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 	if slug == "" {
 		slug = request.Model
 	}
-	if !routeidentity.ValidSlug(slug) {
+	if !domainids.ValidRouteSlug(slug) {
 		return httpkit.Reply{}, problem.Invalid("operation.request.route", "Name the route to simulate.")
 	}
 	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -367,11 +367,11 @@ func simulationRoute(id, slug string, fidelity routing.RouteFidelity, operations
 	}
 	return r
 }
-func (s *Server) routingInputs(r *http.Request, q database.Queryer) (*routinginputs.Inputs, error) {
+func (s *Server) routingInputs(r *http.Request, q database.Queryer) (*signals.Inputs, error) {
 	if s.Inputs != nil {
 		return s.Inputs(), nil
 	}
-	return routinginputs.Load(r.Context(), q, time.Now())
+	return signals.Load(r.Context(), q, time.Now())
 }
 
 // Credential revocation and grant lapse are authoritative without publishing a

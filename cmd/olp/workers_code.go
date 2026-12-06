@@ -3,16 +3,16 @@ package main
 import (
 	"context"
 
-	"github.com/tyk-swe/olp/internal/codesessions"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
-	"github.com/tyk-swe/olp/internal/codesessions/codeallowance"
+	"github.com/tyk-swe/olp/internal/code/sessions"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
+	"github.com/tyk-swe/olp/internal/code/sessions/allowance"
 )
 
 func (r *running) codeWorkers() []func(context.Context) {
 	pool, core := r.stores.pool, r.core
-	allowanceReader := &codeallowance.Reader{
-		Pool: pool, Store: codesessions.New(pool),
-		Authorizer: &codeaccounts.Authorizer{Pool: pool, Credentials: core.rt, Plugins: core.pluginHost},
+	allowanceReader := &allowance.Reader{
+		Pool: pool, Store: sessions.New(pool),
+		Authorizer: &accounts.Authorizer{Pool: pool, Credentials: core.rt, Plugins: core.pluginHost},
 		Egress:     core.policy,
 		NetworkSecret: func(ctx context.Context, providerID, credentialID string) ([]byte, error) {
 			return core.rt.NetworkSecret(ctx, nil, providerID, credentialID)

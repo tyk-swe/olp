@@ -5,9 +5,9 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/codemode"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
@@ -83,14 +83,14 @@ func (p Publication) resolve(ctx context.Context, q database.Queryer, slug, proj
 	return &frozen{Policy: policy, Connections: connections, Paid: paid}, nil
 }
 
-func (f *frozen) same(document *codemode.Route, connections map[string]connection.Configuration, paid map[string]routing.Provider) (bool, error) {
+func (f *frozen) same(document *code.Route, connections map[string]connection.Configuration, paid map[string]routing.Provider) (bool, error) {
 	if f == nil || document == nil {
 		return f == nil && document == nil, nil
 	}
 	return same(frozen{Policy: inputOf(*document), Connections: connections, Paid: paid}, *f)
 }
 
-func portablePublication(ctx context.Context, q database.Queryer, document *codemode.Route, connections map[string]connection.Configuration, paid map[string]routing.Provider, slots map[string]PaidTarget) (*Publication, error) {
+func portablePublication(ctx context.Context, q database.Queryer, document *code.Route, connections map[string]connection.Configuration, paid map[string]routing.Provider, slots map[string]PaidTarget) (*Publication, error) {
 	if document == nil {
 		return nil, nil
 	}

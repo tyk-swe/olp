@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -29,7 +29,7 @@ func newPromptHarness(t *testing.T, profiles ...string) *promptHarness {
 	t.Helper()
 	h := &promptHarness{harness: newHarness(t, Config{})}
 	project, temperature := promptProject, 0.25
-	draft := agentcontract.Draft{ProjectID: project, Name: "greeter", Prompt: &prompts.Definition{
+	draft := agent.Draft{ProjectID: project, Name: "greeter", Prompt: &prompts.Definition{
 		Messages:          []prompts.Message{{Role: "system", Content: "Be kind to {{name}}."}, {Role: "user", Content: "Greet {{name}}."}},
 		VariableSchema:    &prompts.VariableSchema{Type: "object", Properties: map[string]prompts.VariableProperty{"name": {Type: "string"}}, Required: []string{"name"}},
 		DefaultParameters: &prompts.Parameters{Temperature: &temperature},
@@ -42,9 +42,9 @@ func newPromptHarness(t *testing.T, profiles ...string) *promptHarness {
 		route := s.Routes[routeSlug]
 		route.ProjectID = &project
 		s.Routes[routeSlug] = route
-		s.AgentPublications = []agentcontract.Revision{{
+		s.AgentPublications = []agent.Revision{{
 			ID: promptRevision, PublicationID: promptPublication, ProjectID: project, Kind: "prompt",
-			Labels: []string{"production"}, Definition: draft, Digest: agentcontract.DraftDigest(draft),
+			Labels: []string{"production"}, Definition: draft, Digest: agent.DraftDigest(draft),
 		}}
 	})
 	h.rt.mu.Lock()
@@ -180,9 +180,9 @@ func TestAPublishedPromptIsRefusedOnAStrictRouteAndForAnotherProject(t *testing.
 			other := "55555555-5555-4555-8555-555555555555"
 			revision := h.rt.Release().Snapshot().AgentPublications()[0]
 			revision.ProjectID, revision.Definition.ProjectID = other, other
-			revision.Digest = agentcontract.DraftDigest(revision.Definition)
+			revision.Digest = agent.DraftDigest(revision.Definition)
 			h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
-				s.AgentPublications = []agentcontract.Revision{revision}
+				s.AgentPublications = []agent.Revision{revision}
 			})
 		}, "invalid_prompt: The published prompt revision was not found for this project."},
 	} {

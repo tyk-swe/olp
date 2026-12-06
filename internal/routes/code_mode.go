@@ -10,9 +10,9 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/codemode/codeadmin"
-	"github.com/tyk-swe/olp/internal/codesessions"
-	"github.com/tyk-swe/olp/internal/codesessions/codesql"
+	"github.com/tyk-swe/olp/internal/code/admin"
+	"github.com/tyk-swe/olp/internal/code/sessions"
+	"github.com/tyk-swe/olp/internal/code/sessions/sql"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -21,13 +21,12 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/domain/bodylimit"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/release"
 
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -45,38 +44,38 @@ const codeRouteDraftDiffSQL = `(v.id IS NULL OR (x.draft - ARRAY['etag','revisio
 // codeRoute is a route as management returns it: with the adapters its latest
 // published revision serves, derived from the connections it froze.
 type codeRoute struct {
-	codemode.Route
-	Adapters              []codemode.Adapter `json:"adapters"`
-	HasUnpublishedChanges bool               `json:"has_unpublished_changes"`
+	code.Route
+	Adapters              []code.Adapter `json:"adapters"`
+	HasUnpublishedChanges bool           `json:"has_unpublished_changes"`
 }
 
 func (s *Server) codeRoutes(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return codeadmin.List(s.Access, r, p, `SELECT x.draft||jsonb_build_object('etag',x.etag,
+	return admin.List(s.Access, r, p, `SELECT x.draft||jsonb_build_object('etag',x.etag,
 		'revision_id',coalesce(v.id::text,''),'revision',coalesce(v.revision,0),'published_at',v.published_at,
 		'has_unpublished_changes',`+codeRouteDraftDiffSQL+`)
-		||jsonb_build_object('adapters',`+codesql.Adapters("v.connections")+`)
+		||jsonb_build_object('adapters',`+sql.Adapters("v.connections")+`)
 		FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id`)
 }
 
 type CodeRouteInput struct {
-	CodexCLIIdentity        bool                           `json:"codex_cli_identity"`
-	PaidFallbackTargets     map[string]codemode.PaidTarget `json:"paid_fallback_targets"`
-	ChatToAntigravity       bool                           `json:"chat_to_antigravity"`
-	PaidParticipation       bool                           `json:"paid_participation"`
-	PaidTargets             map[string]codemode.PaidTarget `json:"paid_targets"`
-	ModelPools              map[string][]string            `json:"model_pools"`
-	InitialRecoveryAttempts int                            `json:"initial_recovery_attempts"`
-	ModelRewriting          bool                           `json:"model_rewriting"`
-	Aliases                 map[string]string              `json:"aliases"`
-	ChatToCodex             bool                           `json:"chat_to_codex,omitempty"`
-	MessagesToCodex         bool                           `json:"messages_to_codex"`
-	Tools                   *codemode.ResearchTools        `json:"tools"`
-	MaxBodyBytes            *int64                         `json:"max_body_bytes,omitempty"`
-	ProjectID               string                         `json:"project_id"`
-	Slug                    string                         `json:"slug"`
-	PoolID                  string                         `json:"pool_id"`
-	Models                  []string                       `json:"models"`
-	Enabled                 bool                           `json:"enabled"`
+	CodexCLIIdentity        bool                       `json:"codex_cli_identity"`
+	PaidFallbackTargets     map[string]code.PaidTarget `json:"paid_fallback_targets"`
+	ChatToAntigravity       bool                       `json:"chat_to_antigravity"`
+	PaidParticipation       bool                       `json:"paid_participation"`
+	PaidTargets             map[string]code.PaidTarget `json:"paid_targets"`
+	ModelPools              map[string][]string        `json:"model_pools"`
+	InitialRecoveryAttempts int                        `json:"initial_recovery_attempts"`
+	ModelRewriting          bool                       `json:"model_rewriting"`
+	Aliases                 map[string]string          `json:"aliases"`
+	ChatToCodex             bool                       `json:"chat_to_codex,omitempty"`
+	MessagesToCodex         bool                       `json:"messages_to_codex"`
+	Tools                   *code.ResearchTools        `json:"tools"`
+	MaxBodyBytes            *int64                     `json:"max_body_bytes,omitempty"`
+	ProjectID               string                     `json:"project_id"`
+	Slug                    string                     `json:"slug"`
+	PoolID                  string                     `json:"pool_id"`
+	Models                  []string                   `json:"models"`
+	Enabled                 bool                       `json:"enabled"`
 }
 
 func (s *Server) writeCodeRoute(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -88,7 +87,7 @@ func (s *Server) writeCodeRoute(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if validationError != nil {
 		return httpkit.Reply{}, validationError
 	}
-	return codeadmin.Write(s.Access, r, codeadmin.Routes, input.ProjectID, input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
+	return admin.Write(s.Access, r, admin.Routes, input.ProjectID, input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
 		return SaveCodeRoute(r.Context(), tx, p, id, etag, input, existing)
 	})
 }
@@ -113,7 +112,7 @@ func (s *Server) publishCodeRoute(r *http.Request, _ authz.Principal) (httpkit.R
 		if err = httpkit.Match(r, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		var route codemode.Route
+		var route code.Route
 		if err = json.Unmarshal(document, &route); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -148,7 +147,7 @@ func (s *Server) codeRevisions(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), s.Access.Pool, `SELECT jsonb_build_object('id',id,'route',document||jsonb_build_object('adapters',`+codesql.Adapters("connections")+`))
+	items, err := database.QueryJSON(r.Context(), s.Access.Pool, `SELECT jsonb_build_object('id',id,'route',document||jsonb_build_object('adapters',`+sql.Adapters("connections")+`))
 		FROM olp.code_route_revisions WHERE route_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3`, id, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -159,7 +158,7 @@ func (s *Server) codeRevisions(r *http.Request, p authz.Principal) (httpkit.Repl
 // codePublication reads the configurations of the providers behind a pool's
 // accounts, which a revision freezes as its connections, and the adapters
 // they serve in table order. A pool may mix adapters.
-func codePublication(ctx context.Context, tx pgx.Tx, poolID string) ([]byte, []codemode.Adapter, error) {
+func codePublication(ctx context.Context, tx pgx.Tx, poolID string) ([]byte, []code.Adapter, error) {
 	rows, err := tx.Query(ctx, `SELECT p.id::text,p.configuration FROM olp.providers p
 		WHERE EXISTS(SELECT 1 FROM olp.code_accounts a JOIN olp.code_pool_accounts pa ON pa.account_id=a.id WHERE pa.pool_id=$1 AND a.provider_id=p.id)`, poolID)
 	if err != nil {
@@ -167,7 +166,7 @@ func codePublication(ctx context.Context, tx pgx.Tx, poolID string) ([]byte, []c
 	}
 	defer rows.Close()
 	connections := map[string]json.RawMessage{}
-	adapters := []codemode.Adapter{}
+	adapters := []code.Adapter{}
 	for rows.Next() {
 		var id string
 		var configuration json.RawMessage
@@ -183,14 +182,14 @@ func codePublication(ctx context.Context, tx pgx.Tx, poolID string) ([]byte, []c
 			return nil, nil, err
 		}
 		connections[id] = configuration
-		if v, ok := codeadapter.ForConnection(c.Kind, c.AuthMode, c.ProfileID); ok && !slices.Contains(adapters, v.Adapter) {
+		if v, ok := adapter.ForConnection(c.Kind, c.AuthMode, c.ProfileID); ok && !slices.Contains(adapters, v.Adapter) {
 			adapters = append(adapters, v.Adapter)
 		}
 	}
 	if err = rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	slices.SortFunc(adapters, codeadapter.Compare)
+	slices.SortFunc(adapters, adapter.Compare)
 	encoded, err := json.Marshal(connections)
 	return encoded, adapters, err
 }
@@ -208,8 +207,8 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 	if err := p.Project(&in.ProjectID, authz.Change); err != nil {
 		return nil, err
 	}
-	out := codemode.Route{ChatToAntigravity: in.ChatToAntigravity, PaidParticipation: in.PaidParticipation, PaidTargets: in.PaidTargets, PaidFallbackTargets: in.PaidFallbackTargets, ModelPools: in.ModelPools, InitialRecoveryAttempts: in.InitialRecoveryAttempts, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting, CodexCLIIdentity: in.CodexCLIIdentity, ChatToCodex: in.ChatToCodex, MessagesToCodex: in.MessagesToCodex, Tools: in.Tools, MaxBodyBytes: in.MaxBodyBytes, ID: id, ProjectID: in.ProjectID, Slug: in.Slug, PoolID: in.PoolID, Models: in.Models, Enabled: in.Enabled, ETag: etag}
-	adapters := []codemode.Adapter{}
+	out := code.Route{ChatToAntigravity: in.ChatToAntigravity, PaidParticipation: in.PaidParticipation, PaidTargets: in.PaidTargets, PaidFallbackTargets: in.PaidFallbackTargets, ModelPools: in.ModelPools, InitialRecoveryAttempts: in.InitialRecoveryAttempts, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting, CodexCLIIdentity: in.CodexCLIIdentity, ChatToCodex: in.ChatToCodex, MessagesToCodex: in.MessagesToCodex, Tools: in.Tools, MaxBodyBytes: in.MaxBodyBytes, ID: id, ProjectID: in.ProjectID, Slug: in.Slug, PoolID: in.PoolID, Models: in.Models, Enabled: in.Enabled, ETag: etag}
+	adapters := []code.Adapter{}
 	var matches bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.code_pools WHERE id=$1 AND project_id=$2)`, in.PoolID, in.ProjectID).Scan(&matches); err != nil {
 		return nil, err
@@ -218,7 +217,7 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 		return nil, problem.Fail(404, "not_found", "The pool was not found.")
 	}
 	if out.Tools != nil {
-		if _, err := codesessions.ResearchAccount(ctx, tx, out); err != nil {
+		if _, err := sessions.ResearchAccount(ctx, tx, out); err != nil {
 			return nil, err
 		}
 	}
@@ -226,7 +225,7 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 	draftDoc, _ := json.Marshal(out)
 	if existing {
 		var slug string
-		if err := tx.QueryRow(ctx, `SELECT x.slug,coalesce(v.id::text,''),coalesce(v.revision,0),v.published_at,`+codesql.Adapters("v.connections")+`,
+		if err := tx.QueryRow(ctx, `SELECT x.slug,coalesce(v.id::text,''),coalesce(v.revision,0),v.published_at,`+sql.Adapters("v.connections")+`,
 				(v.id IS NULL OR ($2::jsonb - ARRAY['etag','revision','revision_id','published_at']) IS DISTINCT FROM (v.document - ARRAY['etag','revision','revision_id','published_at']))
 				FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id WHERE x.id=$1`, id, draftDoc).Scan(&slug, &out.RevisionID, &out.Revision, &out.PublishedAt, &adapters, &hasUnpublishedChanges); err != nil {
 			return nil, err
@@ -248,25 +247,25 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 }
 
 func (in CodeRouteInput) validate() error {
-	if err := (codemode.Route{Models: in.Models, PaidParticipation: in.PaidParticipation, PaidTargets: in.PaidTargets, PaidFallbackTargets: in.PaidFallbackTargets, InitialRecoveryAttempts: in.InitialRecoveryAttempts}).ValidatePaidTargets(); err != nil {
+	if err := (code.Route{Models: in.Models, PaidParticipation: in.PaidParticipation, PaidTargets: in.PaidTargets, PaidFallbackTargets: in.PaidFallbackTargets, InitialRecoveryAttempts: in.InitialRecoveryAttempts}).ValidatePaidTargets(); err != nil {
 		return problem.Invalid("paid_targets", err.Error())
 	}
 	if in.InitialRecoveryAttempts < 0 || in.InitialRecoveryAttempts > 2 {
 		return problem.Invalid("initial_recovery_attempts", "Use zero to disable recovery or allow at most two additional attempts.")
 	}
-	if !bodylimit.Valid(in.MaxBodyBytes) {
+	if !surface.ValidBodyLimit(in.MaxBodyBytes) {
 		return problem.Invalid("max_body_bytes", "Use 1 to 1073741824 bytes, or null to inherit the installation limit.")
 	}
-	if !routeidentity.ValidSlug(in.Slug) {
+	if !ids.ValidRouteSlug(in.Slug) {
 		return problem.Invalid("slug", "Use a route slug.")
 	}
-	if err := codemode.ValidateModels(in.Models); err != nil {
+	if err := code.ValidateModels(in.Models); err != nil {
 		return problem.Invalid("models", err.Error())
 	}
-	if err := (codemode.Route{Models: in.Models, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting}).ValidateAliases(); err != nil {
+	if err := (code.Route{Models: in.Models, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting}).ValidateAliases(); err != nil {
 		return problem.Invalid("aliases", err.Error())
 	}
-	if err := (codemode.Route{Models: in.Models, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting, ModelPools: in.ModelPools}).ValidateModelPools(); err != nil {
+	if err := (code.Route{Models: in.Models, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting, ModelPools: in.ModelPools}).ValidateModelPools(); err != nil {
 		return problem.Invalid("model_pools", err.Error())
 	}
 	if err := in.Tools.Validate(); err != nil {
@@ -275,7 +274,7 @@ func (in CodeRouteInput) validate() error {
 	return nil
 }
 
-func SaveCodePublication(ctx context.Context, tx pgx.Tx, p authz.Principal, id string, in codemode.Route, frozen map[string]connection.Configuration, frozenPaid map[string]routing.Provider) (*codeRoute, error) {
+func SaveCodePublication(ctx context.Context, tx pgx.Tx, p authz.Principal, id string, in code.Route, frozen map[string]connection.Configuration, frozenPaid map[string]routing.Provider) (*codeRoute, error) {
 	project, projectError := ids.Parse(in.ProjectID)
 	if projectError != nil {
 		return nil, projectError
@@ -313,7 +312,7 @@ func SaveCodePublication(ctx context.Context, tx pgx.Tx, p authz.Principal, id s
 	return &codeRoute{Route: route, Adapters: adapters}, nil
 }
 
-func CodePaidProviders(ctx context.Context, tx database.Queryer, route codemode.Route) (map[string]routing.Provider, error) {
+func CodePaidProviders(ctx context.Context, tx database.Queryer, route code.Route) (map[string]routing.Provider, error) {
 	if len(route.PaidTargets)+len(route.PaidFallbackTargets) == 0 {
 		return map[string]routing.Provider{}, nil
 	}
@@ -350,13 +349,13 @@ func CodePaidProviders(ctx context.Context, tx database.Queryer, route codemode.
 	}
 	return published, nil
 }
-func ValidateCodePaidProviders(route codemode.Route, published map[string]routing.Provider) error {
+func ValidateCodePaidProviders(route code.Route, published map[string]routing.Provider) error {
 	for model, target := range route.AllPaidTargets() {
 		provider, exists := published[target.ProviderID]
 		if !exists {
 			return problem.Invalid("paid_targets", "Choose a published metered provider in this project.")
 		}
-		if _, ok := codeadapter.ForConnection(provider.Kind, provider.AuthMode, provider.ProfileID); ok {
+		if _, ok := adapter.ForConnection(provider.Kind, provider.AuthMode, provider.ProfileID); ok {
 			return problem.Invalid("paid_targets", "Coding subscriptions belong in the subscription pool.")
 		}
 		if _, ok := routing.CodePaidProtocol(provider, model); !ok {
@@ -377,7 +376,7 @@ func (in CodeRouteInput) Validated() (CodeRouteInput, error) {
 	if err != nil {
 		return CodeRouteInput{}, err
 	}
-	tools, toolsError := func() (*codemode.ResearchTools, error) {
+	tools, toolsError := func() (*code.ResearchTools, error) {
 		if in.Tools == nil {
 			return nil, nil
 		}
@@ -385,7 +384,7 @@ func (in CodeRouteInput) Validated() (CodeRouteInput, error) {
 		if accountError != nil {
 			return nil, accountError
 		}
-		return &codemode.ResearchTools{AccountID: account, Services: in.Tools.Services}, nil
+		return &code.ResearchTools{AccountID: account, Services: in.Tools.Services}, nil
 	}()
 	if toolsError != nil {
 		return CodeRouteInput{}, toolsError
@@ -404,7 +403,7 @@ func (in CodeRouteInput) Validated() (CodeRouteInput, error) {
 
 func (in CodeRouteInput) Validate() error { _, err := in.Validated(); return err }
 
-func validatedCodeRouteTargets(input map[string]codemode.PaidTarget) (map[string]codemode.PaidTarget, error) {
+func validatedCodeRouteTargets(input map[string]code.PaidTarget) (map[string]code.PaidTarget, error) {
 	models := slices.Sorted(maps.Keys(input))
 	rawTargets := slices.Collect(func(yield func(string) bool) {
 		for _, model := range models {
@@ -418,13 +417,13 @@ func validatedCodeRouteTargets(input map[string]codemode.PaidTarget) (map[string
 	if targetError != nil {
 		return nil, targetError
 	}
-	paidTargets := func() map[string]codemode.PaidTarget {
+	paidTargets := func() map[string]code.PaidTarget {
 		if input == nil {
 			return nil
 		}
-		return maps.Collect(func(yield func(string, codemode.PaidTarget) bool) {
+		return maps.Collect(func(yield func(string, code.PaidTarget) bool) {
 			for index, model := range models {
-				if !yield(model, codemode.PaidTarget{ProviderID: targets[2*index], SlotID: targets[2*index+1]}) {
+				if !yield(model, code.PaidTarget{ProviderID: targets[2*index], SlotID: targets[2*index+1]}) {
 					return
 				}
 			}

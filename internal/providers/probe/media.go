@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -26,14 +26,14 @@ import (
 // media evidence. Vertex, Bedrock and Azure offer no costless proof, so their
 // media certifies by the smallest real call of the operation.
 func (p *Prober) certifyNativeMedia(ctx context.Context, t Target, model string, tuple connection.Capability) error {
-	vendor := providerconfig.Value(t.Connection.Document().Options.VendorID)
+	vendor := config.Value(t.Connection.Document().Options.VendorID)
 	if mediaByCall(t.Connection.Document().Kind, vendor, tuple.Operation) {
 		return p.certifyMediaCall(ctx, t, model, tuple.Operation)
 	}
 	if reviewedMedia(t.Connection.Document().Kind, vendor, tuple.Operation) {
 		return p.certifyVendorMedia(ctx, t, model, vendor)
 	}
-	endpoint, err := url.Parse(providerconfig.Value(t.Connection.Document().Endpoint))
+	endpoint, err := url.Parse(config.Value(t.Connection.Document().Endpoint))
 	if err != nil || t.Connection.Document().Kind != connectors.KindOpenAI || t.Connection.Document().AuthMode != connectors.AuthAPIKey || len(t.Credential) == 0 ||
 		len(t.Connection.Document().Options.CredentialHeaders) != 0 || endpoint.Scheme != "https" ||
 		endpoint.Hostname() != "api.openai.com" || (endpoint.Port() != "" && endpoint.Port() != "443") ||

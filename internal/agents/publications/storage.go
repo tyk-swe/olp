@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -14,17 +14,17 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func Load(ctx context.Context, q database.Queryer, id, kind string, lock bool) (*agentcontract.Publication, error) {
+func Load(ctx context.Context, q database.Queryer, id, kind string, lock bool) (*agent.Publication, error) {
 	query := `SELECT id::text,kind,project_id::text,name,etag::text,draft,latest_revision_id::text,retired FROM olp.agent_publications WHERE id=$1 AND kind=$2`
 	if lock {
 		query += " FOR UPDATE"
 	}
-	p := &agentcontract.Publication{}
+	p := &agent.Publication{}
 	err := q.QueryRow(ctx, query, id, kind).Scan(&p.ID, &p.Kind, &p.ProjectID, &p.Name, &p.ETag, &p.Draft, &p.RevisionID, &p.Retired)
 	return p, err
 }
 
-func validateEndpoint(d agentcontract.Draft, policy *egress.Policy) error {
+func validateEndpoint(d agent.Draft, policy *egress.Policy) error {
 	if d.Agent == nil {
 		return nil
 	}
@@ -38,46 +38,46 @@ func validateEndpoint(d agentcontract.Draft, policy *egress.Policy) error {
 	return nil
 }
 
-func SaveDraft(ctx context.Context, tx pgx.Tx, actor string, current *agentcontract.Publication, kind string, input agentcontract.Draft, policy *egress.Policy) (agentcontract.Publication, error) {
-	draft := agentcontract.NormalizeDraft(input)
+func SaveDraft(ctx context.Context, tx pgx.Tx, actor string, current *agent.Publication, kind string, input agent.Draft, policy *egress.Policy) (agent.Publication, error) {
+	draft := agent.NormalizeDraft(input)
 	if err := draft.Validate(kind); err != nil {
-		return agentcontract.Publication{}, problem.Invalid("draft", err.Error())
+		return agent.Publication{}, problem.Invalid("draft", err.Error())
 	}
 	if err := validateEndpoint(draft, policy); err != nil {
-		return agentcontract.Publication{}, err
+		return agent.Publication{}, err
 	}
 	if current == nil {
 		var count int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM olp.agent_publications WHERE project_id=$1 AND NOT retired`, draft.ProjectID).Scan(&count); err != nil {
-			return agentcontract.Publication{}, err
+			return agent.Publication{}, err
 		}
 		if count >= 256 {
-			return agentcontract.Publication{}, problem.Invalid("name", "This project has reached its publication limit.")
+			return agent.Publication{}, problem.Invalid("name", "This project has reached its publication limit.")
 		}
-		next := agentcontract.Publication{ID: ids.New(), ProjectID: draft.ProjectID, Kind: kind, Name: draft.Name, Draft: draft, ETag: ids.New()}
+		next := agent.Publication{ID: ids.New(), ProjectID: draft.ProjectID, Kind: kind, Name: draft.Name, Draft: draft, ETag: ids.New()}
 		_, err := tx.Exec(ctx, `INSERT INTO olp.agent_publications(id,project_id,kind,name,draft,etag,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)`, next.ID, next.ProjectID, next.Kind, next.Name, next.Draft, next.ETag, actor)
 		return next, err
 	}
 	if current.ProjectID != draft.ProjectID || current.Kind != kind || current.Retired {
-		return agentcontract.Publication{}, problem.Fail(409, "publication_immutable", "Ownership and retired history cannot be changed.")
+		return agent.Publication{}, problem.Fail(409, "publication_immutable", "Ownership and retired history cannot be changed.")
 	}
 	if current.Draft.Agent != nil && draft.Agent != nil && current.Draft.Agent.Endpoint != draft.Agent.Endpoint {
 		before, after := current.Draft.Agent, draft.Agent
 		if before.CredentialID != nil && after.CredentialID != nil && *before.CredentialID == *after.CredentialID {
-			return agentcontract.Publication{}, problem.Invalid("credential_id", "Replace or remove the credential when changing the endpoint.")
+			return agent.Publication{}, problem.Invalid("credential_id", "Replace or remove the credential when changing the endpoint.")
 		}
 		if before.OAuth != nil && after.OAuth != nil {
-			return agentcontract.Publication{}, problem.Invalid("oauth", "Remove the OAuth credential before changing the endpoint, then enroll a new grant.")
+			return agent.Publication{}, problem.Invalid("oauth", "Remove the OAuth credential before changing the endpoint, then enroll a new grant.")
 		}
 	}
-	next := agentcontract.Publication{ID: current.ID, ProjectID: draft.ProjectID, Kind: kind, Name: draft.Name, Draft: draft, ETag: ids.New(), RevisionID: current.RevisionID}
+	next := agent.Publication{ID: current.ID, ProjectID: draft.ProjectID, Kind: kind, Name: draft.Name, Draft: draft, ETag: ids.New(), RevisionID: current.RevisionID}
 	_, err := tx.Exec(ctx, `UPDATE olp.agent_publications SET name=$2,draft=$3,etag=$4 WHERE id=$1`, next.ID, next.Name, next.Draft, next.ETag)
 	return next, err
 }
 
 // ValidateReferences rechecks immutable pins and live registration ownership
 // inside the publication transaction. It never contacts a provider or MCP peer.
-func ValidateReferences(ctx context.Context, tx database.Queryer, kind string, d agentcontract.Draft) error {
+func ValidateReferences(ctx context.Context, tx database.Queryer, kind string, d agent.Draft) error {
 	if err := d.Validate(kind); err != nil {
 		return problem.Invalid("draft", err.Error())
 	}
@@ -139,47 +139,47 @@ func ValidateReferences(ctx context.Context, tx database.Queryer, kind string, d
 	return nil
 }
 
-func Publish(ctx context.Context, tx pgx.Tx, actor string, publication agentcontract.Publication) (agentcontract.Publication, error) {
-	draft := agentcontract.NormalizeDraft(publication.Draft)
+func Publish(ctx context.Context, tx pgx.Tx, actor string, publication agent.Publication) (agent.Publication, error) {
+	draft := agent.NormalizeDraft(publication.Draft)
 	if err := validatePublication(ctx, tx, publication, draft); err != nil {
-		return agentcontract.Publication{}, err
+		return agent.Publication{}, err
 	}
 	revision, err := publishRevision(ctx, tx, actor, publication, draft)
 	if err != nil {
-		return agentcontract.Publication{}, err
+		return agent.Publication{}, err
 	}
 	next := selectedRevision(publication, draft, revision, ids.New())
 	_, updateErr := tx.Exec(ctx, `UPDATE olp.agent_publications SET latest_revision_id=$2,etag=$3 WHERE id=$1`, next.ID, revision, next.ETag)
 	return next, updateErr
 }
 
-func EnsureRetainedRevision(ctx context.Context, tx pgx.Tx, actor string, publication agentcontract.Publication) (agentcontract.Publication, error) {
-	draft := agentcontract.NormalizeDraft(publication.Draft)
+func EnsureRetainedRevision(ctx context.Context, tx pgx.Tx, actor string, publication agent.Publication) (agent.Publication, error) {
+	draft := agent.NormalizeDraft(publication.Draft)
 	if publication.Retired {
-		return agentcontract.Publication{}, problem.Fail(409, "publication_retired", "Retired publications cannot be promoted.")
+		return agent.Publication{}, problem.Fail(409, "publication_retired", "Retired publications cannot be promoted.")
 	}
-	existing, found, err := RevisionIDByDigest(ctx, tx, publication.ID, agentcontract.DraftDigest(draft))
+	existing, found, err := RevisionIDByDigest(ctx, tx, publication.ID, agent.DraftDigest(draft))
 	if err != nil {
-		return agentcontract.Publication{}, err
+		return agent.Publication{}, err
 	}
 	if found {
 		return selectedRevision(publication, draft, existing, publication.ETag), nil
 	}
 	if err := validatePublication(ctx, tx, publication, draft); err != nil {
-		return agentcontract.Publication{}, err
+		return agent.Publication{}, err
 	}
 	revision, err := insertRevision(ctx, tx, actor, publication, draft)
 	if err != nil {
-		return agentcontract.Publication{}, err
+		return agent.Publication{}, err
 	}
 	return selectedRevision(publication, draft, revision, publication.ETag), nil
 }
 
-func selectedRevision(publication agentcontract.Publication, draft agentcontract.Draft, revision, etag string) agentcontract.Publication {
-	return agentcontract.Publication{ID: publication.ID, Kind: publication.Kind, ProjectID: publication.ProjectID, Name: publication.Name, Draft: draft, ETag: etag, RevisionID: &revision, Retired: publication.Retired}
+func selectedRevision(publication agent.Publication, draft agent.Draft, revision, etag string) agent.Publication {
+	return agent.Publication{ID: publication.ID, Kind: publication.Kind, ProjectID: publication.ProjectID, Name: publication.Name, Draft: draft, ETag: etag, RevisionID: &revision, Retired: publication.Retired}
 }
 
-func validatePublication(ctx context.Context, tx pgx.Tx, publication agentcontract.Publication, draft agentcontract.Draft) error {
+func validatePublication(ctx context.Context, tx pgx.Tx, publication agent.Publication, draft agent.Draft) error {
 	if publication.Retired {
 		return problem.Fail(409, "publication_retired", "Retired publications cannot be promoted.")
 	}
@@ -189,8 +189,8 @@ func validatePublication(ctx context.Context, tx pgx.Tx, publication agentcontra
 	return ValidateReferences(ctx, tx, publication.Kind, draft)
 }
 
-func publishRevision(ctx context.Context, tx pgx.Tx, actor string, p agentcontract.Publication, draft agentcontract.Draft) (string, error) {
-	digest := agentcontract.DraftDigest(draft)
+func publishRevision(ctx context.Context, tx pgx.Tx, actor string, p agent.Publication, draft agent.Draft) (string, error) {
+	digest := agent.DraftDigest(draft)
 	existing, found, err := RevisionIDByDigest(ctx, tx, p.ID, digest)
 	if err != nil || found {
 		return existing, err
@@ -198,8 +198,8 @@ func publishRevision(ctx context.Context, tx pgx.Tx, actor string, p agentcontra
 	return insertRevision(ctx, tx, actor, p, draft)
 }
 
-func insertRevision(ctx context.Context, tx pgx.Tx, actor string, p agentcontract.Publication, draft agentcontract.Draft) (string, error) {
-	digest := agentcontract.DraftDigest(draft)
+func insertRevision(ctx context.Context, tx pgx.Tx, actor string, p agent.Publication, draft agent.Draft) (string, error) {
+	digest := agent.DraftDigest(draft)
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM olp.agent_publication_revisions WHERE publication_id=$1`, p.ID).Scan(&count); err != nil {
 		return "", err
@@ -217,13 +217,13 @@ func insertRevision(ctx context.Context, tx pgx.Tx, actor string, p agentcontrac
 	return concurrent, lookupErr
 }
 
-func LoadRevision(ctx context.Context, q database.Queryer, publication, id string) (agentcontract.Revision, error) {
-	var v agentcontract.Revision
+func LoadRevision(ctx context.Context, q database.Queryer, publication, id string) (agent.Revision, error) {
+	var v agent.Revision
 	err := q.QueryRow(ctx, `SELECT v.id::text,v.publication_id::text,v.project_id::text,v.kind,v.digest,v.definition,COALESCE(p.latest_revision_id=v.id,false),COALESCE((SELECT array_agg(label ORDER BY label) FROM olp.prompt_labels WHERE publication_id=p.id AND revision_id=v.id),'{}'::text[]) FROM olp.agent_publication_revisions v JOIN olp.agent_publications p ON p.id=v.publication_id WHERE v.publication_id=$1 AND v.id=$2`, publication, id).Scan(&v.ID, &v.PublicationID, &v.ProjectID, &v.Kind, &v.Digest, &v.Definition, &v.Current, &v.Labels)
 	return v, err
 }
 
-func SetLabel(ctx context.Context, tx pgx.Tx, p agentcontract.Publication, label, revision, etag string) error {
+func SetLabel(ctx context.Context, tx pgx.Tx, p agent.Publication, label, revision, etag string) error {
 	if p.Kind != "prompt" || p.Retired || (label != "staging" && label != "production") {
 		return problem.Invalid("label", "Use production or staging on an active prompt.")
 	}
@@ -239,7 +239,7 @@ type LabelSelection struct {
 	RevisionID string
 }
 
-func ReplaceLabels(ctx context.Context, tx pgx.Tx, publication agentcontract.Publication, labels []LabelSelection) error {
+func ReplaceLabels(ctx context.Context, tx pgx.Tx, publication agent.Publication, labels []LabelSelection) error {
 	if err := ClearLabels(ctx, tx, publication.ID); err != nil {
 		return err
 	}

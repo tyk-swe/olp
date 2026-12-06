@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -87,8 +87,8 @@ func (s *Service) Target(ctx context.Context, record Record) (Resolved, error) {
 		return Resolved{}, runtimeUnavailable
 	}
 	provider, slot := pin.Provider, pin.Slot
-	target := providerinvoke.Target{Provider: provider, Slot: slot, Model: record.UpstreamModel}
-	binding := (providerinvoke.Resolver{Credentials: s.credentials}).Bind(nil, target, nil)
+	target := invoke.Target{Provider: provider, Slot: slot, Model: record.UpstreamModel}
+	binding := (invoke.Resolver{Credentials: s.credentials}).Bind(nil, target, nil)
 	config := provider.Connector()
 	owned := provider.CredentialSource != "caller"
 	if owned && record.CredentialVersionID != nil {
