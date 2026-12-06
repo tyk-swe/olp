@@ -9,17 +9,17 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/domain/bodylimit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
-	"github.com/tyk-swe/olp/internal/gateway/duplexrelay"
+	domainsurface "github.com/tyk-swe/olp/internal/domain/surface"
+	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/upstream"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -93,7 +93,7 @@ func (s surface) admitRealtimeCaller(x *kernel.Call, r *http.Request) (keyauthor
 	if !s.kernel.BrowserOriginAllowed(r) {
 		return keyauthority.Authority{}, "", fault.PermissionError("origin_forbidden", "This origin is not allowed to open realtime sessions.")
 	}
-	if !duplexrelay.RealtimeUpgrade(r) {
+	if !duplex.RealtimeUpgrade(r) {
 		return keyauthority.Authority{}, "", fault.InvalidRequest("websocket_upgrade_required", "This endpoint requires a WebSocket upgrade request.", nil)
 	}
 	token := ingress.BearerToken(r)
@@ -117,7 +117,7 @@ func (s surface) admitRealtimeCaller(x *kernel.Call, r *http.Request) (keyauthor
 
 func (t sessionTurn) route() (*routing.Route, *fault.Error) {
 	slug := t.r.URL.Query().Get("model")
-	if !routeidentity.ValidSlug(slug) {
+	if !ids.ValidRouteSlug(slug) {
 		return nil, fault.InvalidRequest("invalid_value", "model must name a published route slug.", new("model"))
 	}
 	snapshot := t.x.Snapshot()
@@ -182,7 +182,7 @@ func (t sessionTurn) dialURL(p *kernel.Pin) (string, *fault.Error) {
 	if e != nil {
 		return "", e
 	}
-	if err := duplexrelay.ValidateWebSocketEndpoint(t.kernel.Egress, dialURL); err != nil {
+	if err := duplex.ValidateWebSocketEndpoint(t.kernel.Egress, dialURL); err != nil {
 		return "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address is not permitted by egress policy.")
 	}
 	return dialURL, nil
@@ -225,7 +225,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	client.SetReadLimit(bodylimit.Lower(limit, route.MaxBodyBytes))
+	client.SetReadLimit(domainsurface.LowerBodyLimit(limit, route.MaxBodyBytes))
 	conn.SetReadLimit(limit)
 	t.x.MarkDispatched()
 	usage, observed, relayErr := t.surface.relayRealtime(ctx, t.x, p, client, conn, t.token, t.authority.ID)

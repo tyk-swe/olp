@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 
 	"fmt"
 	"slices"
@@ -16,9 +16,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/codemode/codexauth"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -28,25 +28,25 @@ func BenchmarkCodeProviders(b *testing.B) {
 		b.Run(fmt.Sprintf("connections=%d", count), func(b *testing.B) {
 			s := &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, CodeConnections: make(map[string]routing.Configuration, count)}
 			for i := range count {
-				s.CodeConnections[fmt.Sprintf("revision-%d:provider", i)] = routing.Configuration{Identity: providerconfig.Identity[string]{Kind: connectors.KindPlugin, AuthMode: connectors.AuthGrant, ProfileID: codexauth.ProfileID}}
+				s.CodeConnections[fmt.Sprintf("revision-%d:provider", i)] = routing.Configuration{Identity: config.Identity[string]{Kind: connectors.KindPlugin, AuthMode: connectors.AuthGrant, ProfileID: codex.ProfileID}}
 			}
 			if err := s.Compile(); err != nil {
 				b.Fatal(err)
 			}
-			route := codemode.Route{RevisionID: "revision-0"}
-			if got := s.CodeProviders(route, "responses", codeadapter.HTTP); !slices.Equal(got, []string{"provider"}) {
+			route := code.Route{RevisionID: "revision-0"}
+			if got := s.CodeProviders(route, "responses", adapter.HTTP); !slices.Equal(got, []string{"provider"}) {
 				b.Fatalf("providers %q", got)
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				s.CodeProviders(route, "responses", codeadapter.HTTP)
+				s.CodeProviders(route, "responses", adapter.HTTP)
 			}
 		})
 	}
 }
 
 type codeSnapshotPublication struct {
-	route    codemode.Route
+	route    code.Route
 	provider routing.Provider
 }
 
@@ -133,11 +133,11 @@ func TestReadSnapshotPreservesPaidTargetPerPublication(t *testing.T) {
 	project, providerID, slotID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	publications := slices.Collect(func(yield func(codeSnapshotPublication) bool) {
 		for _, slug := range []string{"coding-first", "coding-second"} {
-			route := codemode.Route{ID: uuid.NewString(), ProjectID: project, Slug: slug, PoolID: uuid.NewString(), Models: []string{"native-model"}, Enabled: true, RevisionID: uuid.NewString(), Revision: 1, PublishedAt: new(time.Now().UTC()), PaidParticipation: true, PaidTargets: map[string]codemode.PaidTarget{"native-model": {ProviderID: providerID, SlotID: slotID}}}
+			route := code.Route{ID: uuid.NewString(), ProjectID: project, Slug: slug, PoolID: uuid.NewString(), Models: []string{"native-model"}, Enabled: true, RevisionID: uuid.NewString(), Revision: 1, PublishedAt: new(time.Now().UTC()), PaidParticipation: true, PaidTargets: map[string]code.PaidTarget{"native-model": {ProviderID: providerID, SlotID: slotID}}}
 			provider := routing.Provider{
 				ID: providerID, RevisionID: uuid.NewString(), ProjectID: &project, Name: slug, Enabled: true,
-				Identity:     providerconfig.Identity[string]{Kind: "openai", Endpoint: "https://" + slug + ".example/v1", AuthMode: "api_key", ProfileID: "openai-responses", ProfileRevision: connectors.ProfileRevision},
-				Options:      providerconfig.Options[string]{VendorID: "openai"},
+				Identity:     config.Identity[string]{Kind: "openai", Endpoint: "https://" + slug + ".example/v1", AuthMode: "api_key", ProfileID: "openai-responses", ProfileRevision: connectors.ProfileRevision},
+				Options:      config.Options[string]{VendorID: "openai"},
 				Slots:        []routing.Slot{{ID: slotID, Enabled: true, CredentialID: new(uuid.NewString()), CredentialVersion: new(1), AllowedModels: route.Models}},
 				Capabilities: []routing.Capability{{Model: "native-model", Operation: "generation", Surface: "openai", Mode: "unary"}},
 			}
@@ -163,7 +163,7 @@ func TestReadSnapshotPreservesPaidTargetPerPublication(t *testing.T) {
 		if slot.ID != slotID || slot.CredentialID == nil || *slot.CredentialID != *publication.provider.Slots[0].CredentialID || slot.CredentialVersion == nil || *slot.CredentialVersion != *publication.provider.Slots[0].CredentialVersion {
 			t.Fatalf("paid target lost frozen credential authority %+v", slot)
 		}
-		if protocol, ok := routing.CodePaidProtocol(selected, "native-model"); !ok || protocol != codemode.ProtocolResponses {
+		if protocol, ok := routing.CodePaidProtocol(selected, "native-model"); !ok || protocol != code.ProtocolResponses {
 			t.Fatalf("published paid target is not natively usable %q %v", protocol, ok)
 		}
 	}

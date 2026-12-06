@@ -11,10 +11,10 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
-	"github.com/tyk-swe/olp/internal/domain/toolidentity"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
@@ -100,7 +100,7 @@ func Validate(e *Event) (*Validated, error) {
 	if err := attribution.Validate(e.Attribution); err != nil {
 		return nil, fmt.Errorf("%w: attribution %w", ErrInvalidEvent, err)
 	}
-	if err := guardrailpolicy.ValidateEvidence(e.GuardrailDecisions); err != nil {
+	if err := guardrail.ValidateEvidence(e.GuardrailDecisions); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 	}
 	if err := validateUsageDimensions(e.tokenQuantities()); err != nil {
@@ -156,7 +156,7 @@ func validateAttempt(attempt *Attempt, index int) (*ValidatedAttempt, error) {
 	if err := attempt.Execution.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 	}
-	if err := guardrailpolicy.ValidateEvidence(attempt.GuardrailDecisions); err != nil {
+	if err := guardrail.ValidateEvidence(attempt.GuardrailDecisions); err != nil {
 		return nil, fmt.Errorf("%w: attempt %d %w", ErrInvalidEvent, index, err)
 	}
 	if attempt.Routing != nil {
@@ -340,7 +340,7 @@ func validateToolCalls(calls map[string]int64) error {
 		return errors.New("too many tool call counters")
 	}
 	for name, count := range calls {
-		if !toolidentity.ValidMeteredName(name) {
+		if !ids.ValidMeteredTool(name) {
 			return errors.New("a tool call name is malformed")
 		}
 		if count < 0 {
@@ -402,7 +402,7 @@ func ValidOperation(value string) bool {
 	if slices.Contains(priceOperations, value) {
 		return true
 	}
-	return operationregistry.Catalog().HasOperation(value)
+	return registry.Catalog().HasOperation(value)
 }
 
 func RetainedValues(u AttemptUsage) bool {
@@ -427,11 +427,11 @@ func ValidateRetainedUsage(u AttemptUsage) error {
 			return errors.New("invalid retained quantity")
 		}
 	}
-	if len(u.ContainerSessions) > pricingpolicy.MaxContainerTiers {
+	if len(u.ContainerSessions) > pricing.MaxContainerTiers {
 		return errors.New("too many memory tiers")
 	}
 	for tier, count := range u.ContainerSessions {
-		if !pricingpolicy.ValidContainerTier(tier) || count < 0 {
+		if !pricing.ValidContainerTier(tier) || count < 0 {
 			return errors.New("invalid container memory tier or count")
 		}
 	}

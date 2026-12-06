@@ -4,11 +4,11 @@ import (
 	"maps"
 	"reflect"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 func configOf(issuer contract.ConfigurationWorkloadIssuer, projectID func(string) (string, error)) (workload.Config, error) {

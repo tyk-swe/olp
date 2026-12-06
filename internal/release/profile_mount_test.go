@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -16,11 +16,11 @@ func TestMountedProfileCannotChangePublishedSemanticsOrCredentialIdentity(t *tes
 	id, slotID, credentialID, networkID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	provider := routing.Provider{
 		ID: id, Enabled: true, DefaultSlotID: slotID,
-		Identity: providerconfig.Identity[string]{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: "1", Endpoint: "https://api.openai.com/v1"},
-		Options:  providerconfig.Options[string]{SemanticHeaders: map[string]string{"OpenAI-Beta": "fixture"}, Network: &egress.ConnectionOptions{CredentialID: networkID}},
+		Identity: config.Identity[string]{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: "1", Endpoint: "https://api.openai.com/v1"},
+		Options:  config.Options[string]{SemanticHeaders: map[string]string{"OpenAI-Beta": "fixture"}, Network: &egress.ConnectionOptions{CredentialID: networkID}},
 		Slots:    []routing.Slot{{ID: slotID, Enabled: true, CredentialID: &credentialID}},
 	}
-	cfg := routing.Configuration{Identity: providerconfig.Identity[string]{Kind: provider.Kind, AuthMode: provider.AuthMode, ProfileID: provider.ProfileID, ProfileRevision: provider.ProfileRevision, Endpoint: provider.Endpoint}}
+	cfg := routing.Configuration{Identity: config.Identity[string]{Kind: provider.Kind, AuthMode: provider.AuthMode, ProfileID: provider.ProfileID, ProfileRevision: provider.ProfileRevision, Endpoint: provider.Endpoint}}
 	cfg.Options.SemanticHeaders = map[string]string{"OpenAI-Beta": "fixture"}
 	cfg.Options.Network = &egress.ConnectionOptions{CredentialID: networkID}
 	cfg.Options.CredentialHeaders = []string{}

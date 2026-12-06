@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/grants/personal"
+	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 

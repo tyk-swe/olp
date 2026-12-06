@@ -16,16 +16,16 @@ import (
 	"github.com/tyk-swe/olp/internal/identity"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/console"
+	"github.com/tyk-swe/olp/internal/access/console"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/platform/signing"
 	"github.com/tyk-swe/olp/internal/platform/staging"
-	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
+	"github.com/tyk-swe/olp/internal/plugins/index"
 	"github.com/tyk-swe/olp/internal/providers"
-	"github.com/tyk-swe/olp/internal/signing"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
 type MaintenanceOptions struct {
@@ -169,7 +169,7 @@ func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[s
 		return err
 	}
 	report["reference_catalog"] = map[string]any{"sha256": referenceCatalog.SHA256, "key_id": referenceCatalog.KeyID, "published_at": referenceCatalog.Catalog.PublishedAt, "channel": signing.Channel}
-	pluginIndex, err := pluginindex.Embedded()
+	pluginIndex, err := index.Embedded()
 	if err != nil {
 		return err
 	}

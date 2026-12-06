@@ -14,9 +14,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -464,10 +464,10 @@ func TestNativeDuplexUsageAccounting(t *testing.T) {
 
 type countingDelegationReauth struct {
 	calls     int
-	authority keyauthority.Authority
+	authority authority.Authority
 }
 
-func (r *countingDelegationReauth) ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error) {
+func (r *countingDelegationReauth) ReauthenticateDelegation(context.Context, string, string) (*authority.Authority, error) {
 	r.calls++
 	return &r.authority, nil
 }
@@ -476,9 +476,9 @@ func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, Config{})
 	reauth := &countingDelegationReauth{
-		authority: keyauthority.Authority{
+		authority: authority.Authority{
 			ID: h.keyID,
-			Policy: keyauthority.KeyPolicy{
+			Policy: authority.KeyPolicy{
 				Scopes:          []string{"inference"},
 				TokensPerMinute: new(int64(100)),
 			},
@@ -492,7 +492,7 @@ func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
 	}
 	x := &Call{
 		request:      request{release: h.rt.Release()},
-		callIdentity: callIdentity{keyID: h.keyID, authority: keyauthority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
+		callIdentity: callIdentity{keyID: h.keyID, authority: authority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
 	}
 	x.Route = &route
 	err := h.gateway.SessionAuthority(t.Context(), x, "token", h.keyID, pin)

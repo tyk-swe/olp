@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -110,12 +110,12 @@ func contextPreviewFixture() (*routing.Snapshot, routing.Route) {
 		Providers: map[string]routing.Provider{
 			known: {
 				ID: known, Enabled: true, Capabilities: capabilities,
-				Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
-				Options:  providerconfig.Options[string]{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`{"context_length":2048}`)}},
+				Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+				Options:  config.Options[string]{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`{"context_length":2048}`)}},
 			},
 			unknown: {
 				ID: unknown, Enabled: true, Capabilities: capabilities,
-				Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+				Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
 			},
 		},
 	}, route

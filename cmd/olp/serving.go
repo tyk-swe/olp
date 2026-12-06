@@ -10,17 +10,16 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/a2a"
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
-	"github.com/tyk-swe/olp/internal/apikeys"
-	"github.com/tyk-swe/olp/internal/codesessions"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	codesessions "github.com/tyk-swe/olp/internal/code/sessions"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/gateway"
-	"github.com/tyk-swe/olp/internal/gateway/codeforward"
+	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/gateway/healthprobes"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/probes"
 	surfacemedia "github.com/tyk-swe/olp/internal/gateway/surface/media"
-	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/mcp"
@@ -33,6 +32,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
@@ -70,9 +70,9 @@ type agentPlane struct {
 
 type serving struct {
 	gateway    *kernel.Server
-	prober     *healthprobes.Prober
+	prober     *probes.Prober
 	accounting *delivery.Delivery
-	overlaps   *apikeys.OverlapRecorder
+	overlaps   *keys.OverlapRecorder
 	agents     agentPlane
 	monitor    *agents.TaskMonitor
 }
@@ -99,23 +99,23 @@ func newServing(f foundation) (serving, error) {
 			Store:     jobs.NewStore(stores.pool),
 		}, assembly.traces)
 		if stores.pool != nil {
-			gateway.RegisterCode(gw, f.public, deps, &codeforward.Services{
+			gateway.RegisterCode(gw, f.public, deps, &code.Services{
 				Ledger:     codesessions.New(stores.pool),
-				Authorizer: &codeaccounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
+				Authorizer: &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
 			})
 		}
 	}
 	return built, nil
 }
 
-func (f foundation) overlapRecorder() *apikeys.OverlapRecorder {
+func (f foundation) overlapRecorder() *keys.OverlapRecorder {
 	if !f.config.Mode.Inference() || f.stores.pool == nil {
 		return nil
 	}
-	return apikeys.NewOverlapRecorder(f.stores.pool, f.log)
+	return keys.NewOverlapRecorder(f.stores.pool, f.log)
 }
 
-func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *apikeys.OverlapRecorder) (*kernel.Server, kernel.Dependencies) {
+func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder) (*kernel.Server, kernel.Dependencies) {
 	if !f.config.Mode.Management() && !f.config.Mode.Inference() {
 		return nil, kernel.Dependencies{}
 	}
@@ -130,12 +130,12 @@ func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.D
 	return kernel.New(accounted, assembly.config), accounted
 }
 
-func (f foundation) prober(assembly gatewayAssembly, accounting *delivery.Delivery) *healthprobes.Prober {
+func (f foundation) prober(assembly gatewayAssembly, accounting *delivery.Delivery) *probes.Prober {
 	if assembly.probeDeps.Admission == nil {
 		return nil
 	}
 	deps := f.accounted(assembly.probeDeps, accounting)
-	return &healthprobes.Prober{Kernel: kernel.New(deps, assembly.probeConfig), Runtime: deps.Runtime, Admission: deps.Admission}
+	return &probes.Prober{Kernel: kernel.New(deps, assembly.probeConfig), Runtime: deps.Runtime, Admission: deps.Admission}
 }
 
 func (f foundation) agentPlane() agentPlane {

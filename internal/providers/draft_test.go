@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -15,11 +15,11 @@ import (
 func TestCheckActivationSlotValidatesSlotAndCredentialState(t *testing.T) {
 	t.Parallel()
 
-	apiKey := connection.Configuration{Identity: providerconfig.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
-	grant := connection.Configuration{Identity: providerconfig.Identity[*string]{
+	apiKey := connection.Configuration{Identity: config.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
+	grant := connection.Configuration{Identity: config.Identity[*string]{
 		AuthMode: connectors.AuthGrant, ProfileID: "profile", ProfileRevision: "build",
 	}}
-	noAuth := connection.Configuration{Identity: providerconfig.Identity[*string]{AuthMode: connectors.AuthNone}}
+	noAuth := connection.Configuration{Identity: config.Identity[*string]{AuthMode: connectors.AuthNone}}
 
 	for _, tc := range []struct {
 		name     string
@@ -140,7 +140,7 @@ func TestBuildRevisionModelsAndSlotsEnforceActivationRules(t *testing.T) {
 
 	t.Run("mixed grant principals rejected", func(t *testing.T) {
 		t.Parallel()
-		grantCfg := connection.Configuration{Identity: providerconfig.Identity[*string]{
+		grantCfg := connection.Configuration{Identity: config.Identity[*string]{
 			AuthMode: connectors.AuthGrant, ProfileID: "profile", ProfileRevision: "build",
 		}}
 		slots := []slotRow{
@@ -156,7 +156,7 @@ func TestBuildRevisionModelsAndSlotsEnforceActivationRules(t *testing.T) {
 
 	t.Run("unvalidated enabled slot rejected", func(t *testing.T) {
 		t.Parallel()
-		apiCfg := connection.Configuration{Identity: providerconfig.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
+		apiCfg := connection.Configuration{Identity: config.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
 		slots := []slotRow{{ID: "s-1", Name: "default", Default: true, Enabled: true, CredentialID: new("c-1"), CredentialVersion: new(2)}}
 		_, _, err := buildRevisionSlots(apiCfg, certified, slots)
 		problem, ok := errors.AsType[*problem.Problem](err)
@@ -167,7 +167,7 @@ func TestBuildRevisionModelsAndSlotsEnforceActivationRules(t *testing.T) {
 
 	t.Run("validated slot publishes default credential version", func(t *testing.T) {
 		t.Parallel()
-		apiCfg := connection.Configuration{Identity: providerconfig.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
+		apiCfg := connection.Configuration{Identity: config.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
 		slot := slotRow{ID: "s-1", Name: "default", Default: true, Enabled: true, CredentialID: new("c-1"), CredentialVersion: new(3)}
 		fp, err := slot.validationFingerprint(apiCfg, certified)
 		if err != nil {

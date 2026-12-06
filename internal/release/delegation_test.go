@@ -8,17 +8,17 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/workload"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 )
 
-func delegationPrincipals(project, issuer string) (keyauthority.Authority, keyauthority.Authority) {
-	return keyauthority.Authority{
+func delegationPrincipals(project, issuer string) (authority.Authority, authority.Authority) {
+	return authority.Authority{
 		ID: "agent", ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, SnapshotID: "snapshot",
-		Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"shared"}},
-	}, keyauthority.Authority{
+		Policy: authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"shared"}},
+	}, authority.Authority{
 		ID: "key", ProjectID: &project, SnapshotID: "snapshot",
-		Policy: keyauthority.KeyPolicy{Scopes: []string{"delegate", "inference"}, AllowedRoutes: []string{"shared"}},
+		Policy: authority.KeyPolicy{Scopes: []string{"delegate", "inference"}, AllowedRoutes: []string{"shared"}},
 	}
 }
 
@@ -53,22 +53,22 @@ func TestDelegationRefusesInvalidBoundsBeforeIssuing(t *testing.T) {
 func TestDelegationRequiresBothPrincipalsAuthority(t *testing.T) {
 	project, issuer, otherProject := "project", "issuer", "other"
 	agent, key := delegationPrincipals(project, issuer)
-	nonAgent := keyauthority.Authority{ProjectID: &project, WorkloadIssuerID: &issuer, SnapshotID: "snapshot"}
-	missingIssuer := keyauthority.Authority{ProjectID: &project, AgentPrincipal: true, SnapshotID: "snapshot"}
+	nonAgent := authority.Authority{ProjectID: &project, WorkloadIssuerID: &issuer, SnapshotID: "snapshot"}
+	missingIssuer := authority.Authority{ProjectID: &project, AgentPrincipal: true, SnapshotID: "snapshot"}
 	otherAgent, _ := delegationPrincipals(otherProject, issuer)
-	nestedKey := keyauthority.Authority{ProjectID: &project, WorkloadIssuerID: &issuer, SnapshotID: "snapshot", Policy: key.Policy}
-	unprivilegedKey := keyauthority.Authority{ProjectID: &project, SnapshotID: "snapshot", Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"shared"}}}
-	staleAgent := keyauthority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, SnapshotID: "old", Policy: agent.Policy}
-	restrictedAgent := keyauthority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, SnapshotID: "snapshot", Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"other"}}}
-	restrictedKey := keyauthority.Authority{ProjectID: &project, SnapshotID: "snapshot", Policy: keyauthority.KeyPolicy{Scopes: []string{"delegate", "inference"}, AllowedRoutes: []string{"other"}}}
+	nestedKey := authority.Authority{ProjectID: &project, WorkloadIssuerID: &issuer, SnapshotID: "snapshot", Policy: key.Policy}
+	unprivilegedKey := authority.Authority{ProjectID: &project, SnapshotID: "snapshot", Policy: authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"shared"}}}
+	staleAgent := authority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, SnapshotID: "old", Policy: agent.Policy}
+	restrictedAgent := authority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, SnapshotID: "snapshot", Policy: authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"other"}}}
+	restrictedKey := authority.Authority{ProjectID: &project, SnapshotID: "snapshot", Policy: authority.KeyPolicy{Scopes: []string{"delegate", "inference"}, AllowedRoutes: []string{"other"}}}
 	revokedAt := time.Now()
-	revokedKey := keyauthority.Authority{ProjectID: &project, SnapshotID: "snapshot", Policy: key.Policy, RevokedAt: &revokedAt}
+	revokedKey := authority.Authority{ProjectID: &project, SnapshotID: "snapshot", Policy: key.Policy, RevokedAt: &revokedAt}
 	bounds := DelegationBounds{Scopes: []string{"inference"}, AllowedRoutes: []string{"shared"}}
 	manager := &Manager{}
 	for _, test := range []struct {
 		name  string
-		agent keyauthority.Authority
-		key   keyauthority.Authority
+		agent authority.Authority
+		key   authority.Authority
 		stale bool
 	}{
 		{name: "non-agent workload", agent: nonAgent, key: key},
@@ -107,14 +107,14 @@ func TestMemberConsentRejectsInvalidAgent(t *testing.T) {
 	agent, _ := delegationPrincipals(project, issuer)
 	for _, test := range []struct {
 		name  string
-		agent keyauthority.Authority
+		agent authority.Authority
 		want  error
 	}{
 		{name: "missing agent", want: ErrInvalidKey},
 		{name: "missing expiry", agent: agent, want: ErrInvalidKey},
-		{name: "expired", agent: keyauthority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, ExpiresAt: &expired}, want: ErrInvalidKey},
-		{name: "revoked", agent: keyauthority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, ExpiresAt: &active, RevokedAt: &now}, want: ErrInvalidKey},
-		{name: "active requires current authority", agent: keyauthority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, SnapshotID: "snapshot", ExpiresAt: &active}, want: ErrStaleAuthority},
+		{name: "expired", agent: authority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, ExpiresAt: &expired}, want: ErrInvalidKey},
+		{name: "revoked", agent: authority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, ExpiresAt: &active, RevokedAt: &now}, want: ErrInvalidKey},
+		{name: "active requires current authority", agent: authority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, SnapshotID: "snapshot", ExpiresAt: &active}, want: ErrStaleAuthority},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			grant, err := (&Manager{}).ExchangeMemberConsent(context.Background(), test.agent, "consent", DelegationBounds{Scopes: []string{"inference"}, AllowedRoutes: []string{"shared"}})
@@ -129,12 +129,12 @@ func TestDelegatingAgentPauseRefusesUnlessRevoked(t *testing.T) {
 	project, issuer := "project", "issuer"
 	now := time.Now()
 	active := now.Add(time.Minute)
-	agent := func(revoked, paused *time.Time) *keyauthority.Authority {
-		return &keyauthority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, ExpiresAt: &active, RevokedAt: revoked, PausedAt: paused}
+	agent := func(revoked, paused *time.Time) *authority.Authority {
+		return &authority.Authority{ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuer, ExpiresAt: &active, RevokedAt: revoked, PausedAt: paused}
 	}
 	for _, test := range []struct {
 		name  string
-		agent *keyauthority.Authority
+		agent *authority.Authority
 		want  error
 	}{
 		{name: "active", agent: agent(nil, nil)},
@@ -152,13 +152,13 @@ func TestDelegatingAgentPauseRefusesUnlessRevoked(t *testing.T) {
 func TestPausedWorkloadAgentCannotReceiveMemberConsent(t *testing.T) {
 	project, issuerID, resource := "project", "issuer", "agent"
 	now := time.Now()
-	agent := keyauthority.Authority{
+	agent := authority.Authority{
 		ID: "agent", ProjectID: &project, AgentPrincipal: true, WorkloadIssuerID: &issuerID, WorkloadMapping: "worker",
-		Policy: keyauthority.KeyPolicy{Scopes: []string{"agents"}, AllowedAgents: []string{resource}},
+		Policy: authority.KeyPolicy{Scopes: []string{"agents"}, AllowedAgents: []string{resource}},
 	}
-	key := keyauthority.Authority{
+	key := authority.Authority{
 		ID: "key", ProjectID: &project,
-		Policy: keyauthority.KeyPolicy{Scopes: []string{"delegate", "agents"}, AllowedAgents: []string{resource}},
+		Policy: authority.KeyPolicy{Scopes: []string{"delegate", "agents"}, AllowedAgents: []string{resource}},
 	}
 	state := authorityState{
 		workloadIssuers: map[string]workloadIssuer{
@@ -169,7 +169,7 @@ func TestPausedWorkloadAgentCannotReceiveMemberConsent(t *testing.T) {
 					Enabled:  true,
 					Mappings: []workload.Mapping{{Name: "worker", ProjectID: project, AgentPrincipal: true}},
 				},
-				bindings: map[string]keyauthority.Authority{"worker": agent},
+				bindings: map[string]authority.Authority{"worker": agent},
 			},
 		},
 	}
@@ -186,26 +186,26 @@ func TestPausedWorkloadAgentCannotReceiveMemberConsent(t *testing.T) {
 
 func TestMemberConsentOffersOnlySharedResourcesUnderCurrentAuthority(t *testing.T) {
 	project, otherProject, issuerID := "project", "other", "issuer"
-	registered := func(id, owner string) keyauthority.Authority {
-		return keyauthority.Authority{ID: id, ProjectID: &owner, AgentPrincipal: true, WorkloadIssuerID: &issuerID, WorkloadMapping: id}
+	registered := func(id, owner string) authority.Authority {
+		return authority.Authority{ID: id, ProjectID: &owner, AgentPrincipal: true, WorkloadIssuerID: &issuerID, WorkloadMapping: id}
 	}
 	mapping := func(name, owner string) workload.Mapping {
 		return workload.Mapping{Name: name, ProjectID: owner, AgentPrincipal: true}
 	}
-	binding := func(owner string, policy keyauthority.KeyPolicy) keyauthority.Authority {
-		return keyauthority.Authority{ProjectID: &owner, AgentPrincipal: true, Policy: policy}
+	binding := func(owner string, policy authority.KeyPolicy) authority.Authority {
+		return authority.Authority{ProjectID: &owner, AgentPrincipal: true, Policy: policy}
 	}
 	manager := &Manager{}
 	manager.authority.Store(&authorityState{
 		loaded: true, readAt: time.Now(), id: "current",
-		agentPrincipals: map[string]keyauthority.Authority{
-			"delegating": {ID: "delegating", ProjectID: &project, Policy: keyauthority.KeyPolicy{
+		agentPrincipals: map[string]authority.Authority{
+			"delegating": {ID: "delegating", ProjectID: &project, Policy: authority.KeyPolicy{
 				Scopes: []string{"delegate", "inference", "tools", "agents"}, AllowedRoutes: []string{"alpha", "beta"},
 				AllowedToolsets: []string{"toolset"}, AllowedAgents: []string{"target"},
 			}},
-			"plain": {ID: "plain", ProjectID: &project, Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"alpha"}}},
+			"plain": {ID: "plain", ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"alpha"}}},
 		},
-		workloadPrincipals: map[string]keyauthority.Authority{
+		workloadPrincipals: map[string]authority.Authority{
 			"tooling": registered("tooling", project),
 			"router":  registered("router", project),
 			"idle":    registered("idle", project),
@@ -216,11 +216,11 @@ func TestMemberConsentOffersOnlySharedResourcesUnderCurrentAuthority(t *testing.
 			Config: workload.Config{Enabled: true, Mappings: []workload.Mapping{
 				mapping("tooling", project), mapping("router", project), mapping("idle", project), mapping("foreign", otherProject),
 			}},
-			bindings: map[string]keyauthority.Authority{
-				"tooling": binding(project, keyauthority.KeyPolicy{Scopes: []string{"tools", "agents"}, AllowedToolsets: []string{"toolset", "unshared"}, AllowedAgents: []string{"target"}}),
-				"router":  binding(project, keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"beta", "gamma"}}),
-				"idle":    binding(project, keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"gamma"}}),
-				"foreign": binding(otherProject, keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"alpha"}}),
+			bindings: map[string]authority.Authority{
+				"tooling": binding(project, authority.KeyPolicy{Scopes: []string{"tools", "agents"}, AllowedToolsets: []string{"toolset", "unshared"}, AllowedAgents: []string{"target"}}),
+				"router":  binding(project, authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"beta", "gamma"}}),
+				"idle":    binding(project, authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"gamma"}}),
+				"foreign": binding(otherProject, authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{"alpha"}}),
 			},
 		}},
 	})

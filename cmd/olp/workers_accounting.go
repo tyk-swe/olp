@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/sinks"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 )

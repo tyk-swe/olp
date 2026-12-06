@@ -8,12 +8,12 @@ import (
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 )
 
 type ownedTask struct {
 	task     tasks.Task
-	revision agentcontract.Revision
+	revision agent.Revision
 }
 
 func (e *Executor) ownedTask(ctx context.Context, call Call, id string) (ownedTask, error) {
@@ -142,7 +142,7 @@ func (e *Executor) Subscribe(parent context.Context, call Call, params protocol.
 		e.forward(ctx, call, owned.revision, owned.task.UpstreamID, owned.task.ContextID, owned.task.ID, next, yield)
 	}
 }
-func (e *Executor) forward(ctx context.Context, call Call, revision agentcontract.Revision, upstreamID, contextID, publicID string, next func() (protocol.Event, error, bool), yield func(protocol.Event, error) bool) {
+func (e *Executor) forward(ctx context.Context, call Call, revision agent.Revision, upstreamID, contextID, publicID string, next func() (protocol.Event, error, bool), yield func(protocol.Event, error) bool) {
 	for {
 		event, err, ok := next()
 		if !ok {
@@ -161,7 +161,7 @@ func (e *Executor) forward(ctx context.Context, call Call, revision agentcontrac
 		}
 	}
 }
-func (e *Executor) forwardEvent(ctx context.Context, call Call, revision agentcontract.Revision, upstreamID, contextID, publicID string, event protocol.Event, yield func(protocol.Event, error) bool) bool {
+func (e *Executor) forwardEvent(ctx context.Context, call Call, revision agent.Revision, upstreamID, contextID, publicID string, event protocol.Event, yield func(protocol.Event, error) bool) bool {
 	if !validInitialStreamEvent(event, true) || !streamEventMatches(event, upstreamID, contextID) {
 		yield(nil, ErrInvalidStream)
 		return false

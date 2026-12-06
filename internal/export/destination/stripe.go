@@ -14,9 +14,9 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/management/contract"
 )
 
 type meteringKind string

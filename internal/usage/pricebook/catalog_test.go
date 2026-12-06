@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/signing"
+	"github.com/tyk-swe/olp/internal/platform/signing"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 

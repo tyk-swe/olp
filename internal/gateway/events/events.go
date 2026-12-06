@@ -7,7 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 
@@ -47,7 +47,7 @@ type Envelope struct {
 	Attribution map[string]string
 
 	EvaluatorGuardrailID string
-	GuardrailDecisions   []guardrailpolicy.Evidence
+	GuardrailDecisions   []guardrail.Evidence
 	UserID               string
 	Route                string
 	RouteRevisionID      string
@@ -86,7 +86,7 @@ type AttemptFact struct {
 	Commitment         *routing.Commitment
 	CommitmentPinned   bool
 	Cache              *usage.CacheEvidence
-	GuardrailDecisions []guardrailpolicy.Evidence
+	GuardrailDecisions []guardrail.Evidence
 	BudgetExempt       bool
 	CredentialSource   string
 	Execution          *usage.ExecutionReference

@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/gateway/traceingest"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/gateway/traces"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
@@ -68,12 +68,12 @@ func seedTraceWriter(t *testing.T, pool *pgxpool.Pool, requestsPerMinute *int64)
 
 func traceIngester(t *testing.T, pool *pgxpool.Pool, authority keyauthority.Authority) http.Handler {
 	t.Helper()
-	store := &traceingest.Store{
+	store := &traces.Store{
 		Pool:    pool,
 		Limiter: admission.NewDurable(newRunner(t), nil),
 		Auth:    secrets.NewAuthKey([]byte(strings.Repeat("k", 32)), uuid.NewString()),
 	}
-	return traceingest.New(traceKeys{traceSecret: authority}, nil, store)
+	return traces.New(traceKeys{traceSecret: authority}, nil, store)
 }
 
 func traceBatch(t *testing.T) []byte {

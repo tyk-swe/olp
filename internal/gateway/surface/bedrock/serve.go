@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -68,7 +68,7 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request, mode, upstreamOp 
 
 func (t turn) route() (*routing.Route, *fault.Error) {
 	slug := t.r.PathValue("model")
-	if !routeidentity.ValidSlug(slug) {
+	if !ids.ValidRouteSlug(slug) {
 		return nil, fault.InvalidRequest("invalid_value", "model must name a published route slug.", nil)
 	}
 	route, ok := t.x.Snapshot().FindRoute(slug)

@@ -3,10 +3,9 @@ package agents
 import (
 	"context"
 	"errors"
-
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/workload"
+	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 )
 
 func (s *Executor) agentCredential(ctx context.Context, authority keyauthority.Authority, revision agentcontract.Revision) ([]byte, string, error) {

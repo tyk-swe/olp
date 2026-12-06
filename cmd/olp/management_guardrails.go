@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails/definition"
 	"github.com/tyk-swe/olp/internal/guardrails/policy"
 	"github.com/tyk-swe/olp/internal/release"
-	"github.com/tyk-swe/olp/internal/routes/guardrailpreview"
+	"github.com/tyk-swe/olp/internal/routes/preview"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -35,7 +35,7 @@ func (m Management) registerGuardrails(mux *http.ServeMux) {
 		return results, guardrailsHTTPError(err)
 	}).Register(mux)
 	attachment.NewAPI(m.Access, publish).Register(mux)
-	guardrailpreview.Register(m.Access, mux, m.core.rt.Release)
+	preview.Register(m.Access, mux, m.core.rt.Release)
 }
 
 func guardrailsMember(p authz.Principal) kernel.Member {

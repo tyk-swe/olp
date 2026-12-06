@@ -8,25 +8,25 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
-	"github.com/tyk-swe/olp/internal/billing/imports"
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/export/stream"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/grants"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
-	"github.com/tyk-swe/olp/internal/mcp/stdioexec"
+	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/billing/imports"
 )
 
 type namedCloser struct {
@@ -44,7 +44,7 @@ type runtimeCore struct {
 	focusWorker    *focus.Worker
 	capturer       *capture.Manager
 	importer       *imports.Worker
-	mcpExecutables *stdioexec.Directory
+	mcpExecutables *stdio.Directory
 	pluginHost     *plugins.Host
 	rt             *release.Manager
 	closers        []namedCloser
@@ -94,7 +94,7 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 		}
 	}
 	if c.MCPExecutableDir != "" {
-		core.mcpExecutables = stdioexec.New(c.MCPExecutableDir)
+		core.mcpExecutables = stdio.New(c.MCPExecutableDir)
 	}
 	engine := plugins.Compiled
 	if c.Mode == Worker {
@@ -109,7 +109,7 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	core.rt = release.NewManager(release.ManagerConfig{
 		Pool: pool, ReadPool: readPool, Installation: installation,
 		Auth: auth, Keys: keys, Log: log, Hostname: c.Hostname, Region: c.Region,
-		ExternalSecrets: secretstore.New(*policy, os.Getenv), Mounted: mounted,
+		ExternalSecrets: store.New(*policy, os.Getenv), Mounted: mounted,
 		PrepareGuardrailPlugin: core.pluginHost.PinGuardrail,
 		CountTaskCallback:      tasks.CountCallback,
 		SyncSharedQuotas: func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error {

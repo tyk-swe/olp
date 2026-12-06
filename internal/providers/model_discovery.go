@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -26,7 +26,7 @@ type preparedProbe struct {
 	slot       *slotRow
 	models     []string
 	credential []byte
-	reference  *secretstore.Reference
+	reference  *store.Reference
 }
 
 // Project scope is checked first so a provider outside it answers 404 before
@@ -58,7 +58,7 @@ func (s *modelService) prepare(r *http.Request, p authz.Principal, id string) (*
 			return preparedProbe{}, err
 		}
 		var local []byte
-		var ref *secretstore.Reference
+		var ref *store.Reference
 		if cfg.CredentialRequired() {
 			local, ref, err = s.credentials.readLocalOrRef(r.Context(), tx, *slot.CredentialID)
 			if err != nil {

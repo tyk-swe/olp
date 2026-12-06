@@ -6,7 +6,7 @@ Every plugin runs confined on [wazero](https://wazero.io) with SHA-256 digest id
 
 ## Upstream terms of use
 
-Some upstreams, including Anthropic and Google, prohibit third-party use of their subscription sign-in. OLP stays neutral. The repository ships the plugin SDK, a reference plugin against a fictional upstream, and six reviewed code-mode plugins (`codex`, `kimi-code`, `minimax-plan`, `opencode-go`, `qwen-token-plan` and `zai-coding` under `internal/codemode/`) built reproducibly via `cmd/pluginindex` and published as release assets. In every case, **whether a plugin may be used with an upstream is the operator's responsibility** under that upstream's terms of use.
+Some upstreams, including Anthropic and Google, prohibit third-party use of their subscription sign-in. OLP stays neutral. The repository ships the plugin SDK, a reference plugin against a fictional upstream, and six reviewed code-mode plugins (`codex`, `kimi-code`, `minimax-plan`, `opencode-go`, `qwen-token-plan` and `zai-coding` under `internal/code/`) built reproducibly via `cmd/pluginindex` and published as release assets. In every case, **whether a plugin may be used with an upstream is the operator's responsibility** under that upstream's terms of use.
 
 ## Installing
 
@@ -32,7 +32,7 @@ An installed plugin cannot be used until an owner approves its origins. Approval
 
 ## Reviewed plugin index
 
-Every release ships a signed index of reviewed plugins, [`internal/plugins/pluginindex/index.json`](../../internal/plugins/pluginindex/index.json), which the binary verifies at start-up exactly as it verifies the [reference catalog](../develop/catalog.md#canonical-form-and-signature). For each plugin it lists the source repository and directory, and for each reviewed release it records the WebAssembly module's SHA-256 digest, ABI version, size, the origins and profiles its manifest declares, the source commit the digest builds from and when it was reviewed.
+Every release ships a signed index of reviewed plugins, [`internal/plugins/index/index.json`](../../internal/plugins/index/index.json), which the binary verifies at start-up exactly as it verifies the [reference catalog](../develop/catalog.md#canonical-form-and-signature). For each plugin it lists the source repository and directory, and for each reviewed release it records the WebAssembly module's SHA-256 digest, ABI version, size, the origins and profiles its manifest declares, the source commit the digest builds from and when it was reviewed.
 
 The **Plugin index** section directly on the **Plugins** page (`/plugins`) shows the index beside what is installed, with each release marked not installed, installed or approved, and each installed plugin says whether its digest is listed. `GET /api/v1/plugin-index` returns the same information. Browsing installs nothing, so an owner still uploads the module and approves exactly its declared origins. OLP ties an uploaded module to a reviewed release only when its digest matches.
 

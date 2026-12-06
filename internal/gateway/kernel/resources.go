@@ -19,8 +19,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -71,7 +71,7 @@ func ReadBounded(r io.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(body)) > limit {
-		return nil, providerinvoke.ErrResponseTooLarge
+		return nil, invoke.ErrResponseTooLarge
 	}
 	return body, nil
 }

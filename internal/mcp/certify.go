@@ -2,13 +2,12 @@ package mcp
 
 import (
 	"context"
-	"sync"
-	"time"
-
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
+	"sync"
+	"time"
 )
 
 const (

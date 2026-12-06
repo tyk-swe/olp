@@ -10,16 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/apikeys"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/identity/keys"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/project"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 const (
@@ -49,7 +49,7 @@ func parseWorkload(fragment nullable.Nullable[[]contract.ConfigurationWorkloadIs
 
 func validIssuer(issuer contract.ConfigurationWorkloadIssuer) error {
 	if err := promotion.Every(issuer.Mappings, func(m contract.ConfigurationWorkloadMapping) error {
-		return textfield.Validate("workload_issuers", strings.TrimSpace(m.Project), 100)
+		return problem.ValidateText("workload_issuers", strings.TrimSpace(m.Project), 100)
 	}); err != nil {
 		return err
 	}
@@ -57,11 +57,11 @@ func validIssuer(issuer contract.ConfigurationWorkloadIssuer) error {
 	if err != nil {
 		return err
 	}
-	return apikeys.ValidateWorkloadConfig(config)
+	return keys.ValidateWorkloadConfig(config)
 }
 
 func readWorkload(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]contract.ConfigurationWorkloadIssuer, error) {
-	configs, err := apikeys.ReadWorkloadIssuerDocuments(ctx, q)
+	configs, err := keys.ReadWorkloadIssuerDocuments(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -107,14 +107,14 @@ func planWorkload(ctx context.Context, q database.Queryer, d Desired) ([]promoti
 }
 
 func planIssuer(ctx context.Context, q database.Queryer, issuer contract.ConfigurationWorkloadIssuer, config workload.Config) (promotion.Item, error) {
-	current, exists, err := apikeys.FindWorkloadIssuer(ctx, q, issuer.Issuer)
+	current, exists, err := keys.FindWorkloadIssuer(ctx, q, issuer.Issuer)
 	if err != nil {
 		return promotion.Item{}, err
 	}
 	if !exists {
 		return issuerItem(issuer, contract.ConfigurationPlanItemActionCreate), nil
 	}
-	if err := apikeys.ValidateWorkloadBindings(ctx, q, current.ID, config); err != nil {
+	if err := keys.ValidateWorkloadBindings(ctx, q, current.ID, config); err != nil {
 		return promotion.Item{}, err
 	}
 	return issuerItem(issuer, promotion.ChangeAction(true, sameConfig(current.Config, config))), nil
@@ -198,7 +198,7 @@ func Prepare(ctx context.Context, desired Desired, principal authz.Principal, de
 }
 
 func prepareIssuer(ctx context.Context, deps Deps, issuer contract.ConfigurationWorkloadIssuer) (preparedIssuer, error) {
-	current, exists, err := apikeys.FindWorkloadIssuer(ctx, deps.Access.Pool, issuer.Issuer)
+	current, exists, err := keys.FindWorkloadIssuer(ctx, deps.Access.Pool, issuer.Issuer)
 	if err != nil {
 		return preparedIssuer{}, err
 	}
@@ -229,7 +229,7 @@ func WorkloadApplier(desired Desired, prepared Prepared, deps Deps) promotion.Ap
 }
 
 func applyIssuer(ctx context.Context, tx pgx.Tx, p authz.Principal, deps Deps, directory promotion.Directory, issuer contract.ConfigurationWorkloadIssuer, etag string, prepared bool) error {
-	current, exists, err := apikeys.LockWorkloadIssuer(ctx, tx, issuer.Issuer)
+	current, exists, err := keys.LockWorkloadIssuer(ctx, tx, issuer.Issuer)
 	if err != nil {
 		return err
 	}
@@ -249,11 +249,11 @@ func applyIssuer(ctx context.Context, tx pgx.Tx, p authz.Principal, deps Deps, d
 	if exists && sameConfig(current.Config, config) {
 		return nil
 	}
-	_, stored := apikeys.StoreWorkloadIssuer(ctx, deps.Access, tx, p, issuerID(current, exists), config, !exists)
+	_, stored := keys.StoreWorkloadIssuer(ctx, deps.Access, tx, p, issuerID(current, exists), config, !exists)
 	return stored
 }
 
-func issuerID(current apikeys.StoredWorkloadIssuer, exists bool) string {
+func issuerID(current keys.StoredWorkloadIssuer, exists bool) string {
 	if exists {
 		return current.ID
 	}

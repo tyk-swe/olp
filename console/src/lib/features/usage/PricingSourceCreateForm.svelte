@@ -55,7 +55,7 @@
         bind:value={url}
         required={format === 'prices'}
         placeholder={format === 'catalog'
-          ? 'https://raw.githubusercontent.com/tyk-swe/olp/main/internal/catalog/catalog.json'
+          ? 'https://raw.githubusercontent.com/tyk-swe/olp/main/internal/providers/catalog/catalog.json'
           : 'https://prices.example.com/openai.json'}
       /><small id="source-url-help">
         {format === 'catalog'

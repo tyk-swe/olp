@@ -17,11 +17,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/release"
 )
@@ -35,14 +35,14 @@ type credentialGrantItem struct {
 }
 
 type credentialItem struct {
-	ID                string                 `json:"id"`
-	Version           int                    `json:"version"`
-	Active            bool                   `json:"active"`
-	DraftSelected     bool                   `json:"draft_selected"`
-	CreatedAt         time.Time              `json:"created_at"`
-	RevokedAt         *time.Time             `json:"revoked_at"`
-	ExternalReference *secretstore.Reference `json:"external_reference"`
-	Grant             *credentialGrantItem   `json:"grant"`
+	ID                string               `json:"id"`
+	Version           int                  `json:"version"`
+	Active            bool                 `json:"active"`
+	DraftSelected     bool                 `json:"draft_selected"`
+	CreatedAt         time.Time            `json:"created_at"`
+	RevokedAt         *time.Time           `json:"revoked_at"`
+	ExternalReference *store.Reference     `json:"external_reference"`
+	Grant             *credentialGrantItem `json:"grant"`
 }
 
 func scanCredentialItem(row pgx.CollectableRow) (credentialItem, error) {
@@ -56,7 +56,7 @@ func scanCredentialItem(row pgx.CollectableRow) (credentialItem, error) {
 		return credentialItem{}, err
 	}
 	if len(externalRef) > 0 {
-		var ref secretstore.Reference
+		var ref store.Reference
 		if err := json.Unmarshal(externalRef, &ref); err != nil {
 			return credentialItem{}, err
 		}
@@ -115,8 +115,8 @@ func (s *credentialService) credentials(r *http.Request, p authz.Principal) (htt
 }
 
 type rotateRequest struct {
-	Credential          string                 `json:"credential"`
-	CredentialReference *secretstore.Reference `json:"credential_reference,omitempty"`
+	Credential          string           `json:"credential"`
+	CredentialReference *store.Reference `json:"credential_reference,omitempty"`
 }
 
 // Published revisions keep the credential version they were activated with.
@@ -335,7 +335,7 @@ func (s *credentialService) storePlainCredential(ctx context.Context, tx pgx.Tx,
 	return id, version, s.secrets.Keys.Store(ctx, tx, s.secrets.Installation, id, secrets.ProviderCredential, []byte(secret), nil)
 }
 
-func (s *credentialService) resolveReference(ctx context.Context, reference secretstore.Reference) ([]byte, error) {
+func (s *credentialService) resolveReference(ctx context.Context, reference store.Reference) ([]byte, error) {
 	value, err := s.external.Resolve(ctx, reference)
 	if err != nil {
 		return nil, problem.Fail(422, "external_secret_unavailable", "The external credential store could not resolve the pinned version.")
@@ -350,7 +350,7 @@ func (s *credentialService) resolveReference(ctx context.Context, reference secr
 func (s *credentialService) material(ctx context.Context, source credentialSource) ([]byte, error) {
 	switch src := source.(type) {
 	case externalCredential:
-		return s.resolveReference(ctx, secretstore.Reference(src))
+		return s.resolveReference(ctx, store.Reference(src))
 	case pastedCredential:
 		return []byte(src), nil
 	default:
@@ -361,7 +361,7 @@ func (s *credentialService) material(ctx context.Context, source credentialSourc
 func (s *credentialService) storeCredential(ctx context.Context, tx pgx.Tx, providerID string, source credentialSource) (string, int, error) {
 	switch src := source.(type) {
 	case externalCredential:
-		return s.storeExternalCredential(ctx, tx, providerID, secretstore.Reference(src))
+		return s.storeExternalCredential(ctx, tx, providerID, store.Reference(src))
 	case pastedCredential:
 		return s.storePlainCredential(ctx, tx, providerID, string(src))
 	default:
@@ -369,7 +369,7 @@ func (s *credentialService) storeCredential(ctx context.Context, tx pgx.Tx, prov
 	}
 }
 
-func (s *credentialService) storeExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference secretstore.Reference) (string, int, error) {
+func (s *credentialService) storeExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference store.Reference) (string, int, error) {
 	data, err := json.Marshal(reference)
 	if err != nil {
 		return "", 0, err
@@ -384,13 +384,13 @@ func insertCredentialVersion(ctx context.Context, tx pgx.Tx, providerID string, 
 	return id, version, err
 }
 
-func (s *credentialService) readLocalOrRef(ctx context.Context, q database.Queryer, id string) ([]byte, *secretstore.Reference, error) {
+func (s *credentialService) readLocalOrRef(ctx context.Context, q database.Queryer, id string) ([]byte, *store.Reference, error) {
 	var referenceJSON []byte
 	if err := q.QueryRow(ctx, "SELECT external_reference FROM olp.provider_credentials WHERE id=$1", id).Scan(&referenceJSON); err != nil {
 		return nil, nil, err
 	}
 	if len(referenceJSON) > 0 {
-		reference, err := secretstore.ParseReference(referenceJSON)
+		reference, err := store.ParseReference(referenceJSON)
 		if err != nil {
 			return nil, nil, release.ErrCredentialUnavailable
 		}
@@ -423,7 +423,7 @@ func (s *credentialService) credentialEquals(ctx context.Context, q database.Que
 	return sha256.Sum256(current) == sha256.Sum256([]byte(secret)), nil
 }
 
-func (s *credentialService) externalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference secretstore.Reference) (bool, error) {
+func (s *credentialService) externalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference store.Reference) (bool, error) {
 	var data []byte
 	err := q.QueryRow(ctx, "SELECT external_reference FROM olp.provider_credentials WHERE id=$1 AND revoked_at IS NULL", credentialID).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -432,6 +432,6 @@ func (s *credentialService) externalCredentialEquals(ctx context.Context, q data
 	if err != nil {
 		return false, err
 	}
-	var current secretstore.Reference
+	var current store.Reference
 	return len(data) > 0 && json.Unmarshal(data, &current) == nil && current == reference, nil
 }

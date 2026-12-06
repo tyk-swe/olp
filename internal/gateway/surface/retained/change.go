@@ -9,10 +9,10 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -66,7 +66,7 @@ func (q retainedRequest) addressed() (*resources.Resource, *fault.Error) {
 	if err != nil {
 		return nil, err
 	}
-	if resource.ContractVersion == nil || *resource.ContractVersion != retainedapi.Revision {
+	if resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return nil, kernel.PinUnavailable()
 	}
 	return resource, nil
@@ -153,7 +153,7 @@ func (q retainedRequest) rewriteChange(pin *kernel.Pin, route *routing.Route, re
 	return body, nil
 }
 
-func (s surface) fenceRetainedMutation(ctx context.Context, r *http.Request, e retainedapi.Endpoint, resource *resources.Resource, body []byte) (*resources.Lifecycle, *fault.Error) {
+func (s surface) fenceRetainedMutation(ctx context.Context, r *http.Request, e retained.Endpoint, resource *resources.Resource, body []byte) (*resources.Lifecycle, *fault.Error) {
 	if !e.Metered || (e.Action != "update" && e.Action != "patch") {
 		return nil, nil
 	}

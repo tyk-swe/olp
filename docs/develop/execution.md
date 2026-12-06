@@ -45,30 +45,30 @@ terminal accounting.
 [Code mode](../use/code-mode.md) forwards `/code/{slug}` native models using
 their native protocol family, without ordinary translation or inference retries
 by default. Subscription dispatch applies the adapter-specific compatibility
-shaping implemented by `codecloak` before upstream transmission.
+shaping implemented by `code/cloak` before upstream transmission.
 An explicit published initial recovery policy permits bounded additional
 attempts only after complete supported HTTP rejection and positive
 portable-state proof. `Snapshot.CodeRoutes` and `Snapshot.CodeConnections` freeze
 route and provider pairs (served through `routing.View`). Missing configuration refuses until republish, while pool,
-key and grant eligibility remains live. `codewire.PortableInitialRequest` owns
+key and grant eligibility remains live. `wire.PortableInitialRequest` in `internal/code/wire` owns
 the shared complete-request proof for initial recovery. Unknown or account-owned
 state remains on its original account, and the native first dispatch remains
 unchanged.
 
 | Owner | Contract in | Invariant |
 | --- | --- | --- |
-| `codemode` | shared account, route, binding, usage and allowance types | observations never decide the serving adapter or its compatibility profile |
-| `codeadapter`, fed by `codeplans`, `codexauth`, `claudeauth` and `antigravityauth` | subscription profiles, client and upstream paths, operations, transports, conversation identity, credentials and observation rules | families sharing a client path agree on semantics, checked by `codeadapter.Validate` during snapshot validation |
-| `codecloak` | adapter compatibility profiles for upstream headers, envelope identity, beta suppression and payload shaping | shaping is scoped to the selected subscription adapter, never applies to paid targets, and response uncloaking restores caller-facing names where the implementation supports it |
+| `code` | shared account, route, binding, usage and allowance types | observations never decide the serving adapter or its compatibility profile |
+| `code/adapter`, fed by `code/plans` and `code/auth/{codex,claude,antigravity}` | subscription profiles, client and upstream paths, operations, transports, conversation identity, credentials and observation rules | families sharing a client path agree on semantics, checked by `adapter.Validate` during snapshot validation |
+| `code/cloak` | adapter compatibility profiles for upstream headers, envelope identity, beta suppression and payload shaping | shaping is scoped to the selected subscription adapter, never applies to paid targets, and response uncloaking restores caller-facing names where the implementation supports it |
 | `routing`, installed by `release` | endpoint and model eligibility compiled from the frozen revision | a failed compile leaves the previous release serving |
-| `codewire` | native request classification and response observation on copies | observation does not decide which bytes `codecloak` sends upstream |
-| `gateway/codeforward`, `codesessions.Store`, `limits` | dispatch, durable conversation pinning, admission and settlement, hard token budgets | one `MarkDispatched` per attributed attempt, atomic initial rebinding only after proven nonexecution, no replay of accepted or ambiguous work |
-| `codeclient`, `routes`, `codeaccounts.Authorizer` | generated client configuration, project authority, upstream credential construction | generated configuration never contains an OLP or vendor key |
+| `code/wire` | native request classification and response observation on copies | observation does not decide which bytes `code/cloak` sends upstream |
+| `gateway/code`, `code/sessions.Store`, `limits` | dispatch, durable conversation pinning, admission and settlement, hard token budgets | one `MarkDispatched` per attributed attempt, atomic initial rebinding only after proven nonexecution, no replay of accepted or ambiguous work |
+| `code/client`, `routes`, `code/sessions/accounts.Authorizer` | generated client configuration, project authority, upstream credential construction | generated configuration never contains an OLP or vendor key |
 
-`codeforward/attempt.go` shares dispatch, observations, settlement and workload
+`gateway/code/attempt.go` shares dispatch, observations, settlement and workload
 binding across HTTP, SSE and WebSockets. Transport files own copying and
 handshakes, `transport.go` shares endpoint credentials, and `refusal.go` records
-refusals. `codeaccounts.Authorizer` implements the `codeforward.Authorizer`
+refusals. `accounts.Authorizer` implements the `gateway/code.Authorizer`
 interface, checking frozen plugin configuration plus current grant and
 credential eligibility before delegating credential construction to the adapter.
 The forwarder validates the principal, credential header and extra single-valued
@@ -76,17 +76,17 @@ headers before dispatch. Upgrade alone does not admit a generation, so the
 gateway reauthorizes each generation and retains the credential generation used
 at handshake for upstream refusals.
 
-`codeclient` owns client and model reachability and renderers using the
+`code/client` owns client and model reachability and renderers using the
 published revision. `routes` retains project authority, account offers and HTTP
 responses. Console editors own typed payloads and validation and use shared
 mutation intent, cancellation and stale-callback fences. Secrets clear on
 abandonment.
 
 Research uses a separate `/code/{slug}/mcp/{service}` proxy. The published
-`codemode.ResearchTools` binding selects one global Z.ai account without model
-or conversation admission. `coderesearch` filters methods and discovery and
+`code.ResearchTools` binding selects one global Z.ai account without model
+or conversation admission. `gateway/code/research` filters methods and discovery and
 preserves native tool definitions and results, while the gateway reuses bounded
-SSE decoding and raw egress with no replay. `codesessions.Store` rechecks live
+SSE decoding and raw egress with no replay. `code/sessions.Store` rechecks live
 key, pool and account authority and stores only opaque session metadata bound to
 key, revision, service, account, credential and grant generation. Research
 errors do not update inference health. This proxy is separate from the
@@ -100,10 +100,10 @@ reservations remain independent. No bodies, tools or authentication headers
 persist.
 
 To add a subscription family, declare its profiles, endpoints, credential and
-observation contract in `codeadapter`, add an enrollment plugin, and reuse a
+observation contract in `code/adapter`, add an enrollment plugin, and reuse a
 family for profiles in the same subscription system. New protocols require a
 native parser and observer rather than translation, and new clients need
-`codeclient` renderers. Extend `codemode.Adapter` and the public
+`code/client` renderers. Extend `code.Adapter` and the public
 `CodeAccount.adapter`, `CodeRoute.adapters` and
 `CodeClientConfiguration.adapters` enums, then regenerate contracts and console
 types. Preserve controlled latest-client continuation, refusals, usage,
@@ -123,7 +123,7 @@ Video creation durably pins route, provider, slot, credential and prices before
 work can outlive a client. Ambiguous creates never blindly retry. Worker polling
 resolves historical credentials with current revocation guards and settles
 original usage. Jobs remain key-owned. `/v1/videos` supports create, list, read,
-content and delete. Management `/api/v1/media-jobs` (`internal/media/jobs/manage`)
+content and delete. Management `/api/v1/media-jobs` (`internal/media/jobs/admin`)
 and the console Media Jobs feature (`console/src/lib/features/media/`) expose
 job list and detail along with operator `POST /api/v1/media-jobs/{job_id}/refresh`
 for polling, `GET /api/v1/media-jobs/{job_id}/content` for downloading `video`,

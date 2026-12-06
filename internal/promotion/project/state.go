@@ -5,11 +5,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/routes/modelcatalog"
+	"github.com/tyk-swe/olp/internal/routes/catalog"
 )
 
 type Current struct {
@@ -17,7 +17,7 @@ type Current struct {
 	Name         string
 	Organization *string
 	Policies     projects.Policies
-	Catalog      modelcatalog.Publication
+	Catalog      catalog.Publication
 }
 
 type State struct {
@@ -30,7 +30,7 @@ func Read(ctx context.Context, q database.Queryer) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	publications, err := modelcatalog.ReadPublications(ctx, q)
+	publications, err := catalog.ReadPublications(ctx, q)
 	if err != nil {
 		return State{}, err
 	}
@@ -66,21 +66,21 @@ func (c Current) exported() Project {
 	}
 }
 
-func defaults(policy *keyauthority.EndUserPolicy) *keyauthority.AdmissionLimits {
+func defaults(policy *authority.EndUserPolicy) *authority.AdmissionLimits {
 	if policy == nil {
 		return nil
 	}
 	return &policy.Defaults
 }
 
-func template(policy *keyauthority.EndUserPolicy) *string {
+func template(policy *authority.EndUserPolicy) *string {
 	if policy == nil {
 		return nil
 	}
 	return policy.LimitTemplate
 }
 
-func templates(current keyauthority.LimitTemplates) *keyauthority.LimitTemplates {
+func templates(current authority.LimitTemplates) *authority.LimitTemplates {
 	if len(current) == 0 {
 		return nil
 	}

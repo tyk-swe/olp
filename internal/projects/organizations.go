@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -62,7 +62,7 @@ func (s *Server) createOrganization(r *http.Request, _ authz.Principal) (httpkit
 		return httpkit.Reply{}, err
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if err := textfield.Validate("name", in.Name, 100); err != nil {
+	if err := problem.ValidateText("name", in.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Mutate(s.access, r, in, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
@@ -91,7 +91,7 @@ func (s *Server) updateOrganization(r *http.Request, _ authz.Principal) (httpkit
 		return httpkit.Reply{}, err
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if err = textfield.Validate("name", in.Name, 100); err != nil {
+	if err = problem.ValidateText("name", in.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {

@@ -10,11 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
+
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -48,7 +48,7 @@ func sameProject(a, b *string) bool {
 }
 
 func ValidateAndNormalizeDraftInput(ctx context.Context, q database.Queryer, in *DraftInput, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
-	if !routeidentity.ValidSlug(in.Slug) {
+	if !ids.ValidRouteSlug(in.Slug) {
 		return nil, problem.Invalid("slug", "Use 1–100 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit.")
 	}
 	if len(in.Operations) == 0 {
@@ -201,10 +201,10 @@ func reserveOrdinarySlug(ctx context.Context, q database.Queryer, slug string) e
 }
 
 func registeredOperation(operation string) bool {
-	if retainedapi.Operation(operation) {
+	if retained.Operation(operation) {
 		return true
 	}
-	for _, d := range operationregistry.Catalog().Dialects() {
+	for _, d := range registry.Catalog().Dialects() {
 		if d.Operation.ID == operation {
 			return true
 		}

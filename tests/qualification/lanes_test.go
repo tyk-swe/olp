@@ -9,6 +9,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/tests/harness"
 	"io"
 	"net"
 	"net/http"
@@ -21,14 +24,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
-	"github.com/tyk-swe/olp/internal/providers/connection"
-	"github.com/tyk-swe/olp/tests/harness"
-
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/codemode/codeplans"
-	"github.com/tyk-swe/olp/internal/codemode/codexauth"
+	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -199,24 +198,24 @@ func codexFixtureToken() (string, time.Time) {
 func lanes(t *testing.T) []lane {
 	t.Helper()
 	token, expires := codexFixtureToken()
-	identity, err := codexauth.TokenIdentity(token, time.Now())
+	identity, err := codex.TokenIdentity(token, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return []lane{
 		{
 			client:   laneClient{name: "codex", binary: "codex"},
-			seed:     laneSeed{adapter: "codex", profile: codexauth.ProfileID, manifest: codexauth.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
+			seed:     laneSeed{adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
 			protocol: "responses",
 		},
 		{
 			client:   laneClient{name: "claude-code", binary: "claude"},
-			seed:     laneSeed{adapter: "zai_coding", profile: codeplans.ZAIProfile, manifest: codeplans.ZAIManifest, token: zaiKey, principal: codeplans.Principal(codeplans.ZAIProfile, zaiKey), facts: map[string]string{}},
+			seed:     laneSeed{adapter: "zai_coding", profile: plans.ZAIProfile, manifest: plans.ZAIManifest, token: zaiKey, principal: plans.Principal(plans.ZAIProfile, zaiKey), facts: map[string]string{}},
 			protocol: "messages",
 		},
 		{
 			client:   laneClient{name: "opencode", binary: "opencode"},
-			seed:     laneSeed{adapter: "opencode_go", profile: codeplans.OpenCodeGoProfile, manifest: codeplans.OpenCodeGoManifest, token: openCodeGoKey, principal: codeplans.Principal(codeplans.OpenCodeGoProfile, openCodeGoKey), facts: map[string]string{}},
+			seed:     laneSeed{adapter: "opencode_go", profile: plans.OpenCodeGoProfile, manifest: plans.OpenCodeGoManifest, token: openCodeGoKey, principal: plans.Principal(plans.OpenCodeGoProfile, openCodeGoKey), facts: map[string]string{}},
 			protocol: "chat",
 		},
 	}
@@ -232,7 +231,7 @@ func (s *service) seedSubscription(project, ownerID string, spec laneSeed, proxy
 }
 
 func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, network *egress.ConnectionOptions) (providerID, credentialID string, err error) {
-	vendor, ok := codeadapter.ForConnection("plugin", "grant", spec.profile)
+	vendor, ok := adapter.ForConnection("plugin", "grant", spec.profile)
 	if !ok {
 		return "", "", fmt.Errorf("no adapter for profile %s", spec.profile)
 	}

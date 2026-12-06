@@ -25,8 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/identity/samlidentity"
+	samlidentity "github.com/tyk-swe/olp/internal/identity/saml"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
@@ -139,7 +138,7 @@ func validateSAMLAttributes(c samlConfiguration) error {
 		if attr.value == "" && !attr.required {
 			continue
 		}
-		if textfield.Validate(attr.field, attr.value, 256) != nil {
+		if problem.ValidateText(attr.field, attr.value, 256) != nil {
 			return problem.Invalid(attr.field, "Use a bounded SAML attribute name.")
 		}
 	}

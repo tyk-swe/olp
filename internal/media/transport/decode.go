@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/platform/staging"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 func protocol(detail string) *Failure {

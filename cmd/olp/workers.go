@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
 func (r *running) startRecoveryPlane() func() {
@@ -30,12 +30,12 @@ func (r *running) startRecoveryPlane() func() {
 // worker health table.
 func probeCheckpoint(pool *pgxpool.Pool, log *slog.Logger, region string) func(context.Context, int, error) {
 	return func(ctx context.Context, probed int, err error) {
-		outcome := workerhealth.OutcomeSuccess
+		outcome := worker.OutcomeSuccess
 		if err != nil {
-			outcome = workerhealth.OutcomeFailure
+			outcome = worker.OutcomeFailure
 			log.Warn("health probes failed", "error", err.Error())
 		}
-		if err := workerhealth.New(workerhealth.TaskHealthProbes, region).Checkpoint(ctx, pool, outcome, probed > 0); err != nil {
+		if err := worker.New(worker.TaskHealthProbes, region).Checkpoint(ctx, pool, outcome, probed > 0); err != nil {
 			log.Warn("health probe checkpoint failed", "error", err.Error())
 		}
 	}
@@ -46,13 +46,13 @@ func probeCheckpoint(pool *pgxpool.Pool, log *slog.Logger, region string) func(c
 // outcome vocabularies, so the two are translated here rather than aliased.
 func costCheckpoint(pool *pgxpool.Pool, region string) func(context.Context, ledger.Outcome, bool) error {
 	return func(ctx context.Context, outcome ledger.Outcome, progress bool) error {
-		recorded := workerhealth.OutcomeSuccess
+		recorded := worker.OutcomeSuccess
 		switch outcome {
 		case ledger.OutcomeFailure:
-			recorded = workerhealth.OutcomeFailure
+			recorded = worker.OutcomeFailure
 		case ledger.OutcomeSkipped:
-			recorded = workerhealth.OutcomeSkipped
+			recorded = worker.OutcomeSkipped
 		}
-		return workerhealth.New(workerhealth.TaskCostReconciliation, region).Checkpoint(ctx, pool, recorded, progress)
+		return worker.New(worker.TaskCostReconciliation, region).Checkpoint(ctx, pool, recorded, progress)
 	}
 }

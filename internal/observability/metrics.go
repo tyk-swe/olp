@@ -9,7 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/platform/metric"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
 
@@ -232,7 +232,7 @@ func asyncPlaneMetrics(tasks *workerTaskHealth, consumer completeness.ConsumerSt
 	plane := asynchronousPlane(tasks, expectedTasks(limiterConfigured), consumer)
 	current, drained := plane.AsynchronousPlaneCurrent, plane.AsynchronousPlaneDrained
 	var lastProgress int64
-	if at := tasks.LastProgressFor(workerhealth.Tasks[:]); at != nil {
+	if at := tasks.LastProgressFor(worker.Tasks[:]); at != nil {
 		lastProgress = at.Unix()
 	}
 	var oldestPendingAge float64

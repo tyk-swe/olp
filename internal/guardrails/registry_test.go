@@ -2,19 +2,19 @@ package guardrails
 
 import (
 	"encoding/json"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"slices"
 	"testing"
 )
 
 func TestAdditiveScopeOrderAndIsolation(t *testing.T) {
 	r := &Registry{Definitions: map[string]Revision{}, Policies: map[string]PolicyRevision{}, ProjectOrganizations: map[string]string{"p": "o"}}
-	for _, scope := range []guardrailpolicy.Scope{guardrailpolicy.KeyScope, guardrailpolicy.RouteScope, guardrailpolicy.ProjectScope, guardrailpolicy.OrganizationScope, guardrailpolicy.InstallationScope} {
+	for _, scope := range []guardrail.Scope{guardrail.KeyScope, guardrail.RouteScope, guardrail.ProjectScope, guardrail.OrganizationScope, guardrail.InstallationScope} {
 		name := string(scope)
-		d := Revision{ID: name, GuardrailID: name, ProjectID: "p", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrailpolicy.FailClosed}
+		d := Revision{ID: name, GuardrailID: name, ProjectID: "p", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrail.FailClosed}
 		r.Definitions[d.ID] = d
-		r.Policies[name] = PolicyRevision{ID: name, PolicyID: name, ProjectID: "p", Entries: []Entry{{GuardrailID: name, RevisionID: name, Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block, Mandatory: true}}}
-		ids := map[guardrailpolicy.Scope]string{"installation": "installation", "organization": "o", "project": "p", "route": "r", "api-key": "k"}
+		r.Policies[name] = PolicyRevision{ID: name, PolicyID: name, ProjectID: "p", Entries: []Entry{{GuardrailID: name, RevisionID: name, Phase: guardrail.Input, Action: guardrail.Block, Mandatory: true}}}
+		ids := map[guardrail.Scope]string{"installation": "installation", "organization": "o", "project": "p", "route": "r", "api-key": "k"}
 		r.Attachments = append(r.Attachments, Attachment{ID: name, Scope: scope, ScopeID: ids[scope], PolicyRevisionID: name})
 	}
 	if err := r.Validate(); err != nil {
@@ -24,7 +24,7 @@ func TestAdditiveScopeOrderAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, scope := range []guardrailpolicy.Scope{guardrailpolicy.InstallationScope, guardrailpolicy.OrganizationScope, guardrailpolicy.ProjectScope, guardrailpolicy.RouteScope, guardrailpolicy.KeyScope} {
+	for i, scope := range []guardrail.Scope{guardrail.InstallationScope, guardrail.OrganizationScope, guardrail.ProjectScope, guardrail.RouteScope, guardrail.KeyScope} {
 		if entries[i].GuardrailID != string(scope) || !entries[i].Mandatory {
 			t.Fatal("scope order or inheritance changed")
 		}
@@ -42,15 +42,15 @@ func TestAdditiveScopeOrderAndIsolation(t *testing.T) {
 
 func TestToolsetBoundaryRunsToolsetScopeAndSkipsRoutes(t *testing.T) {
 	r := &Registry{Definitions: map[string]Revision{}, Policies: map[string]PolicyRevision{}, ProjectOrganizations: map[string]string{"p": "o"}}
-	attach := func(name string, scope guardrailpolicy.Scope, scopeID string) {
-		r.Definitions[name] = Revision{ID: name, GuardrailID: name, ProjectID: "p", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrailpolicy.FailClosed}
-		r.Policies[name] = PolicyRevision{ID: name, PolicyID: name, ProjectID: "p", Entries: []Entry{{GuardrailID: name, RevisionID: name, Phase: guardrailpolicy.Input, Action: guardrailpolicy.Block, Mandatory: true}}}
+	attach := func(name string, scope guardrail.Scope, scopeID string) {
+		r.Definitions[name] = Revision{ID: name, GuardrailID: name, ProjectID: "p", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrail.FailClosed}
+		r.Policies[name] = PolicyRevision{ID: name, PolicyID: name, ProjectID: "p", Entries: []Entry{{GuardrailID: name, RevisionID: name, Phase: guardrail.Input, Action: guardrail.Block, Mandatory: true}}}
 		r.Attachments = append(r.Attachments, Attachment{ID: name, Scope: scope, ScopeID: scopeID, PolicyRevisionID: name})
 	}
-	attach("on-route", guardrailpolicy.RouteScope, "r")
-	attach("on-project", guardrailpolicy.ProjectScope, "p")
-	attach("on-toolset", guardrailpolicy.ToolsetScope, "ts-1")
-	attach("on-key", guardrailpolicy.KeyScope, "k")
+	attach("on-route", guardrail.RouteScope, "r")
+	attach("on-project", guardrail.ProjectScope, "p")
+	attach("on-toolset", guardrail.ToolsetScope, "ts-1")
+	attach("on-key", guardrail.KeyScope, "k")
 	if err := r.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -86,11 +86,11 @@ func TestToolsetBoundaryRunsToolsetScopeAndSkipsRoutes(t *testing.T) {
 }
 
 func TestStagedAttachmentsReplaceOnlyTheirSlot(t *testing.T) {
-	kept := Attachment{ID: "kept", Scope: guardrailpolicy.RouteScope, ScopeID: "r", PolicyRevisionID: "a", Order: 1}
-	replaced := Attachment{ID: "replaced", Scope: guardrailpolicy.RouteScope, ScopeID: "r", PolicyRevisionID: "a", Order: 0}
-	other := Attachment{ID: "other", Scope: guardrailpolicy.RouteScope, ScopeID: "s", PolicyRevisionID: "a", Order: 0}
+	kept := Attachment{ID: "kept", Scope: guardrail.RouteScope, ScopeID: "r", PolicyRevisionID: "a", Order: 1}
+	replaced := Attachment{ID: "replaced", Scope: guardrail.RouteScope, ScopeID: "r", PolicyRevisionID: "a", Order: 0}
+	other := Attachment{ID: "other", Scope: guardrail.RouteScope, ScopeID: "s", PolicyRevisionID: "a", Order: 0}
 	published := &Registry{Attachments: []Attachment{replaced, kept, other}}
-	staged := Attachment{ID: "b", Scope: guardrailpolicy.RouteScope, ScopeID: "r", PolicyRevisionID: "b", Order: 0}
+	staged := Attachment{ID: "b", Scope: guardrail.RouteScope, ScopeID: "r", PolicyRevisionID: "b", Order: 0}
 	merged, err := published.WithStaged([]Attachment{staged})
 	if err != nil {
 		t.Fatal(err)

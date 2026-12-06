@@ -13,7 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -109,7 +109,7 @@ func projectResponseMCPItems(body []byte, items []workflowResponseMCPItem, maxBy
 		return nil, err
 	}
 	if int64(len(result.Bytes())) > maxBytes {
-		return nil, providerinvoke.ErrResponseTooLarge
+		return nil, invoke.ErrResponseTooLarge
 	}
 	return result.Bytes(), nil
 }
@@ -156,7 +156,7 @@ func projectResponseMCPFrames(raw []byte, items []workflowResponseMCPItem, maxEv
 	write := func(frame sse.Frame) error {
 		encoded := frame.Encode()
 		if len(frame.Data) > maxEvent || int64(out.Len()+len(encoded)) > maxBytes {
-			return providerinvoke.ErrResponseTooLarge
+			return invoke.ErrResponseTooLarge
 		}
 		_, err := out.Write(encoded)
 		return err

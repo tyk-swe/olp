@@ -7,8 +7,8 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/cache"
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -76,7 +76,7 @@ func (s *Server) cacheEmbedding(ctx context.Context, parent *Call, text string) 
 
 func (s *Server) executeEmbeddingCall(ctx context.Context, x *Call, route *routing.Route, body []byte, authorize func(*routing.Route) *fault.Error) ([]byte, *Outcome, error) {
 	if route.Fidelity.Strict() {
-		codec, _ := operationregistry.Lookup("openai-embeddings")
+		codec, _ := registry.Lookup("openai-embeddings")
 		source, err := unary.Parse("openai-embeddings", body, int(s.Config.MaxBodyBytes))
 		if err != nil {
 			return nil, nil, err

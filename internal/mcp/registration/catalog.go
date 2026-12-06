@@ -15,10 +15,10 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/toolidentity"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -65,7 +65,7 @@ func (a catalogApproval) validate() error {
 	if a.ProtocolVersion == "" {
 		return problem.Invalid("protocol_version", "Supply the protocol version from the reviewed catalog preview.")
 	}
-	if !toolidentity.ValidCatalogDigest(a.Digest) {
+	if !ids.ValidToolCatalogDigest(a.Digest) {
 		return problem.Invalid("digest", "Supply the catalog digest from the reviewed catalog preview.")
 	}
 	return nil
@@ -178,7 +178,7 @@ func (s *Server) referencingToolsets(ctx context.Context, p authz.Principal, sav
 		return nil, err
 	}
 	type published struct {
-		definition         agentcontract.Draft
+		definition         agent.Draft
 		id, name, revision string
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (published, error) {
@@ -199,7 +199,7 @@ func (s *Server) referencingToolsets(ctx context.Context, p authz.Principal, sav
 	}), nil
 }
 
-func pinnedTools(definition agentcontract.Draft, serverID string) []string {
+func pinnedTools(definition agent.Draft, serverID string) []string {
 	if definition.Toolset == nil {
 		return []string{}
 	}

@@ -12,11 +12,11 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -26,12 +26,12 @@ type agentRequest struct {
 	x         *kernel.Call
 	authority keyauthority.Authority
 	reply     retainedReply
-	endpoint  retainedapi.Endpoint
+	endpoint  retained.Endpoint
 	body      []byte
 	source    oif.Document
 }
 
-func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e retainedapi.Endpoint) {
+func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
 	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile)
 	if done {
 		return
@@ -196,14 +196,14 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 	}
 	id, _ := value.Text()
 	base, err := q.server.store.Get(q.r.Context(), "agent_resource", q.x.KeyID(), id)
-	if err != nil || base.RouteSlug != route.Slug || base.RouteRevisionID != route.RevisionID || kernel.RetainedUnsettled(base.State) || base.ContractVersion == nil || *base.ContractVersion != retainedapi.Revision {
+	if err != nil || base.RouteSlug != route.Slug || base.RouteRevisionID != route.RevisionID || kernel.RetainedUnsettled(base.State) || base.ContractVersion == nil || *base.ContractVersion != retained.Revision {
 		return nil, retainedReferenceUnavailable()
 	}
 	return base, nil
 }
 
 func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *fault.Error) {
-	bound, err := retainedapi.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
+	bound, err := retained.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
 		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.KeyID(), id)
 		if getErr != nil || !kernel.RetainedAffinity(base, pin, route) || kernel.RetainedUnsettled(base.State) {
 			return "", resources.ErrNotFound
@@ -236,8 +236,8 @@ func (q agentRequest) admit(ctx context.Context, pin *kernel.Pin, route *routing
 
 func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing.Route, submission retainedSubmission) (*resources.Lifecycle, *fault.Error) {
 	e := q.endpoint
-	meta, _ := json.Marshal(map[string]string{"upstream_model": pin.Model, "contract_revision": retainedapi.Revision})
-	version := retainedapi.Revision
+	meta, _ := json.Marshal(map[string]string{"upstream_model": pin.Model, "contract_revision": retained.Revision})
+	version := retained.Revision
 	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
 	lifecycle, err := q.server.store.BeginCreate(ctx, candidate, submission.identity)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
@@ -282,7 +282,7 @@ func (q agentRequest) change() {
 
 func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
 	e := q.endpoint
-	if resource.ContractVersion == nil || *resource.ContractVersion != retainedapi.Revision {
+	if resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return nil, nil, kernel.PinUnavailable()
 	}
 	use := kernel.RetainedRetrieval
@@ -376,19 +376,19 @@ func (q agentRequest) forget(ctx context.Context, native *kernel.PinnedResponse,
 	s.kernel.WriteStateJSONStatus(q.reply.w, q.x, []byte(`{}`), end.status, native.Exchange)
 }
 
-func (q agentRequest) keep(ctx context.Context, native *kernel.PinnedResponse, response []byte, resource *resources.Resource, creation *resources.Lifecycle) (*resources.Resource, retainedapi.PreparedRewrite, *fault.Error) {
+func (q agentRequest) keep(ctx context.Context, native *kernel.PinnedResponse, response []byte, resource *resources.Resource, creation *resources.Lifecycle) (*resources.Resource, retained.PreparedRewrite, *fault.Error) {
 	nativeID, valid := kernel.NativeResourceID(response, kernel.RetainedBodyLimit)
 	if !valid {
-		return nil, retainedapi.PreparedRewrite{}, fault.ServerError(502, "provider_protocol_error", "The provider response omitted a valid resource identity.")
+		return nil, retained.PreparedRewrite{}, fault.ServerError(502, "provider_protocol_error", "The provider response omitted a valid resource identity.")
 	}
 	if creation == nil && nativeID != resource.UpstreamID {
-		return nil, retainedapi.PreparedRewrite{}, fault.ServerError(502, "provider_protocol_error", "The provider returned a mismatched resource identity.")
+		return nil, retained.PreparedRewrite{}, fault.ServerError(502, "provider_protocol_error", "The provider returned a mismatched resource identity.")
 	}
 	rewrite, referenceErr := prepareRetainedAgent(response)
 	unbound := fault.ServerError(502, "provider_protocol_error", "The provider response contained an unbound resource identity.")
 	if creation == nil {
 		if referenceErr != nil {
-			return nil, retainedapi.PreparedRewrite{}, unbound
+			return nil, retained.PreparedRewrite{}, unbound
 		}
 		return resource, rewrite, nil
 	}
@@ -397,10 +397,10 @@ func (q agentRequest) keep(ctx context.Context, native *kernel.PinnedResponse, r
 		if referenceErr == nil {
 			native.Exchange.Interrupt(kernel.ClassProtocol, true)
 		}
-		return nil, retainedapi.PreparedRewrite{}, fault.ServerError(503, "provider_state_unavailable", "The provider accepted creation but its resource identity could not be committed.")
+		return nil, retained.PreparedRewrite{}, fault.ServerError(503, "provider_state_unavailable", "The provider accepted creation but its resource identity could not be committed.")
 	}
 	if referenceErr != nil {
-		return nil, retainedapi.PreparedRewrite{}, unbound
+		return nil, retained.PreparedRewrite{}, unbound
 	}
 	return prepared.Resource(), rewrite, nil
 }

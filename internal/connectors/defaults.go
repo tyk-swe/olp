@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -38,7 +38,7 @@ type DefaultProvenance struct {
 }
 
 func defaultFields(dialect, operation string) []string {
-	if codec, ok := operationregistry.Lookup(dialect); ok && codec.Operation.ID == operation {
+	if codec, ok := registry.Lookup(dialect); ok && codec.Operation.ID == operation {
 		return slices.Sorted(maps.Keys(codec.Defaults))
 	}
 	switch operation {
@@ -150,7 +150,7 @@ func validateDialectDefaultValue(dialect, operation, name string, raw json.RawMe
 		return err
 	}
 
-	if codec, ok := operationregistry.Lookup(dialect); ok {
+	if codec, ok := registry.Lookup(dialect); ok {
 		if field, present := codec.Defaults[name]; present && field.Validate != nil {
 			if len(raw) == 0 || len(raw) > 256<<10 {
 				return errors.New("operation default exceeds its bounded schema")

@@ -7,12 +7,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
@@ -82,7 +82,7 @@ func (c PaidConnection) valid(name, project string, policy Policy) error {
 		if !slices.ContainsFunc(entry.Slots, func(s provider.Slot) bool { return s.Name == slot }) {
 			return problem.Invalid("code.paid_connections.slot_key_refs", "Key restrictions must name a frozen slot.")
 		}
-		if slices.ContainsFunc(c.SlotKeyRefs[slot], func(ref string) bool { return textfield.Validate("code", ref, 300) != nil }) {
+		if slices.ContainsFunc(c.SlotKeyRefs[slot], func(ref string) bool { return problem.ValidateText("code", ref, 300) != nil }) {
 			return problem.Invalid("code.paid_connections.slot_key_refs", "Name explicit destination key references.")
 		}
 	}
@@ -110,7 +110,7 @@ func resolvePaid(ctx context.Context, q database.Queryer, connections map[string
 	if err := routes.ValidateCodePaidProviders(route, byProvider); err != nil {
 		return nil, err
 	}
-	for _, targets := range []map[string]codemode.PaidTarget{route.PaidTargets, route.PaidFallbackTargets} {
+	for _, targets := range []map[string]code.PaidTarget{route.PaidTargets, route.PaidFallbackTargets} {
 		for _, model := range slices.Sorted(maps.Keys(targets)) {
 			target := targets[model]
 			slots := byProvider[target.ProviderID].Slots
@@ -176,8 +176,8 @@ func (c PaidConnection) resolve(ctx context.Context, q database.Queryer, project
 	return decoded(current, configuration, models, slots)
 }
 
-func paidRoute(policy routes.CodeRouteInput) codemode.Route {
-	return codemode.Route{Models: policy.Models, ProjectID: policy.ProjectID, PaidParticipation: policy.PaidParticipation, PaidTargets: policy.PaidTargets, PaidFallbackTargets: policy.PaidFallbackTargets, InitialRecoveryAttempts: policy.InitialRecoveryAttempts}
+func paidRoute(policy routes.CodeRouteInput) code.Route {
+	return code.Route{Models: policy.Models, ProjectID: policy.ProjectID, PaidParticipation: policy.PaidParticipation, PaidTargets: policy.PaidTargets, PaidFallbackTargets: policy.PaidFallbackTargets, InitialRecoveryAttempts: policy.InitialRecoveryAttempts}
 }
 
 func preparedPaid(ctx context.Context, q database.Queryer, configuration connection.Configuration, deps provider.Deps) (connection.Configuration, error) {
@@ -255,7 +255,7 @@ func (c PaidConnection) slotCredential(ctx context.Context, q database.Queryer, 
 	if err != nil {
 		return nil, err
 	}
-	allowed, err := codeaccounts.SlotCredentialCurrent(ctx, q, live.ID, providerID, id, slot.Enabled)
+	allowed, err := accounts.SlotCredentialCurrent(ctx, q, live.ID, providerID, id, slot.Enabled)
 	if err != nil {
 		return nil, err
 	}

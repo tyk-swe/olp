@@ -4,13 +4,20 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
+	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, actions map[string]http.HandlerFunc) {
+type liveSurface struct{ kernel *kernel.Server }
+
+func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
+	state := newStateSurface(k, store, spool, digester)
 	mux.HandleFunc("POST /gemini/v1beta/decisions", k.InferenceHandler(wire.GeminiDecisions))
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
 		mux.HandleFunc("GET "+prefix+"/models", catalog.Native)
@@ -36,12 +43,16 @@ func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, act
 				family = wire.GeminiEmbeddings
 			case "batchEmbedContents":
 				family = wire.GeminiEmbeddingsBatch
-			default:
-				if handle, served := actions[action]; served {
+			case "batchGenerateContent":
+				if state.configured() {
 					r.SetPathValue("model", model)
-					handle(w, r)
+					state.createBatch(w, r)
 					return
 				}
+				k.BeginRelease(w, r)
+				fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown Gemini operation."), "gemini")
+				return
+			default:
 				k.BeginRelease(w, r)
 				fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown Gemini operation."), "gemini")
 				return
@@ -50,4 +61,15 @@ func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, act
 			k.InferenceHandler(family)(w, r)
 		})
 	}
+
+	state.register(mux)
+
+	interactions := interactionsSurface{kernel: k, store: store, resolver: resolver, admission: admission}
+	interactions.register(mux)
+
+	live := liveSurface{kernel: k}
+	livePath := connectors.GeminiLiveMethod
+	mux.HandleFunc("GET /gemini/ws/"+livePath, live.live)
+	mux.HandleFunc("GET /ws/"+livePath, live.live)
+	mux.HandleFunc("OPTIONS /gemini/ws/", k.Preflight)
 }

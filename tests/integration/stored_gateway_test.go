@@ -25,16 +25,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents/runs"
-	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/gateway/healthprobes"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	surfacemedia "github.com/tyk-swe/olp/internal/gateway/surface/media"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/debits"
@@ -48,11 +47,12 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -67,13 +67,13 @@ func (f usageFixture) resource(kind, keyID, upstream string) *resources.Resource
 
 type listedRuntime struct {
 	release atomic.Pointer[release.Release]
-	inputs  *routinginputs.Inputs
+	inputs  *signals.Inputs
 	keys    map[string]keyauthority.Authority
 }
 
 func (r *listedRuntime) Release() *release.Release { return r.release.Load() }
 
-func (r *listedRuntime) RoutingInputs() *routinginputs.Inputs { return r.inputs }
+func (r *listedRuntime) RoutingInputs() *signals.Inputs { return r.inputs }
 
 func (r *listedRuntime) Authenticate(secret string) (*keyauthority.Authority, error) {
 	authority, ok := r.keys[secret]
@@ -138,7 +138,7 @@ type storedGateway struct {
 	runtime  *listedRuntime
 	mux      *http.ServeMux
 	server   *httptest.Server
-	prober   healthprobes.Prober
+	prober   probes.Prober
 	fleet    *fleet.State
 	limiter  *admission.Limiter
 	digester kernel.Digester
@@ -210,11 +210,11 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
 		Providers: map[string]routing.Provider{fixture.providerID: {
 			ID: fixture.providerID, Name: "listed", Enabled: true,
-			Identity: providerconfig.Identity[string]{
+			Identity: config.Identity[string]{
 				Kind: connectors.Kind(kind), ProfileID: profile, ProfileRevision: profileRevision,
 				Endpoint: endpoint, AuthMode: "api_key", Deployment: plan.model,
 			},
-			Options: providerconfig.Options[string]{
+			Options: config.Options[string]{
 				VendorID: plan.vendor, Network: network, OperationDefaults: plan.defaults,
 			},
 			ActiveCredential: &g.credentialID, RevisionID: g.providerRevisionID, Capabilities: capabilities,
@@ -235,7 +235,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	g.snapshot, g.secrets = snapshot, map[string][]byte{g.credentialID: []byte("listed-secret")}
 	g.runtime = &listedRuntime{
 		keys:   map[string]keyauthority.Authority{},
-		inputs: &routinginputs.Inputs{Prices: plan.prices, RefreshedAt: time.Now()},
+		inputs: &signals.Inputs{Prices: plan.prices, RefreshedAt: time.Now()},
 	}
 	g.republish(t, func(*routing.Route) {})
 	spool, err := staging.NewSpool(t.TempDir(), staging.MinCapacityBytes, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -300,7 +300,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	}
 	g.digester = dependencies.Digester
 	server := kernel.New(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
-	g.prober = healthprobes.Prober{Kernel: server, Runtime: g.runtime, Admission: dependencies.Admission}
+	g.prober = probes.Prober{Kernel: server, Runtime: g.runtime, Admission: dependencies.Admission}
 	g.mux = http.NewServeMux()
 	gateway.Register(server, g.mux, dependencies, &mediaDeps, nil)
 	g.server = httptest.NewServer(plan.served(g.mux))

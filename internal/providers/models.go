@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -102,7 +102,7 @@ type certificationInput struct {
 type certificationSnapshot struct {
 	certificationInput
 	credential []byte
-	reference  *secretstore.Reference
+	reference  *store.Reference
 }
 
 func (s *modelService) prepareCertification(r *http.Request, p authz.Principal, id, modelID string) (certificationInput, []byte, error) {
@@ -131,7 +131,7 @@ func (s *modelService) prepareCertification(r *http.Request, p authz.Principal, 
 			return certificationSnapshot{}, err
 		}
 		var local []byte
-		var ref *secretstore.Reference
+		var ref *store.Reference
 		if cfg.CredentialRequired() {
 			local, ref, err = s.credentials.readLocalOrRef(r.Context(), tx, *slot.CredentialID)
 			if err != nil {

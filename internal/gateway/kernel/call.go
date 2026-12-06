@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -24,7 +24,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // Call owns authority, accounting and the shared attempt loop for one request.
@@ -59,7 +59,7 @@ type callIdentity struct {
 	actor         string
 	keyID         string
 	budgetGroupID *string
-	authority     keyauthority.Authority
+	authority     authority.Authority
 	attribution   map[string]string
 	endUserDigest string
 	userID        string
@@ -121,7 +121,7 @@ type callPricing struct {
 	cardPinned         bool
 	cardRevisionID     *string
 	cardRev            *rates.RoutingCardRevision
-	routingInputs      *routinginputs.Inputs
+	routingInputs      *signals.Inputs
 	fixedUsage         *FixedUsageBound
 }
 
@@ -299,7 +299,7 @@ func (x *Call) IsCallerCredential(provider *routing.Provider) bool {
 	return provider.CredentialSource == "caller" && x.origin != "probe"
 }
 
-func (x *Call) RoutingInputs() *routinginputs.Inputs { return x.routingInputs }
+func (x *Call) RoutingInputs() *signals.Inputs { return x.routingInputs }
 
 func (x *Call) StartedAt() time.Time { return x.request.startedAt }
 

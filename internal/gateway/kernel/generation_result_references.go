@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/gateway/generationrefs"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -32,11 +32,11 @@ func (o resultOwner) find(ctx context.Context, store *resources.Store, kind, ups
 	return store.GetByUpstreamAsOf(ctx, identity, *o.storedAt)
 }
 
-func (s *Server) StoredGenerationResultResolver(ctx context.Context, x *Call, response *resources.Resource) generationrefs.Resolve {
+func (s *Server) StoredGenerationResultResolver(ctx context.Context, x *Call, response *resources.Resource) refs.Resolve {
 	return s.generationResultResolver(ctx, x, storedResult(response))
 }
 
-func (s *Server) generationResultResolver(ctx context.Context, x *Call, owner resultOwner) generationrefs.Resolve {
+func (s *Server) generationResultResolver(ctx context.Context, x *Call, owner resultOwner) refs.Resolve {
 	return func(kind, upstream string) (string, error) {
 		key := kind + "\x00" + upstream
 		if x.generation.resources != nil {
@@ -62,7 +62,7 @@ func (s *Server) generationResultResolver(ctx context.Context, x *Call, owner re
 }
 
 func (s *Server) mapGenerationResultReferences(ctx context.Context, x *Call, owner resultOwner, body []byte) ([]byte, error) {
-	return generationrefs.ProjectBody(body, oif.Limits{MaxBytes: int(s.Config.MaxResponseBytes)}, s.generationResultResolver(ctx, x, owner))
+	return refs.ProjectBody(body, oif.Limits{MaxBytes: int(s.Config.MaxResponseBytes)}, s.generationResultResolver(ctx, x, owner))
 }
 
 func (s *Server) MapStoredGenerationReferenceFrame(ctx context.Context, x *Call, response *resources.Resource, frame []byte) ([]byte, error) {
@@ -70,8 +70,8 @@ func (s *Server) MapStoredGenerationReferenceFrame(ctx context.Context, x *Call,
 }
 
 func (s *Server) mapGenerationReferenceFrame(ctx context.Context, x *Call, owner resultOwner, frame []byte) ([]byte, error) {
-	if !generationrefs.FrameHasReferenceCandidate(frame) {
+	if !refs.FrameHasReferenceCandidate(frame) {
 		return frame, nil
 	}
-	return generationrefs.ProjectFrame(frame, oif.Limits{MaxBytes: int(s.Config.MaxEventBytes)}, s.generationResultResolver(ctx, x, owner))
+	return refs.ProjectFrame(frame, oif.Limits{MaxBytes: int(s.Config.MaxEventBytes)}, s.generationResultResolver(ctx, x, owner))
 }

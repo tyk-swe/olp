@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 )
 
 const MaxCounter = int64(1)<<53 - 1
@@ -103,7 +103,7 @@ func ValidTokenLimit(value *int64) bool {
 }
 
 func ValidCostLimit(value string) bool {
-	return pricingpolicy.ValidAmount(value) && strings.Trim(value, "0.") != ""
+	return pricing.ValidAmount(value) && strings.Trim(value, "0.") != ""
 }
 
 func ValidDecimal(value string) bool {

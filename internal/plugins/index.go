@@ -4,10 +4,10 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/management/contract"
-	"github.com/tyk-swe/olp/internal/plugins/pluginindex"
+	"github.com/tyk-swe/olp/internal/plugins/index"
 )
 
 func (a *API) index(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -27,7 +27,7 @@ func (a *API) index(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return httpkit.OK(indexResponse(a.pluginIndex, approved)), nil
 }
 
-func indexResponse(signed *pluginindex.Signed, approved map[string]bool) contract.PluginIndexResponse {
+func indexResponse(signed *index.Signed, approved map[string]bool) contract.PluginIndexResponse {
 	response := contract.PluginIndexResponse{PublishedAt: signed.Index.PublishedAt, Sha256: signed.SHA256, KeyId: signed.KeyID, Items: []contract.PluginIndexEntry{}}
 	for _, plugin := range signed.Index.Plugins {
 		entry := contract.PluginIndexEntry{Name: plugin.Name, Description: plugin.Description, Maintainer: plugin.Maintainer, DocumentationUrl: plugin.DocumentationURL,

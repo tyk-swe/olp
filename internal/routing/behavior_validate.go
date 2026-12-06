@@ -7,13 +7,13 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/domain/bodylimit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	pluginidentity "github.com/tyk-swe/olp/internal/domain/pluginidentity"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/surface"
+
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
-	"github.com/tyk-swe/olp/internal/upstream"
+
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 // Validate checks the behavior's own shape. tagged reports whether a primary
@@ -42,7 +42,7 @@ func (b Behavior) Validate(slug string, tagged func(string) bool) error {
 	if err := b.PromptCache.Validate(); err != nil {
 		return invalidValue("prompt_cache", err.Error())
 	}
-	if !bodylimit.Valid(b.MaxBodyBytes) {
+	if !surface.ValidBodyLimit(b.MaxBodyBytes) {
 		return invalidValue("max_body_bytes", "Use a body limit from 1 to 1073741824 bytes, or null to inherit the installation limit.")
 	}
 	if len(b.Fallbacks) > maxFallbacks {
@@ -53,7 +53,7 @@ func (b Behavior) Validate(slug string, tagged func(string) bool) error {
 	}
 	seen := map[string]bool{}
 	for _, f := range b.Fallbacks {
-		if !routeidentity.ValidSlug(f.Route) || f.Route == slug {
+		if !ids.ValidRouteSlug(f.Route) || f.Route == slug {
 			return invalidValue("fallbacks", "Each fallback names another route by slug")
 		}
 		if seen[f.Route] {
@@ -100,13 +100,13 @@ func (b Behavior) validateSelectors(slug string, tagged func(string) bool) error
 	if len(b.Selectors) > maxSelectors {
 		return invalidValue("selectors", "A route declares at most "+strconv.Itoa(maxSelectors)+" selectors")
 	}
-	ids := map[string]bool{}
+	seen := map[string]bool{}
 	for _, s := range b.Selectors {
 		invalid := func(message string) error { return invalidValue("selectors", "Selector `"+s.ID+"`: "+message) }
-		if !routeidentity.ValidSelectorID(s.ID) || ids[s.ID] {
+		if !ids.ValidSelectorID(s.ID) || seen[s.ID] {
 			return invalidValue("selectors", "Each selector has a distinct lowercase identifier")
 		}
-		ids[s.ID] = true
+		seen[s.ID] = true
 		switch {
 		case len(s.Tags) > 0 && s.Route == "":
 			if len(s.Tags) > maxSelectorTags || !distinct(s.Tags) {
@@ -118,7 +118,7 @@ func (b Behavior) validateSelectors(slug string, tagged func(string) bool) error
 				}
 			}
 		case len(s.Tags) == 0 && s.Route != "":
-			if !routeidentity.ValidSlug(s.Route) || s.Route == slug {
+			if !ids.ValidRouteSlug(s.Route) || s.Route == slug {
 				return invalid("delegate to another route by slug")
 			}
 		default:
@@ -156,7 +156,7 @@ func (p Predicate) validate(slug string, invalid func(string) error) error {
 		}
 	}
 	if c := p.Classifier; c != nil {
-		if !routeidentity.ValidSlug(c.Route) || c.Route == slug {
+		if !ids.ValidRouteSlug(c.Route) || c.Route == slug {
 			return invalid("the classifier is another route")
 		}
 		if len(c.Labels) == 0 || len(c.Labels) > maxPredicateList || !distinct(c.Labels) {
@@ -174,7 +174,7 @@ func (p Predicate) validate(slug string, invalid func(string) error) error {
 			return invalid("the classifier timeout is 1 to 30000 ms")
 		}
 	}
-	if p.Plugin != nil && !pluginidentity.ValidDigest(p.Plugin.Digest) {
+	if p.Plugin != nil && !ids.ValidPluginDigest(p.Plugin.Digest) {
 		return invalid("the plugin is named by its lowercase SHA-256 digest")
 	}
 	return nil
@@ -183,7 +183,7 @@ func (p Predicate) validate(slug string, invalid func(string) error) error {
 // Validate checks spend caps as positive exact decimals.
 func (c CostLimits) Validate(field string) error {
 	for _, limit := range []*string{c.DailyCostLimit, c.MonthlyCostLimit} {
-		if limit != nil && (!pricingpolicy.ValidAmount(*limit) || strings.Trim(*limit, "0.") == "") {
+		if limit != nil && (!pricing.ValidAmount(*limit) || strings.Trim(*limit, "0.") == "") {
 			return invalidValue(field, "Cost limits are positive decimals with at most 12 fractional digits")
 		}
 	}

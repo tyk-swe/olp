@@ -11,13 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/plugins"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 )
@@ -158,7 +158,7 @@ type operationDialectsReply struct {
 }
 
 func (s *inventoryService) operationDialects(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	dialects := operationregistry.Catalog().Dialects()
+	dialects := registry.Catalog().Dialects()
 	items := make([]operationDialectReply, len(dialects))
 	for i, d := range dialects {
 		items[i] = operationDialectReply{

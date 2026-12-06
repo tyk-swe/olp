@@ -14,11 +14,11 @@ import (
 	"github.com/oapi-codegen/nullable"
 
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	promotionserve "github.com/tyk-swe/olp/internal/promotion/serve"
+	"github.com/tyk-swe/olp/internal/promotion/admin"
 	"github.com/tyk-swe/olp/internal/providers"
-	"github.com/tyk-swe/olp/internal/retrieval"
+	"github.com/tyk-swe/olp/internal/resources/retrieval"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -241,7 +241,7 @@ func TestPromotionKeepsRetrievalBindingOnPublishedTarget(t *testing.T) {
 		(&routes.Server{Access: a}).Register(mux)
 		retrieval.NewAPI(a).Register(mux)
 		policy := &egress.Policy{}
-		promotionserve.Register(mux, promotionserve.Deps{
+		admin.Register(mux, admin.Deps{
 			Access: a, Egress: policy, Secrets: security.store,
 			Drafts: providers.New(providers.Deps{Access: a, Egress: policy, Secrets: security.store, Getenv: func(string) string { return "" }}),
 		})

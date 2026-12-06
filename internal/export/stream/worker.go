@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/export"
 	"github.com/tyk-swe/olp/internal/export/destination"
-	"github.com/tyk-swe/olp/internal/export/eligibility"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
 const (
@@ -40,8 +40,8 @@ type Worker struct {
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	workerhealth.Run(ctx, workerhealth.Loop{
-		Task: workerhealth.TaskExportDelivery, Interval: interval, Budget: passBudget,
+	worker.Run(ctx, worker.Loop{
+		Task: worker.TaskExportDelivery, Interval: interval, Budget: passBudget,
 		Health: w.Pool, Log: w.Log, Pass: w.pass,
 	})
 }
@@ -169,7 +169,7 @@ func (w *Worker) claim(ctx context.Context, p pair) (step, claim, error) {
 	if err != nil {
 		return idle, claim{}, err
 	}
-	admitted, err := eligibility.Admit(claimCtx, tx, p.stream, c.sourceID, c.projectID, creatorID)
+	admitted, err := export.Admit(claimCtx, tx, p.stream, c.sourceID, c.projectID, creatorID)
 	if err != nil {
 		return idle, claim{}, err
 	}

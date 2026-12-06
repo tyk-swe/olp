@@ -11,19 +11,19 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/consumerauth"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 const (
@@ -36,7 +36,7 @@ type RateLimiter interface {
 }
 
 type Runtime interface {
-	consumerauth.TaskCapabilityAuthenticator
+	consumer.TaskCapabilityAuthenticator
 	ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error)
 	Authenticate(secret string) (*keyauthority.Authority, error)
 	Release() *release.Release
@@ -49,7 +49,7 @@ type GuardrailEvaluation struct {
 	Release   *release.Release
 	Engine    *guardrails.Engine
 	RequestID string
-	Phase     guardrailpolicy.Phase
+	Phase     guardrail.Phase
 	Segments  []guardrails.Segment
 	Masks     *guardrails.Masking
 }
@@ -164,9 +164,9 @@ func (s *Server) reauthenticateSession(r *http.Request) (keyauthority.Authority,
 	return s.authenticateWith(r, delegatedSessionAuthenticator{s.runtime})
 }
 
-func (s *Server) authenticateWith(r *http.Request, auth consumerauth.Authenticator) (keyauthority.Authority, *apiError) {
-	token, _ := consumerauth.Bearer(r.Header.Get("Authorization"))
-	authority, failure := consumerauth.Authenticate(auth, r, token, "tools", s.trustedProxies, time.Now())
+func (s *Server) authenticateWith(r *http.Request, auth consumer.Authenticator) (keyauthority.Authority, *apiError) {
+	token, _ := consumer.Bearer(r.Header.Get("Authorization"))
+	authority, failure := consumer.Authenticate(auth, r, token, "tools", s.trustedProxies, time.Now())
 	if failure != nil {
 		kind := "api_error"
 		switch failure.Status {
@@ -193,7 +193,7 @@ func (s *Server) identifyEndUser(r *http.Request, authority keyauthority.Authori
 		}
 		return authority, nil
 	}
-	digest, failure := consumerauth.HeaderEndUserDigest(s.runtime, r, authority)
+	digest, failure := consumer.HeaderEndUserDigest(s.runtime, r, authority)
 	if failure != nil {
 		if failure.Status == http.StatusBadRequest {
 			return keyauthority.Authority{}, fail(failure.Status, failure.Code, "invalid_request_error", failure.Message)
@@ -452,7 +452,7 @@ func (s *Server) callTool(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) withAssertion(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := consumerauth.Bearer(r.Header.Get("Authorization"))
+		raw, _ := consumer.Bearer(r.Header.Get("Authorization"))
 		handler(w, r.WithContext(workload.WithAssertion(r.Context(), raw)))
 	}
 }

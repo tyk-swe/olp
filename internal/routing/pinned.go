@@ -3,7 +3,7 @@ package routing
 import (
 	"reflect"
 
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 )
 
 // pinnedCurrent reuses templates from an already-validated installed release

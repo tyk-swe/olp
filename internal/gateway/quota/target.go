@@ -3,14 +3,13 @@ package quota
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"time"
-
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/routing"
+	"log/slog"
+	"time"
 )
 
 func NeedsCallerTokenEstimate(authority *keyauthority.Authority, route string) bool {

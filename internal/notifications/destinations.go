@@ -14,8 +14,8 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -94,7 +94,7 @@ func configurationObject(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func parseDestination(input destinationInput) (destinationTarget, error) {
-	if err := textfield.Validate("name", input.Name, nameLimit); err != nil {
+	if err := problem.ValidateText("name", input.Name, nameLimit); err != nil {
 		return destinationTarget{}, err
 	}
 	configuration, err := configurationObject(input.Configuration)
@@ -197,7 +197,7 @@ func patchDestination(current storedDestination, patch map[string]json.RawMessag
 	if err != nil {
 		return destinationTarget{}, err
 	}
-	if err := textfield.Validate("name", name, nameLimit); err != nil {
+	if err := problem.ValidateText("name", name, nameLimit); err != nil {
 		return destinationTarget{}, err
 	}
 	url, err := patched(patch, "url", current.URL, "Use a valid destination URL.")

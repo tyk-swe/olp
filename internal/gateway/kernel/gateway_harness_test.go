@@ -19,14 +19,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 const (
@@ -44,8 +44,8 @@ const (
 type fakeRuntime struct {
 	mu      sync.Mutex
 	release *release.Release
-	inputs  *routinginputs.Inputs
-	keys    map[string]keyauthority.Authority
+	inputs  *signals.Inputs
+	keys    map[string]authority.Authority
 	stale   bool
 	revoked map[string]bool
 	// lapsed holds the credential versions whose grants lapsed.
@@ -58,13 +58,13 @@ type fakeRuntime struct {
 
 func (f *fakeRuntime) Release() *release.Release { f.mu.Lock(); defer f.mu.Unlock(); return f.release }
 
-func (f *fakeRuntime) RoutingInputs() *routinginputs.Inputs {
+func (f *fakeRuntime) RoutingInputs() *signals.Inputs {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.inputs
 }
 
-func (f *fakeRuntime) Authenticate(secret string) (*keyauthority.Authority, error) {
+func (f *fakeRuntime) Authenticate(secret string) (*authority.Authority, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stale {
@@ -256,7 +256,7 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 		id := uuid.NewString()
 		return routing.Provider{
 			ID: id, Name: name, Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
-			Identity: providerconfig.Identity[string]{
+			Identity: config.Identity[string]{
 				Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1",
 				Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
 			},
@@ -284,10 +284,10 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 		t.Fatal(err)
 	}
 	keyID := uuid.NewString()
-	rt := &fakeRuntime{release: release, revoked: map[string]bool{}, keys: map[string]keyauthority.Authority{
-		fullKey:  {ID: keyID, Policy: keyauthority.KeyPolicy{Scopes: []string{"inference", "models_read"}}},
-		readKey:  {ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{Scopes: []string{"models_read"}}},
-		otherKey: {ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{Scopes: []string{"inference", "models_read"}, AllowedRoutes: []string{"another-route"}}},
+	rt := &fakeRuntime{release: release, revoked: map[string]bool{}, keys: map[string]authority.Authority{
+		fullKey:  {ID: keyID, Policy: authority.KeyPolicy{Scopes: []string{"inference", "models_read"}}},
+		readKey:  {ID: uuid.NewString(), Policy: authority.KeyPolicy{Scopes: []string{"models_read"}}},
+		otherKey: {ID: uuid.NewString(), Policy: authority.KeyPolicy{Scopes: []string{"inference", "models_read"}, AllowedRoutes: []string{"another-route"}}},
 	}}
 	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
 	if cfg.MaxInFlight == 0 {
@@ -318,8 +318,8 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 }
 
 // admissionAuthority builds a key with the limits a case needs.
-func admissionAuthority(policy keyauthority.KeyPolicy) keyauthority.Authority {
-	return keyauthority.Authority{ID: uuid.Must(uuid.NewV7()).String(), LookupID: "lookupid0123", Policy: policy}
+func admissionAuthority(policy authority.KeyPolicy) authority.Authority {
+	return authority.Authority{ID: uuid.Must(uuid.NewV7()).String(), LookupID: "lookupid0123", Policy: policy}
 }
 
 // reissue publishes a release in which the harness's first provider is

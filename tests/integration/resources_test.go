@@ -14,11 +14,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/retained"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -273,7 +273,7 @@ func TestListedResourcesSkipStaleRowsAndRefillPages(t *testing.T) {
 		return put(t, keyID, "fine_tuning_job", upstreamJob, func(resource *resources.Resource) {
 			pin(resource)
 			resource.State = "running"
-			resource.ContractVersion = new(retainedapi.Revision)
+			resource.ContractVersion = new(retained.Revision)
 			resource.Metadata = json.RawMessage(fmt.Sprintf(`{"upstream_model":%q}`, model))
 		})
 	}

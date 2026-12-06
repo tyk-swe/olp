@@ -6,7 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -32,8 +32,8 @@ func parsePlacement(in guardrails.Attachment) (guardrails.Attachment, error) {
 	return guardrails.Attachment{Scope: in.Scope, ScopeID: scopeID, PolicyRevisionID: revision, Order: in.Order}, nil
 }
 
-func scopeIdentity(scope guardrailpolicy.Scope, id string) (string, error) {
-	if scope == guardrailpolicy.InstallationScope {
+func scopeIdentity(scope guardrail.Scope, id string) (string, error) {
+	if scope == guardrail.InstallationScope {
 		return guardrails.InstallationProject, nil
 	}
 	parsed, err := ids.Parse(id)
@@ -50,16 +50,16 @@ type target struct {
 }
 
 func (t target) owned() bool {
-	return t.Scope == guardrailpolicy.RouteScope || t.Scope == guardrailpolicy.KeyScope || t.Scope == guardrailpolicy.ToolsetScope
+	return t.Scope == guardrail.RouteScope || t.Scope == guardrail.KeyScope || t.Scope == guardrail.ToolsetScope
 }
 
-var changeOperation = map[guardrailpolicy.Scope]authz.Operation{
-	guardrailpolicy.InstallationScope: authz.Settings,
-	guardrailpolicy.OrganizationScope: authz.ManageOrganization,
-	guardrailpolicy.KeyScope:          authz.Keys,
+var changeOperation = map[guardrail.Scope]authz.Operation{
+	guardrail.InstallationScope: authz.Settings,
+	guardrail.OrganizationScope: authz.ManageOrganization,
+	guardrail.KeyScope:          authz.Keys,
 }
 
-func CanView(p authz.Principal, scope guardrailpolicy.Scope, id string, owner *string) bool {
+func CanView(p authz.Principal, scope guardrail.Scope, id string, owner *string) bool {
 	return authorize(p, target{Attachment: guardrails.Attachment{Scope: scope, ScopeID: id}, owner: owner, found: true}, authz.View) == nil
 }
 
@@ -70,13 +70,13 @@ func authorize(p authz.Principal, t target, need authz.Need) error {
 		}
 	}
 	switch {
-	case t.Scope == guardrailpolicy.InstallationScope && !p.AllProjects:
+	case t.Scope == guardrail.InstallationScope && !p.AllProjects:
 		return problem.Forbidden()
-	case t.Scope == guardrailpolicy.InstallationScope:
+	case t.Scope == guardrail.InstallationScope:
 		return p.Project(nil, need)
-	case t.Scope == guardrailpolicy.OrganizationScope:
+	case t.Scope == guardrail.OrganizationScope:
 		return p.Organization(t.ScopeID, need)
-	case t.Scope == guardrailpolicy.ProjectScope:
+	case t.Scope == guardrail.ProjectScope:
 		return p.Project(&t.ScopeID, need)
 	case !t.found:
 		return pgx.ErrNoRows

@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
 type offer struct {
@@ -88,8 +88,8 @@ func (o offer) serves(kind Kind, vendor, surface, mode string) bool {
 }
 
 func Supports(kind Kind, vendor, operation, surface, mode string) bool {
-	if retainedapi.Operation(operation) {
-		return (operation != "agent_resource" || vendor == vendors.DefaultFor(string(KindGemini))) && retainedapi.Supports(string(kind), operation, surface, mode)
+	if retained.Operation(operation) {
+		return (operation != "agent_resource" || vendor == vendors.DefaultFor(string(KindGemini))) && retained.Supports(string(kind), operation, surface, mode)
 	}
 	if !slices.Contains(surfaces, surface) {
 		return false
@@ -188,9 +188,9 @@ func (c Config) Supports(operation, surface, mode string) bool {
 	case operation == "retrieval" && slices.Contains(retrievalKinds, c.Kind):
 		return false
 	case operation == "agent_resource":
-		return c.selects("gemini-agents") && retainedapi.Supports(string(c.Kind), operation, surface, mode)
-	case retainedapi.Operation(operation):
-		return !slices.Contains(withoutRetainedFamilies, c.ProfileID) && retainedapi.Supports(string(c.Kind), operation, surface, mode)
+		return c.selects("gemini-agents") && retained.Supports(string(c.Kind), operation, surface, mode)
+	case retained.Operation(operation):
+		return !slices.Contains(withoutRetainedFamilies, c.ProfileID) && retained.Supports(string(c.Kind), operation, surface, mode)
 	case operation == "batch":
 		return mode == "unary" && c.servesBatches(surface)
 	}
@@ -238,10 +238,10 @@ func (c Config) servesThrough(p Profile, operation, surface, mode string) bool {
 	case "xai-realtime", "vertex-realtime", "bedrock-realtime":
 		return operation == "realtime" && surface == "native" && mode == "realtime"
 	}
-	codec, ok := operationregistry.Lookup(p.OperationDialect(operation))
+	codec, ok := registry.Lookup(p.OperationDialect(operation))
 	if ok && codec.Operation.ID == operation {
-		_, dedicated := operationregistry.Lookup(p.Dialect)
-		if operationregistry.Catalog().SupportsTarget(codec.Identity, surface, mode) {
+		_, dedicated := registry.Lookup(p.Dialect)
+		if registry.Catalog().SupportsTarget(codec.Identity, surface, mode) {
 			return dedicated || vendors.Serves(c.VendorID, operation)
 		}
 		if dedicated {

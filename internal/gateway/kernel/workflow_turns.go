@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
 func (e *workflowEngineState) Execute(ctx context.Context, s *Server, x *Call) workflowStepOutcomeResult {
@@ -93,7 +93,7 @@ func (e *workflowEngineState) modelTurn(ctx context.Context, s *Server, x *Call,
 	if parsed.Stream {
 		x.generation.emit = func(frame []byte) error {
 			if int64(frames.Len()+len(frame)) > e.MaxResponseBytes {
-				return providerinvoke.ErrResponseTooLarge
+				return invoke.ErrResponseTooLarge
 			}
 			_, err := frames.Write(frame)
 			return err

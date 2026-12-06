@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
@@ -39,7 +39,7 @@ func TestSettingsValidateBoundaries(t *testing.T) {
 		t.Fatalf("route-scoped settings rejected: %v", err)
 	}
 
-	tooManyDetectors := make([]string, guardrailpolicy.MaxEntries+1)
+	tooManyDetectors := make([]string, guardrail.MaxEntries+1)
 	for i := range tooManyDetectors {
 		tooManyDetectors[i] = "detector-" + strconv.Itoa(i)
 	}

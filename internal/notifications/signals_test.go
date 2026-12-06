@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 type signalStep struct {

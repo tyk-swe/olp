@@ -9,12 +9,12 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -23,7 +23,7 @@ type agentListing struct {
 	r         *http.Request
 	x         *kernel.Call
 	authority keyauthority.Authority
-	endpoint  retainedapi.Endpoint
+	endpoint  retained.Endpoint
 }
 
 type agentListed struct {
@@ -38,7 +38,7 @@ type agentItem struct {
 	lost     bool
 }
 
-func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Call, a keyauthority.Authority, e retainedapi.Endpoint, fail func(*fault.Error)) int {
+func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Call, a keyauthority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
 	l := agentListing{server: s, r: r, x: x, authority: a, endpoint: e}
 	rows, more, err := l.rows()
 	if err != nil {
@@ -125,7 +125,7 @@ func (l agentListing) ready(rows []*resources.Resource) ([]agentListed, time.Dur
 }
 
 func (l agentListing) resolve(resource *resources.Resource) (agentListed, bool, *fault.Error) {
-	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retainedapi.Revision {
+	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return agentListed{}, false, nil
 	}
 	pin, route, err := l.server.kernel.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)

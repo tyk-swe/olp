@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -175,7 +175,7 @@ func (s *accountService) acceptInvitation(r *http.Request) (httpkit.Reply, error
 	if err := password(input.Password); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := textfield.Validate("display_name", input.DisplayName, 100); err != nil {
+	if err := problem.ValidateText("display_name", input.DisplayName, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
 	var hash string

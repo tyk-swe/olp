@@ -17,11 +17,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
 var errBindingUnavailable = errors.New("retained resource binding unavailable")
@@ -42,13 +42,13 @@ func projectionError(exchange *kernel.PinnedExchange, err error) *fault.Error {
 	return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The provider response contained an unbound resource identity.")
 }
 
-func BodyDigest(k *kernel.Server) func(retainedapi.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
-	return func(e retainedapi.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
+func BodyDigest(k *kernel.Server) func(retained.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
+	return func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
 		return bodyDigest(k, e, slug, body, contentType)
 	}
 }
 
-func bodyDigest(k *kernel.Server, e retainedapi.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
+func bodyDigest(k *kernel.Server, e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
 	if !strings.HasPrefix(contentType, "multipart/") {
 		return k.RetainedSubmissionDigest(e, slug, body)
 	}
@@ -97,7 +97,7 @@ func multipartMetadataField(part *multipart.Part) string {
 	return name
 }
 
-func requestRefs(e retainedapi.Endpoint) map[string]string {
+func requestRefs(e retained.Endpoint) map[string]string {
 	refs := map[string]string{}
 	switch e.Operation {
 	case "fine_tuning":
@@ -112,9 +112,9 @@ func requestRefs(e retainedapi.Endpoint) map[string]string {
 		refs["vector_store_id"] = "vector_store"
 		refs["file_id"] = resources.KindFile
 		refs["previous_response_id"] = resources.KindResponse
-		refs["call_id"] = retainedapi.Literal
-		refs["item_id"] = retainedapi.Literal
-		refs["id"] = retainedapi.Literal
+		refs["call_id"] = retained.Literal
+		refs["item_id"] = retained.Literal
+		refs["id"] = retained.Literal
 	case "retrieval":
 		refs["file_id"] = resources.KindFile
 	case "context_cache":
@@ -124,7 +124,7 @@ func requestRefs(e retainedapi.Endpoint) map[string]string {
 	return refs
 }
 
-func requestRefsForSource(e retainedapi.Endpoint, source oif.Document) map[string]string {
+func requestRefsForSource(e retained.Endpoint, source oif.Document) map[string]string {
 	refs := requestRefs(e)
 	if e.Operation == "eval" {
 		add := func(root oif.Value, path string) {
@@ -135,7 +135,7 @@ func requestRefsForSource(e retainedapi.Endpoint, source oif.Document) map[strin
 			case "file_id":
 				refs[path+"/data_source/source/id"] = resources.KindFile
 			case "file_content":
-				refs[path+"/data_source/source/content"] = retainedapi.Opaque
+				refs[path+"/data_source/source/content"] = retained.Opaque
 			}
 		}
 		add(source.Root(), "")
@@ -149,14 +149,14 @@ func requestRefsForSource(e retainedapi.Endpoint, source oif.Document) map[strin
 	return refs
 }
 
-func responseRefs(e retainedapi.Endpoint, source oif.Document) map[string]string {
+func responseRefs(e retained.Endpoint, source oif.Document) map[string]string {
 	refs := requestRefsForSource(e, source)
 	switch e.Operation {
 	case "fine_tuning":
-		refs["organization_id"] = retainedapi.Literal
+		refs["organization_id"] = retained.Literal
 		refs["fine_tuning_job_id"] = "fine_tuning_job"
 		refs["result_files"] = resources.KindFile
-		refs["run_id"] = retainedapi.Literal
+		refs["run_id"] = retained.Literal
 	case "vector_store":
 		refs["vector_store_id"] = "vector_store"
 	case "container":
@@ -164,11 +164,11 @@ func responseRefs(e retainedapi.Endpoint, source oif.Document) map[string]string
 	case "eval":
 		refs["eval_id"] = "eval"
 		refs["run_id"] = "eval_run"
-		refs["datasource_item_id"] = retainedapi.Literal
+		refs["datasource_item_id"] = retained.Literal
 		addCriteria := func(root oif.Value, path string) {
 			criteria, _ := root.Lookup("testing_criteria")
 			for i := range criteria.Elements() {
-				refs[path+"/testing_criteria/"+strconv.Itoa(i)+"/id"] = retainedapi.Literal
+				refs[path+"/testing_criteria/"+strconv.Itoa(i)+"/id"] = retained.Literal
 			}
 		}
 		addCriteria(source.Root(), "")
@@ -180,13 +180,13 @@ func responseRefs(e retainedapi.Endpoint, source oif.Document) map[string]string
 		}
 	case "conversation":
 		refs["conversation_id"] = "conversation"
-		refs["id"] = retainedapi.Literal
+		refs["id"] = retained.Literal
 	case "skill":
 		refs["skill_id"] = "skill"
 		refs["latest_version_id"] = "skill_version"
 	case "compaction":
-		refs["id"] = retainedapi.Literal
-		refs["/id"] = retainedapi.Literal
+		refs["id"] = retained.Literal
+		refs["/id"] = retained.Literal
 	}
 	if e.Operation != "compaction" && e.Operation != "retrieval" {
 		if e.Action == "list" || e.Kind == "conversation_item" && e.Action == "create" {
@@ -204,7 +204,7 @@ func responseRefs(e retainedapi.Endpoint, source oif.Document) map[string]string
 	return refs
 }
 
-func createIDs(e retainedapi.Endpoint, body []byte) ([]string, error) {
+func createIDs(e retained.Endpoint, body []byte) ([]string, error) {
 	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return nil, resources.ErrContract
@@ -231,7 +231,7 @@ func createIDs(e retainedapi.Endpoint, body []byte) ([]string, error) {
 	return ids, nil
 }
 
-func discoveredChild(parent *resources.Resource, kind, id string, item oif.Value, e retainedapi.Endpoint, now time.Time) (*resources.Resource, error) {
+func discoveredChild(parent *resources.Resource, kind, id string, item oif.Value, e retained.Endpoint, now time.Time) (*resources.Resource, error) {
 	child := *parent
 	child.UUID, child.ID = [16]byte{}, ""
 	child.Kind, child.UpstreamID, child.State = kind, id, "active"
@@ -261,7 +261,7 @@ func discoveredChild(parent *resources.Resource, kind, id string, item oif.Value
 	return &child, nil
 }
 
-func (s surface) projectGeneric(ctx context.Context, resource *resources.Resource, e retainedapi.Endpoint, source oif.Document, rewrite retainedapi.PreparedRewrite) ([]byte, error) {
+func (s surface) projectGeneric(ctx context.Context, resource *resources.Resource, e retained.Endpoint, source oif.Document, rewrite retained.PreparedRewrite) ([]byte, error) {
 	nativeItems := map[string]oif.Value{}
 	if e.Action == "list" {
 		items, _ := source.Root().Lookup(e.Collection)
@@ -360,7 +360,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 	return projected.Bytes(), nil
 }
 
-func (s surface) resultReference(ctx context.Context, e retainedapi.Endpoint, owner *resources.Resource, identity resources.NativeIdentity) (*resources.Resource, error) {
+func (s surface) resultReference(ctx context.Context, e retained.Endpoint, owner *resources.Resource, identity resources.NativeIdentity) (*resources.Resource, error) {
 	if e.Operation == "retrieval" {
 		return s.store.GetByUpstream(ctx, identity)
 	}

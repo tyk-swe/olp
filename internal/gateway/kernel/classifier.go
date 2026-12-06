@@ -11,8 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/routing"
 
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -151,7 +151,7 @@ type prediction struct {
 // labels of the text.
 func (s *Server) predict(ctx context.Context, x *Call, slug, text string) (classification, *Outcome) {
 	failed := classification{failure: classifierFailed}
-	codec, _ := operationregistry.Lookup("tei-classification")
+	codec, _ := registry.Lookup("tei-classification")
 	body, _ := json.Marshal(map[string]string{"inputs": text})
 	if x.Snapshot().HasBodyLimits() {
 		x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}

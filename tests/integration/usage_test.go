@@ -25,7 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/retention"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -633,19 +633,19 @@ func TestRoutingLatencyUsesDispatchedAttempts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for range routinginputs.PerformanceMinSamples {
+	for range signals.PerformanceMinSamples {
 		persist(&usage.CacheEvidence{Result: "hit"}, 0)
 	}
-	for range routinginputs.PerformanceMinSamples {
+	for range signals.PerformanceMinSamples {
 		persist(nil, 120)
 	}
 	now := time.Now()
-	inputs, err := routinginputs.Load(t.Context(), pool, now)
+	inputs, err := signals.Load(t.Context(), pool, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	perf := inputs.Metrics(fixture.providerID, fixture.attempt(1).UpstreamModel, "generation", mode, now)
-	if perf == nil || perf.SampleCount != routinginputs.PerformanceMinSamples || perf.LatencyMS != 120 {
+	if perf == nil || perf.SampleCount != signals.PerformanceMinSamples || perf.LatencyMS != 120 {
 		t.Fatalf("provider latency samples included cache replays: %+v", perf)
 	}
 }

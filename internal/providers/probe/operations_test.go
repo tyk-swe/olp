@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
 
@@ -130,7 +130,7 @@ func TestGeminiDecisionsCertifyThePublicSurface(t *testing.T) {
 		}
 	}))
 	t.Cleanup(upstream.Close)
-	raw, err := json.Marshal(connection.Configuration{Identity: providerconfig.Identity[*string]{
+	raw, err := json.Marshal(connection.Configuration{Identity: config.Identity[*string]{
 		Kind: connectors.KindGemini, AuthMode: connectors.AuthAPIKey, Endpoint: new(upstream.URL + "/v1beta"),
 		ProfileID: "gemini-decisions", ProfileRevision: connectors.ProfileRevision,
 	}})

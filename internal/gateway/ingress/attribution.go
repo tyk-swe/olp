@@ -10,7 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 func ParseAttribution(r *http.Request, authority keyauthority.Authority) (map[string]string, *fault.Error) {

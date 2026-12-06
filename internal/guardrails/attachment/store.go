@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -83,7 +83,7 @@ func requirePolicy(ctx context.Context, tx pgx.Tx, p authz.Principal, t target) 
 		return err
 	}
 	ownedBy := func(id *string) bool { return project != nil && id != nil && *project == *id }
-	if t.Scope == guardrailpolicy.ProjectScope && !ownedBy(&t.ScopeID) || t.owned() && !ownedBy(t.owner) {
+	if t.Scope == guardrail.ProjectScope && !ownedBy(&t.ScopeID) || t.owned() && !ownedBy(t.owner) {
 		return problem.Invalid("scope_id", "The policy must belong to this project.")
 	}
 	return nil

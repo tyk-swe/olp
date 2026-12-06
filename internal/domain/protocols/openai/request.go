@@ -11,8 +11,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
 )
 
 func invalid(param, message string) error {
@@ -77,7 +77,7 @@ func validateFields(r *wire.Request, fields map[string]json.RawMessage, doc oif.
 	if !ok {
 		return &wire.RequestError{Code: "missing_required_parameter", Message: "model must name a published route.", Param: "model"}
 	}
-	if (expectedModel == "" && !routeidentity.ValidSlug(model)) || (expectedModel != "" && model != expectedModel) {
+	if (expectedModel == "" && !ids.ValidRouteSlug(model)) || (expectedModel != "" && model != expectedModel) {
 		return invalid("model", "model must name a published route slug; provider-qualified names are not accepted.")
 	}
 	r.Route = model

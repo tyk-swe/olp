@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

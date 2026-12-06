@@ -3,11 +3,11 @@ package quota
 import (
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
-func fullTestAuthority() keyauthority.Authority {
-	limits := keyauthority.AdmissionLimits{
+func fullTestAuthority() authority.Authority {
+	limits := authority.AdmissionLimits{
 		RequestsPerMinute: new(int64(10)),
 		TokensPerMinute:   new(int64(1000)),
 		MaxConcurrency:    new(int64(2)),
@@ -15,17 +15,17 @@ func fullTestAuthority() keyauthority.Authority {
 		WeeklyCostLimit:   new("5.00"),
 		MonthlyCostLimit:  new("20.00"),
 	}
-	endUser := func() *keyauthority.EndUserPolicy {
-		return &keyauthority.EndUserPolicy{
+	endUser := func() *authority.EndUserPolicy {
+		return &authority.EndUserPolicy{
 			Defaults: limits,
-			Overrides: map[string]keyauthority.AdmissionLimits{
+			Overrides: map[string]authority.AdmissionLimits{
 				"user-1": limits,
 			},
 		}
 	}
-	return keyauthority.Authority{
+	return authority.Authority{
 		ID: "key-1",
-		DelegationAgentLimits: &keyauthority.DelegationAgentLimits{
+		DelegationAgentLimits: &authority.DelegationAgentLimits{
 			ID:               "agent-1",
 			LookupID:         "agent-lookup",
 			WorkloadIssuerID: new("issuer-1"),
@@ -34,14 +34,14 @@ func fullTestAuthority() keyauthority.Authority {
 			WorkloadMapping:  "map-1",
 			Limits:           limits,
 		},
-		Policy: keyauthority.KeyPolicy{
+		Policy: authority.KeyPolicy{
 			RequestsPerMinute: new(int64(10)),
 			TokensPerMinute:   new(int64(1000)),
 			MaxConcurrency:    new(int64(2)),
 			DailyCostLimit:    new("1.00"),
 			WeeklyCostLimit:   new("5.00"),
 			MonthlyCostLimit:  new("20.00"),
-			RouteLimits: keyauthority.RouteLimits{
+			RouteLimits: authority.RouteLimits{
 				"default": limits,
 			},
 			EndUserPolicy: endUser(),
@@ -53,16 +53,16 @@ func fullTestAuthority() keyauthority.Authority {
 		BudgetGroupDailyCostLimit:   new("2.00"),
 		BudgetGroupWeeklyCostLimit:  new("10.00"),
 		BudgetGroupMonthlyCostLimit: new("40.00"),
-		InstallationBudget:          &keyauthority.BudgetPolicy{DailyCostLimit: new("100.00")},
-		OrganizationBudget:          &keyauthority.BudgetPolicy{DailyCostLimit: new("50.00")},
-		ProjectBudget:               &keyauthority.BudgetPolicy{DailyCostLimit: new("25.00")},
-		ProjectAttributionBudgets: keyauthority.AttributionBudgets{
+		InstallationBudget:          &authority.BudgetPolicy{DailyCostLimit: new("100.00")},
+		OrganizationBudget:          &authority.BudgetPolicy{DailyCostLimit: new("50.00")},
+		ProjectBudget:               &authority.BudgetPolicy{DailyCostLimit: new("25.00")},
+		ProjectAttributionBudgets: authority.AttributionBudgets{
 			"team": {"core": {DailyCostLimit: new("15.00")}},
 		},
 	}
 }
 
-func assertAdmissionLimitsFiltered(t *testing.T, label string, got keyauthority.AdmissionLimits, keep LimitFilter) {
+func assertAdmissionLimitsFiltered(t *testing.T, label string, got authority.AdmissionLimits, keep LimitFilter) {
 	t.Helper()
 	if (got.RequestsPerMinute != nil) != keep.Requests {
 		t.Fatalf("%s: RequestsPerMinute presence = %v, want %v", label, got.RequestsPerMinute != nil, keep.Requests)
@@ -88,7 +88,7 @@ func TestFilterAuthorityLimitsCoversEveryScopeIncludingDelegationAgent(t *testin
 	cases := []struct {
 		name string
 		keep LimitFilter
-		call func(keyauthority.Authority) keyauthority.Authority
+		call func(authority.Authority) authority.Authority
 	}{
 		{
 			name: "WithoutCostBudgets",
@@ -98,17 +98,17 @@ func TestFilterAuthorityLimitsCoversEveryScopeIncludingDelegationAgent(t *testin
 		{
 			name: "RequestRateAuthorityWork",
 			keep: LimitFilter{Requests: true, Concurrency: true},
-			call: func(a keyauthority.Authority) keyauthority.Authority { return RequestRateAuthority(a, false) },
+			call: func(a authority.Authority) authority.Authority { return RequestRateAuthority(a, false) },
 		},
 		{
 			name: "RequestRateAuthorityControl",
 			keep: LimitFilter{Requests: true},
-			call: func(a keyauthority.Authority) keyauthority.Authority { return RequestRateAuthority(a, true) },
+			call: func(a authority.Authority) authority.Authority { return RequestRateAuthority(a, true) },
 		},
 		{
 			name: "BudgetsOnly",
 			keep: LimitFilter{Budgets: true},
-			call: func(a keyauthority.Authority) keyauthority.Authority {
+			call: func(a authority.Authority) authority.Authority {
 				return FilterAuthorityLimits(a, LimitFilter{Budgets: true})
 			},
 		},

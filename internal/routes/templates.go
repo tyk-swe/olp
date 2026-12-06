@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/release"
@@ -94,13 +94,13 @@ func validSlugPattern(pattern string) bool {
 	if !strings.Contains(pattern, "{model}") || len(pattern) > 100 {
 		return false
 	}
-	return routeidentity.ValidSlug(slugPlaceholders.Replace(pattern))
+	return ids.ValidRouteSlug(slugPlaceholders.Replace(pattern))
 }
 
 // expandSlug fills a slug pattern from a canonical model identity and vendor.
 func expandSlug(pattern, identity, vendor string) (string, bool) {
 	slug := strings.NewReplacer("{model}", slugPart(identity), "{vendor}", slugPart(vendor)).Replace(pattern)
-	return slug, routeidentity.ValidSlug(slug)
+	return slug, ids.ValidRouteSlug(slug)
 }
 
 // slugPart lowercases s and turns every character a slug cannot carry into a

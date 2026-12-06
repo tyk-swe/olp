@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
 )
 
 const (
@@ -59,7 +58,7 @@ func validateRoleMappings(emailMappings, groupMappings []roleMapping, emailField
 			duplicate := slices.ContainsFunc(g.entries[:i], func(prev roleMapping) bool {
 				return prev.ClaimValue == m.ClaimValue || (g.caseInsensitive && strings.EqualFold(prev.ClaimValue, m.ClaimValue))
 			})
-			if !authz.ValidRole(m.Role) || textfield.Validate(g.field, m.ClaimValue, 254) != nil || duplicate {
+			if !authz.ValidRole(m.Role) || problem.ValidateText(g.field, m.ClaimValue, 254) != nil || duplicate {
 				return problem.Invalid(g.field, invalidDetail)
 			}
 		}

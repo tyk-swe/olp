@@ -12,14 +12,14 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type identity = providerconfig.Identity[*string]
-type providerOptions = providerconfig.Options[*string]
+type identity = config.Identity[*string]
+type providerOptions = config.Options[*string]
 
 func openAI(options Options) Configuration {
 	return Configuration{

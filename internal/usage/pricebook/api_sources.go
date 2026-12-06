@@ -18,7 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -92,7 +92,7 @@ func (s *API) createPricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 // validateSourceInput normalizes a new source: a price list needs a URL, and
 // a catalog source without one reads the catalog this release ships.
 func (s *API) validateSourceInput(input *sourceInput) error {
-	if err := textfield.Validate("name", input.Name, 100); err != nil {
+	if err := problem.ValidateText("name", input.Name, 100); err != nil {
 		return err
 	}
 	if input.Format == "" {
@@ -156,7 +156,7 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 			if err = json.Unmarshal(raw, &name); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("name", "Use a non-empty source name.")
 			}
-			if err = textfield.Validate("name", name, 100); err != nil {
+			if err = problem.ValidateText("name", name, 100); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			name = strings.TrimSpace(name)

@@ -8,12 +8,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 
-	"github.com/tyk-swe/olp/internal/contracts/duplex"
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
-	"github.com/tyk-swe/olp/internal/contracts/media"
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
-	"github.com/tyk-swe/olp/internal/retainedapi"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/media"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
 // ValidateRouteContracts validates the complete configured links of a route.
@@ -159,7 +159,7 @@ func (s *Snapshot) compileOperations(route Route) (map[string]*unary.Template, e
 			}
 			continue
 		}
-		if retainedapi.Operation(op) {
+		if retained.Operation(op) {
 			// Retained families serve through their own pinned
 			// handlers, not an operationplan dialect. Compilation
 			// only proves every target can serve the contract.
@@ -169,7 +169,7 @@ func (s *Snapshot) compileOperations(route Route) (map[string]*unary.Template, e
 					return nil, fmt.Errorf("route target references an unavailable provider")
 				}
 				served := op == "retrieval" && provider.Connector().Supports(op, "openai", "unary")
-				for _, family := range retainedapi.Families() {
+				for _, family := range retained.Families() {
 					if family.Operation == op && provider.Connector().Supports(op, family.Surface, "unary") {
 						served = true
 					}
@@ -180,7 +180,7 @@ func (s *Snapshot) compileOperations(route Route) (map[string]*unary.Template, e
 			}
 			continue
 		}
-		if !route.Fidelity.Strict() && !operationregistry.PolicyFor(op).TransformedUnary {
+		if !route.Fidelity.Strict() && !registry.PolicyFor(op).TransformedUnary {
 			continue
 		}
 		if op == "generation" || op == "batch" || op == "realtime" || vendors.IsMediaOperation(op) {

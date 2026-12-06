@@ -3,16 +3,16 @@ package retained
 import (
 	"encoding/json"
 
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-func (s surface) prepareAccounting(x *kernel.Call, p *kernel.Pin, route *routing.Route, r *resources.Resource, e retainedapi.Endpoint) *fault.Error {
+func (s surface) prepareAccounting(x *kernel.Call, p *kernel.Pin, route *routing.Route, r *resources.Resource, e retained.Endpoint) *fault.Error {
 	if !e.Metered {
 		return nil
 	}

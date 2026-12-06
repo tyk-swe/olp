@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/management/contract"
 )
 
 type objectsSpec struct {

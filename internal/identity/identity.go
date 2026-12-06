@@ -13,7 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -94,14 +94,14 @@ func parseSetupInput(r *http.Request) (setupInput, error) {
 	if err := password(raw.Password); err != nil {
 		return setupInput{}, err
 	}
-	if err := textfield.Validate("display_name", raw.DisplayName, 100); err != nil {
+	if err := problem.ValidateText("display_name", raw.DisplayName, 100); err != nil {
 		return setupInput{}, err
 	}
 	installationName := raw.Name
 	if installationName == "" {
 		installationName = "OpenLLMProxy"
 	}
-	if err := textfield.Validate("installation_name", installationName, 100); err != nil {
+	if err := problem.ValidateText("installation_name", installationName, 100); err != nil {
 		return setupInput{}, err
 	}
 	return setupInput{

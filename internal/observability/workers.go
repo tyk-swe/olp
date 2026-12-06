@@ -10,12 +10,12 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
 func regionalWorkerTaskNames() []string {
 	return slices.Collect(func(yield func(string) bool) {
-		for _, task := range workerhealth.Tasks {
+		for _, task := range worker.Tasks {
 			if task.Regional() && !yield(string(task)) {
 				return
 			}
@@ -33,7 +33,7 @@ const (
 
 // workerTaskStatus is one task's durable checkpoint picture.
 type workerTaskStatus struct {
-	Task                  workerhealth.Task
+	Task                  worker.Task
 	State                 taskState
 	CheckedAt             *time.Time
 	LastSuccessAt         *time.Time
@@ -52,14 +52,14 @@ type workerTaskHealth struct {
 }
 
 func unknownWorkerTasks() *workerTaskHealth {
-	tasks := make([]workerTaskStatus, len(workerhealth.Tasks))
-	for i, task := range workerhealth.Tasks {
+	tasks := make([]workerTaskStatus, len(worker.Tasks))
+	for i, task := range worker.Tasks {
 		tasks[i] = workerTaskStatus{Task: task, State: taskUnknown}
 	}
 	return &workerTaskHealth{Tasks: tasks}
 }
 
-func (w *workerTaskHealth) Count(expected []workerhealth.Task, state taskState) int64 {
+func (w *workerTaskHealth) Count(expected []worker.Task, state taskState) int64 {
 	var count int64
 	for _, task := range expected {
 		if w.status(task).State == state {
@@ -69,7 +69,7 @@ func (w *workerTaskHealth) Count(expected []workerhealth.Task, state taskState) 
 	return count
 }
 
-func (w *workerTaskHealth) LastProgressFor(expected []workerhealth.Task) *time.Time {
+func (w *workerTaskHealth) LastProgressFor(expected []worker.Task) *time.Time {
 	var last *time.Time
 	for _, task := range expected {
 		if at := w.status(task).LastProgressAt; at != nil && (last == nil || at.After(*last)) {
@@ -79,7 +79,7 @@ func (w *workerTaskHealth) LastProgressFor(expected []workerhealth.Task) *time.T
 	return last
 }
 
-func (w *workerTaskHealth) status(task workerhealth.Task) workerTaskStatus {
+func (w *workerTaskHealth) status(task worker.Task) workerTaskStatus {
 	for _, status := range w.Tasks {
 		if status.Task == task {
 			return status
@@ -120,7 +120,7 @@ func readRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, regio
 			&row.HeartbeatAgeSeconds, &row.LastSuccessAgeSeconds); err != nil {
 			return nil, err
 		}
-		row.Task = workerhealth.Task(task)
+		row.Task = worker.Task(task)
 		if row.SuccessesTotal < 0 || row.FailuresTotal < 0 || row.SkippedTotal < 0 {
 			return nil, errors.New("stored worker task health is invalid")
 		}
@@ -129,14 +129,14 @@ func readRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, regio
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	tasks := make([]workerTaskStatus, len(workerhealth.Tasks))
-	for i, task := range workerhealth.Tasks {
+	tasks := make([]workerTaskStatus, len(worker.Tasks))
+	for i, task := range worker.Tasks {
 		tasks[i] = taskStatus(task, byTask)
 	}
 	return &workerTaskHealth{Tasks: tasks}, nil
 }
 
-func taskStatus(task workerhealth.Task, stored map[string]workerTaskStatus) workerTaskStatus {
+func taskStatus(task worker.Task, stored map[string]workerTaskStatus) workerTaskStatus {
 	row, ok := stored[string(task)]
 	if !ok {
 		return workerTaskStatus{Task: task, State: taskUnknown}

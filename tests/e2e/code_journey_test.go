@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codesessions"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/tests/harness"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 )
 
 func TestCodeAccountEndpoints(t *testing.T) {
@@ -74,10 +74,10 @@ func TestCodeAccountEndpoints(t *testing.T) {
 	if _, err := s.Pool.Exec(t.Context(), `UPDATE olp.code_accounts SET models='["model","other"]' WHERE id=$1`, minimax); err != nil {
 		t.Fatal(err)
 	}
-	store := codesessions.New(s.Pool)
+	store := sessions.New(s.Pool)
 	retryAt := time.Now().Add(time.Hour)
 	for _, account := range []string{codex, minimax} {
-		if err := store.ObserveCooldownClass(t.Context(), account, "model", codeadapter.Classification{Class: codemode.CooldownCapacity, Scope: codeadapter.ScopeModel, RetryAt: retryAt}, time.Now()); err != nil {
+		if err := store.ObserveCooldownClass(t.Context(), account, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: retryAt}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -159,7 +159,7 @@ func codeAccountDrainWrites(t *testing.T, s *service, owner *harness.Caller, pro
 func seedCodeAccountPin(t *testing.T, s *service, project, account, user, provider string) string {
 	t.Helper()
 	key := uuid.NewString()
-	route := codemode.Route{ID: uuid.NewString(), ProjectID: project, Slug: "drain-journey", PoolID: uuid.NewString(), Models: []string{"model"}, Enabled: true, RevisionID: uuid.NewString(), Revision: 1}
+	route := code.Route{ID: uuid.NewString(), ProjectID: project, Slug: "drain-journey", PoolID: uuid.NewString(), Models: []string{"model"}, Enabled: true, RevisionID: uuid.NewString(), Revision: 1}
 	document, err := json.Marshal(route)
 	if err != nil {
 		t.Fatal(err)
@@ -181,8 +181,8 @@ func seedCodeAccountPin(t *testing.T, s *service, project, account, user, provid
 			t.Fatal(err)
 		}
 	}
-	store := codesessions.New(s.Pool)
-	permit, err := store.Admit(t.Context(), codesessions.Admission{Route: route, APIKeyID: key, Operation: codemode.Operation{Name: "messages", Model: "model", Identity: codemode.Identity{Conversation: "draining-pin"}}, Providers: []string{provider}})
+	store := sessions.New(s.Pool)
+	permit, err := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "messages", Model: "model", Identity: code.Identity{Conversation: "draining-pin"}}, Providers: []string{provider}})
 	if err != nil {
 		t.Fatal(err)
 	}

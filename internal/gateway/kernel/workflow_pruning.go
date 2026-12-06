@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/contracts/interaction"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -197,7 +197,7 @@ func (e *workflowEngineState) typeSafeRelevance(ctx context.Context, s *Server, 
 }
 
 func pruningSurfaceError(s *Server, x *Call, policy guardrails.TypeSafePolicy, err error) ([]int, *fault.Error) {
-	if policy.Revision.OnError == guardrailpolicy.FailOpen {
+	if policy.Revision.OnError == guardrail.FailOpen {
 		return nil, nil
 	}
 	return nil, guardrailError(err)

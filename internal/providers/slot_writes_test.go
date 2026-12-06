@@ -8,7 +8,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 )
 
 func TestWriteSlotRejectsAmbiguousCredentialAndVersion(t *testing.T) {
@@ -63,7 +63,7 @@ func TestValidateSlotCredentialSourceAllowsUnambiguousInputs(t *testing.T) {
 	t.Parallel()
 
 	versionID := "018f1f77-9823-7b8a-b847-3658e91e4d03"
-	ref := externalCredential(secretstore.Reference{Store: "gcp", SecretID: "projects/demo/secrets/api-key", Version: "1"})
+	ref := externalCredential(store.Reference{Store: "gcp", SecretID: "projects/demo/secrets/api-key", Version: "1"})
 	cases := map[string]struct {
 		slot   slotInput
 		source credentialSource

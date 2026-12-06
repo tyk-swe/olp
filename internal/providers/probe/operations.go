@@ -9,14 +9,14 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 
-	"github.com/tyk-swe/olp/internal/contracts/duplex"
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/operations"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
-	"github.com/tyk-swe/olp/internal/retainedapi"
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 const (
@@ -32,11 +32,11 @@ func configuredOperation(transport connectors.Config, operation string) (operati
 	if err != nil {
 		return operations.Dialect{}, false
 	}
-	codec, ok := operationregistry.Lookup(profile.OperationDialect(operation))
+	codec, ok := registry.Lookup(profile.OperationDialect(operation))
 	return codec, ok && codec.Operation.ID == operation
 }
 func ConfigurationCertifiable(transport connectors.Config, tuple connection.Capability) bool {
-	if retainedapi.Operation(tuple.Operation) {
+	if retained.Operation(tuple.Operation) {
 		return transport.Supports(tuple.Operation, tuple.Surface, tuple.Mode)
 	}
 	if transport.ProfileID == "gemini-live" {
@@ -298,7 +298,7 @@ func certifiable(kind connectors.Kind, vendor string, c connection.Capability) b
 	case "generation", "token_count", "embeddings", "moderation", "rerank", "ocr", "search", "realtime", "bedrock_invoke":
 		return true
 	}
-	if retainedapi.Operation(c.Operation) {
+	if retained.Operation(c.Operation) {
 		return true
 	}
 	vendorMode := c.Mode == "unary" || c.Operation == "video_create" && c.Mode == "async"

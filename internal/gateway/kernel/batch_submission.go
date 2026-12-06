@@ -9,12 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -23,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -223,7 +223,7 @@ func (s *Server) SettlementTemplate(x *Call, p *Pin, surface, lineOperation stri
 		return nil, errors.New("batch pricing inputs are unavailable")
 	}
 	inputs := s.deps.Runtime.RoutingInputs()
-	if inputs == nil || now.Sub(inputs.RefreshedAt) > routinginputs.PerformanceMaxAge {
+	if inputs == nil || now.Sub(inputs.RefreshedAt) > signals.PerformanceMaxAge {
 		return nil, errors.New("batch pricing inputs are unavailable or stale")
 	}
 	fact := s.buildFact(x, p.attempt, p.Slot, 1, now, inputs, &p.Provider)

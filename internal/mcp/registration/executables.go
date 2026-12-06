@@ -9,9 +9,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/toolidentity"
-	"github.com/tyk-swe/olp/internal/mcp/stdioexec"
+	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -20,16 +20,16 @@ import (
 const mcpPermitPurpose = "mcp_executable_permit"
 
 type Executables struct {
-	dir   *stdioexec.Directory
+	dir   *stdio.Directory
 	query database.Queryer
 }
 
-func NewExecutables(dir *stdioexec.Directory, query database.Queryer) *Executables {
+func NewExecutables(dir *stdio.Directory, query database.Queryer) *Executables {
 	return &Executables{dir: dir, query: query}
 }
 
 type executablePermission struct {
-	stdioexec.File
+	stdio.File
 	Permitted bool `json:"permitted"`
 }
 
@@ -73,17 +73,17 @@ func (s *Server) registerExecutables(mux *http.ServeMux) {
 func (s *Server) listExecutables(_ *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if s.executables == nil || s.executables.dir == nil {
 		return httpkit.OK(struct {
-			Enabled bool             `json:"enabled"`
-			Items   []stdioexec.File `json:"items"`
-		}{Enabled: false, Items: []stdioexec.File{}}), nil
+			Enabled bool         `json:"enabled"`
+			Items   []stdio.File `json:"items"`
+		}{Enabled: false, Items: []stdio.File{}}), nil
 	}
 	files, err := s.executables.dir.List()
 	if err != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusServiceUnavailable, "mcp_executable_dir_unreadable", "OLP cannot read the configured MCP executable directory.")
 	}
 	return httpkit.OK(struct {
-		Enabled bool             `json:"enabled"`
-		Items   []stdioexec.File `json:"items"`
+		Enabled bool         `json:"enabled"`
+		Items   []stdio.File `json:"items"`
 	}{Enabled: true, Items: files}), nil
 }
 
@@ -100,7 +100,7 @@ func (s *Server) permitExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if !toolidentity.ValidExecutableDigest(input.Digest) {
+	if !ids.ValidExecutableDigest(input.Digest) {
 		return httpkit.Reply{}, problem.Invalid("digest", "Use the reviewed executable digest.")
 	}
 	if !input.AcknowledgeRisk {
@@ -133,7 +133,7 @@ func (s *Server) revokeExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 	})
 }
 
-func (e *Executables) Start(ctx context.Context, binding *routing.MCPStdioBinding, timeout time.Duration) (*stdioexec.Process, error) {
+func (e *Executables) Start(ctx context.Context, binding *routing.MCPStdioBinding, timeout time.Duration) (*stdio.Process, error) {
 	if e.available() != nil || !binding.Valid() {
 		return nil, upstream.ErrTransport
 	}

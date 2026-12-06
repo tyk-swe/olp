@@ -7,15 +7,15 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
 func (s surface) registerRetainedLifecycle(mux *http.ServeMux) {
-	for _, endpoint := range retainedapi.Endpoints() {
-		if endpoint.Operation != "agent_resource" || !retainedapi.Supports("gemini", endpoint.Operation, endpoint.Surface, "unary") {
+	for _, endpoint := range retained.Endpoints() {
+		if endpoint.Operation != "agent_resource" || !retained.Supports("gemini", endpoint.Operation, endpoint.Surface, "unary") {
 			continue
 		}
 		mux.HandleFunc(endpoint.Method+" "+endpoint.Pattern, func(w http.ResponseWriter, r *http.Request) { s.retainedLifecycle(w, r, endpoint) })
@@ -47,22 +47,22 @@ func retainedAgentInput(source oif.Document) *fault.Error {
 	return nil
 }
 
-func prepareRetainedAgent(body []byte) (retainedapi.PreparedRewrite, error) {
+func prepareRetainedAgent(body []byte) (retained.PreparedRewrite, error) {
 	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
 	if err != nil {
-		return retainedapi.PreparedRewrite{}, err
+		return retained.PreparedRewrite{}, err
 	}
 	if contractErr := retainedAgentEnvironment(source); contractErr != nil {
-		return retainedapi.PreparedRewrite{}, resources.ErrContract
+		return retained.PreparedRewrite{}, resources.ErrContract
 	}
 	source, err = normalizeRetainedAgent(source)
 	if err != nil {
-		return retainedapi.PreparedRewrite{}, err
+		return retained.PreparedRewrite{}, err
 	}
-	return retainedapi.PrepareRewrite(source, map[string]string{"/id": "agent_resource", "base_agent": "agent_resource"})
+	return retained.PrepareRewrite(source, map[string]string{"/id": "agent_resource", "base_agent": "agent_resource"})
 }
 
-func (s surface) projectRetainedAgent(ctx context.Context, resource *resources.Resource, rewrite retainedapi.PreparedRewrite) ([]byte, error) {
+func (s surface) projectRetainedAgent(ctx context.Context, resource *resources.Resource, rewrite retained.PreparedRewrite) ([]byte, error) {
 	projected, err := rewrite.Bind(func(kind, id string) (string, error) {
 		if id == resource.UpstreamID {
 			return resource.ID, nil

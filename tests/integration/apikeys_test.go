@@ -21,10 +21,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/apikeys"
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/management"
-	"github.com/tyk-swe/olp/internal/management/contract"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/keys"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -39,7 +39,7 @@ func TestOverviewReportsOnlyUsableAPIKeys(t *testing.T) {
 	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag) VALUES($1::uuid,$1::text||'@example.com','Project manager','operator','assigned',$1::uuid)`, managerID)
 	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'manager',$3)`, projectID, managerID, ownerID)
 	client := managementHTTPAs(t, pool, managerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		(&management.Overview{Access: server}).Register(mux)
+		(&access.Overview{Access: server}).Register(mux)
 	})
 	addKey := func(project string, paused, expired, revoked bool) {
 		t.Helper()
@@ -77,7 +77,7 @@ func TestOverviewExcludesDisabledProvidersFromReadiness(t *testing.T) {
 	pool, _ := harness.Database(t)
 	f := newUsageFixture(t, pool)
 	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		(&management.Overview{Access: server}).Register(mux)
+		(&access.Overview{Access: server}).Register(mux)
 	})
 	revision := uuid.NewString()
 	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
@@ -105,7 +105,7 @@ func TestRoutingPolicyWritesMoveOnlyTheirKeysETag(t *testing.T) {
 	pool, _ := harness.Database(t)
 	ownerID, projectID := keyOwner(t, pool)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		apikeys.NewAPI(server, apikeys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
+		keys.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
 		(&routes.Server{Access: server}).Register(mux)
 	})
 	created := func(name string) (string, string) {
@@ -145,7 +145,7 @@ func TestWorkloadTokensEnrollOneKeyPerSubjectAcrossReplicas(t *testing.T) {
 	ownerID, projectID := keyOwner(t, pool)
 	identity, sign := workloadIssuerKeys(t)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		apikeys.NewAPI(server, apikeys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
+		keys.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
 	}, func(config access.Config) access.Config {
 		config.OIDCClient = identity
 		return config

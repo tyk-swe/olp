@@ -3,7 +3,7 @@ package guardrails
 import (
 	"cmp"
 	"errors"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"slices"
 	"strings"
 )
@@ -30,7 +30,7 @@ func (r *Registry) Validate() error {
 	}
 	pluginModules := map[string]bool{}
 	for id, d := range r.Definitions {
-		if id != d.ID || !guardrailpolicy.ValidIdentifier(id) || !guardrailpolicy.ValidIdentifier(d.GuardrailID) || !guardrailpolicy.ValidIdentifier(d.ProjectID) {
+		if id != d.ID || !guardrail.ValidIdentifier(id) || !guardrail.ValidIdentifier(d.GuardrailID) || !guardrail.ValidIdentifier(d.ProjectID) {
 			return errors.New("invalid guardrail identity")
 		}
 		spec, err := ParseRevision(d)
@@ -45,7 +45,7 @@ func (r *Registry) Validate() error {
 		}
 	}
 	for id, p := range r.Policies {
-		if id != p.ID || !guardrailpolicy.ValidIdentifier(id) || !guardrailpolicy.ValidIdentifier(p.ProjectID) || len(p.Entries) > guardrailpolicy.MaxEntries {
+		if id != p.ID || !guardrail.ValidIdentifier(id) || !guardrail.ValidIdentifier(p.ProjectID) || len(p.Entries) > guardrail.MaxEntries {
 			return errors.New("invalid guardrail policy")
 		}
 		for _, e := range p.Entries {
@@ -60,7 +60,7 @@ func (r *Registry) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, a := range r.Attachments {
-		if !guardrailpolicy.ValidIdentifier(a.ID) || seen[a.ID] || a.Order < 0 {
+		if !guardrail.ValidIdentifier(a.ID) || seen[a.ID] || a.Order < 0 {
 			return errors.New("invalid guardrail attachment")
 		}
 		seen[a.ID] = true
@@ -69,20 +69,20 @@ func (r *Registry) Validate() error {
 			return errors.New("guardrail attachment has no policy revision")
 		}
 		switch a.Scope {
-		case guardrailpolicy.InstallationScope:
+		case guardrail.InstallationScope:
 			if a.ScopeID != InstallationProject {
 				return errors.New("invalid installation attachment")
 			}
-		case guardrailpolicy.OrganizationScope:
+		case guardrail.OrganizationScope:
 			if r.ProjectOrganizations[p.ProjectID] != a.ScopeID {
 				return errors.New("organization attachment crosses a project boundary")
 			}
-		case guardrailpolicy.ProjectScope:
+		case guardrail.ProjectScope:
 			if a.ScopeID != p.ProjectID {
 				return errors.New("project attachment crosses a project boundary")
 			}
-		case guardrailpolicy.RouteScope, guardrailpolicy.ToolsetScope, guardrailpolicy.KeyScope:
-			if !guardrailpolicy.ValidIdentifier(a.ScopeID) {
+		case guardrail.RouteScope, guardrail.ToolsetScope, guardrail.KeyScope:
+			if !guardrail.ValidIdentifier(a.ScopeID) {
 				return errors.New("invalid attachment scope identity")
 			}
 		default:
@@ -92,21 +92,21 @@ func (r *Registry) Validate() error {
 	return nil
 }
 
-var scopeRanks = map[guardrailpolicy.Scope]int{guardrailpolicy.InstallationScope: 0, guardrailpolicy.OrganizationScope: 1, guardrailpolicy.ProjectScope: 2, guardrailpolicy.RouteScope: 3, guardrailpolicy.ToolsetScope: 3, guardrailpolicy.KeyScope: 4}
+var scopeRanks = map[guardrail.Scope]int{guardrail.InstallationScope: 0, guardrail.OrganizationScope: 1, guardrail.ProjectScope: 2, guardrail.RouteScope: 3, guardrail.ToolsetScope: 3, guardrail.KeyScope: 4}
 
 func (b Boundary) matches(a Attachment, organization string) bool {
 	switch a.Scope {
-	case guardrailpolicy.InstallationScope:
+	case guardrail.InstallationScope:
 		return true
-	case guardrailpolicy.OrganizationScope:
+	case guardrail.OrganizationScope:
 		return a.ScopeID == organization
-	case guardrailpolicy.ProjectScope:
+	case guardrail.ProjectScope:
 		return a.ScopeID == b.ProjectID
-	case guardrailpolicy.RouteScope:
+	case guardrail.RouteScope:
 		return a.ScopeID == b.RouteID
-	case guardrailpolicy.ToolsetScope:
+	case guardrail.ToolsetScope:
 		return a.ScopeID == b.ToolsetID
-	case guardrailpolicy.KeyScope:
+	case guardrail.KeyScope:
 		return a.ScopeID == b.KeyID
 	}
 	return false
@@ -144,14 +144,14 @@ func (r *Registry) resolve(b Boundary) ([]resolvedEntry, error) {
 		}
 		// Installation policies are deliberately global. Every narrower policy
 		// must belong to the request project, including key/route attachments.
-		if a.Scope != guardrailpolicy.InstallationScope && a.Scope != guardrailpolicy.OrganizationScope && p.ProjectID != b.ProjectID {
+		if a.Scope != guardrail.InstallationScope && a.Scope != guardrail.OrganizationScope && p.ProjectID != b.ProjectID {
 			return nil, errors.New("guardrail attachment crosses request project")
 		}
 		origin := Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}
 		for _, entry := range p.Entries {
 			entries = append(entries, resolvedEntry{entry: entry, placement: origin})
 		}
-		if len(entries) > guardrailpolicy.MaxEntries {
+		if len(entries) > guardrail.MaxEntries {
 			return nil, errors.New("effective guardrails exceed entry bound")
 		}
 	}
@@ -167,7 +167,7 @@ func (r *Registry) Engines(b Boundary) (map[string]*Engine, error) {
 			return
 		}
 		for _, a := range r.Attachments {
-			if a.Scope == guardrailpolicy.KeyScope && r.Policies[a.PolicyRevisionID].ProjectID == b.ProjectID && !yield(a.ScopeID) {
+			if a.Scope == guardrail.KeyScope && r.Policies[a.PolicyRevisionID].ProjectID == b.ProjectID && !yield(a.ScopeID) {
 				return
 			}
 		}

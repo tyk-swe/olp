@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 )
 
@@ -44,7 +44,7 @@ type Engine struct{ entries []compiledEntry }
 
 func (e *Engine) HasCompression() bool {
 	return e != nil && slices.ContainsFunc(e.entries, func(entry compiledEntry) bool {
-		return entry.entry.Phase == guardrailpolicy.Input && !entry.entry.Monitor && entry.kind.compresses
+		return entry.entry.Phase == guardrail.Input && !entry.entry.Monitor && entry.kind.compresses
 	})
 }
 
@@ -113,7 +113,7 @@ func compile(entries []resolvedEntry, definitions map[string]Revision) (*Engine,
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	if len(entries) > guardrailpolicy.MaxEntries {
+	if len(entries) > guardrail.MaxEntries {
 		return nil, errors.New("too many effective guardrails")
 	}
 	e := &Engine{}
@@ -123,10 +123,10 @@ func compile(entries []resolvedEntry, definitions map[string]Revision) (*Engine,
 		if !ok || d.ID != entry.RevisionID || d.GuardrailID != entry.GuardrailID || !entry.Phase.Valid() || !entry.Action.Valid() {
 			return nil, errors.New("invalid guardrail revision or policy entry")
 		}
-		if entry.Action == guardrailpolicy.Mask && entry.Phase != guardrailpolicy.Input {
+		if entry.Action == guardrail.Mask && entry.Phase != guardrail.Input {
 			return nil, errors.New("mask requires synchronous input")
 		}
-		if entry.Action == guardrailpolicy.Redact && entry.Phase == guardrailpolicy.InputParallel && !entry.Monitor {
+		if entry.Action == guardrail.Redact && entry.Phase == guardrail.InputParallel && !entry.Monitor {
 			return nil, errors.New("parallel input cannot transform a dispatched request")
 		}
 		d.Configuration = slices.Clone(d.Configuration)
@@ -137,7 +137,7 @@ func compile(entries []resolvedEntry, definitions map[string]Revision) (*Engine,
 		if !k.supports(entry.Phase) {
 			return nil, errors.New("this vendor does not support the configured phase")
 		}
-		if !entry.Monitor && (entry.Action == guardrailpolicy.Redact || entry.Action == guardrailpolicy.Mask) && !k.transforms {
+		if !entry.Monitor && (entry.Action == guardrail.Redact || entry.Action == guardrail.Mask) && !k.transforms {
 			return nil, errors.New("this detector does not supply transformation spans")
 		}
 		e.entries = append(e.entries, compiledEntry{item.placement, entry, d, k, detectorOf(d, spec)})
@@ -145,11 +145,11 @@ func compile(entries []resolvedEntry, definitions map[string]Revision) (*Engine,
 	return e, nil
 }
 
-func (e *Engine) HasPhase(phase guardrailpolicy.Phase) bool {
+func (e *Engine) HasPhase(phase guardrail.Phase) bool {
 	return e.entriesWhere(func(r compiledEntry) bool { return r.entry.Phase == phase })
 }
 
-func (e *Engine) HasAction(phase guardrailpolicy.Phase, action guardrailpolicy.Action) bool {
+func (e *Engine) HasAction(phase guardrail.Phase, action guardrail.Action) bool {
 	return e.entriesWhere(func(r compiledEntry) bool {
 		return r.entry.Phase == phase && r.entry.Action == action && !r.entry.Monitor
 	})
@@ -157,7 +157,7 @@ func (e *Engine) HasAction(phase guardrailpolicy.Phase, action guardrailpolicy.A
 
 // Unavailable records an explicit lack of coverage. Monitoring and annotation
 // cannot change the invocation; enforcing entries require a 422 refusal.
-func (e *Engine) Unavailable(phases ...guardrailpolicy.Phase) (Result, error) {
+func (e *Engine) Unavailable(phases ...guardrail.Phase) (Result, error) {
 	var result Result
 	var err error
 	if e != nil {
@@ -165,12 +165,12 @@ func (e *Engine) Unavailable(phases ...guardrailpolicy.Phase) (Result, error) {
 			if len(phases) > 0 && !slices.Contains(phases, r.entry.Phase) {
 				continue
 			}
-			outcome := guardrailpolicy.FailedOpen
+			outcome := guardrail.FailedOpen
 			if r.enforcesUnavailable() {
-				outcome = guardrailpolicy.FailedClosed
+				outcome = guardrail.FailedClosed
 				err = ErrSurface
 			}
-			result.Decisions = append(result.Decisions, guardrailpolicy.Evidence{GuardrailID: r.definition.GuardrailID, Revision: r.definition.ID, Phase: r.entry.Phase, Action: r.entry.Action, Outcome: outcome, Categories: []string{"surface.unavailable"}})
+			result.Decisions = append(result.Decisions, guardrail.Evidence{GuardrailID: r.definition.GuardrailID, Revision: r.definition.ID, Phase: r.entry.Phase, Action: r.entry.Action, Outcome: outcome, Categories: []string{"surface.unavailable"}})
 		}
 	}
 	return result, err
@@ -182,7 +182,7 @@ func (e *Engine) ValidateRoute(strict bool, deadlineMS int64) error {
 		return nil
 	}
 	for _, r := range e.entries {
-		if strict && !r.entry.Monitor && (r.entry.Action == guardrailpolicy.Redact || r.entry.Action == guardrailpolicy.Mask) {
+		if strict && !r.entry.Monitor && (r.entry.Action == guardrail.Redact || r.entry.Action == guardrail.Mask) {
 			return errors.New("strict routes cannot redact or mask")
 		}
 		if r.definition.TimeoutMS > deadlineMS {
@@ -206,13 +206,13 @@ func (e *Engine) ValidateStream(window int) error {
 }
 
 func (r compiledEntry) streamConflict(window int) bool {
-	if !r.enforcesUnavailable() || r.entry.Phase == guardrailpolicy.OutputStream && r.definition.Type == "builtin.tools" {
+	if !r.enforcesUnavailable() || r.entry.Phase == guardrail.OutputStream && r.definition.Type == "builtin.tools" {
 		return false
 	}
-	if r.entry.Phase == guardrailpolicy.Output {
+	if r.entry.Phase == guardrail.Output {
 		return true
 	}
-	if r.entry.Phase != guardrailpolicy.OutputStream {
+	if r.entry.Phase != guardrail.OutputStream {
 		return false
 	}
 	width := r.detector.width()
@@ -292,9 +292,9 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 		if r.entry.Phase != request.Phase {
 			continue
 		}
-		ev := guardrailpolicy.Evidence{GuardrailID: r.definition.GuardrailID, Revision: r.definition.ID, Phase: request.Phase, Action: r.entry.Action, Outcome: guardrailpolicy.Passed}
+		ev := guardrail.Evidence{GuardrailID: r.definition.GuardrailID, Revision: r.definition.ID, Phase: request.Phase, Action: r.entry.Action, Outcome: guardrail.Passed}
 		if request.InternalModel && r.kind.model {
-			ev.Outcome = guardrailpolicy.Skipped
+			ev.Outcome = guardrail.Skipped
 			result.Decisions = append(result.Decisions, ev)
 			continue
 		}
@@ -312,7 +312,7 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 			})
 			if len(evaluation.Segments) == 0 {
 				cancel()
-				ev.Outcome = guardrailpolicy.Skipped
+				ev.Outcome = guardrail.Skipped
 				result.Decisions = append(result.Decisions, ev)
 				continue
 			}
@@ -328,12 +328,12 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 			err = validateVerdict(verdict, evaluation.Segments)
 		}
 		if err != nil {
-			ev.Outcome = guardrailpolicy.FailedOpen
-			if r.definition.OnError == guardrailpolicy.FailClosed && !r.entry.Monitor {
-				ev.Outcome = guardrailpolicy.FailedClosed
+			ev.Outcome = guardrail.FailedOpen
+			if r.definition.OnError == guardrail.FailClosed && !r.entry.Monitor {
+				ev.Outcome = guardrail.FailedClosed
 			}
 		} else {
-			if len(verdict.pendingWords) > 0 && !r.entry.Monitor && r.entry.Action != guardrailpolicy.Annotate {
+			if len(verdict.pendingWords) > 0 && !r.entry.Monitor && r.entry.Action != guardrail.Annotate {
 				if result.pendingWords == nil {
 					result.pendingWords = map[string]bool{}
 				}
@@ -357,8 +357,8 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 	return result, nil
 }
 
-func blocks(outcome guardrailpolicy.Outcome) bool {
-	return outcome == guardrailpolicy.Blocked || outcome == guardrailpolicy.FailedClosed
+func blocks(outcome guardrail.Outcome) bool {
+	return outcome == guardrail.Blocked || outcome == guardrail.FailedClosed
 }
 
 func validateVerdict(v Verdict, segments []Segment) error {
@@ -366,7 +366,7 @@ func validateVerdict(v Verdict, segments []Segment) error {
 		return errEvaluation
 	}
 	for _, c := range v.categories {
-		if !guardrailpolicy.ValidCategory(c) {
+		if !guardrail.ValidCategory(c) {
 			return errEvaluation
 		}
 	}
@@ -395,7 +395,7 @@ func validateVerdict(v Verdict, segments []Segment) error {
 	return nil
 }
 
-func transform(segments []Segment, edits []Redaction, action guardrailpolicy.Action, masks *Masking) error {
+func transform(segments []Segment, edits []Redaction, action guardrail.Action, masks *Masking) error {
 	edits = slices.Clone(edits)
 	sort.SliceStable(edits, func(i, j int) bool { return edits[i].Start > edits[j].Start })
 	for i := range segments {
@@ -405,7 +405,7 @@ func transform(segments []Segment, edits []Redaction, action guardrailpolicy.Act
 				continue
 			}
 			replacement := r.Replacement
-			if action == guardrailpolicy.Mask {
+			if action == guardrail.Mask {
 				if masks == nil {
 					return errEvaluation
 				}
@@ -425,17 +425,17 @@ func transform(segments []Segment, edits []Redaction, action guardrailpolicy.Act
 	return nil
 }
 
-func (r compiledEntry) applyFlagged(result Result, request Evaluation, verdict Verdict, masks *Masking) (Result, guardrailpolicy.Outcome) {
+func (r compiledEntry) applyFlagged(result Result, request Evaluation, verdict Verdict, masks *Masking) (Result, guardrail.Outcome) {
 	switch {
 	case r.entry.Monitor:
-		return result, guardrailpolicy.Monitored
-	case r.entry.Action == guardrailpolicy.Annotate:
-		return result, guardrailpolicy.Annotated
-	case r.entry.Action == guardrailpolicy.Block:
-		return result, guardrailpolicy.Blocked
+		return result, guardrail.Monitored
+	case r.entry.Action == guardrail.Annotate:
+		return result, guardrail.Annotated
+	case r.entry.Action == guardrail.Block:
+		return result, guardrail.Blocked
 	}
 	if len(verdict.Redactions()) == 0 {
-		return result, guardrailpolicy.FailedClosed
+		return result, guardrail.FailedClosed
 	}
 	firstRecovery := len(result.Recovery)
 	originals := func() []Segment {
@@ -454,7 +454,7 @@ func (r compiledEntry) applyFlagged(result Result, request Evaluation, verdict V
 		result.Segments = slices.Clone(result.Segments)
 	}
 	if err := transform(result.Segments, verdict.Redactions(), r.entry.Action, masks); err != nil {
-		return result, guardrailpolicy.FailedClosed
+		return result, guardrail.FailedClosed
 	}
 	result.Recovery = slices.Concat(result.Recovery, originals)
 	if len(originals) > 0 {
@@ -474,8 +474,8 @@ func (r compiledEntry) applyFlagged(result Result, request Evaluation, verdict V
 		})
 	}
 	result.Changed = true
-	if r.entry.Action == guardrailpolicy.Mask {
-		return result, guardrailpolicy.Masked
+	if r.entry.Action == guardrail.Mask {
+		return result, guardrail.Masked
 	}
-	return result, guardrailpolicy.Redacted
+	return result, guardrail.Redacted
 }

@@ -9,9 +9,9 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/export/destination"
-	"github.com/tyk-swe/olp/internal/management/contract"
 )
 
 const datasetsSQL = `SELECT jsonb_build_object('charge_date',fd.charge_date::text,'revision',fd.revision,

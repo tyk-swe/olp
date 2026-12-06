@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -196,7 +196,7 @@ func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route
 		return nil, nil, fault.InvalidRequest("unsupported_parameter", err.Error(), nil)
 	}
 	meta, _ := json.Marshal(fields)
-	version := retainedapi.Revision
+	version := retained.Revision
 	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.KeyID(), RouteSlug: route.Slug, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
 	if q.parent != nil {
 		candidate.ParentID = &q.parent.UUID

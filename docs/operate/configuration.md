@@ -70,7 +70,7 @@ Credential secrets use mounted files. Database and Valkey URLs can be supplied i
 
 ### External secret and ambient variables
 
-When resolving external secrets or workload-identity wrapped master keys from HashiCorp Vault (`internal/platform/secretstore/vault.go`), OLP reads four dedicated environment variables rather than storing Vault access tokens in database references.
+When resolving external secrets or workload-identity wrapped master keys from HashiCorp Vault (`internal/platform/secrets/store/vault.go`), OLP reads four dedicated environment variables rather than storing Vault access tokens in database references.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -242,7 +242,7 @@ Without `OLP_MASTER_KEY_FILE`, each mounted connector serves the published defau
 
 ## Installation settings
 
-Runtime installation policies stored in PostgreSQL are managed through `GET /api/v1/settings`, `GET /api/v1/settings/{key}`, and `PUT /api/v1/settings/{key}` (`internal/settings/settings.go`). Updates require `If-Match` with the current `ETag`, an `Idempotency-Key`, and `settings` authority (plus extra authority for authentication controls noted below), and record a `setting.update` audit event.
+Runtime installation policies stored in PostgreSQL are managed through `GET /api/v1/settings`, `GET /api/v1/settings/{key}`, and `PUT /api/v1/settings/{key}` (`internal/projects/settings/settings.go`). Updates require `If-Match` with the current `ETag`, an `Idempotency-Key`, and `settings` authority (plus extra authority for authentication controls noted below), and record a `setting.update` audit event.
 
 | Key | Default | Allowed values and behavior |
 | --- | --- | --- |

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/codemode/codeplans"
-	"github.com/tyk-swe/olp/internal/codemode/codexauth"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -37,43 +37,43 @@ func liveLanes() []liveLane {
 	messages := map[string]string{"Anthropic-Version": "2023-06-01"}
 	return []liveLane{
 		{client: laneClient{name: "codex", binary: "codex", userAgent: "codex_cli_rs (qualification live)"},
-			adapter: "codex", profile: codexauth.ProfileID, manifest: codexauth.Manifest,
+			adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest,
 			keyEnv: "OLP_LIVE_CODEX_AUTH_JSON", modelEnv: "OLP_LIVE_CODEX_MODEL", secondKeyEnv: "OLP_LIVE_CODEX_AUTH_JSON_2",
 			path: "responses", protocol: "responses"},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "zai_coding", profile: codeplans.ZAIProfile, manifest: codeplans.ZAIManifest,
+			adapter: "zai_coding", profile: plans.ZAIProfile, manifest: plans.ZAIManifest,
 			keyEnv: "OLP_LIVE_GLM_GLOBAL_KEY", modelEnv: "OLP_LIVE_GLM_GLOBAL_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "zai_coding", profile: codeplans.BigModelProfile, manifest: codeplans.ZAIManifest,
+			adapter: "zai_coding", profile: plans.BigModelProfile, manifest: plans.ZAIManifest,
 			keyEnv: "OLP_LIVE_GLM_CN_KEY", modelEnv: "OLP_LIVE_GLM_CN_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "minimax_plan", profile: codeplans.MiniMaxProfile, manifest: codeplans.MiniMaxManifest,
+			adapter: "minimax_plan", profile: plans.MiniMaxProfile, manifest: plans.MiniMaxManifest,
 			keyEnv: "OLP_LIVE_MINIMAX_GLOBAL_KEY", modelEnv: "OLP_LIVE_MINIMAX_GLOBAL_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "minimax_plan", profile: codeplans.MiniMaxCNProfile, manifest: codeplans.MiniMaxManifest,
+			adapter: "minimax_plan", profile: plans.MiniMaxCNProfile, manifest: plans.MiniMaxManifest,
 			keyEnv: "OLP_LIVE_MINIMAX_CN_KEY", modelEnv: "OLP_LIVE_MINIMAX_CN_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "kimi_code", profile: codeplans.KimiProfile, manifest: codeplans.KimiManifest,
+			adapter: "kimi_code", profile: plans.KimiProfile, manifest: plans.KimiManifest,
 			keyEnv: "OLP_LIVE_KIMI_GLOBAL_KEY", modelEnv: "OLP_LIVE_KIMI_GLOBAL_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "kimi_code", profile: codeplans.KimiCNProfile, manifest: codeplans.KimiManifest,
+			adapter: "kimi_code", profile: plans.KimiCNProfile, manifest: plans.KimiManifest,
 			keyEnv: "OLP_LIVE_KIMI_CN_KEY", modelEnv: "OLP_LIVE_KIMI_CN_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "qwen_token_plan", profile: codeplans.QwenTokenPlanProfile, manifest: codeplans.QwenTokenPlanManifest,
+			adapter: "qwen_token_plan", profile: plans.QwenTokenPlanProfile, manifest: plans.QwenTokenPlanManifest,
 			keyEnv: "OLP_LIVE_QWEN_GLOBAL_KEY", modelEnv: "OLP_LIVE_QWEN_GLOBAL_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "claude-code", binary: "claude", userAgent: "claude-cli (qualification live)"},
-			adapter: "qwen_token_plan", profile: codeplans.QwenTokenPlanCNProfile, manifest: codeplans.QwenTokenPlanManifest,
+			adapter: "qwen_token_plan", profile: plans.QwenTokenPlanCNProfile, manifest: plans.QwenTokenPlanManifest,
 			keyEnv: "OLP_LIVE_QWEN_CN_KEY", modelEnv: "OLP_LIVE_QWEN_CN_MODEL",
 			path: "v1/messages", protocol: "messages", headers: messages},
 		{client: laneClient{name: "opencode", binary: "opencode", userAgent: "opencode (qualification live)"},
-			adapter: "opencode_go", profile: codeplans.OpenCodeGoProfile, manifest: codeplans.OpenCodeGoManifest,
+			adapter: "opencode_go", profile: plans.OpenCodeGoProfile, manifest: plans.OpenCodeGoManifest,
 			keyEnv: "OLP_LIVE_OPENCODE_GO_KEY", modelEnv: "OLP_LIVE_OPENCODE_GO_MODEL",
 			path: "v1/chat/completions", protocol: "chat"},
 	}
@@ -168,12 +168,12 @@ func (w *reportWriter) emitClaims(t *testing.T, claims claimsSummary) {
 
 func (l liveLane) seedSpec(secret string, now time.Time) (laneSeed, error) {
 	if l.adapter != "codex" {
-		if !codeplans.ValidKey(secret) {
+		if !plans.ValidKey(secret) {
 			return laneSeed{}, fmt.Errorf("env %s does not hold a plausible vendor key", l.keyEnv)
 		}
-		return laneSeed{adapter: l.adapter, profile: l.profile, manifest: l.manifest, token: secret, principal: codeplans.Principal(l.profile, secret), facts: map[string]string{}}, nil
+		return laneSeed{adapter: l.adapter, profile: l.profile, manifest: l.manifest, token: secret, principal: plans.Principal(l.profile, secret), facts: map[string]string{}}, nil
 	}
-	if _, err := codexauth.ParseCredentialImport(secret, now); err != nil {
+	if _, err := codex.ParseCredentialImport(secret, now); err != nil {
 		return laneSeed{}, fmt.Errorf("env %s does not hold a supported Codex auth.json document", l.keyEnv)
 	}
 	var document struct {
@@ -184,7 +184,7 @@ func (l liveLane) seedSpec(secret string, now time.Time) (laneSeed, error) {
 	if err := json.Unmarshal([]byte(secret), &document); err != nil || document.Tokens.AccessToken == "" {
 		return laneSeed{}, fmt.Errorf("env %s does not hold a supported Codex auth.json document", l.keyEnv)
 	}
-	identity, err := codexauth.TokenIdentity(document.Tokens.AccessToken, now)
+	identity, err := codex.TokenIdentity(document.Tokens.AccessToken, now)
 	if err != nil {
 		return laneSeed{}, fmt.Errorf("env %s access token identity is unusable or expired", l.keyEnv)
 	}

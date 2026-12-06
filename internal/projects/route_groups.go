@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
@@ -36,7 +36,7 @@ func (s *Server) projectRouteGroups(r *http.Request, p authz.Principal) (httpkit
 	if err = p.Project(&id, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
-	var groups keyauthority.RouteGroups
+	var groups authority.RouteGroups
 	var etag string
 	if err = s.access.Pool.QueryRow(r.Context(), "SELECT route_groups,etag::text FROM olp.projects WHERE id=$1", id).Scan(&groups, &etag); err != nil {
 		return httpkit.Reply{}, err
@@ -50,7 +50,7 @@ func (s *Server) putProjectRouteGroups(r *http.Request, _ authz.Principal) (http
 		return httpkit.Reply{}, err
 	}
 	var input struct {
-		Groups keyauthority.RouteGroups `json:"groups"`
+		Groups authority.RouteGroups `json:"groups"`
 	}
 	if err = httpwire.DecodeUnique(r, &input, 64<<10); err != nil {
 		return httpkit.Reply{}, err

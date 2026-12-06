@@ -11,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
@@ -256,7 +256,7 @@ func scanWorkerStale(row pgx.Row) (notificationSignal, error) {
 	if err != nil || seconds.IsNegative() {
 		return notificationSignal{}, errors.New("invalid worker age signal")
 	}
-	known, recognized := workerhealth.Parse(task)
+	known, recognized := worker.Parse(task)
 	staleAfter := known.StaleAfter()
 	reading := observation(recognized, seconds.Cmp(decimal.NewFromInt(staleAfter)) > 0)
 	subject := task

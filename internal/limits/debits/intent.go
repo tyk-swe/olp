@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
-	"github.com/tyk-swe/olp/internal/domain/toolidentity"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
+
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
@@ -94,7 +94,7 @@ func (a Affinity) valid() bool {
 	optional := []string{a.RouteRevisionID, a.ProviderID, a.ProviderRevisionID, a.TargetID, a.SlotID, a.CredentialID, a.PricingRevisionID, a.RateCardRevisionID}
 	return ids.Valid(a.ReleaseID) && ids.Valid(a.RevisionID) && !slices.ContainsFunc(optional, invalidOptionalID) &&
 		digestText(a.InputDigest) && digestText(a.TranscriptDigest) &&
-		(a.ToolAlias == "" || toolidentity.ValidAlias(a.ToolAlias))
+		(a.ToolAlias == "" || ids.ValidToolAlias(a.ToolAlias))
 }
 
 func invalidOptionalID(id string) bool { return !optionalID(id) }
@@ -103,7 +103,7 @@ func (i Intent) validate() error {
 	identified := ids.Valid(i.ID) && ids.Valid(i.APIKeyID) && ids.Valid(i.ClaimID) &&
 		optionalID(i.ProjectID) && optionalID(i.RunID) && optionalID(i.StepID) &&
 		(!i.Kind.priced() || i.ProjectID != "") && (i.RunID == "") == (i.StepID == "")
-	bounded := i.Kind.valid() && pricingpolicy.ValidCurrency(i.Currency) &&
+	bounded := i.Kind.valid() && pricing.ValidCurrency(i.Currency) &&
 		validAmount(i.CostBound) && validAmount(i.ChargeBound) && !i.PreparedUntil.IsZero()
 	if !identified || !bounded || !i.Affinity.valid() {
 		return ErrConflict

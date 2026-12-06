@@ -13,9 +13,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -234,11 +234,11 @@ func approvalFrames(pause *Pause, maxEvent, maxResponse int) ([]byte, error) {
 				Item        ApprovalItem `json:"item"`
 			}{Type: kind, Sequence: sequence, OutputIndex: index, Item: item})
 			if err != nil || len(payload) > maxEvent {
-				return nil, providerinvoke.ErrResponseTooLarge
+				return nil, invoke.ErrResponseTooLarge
 			}
 			frame := sse.Frame{Event: &kind, Data: string(payload)}.Encode()
 			if output.Len()+len(frame) > maxResponse {
-				return nil, providerinvoke.ErrResponseTooLarge
+				return nil, invoke.ErrResponseTooLarge
 			}
 			output.Write(frame)
 			sequence++
@@ -251,11 +251,11 @@ func approvalFrames(pause *Pause, maxEvent, maxResponse int) ([]byte, error) {
 		Response *Pause `json:"response"`
 	}{Type: kind, Sequence: sequence, Response: pause})
 	if err != nil || len(payload) > maxEvent {
-		return nil, providerinvoke.ErrResponseTooLarge
+		return nil, invoke.ErrResponseTooLarge
 	}
 	frame := sse.Frame{Event: &kind, Data: string(payload)}.Encode()
 	if output.Len()+len(frame) > maxResponse {
-		return nil, providerinvoke.ErrResponseTooLarge
+		return nil, invoke.ErrResponseTooLarge
 	}
 	output.Write(frame)
 	return output.Bytes(), nil
@@ -375,7 +375,7 @@ func pauseEvents(family wire.Format, model, id string, pause *Pause, now time.Ti
 		data, err := json.Marshal(pauseGeminiEvent{Candidates: []pauseGeminiCandidate{{Content: pauseGeminiContent{Role: "model", Parts: []json.RawMessage{}}, FinishReason: "STOP"}}, Approval: pause})
 		return []pauseSSEEvent{{data: data}}, err
 	default:
-		return nil, providerinvoke.ErrResponseTooLarge
+		return nil, invoke.ErrResponseTooLarge
 	}
 }
 
@@ -385,12 +385,12 @@ func workflowPauseFrames(family wire.Format, model, id string, pause *Pause, max
 	}
 	events, err := pauseEvents(family, model, id, pause, now)
 	if err != nil {
-		return nil, providerinvoke.ErrResponseTooLarge
+		return nil, invoke.ErrResponseTooLarge
 	}
 	var output bytes.Buffer
 	for _, event := range events {
 		if len(event.data) > maxEvent {
-			return nil, providerinvoke.ErrResponseTooLarge
+			return nil, invoke.ErrResponseTooLarge
 		}
 		frame := sse.Frame{Data: string(event.data)}
 		if event.name != "" {
@@ -398,7 +398,7 @@ func workflowPauseFrames(family wire.Format, model, id string, pause *Pause, max
 		}
 		encoded := frame.Encode()
 		if output.Len()+len(encoded) > maxResponse {
-			return nil, providerinvoke.ErrResponseTooLarge
+			return nil, invoke.ErrResponseTooLarge
 		}
 		output.Write(encoded)
 	}

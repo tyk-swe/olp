@@ -13,7 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/publishedprompt"
+	"github.com/tyk-swe/olp/internal/gateway/prompts"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -181,13 +181,13 @@ func (in *request) parse(operation, mode string, run *kernel.MemberGeneration) (
 		}
 		if operation == "generation" {
 			if family == wire.Chat {
-				if !publishedprompt.Referenced(doc, wire.Chat) {
-					if publishedprompt.Referenced(doc, wire.Responses) {
+				if !prompts.Referenced(doc, wire.Chat) {
+					if prompts.Referenced(doc, wire.Responses) {
 						family = wire.Responses
 					}
 				}
 			}
-			if publishedprompt.Referenced(doc, family) {
+			if prompts.Referenced(doc, family) {
 				bindings := []oif.Change{}
 				if family == wire.Gemini || family == wire.GeminiStream {
 					for _, name := range []string{"model", "stream"} {

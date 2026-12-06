@@ -3,11 +3,11 @@ package release
 import (
 	"context"
 
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/workload"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 )
 
-func (m *Manager) VerifyEntraUser(ctx context.Context, raw string, expected keyauthority.Authority, issuer, audience string) (workload.UserAssertion, error) {
+func (m *Manager) VerifyEntraUser(ctx context.Context, raw string, expected authority.Authority, issuer, audience string) (workload.UserAssertion, error) {
 	if ctx.Err() != nil || expected.WorkloadIssuerID == nil || expected.EndUserDigest == "" {
 		return workload.UserAssertion{}, ErrInvalidKey
 	}

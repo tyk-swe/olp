@@ -6,16 +6,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/codesessions"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func validateCodePublicationRoute(ctx context.Context, tx pgx.Tx, route codemode.Route) error {
+func validateCodePublicationRoute(ctx context.Context, tx pgx.Tx, route code.Route) error {
 	if err := route.ValidateAliases(); err != nil {
 		return problem.Invalid("aliases", err.Error())
 	}
@@ -26,7 +26,7 @@ func validateCodePublicationRoute(ctx context.Context, tx pgx.Tx, route codemode
 		return problem.Invalid("tools", err.Error())
 	}
 	if route.Tools != nil {
-		if _, err := codesessions.ResearchAccount(ctx, tx, route); err != nil {
+		if _, err := sessions.ResearchAccount(ctx, tx, route); err != nil {
 			return err
 		}
 	}
@@ -50,7 +50,7 @@ func validateCodePublicationRoute(ctx context.Context, tx pgx.Tx, route codemode
 	return nil
 }
 
-func resolvePublishedPaidConnections(ctx context.Context, tx pgx.Tx, route codemode.Route, frozenPaid map[string]routing.Provider) ([]byte, error) {
+func resolvePublishedPaidConnections(ctx context.Context, tx pgx.Tx, route code.Route, frozenPaid map[string]routing.Provider) ([]byte, error) {
 	paidProviders, err := CodePaidProviders(ctx, tx, route)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func resolvePublishedPaidConnections(ctx context.Context, tx pgx.Tx, route codem
 	return json.Marshal(paidProviders)
 }
 
-func resolvePublishedPoolConnections(ctx context.Context, tx pgx.Tx, poolID string, frozen map[string]connection.Configuration) ([]byte, []codemode.Adapter, error) {
+func resolvePublishedPoolConnections(ctx context.Context, tx pgx.Tx, poolID string, frozen map[string]connection.Configuration) ([]byte, []code.Adapter, error) {
 	connections, adapters, err := codePublication(ctx, tx, poolID)
 	if err != nil {
 		return nil, nil, err
@@ -91,7 +91,7 @@ func resolvePublishedPoolConnections(ctx context.Context, tx pgx.Tx, poolID stri
 		if _, ok := current[provider]; !ok {
 			return nil, nil, problem.Invalid("connections", "Frozen providers must match the publication pool.")
 		}
-		if _, ok := codeadapter.ForConnection(cfg.Kind, cfg.AuthMode, cfg.ProfileID); !ok {
+		if _, ok := adapter.ForConnection(cfg.Kind, cfg.AuthMode, cfg.ProfileID); !ok {
 			return nil, nil, problem.Invalid("connections", "Frozen connections must support a coding adapter.")
 		}
 	}

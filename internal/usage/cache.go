@@ -4,7 +4,7 @@ import (
 	"errors"
 	"math"
 
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 )
 
 // CacheEvidence contains no content; budget debits remain separate from billing.
@@ -32,7 +32,7 @@ func (e *CacheEvidence) Validate() error {
 		if v == "" {
 			continue
 		}
-		if !pricingpolicy.ValidAmount(v) {
+		if !pricing.ValidAmount(v) {
 			return errors.New("invalid cache amount")
 		}
 	}

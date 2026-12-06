@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
@@ -140,7 +140,7 @@ func (s *scimService) storeMapping(ctx context.Context, tx pgx.Tx, p authz.Princ
 	if err := p.Authorize(authz.Access); err != nil {
 		return err
 	}
-	if textfield.Validate("name", name, 100) != nil {
+	if problem.ValidateText("name", name, 100) != nil {
 		return problem.Invalid("scim_group_mappings", "Choose a nonempty group name up to 100 characters.")
 	}
 	var id string

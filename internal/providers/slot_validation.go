@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
 
@@ -22,7 +22,7 @@ type slotValidationInput struct {
 type slotValidationSnapshot struct {
 	slotValidationInput
 	credential []byte
-	reference  *secretstore.Reference
+	reference  *store.Reference
 }
 
 func (s *slotService) prepareSlotValidation(ctx context.Context, p authz.Principal, id, slotID string) (slotValidationInput, []byte, error) {
@@ -47,7 +47,7 @@ func (s *slotService) prepareSlotValidation(ctx context.Context, p authz.Princip
 			return slotValidationSnapshot{}, err
 		}
 		var local []byte
-		var ref *secretstore.Reference
+		var ref *store.Reference
 		if cfg := current.Connection.Document(); cfg.CredentialRequired() {
 			if slot.CredentialID == nil {
 				return slotValidationSnapshot{}, problem.Fail(422, "credential_required", "This slot has no credential to validate.")

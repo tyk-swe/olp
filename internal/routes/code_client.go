@@ -6,11 +6,11 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/codesessions"
+	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/codeclient"
+	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/client"
 )
 
 // CodeClientConfiguration returns configuration for the latest publication.
@@ -33,11 +33,11 @@ func (s *Server) CodeClientConfiguration(r *http.Request, p authz.Principal) (ht
 	if len(document) == 0 {
 		return httpkit.Reply{}, problem.Fail(409, "code_route_unpublished", "Publish an enabled code-mode route first.")
 	}
-	var route codemode.Route
+	var route code.Route
 	if err = json.Unmarshal(document, &route); err != nil {
 		return httpkit.Reply{}, err
 	}
-	offers, err := codesessions.Offers(r.Context(), s.Access.Pool, revision)
+	offers, err := sessions.Offers(r.Context(), s.Access.Pool, revision)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -45,7 +45,7 @@ func (s *Server) CodeClientConfiguration(r *http.Request, p authz.Principal) (ht
 		return httpkit.Reply{}, problem.Fail(409, "code_route_unserved", "No eligible target serves this published code route.")
 	}
 	query := r.URL.Query()
-	config, err := codeclient.Generate(route, offers, codeclient.Request{GatewayURL: query.Get("gateway_url"), Client: query.Get("client"), Platform: query.Get("platform"), Model: query.Get("model"), PlanModel: query.Get("plan_model"), SmallModel: query.Get("small_model")})
+	config, err := client.Generate(route, offers, client.Request{GatewayURL: query.Get("gateway_url"), Client: query.Get("client"), Platform: query.Get("platform"), Model: query.Get("model"), PlanModel: query.Get("plan_model"), SmallModel: query.Get("small_model")})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
+	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
@@ -108,8 +108,8 @@ func (s *Store) ObserveInteraction(ctx context.Context, owner, localID, status s
 		if err != nil {
 			return ingest.Persisted{}, err
 		}
-		terminal := geminilifecycle.InteractionTurnFinished(status)
-		currentTerminal := geminilifecycle.InteractionTurnFinished(current)
+		terminal := gemini.InteractionTurnFinished(status)
+		currentTerminal := gemini.InteractionTurnFinished(current)
 		nextState := status
 		if currentTerminal {
 			nextState = current
@@ -161,5 +161,5 @@ func (s *Store) DeleteInteractionContract(ctx context.Context, owner, localID st
 }
 
 func interactionState(status string) bool {
-	return status == "created" || status == StateDeleted || geminilifecycle.ValidInteractionStatus(status)
+	return status == "created" || status == StateDeleted || gemini.ValidInteractionStatus(status)
 }

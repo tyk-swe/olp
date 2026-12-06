@@ -3,7 +3,7 @@ package pricing
 import (
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/management/contract"
+	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 func TestExplicitProviderDiscountOverridesKindDiscount(t *testing.T) {

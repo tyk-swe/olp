@@ -7,18 +7,18 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/apikeys"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	guardrailattachment "github.com/tyk-swe/olp/internal/guardrails/attachment"
 	policystore "github.com/tyk-swe/olp/internal/guardrails/policy"
+	apikeys "github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/platform/database"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/agents/publications"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/project"
@@ -196,7 +196,7 @@ func applyAttachment(ctx context.Context, tx pgx.Tx, p authz.Principal, director
 	case draft:
 		return guardrailattachment.Stage(ctx, tx, p.UserID(), t.id, revision, a.Order)
 	case published:
-		placed := guardrails.Attachment{Scope: guardrailpolicy.Scope(describe(a.Scope).kind), ScopeID: guardrails.ProjectOf(t.id), PolicyRevisionID: revision, Order: a.Order}
+		placed := guardrails.Attachment{Scope: guardrail.Scope(describe(a.Scope).kind), ScopeID: guardrails.ProjectOf(t.id), PolicyRevisionID: revision, Order: a.Order}
 		if err := guardrailattachment.Authorize(ctx, tx, p, placed, authz.Change); err != nil {
 			return err
 		}

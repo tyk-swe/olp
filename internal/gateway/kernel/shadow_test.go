@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -56,7 +56,7 @@ func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 		route.Targets[1].Shadow = &routing.Shadow{SampleRate: 1}
 		s.Routes[routeSlug] = route
 	})
-	installTestGuardrail(t, h, guardrailpolicy.Input, guardrailpolicy.Redact, "builtin.pii", `{"categories":["pii.email"]}`)
+	installTestGuardrail(t, h, guardrail.Input, guardrail.Redact, "builtin.pii", `{"categories":["pii.email"]}`)
 	const marker = "sample@example.com"
 	for slot, model := range map[string]string{"a": modelA, "b": modelB} {
 		h.mock.set(slot, func(w http.ResponseWriter, r *http.Request) {

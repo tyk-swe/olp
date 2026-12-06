@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/retrieval"
+	"github.com/tyk-swe/olp/internal/resources/retrieval"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 

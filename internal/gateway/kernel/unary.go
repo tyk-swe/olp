@@ -6,15 +6,15 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/routing"
 
-	"github.com/tyk-swe/olp/internal/contracts/unary"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
 	"github.com/tyk-swe/olp/internal/domain/operations"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -90,7 +90,7 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 	// parser that takes any other request cannot read their bodies, so an
 	// unknown or transformed route is refused here with its own error.
 	nativeOnly := family == wire.GeminiEmbeddings || family == wire.GeminiEmbeddingsBatch
-	serving := operationregistry.PolicyFor(family.Operation()).TransformedUnary
+	serving := registry.PolicyFor(family.Operation()).TransformedUnary
 	if !explicit && !nativeOnly && !serving && (!exists || !route.Fidelity.Strict()) {
 		return false, nil
 	}
@@ -101,7 +101,7 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 	if !x.Strict() && !serving {
 		return true, operations.Error("target_capability", "/route", "strict_native_operation", "Registered native operation endpoints require a strict route.")
 	}
-	codec, ok := operationregistry.Lookup(dialect)
+	codec, ok := registry.Lookup(dialect)
 	if !ok {
 		return true, operations.Error("target_capability", "/dialect", "registered_dialect", "The native dialect is not registered.")
 	}
@@ -163,8 +163,8 @@ func (x *Call) buildUnary(targetID string) (unaryAdmission, error) {
 	}, nil
 }
 
-func (x *Call) prepareOperationGuardrails(plan *unary.Plan) ([]guardrailpolicy.Evidence, error) {
-	if !x.guard.engine.HasPhase(guardrailpolicy.Input) && !x.guard.engine.HasPhase(guardrailpolicy.InputParallel) {
+func (x *Call) prepareOperationGuardrails(plan *unary.Plan) ([]guardrail.Evidence, error) {
+	if !x.guard.engine.HasPhase(guardrail.Input) && !x.guard.engine.HasPhase(guardrail.InputParallel) {
 		return nil, nil
 	}
 	texts, err := plan.GuardrailInput()
@@ -173,11 +173,11 @@ func (x *Call) prepareOperationGuardrails(plan *unary.Plan) ([]guardrailpolicy.E
 		x.guard.record(evidence)
 		return evidence, failure
 	}
-	result, unavailable := x.guard.engine.Unavailable(guardrailpolicy.Input)
+	result, unavailable := x.guard.engine.Unavailable(guardrail.Input)
 	x.guard.record(result.Decisions)
-	parallel, parallelErr := x.guard.engine.Unavailable(guardrailpolicy.InputParallel)
+	parallel, parallelErr := x.guard.engine.Unavailable(guardrail.InputParallel)
 	x.guard.record(parallel.Decisions)
-	evidence := guardrailpolicy.MergeEvidence(result.Decisions, parallel.Decisions)
+	evidence := guardrail.MergeEvidence(result.Decisions, parallel.Decisions)
 	if unavailable != nil {
 		return evidence, unavailable
 	}
@@ -209,18 +209,18 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 	}
 	budgetRoute := *x.Route
 	budgetRoute.CallerCostExempt = x.callerCostExempt()
-	if !operationregistry.PolicyFor(x.OperationName()).BoundedWork {
+	if !registry.PolicyFor(x.OperationName()).BoundedWork {
 		if err := UnboundedWorkLimits(x.AdmissionAuthority(x.authority), nil, nil, &budgetRoute, x.limitRoute()); err != nil {
 			return err
 		}
 	}
 	session := s.planning(x, unaryPlanning, x.Route, x.OperationName(), x.surfaceName(), "unary")
-	session.unbounded = !operationregistry.PolicyFor(x.OperationName()).BoundedWork
+	session.unbounded = !registry.PolicyFor(x.OperationName()).BoundedWork
 	options := s.selectionOptions(ctx, x)
 	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		// Decisions does not expose a provider-enforced output bound. An input
 		// estimate alone cannot enforce a token or spend cap on this request.
-		if !operationregistry.PolicyFor(x.OperationName()).BoundedWork {
+		if !registry.PolicyFor(x.OperationName()).BoundedWork {
 			if _, _, limited := p.SharedTokenQuotaFor(t.ProviderModel); limited {
 				session.semantic = unboundedWorkBudget()
 				return nil, session.semantic

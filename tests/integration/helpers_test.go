@@ -17,10 +17,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/gateway/traceingest"
-	"github.com/tyk-swe/olp/internal/grants"
+	"github.com/tyk-swe/olp/internal/gateway/traces"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
@@ -132,7 +132,7 @@ func mustExec(t *testing.T, pool *pgxpool.Pool, query string, args ...any) {
 }
 
 func maintenancePurges() retention.Purges {
-	return retention.Purges{Enrollments: grants.PurgeExpiredEnrollments, TraceSpans: traceingest.PurgeExpiredSpans}
+	return retention.Purges{Enrollments: grants.PurgeExpiredEnrollments, TraceSpans: traces.PurgeExpiredSpans}
 }
 
 func placeholderSecret(t *testing.T, pool *pgxpool.Pool, purpose secrets.SealPurpose) string {

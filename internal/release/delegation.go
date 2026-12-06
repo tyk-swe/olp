@@ -12,8 +12,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -34,7 +34,7 @@ type DelegationGrant struct {
 	DelegationPairDigest string    `json:"delegation_pair_digest"`
 }
 
-func (m *Manager) CreateDelegation(ctx context.Context, agent, key keyauthority.Authority, bounds DelegationBounds) (DelegationGrant, error) {
+func (m *Manager) CreateDelegation(ctx context.Context, agent, key authority.Authority, bounds DelegationBounds) (DelegationGrant, error) {
 	if !agent.AgentPrincipal || agent.WorkloadIssuerID == nil || key.WorkloadIssuerID != nil || agent.ProjectID == nil || key.ProjectID == nil || *agent.ProjectID != *key.ProjectID || !slices.Contains(key.Policy.Scopes, "delegate") {
 		return DelegationGrant{}, problem.Forbidden()
 	}
@@ -78,7 +78,7 @@ func validDelegationBounds(bounds DelegationBounds) bool {
 		return false
 	}
 	for index, route := range bounds.AllowedRoutes {
-		if !routeidentity.ValidSlug(route) || slices.Contains(bounds.AllowedRoutes[:index], route) {
+		if !ids.ValidRouteSlug(route) || slices.Contains(bounds.AllowedRoutes[:index], route) {
 			return false
 		}
 	}
@@ -95,11 +95,11 @@ func validDelegationBounds(bounds DelegationBounds) bool {
 	return true
 }
 
-func (m *Manager) AuthenticateDelegation(ctx context.Context, token, assertion string) (*keyauthority.Authority, error) {
+func (m *Manager) AuthenticateDelegation(ctx context.Context, token, assertion string) (*authority.Authority, error) {
 	return m.authenticateDelegation(ctx, token, assertion, false)
 }
 
-func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent keyauthority.Authority, consent string, bounds DelegationBounds) (DelegationGrant, error) {
+func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent authority.Authority, consent string, bounds DelegationBounds) (DelegationGrant, error) {
 	if !validDelegationBounds(bounds) {
 		return DelegationGrant{}, ErrDelegationBounds
 	}
@@ -165,11 +165,11 @@ func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent keyauthority.
 	return DelegationGrant{Token: token, ExpiresAt: expires, DelegationPairDigest: pair}, nil
 }
 
-func (m *Manager) ReauthenticateDelegation(ctx context.Context, token, assertion string) (*keyauthority.Authority, error) {
+func (m *Manager) ReauthenticateDelegation(ctx context.Context, token, assertion string) (*authority.Authority, error) {
 	return m.authenticateDelegation(ctx, token, assertion, true)
 }
 
-func delegatingAgentRefusal(agent *keyauthority.Authority, now time.Time) error {
+func delegatingAgentRefusal(agent *authority.Authority, now time.Time) error {
 	if agent == nil || !agent.AgentPrincipal || agent.WorkloadIssuerID == nil || agent.ProjectID == nil || agent.RevokedAt != nil || agent.ExpiresAt == nil || !agent.ExpiresAt.After(now) {
 		return ErrInvalidKey
 	}
@@ -179,7 +179,7 @@ func delegatingAgentRefusal(agent *keyauthority.Authority, now time.Time) error 
 	return nil
 }
 
-func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion string, consumed bool) (*keyauthority.Authority, error) {
+func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion string, consumed bool) (*authority.Authority, error) {
 	agent, err := m.Authenticate(assertion)
 	if err != nil {
 		return nil, err
@@ -230,7 +230,7 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 	if err := tx.Commit(ctx); err != nil {
 		return nil, ErrStaleAuthority
 	}
-	return key.Delegated(keyauthority.DelegationDerivation{
+	return key.Delegated(authority.DelegationDerivation{
 		Scopes:      scopes,
 		Routes:      routes,
 		Toolsets:    toolsets,
@@ -243,7 +243,7 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 	}), nil
 }
 
-func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, expectedKey, expectedProject, publication, expectedPair, expectedRevision string, admission agentWorkAdmission) (*keyauthority.Authority, error) {
+func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, expectedKey, expectedProject, publication, expectedPair, expectedRevision string, admission agentWorkAdmission) (*authority.Authority, error) {
 	if m == nil || m.pool == nil {
 		return nil, ErrInvalidKey
 	}
@@ -278,7 +278,7 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 	key, keyExists := auth.agentPrincipals[keyID]
 	owner, ownerExists := auth.agentPrincipals[expectedKey]
 	policy, principal, currentSnapshot, _, agentExists := auth.taskCapabilityPrincipal(agentID, revision, &expires)
-	agent := policy.TaskAuthority(keyauthority.TaskDerivation{
+	agent := policy.TaskAuthority(authority.TaskDerivation{
 		Identity:         principal,
 		SnapshotID:       currentSnapshot,
 		WorkloadRevision: revision,
@@ -296,7 +296,7 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 	if err := tx.Commit(ctx); err != nil {
 		return nil, ErrStaleAuthority
 	}
-	return owner.Delegated(keyauthority.DelegationDerivation{
+	return owner.Delegated(authority.DelegationDerivation{
 		Scopes:      scopes,
 		Routes:      routes,
 		Toolsets:    toolsets,
@@ -374,7 +374,7 @@ func (m *Manager) delegationTransactionWithLock(ctx context.Context, expected st
 	return tx, nil
 }
 
-func delegationResourcesAllowed(agent, key keyauthority.Authority, routes, toolsets, agents []string, now time.Time) bool {
+func delegationResourcesAllowed(agent, key authority.Authority, routes, toolsets, agents []string, now time.Time) bool {
 	for _, route := range routes {
 		if !agent.Allows("inference", route, agent.ProjectID, now) || !key.Allows("inference", route, key.ProjectID, now) {
 			return false

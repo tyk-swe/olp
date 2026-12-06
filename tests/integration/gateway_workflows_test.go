@@ -27,9 +27,9 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -256,7 +256,7 @@ type cancellationPeer struct {
 	cancel func(context.Context, *protocol.CancelTaskRequest) (*protocol.Task, error)
 }
 
-func (p cancellationPeer) Open(context.Context, agentcontract.Definition, []byte, bool) (agents.Peer, error) {
+func (p cancellationPeer) Open(context.Context, agent.Definition, []byte, bool) (agents.Peer, error) {
 	return p, nil
 }
 

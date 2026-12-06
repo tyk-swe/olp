@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/retrieval/identity"
 )
 
 type Kind string
@@ -21,7 +21,7 @@ const (
 	KindBedrock          Kind = "bedrock"
 	KindSageMaker        Kind = "sagemaker"
 	KindWatsonx          Kind = "watsonx"
-	KindAzureAISearch    Kind = Kind(identity.Azure)
+	KindAzureAISearch    Kind = Kind(ids.RetrievalAzure)
 	KindPlugin           Kind = "plugin"
 )
 

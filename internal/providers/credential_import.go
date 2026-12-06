@@ -13,15 +13,15 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codemode/antigravityauth"
-	"github.com/tyk-swe/olp/internal/codemode/claudeauth"
-	"github.com/tyk-swe/olp/internal/codemode/codeadapter"
-	"github.com/tyk-swe/olp/internal/codemode/codexauth"
-	"github.com/tyk-swe/olp/internal/codesessions/codeaccounts"
+	"github.com/tyk-swe/olp/internal/code"
+	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/antigravity"
+	"github.com/tyk-swe/olp/internal/code/auth/claude"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -36,13 +36,13 @@ type credentialImportSlot struct {
 	Principal    string
 }
 
-func (s *enrollmentService) importCredentials(adapter codemode.Adapter) access.Handler {
+func (s *enrollmentService) importCredentials(adapter code.Adapter) access.Handler {
 	return func(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 		return s.importCredentialsAs(r, p, adapter)
 	}
 }
 
-func (s *enrollmentService) importCredentialsAs(r *http.Request, p authz.Principal, adapter codemode.Adapter) (httpkit.Reply, error) {
+func (s *enrollmentService) importCredentialsAs(r *http.Request, p authz.Principal, adapter code.Adapter) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -70,7 +70,7 @@ func (s *enrollmentService) importCredentialsAs(r *http.Request, p authz.Princip
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := codeaccounts.ValidateConnection(r.Context(), s.plugins, served, vendor); err != nil {
+	if err := accounts.ValidateConnection(r.Context(), s.plugins, served, vendor); err != nil {
 		return httpkit.Reply{}, problem.Invalid("credentials", "This connection must use the unmodified subscription plugin and configuration.")
 	}
 	slot, err := s.credentialImportSlot(r, id, input.SlotID)
@@ -114,7 +114,7 @@ func (s *enrollmentService) credentialImportSlot(r *http.Request, providerID, sl
 	return slot, err
 }
 
-func (s *enrollmentService) stageCredentialImport(request *http.Request, current *record, slot credentialImportSlot, grant abi.Grant, adapter codemode.Adapter) (httpkit.Reply, error) {
+func (s *enrollmentService) stageCredentialImport(request *http.Request, current *record, slot credentialImportSlot, grant abi.Grant, adapter code.Adapter) (httpkit.Reply, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), stageGrantTimeout)
 	defer cancel()
 	r := request.WithContext(ctx)
@@ -142,16 +142,16 @@ type importedCredential struct {
 	matches func(abi.Grant) bool
 }
 
-func prepareCredentialImport(ctx context.Context, adapter codemode.Adapter, input, clientID string, client *http.Client) (importedCredential, error) {
+func prepareCredentialImport(ctx context.Context, adapter code.Adapter, input, clientID string, client *http.Client) (importedCredential, error) {
 	switch adapter {
-	case codemode.AdapterCodex:
-		credentials, err := codexauth.ParseCredentialImport(input, time.Now())
+	case code.AdapterCodex:
+		credentials, err := codex.ParseCredentialImport(input, time.Now())
 		if err != nil {
 			return importedCredential{}, err
 		}
 		return importedCredential{refresh: credentials.RefreshRequest(), secrets: credentials.Secrets(), matches: credentials.Matches}, nil
-	case codemode.AdapterClaude:
-		credentials, err := claudeauth.ParseCredentialImport(input, time.Now())
+	case code.AdapterClaude:
+		credentials, err := claude.ParseCredentialImport(input, time.Now())
 		if err != nil {
 			return importedCredential{}, err
 		}
@@ -160,10 +160,10 @@ func prepareCredentialImport(ctx context.Context, adapter codemode.Adapter, inpu
 			return importedCredential{}, err
 		}
 		return importedCredential{refresh: refresh, secrets: credentials.Secrets(), matches: func(grant abi.Grant) bool {
-			return grant.Principal == claudeauth.Principal(refresh.Facts) && maps.Equal(grant.Facts, refresh.Facts)
+			return grant.Principal == claude.Principal(refresh.Facts) && maps.Equal(grant.Facts, refresh.Facts)
 		}}, nil
-	case codemode.AdapterAntigravity:
-		credentials, err := antigravityauth.ParseCredentialImport(input, clientID, time.Now())
+	case code.AdapterAntigravity:
+		credentials, err := antigravity.ParseCredentialImport(input, clientID, time.Now())
 		if err != nil {
 			return importedCredential{}, err
 		}
@@ -172,7 +172,7 @@ func prepareCredentialImport(ctx context.Context, adapter codemode.Adapter, inpu
 			return importedCredential{}, err
 		}
 		return importedCredential{refresh: refresh, secrets: credentials.Secrets(), matches: func(grant abi.Grant) bool {
-			return grant.Principal == antigravityauth.Principal(refresh.Facts["subject"], refresh.Facts["project_id"]) && maps.Equal(grant.Facts, refresh.Facts)
+			return grant.Principal == antigravity.Principal(refresh.Facts["subject"], refresh.Facts["project_id"]) && maps.Equal(grant.Facts, refresh.Facts)
 		}}, nil
 	default:
 		return importedCredential{}, problem.Invalid("credentials", "This subscription profile does not support credential import.")

@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
@@ -27,11 +28,10 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 var StreamStoredResponseTest func(*Server, *resources.Store, context.Context, http.ResponseWriter, *Call, *resources.Resource, *Pin, url.Values) *fault.Error
@@ -232,13 +232,13 @@ func TestPinnedAcknowledgementRequiresFlush(t *testing.T) {
 
 func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 	t.Parallel()
-	store := retainedapi.Family{Operation: "vector_store", Kind: "vector_store", Identity: "id"}
-	item := retainedapi.Family{Operation: "conversation", Kind: "conversation_item", Identity: "id"}
+	store := retained.Family{Operation: "vector_store", Kind: "vector_store", Identity: "id"}
+	item := retained.Family{Operation: "conversation", Kind: "conversation_item", Identity: "id"}
 	for _, tc := range []struct {
 		name, body, class string
 		available         bool
 		charge            string
-		family            retainedapi.Family
+		family            retained.Family
 	}{
 		{"accepted deletion", `{"id":"resource-native","deleted":true}`, ClassSuccess, true, "0.25", store},
 		{"malformed provider result", `{"id":"resource-native","deleted":true,"unknown_id":"unexpected"}`, ClassProtocol, false, "0", store},
@@ -276,7 +276,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			w := httptest.NewRecorder()
 			endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/resources/resource-native"
 			status := RetainedDispatchTest(h.gateway, h.gateway.deps.Resources, w, r, RetainedDispatchRequest{
-				Call: x, Pin: p, Endpoint: retainedapi.Endpoint{Family: tc.family, Method: http.MethodDelete, Action: "delete"}, Resource: resource, Parent: parent, URL: endpoint,
+				Call: x, Pin: p, Endpoint: retained.Endpoint{Family: tc.family, Method: http.MethodDelete, Action: "delete"}, Resource: resource, Parent: parent, URL: endpoint,
 				Fail: func(e *fault.Error) {
 					h.gateway.Refuse(x, w, e)
 				},
@@ -321,8 +321,8 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	}
 	id := uuid.New()
 	resource := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native"}
-	e := retainedapi.Endpoint{
-		Family: retainedapi.Family{Operation: "vector_store", Kind: resource.Kind, Identity: "id"},
+	e := retained.Endpoint{
+		Family: retained.Family{Operation: "vector_store", Kind: resource.Kind, Identity: "id"},
 		Method: http.MethodGet, Action: "get",
 	}
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/vector_stores/"+resource.ID, nil)
@@ -372,8 +372,8 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	}
 	id := uuid.New()
 	parent := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native", TargetID: p.Target.ID}
-	e := retainedapi.Endpoint{
-		Family:    retainedapi.Family{Operation: "vector_store", Kind: "vector_store_file", Identity: "id", Collection: "data"},
+	e := retained.Endpoint{
+		Family:    retained.Family{Operation: "vector_store", Kind: "vector_store_file", Identity: "id", Collection: "data"},
 		Method:    http.MethodGet,
 		Action:    "list",
 		Ancestors: []string{"vector_store"},
@@ -414,7 +414,7 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 			h.reissue(func(provider *routing.Provider) {
 				provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 			}, nil)
-			h.rt.inputs = &routinginputs.Inputs{RefreshedAt: time.Now()}
+			h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now()}
 			authority := h.rt.keys[fullKey]
 			authority.Policy.AllowProviderState = true
 			h.rt.keys[fullKey] = authority
@@ -453,7 +453,7 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 	h.reissue(func(provider *routing.Provider) {
 		provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 	}, nil)
-	h.rt.inputs = &routinginputs.Inputs{RefreshedAt: time.Now()}
+	h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now()}
 	authority := h.rt.keys[fullKey]
 	authority.Policy.AllowProviderState = true
 	h.rt.keys[fullKey] = authority

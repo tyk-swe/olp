@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/priority"
 )
 
@@ -98,7 +98,7 @@ func (p *Preferences) Validate(field string) error {
 			}
 		}
 	}
-	if p.MaxCost != nil && !pricingpolicy.ValidAmount(*p.MaxCost) {
+	if p.MaxCost != nil && !pricing.ValidAmount(*p.MaxCost) {
 		return invalid("The maximum cost must be a non-negative decimal string")
 	}
 	if len(p.MaxPrice) > 0 && string(p.MaxPrice) != "null" {
@@ -118,7 +118,7 @@ func (p *Preferences) Validate(field string) error {
 			return invalid("Invalid price ceiling")
 		}
 		for _, amount := range []*string{c.Input, c.Output, c.Unit} {
-			if amount != nil && !pricingpolicy.ValidAmount(*amount) {
+			if amount != nil && !pricing.ValidAmount(*amount) {
 				return invalid("Price ceilings must be non-negative decimal strings")
 			}
 		}

@@ -15,7 +15,7 @@ a model or prices an attempt on its own.
 ## Format
 
 The document is `openllmproxy.dev/catalog/v2`, defined by
-[`internal/catalog/schema.json`](../../internal/catalog/schema.json).
+[`internal/providers/catalog/schema.json`](../../internal/providers/catalog/schema.json).
 
 | Member | Contents |
 | --- | --- |
@@ -88,11 +88,11 @@ mode and `olp doctor` refuse to start when the embedded catalog does not verify.
 ## Signing keys
 
 Two kinds of key verify catalogs. The development key (`dev-2026a`) has its seed
-committed in [`internal/signing/devkey`](../../internal/signing/devkey) and
+committed in [`internal/platform/signing/devkey`](../../internal/platform/signing/devkey) and
 protects nothing. It lets contributors and CI sign the catalog after an edit
 with `make catalog-sign`, and only builds without the `release` build tag trust
 it. Release keys live in `releaseKeys()` inside
-[`internal/signing/keys.go`](../../internal/signing/keys.go), which already
+[`internal/platform/signing/keys.go`](../../internal/platform/signing/keys.go), which already
 commits `release-2026a`. Release builds (`-tags release`) trust only those keys.
 The release workflow signs the catalog with the private seed held only in CI as
 the `OLP_SIGNING_KEY` secret before building the release image, and publishes
@@ -100,7 +100,7 @@ the `OLP_SIGNING_KEY` secret before building the release image, and publishes
 
 To generate a new release key, a maintainer runs
 `go run ./cmd/olpsign keygen` offline, commits the public key to `releaseKeys()`
-in `internal/signing/keys.go`, and stores the seed in the `OLP_SIGNING_KEY`
+in `internal/platform/signing/keys.go`, and stores the seed in the `OLP_SIGNING_KEY`
 secret and the key identifier in the `OLP_SIGNING_KEY_ID` Actions variable of
 the repository.
 
@@ -155,7 +155,7 @@ older than 90 days. The remaining 23 catalog vendors appear in the report as
 unchecked because no listing credentials are wired for them. The workflow opens
 or updates a `catalog-drift` issue for human review, and corrections land as
 reviewed pull requests that re-sign the catalog. See
-[`internal/catalog/drift`](../../internal/catalog/drift).
+[`internal/providers/catalog/drift`](../../internal/providers/catalog/drift).
 
 ## Calibration
 

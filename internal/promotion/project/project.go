@@ -7,29 +7,29 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/keyauthority"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
 const maxProjects = 100
 
 type Project struct {
-	Name                string                          `json:"name"`
-	Organization        *string                         `json:"organization,omitempty"`
-	EndUserDefaults     *keyauthority.AdmissionLimits   `json:"end_user_defaults,omitempty"`
-	EndUserTemplate     *string                         `json:"end_user_limit_template,omitempty"`
-	Attribution         *attribution.Policy             `json:"attribution_policy,omitempty"`
-	RouteGroups         keyauthority.RouteGroups        `json:"route_groups,omitempty"`
-	Budget              *keyauthority.BudgetPolicy      `json:"budget,omitempty"`
-	Templates           *keyauthority.LimitTemplates    `json:"limit_templates,omitempty"`
-	AttributionBudgets  keyauthority.AttributionBudgets `json:"attribution_budgets,omitempty"`
-	PublicCatalog       bool                            `json:"public_catalog,omitempty"`
-	PublicCatalogPrices bool                            `json:"public_catalog_prices,omitempty"`
+	Name                string                       `json:"name"`
+	Organization        *string                      `json:"organization,omitempty"`
+	EndUserDefaults     *authority.AdmissionLimits   `json:"end_user_defaults,omitempty"`
+	EndUserTemplate     *string                      `json:"end_user_limit_template,omitempty"`
+	Attribution         *attribution.Policy          `json:"attribution_policy,omitempty"`
+	RouteGroups         authority.RouteGroups        `json:"route_groups,omitempty"`
+	Budget              *authority.BudgetPolicy      `json:"budget,omitempty"`
+	Templates           *authority.LimitTemplates    `json:"limit_templates,omitempty"`
+	AttributionBudgets  authority.AttributionBudgets `json:"attribution_budgets,omitempty"`
+	PublicCatalog       bool                         `json:"public_catalog,omitempty"`
+	PublicCatalogPrices bool                         `json:"public_catalog_prices,omitempty"`
 }
 
 func Parse(document contract.ConfigurationDocument) ([]Project, error) {
@@ -63,7 +63,7 @@ func (p Project) normalized() (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	var templates *keyauthority.LimitTemplates
+	var templates *authority.LimitTemplates
 	if p.Templates != nil {
 		normalized, err := p.Templates.Normalized()
 		if err != nil {
@@ -71,7 +71,7 @@ func (p Project) normalized() (Project, error) {
 		}
 		templates = &normalized
 	}
-	var endUserDefaults *keyauthority.AdmissionLimits
+	var endUserDefaults *authority.AdmissionLimits
 	if p.EndUserDefaults != nil {
 		normalized, err := p.EndUserDefaults.Normalized()
 		if err != nil {
@@ -86,7 +86,7 @@ func (p Project) normalized() (Project, error) {
 		EndUserTemplate:     p.EndUserTemplate,
 		Attribution:         p.Attribution,
 		RouteGroups:         sortedGroups(p.RouteGroups),
-		Budget:              keyauthority.NormalizedBudget(budget),
+		Budget:              authority.NormalizedBudget(budget),
 		Templates:           templates,
 		AttributionBudgets:  attributionBudgets,
 		PublicCatalog:       p.PublicCatalog,
@@ -101,7 +101,7 @@ func validate(projects []Project, routes []contract.ConfigurationRouteEntry) err
 			return err
 		}
 		field := "projects." + strconv.Itoa(i) + ".name"
-		if err := textfield.Validate(field, project.Name, 100); err != nil {
+		if err := problem.ValidateText(field, project.Name, 100); err != nil {
 			return err
 		}
 		if first[strings.ToLower(project.Name)] != i {
@@ -112,7 +112,7 @@ func validate(projects []Project, routes []contract.ConfigurationRouteEntry) err
 }
 
 func (p Project) validate(routes []contract.ConfigurationRouteEntry) error {
-	if p.EndUserTemplate != nil && !routeidentity.ValidSlug(*p.EndUserTemplate) {
+	if p.EndUserTemplate != nil && !ids.ValidRouteSlug(*p.EndUserTemplate) {
 		return problem.Invalid("end_user_limit_template", "Use a valid template name.")
 	}
 	if err := p.RouteGroups.Validate(); err != nil {
@@ -141,7 +141,7 @@ func (p Project) groups(slug string) bool {
 	return false
 }
 
-func sortedGroups(groups keyauthority.RouteGroups) keyauthority.RouteGroups {
+func sortedGroups(groups authority.RouteGroups) authority.RouteGroups {
 	if groups == nil {
 		return nil
 	}

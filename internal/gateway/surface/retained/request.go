@@ -6,11 +6,11 @@ import (
 	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 )
 
 // retainedEnd is the only state a request writes as it proceeds. The deferred
@@ -52,13 +52,13 @@ type retainedRequest struct {
 	x         *kernel.Call
 	authority keyauthority.Authority
 	reply     retainedReply
-	endpoint  retainedapi.Endpoint
+	endpoint  retained.Endpoint
 	input     retainedInput
 	parent    *resources.Resource
 	ancestors map[string]string
 }
 
-func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retainedapi.Endpoint) {
+func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
 	x, authority, done := s.kernel.StateBegin(w, r, retainedSurfaceFormat(e.Surface))
 	if done {
 		return
@@ -99,7 +99,7 @@ func retainedReferenceUnavailable() *fault.Error {
 	return fault.InvalidRequest("invalid_resource_reference", "A resource reference is unavailable for this owner and target.", nil)
 }
 
-func (s surface) readRetainedRequest(r *http.Request, x *kernel.Call, authority keyauthority.Authority, declared retainedapi.Endpoint, reply retainedReply) (retainedRequest, *fault.Error) {
+func (s surface) readRetainedRequest(r *http.Request, x *kernel.Call, authority keyauthority.Authority, declared retained.Endpoint, reply retainedReply) (retainedRequest, *fault.Error) {
 	body, source, contentType, err := s.readRetainedBody(r, declared)
 	if err != nil {
 		return retainedRequest{}, err
@@ -119,7 +119,7 @@ func (s surface) readRetainedRequest(r *http.Request, x *kernel.Call, authority 
 	}, nil
 }
 
-func changesOnlyDisplayFields(e retainedapi.Endpoint, source oif.Document) bool {
+func changesOnlyDisplayFields(e retained.Endpoint, source oif.Document) bool {
 	if e.Kind != "vector_store" || e.Action != "update" {
 		return false
 	}
@@ -131,7 +131,7 @@ func changesOnlyDisplayFields(e retainedapi.Endpoint, source oif.Document) bool 
 	return true
 }
 
-func meteredUnless(e retainedapi.Endpoint, free bool) retainedapi.Endpoint {
+func meteredUnless(e retained.Endpoint, free bool) retained.Endpoint {
 	if !free {
 		return e
 	}
@@ -140,7 +140,7 @@ func meteredUnless(e retainedapi.Endpoint, free bool) retainedapi.Endpoint {
 	return unmetered
 }
 
-func (s surface) retainedAncestry(r *http.Request, x *kernel.Call, authority keyauthority.Authority, e retainedapi.Endpoint) (*resources.Resource, map[string]string, *fault.Error) {
+func (s surface) retainedAncestry(r *http.Request, x *kernel.Call, authority keyauthority.Authority, e retained.Endpoint) (*resources.Resource, map[string]string, *fault.Error) {
 	ctx := r.Context()
 	var parent *resources.Resource
 	ids := map[string]string{}
@@ -169,7 +169,7 @@ func (s surface) retainedAncestry(r *http.Request, x *kernel.Call, authority key
 	return store, ids, nil
 }
 
-func addressesBatchFile(e retainedapi.Endpoint) bool {
+func addressesBatchFile(e retained.Endpoint) bool {
 	return e.Kind == "vector_store_file" && len(e.Ancestors) == 2 && e.Ancestors[1] == "vector_store_batch"
 }
 

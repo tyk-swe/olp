@@ -5,21 +5,21 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Server) targetResolver() providerinvoke.Resolver {
-	return providerinvoke.Resolver{Credentials: s.deps.Runtime, Policy: s.Egress, Connections: s.connections, DefaultClient: s.client, HeaderTimeout: UpstreamHeaderTimeout}
+func (s *Server) targetResolver() invoke.Resolver {
+	return invoke.Resolver{Credentials: s.deps.Runtime, Policy: s.Egress, Connections: s.connections, DefaultClient: s.client, HeaderTimeout: UpstreamHeaderTimeout}
 }
 
-func (s *Server) targetBinding(x *Call, provider *routing.Provider, slot routing.Slot, model string) providerinvoke.Binding {
-	var caller providerinvoke.CallerCredential
+func (s *Server) targetBinding(x *Call, provider *routing.Provider, slot routing.Slot, model string) invoke.Binding {
+	var caller invoke.CallerCredential
 	if x.origin != "probe" {
 		caller = x.callerSecret
 	}
-	return s.targetResolver().Bind(x.request.release, providerinvoke.Target{Provider: *provider, Slot: slot, Model: model}, caller)
+	return s.targetResolver().Bind(x.request.release, invoke.Target{Provider: *provider, Slot: slot, Model: model}, caller)
 }
 
 func (s *Server) slotSecret(ctx context.Context, x *Call, slot routing.Slot, provider *routing.Provider, model string) ([]byte, error) {
@@ -38,7 +38,7 @@ func (s *Server) applySlotCredential(ctx context.Context, x *Call, req *http.Req
 }
 
 func (s *Server) providerNetworkSecret(ctx context.Context, pinned *release.Release, provider *routing.Provider) ([]byte, error) {
-	return s.targetResolver().Bind(pinned, providerinvoke.Target{Provider: *provider}, nil).NetworkSecret(ctx)
+	return s.targetResolver().Bind(pinned, invoke.Target{Provider: *provider}, nil).NetworkSecret(ctx)
 }
 
 // PinEligibility reports whether a pinned slot's credential version and its
@@ -56,7 +56,7 @@ func (s *Server) PinEligibility(p *Pin) routing.Eligibility {
 }
 
 func providerConnectionScope(provider *routing.Provider, slot routing.Slot) string {
-	return (providerinvoke.Target{Provider: *provider, Slot: slot}).ConnectionScope()
+	return (invoke.Target{Provider: *provider, Slot: slot}).ConnectionScope()
 }
 
 func (s *Server) ResolveSlotSecrets(ctx context.Context, x *Call, slot routing.Slot, provider *routing.Provider, model string) ([]byte, []byte, string, error) {
@@ -72,5 +72,5 @@ func (s *Server) ResolveSlotSecrets(ctx context.Context, x *Call, slot routing.S
 }
 
 func (s *Server) providerClient(ctx context.Context, pinned *release.Release, provider *routing.Provider, slot routing.Slot) (*http.Client, error) {
-	return s.targetResolver().Bind(pinned, providerinvoke.Target{Provider: *provider, Slot: slot}, nil).Client(ctx)
+	return s.targetResolver().Bind(pinned, invoke.Target{Provider: *provider, Slot: slot}, nil).Client(ctx)
 }

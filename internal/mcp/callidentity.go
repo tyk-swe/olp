@@ -2,13 +2,12 @@ package mcp
 
 import (
 	"encoding/hex"
-	"strings"
-	"time"
-
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"strings"
+	"time"
 )
 
 const (

@@ -8,9 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
@@ -58,7 +58,7 @@ func validateDiscount(i int, discount Discount, duplicate bool) error {
 		return problem.Invalid(field+".provider", "Scope a plugin provider's discount to that provider.")
 	case duplicate:
 		return problem.Invalid(field, "The document scopes this discount twice.")
-	case !pricingpolicy.ValidAmount(discount.Multiplier):
+	case !pricing.ValidAmount(discount.Multiplier):
 		return problem.Invalid(field+".multiplier", "Use a non-negative decimal with at most 12 integer and 12 fractional digits.")
 	default:
 		return nil

@@ -10,11 +10,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 func TestConsumerKeyAuthenticationRequiresCurrentExactCredential(t *testing.T) {
@@ -23,7 +23,7 @@ func TestConsumerKeyAuthenticationRequiresCurrentExactCredential(t *testing.T) {
 	issuer := "workload-issuer"
 	auth := secrets.NewAuthKey(make([]byte, 32), "installation")
 	secret := "olp_lookup_secret"
-	principal := keyauthority.Authority{ID: "key", LookupID: "lookup", Policy: keyauthority.KeyPolicy{Scopes: []string{"tools"}}}
+	principal := authority.Authority{ID: "key", LookupID: "lookup", Policy: authority.KeyPolicy{Scopes: []string{"tools"}}}
 	for _, test := range []struct {
 		name      string
 		presented string
@@ -44,7 +44,7 @@ func TestConsumerKeyAuthenticationRequiresCurrentExactCredential(t *testing.T) {
 		{name: "workload identity", presented: secret, loaded: true, readAt: now, issuerID: &issuer, want: ErrInvalidKey},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			captured := keyauthority.Authority{ID: principal.ID, LookupID: principal.LookupID, Policy: principal.Policy, WorkloadIssuerID: test.issuerID}
+			captured := authority.Authority{ID: principal.ID, LookupID: principal.LookupID, Policy: principal.Policy, WorkloadIssuerID: test.issuerID}
 			manager := Manager{auth: auth}
 			manager.authority.Store(&authorityState{
 				loaded: test.loaded, readAt: test.readAt,
@@ -116,14 +116,14 @@ func TestTaskCapabilityAuthenticatesAndCountsOwnerCallbacks(t *testing.T) {
 	expires := now.Add(time.Minute)
 	maximum := 2
 	definition := agentcontract.Draft{Agent: &agentcontract.Definition{RouteRevisions: []string{"route-revision"}, ToolsetRevisions: []string{"toolset-revision"}, MaxTaskContinuations: &maximum}}
-	owner := keyauthority.Authority{ID: "owner", ProjectID: &project, Policy: keyauthority.KeyPolicy{Scopes: []string{"agents", "inference", "tools"}, AllowedAgents: []string{publication}, AllowedRoutes: []string{"route"}, AllowedToolsets: []string{"toolset"}}}
+	owner := authority.Authority{ID: "owner", ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"agents", "inference", "tools"}, AllowedAgents: []string{publication}, AllowedRoutes: []string{"route"}, AllowedToolsets: []string{"toolset"}}}
 	newFixture := func() (*Manager, *taskStoreFixture) {
 		store := &taskStoreFixture{row: taskRow{values: []any{owner.ID, project, publication, revision, "", (*time.Time)(nil), expires, "", []byte(nil), definition, "", ""}}, tx: &taskTxFixture{rows: []taskRow{{values: []any{"dispatch", "task", definition}}}}}
 		count := func(context.Context, pgx.Tx, agentcontract.CallbackAttempt) (bool, error) {
 			return !store.refused, store.countErr
 		}
 		manager := &Manager{auth: secrets.NewAuthKey(make([]byte, 32), "installation"), taskStore: store, countTaskCallback: count}
-		manager.authority.Store(&authorityState{loaded: true, readAt: now, agentPrincipals: map[string]keyauthority.Authority{owner.ID: owner}, agentResources: map[string]agentResourceAuthority{publication: {ProjectID: project, Kind: "agent", Revisions: map[string]bool{revision: true}}}})
+		manager.authority.Store(&authorityState{loaded: true, readAt: now, agentPrincipals: map[string]authority.Authority{owner.ID: owner}, agentResources: map[string]agentResourceAuthority{publication: {ProjectID: project, Kind: "agent", Revisions: map[string]bool{revision: true}}}})
 		return manager, store
 	}
 	t.Run("owner and pinned resources", func(t *testing.T) {
@@ -158,11 +158,11 @@ func TestTaskCapabilityAuthenticatesAndCountsOwnerCallbacks(t *testing.T) {
 		manager, store := newFixture()
 		issuerID := "workload-issuer"
 		callerExpires := now.Add(30 * time.Second)
-		principal := keyauthority.Authority{ID: owner.ID, ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: "workload-digest", WorkloadMapping: "worker"}
+		principal := authority.Authority{ID: owner.ID, ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: "workload-digest", WorkloadMapping: "worker"}
 		store.row.values[4], store.row.values[5], store.row.values[7] = "workload-revision", &callerExpires, "bound-user"
 		delete(manager.currentAuthority().agentPrincipals, owner.ID)
-		manager.currentAuthority().workloadPrincipals = map[string]keyauthority.Authority{principal.WorkloadDigest: principal}
-		manager.currentAuthority().workloadIssuers = map[string]workloadIssuer{issuerID: {ID: issuerID, Revision: "workload-revision", Config: workload.Config{Enabled: true}, bindings: map[string]keyauthority.Authority{"worker": owner}}}
+		manager.currentAuthority().workloadPrincipals = map[string]authority.Authority{principal.WorkloadDigest: principal}
+		manager.currentAuthority().workloadIssuers = map[string]workloadIssuer{issuerID: {ID: issuerID, Revision: "workload-revision", Config: workload.Config{Enabled: true}, bindings: map[string]authority.Authority{"worker": owner}}}
 		got, err := manager.AuthenticateTaskCapability(t.Context(), "olpt_valid")
 		if err != nil || got.WorkloadDigest != principal.WorkloadDigest || got.EndUserDigest != "bound-user" || got.ExpiresAt == nil || got.ExpiresAt.After(callerExpires) || !got.Allows("inference", "route", &project, now) {
 			t.Fatalf("workload callback authority = %+v, error = %v", got, err)
@@ -239,9 +239,9 @@ func TestTaskCapabilityAuthenticatesAndCountsOwnerCallbacks(t *testing.T) {
 func TestAgentLiveAuthority(t *testing.T) {
 	project := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
 	resource := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608"
-	a := keyauthority.Authority{ID: project, ProjectID: &project, Policy: keyauthority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{resource}}}
+	a := authority.Authority{ID: project, ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{resource}}}
 	var m Manager
-	m.authority.Store(&authorityState{loaded: true, readAt: time.Now(), agentPrincipals: map[string]keyauthority.Authority{a.ID: a}, agentResources: map[string]agentResourceAuthority{resource: {ProjectID: project, Kind: "toolset", Revisions: map[string]bool{resource: true}}}})
+	m.authority.Store(&authorityState{loaded: true, readAt: time.Now(), agentPrincipals: map[string]authority.Authority{a.ID: a}, agentResources: map[string]agentResourceAuthority{resource: {ProjectID: project, Kind: "toolset", Revisions: map[string]bool{resource: true}}}})
 	if err := m.AuthorizeAgentResource(a, "tools", resource, resource, project); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestAgentWorkloadLiveAuthority(t *testing.T) {
 	project, resource, issuerID := "project", "resource", "issuer"
 	for _, scope := range []string{"tools", "agents"} {
 		t.Run(scope, func(t *testing.T) {
-			a := keyauthority.Authority{ID: "principal", ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: "digest", WorkloadMapping: "worker", WorkloadRevision: "revision", Policy: keyauthority.KeyPolicy{Scopes: []string{scope}, AllowedToolsets: []string{resource}, AllowedAgents: []string{resource}}}
+			a := authority.Authority{ID: "principal", ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: "digest", WorkloadMapping: "worker", WorkloadRevision: "revision", Policy: authority.KeyPolicy{Scopes: []string{scope}, AllowedToolsets: []string{resource}, AllowedAgents: []string{resource}}}
 			kind := "toolset"
 			if scope == "agents" {
 				kind = "agent"
@@ -282,10 +282,10 @@ func TestAgentWorkloadLiveAuthority(t *testing.T) {
 			for _, scenario := range []string{"allowed", "new principal", "disabled issuer", "removed issuer", "changed revision", "removed mapping", "reduced permissions", "revoked principal", "paused principal", "changed project"} {
 				t.Run(scenario, func(t *testing.T) {
 					principal := a
-					issuer := workloadIssuer{ID: issuerID, Revision: a.WorkloadRevision, Config: workload.Config{Enabled: true}, bindings: map[string]keyauthority.Authority{a.WorkloadMapping: a}}
+					issuer := workloadIssuer{ID: issuerID, Revision: a.WorkloadRevision, Config: workload.Config{Enabled: true}, bindings: map[string]authority.Authority{a.WorkloadMapping: a}}
 					switch scenario {
 					case "new principal":
-						principal.Policy = keyauthority.KeyPolicy{} // Enrollment caches revocation metadata only.
+						principal.Policy = authority.KeyPolicy{} // Enrollment caches revocation metadata only.
 					case "disabled issuer":
 						issuer.Config.Enabled = false
 					case "changed revision":
@@ -294,7 +294,7 @@ func TestAgentWorkloadLiveAuthority(t *testing.T) {
 						delete(issuer.bindings, a.WorkloadMapping)
 					case "reduced permissions":
 						live := a
-						live.Policy = keyauthority.KeyPolicy{Scopes: []string{scope}}
+						live.Policy = authority.KeyPolicy{Scopes: []string{scope}}
 						issuer.bindings[a.WorkloadMapping] = live
 					case "revoked principal":
 						now := time.Now()
@@ -309,7 +309,7 @@ func TestAgentWorkloadLiveAuthority(t *testing.T) {
 						issuer.bindings[a.WorkloadMapping] = live
 					}
 					var m Manager
-					m.authority.Store(&authorityState{loaded: true, readAt: time.Now(), workloadPrincipals: map[string]keyauthority.Authority{a.WorkloadDigest: principal}, workloadIssuers: map[string]workloadIssuer{"issuer": issuer}, agentResources: map[string]agentResourceAuthority{resource: {ProjectID: project, Kind: kind, Revisions: map[string]bool{resource: true}}}})
+					m.authority.Store(&authorityState{loaded: true, readAt: time.Now(), workloadPrincipals: map[string]authority.Authority{a.WorkloadDigest: principal}, workloadIssuers: map[string]workloadIssuer{"issuer": issuer}, agentResources: map[string]agentResourceAuthority{resource: {ProjectID: project, Kind: kind, Revisions: map[string]bool{resource: true}}}})
 					if scenario == "removed issuer" {
 						delete(m.currentAuthority().workloadIssuers, "issuer")
 					}
@@ -328,14 +328,14 @@ func TestAgentTaskRechecksWorkloadRevisionAndExpiry(t *testing.T) {
 	project, resource, issuerID := "project", "resource", "issuer"
 	now := time.Now()
 	active, expired := now.Add(time.Minute), now.Add(-time.Minute)
-	principal := keyauthority.Authority{ID: "principal", ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: "digest", WorkloadMapping: "worker"}
-	binding := keyauthority.Authority{ID: principal.ID, ProjectID: &project, Policy: keyauthority.KeyPolicy{Scopes: []string{"agents"}, AllowedAgents: []string{resource}}}
+	principal := authority.Authority{ID: "principal", ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: "digest", WorkloadMapping: "worker"}
+	binding := authority.Authority{ID: principal.ID, ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"agents"}, AllowedAgents: []string{resource}}}
 	var manager Manager
 	manager.authority.Store(&authorityState{
 		loaded:             true,
 		readAt:             now,
-		workloadPrincipals: map[string]keyauthority.Authority{principal.WorkloadDigest: principal},
-		workloadIssuers:    map[string]workloadIssuer{issuerID: {ID: issuerID, Revision: "revision", Config: workload.Config{Enabled: true}, bindings: map[string]keyauthority.Authority{principal.WorkloadMapping: binding}}},
+		workloadPrincipals: map[string]authority.Authority{principal.WorkloadDigest: principal},
+		workloadIssuers:    map[string]workloadIssuer{issuerID: {ID: issuerID, Revision: "revision", Config: workload.Config{Enabled: true}, bindings: map[string]authority.Authority{principal.WorkloadMapping: binding}}},
 		agentResources:     map[string]agentResourceAuthority{resource: {ProjectID: project, Kind: "agent", Revisions: map[string]bool{resource: true}}},
 	})
 	for _, test := range []struct {
@@ -369,16 +369,16 @@ func TestAgentTaskRechecksWorkloadRevisionAndExpiry(t *testing.T) {
 func TestMCPToolAuthorizationUsesCurrentPublicationAndServerRevision(t *testing.T) {
 	project, publication, revision, server, serverRevision := "project", "tools", "revision", "server", "server-revision"
 	now := time.Now()
-	caller := keyauthority.Authority{ID: "principal", ProjectID: &project, Policy: keyauthority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{publication}}}
-	noScope := keyauthority.Authority{ID: caller.ID, ProjectID: &project, Policy: keyauthority.KeyPolicy{AllowedToolsets: []string{publication}}}
-	revoked := keyauthority.Authority{ID: caller.ID, ProjectID: &project, Policy: caller.Policy, RevokedAt: &now}
+	caller := authority.Authority{ID: "principal", ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{publication}}}
+	noScope := authority.Authority{ID: caller.ID, ProjectID: &project, Policy: authority.KeyPolicy{AllowedToolsets: []string{publication}}}
+	revoked := authority.Authority{ID: caller.ID, ProjectID: &project, Policy: caller.Policy, RevokedAt: &now}
 	published := map[string]mcpToolAuthority{revision: {PublicationID: publication, ProjectID: project, Servers: map[string]string{server: serverRevision}}}
 	wrongPublication := map[string]mcpToolAuthority{revision: {PublicationID: "other", ProjectID: project, Servers: map[string]string{server: serverRevision}}}
 	wrongProject := map[string]mcpToolAuthority{revision: {PublicationID: publication, ProjectID: "other", Servers: map[string]string{server: serverRevision}}}
 	for _, test := range []struct {
 		name             string
-		caller           keyauthority.Authority
-		current          keyauthority.Authority
+		caller           authority.Authority
+		current          authority.Authority
 		toolsets         map[string]mcpToolAuthority
 		readAt           time.Time
 		requestedID      string
@@ -401,7 +401,7 @@ func TestMCPToolAuthorizationUsesCurrentPublicationAndServerRevision(t *testing.
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var manager Manager
-			manager.authority.Store(&authorityState{loaded: true, readAt: test.readAt, agentPrincipals: map[string]keyauthority.Authority{caller.ID: test.current}, mcpTools: test.toolsets})
+			manager.authority.Store(&authorityState{loaded: true, readAt: test.readAt, agentPrincipals: map[string]authority.Authority{caller.ID: test.current}, mcpTools: test.toolsets})
 			err := manager.AuthorizeMCPTool(test.caller, test.requestedID, test.requestedRev, project, test.requestedHost, test.requestedHostRev)
 			if test.stale {
 				if !errors.Is(err, ErrStaleAuthority) {
@@ -421,9 +421,9 @@ func TestDelegatedToolAuthorityRechecksAgent(t *testing.T) {
 	toolset := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608"
 	issuerID := "issuer"
 	digest := "workload"
-	agent := keyauthority.Authority{ID: "agent", AgentPrincipal: true, ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: digest, WorkloadRevision: "revision", WorkloadMapping: "mapping", Policy: keyauthority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{toolset}}}
-	key := keyauthority.Authority{ID: "key", ProjectID: &project, Policy: keyauthority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{toolset}}}
-	delegated := *key.Delegated(keyauthority.DelegationDerivation{
+	agent := authority.Authority{ID: "agent", AgentPrincipal: true, ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadDigest: digest, WorkloadRevision: "revision", WorkloadMapping: "mapping", Policy: authority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{toolset}}}
+	key := authority.Authority{ID: "key", ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"tools"}, AllowedToolsets: []string{toolset}}}
+	delegated := *key.Delegated(authority.DelegationDerivation{
 		Scopes:      []string{"tools"},
 		Toolsets:    []string{toolset},
 		Agent:       agent,
@@ -433,7 +433,7 @@ func TestDelegatedToolAuthorityRechecksAgent(t *testing.T) {
 	})
 	for _, test := range []struct {
 		name     string
-		agent    keyauthority.Authority
+		agent    authority.Authority
 		enabled  bool
 		revision string
 		allowed  bool
@@ -441,11 +441,11 @@ func TestDelegatedToolAuthorityRechecksAgent(t *testing.T) {
 		{name: "allowed", agent: agent, enabled: true, revision: "revision", allowed: true},
 		{name: "issuer disabled", agent: agent, revision: "revision"},
 		{name: "issuer revised", agent: agent, enabled: true, revision: "other"},
-		{name: "agent loses toolset", agent: keyauthority.Authority{ID: agent.ID, ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadMapping: "mapping", Policy: keyauthority.KeyPolicy{Scopes: []string{"tools"}}}, enabled: true, revision: "revision"},
+		{name: "agent loses toolset", agent: authority.Authority{ID: agent.ID, ProjectID: &project, WorkloadIssuerID: &issuerID, WorkloadMapping: "mapping", Policy: authority.KeyPolicy{Scopes: []string{"tools"}}}, enabled: true, revision: "revision"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var manager Manager
-			manager.authority.Store(&authorityState{loaded: true, readAt: time.Now(), agentPrincipals: map[string]keyauthority.Authority{key.ID: key}, workloadPrincipals: map[string]keyauthority.Authority{digest: agent}, workloadIssuers: map[string]workloadIssuer{"issuer": {ID: issuerID, Revision: test.revision, Config: workload.Config{Enabled: test.enabled}, bindings: map[string]keyauthority.Authority{"mapping": test.agent}}}, mcpTools: map[string]mcpToolAuthority{toolset: {PublicationID: toolset, ProjectID: project}}})
+			manager.authority.Store(&authorityState{loaded: true, readAt: time.Now(), agentPrincipals: map[string]authority.Authority{key.ID: key}, workloadPrincipals: map[string]authority.Authority{digest: agent}, workloadIssuers: map[string]workloadIssuer{"issuer": {ID: issuerID, Revision: test.revision, Config: workload.Config{Enabled: test.enabled}, bindings: map[string]authority.Authority{"mapping": test.agent}}}, mcpTools: map[string]mcpToolAuthority{toolset: {PublicationID: toolset, ProjectID: project}}})
 			err := manager.AuthorizeMCPTool(delegated, toolset, toolset, project, "", "")
 			if (err == nil) != test.allowed {
 				t.Fatalf("authorization allowed = %t, want %t: %v", err == nil, test.allowed, err)

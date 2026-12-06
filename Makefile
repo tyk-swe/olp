@@ -5,7 +5,7 @@ VERSION := $(shell node -p "require('./package.json').version")
 LDFLAGS = -X main.Version=$(VERSION)
 
 AIR_VERSION := v1.67.4
-SIGNED_DOCUMENTS = internal/catalog/catalog.json internal/plugins/pluginindex/index.json
+SIGNED_DOCUMENTS = internal/providers/catalog/catalog.json internal/plugins/index/index.json
 GOFMT_PATHS = \
 	cmd guardrails inference internal management plugin \
 	tests/e2e tests/fidelity tests/fixtures/*.go tests/fixtures/fidelity tests/harness tests/integration tests/qualification
@@ -135,4 +135,4 @@ catalog: ## Rewrite the reference catalog and plugin index in canonical form
 	go run ./cmd/olpsign fmt $(SIGNED_DOCUMENTS)
 
 catalog-sign: catalog ## Sign the reference catalog and plugin index with the development key
-	go run ./cmd/olpsign sign -key-id dev-2026a -seed-file internal/signing/devkey/dev-2026a.seed $(SIGNED_DOCUMENTS)
+	go run ./cmd/olpsign sign -key-id dev-2026a -seed-file internal/platform/signing/devkey/dev-2026a.seed $(SIGNED_DOCUMENTS)

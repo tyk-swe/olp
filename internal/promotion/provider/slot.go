@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -116,7 +116,7 @@ func (s slotScope) parse(j int, slot contract.ConfigurationSlotEntry) (Slot, err
 }
 
 func (s slotScope) validate(j int, slot contract.ConfigurationSlotEntry, field path) error {
-	if err := textfield.Validate(field.field("name"), slot.Name, 100); err != nil {
+	if err := problem.ValidateText(field.field("name"), slot.Name, 100); err != nil {
 		return err
 	}
 	if s.names[slot.Name] != j {
@@ -141,7 +141,7 @@ func validRestrictions(restrictions contract.ConfigurationSlotRestrictions, fiel
 	if len(restrictions.AllowedRoutes) > 100 || len(restrictions.AllowedModels) > 2000 {
 		return problem.Invalid(string(field), "Use at most 100 routes and 2000 models per slot.")
 	}
-	if slices.ContainsFunc(restrictions.AllowedRoutes, func(route string) bool { return !routeidentity.ValidSlug(route) }) {
+	if slices.ContainsFunc(restrictions.AllowedRoutes, func(route string) bool { return !ids.ValidRouteSlug(route) }) {
 		return problem.Invalid(field.field("allowed_routes"), "Use route slugs.")
 	}
 	for _, model := range restrictions.AllowedModels {

@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/codemode"
-	"github.com/tyk-swe/olp/internal/codesessions"
+	codemode "github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -32,8 +32,8 @@ func TestCodeAccountGenerationCapacityAcrossReplicas(t *testing.T) {
 	}
 	type result struct {
 		journey cooldownJourney
-		request codesessions.Admission
-		permit  codesessions.Permit
+		request sessions.Admission
+		permit  sessions.Permit
 		err     error
 	}
 	start := make(chan struct{})
@@ -98,7 +98,7 @@ func TestCodeAccountDrainAcrossReplicas(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	admit := func(store *codesessions.Store, request codesessions.Admission, want string) codesessions.Permit {
+	admit := func(store *sessions.Store, request sessions.Admission, want string) sessions.Permit {
 		t.Helper()
 		permit, err := store.Admit(t.Context(), request)
 		if err != nil || permit.Account.ID != want {
@@ -233,14 +233,14 @@ func TestCodeRecoverySkipsDrainingAccounts(t *testing.T) {
 	exec(`UPDATE olp.code_accounts SET draining=true,health='unavailable',unavailable_until=now() WHERE id=$1`, j.first)
 	exec(`UPDATE olp.provider_grants SET generation=2 WHERE credential_id=$1`, first.Account.CredentialID)
 	exec(`UPDATE olp.code_accounts SET enabled=true,draining=true WHERE id=$1`, j.second)
-	alternate := &codesessions.Recovery{From: first.Attempt.ID, Envelope: "codex_invalid_token", Number: 1}
+	alternate := &sessions.Recovery{From: first.Attempt.ID, Envelope: "codex_invalid_token", Number: 1}
 	request.Recovery = alternate
 	_, err = j.store.Admit(t.Context(), request)
 	if refusal, ok := errors.AsType[*codemode.Refusal](err); !ok || refusal.Code != "code_account_unavailable" {
 		t.Fatalf("recovery with only draining accounts = %v, want code_account_unavailable", err)
 	}
 	exec(`UPDATE olp.code_accounts SET draining=false WHERE id=$1`, j.second)
-	request.Recovery = &codesessions.Recovery{
+	request.Recovery = &sessions.Recovery{
 		From: first.Attempt.ID, Envelope: "codex_invalid_token", Number: 1, AccountID: j.first,
 		CredentialID: first.Account.CredentialID, GrantGeneration: 1, RejectedUntil: time.Now().Add(time.Minute),
 	}

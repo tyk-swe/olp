@@ -1,11 +1,10 @@
 package routing
 
 import (
+	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
 	"reflect"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	grantconfig "github.com/tyk-swe/olp/internal/domain/grantconfig"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
 )
 
@@ -34,7 +33,7 @@ func TestAgentSnapshotCloneAndDigest(t *testing.T) {
 
 func TestAgentSnapshotCloneOwnsCredentialsAndTaskPolicy(t *testing.T) {
 	credential, bound, continuations, deadline := "credential", 30, 8, 120
-	definition := agentcontract.Draft{Name: "assistant", Agent: &agentcontract.Definition{CredentialID: &credential, OAuth: &grantconfig.OAuth{ClientID: "client", Scopes: []string{"read"}, EntraOBO: &grantconfig.EntraOBO{Issuer: "issuer"}}, RemoteWorkBoundSeconds: &bound, MaxTaskContinuations: &continuations, TaskDeadlineSeconds: &deadline}}
+	definition := agentcontract.Draft{Name: "assistant", Agent: &agentcontract.Definition{CredentialID: &credential, OAuth: &agentcontract.OAuth{ClientID: "client", Scopes: []string{"read"}, EntraOBO: &agentcontract.EntraOBO{Issuer: "issuer"}}, RemoteWorkBoundSeconds: &bound, MaxTaskContinuations: &continuations, TaskDeadlineSeconds: &deadline}}
 	original := &Snapshot{AgentPublications: []agentcontract.Revision{{Definition: definition}}}
 	before, err := original.Digest()
 	if err != nil {

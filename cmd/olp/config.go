@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/tyk-swe/olp/internal/domain/bodylimit"
+	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
@@ -340,7 +340,7 @@ func (c Config) validateServing() error {
 	if c.MediaSpoolCapacityBytes < staging.MinCapacityBytes {
 		return errors.New("OLP_MEDIA_SPOOL_CAPACITY_BYTES must be at least 256 MiB")
 	}
-	if c.MaxMediaBodyBytes < 1<<20 || c.MaxMediaBodyBytes > bodylimit.Maximum {
+	if c.MaxMediaBodyBytes < 1<<20 || c.MaxMediaBodyBytes > surface.MaxBodyBytes {
 		return errors.New("OLP_HTTP_MAX_MEDIA_BODY_BYTES must be between 1 MiB and 1 GiB")
 	}
 	if c.MaxMediaBodyBytes > c.MediaSpoolCapacityBytes/2 {

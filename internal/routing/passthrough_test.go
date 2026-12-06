@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
-	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/cache"
 )
 
 func passthroughConfig() *PassthroughConfig {
@@ -125,7 +125,7 @@ func TestPassthroughPlanningAdmitsBoundConnection(t *testing.T) {
 	route.RoutingID = "44444444-4444-4444-4444-444444444444"
 	providerID := route.Targets[0].ProviderID
 	s := Snapshot{
-		Providers: map[string]Provider{providerID: {ID: providerID, Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}, Enabled: true}},
+		Providers: map[string]Provider{providerID: {ID: providerID, Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}, Enabled: true}},
 		Routes:    map[string]Route{route.Slug: route},
 	}
 	plan, e := Select(&s, route.Slug, PassthroughOperation, "native", "unary", []byte("seed"), Options{Now: time.Now()})
@@ -150,8 +150,8 @@ func TestPassthroughRouteConflicts(t *testing.T) {
 		mutate func(*Route)
 	}{
 		{"fallback", func(r *Route) { r.Fallbacks = []Fallback{{Route: "other", On: []string{"exhausted"}}} }},
-		{"cache", func(r *Route) { r.Cache = &cachepolicy.Policy{Mode: "exact"} }},
-		{"prompt cache", func(r *Route) { r.PromptCache = &cachepolicy.PromptPolicy{} }},
+		{"cache", func(r *Route) { r.Cache = &cache.Policy{Mode: "exact"} }},
+		{"prompt cache", func(r *Route) { r.PromptCache = &cache.PromptPolicy{} }},
 		{"shadow", func(r *Route) { r.Targets[0].Shadow = &Shadow{SampleRate: 0.5} }},
 		{"two targets", func(r *Route) { r.Targets = append(r.Targets, r.Targets[0]) }},
 		{"transformed", func(r *Route) { r.Fidelity.Mode = FidelityTransformed }},

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
 // ErrInvalidCheckpoint marks a health or epoch checkpoint whose counters
@@ -68,7 +68,7 @@ func ReportConsumerHealth(ctx context.Context, pool *pgxpool.Pool, region string
 	}
 	// Sampling the backlog is the consumer's proof of life. Progress is
 	// reported separately by the pass that actually drained events.
-	if err = workerhealth.New(workerhealth.TaskRequestMetadataConsumer, region).Checkpoint(ctx, tx, workerhealth.OutcomeSuccess, false); err != nil {
+	if err = worker.New(worker.TaskRequestMetadataConsumer, region).Checkpoint(ctx, tx, worker.OutcomeSuccess, false); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {

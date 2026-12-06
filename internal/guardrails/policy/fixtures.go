@@ -11,7 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
@@ -39,11 +39,11 @@ const (
 )
 
 type guardrailFixture struct {
-	ID                   string                `json:"id"`
-	Phase                guardrailpolicy.Phase `json:"phase"`
-	Text                 *string               `json:"text"`
-	Expected             fixtureOutcome        `json:"expected"`
-	ExpectedRedactedText *string               `json:"expected_redacted_text,omitempty"`
+	ID                   string          `json:"id"`
+	Phase                guardrail.Phase `json:"phase"`
+	Text                 *string         `json:"text"`
+	Expected             fixtureOutcome  `json:"expected"`
+	ExpectedRedactedText *string         `json:"expected_redacted_text,omitempty"`
 }
 
 type fixtureRunInput struct {
@@ -59,12 +59,12 @@ type fixtureOutcomeResult struct {
 }
 
 type fixtureResult struct {
-	ID        string                `json:"id"`
-	Phase     guardrailpolicy.Phase `json:"phase"`
-	Expected  fixtureOutcome        `json:"expected"`
-	Baseline  fixtureOutcomeResult  `json:"baseline"`
-	Candidate fixtureOutcomeResult  `json:"candidate"`
-	Passed    bool                  `json:"passed"`
+	ID        string               `json:"id"`
+	Phase     guardrail.Phase      `json:"phase"`
+	Expected  fixtureOutcome       `json:"expected"`
+	Baseline  fixtureOutcomeResult `json:"baseline"`
+	Candidate fixtureOutcomeResult `json:"candidate"`
+	Passed    bool                 `json:"passed"`
 }
 
 type fixtureReport struct {
@@ -103,7 +103,7 @@ func (f guardrailFixture) validate(field string) error {
 	if !fixtureIDPattern.MatchString(f.ID) {
 		return problem.Invalid(field+".id", "Use a fixture ID of 1 to 64 letters, digits, dots, underscores or hyphens, starting with a letter or digit.")
 	}
-	if f.Phase != guardrailpolicy.Input && f.Phase != guardrailpolicy.Output {
+	if f.Phase != guardrail.Input && f.Phase != guardrail.Output {
 		return problem.Invalid(field+".phase", "Choose the unary input or output phase.")
 	}
 	if f.Text == nil || !utf8.ValidString(*f.Text) || len(*f.Text) > maxFixtureTextBytes {
@@ -120,10 +120,10 @@ func (f guardrailFixture) validate(field string) error {
 
 func fixtureReady(pinned guardrails.Pinned) error {
 	for _, entry := range pinned.Policy.Entries {
-		if entry.Phase != guardrailpolicy.Input && entry.Phase != guardrailpolicy.Output {
+		if entry.Phase != guardrail.Input && entry.Phase != guardrail.Output {
 			return fixtureUnsupported()
 		}
-		if entry.Action == guardrailpolicy.Mask {
+		if entry.Action == guardrail.Mask {
 			return fixtureUnsupported()
 		}
 		definition, ok := pinned.Definitions[entry.RevisionID]
@@ -237,15 +237,15 @@ func (fixture guardrailFixture) application(pinned guardrails.Pinned) guardrails
 	}}
 }
 
-func fixtureRole(phase guardrailpolicy.Phase) guardrails.Role {
-	if phase == guardrailpolicy.Output {
+func fixtureRole(phase guardrail.Phase) guardrails.Role {
+	if phase == guardrail.Output {
 		return guardrails.Assistant
 	}
 	return guardrails.User
 }
 
 func fixtureOutcomeOf(result guardrails.Result, fixture guardrailFixture) (fixtureOutcomeResult, error) {
-	if hasDecision(result, guardrailpolicy.FailedOpen, guardrailpolicy.FailedClosed) {
+	if hasDecision(result, guardrail.FailedOpen, guardrail.FailedClosed) {
 		return fixtureOutcomeResult{}, fixtureUnevaluable()
 	}
 	index := slices.IndexFunc(result.Segments, func(segment guardrails.Segment) bool { return segment.ID == fixtureSegmentID })
@@ -258,15 +258,15 @@ func fixtureOutcomeOf(result guardrails.Result, fixture guardrailFixture) (fixtu
 }
 
 func observedOutcome(result guardrails.Result) fixtureOutcome {
-	if hasDecision(result, guardrailpolicy.Blocked) {
+	if hasDecision(result, guardrail.Blocked) {
 		return outcomeBlock
 	}
-	if result.Changed || hasDecision(result, guardrailpolicy.Redacted) {
+	if result.Changed || hasDecision(result, guardrail.Redacted) {
 		return outcomeRedact
 	}
 	return outcomeAllow
 }
 
-func hasDecision(result guardrails.Result, outcomes ...guardrailpolicy.Outcome) bool {
-	return slices.ContainsFunc(result.Decisions, func(decision guardrailpolicy.Evidence) bool { return slices.Contains(outcomes, decision.Outcome) })
+func hasDecision(result guardrails.Result, outcomes ...guardrail.Outcome) bool {
+	return slices.ContainsFunc(result.Decisions, func(decision guardrail.Evidence) bool { return slices.Contains(outcomes, decision.Outcome) })
 }

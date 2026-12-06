@@ -26,8 +26,8 @@ combines from the fragments in `management/openapi/`. The inference contract
 lives at `inference/inference.json`, and the guardrails contract at
 `guardrails/guardrails.json`. Each first-party plugin program builds from a
 folder next to the adapter module it serves, such as
-`internal/codemode/claudeauth/claude` and the folders under
-`internal/codemode/codeplans`.
+`internal/code/auth/claude/plugin` and the folders under
+`internal/code/plans`.
 
 ## A minimal plugin
 

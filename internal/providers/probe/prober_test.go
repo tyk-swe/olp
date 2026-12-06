@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -34,7 +34,7 @@ func upstreamConnection(t *testing.T, kind connectors.Kind, endpoint string) Tar
 		connectors.KindAnthropic:        "anthropic-messages",
 		connectors.KindGemini:           "gemini-generation",
 	}
-	stored, err := json.Marshal(connection.Configuration{Identity: providerconfig.Identity[*string]{
+	stored, err := json.Marshal(connection.Configuration{Identity: config.Identity[*string]{
 		Kind: kind, AuthMode: connectors.AuthAPIKey, ProfileID: profiles[kind], ProfileRevision: connectors.ProfileRevision, Endpoint: new(endpoint),
 	}})
 	if err != nil {

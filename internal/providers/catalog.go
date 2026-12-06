@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -109,7 +109,7 @@ func privacyEvidence(stored json.RawMessage) (bool, error) {
 }
 
 func suggestionsFor(signed *catalog.Signed, cfg connection.Configuration, models []storedModel) ([]catalogSuggestion, error) {
-	vendorID := providerconfig.Value(cfg.Options.VendorID)
+	vendorID := config.Value(cfg.Options.VendorID)
 	out := []catalogSuggestion{}
 	for _, model := range models {
 		stored := cfg.Options.Models[model.UpstreamModel]
@@ -170,7 +170,7 @@ func (s *modelService) catalogSuggestions(r *http.Request, p authz.Principal) (h
 	}
 	return httpkit.OK(catalogSuggestionsReply{
 		Catalog:  s.catalog.Summary(),
-		VendorID: providerconfig.Value(current.Connection.Document().Options.VendorID),
+		VendorID: config.Value(current.Connection.Document().Options.VendorID),
 		Items:    items,
 	}), nil
 }

@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -154,11 +154,11 @@ func TestEveryWorkerTaskTheDeploymentCanServeRecordsASuccess(t *testing.T) {
 				if err != nil {
 					return false, err.Error()
 				}
-				succeeded, err := pgx.CollectRows(rows, pgx.RowTo[workerhealth.Task])
+				succeeded, err := pgx.CollectRows(rows, pgx.RowTo[worker.Task])
 				if err != nil {
 					return false, err.Error()
 				}
-				missing := slices.DeleteFunc(slices.Clone(workerhealth.Tasks[:]), func(task workerhealth.Task) bool {
+				missing := slices.DeleteFunc(slices.Clone(worker.Tasks[:]), func(task worker.Task) bool {
 					return slices.Contains(succeeded, task) || deployment.withoutValkey && task.Regional()
 				})
 				return len(missing) == 0, fmt.Sprintf("none from %v", missing)

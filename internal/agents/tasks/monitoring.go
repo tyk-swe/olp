@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -20,7 +20,7 @@ type Remote struct {
 	Deadline         time.Time
 	WorkloadRevision string
 	CallerExpiresAt  *time.Time
-	Definition       agentcontract.Draft
+	Definition       agent.Draft
 	Binding          string
 	Delegation       string
 }

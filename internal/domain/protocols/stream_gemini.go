@@ -4,8 +4,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -190,7 +190,7 @@ func streamGeminiEvents(r io.Reader, limit int, route string, emit wire.Emit, em
 	quotedRoute := quoteJSONString(route)
 	defer func() {
 		if st.c.Usage != nil {
-			st.c.Usage.ToolCalls = geminilifecycle.SearchToolCalls(st.groundedQueries)
+			st.c.Usage.ToolCalls = gemini.SearchToolCalls(st.groundedQueries)
 		}
 	}()
 	var scratch oif.Parser

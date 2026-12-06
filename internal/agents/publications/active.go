@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -13,14 +13,14 @@ type ActivePublication struct {
 	ID        string
 	ProjectID string
 	Kind      string
-	Draft     agentcontract.Draft
-	Published *agentcontract.Draft
+	Draft     agent.Draft
+	Published *agent.Draft
 }
 
 type PromptLabel struct {
 	PublicationID string
 	Label         string
-	Definition    agentcontract.Draft
+	Definition    agent.Draft
 }
 
 func ReadActive(ctx context.Context, q database.Queryer) ([]ActivePublication, error) {

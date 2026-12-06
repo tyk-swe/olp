@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/catalog"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/signing"
+	"github.com/tyk-swe/olp/internal/platform/signing"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
 func (s *API) fetchSource(ctx context.Context, source Source) (fetchedSource, error) {
@@ -78,7 +78,7 @@ func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSou
 			"The pricing source document is not a valid pricing catalogue.")
 	}
 	doc.Currency = strings.ToUpper(strings.TrimSpace(doc.Currency))
-	if !pricingpolicy.ValidCurrency(doc.Currency) {
+	if !pricing.ValidCurrency(doc.Currency) {
 		return fetchedSource{}, problem.Fail(422, "invalid_source_document",
 			"The pricing source document does not declare a valid currency.")
 	}

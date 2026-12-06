@@ -6,7 +6,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 func TestNonRecordingRequestsSkipStageSpans(t *testing.T) {
@@ -18,7 +18,7 @@ func TestNonRecordingRequestsSkipStageSpans(t *testing.T) {
 	allocs := testing.AllocsPerRun(20, func() {
 		AdmissionQueue.Start(ctx).EndQueue("normal", true, false)
 		CacheLookup.Start(ctx).EndLookup("miss", "")
-		Guardrail.Start(ctx).EndGuardrail(guardrailpolicy.Evidence{}, 1)
+		Guardrail.Start(ctx).EndGuardrail(guardrail.Evidence{}, 1)
 		ExecuteTool.Start(ctx).EndTool("set", "search")
 	})
 	if allocs != 0 || len(exporter.GetSpans()) != 0 {

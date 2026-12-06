@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
 
@@ -54,7 +54,7 @@ func ReportConsumerActivity(ctx context.Context, pool *pgxpool.Pool, region stri
 		return fmt.Errorf("report consumer activity: %w", err)
 	}
 	progress := a.Reclaimed > 0 || a.Processed > 0
-	if err = workerhealth.New(workerhealth.TaskRequestMetadataConsumer, region).Checkpoint(ctx, tx, workerhealth.OutcomeSuccess, progress); err != nil {
+	if err = worker.New(worker.TaskRequestMetadataConsumer, region).Checkpoint(ctx, tx, worker.OutcomeSuccess, progress); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {

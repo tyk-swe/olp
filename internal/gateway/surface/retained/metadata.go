@@ -6,9 +6,9 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -26,7 +26,7 @@ type retainedControls struct {
 	pin      *kernel.Pin
 	route    *routing.Route
 	owner    string
-	endpoint retainedapi.Endpoint
+	endpoint retained.Endpoint
 	root     oif.Value
 	parent   *resources.Resource
 }
@@ -34,7 +34,7 @@ type retainedControls struct {
 // retainedInputMetadata validates controls which can spend under the pinned
 // credential. Only the resulting model identities and billing dimensions are
 // retained; native source content and grader definitions remain provider-side.
-func retainedInputMetadata(p *kernel.Pin, route *routing.Route, owner string, e retainedapi.Endpoint, source oif.Document, parent *resources.Resource) (retainedMetadata, error) {
+func retainedInputMetadata(p *kernel.Pin, route *routing.Route, owner string, e retained.Endpoint, source oif.Document, parent *resources.Resource) (retainedMetadata, error) {
 	c := retainedControls{pin: p, route: route, owner: owner, endpoint: e, root: source.Root(), parent: parent}
 	serving, noCachedTools, err := c.contextCache()
 	if err != nil {
@@ -63,7 +63,7 @@ func retainedInputMetadata(p *kernel.Pin, route *routing.Route, owner string, e 
 	}
 	return retainedMetadata{
 		UpstreamModel:    p.Model,
-		ContractRevision: retainedapi.Revision,
+		ContractRevision: retained.Revision,
 		ServingModel:     serving,
 		NoCachedTools:    noCachedTools,
 		MemoryTier:       tier,

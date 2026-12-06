@@ -10,16 +10,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -73,7 +73,7 @@ func (s *Server) ApplyGuardrails(ctx context.Context, h http.Header, x *Call, in
 	return guardrails.Applied(result, err), nil
 }
 
-func (s *Server) EvaluateToolGuardrails(ctx context.Context, authority keyauthority.Authority, release *release.Release, engine *guardrails.Engine, requestID string, phase guardrailpolicy.Phase, segments []guardrails.Segment, masks *guardrails.Masking) (guardrails.Result, error) {
+func (s *Server) EvaluateToolGuardrails(ctx context.Context, authority keyauthority.Authority, release *release.Release, engine *guardrails.Engine, requestID string, phase guardrail.Phase, segments []guardrails.Segment, masks *guardrails.Masking) (guardrails.Result, error) {
 	if s == nil || release == nil || release.Snapshot() == nil {
 		return guardrails.Result{Segments: segments}, guardrails.ErrSurface
 	}
@@ -187,7 +187,7 @@ func (s *Server) modelGuardrail(ctx context.Context, parent *Call, d guardrails.
 	}
 	// Candidate preparation can see identical effective input for several
 	// targets. Charge one evaluator request for each distinct synchronous input.
-	if e.Phase == guardrailpolicy.Input {
+	if e.Phase == guardrail.Input {
 		raw, _ := json.Marshal(struct {
 			Revision string
 			Segments []guardrails.Segment
@@ -299,7 +299,7 @@ func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routi
 			dialect = "openai-moderation"
 			body, _ = json.Marshal(map[string]string{"model": route.Slug, "input": text})
 		}
-		codec, _ := operationregistry.Lookup(dialect)
+		codec, _ := registry.Lookup(dialect)
 		source, parseErr := unary.Parse(dialect, body, int(s.Config.MaxBodyBytes))
 		if parseErr != nil {
 			return nil, nil, guardrails.ErrSurface

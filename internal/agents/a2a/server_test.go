@@ -18,8 +18,8 @@ import (
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/agents/a2a"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -168,13 +168,13 @@ func TestA2AHTTPVersionsAndSingleCredentialResolution(t *testing.T) {
 			endpoint := remote.URL + "/rpc"
 			digest := sha256.Sum256(cardBody(t, endpoint))
 			project, credential := uuid.NewString(), uuid.NewString()
-			definition := agentcontract.Draft{Name: "Remote agent", ProjectID: project, Agent: &agentcontract.Definition{
+			definition := agent.Draft{Name: "Remote agent", ProjectID: project, Agent: &agent.Definition{
 				Protocol: version, Endpoint: endpoint, CardDigest: hex.EncodeToString(digest[:]), CredentialID: &credential,
 				PricingRevisionID: uuid.NewString(), MaxCost: "1",
 			}}
-			revision := agentcontract.Revision{ID: uuid.NewString(), PublicationID: uuid.NewString(), ProjectID: project, Kind: "agent", Current: true, Definition: definition, Digest: agentcontract.DraftDigest(definition)}
+			revision := agent.Revision{ID: uuid.NewString(), PublicationID: uuid.NewString(), ProjectID: project, Kind: "agent", Current: true, Definition: definition, Digest: agent.DraftDigest(definition)}
 			authority := keyauthority.Authority{ID: "owner", ProjectID: &project, Policy: keyauthority.KeyPolicy{Scopes: []string{"agents"}}}
-			published, err := release.NewRelease("release", 0, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, AgentPublications: []agentcontract.Revision{revision}}, nil)
+			published, err := release.NewRelease("release", 0, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, AgentPublications: []agent.Revision{revision}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

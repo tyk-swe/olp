@@ -7,8 +7,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
 	"github.com/tyk-swe/olp/internal/domain/operations"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 )
 
 func (c Config) OperationURL(d operations.Dialect, model string) (string, error) {
@@ -16,7 +16,7 @@ func (c Config) OperationURL(d operations.Dialect, model string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	target, ok := operationregistry.Lookup(p.OperationDialect(d.Operation.ID))
+	target, ok := registry.Lookup(p.OperationDialect(d.Operation.ID))
 	if !ok || target.Identity != d.Identity {
 		return "", errors.New("operation dialect differs from provider profile")
 	}

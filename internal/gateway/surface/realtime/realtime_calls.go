@@ -17,14 +17,13 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/domain/bodylimit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
+	domainsurface "github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/realtimeresponses"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -54,7 +53,7 @@ type webrtcSession struct {
 	usageMu    sync.Mutex
 	usage      wire.Usage
 	haveUsage  bool
-	responses  realtimeresponses.Tracker
+	responses  Tracker
 }
 
 func readWebRTCPart(part *multipart.Part, limit int64) ([]byte, error) {
@@ -73,7 +72,7 @@ func parseWebRTCCallRequest(r *http.Request) (*webrtcCallRequest, *fault.Error) 
 	if err != nil {
 		return invalid("The realtime call content type is malformed.", nil)
 	}
-	body := &io.LimitedReader{R: r.Body, N: bodylimit.Maximum + 1}
+	body := &io.LimitedReader{R: r.Body, N: domainsurface.MaxBodyBytes + 1}
 	out := &webrtcCallRequest{slug: r.URL.Query().Get("model")}
 	switch mediaType {
 	case "application/sdp":
@@ -130,7 +129,7 @@ func parseWebRTCCallRequest(r *http.Request) (*webrtcCallRequest, *fault.Error) 
 	if body.N == 0 {
 		return nil, ingress.BodyTooLarge()
 	}
-	out.bodyBytes = bodylimit.Maximum + 1 - body.N
+	out.bodyBytes = domainsurface.MaxBodyBytes + 1 - body.N
 	return out, nil
 }
 
@@ -215,7 +214,7 @@ func webrtcSessionSlug(raw json.RawMessage, querySlug string) (string, *fault.Er
 			slug = model
 		}
 	}
-	if !routeidentity.ValidSlug(slug) {
+	if !ids.ValidRouteSlug(slug) {
 		return "", fault.InvalidRequest("invalid_value", "model must name a published route slug.", new("model"))
 	}
 	return slug, nil

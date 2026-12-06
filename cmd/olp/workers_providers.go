@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"github.com/tyk-swe/olp/internal/grants"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 )
 
 func (r *running) providerWorkers() []func(context.Context) {

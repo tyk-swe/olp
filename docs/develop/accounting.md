@@ -132,8 +132,8 @@ their own implementation and qualification.
 completion, paid mutations and atomic creation of returned identities.
 `resources.SettlementStore` owns retained-settlement claiming, provider-verified
 and operator-verified usage evidence persistence, coverage closure and
-reconciliation requests. `internal/resources/retainedworker` drives background
-polling against `SettlementStore`, while `internal/resources/manage` isolates
+reconciliation requests. `internal/resources/worker` drives background
+polling against `SettlementStore`, while `internal/resources/admin` isolates
 the `/api/v1/provider-resources` and `/api/v1/provider-resource-contracts`
 management endpoints from the persistence package. HTTP adapters validate native
 requests and responses before passing typed results to `resources.Lifecycle`.

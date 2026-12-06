@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type delegationOption struct {
@@ -71,8 +71,8 @@ func consentScopes(scopes []string) []string {
 }
 
 type memberConsentTarget struct {
-	agent    keyauthority.Authority
-	key      keyauthority.Authority
+	agent    authority.Authority
+	key      authority.Authority
 	revision string
 }
 
@@ -104,9 +104,9 @@ func (state authorityState) consentable(authorityID string) error {
 	return nil
 }
 
-func (state authorityState) memberConsentAgent(principal keyauthority.Authority) (keyauthority.Authority, string, bool) {
+func (state authorityState) memberConsentAgent(principal authority.Authority) (authority.Authority, string, bool) {
 	if principal.WorkloadIssuerID == nil || principal.RevokedAt != nil || principal.ProjectID == nil {
-		return keyauthority.Authority{}, "", false
+		return authority.Authority{}, "", false
 	}
 	for _, issuer := range state.workloadIssuers {
 		if issuer.ID != *principal.WorkloadIssuerID || !issuer.Config.Enabled {
@@ -123,5 +123,5 @@ func (state authorityState) memberConsentAgent(principal keyauthority.Authority)
 			}
 		}
 	}
-	return keyauthority.Authority{}, "", false
+	return authority.Authority{}, "", false
 }

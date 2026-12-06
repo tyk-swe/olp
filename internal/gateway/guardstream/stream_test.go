@@ -9,15 +9,15 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
 
-func keywordEngine(t *testing.T, action guardrailpolicy.Action) *guardrails.Engine {
+func keywordEngine(t *testing.T, action guardrail.Action) *guardrails.Engine {
 	t.Helper()
-	revision := guardrails.Revision{ID: "revision", GuardrailID: "guard", ProjectID: "project", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["forbidden"]}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed}
-	engine, err := guardrails.Compile([]guardrails.Entry{{GuardrailID: revision.GuardrailID, RevisionID: revision.ID, Phase: guardrailpolicy.OutputStream, Action: action}}, map[string]guardrails.Revision{revision.ID: revision})
+	revision := guardrails.Revision{ID: "revision", GuardrailID: "guard", ProjectID: "project", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["forbidden"]}`), TimeoutMS: 1000, OnError: guardrail.FailClosed}
+	engine, err := guardrails.Compile([]guardrails.Entry{{GuardrailID: revision.GuardrailID, RevisionID: revision.ID, Phase: guardrail.OutputStream, Action: action}}, map[string]guardrails.Revision{revision.ID: revision})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func toolExchanges(t *testing.T) []exchange {
 
 type run struct {
 	emitted  [][][]byte
-	recorded []guardrailpolicy.Evidence
+	recorded []guardrail.Evidence
 	err      error
 }
 
@@ -117,12 +117,12 @@ func (r run) all() []byte {
 	return bytes.Join(slices.Concat(r.emitted...), nil)
 }
 
-func play(t *testing.T, action guardrailpolicy.Action, strict bool, e exchange) run {
+func play(t *testing.T, action guardrail.Action, strict bool, e exchange) run {
 	t.Helper()
 	result := run{}
 	stream, err := New(Config{
 		Engine: keywordEngine(t, action), Family: e.family, Window: 1 << 16, Strict: strict, ToolContext: t.Context(),
-		Record: func(decisions []guardrailpolicy.Evidence) { result.recorded = append(result.recorded, decisions...) },
+		Record: func(decisions []guardrail.Evidence) { result.recorded = append(result.recorded, decisions...) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func play(t *testing.T, action guardrailpolicy.Action, strict bool, e exchange) 
 
 func checkRedacted(t *testing.T, e exchange, redacted string) {
 	t.Helper()
-	got := play(t, guardrailpolicy.Redact, false, e)
+	got := play(t, guardrail.Redact, false, e)
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -184,7 +184,7 @@ func TestToolArgumentsAreHeldUntilCompleteThenRedactedInEveryFamily(t *testing.T
 func TestGeminiStreamPreservesArgumentlessToolCall(t *testing.T) {
 	t.Parallel()
 	frame := sse(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"clock"}}]}}]}`)
-	got := play(t, guardrailpolicy.Block, false, exchange{family: wire.GeminiStream, frames: [][]byte{frame}})
+	got := play(t, guardrail.Block, false, exchange{family: wire.GeminiStream, frames: [][]byte{frame}})
 	if out := got.all(); got.err != nil || !bytes.Equal(out, frame) {
 		t.Fatalf("error = %v, output = %q, want %q", got.err, out, frame)
 	}
@@ -192,7 +192,7 @@ func TestGeminiStreamPreservesArgumentlessToolCall(t *testing.T) {
 
 func checkBlocked(t *testing.T, e exchange) run {
 	t.Helper()
-	got := play(t, guardrailpolicy.Block, false, e)
+	got := play(t, guardrail.Block, false, e)
 	if got.err == nil {
 		t.Fatalf("blocked content passed: %q", got.all())
 	}
@@ -221,7 +221,7 @@ func TestBlockedToolCallNeverReachesTheClientAndIsRecorded(t *testing.T) {
 func TestStrictRoutesRefuseARewriteInsteadOfChangingOrLeakingFrames(t *testing.T) {
 	for _, e := range slices.Concat(textExchanges(), toolExchanges(t)) {
 		t.Run(string(e.family), func(t *testing.T) {
-			got := play(t, guardrailpolicy.Redact, true, e)
+			got := play(t, guardrail.Redact, true, e)
 			if !errors.Is(got.err, guardrails.ErrSurface) {
 				t.Fatalf("error = %v, output %q", got.err, got.all())
 			}
@@ -233,7 +233,7 @@ func TestStrictRoutesRefuseARewriteInsteadOfChangingOrLeakingFrames(t *testing.T
 }
 
 func TestBedrockTextThatMustChangeIsRefused(t *testing.T) {
-	got := play(t, guardrailpolicy.Redact, false, exchange{family: wire.Bedrock, frames: [][]byte{
+	got := play(t, guardrail.Redact, false, exchange{family: wire.Bedrock, frames: [][]byte{
 		bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"it is for"}}`),
 		bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"bidden here"}}`),
 		bedrock(t, "contentBlockStop", `{"contentBlockIndex":0}`),
@@ -248,7 +248,7 @@ func TestLogprobsAreRefusedBecauseTheyRepeatUninspectedText(t *testing.T) {
 		wire.Chat:        `{"choices":[{"index":0,"delta":{"content":"fine"},"logprobs":{"content":[{"token":"fine"}]}}]}`,
 		wire.Completions: `{"choices":[{"index":0,"text":"fine","logprobs":{"tokens":["fine"]}}]}`,
 	} {
-		got := play(t, guardrailpolicy.Redact, false, exchange{family: family, frames: [][]byte{sse(frame)}})
+		got := play(t, guardrail.Redact, false, exchange{family: family, frames: [][]byte{sse(frame)}})
 		if !errors.Is(got.err, guardrails.ErrSurface) || len(got.all()) != 0 {
 			t.Fatalf("%s: error = %v, output %q", family, got.err, got.all())
 		}
@@ -267,24 +267,24 @@ func TestToolFastSkipDoesNotBypassEscapesResponsesDeltasOrNonObjectFrames(t *tes
 		sse(`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"q\":\"for"}`),
 		sse(`{"type":"response.function_call_arguments.done","item_id":"fc_1","arguments":"{\"q\":\"forbidden\"}"}`),
 	}}
-	if got := play(t, guardrailpolicy.Block, false, responsesArgsOnly); got.err == nil || bytes.Contains(got.all(), []byte("forbidden")) {
+	if got := play(t, guardrail.Block, false, responsesArgsOnly); got.err == nil || bytes.Contains(got.all(), []byte("forbidden")) {
 		t.Fatalf("responses argument-only frames bypassed tool inspection: err=%v out=%q", got.err, got.all())
 	}
 
 	for _, raw := range []string{`"text"`, `[1,2]`} {
-		got := play(t, guardrailpolicy.Block, false, exchange{family: wire.Chat, frames: [][]byte{sse(raw)}})
+		got := play(t, guardrail.Block, false, exchange{family: wire.Chat, frames: [][]byte{sse(raw)}})
 		if !errors.Is(got.err, guardrails.ErrSurface) || len(got.all()) != 0 {
 			t.Fatalf("non-object frame %s: err=%v out=%q, want ErrSurface", raw, got.err, got.all())
 		}
 	}
 }
 
-func playTranslated(t *testing.T, action guardrailpolicy.Action, family wire.Format, frames [][]byte) run {
+func playTranslated(t *testing.T, action guardrail.Action, family wire.Format, frames [][]byte) run {
 	t.Helper()
 	result := run{}
 	stream, err := New(Config{
 		Engine: keywordEngine(t, action), Family: family, Window: 1 << 16, ToolContext: t.Context(), Translated: true,
-		Record: func(decisions []guardrailpolicy.Evidence) { result.recorded = append(result.recorded, decisions...) },
+		Record: func(decisions []guardrail.Evidence) { result.recorded = append(result.recorded, decisions...) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -309,11 +309,11 @@ func TestTranslatedChatReasoningIsGuardedAsItsOwnChannel(t *testing.T) {
 		sse(`{"choices":[{"index":0,"delta":{"content":"answer"}}]}`),
 		sse(`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`),
 	}
-	blocked := playTranslated(t, guardrailpolicy.Block, wire.Chat, frames)
+	blocked := playTranslated(t, guardrail.Block, wire.Chat, frames)
 	if blocked.err == nil || bytes.Contains(blocked.all(), []byte("reasoning_content")) {
 		t.Fatalf("blocked reasoning escaped: err=%v out=%q", blocked.err, blocked.all())
 	}
-	redacted := playTranslated(t, guardrailpolicy.Redact, wire.Chat, frames)
+	redacted := playTranslated(t, guardrail.Redact, wire.Chat, frames)
 	if redacted.err != nil {
 		t.Fatal(redacted.err)
 	}
@@ -322,7 +322,7 @@ func TestTranslatedChatReasoningIsGuardedAsItsOwnChannel(t *testing.T) {
 		t.Fatalf("reasoning redaction wrong: %q", all)
 	}
 
-	native := play(t, guardrailpolicy.Block, false, exchange{family: wire.Chat, frames: frames})
+	native := play(t, guardrail.Block, false, exchange{family: wire.Chat, frames: frames})
 	if native.err != nil || !bytes.Contains(native.all(), []byte("it is for")) || !bytes.Contains(native.all(), []byte("bidden")) {
 		t.Fatalf("native reasoning inspection changed: err=%v out=%q", native.err, native.all())
 	}
@@ -333,7 +333,7 @@ func TestTranslatedGeminiReasoningIsGuardedWithoutMergingAnswerText(t *testing.T
 		sse(`{"candidates":[{"content":{"parts":[{"text":"it is for","thought":true}]}}]}`),
 		sse(`{"candidates":[{"content":{"parts":[{"text":"bidden but harmless"}]},"finishReason":"STOP"}]}`),
 	}
-	got := playTranslated(t, guardrailpolicy.Block, wire.Gemini, harmlessBoundary)
+	got := playTranslated(t, guardrail.Block, wire.Gemini, harmlessBoundary)
 	if got.err != nil || !bytes.Contains(got.all(), []byte("bidden but harmless")) {
 		t.Fatalf("reasoning and answer channels merged: err=%v out=%q", got.err, got.all())
 	}
@@ -343,7 +343,7 @@ func TestTranslatedGeminiReasoningIsGuardedWithoutMergingAnswerText(t *testing.T
 		sse(`{"candidates":[{"content":{"parts":[{"text":"bidden","thought":true}]}}]}`),
 		sse(`{"candidates":[{"content":{"parts":[{"text":"answer"}]},"finishReason":"STOP"}]}`),
 	}
-	redacted := playTranslated(t, guardrailpolicy.Redact, wire.Gemini, frames)
+	redacted := playTranslated(t, guardrail.Redact, wire.Gemini, frames)
 	if redacted.err != nil {
 		t.Fatal(redacted.err)
 	}
@@ -353,12 +353,12 @@ func TestTranslatedGeminiReasoningIsGuardedWithoutMergingAnswerText(t *testing.T
 	}
 }
 
-func playTranslatedWindow(t *testing.T, action guardrailpolicy.Action, family wire.Format, frames [][]byte, window int) (run, int) {
+func playTranslatedWindow(t *testing.T, action guardrail.Action, family wire.Format, frames [][]byte, window int) (run, int) {
 	t.Helper()
 	result := run{}
 	stream, err := New(Config{
 		Engine: keywordEngine(t, action), Family: family, Window: window, ToolContext: t.Context(), Translated: true,
-		Record: func(decisions []guardrailpolicy.Evidence) { result.recorded = append(result.recorded, decisions...) },
+		Record: func(decisions []guardrail.Evidence) { result.recorded = append(result.recorded, decisions...) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -408,7 +408,7 @@ func TestTranslatedReasoningChannelSwitchDoesNotPinLongAnswers(t *testing.T) {
 	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
 		t.Run(string(family), func(t *testing.T) {
 			frames := reasoningLongAnswerFrames(family, "safe reasoning", 100, "second benign reasoning")
-			got, firstEmit := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			got, firstEmit := playTranslatedWindow(t, guardrail.Block, family, frames, 4096)
 			if got.err != nil {
 				t.Fatal(got.err)
 			}
@@ -427,7 +427,7 @@ func TestTranslatedReasoningCanCompleteAcrossTemporaryChannelPause(t *testing.T)
 	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
 		t.Run(string(family), func(t *testing.T) {
 			frames := reasoningLongAnswerFrames(family, "for", 100, "bidden here")
-			got, _ := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			got, _ := playTranslatedWindow(t, guardrail.Block, family, frames, 4096)
 			if !errors.Is(got.err, guardrails.ErrBlocked) {
 				t.Fatalf("resumed forbidden reasoning error=%v", got.err)
 			}
@@ -442,7 +442,7 @@ func TestTranslatedReasoningRetroactiveRedactionFailsClosed(t *testing.T) {
 	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
 		t.Run(string(family), func(t *testing.T) {
 			frames := reasoningLongAnswerFrames(family, "for", 100, "bidden here")
-			got, _ := playTranslatedWindow(t, guardrailpolicy.Redact, family, frames, 4096)
+			got, _ := playTranslatedWindow(t, guardrail.Redact, family, frames, 4096)
 			if !errors.Is(got.err, guardrails.ErrSurface) {
 				t.Fatalf("retroactive redaction error=%v", got.err)
 			}
@@ -476,7 +476,7 @@ func TestTranslatedReasoningPausesStayIndependentPerCandidate(t *testing.T) {
 					sse(`{"candidates":[{"index":1,"finishReason":"STOP"}]}`),
 				}
 			}
-			got, _ := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			got, _ := playTranslatedWindow(t, guardrail.Block, family, frames, 4096)
 			if got.err != nil {
 				t.Fatal(got.err)
 			}
@@ -515,7 +515,7 @@ func reasoningBoundaryFrames(family wire.Format, resumed bool) [][]byte {
 
 func TestTranslatedPausedReasoningWordBoundaryWaitsForContinuation(t *testing.T) {
 	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
-		for _, action := range []guardrailpolicy.Action{guardrailpolicy.Block, guardrailpolicy.Redact} {
+		for _, action := range []guardrail.Action{guardrail.Block, guardrail.Redact} {
 			t.Run(string(family)+"/"+string(action), func(t *testing.T) {
 				frames := reasoningBoundaryFrames(family, true)
 				got, _ := playTranslatedWindow(t, action, family, frames, 4096)
@@ -537,7 +537,7 @@ func TestTranslatedPausedReasoningTerminalWordIsActedOnAtFinish(t *testing.T) {
 	for _, family := range []wire.Format{wire.Chat, wire.Gemini} {
 		t.Run(string(family)+"/block", func(t *testing.T) {
 			frames := reasoningBoundaryFrames(family, false)
-			got, _ := playTranslatedWindow(t, guardrailpolicy.Block, family, frames, 4096)
+			got, _ := playTranslatedWindow(t, guardrail.Block, family, frames, 4096)
 			if !errors.Is(got.err, guardrails.ErrBlocked) {
 				t.Fatalf("terminal forbidden reasoning error=%v", got.err)
 			}
@@ -547,7 +547,7 @@ func TestTranslatedPausedReasoningTerminalWordIsActedOnAtFinish(t *testing.T) {
 		})
 		t.Run(string(family)+"/redact", func(t *testing.T) {
 			frames := reasoningBoundaryFrames(family, false)
-			got, _ := playTranslatedWindow(t, guardrailpolicy.Redact, family, frames, 4096)
+			got, _ := playTranslatedWindow(t, guardrail.Redact, family, frames, 4096)
 			if got.err != nil {
 				t.Fatal(got.err)
 			}

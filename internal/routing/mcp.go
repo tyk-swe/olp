@@ -8,11 +8,11 @@ import (
 	"slices"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	grantconfig "github.com/tyk-swe/olp/internal/domain/grantconfig"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/domain/toolidentity"
 )
 
 type MCPTool struct {
@@ -46,8 +46,8 @@ const (
 	MaxToolConcurrency        = int64(1024)
 )
 
-type MCPEntraOBO = grantconfig.EntraOBO
-type MCPOAuth = grantconfig.OAuth
+type MCPEntraOBO = agent.EntraOBO
+type MCPOAuth = agent.OAuth
 
 type MCPStdioBinding struct {
 	Executable string `json:"executable"`
@@ -62,7 +62,7 @@ func (b *MCPStdioBinding) Clone() *MCPStdioBinding {
 	return &copied
 }
 func (b *MCPStdioBinding) Valid() bool {
-	return b != nil && toolidentity.ValidExecutable(b.Executable) && toolidentity.ValidExecutableDigest(b.Digest)
+	return b != nil && ids.ValidExecutable(b.Executable) && ids.ValidExecutableDigest(b.Digest)
 }
 
 type MCPServer struct {
@@ -110,7 +110,7 @@ type MCPToolsetTool struct {
 }
 
 func ValidToolPrice(value string) bool {
-	return pricingpolicy.ValidAmount(value)
+	return pricing.ValidAmount(value)
 }
 
 func validToolLimit(value, ceiling int64) bool {
@@ -224,7 +224,7 @@ func (s *Snapshot) validateMCPServers() error {
 		if server.OAuth != nil && !server.OAuth.Valid() {
 			return fmt.Errorf("MCP server has invalid OAuth configuration")
 		}
-		if !validUUID(server.ID) || !validUUID(server.ProjectID) || !validUUID(server.RevisionID) || (server.Transport != MCPStdio && server.Endpoint == "") || len(server.Endpoint) > 2048 || server.Protocol == "" || !toolidentity.ValidCatalogDigest(server.Digest) || seen[server.ID] || len(server.Tools) > 128 {
+		if !validUUID(server.ID) || !validUUID(server.ProjectID) || !validUUID(server.RevisionID) || (server.Transport != MCPStdio && server.Endpoint == "") || len(server.Endpoint) > 2048 || server.Protocol == "" || !ids.ValidToolCatalogDigest(server.Digest) || seen[server.ID] || len(server.Tools) > 128 {
 			return fmt.Errorf("MCP server %q is malformed", server.ID)
 		}
 		if server.CredentialID != nil && !validUUID(*server.CredentialID) {

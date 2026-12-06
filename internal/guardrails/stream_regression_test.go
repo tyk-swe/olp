@@ -2,16 +2,16 @@ package guardrails
 
 import (
 	"errors"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"strings"
 	"testing"
 )
 
 func TestStreamKeywordWaitsForWordBoundary(t *testing.T) {
-	for _, action := range []guardrailpolicy.Action{guardrailpolicy.Block, guardrailpolicy.Redact} {
+	for _, action := range []guardrail.Action{guardrail.Block, guardrail.Redact} {
 		for _, suffix := range []string{"alogue", "é", "_name", "1", ""} {
 			t.Run(string(action)+"/"+suffix, func(t *testing.T) {
-				engine := testEngine(t, "builtin.keywords", `{"words":["cat"]}`, guardrailpolicy.OutputStream, action, false, nil)
+				engine := testEngine(t, "builtin.keywords", `{"words":["cat"]}`, guardrail.OutputStream, action, false, nil)
 				stream, err := NewStream(engine, Evaluation{}, 1024)
 				if err != nil {
 					t.Fatal(err)
@@ -31,7 +31,7 @@ func TestStreamKeywordWaitsForWordBoundary(t *testing.T) {
 					}
 				}
 				out, err := stream.Finish(t.Context())
-				if suffix == "" && action == guardrailpolicy.Block {
+				if suffix == "" && action == guardrail.Block {
 					if !errors.Is(err, ErrBlocked) {
 						t.Fatalf("did not block final word: %v", err)
 					}
@@ -53,7 +53,7 @@ func TestStreamKeywordWaitsForWordBoundary(t *testing.T) {
 			})
 		}
 	}
-	engine := testEngine(t, "builtin.keywords", `{"words":["cat"]}`, guardrailpolicy.OutputStream, guardrailpolicy.Block, false, nil)
+	engine := testEngine(t, "builtin.keywords", `{"words":["cat"]}`, guardrail.OutputStream, guardrail.Block, false, nil)
 	stream, _ := NewStream(engine, Evaluation{}, 1024)
 	_, _ = stream.PushSegments(t.Context(), []byte("cat"), []Delta{{ID: "stream", Text: "cat"}})
 	if _, err := stream.PushSegments(t.Context(), []byte(" "), []Delta{{ID: "stream", Text: " "}}); !errors.Is(err, ErrBlocked) {
@@ -64,14 +64,14 @@ func TestStreamKeywordWaitsForWordBoundary(t *testing.T) {
 func TestMonitorAndAnnotateKeywordsDoNotPinPausedChannels(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		action  guardrailpolicy.Action
+		action  guardrail.Action
 		monitor bool
 	}{
-		{"monitor", guardrailpolicy.Block, true},
-		{"annotate", guardrailpolicy.Annotate, false},
+		{"monitor", guardrail.Block, true},
+		{"annotate", guardrail.Annotate, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			engine := testEngine(t, "builtin.keywords", `{"words":["forbidden"]}`, guardrailpolicy.OutputStream, tc.action, tc.monitor, nil)
+			engine := testEngine(t, "builtin.keywords", `{"words":["forbidden"]}`, guardrail.OutputStream, tc.action, tc.monitor, nil)
 			stream, err := NewStream(engine, Evaluation{}, 1024)
 			if err != nil {
 				t.Fatal(err)

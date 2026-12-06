@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 )
 
@@ -63,7 +63,7 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	if err = bindAuthorityRouteGroups(ctx, tx, &state); err != nil {
 		return err
 	}
-	state.workloadPrincipals = map[string]keyauthority.Authority{}
+	state.workloadPrincipals = map[string]authority.Authority{}
 	for _, record := range state.keys {
 		if record.authority.WorkloadIssuerID != nil {
 			state.workloadPrincipals[record.authority.WorkloadDigest] = record.authority
@@ -75,7 +75,7 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	if state.ineligible, err = ReadIneligible(ctx, tx, nil); err != nil {
 		return fmt.Errorf("authority: %w", err)
 	}
-	state.agentPrincipals = map[string]keyauthority.Authority{}
+	state.agentPrincipals = map[string]authority.Authority{}
 	for _, record := range state.keys {
 		state.agentPrincipals[record.authority.ID] = record.authority
 	}
@@ -106,15 +106,15 @@ func loadAuthorityBudgets(ctx context.Context, tx pgx.Tx, state *authorityState)
 		return err
 	}
 	state.projectOrganizations = map[string]string{}
-	state.organizationBudgets = map[string]*keyauthority.BudgetPolicy{}
-	state.projectBudgets = map[string]*keyauthority.BudgetPolicy{}
-	state.projectAttributionBudgets = map[string]keyauthority.AttributionBudgets{}
+	state.organizationBudgets = map[string]*authority.BudgetPolicy{}
+	state.projectBudgets = map[string]*authority.BudgetPolicy{}
+	state.projectAttributionBudgets = map[string]authority.AttributionBudgets{}
 	for budgetRows.Next() {
 		var project string
-		var policy *keyauthority.BudgetPolicy
-		var labels keyauthority.AttributionBudgets
+		var policy *authority.BudgetPolicy
+		var labels authority.AttributionBudgets
 		var organization *string
-		var organizationPolicy *keyauthority.BudgetPolicy
+		var organizationPolicy *authority.BudgetPolicy
 		if err = budgetRows.Scan(&project, &policy, &labels, &organization, &organizationPolicy); err != nil {
 			budgetRows.Close()
 			return err
@@ -197,12 +197,12 @@ func bindAuthorityRouteGroups(ctx context.Context, tx pgx.Tx, state *authoritySt
 		if e != nil {
 			return fmt.Errorf("authority route groups: %w", e)
 		}
-		byProject := map[string]keyauthority.RouteGroups{}
-		templatesByProject := map[string]keyauthority.LimitTemplates{}
+		byProject := map[string]authority.RouteGroups{}
+		templatesByProject := map[string]authority.LimitTemplates{}
 		for groupRows.Next() {
 			var id string
-			var groups keyauthority.RouteGroups
-			var templates keyauthority.LimitTemplates
+			var groups authority.RouteGroups
+			var templates authority.LimitTemplates
 			if e = groupRows.Scan(&id, &groups, &templates); e != nil {
 				groupRows.Close()
 				return e
@@ -257,7 +257,7 @@ func (m *Manager) loadKeyOverlaps(ctx context.Context, tx pgx.Tx, state *authori
 			overlap := *record
 			overlap.digest = digest
 			overlap.expiresAt = &until
-			overlap.authority.SecretOverlap = &keyauthority.SecretOverlap{LookupID: lookup, ExpiresAt: until}
+			overlap.authority.SecretOverlap = &authority.SecretOverlap{LookupID: lookup, ExpiresAt: until}
 			state.keys[lookup] = &overlap
 		}
 	}

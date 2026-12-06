@@ -9,20 +9,20 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 func costText(value string) *string { return &value }
@@ -59,8 +59,8 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 			snapshot := &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, Providers: map[string]routing.Provider{
 				id: {
 					ID: id, Name: "provider", RevisionID: id,
-					Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
-					Options:  providerconfig.Options[string]{Models: map[string]json.RawMessage{"model": json.RawMessage(tc.metadata)}},
+					Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+					Options:  config.Options[string]{Models: map[string]json.RawMessage{"model": json.RawMessage(tc.metadata)}},
 				},
 			}}
 			for _, compile := range []bool{false, true} {
@@ -100,7 +100,7 @@ func costExecution(t *testing.T, body string, family wire.Format, budget int, at
 		}
 		snapshot.Providers[id] = routing.Provider{
 			ID:       id,
-			Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", AuthMode: "none"},
+			Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1", AuthMode: "none"},
 			Slots:    []routing.Slot{{ID: uuid.NewString(), Enabled: true}},
 		}
 	}
@@ -327,7 +327,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			x.request.startedAt = now
 			project := uuid.NewString()
 			authority := keyauthority.Authority{}
-			card := routinginputs.RoutingRateCard{ProjectID: &project, Revisions: []rates.RoutingCardRevision{*loadedCardRevision(t, rates.RoutingCardRevision{
+			card := signals.RoutingRateCard{ProjectID: &project, Revisions: []rates.RoutingCardRevision{*loadedCardRevision(t, rates.RoutingCardRevision{
 				ID: uuid.NewString(), Markup: "2", EffectiveAt: now.Add(-time.Hour),
 			})}}
 			originalCardID := card.Revisions[0].ID
@@ -345,7 +345,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			case "authority":
 				authority.ProjectID = &project
 			}
-			rt := &fakeRuntime{inputs: &routinginputs.Inputs{RefreshedAt: now, RateCards: []routinginputs.RoutingRateCard{card}}}
+			rt := &fakeRuntime{inputs: &signals.Inputs{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}}}
 			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, authority)
 			dispatch := func() {
@@ -357,16 +357,16 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			dispatch()
 
 			// A retry outlives the original inputs while the runtime refreshes.
-			now = now.Add(routinginputs.PerformanceMaxAge + time.Second)
-			rt.inputs = &routinginputs.Inputs{RefreshedAt: now, RateCards: []routinginputs.RoutingRateCard{card}}
+			now = now.Add(signals.PerformanceMaxAge + time.Second)
+			rt.inputs = &signals.Inputs{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}}
 			dispatch()
 
 			// Replanning sees only the new in-force revision. Earlier facts
 			// must retain their original terms even if their first settlement
 			// happens after that revision is pruned.
-			now = now.Add(routinginputs.PerformanceMaxAge + time.Second)
+			now = now.Add(signals.PerformanceMaxAge + time.Second)
 			card.Revisions = []rates.RoutingCardRevision{*loadedCardRevision(t, rates.RoutingCardRevision{ID: uuid.NewString(), Markup: "3", EffectiveAt: now})}
-			rt.inputs = &routinginputs.Inputs{RefreshedAt: now, RateCards: []routinginputs.RoutingRateCard{card}}
+			rt.inputs = &signals.Inputs{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}}
 			s.selectionOptions(context.Background(), x)
 			if got := s.settledCharge(x).String(); got != "0.0024" {
 				t.Fatalf("charge after replan = %s, want 0.0024", got)
@@ -392,7 +392,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 
 func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 	now := time.Now()
-	provider := routing.Provider{ID: uuid.NewString(), Identity: providerconfig.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
+	provider := routing.Provider{ID: uuid.NewString(), Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
 	x := &Call{
 		callIdentity: callIdentity{actor: "api_key_resource"},
 		retained:     retainedOperation{use: RetainedHousekeeping, usage: retainedTokenlessUsage},
@@ -401,7 +401,7 @@ func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 			operationOverride:  "fine_tuning",
 			historicalSnapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{provider.ID: provider}}).ReadOnly(),
 			callPricing: callPricing{
-				routingInputs: &routinginputs.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
+				routingInputs: &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
 					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "free", Operation: "fine_tuning", PerRequest: new("0")}}),
 					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "paid", Operation: "fine_tuning", PerRequest: new("1")}}),
 				}},
@@ -463,8 +463,8 @@ func TestPreparationFollowsSourceChanges(t *testing.T) {
 			provider.Kind, provider.ProfileID = "openai_compatible", "compatible-chat"
 			if transformed {
 				engine, err := guardrails.Compile(
-					[]guardrails.Entry{{GuardrailID: "guard", RevisionID: "revision", Phase: guardrailpolicy.Input, Action: guardrailpolicy.Redact}},
-					map[string]guardrails.Revision{"revision": {ID: "revision", GuardrailID: "guard", Type: "builtin.regex", Configuration: json.RawMessage(`{"rules":[{"id":"redact","pattern":"first|second","replacement":"filtered"}]}`), TimeoutMS: 1000, OnError: guardrailpolicy.FailClosed}},
+					[]guardrails.Entry{{GuardrailID: "guard", RevisionID: "revision", Phase: guardrail.Input, Action: guardrail.Redact}},
+					map[string]guardrails.Revision{"revision": {ID: "revision", GuardrailID: "guard", Type: "builtin.regex", Configuration: json.RawMessage(`{"rules":[{"id":"redact","pattern":"first|second","replacement":"filtered"}]}`), TimeoutMS: 1000, OnError: guardrail.FailClosed}},
 				)
 				if err != nil {
 					t.Fatal(err)
@@ -535,9 +535,9 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 			x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1, routing.Attempt{Price: costPrice()})
 			refreshed := now
 			if !fresh {
-				refreshed = now.Add(-routinginputs.PerformanceMaxAge - time.Second)
+				refreshed = now.Add(-signals.PerformanceMaxAge - time.Second)
 			}
-			rt := &fakeRuntime{inputs: &routinginputs.Inputs{RefreshedAt: refreshed}}
+			rt := &fakeRuntime{inputs: &signals.Inputs{RefreshedAt: refreshed}}
 			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, keyauthority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)

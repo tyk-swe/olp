@@ -14,8 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
+	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -25,9 +24,10 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // Server serves the route management surface.
@@ -35,7 +35,7 @@ type Server struct {
 	Region              string
 	Access              *access.Server
 	DurableContinuation bool
-	Inputs              func() *routinginputs.Inputs
+	Inputs              func() *signals.Inputs
 	Workflows           mcp.WorkflowResolver
 	WorkflowRelease     func() *release.Release
 	InlineMedia         protocols.InlineMediaLimits
@@ -219,8 +219,8 @@ type behaviorView struct {
 	MaxBodyBytes             *int64                     `json:"max_body_bytes"`
 	CallerCostExempt         bool                       `json:"caller_cost_exempt"`
 	ProviderFetchedDocuments bool                       `json:"provider_fetched_documents"`
-	Cache                    *cachepolicy.Policy        `json:"cache"`
-	PromptCache              *cachepolicy.PromptPolicy  `json:"prompt_cache"`
+	Cache                    *cache.Policy              `json:"cache"`
+	PromptCache              *cache.PromptPolicy        `json:"prompt_cache"`
 	Passthrough              *routing.PassthroughConfig `json:"passthrough"`
 	ToolExecution            string                     `json:"tool_execution"`
 	Toolsets                 []string                   `json:"toolsets"`

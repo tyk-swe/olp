@@ -1,7 +1,7 @@
 package quota
 
 import (
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 // RequestRateAuthority limits work that consumes requests without inference

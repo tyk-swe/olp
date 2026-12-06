@@ -7,7 +7,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 const (
@@ -127,7 +127,7 @@ func (s stage) EndLookup(result, reason string) {
 	s.span.End()
 }
 
-func (s stage) EndGuardrail(e guardrailpolicy.Evidence, revision int64) {
+func (s stage) EndGuardrail(e guardrail.Evidence, revision int64) {
 	if s.span == nil {
 		return
 	}

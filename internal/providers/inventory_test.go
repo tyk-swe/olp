@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -114,7 +114,7 @@ func TestInventoryTypedRepliesPreserveContractShapes(t *testing.T) {
 		if err := json.Unmarshal(encoded, &body); err != nil {
 			t.Fatal(err)
 		}
-		want := operationregistry.Catalog().Dialects()
+		want := registry.Catalog().Dialects()
 		if len(body.Items) != len(want) {
 			t.Fatalf("got %d dialects, want %d", len(body.Items), len(want))
 		}

@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 func TestParseWebRTCCallRequestRequiresCompleteMultipart(t *testing.T) {
@@ -61,7 +61,7 @@ func (r realtimeTestRuntime) Authenticate(string) (*keyauthority.Authority, erro
 	return &r.authority, nil
 }
 
-func (r realtimeTestRuntime) RoutingInputs() *routinginputs.Inputs { return nil }
+func (r realtimeTestRuntime) RoutingInputs() *signals.Inputs { return nil }
 
 func TestRealtimeReauthorizationKeepsAdmittedBudget(t *testing.T) {
 	t.Parallel()

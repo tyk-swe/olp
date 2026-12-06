@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 func (s *Server) projectEndUserPolicy(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -43,7 +43,7 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 	if len(body.Policy) == 0 {
 		return httpkit.Reply{}, problem.Invalid("policy", "A policy or explicit null is required.")
 	}
-	var input struct{ Policy *keyauthority.EndUserPolicy }
+	var input struct{ Policy *authority.EndUserPolicy }
 	if err = oif.DecodeStrict(body.Policy, &input.Policy); err != nil {
 		return httpkit.Reply{}, problem.Invalid("policy", "The end-user policy is invalid.")
 	}

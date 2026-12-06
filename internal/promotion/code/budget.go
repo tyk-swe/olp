@@ -9,11 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/codemode/codeadmin"
+	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/management/contract"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
@@ -29,7 +29,7 @@ type Budget struct {
 }
 
 func parseBudget(e contract.ConfigurationCodeBudget, routes []Route) (Budget, error) {
-	if textfield.Validate("code", e.Project, 100) != nil {
+	if problem.ValidateText("code", e.Project, 100) != nil {
 		return Budget{}, problem.Invalid("code.budgets.project", "Name the project.")
 	}
 	budget := Budget{ID: e.Id.String(), Project: e.Project, Route: text(promotion.Pointer(e.Route)), APIKeyRef: promotion.Pointer(e.ApiKeyRef), DailyTokens: promotion.Pointer(e.DailyTokens), MonthlyTokens: promotion.Pointer(e.MonthlyTokens), Enabled: e.Enabled}
@@ -46,8 +46,8 @@ func text(id *openapi_types.UUID) *string {
 	return new(id.String())
 }
 
-func (b Budget) input(project string, route, key *string) codeadmin.BudgetInput {
-	return codeadmin.BudgetInput{ProjectID: project, RouteID: route, APIKeyID: key, DailyTokens: b.DailyTokens, MonthlyTokens: b.MonthlyTokens, Enabled: b.Enabled}
+func (b Budget) input(project string, route, key *string) admin.BudgetInput {
+	return admin.BudgetInput{ProjectID: project, RouteID: route, APIKeyID: key, DailyTokens: b.DailyTokens, MonthlyTokens: b.MonthlyTokens, Enabled: b.Enabled}
 }
 
 func (b Budget) keyRefs() []string {
@@ -58,11 +58,11 @@ func (b Budget) keyRefs() []string {
 }
 
 func readBudgets(ctx context.Context, q database.Queryer) ([]Budget, error) {
-	budgets, err := codeadmin.ReadBudgets(ctx, q)
+	budgets, err := admin.ReadBudgets(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	return promotion.Map(budgets, func(b codeadmin.Budget) Budget {
+	return promotion.Map(budgets, func(b admin.Budget) Budget {
 		return Budget{ID: b.ID, Project: b.Project, Route: b.RouteID, APIKeyRef: optionalRef("key", b.APIKeyID), DailyTokens: b.DailyTokens, MonthlyTokens: b.MonthlyTokens, Enabled: b.Enabled}
 	}), nil
 }
@@ -87,29 +87,29 @@ func parsedOf(value *string) (*openapi_types.UUID, error) {
 	return &id, err
 }
 
-func resolveBudget(ctx context.Context, q database.Queryer, b Budget, desired Desired, directory promotion.Directory, routeIDs map[string]string) (resolved[codeadmin.BudgetInput], error) {
+func resolveBudget(ctx context.Context, q database.Queryer, b Budget, desired Desired, directory promotion.Directory, routeIDs map[string]string) (resolved[admin.BudgetInput], error) {
 	projectID, err := projectOf(directory, b.Project)
 	if err != nil {
-		return resolved[codeadmin.BudgetInput]{}, err
+		return resolved[admin.BudgetInput]{}, err
 	}
 	keyID, err := optionalKey(ctx, q, b.APIKeyRef, projectID, desired.bindings.keys)
 	if err != nil {
-		return resolved[codeadmin.BudgetInput]{}, err
+		return resolved[admin.BudgetInput]{}, err
 	}
 	routeID := destinationOf(b.Route, routeIDs)
 	derived, err := derivedID("budget", projectID, b.ID)
 	if err != nil {
-		return resolved[codeadmin.BudgetInput]{}, err
+		return resolved[admin.BudgetInput]{}, err
 	}
 	unique := !slices.ContainsFunc(desired.Code.Budgets, func(other Budget) bool {
 		return other.ID != b.ID && strings.EqualFold(other.Project, b.Project) && boundOr(other.Route, routeIDs) == boundOr(b.Route, routeIDs) && boundOr(other.APIKeyRef, desired.bindings.keys) == boundOr(b.APIKeyRef, desired.bindings.keys) && (other.DailyTokens != nil) == (b.DailyTokens != nil) && (other.MonthlyTokens != nil) == (b.MonthlyTokens != nil)
 	})
-	candidates, err := codeadmin.BudgetCandidates(ctx, q, b.ID, derived, codeadmin.BudgetMatch{ProjectID: projectID, RouteID: routeID, APIKeyID: keyID, Daily: b.DailyTokens != nil, Monthly: b.MonthlyTokens != nil})
+	candidates, err := admin.BudgetCandidates(ctx, q, b.ID, derived, admin.BudgetMatch{ProjectID: projectID, RouteID: routeID, APIKeyID: keyID, Daily: b.DailyTokens != nil, Monthly: b.MonthlyTokens != nil})
 	if err != nil {
-		return resolved[codeadmin.BudgetInput]{}, err
+		return resolved[admin.BudgetInput]{}, err
 	}
 	to, err := mapped(b.ID, projectID, derived, unique, candidates)
-	return resolved[codeadmin.BudgetInput]{ref: b.ID, to: to, input: b.input(projectID, routeID, keyID)}, err
+	return resolved[admin.BudgetInput]{ref: b.ID, to: to, input: b.input(projectID, routeID, keyID)}, err
 }
 
 func optionalKey(ctx context.Context, q database.Queryer, ref *string, project string, keys map[string]string) (*string, error) {
@@ -127,12 +127,12 @@ func destinationOf(ref *string, ids map[string]string) *string {
 	return new(ids[*ref])
 }
 
-func budgetChange(ctx context.Context, q database.Queryer, b resolved[codeadmin.BudgetInput]) (change, error) {
-	action, err := compared(ctx, q, b, codeadmin.ReadBudgetInput)
+func budgetChange(ctx context.Context, q database.Queryer, b resolved[admin.BudgetInput]) (change, error) {
+	action, err := compared(ctx, q, b, admin.ReadBudgetInput)
 	return change{
 		item: promotion.Item{Kind: contract.ConfigurationPlanItemKindCodeBudget, Key: b.ref, Action: action},
 		write: func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-			_, err := codeadmin.SaveBudget(ctx, tx, p, b.to.id, ids.New(), b.input, b.to.existing)
+			_, err := admin.SaveBudget(ctx, tx, p, b.to.id, ids.New(), b.input, b.to.existing)
 			return err
 		},
 	}, err

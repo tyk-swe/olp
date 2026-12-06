@@ -8,26 +8,26 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 type ToolAuthority interface {
-	AuthorizeMCPTool(keyauthority.Authority, string, string, string, string, string) error
-	AdmitTaskCapabilityAttempt(context.Context, keyauthority.Authority, string, string, string, *string, string) error
-	VerifyEntraUser(context.Context, string, keyauthority.Authority, string, string) (workload.UserAssertion, error)
+	AuthorizeMCPTool(authority.Authority, string, string, string, string, string) error
+	AdmitTaskCapabilityAttempt(context.Context, authority.Authority, string, string, string, *string, string) error
+	VerifyEntraUser(context.Context, string, authority.Authority, string, string) (workload.UserAssertion, error)
 }
 
 type GrantResolver interface {
-	Resolve(context.Context, keyauthority.Authority, routing.MCPToolsetTool) ([]byte, error)
-	ResolveEntra(context.Context, keyauthority.Authority, routing.MCPToolsetTool, workload.UserAssertion) ([]byte, error)
-	Delegate(context.Context, keyauthority.Authority, routing.MCPToolsetTool) ([]byte, error)
-	CheckGrant(context.Context, keyauthority.Authority, routing.MCPToolsetTool) error
+	Resolve(context.Context, authority.Authority, routing.MCPToolsetTool) ([]byte, error)
+	ResolveEntra(context.Context, authority.Authority, routing.MCPToolsetTool, workload.UserAssertion) ([]byte, error)
+	Delegate(context.Context, authority.Authority, routing.MCPToolsetTool) ([]byte, error)
+	CheckGrant(context.Context, authority.Authority, routing.MCPToolsetTool) error
 }
 
 type ExecutorOptions struct {

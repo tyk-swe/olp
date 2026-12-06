@@ -9,7 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/providerinvoke"
+	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -18,7 +18,7 @@ type boundExchange struct {
 	auth   *connectors.Auth
 	call   *Call
 	config connectors.Config
-	target providerinvoke.Binding
+	target invoke.Binding
 	state  *attemptState
 }
 

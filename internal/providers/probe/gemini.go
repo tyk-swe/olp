@@ -10,8 +10,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 )
 
@@ -37,14 +37,14 @@ func (p *Prober) certifyGeminiInteraction(ctx context.Context, t Target, model, 
 		return statusError(t, status, result)
 	}
 	if mode == "unary" {
-		if _, err := geminilifecycle.ParseInteractionResponse(result, bodyLimit); err != nil {
+		if _, err := gemini.ParseInteractionResponse(result, bodyLimit); err != nil {
 			return &Failure{Reason: ProviderProtocolError, Detail: "The upstream did not return a valid Interaction resource."}
 		}
 		return nil
 	}
-	state := &geminilifecycle.InteractionStream{}
+	state := &gemini.InteractionStream{}
 	err = sse.Decode(bytes.NewReader(result), bodyLimit, func(frame sse.Frame) error {
-		event, err := geminilifecycle.ParseInteractionEvent([]byte(frame.Data), bodyLimit)
+		event, err := gemini.ParseInteractionEvent([]byte(frame.Data), bodyLimit)
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func (p *Prober) certifyGeminiLive(ctx context.Context, t Target, model string) 
 		return Classify(err)
 	}
 	_, responseBody, err := conn.Read(ctx)
-	if err != nil || geminilifecycle.ValidateLiveServerFrame(responseBody, bodyLimit) != nil {
+	if err != nil || gemini.ValidateLiveServerFrame(responseBody, bodyLimit) != nil {
 		return &Failure{Reason: ProviderProtocolError, Detail: "The Live provider did not acknowledge setup."}
 	}
 	doc, err := oif.ParseJSON(responseBody, oif.Limits{MaxBytes: bodyLimit})

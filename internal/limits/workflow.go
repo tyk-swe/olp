@@ -6,7 +6,7 @@ import (
 	"math/big"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/pricingpolicy"
+	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
@@ -34,7 +34,7 @@ func (b WorkflowBounds) Valid() bool {
 		validWorkflowInteger(b.MaxToolCalls, 0, 128) &&
 		validWorkflowInteger(b.MaxDurationSeconds, 1, 600) &&
 		validWorkflowInteger(b.MaxConcurrentRuns, 1, 2147483647) &&
-		(b.MaxRunCost == nil || pricingpolicy.ValidAmount(*b.MaxRunCost))
+		(b.MaxRunCost == nil || pricing.ValidAmount(*b.MaxRunCost))
 }
 
 func validWorkflowInteger(value *int64, minimum, maximum int64) bool {

@@ -10,11 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -26,11 +26,11 @@ type retainedWork struct {
 
 func (k retainedWork) generates() bool { return k.storeKind == "" }
 
-func (k retainedWork) codec() retainedapi.Endpoint {
+func (k retainedWork) codec() retained.Endpoint {
 	if k.generates() {
-		return retainedapi.Endpoint{Family: retainedapi.Family{Operation: "compaction", Surface: "openai"}}
+		return retained.Endpoint{Family: retained.Family{Operation: "compaction", Surface: "openai"}}
 	}
-	return retainedapi.Endpoint{Family: retainedapi.Family{Operation: "retrieval", Surface: "openai"}}
+	return retained.Endpoint{Family: retained.Family{Operation: "retrieval", Surface: "openai"}}
 }
 
 type retainedWorkRequest struct {
@@ -288,7 +288,7 @@ func (q retainedWorkRequest) accept(ctx context.Context, target retainedWorkTarg
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned invalid usage.")
 	}
 	codec := q.work.codec()
-	rewrite, referenceErr := retainedapi.PrepareRewrite(source, responseRefs(codec, source))
+	rewrite, referenceErr := retained.PrepareRewrite(source, responseRefs(codec, source))
 	if referenceErr != nil {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider response contained an unbound resource reference.")
 	}

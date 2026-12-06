@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/tyk-swe/olp/internal/management/contract"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
@@ -82,10 +82,10 @@ func TestSignalMeasurementsKeepUnknownSeparateFromRecovery(t *testing.T) {
 		{"credential insufficient samples", "credential", configured(credentialDefaults, scanCredentialFailure, signalTestRow{"credential", "provider", int64(2), int64(2)}), "unknown"},
 		{"worker at bound", "export_delivery", scan(scanWorkerStale, signalTestRow{"export_delivery", "", "30"}), "observed active=false"},
 		{"worker stale", "export_delivery", scan(scanWorkerStale, signalTestRow{"export_delivery", "", "30.000001"}), "observed active=true"},
-		{"fast worker at bound", string(workerhealth.TaskGrantRefresh), scan(scanWorkerStale, signalTestRow{string(workerhealth.TaskGrantRefresh), "", "20"}), "observed active=false"},
-		{"fast worker stale", string(workerhealth.TaskGrantRefresh), scan(scanWorkerStale, signalTestRow{string(workerhealth.TaskGrantRefresh), "", "20.000001"}), "observed active=true"},
-		{"slow worker at bound", string(workerhealth.TaskBillingImport), scan(scanWorkerStale, signalTestRow{string(workerhealth.TaskBillingImport), "", "180"}), "observed active=false"},
-		{"slow worker stale", string(workerhealth.TaskBillingImport), scan(scanWorkerStale, signalTestRow{string(workerhealth.TaskBillingImport), "", "180.000001"}), "observed active=true"},
+		{"fast worker at bound", string(worker.TaskGrantRefresh), scan(scanWorkerStale, signalTestRow{string(worker.TaskGrantRefresh), "", "20"}), "observed active=false"},
+		{"fast worker stale", string(worker.TaskGrantRefresh), scan(scanWorkerStale, signalTestRow{string(worker.TaskGrantRefresh), "", "20.000001"}), "observed active=true"},
+		{"slow worker at bound", string(worker.TaskBillingImport), scan(scanWorkerStale, signalTestRow{string(worker.TaskBillingImport), "", "180"}), "observed active=false"},
+		{"slow worker stale", string(worker.TaskBillingImport), scan(scanWorkerStale, signalTestRow{string(worker.TaskBillingImport), "", "180.000001"}), "observed active=true"},
 		{"unknown worker", "future_task", scan(scanWorkerStale, signalTestRow{"future_task", "", "1000"}), "unknown"},
 		{"runtime failed", "gateway", scan(scanRuntimeInstall, signalTestRow{"gateway", int64(4), int64(3), true}), "observed active=true"},
 		{"runtime installed", "gateway", scan(scanRuntimeInstall, signalTestRow{"gateway", int64(4), int64(4), true}), "observed active=false"},

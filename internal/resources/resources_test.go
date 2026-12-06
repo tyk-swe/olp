@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -23,7 +23,7 @@ func TestLocalIDAndParseLocalID(t *testing.T) {
 		KindFile, KindBatch, KindResponse, KindContinuation, KindStrictResponse, KindInteraction,
 		KindStrictFile, KindStrictBatch, KindAnthropicFile, KindAnthropicBatch, KindGeminiUpload,
 		KindGeminiFile, KindGeminiBatch, KindCloudBatch,
-	}, retainedapi.Kinds()...)
+	}, retained.Kinds()...)
 
 	for _, kind := range kinds {
 		local := LocalID(kind, id)

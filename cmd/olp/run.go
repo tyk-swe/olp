@@ -13,9 +13,9 @@ import (
 
 	"github.com/tyk-swe/olp/internal/identity"
 
+	"github.com/tyk-swe/olp/internal/access/console"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/console"
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -26,7 +26,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secretstore"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
@@ -38,7 +38,7 @@ var Version = "dev"
 func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	if err := operationregistry.Validate(); err != nil {
+	if err := registry.Validate(); err != nil {
 		return fmt.Errorf("operation catalog: %w", err)
 	}
 	if err := c.Validate(); err != nil {
@@ -257,7 +257,7 @@ func loadSecrets(ctx context.Context, c Config, installation string) (*secrets.A
 	}
 	var keys *secrets.KeyRing
 	if c.MasterKeyFile != "" {
-		keys, err = secrets.LoadRingWithUnwrapper(ctx, c.MasterKeyFile, secretstore.New(egress.Policy{AllowedNetworks: c.ProviderEgressAllowCIDRs, PlainHTTPHosts: c.ProviderEgressAllowHTTPHosts}, os.Getenv))
+		keys, err = secrets.LoadRingWithUnwrapper(ctx, c.MasterKeyFile, store.New(egress.Policy{AllowedNetworks: c.ProviderEgressAllowCIDRs, PlainHTTPHosts: c.ProviderEgressAllowHTTPHosts}, os.Getenv))
 		if err != nil {
 			return nil, nil, err
 		}

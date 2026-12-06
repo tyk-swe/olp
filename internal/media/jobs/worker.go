@@ -9,8 +9,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/transport"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
-	"github.com/tyk-swe/olp/internal/upstream"
+	platformupstream "github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
 const (
@@ -27,8 +27,8 @@ type code string
 func (c code) Error() string { return string(c) }
 
 func (s *Service) Run(ctx context.Context) {
-	workerhealth.Run(ctx, workerhealth.Loop{
-		Task: workerhealth.TaskMediaReconciliation, Interval: pollInterval, Budget: passBudget,
+	worker.Run(ctx, worker.Loop{
+		Task: worker.TaskMediaReconciliation, Interval: pollInterval, Budget: passBudget,
 		Health: s.store.Health(), Log: s.log, Pass: s.pass,
 	})
 }
@@ -200,10 +200,10 @@ func failureCode(err error) error {
 		return err
 	}
 	switch failure.Class {
-	case upstream.Protocol:
+	case platformupstream.Protocol:
 		return code("provider_protocol_error")
-	case upstream.Timeout, upstream.RateLimit, upstream.ServerError, upstream.ClientError,
-		upstream.Credential, upstream.Cancelled:
+	case platformupstream.Timeout, platformupstream.RateLimit, platformupstream.ServerError, platformupstream.ClientError,
+		platformupstream.Credential, platformupstream.Cancelled:
 		return code(failure.Class)
 	}
 	return code("connect")

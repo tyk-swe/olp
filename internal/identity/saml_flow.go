@@ -18,8 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
-	"github.com/tyk-swe/olp/internal/identity/samlidentity"
+	samlidentity "github.com/tyk-swe/olp/internal/identity/saml"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -259,7 +258,7 @@ func (s *samlService) verifySAMLResponse(r *http.Request, c samlConfiguration, f
 		groups = []string{}
 	}
 	name := address
-	if names := attrs[c.NameAttribute]; len(names) == 1 && textfield.Validate("display_name", names[0], 100) == nil {
+	if names := attrs[c.NameAttribute]; len(names) == 1 && problem.ValidateText("display_name", names[0], 100) == nil {
 		name = names[0]
 	}
 	verifiedFlow := flow

@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/agents/publications"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
 )
 
@@ -33,8 +33,8 @@ func TestSavingAndPublishingOwnTheirDrafts(t *testing.T) {
 	nameSchema := func() *prompts.VariableSchema {
 		return &prompts.VariableSchema{Type: "object", Properties: map[string]prompts.VariableProperty{"name": {Type: "string"}}, Required: []string{"name"}}
 	}
-	current := agentcontract.Publication{ID: project, ProjectID: project, Kind: "prompt", Name: "greeting", ETag: "original", RevisionID: &priorRevision, Draft: agentcontract.Draft{ProjectID: project, Name: "greeting", Prompt: &prompts.Definition{Messages: []prompts.Message{{Role: "user", Content: "Hello {{name}}"}}, VariableSchema: nameSchema()}}}
-	input := agentcontract.Draft{ProjectID: project, Name: "welcome", Prompt: &prompts.Definition{Messages: []prompts.Message{{Role: "user", Content: "Welcome {{name}}"}}, VariableSchema: nameSchema()}}
+	current := agent.Publication{ID: project, ProjectID: project, Kind: "prompt", Name: "greeting", ETag: "original", RevisionID: &priorRevision, Draft: agent.Draft{ProjectID: project, Name: "greeting", Prompt: &prompts.Definition{Messages: []prompts.Message{{Role: "user", Content: "Hello {{name}}"}}, VariableSchema: nameSchema()}}}
+	input := agent.Draft{ProjectID: project, Name: "welcome", Prompt: &prompts.Definition{Messages: []prompts.Message{{Role: "user", Content: "Welcome {{name}}"}}, VariableSchema: nameSchema()}}
 	tx := publicationTx{revision: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50609"}
 	saved, err := publications.SaveDraft(t.Context(), tx, "actor", &current, "prompt", input, nil)
 	if err != nil {
@@ -92,8 +92,8 @@ func TestRetainedRevisionReusePreservesSelectionAndPublishRevalidates(t *testing
 	id := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
 	retained := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608"
 	latest := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50609"
-	tool := agentcontract.Tool{ServerID: id, RevisionID: retained, CatalogDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Name: "lookup", Alias: agentcontract.ToolAlias(id, "lookup")}
-	publication := agentcontract.Publication{ID: id, ProjectID: id, Kind: "toolset", Name: "tools", ETag: "original", RevisionID: &latest, Draft: agentcontract.Draft{ProjectID: id, Name: "tools", Toolset: &agentcontract.Toolset{Tools: []agentcontract.Tool{tool}}}}
+	tool := agent.Tool{ServerID: id, RevisionID: retained, CatalogDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Name: "lookup", Alias: agent.ToolAlias(id, "lookup")}
+	publication := agent.Publication{ID: id, ProjectID: id, Kind: "toolset", Name: "tools", ETag: "original", RevisionID: &latest, Draft: agent.Draft{ProjectID: id, Name: "tools", Toolset: &agent.Toolset{Tools: []agent.Tool{tool}}}}
 	tx := &retainedRevisionTx{revision: retained, latest: latest}
 	selected, err := publications.EnsureRetainedRevision(t.Context(), tx, "actor", publication)
 	if err != nil {

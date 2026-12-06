@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 )
 
 type taskCapabilityDatabase interface {
@@ -14,14 +14,14 @@ type taskCapabilityDatabase interface {
 	Begin(context.Context) (pgx.Tx, error)
 }
 
-type TaskCallbackCounter func(context.Context, pgx.Tx, agentcontract.CallbackAttempt) (bool, error)
+type TaskCallbackCounter func(context.Context, pgx.Tx, agent.CallbackAttempt) (bool, error)
 
 type taskCapabilityRecord struct {
 	KeyID, ProjectID, PublicationID, RevisionID, WorkloadRevision, EndUser, Pair, DelegationRevision string
 	CallerExpires                                                                                    *time.Time
 	Expires                                                                                          time.Time
 	Delegation                                                                                       []byte
-	Definition                                                                                       agentcontract.Draft
+	Definition                                                                                       agent.Draft
 }
 
 func lookupTaskCapability(ctx context.Context, db taskCapabilityDatabase, digest []byte) (taskCapabilityRecord, error) {
@@ -46,7 +46,7 @@ func admitTaskCallback(ctx context.Context, db taskCapabilityDatabase, count Tas
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var dispatch, task string
-	var definition agentcontract.Draft
+	var definition agent.Draft
 	err = tx.QueryRow(ctx, `SELECT c.dispatch_id::text,COALESCE(c.task_id::text,''),v.definition FROM olp.a2a_task_capabilities c JOIN olp.agent_publication_revisions v ON v.id=c.revision_id JOIN olp.execution_debits d ON d.id=c.dispatch_id LEFT JOIN olp.a2a_tasks t ON t.id=c.task_id WHERE c.token_digest=$1 AND c.expires_at>now() AND ((c.task_id IS NULL AND d.state='dispatched' AND EXISTS(SELECT 1 FROM olp.a2a_task_admissions a WHERE a.dispatch_id=c.dispatch_id)) OR (t.state='active' AND t.deadline_at>now())) FOR UPDATE OF c`, digest).Scan(&dispatch, &task, &definition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrInvalidKey
@@ -61,7 +61,7 @@ func admitTaskCallback(ctx context.Context, db taskCapabilityDatabase, count Tas
 	if definition.Agent.MaxTaskContinuations != nil {
 		limit = *definition.Agent.MaxTaskContinuations
 	}
-	counted, err := count(ctx, tx, agentcontract.CallbackAttempt{DispatchID: dispatch, TaskID: task, Kind: scope, AccountingID: accountingID, Limit: limit})
+	counted, err := count(ctx, tx, agent.CallbackAttempt{DispatchID: dispatch, TaskID: task, Kind: scope, AccountingID: accountingID, Limit: limit})
 	if err != nil {
 		return ErrStaleAuthority
 	}

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
@@ -24,8 +24,8 @@ var ErrTaskLimit = errors.New("agent task limit reached")
 var ErrNotFound = errors.New("agent task not found")
 
 type SendIntent struct {
-	Authority keyauthority.Authority
-	Revision  agentcontract.Revision
+	Authority authority.Authority
+	Revision  agent.Revision
 	ReleaseID string
 	TaskID    string
 	Binding   string

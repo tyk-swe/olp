@@ -6,8 +6,8 @@ import (
 	"math"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
-	"github.com/tyk-swe/olp/internal/domain/routeidentity"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
 var knownSurfaces = map[string]struct{}{
@@ -116,7 +116,7 @@ func (w wireAttempt) decode() (*Attempt, error) {
 	if err := attempt.Execution.Validate(); err != nil {
 		return nil, err
 	}
-	if err := guardrailpolicy.ValidateEvidence(w.GuardrailDecisions); err != nil {
+	if err := guardrail.ValidateEvidence(w.GuardrailDecisions); err != nil {
 		return nil, err
 	}
 	var err error
@@ -255,7 +255,7 @@ func (w wireRouting) decode() (*Routing, error) {
 		return nil, err
 	}
 	if leg := w.Leg; leg != nil {
-		if !routeidentity.ValidSlug(leg.Route) || (leg.Via != ViaSelector && leg.Via != ViaFallback) {
+		if !ids.ValidRouteSlug(leg.Route) || (leg.Via != ViaSelector && leg.Via != ViaFallback) {
 			return nil, errors.New("routing.leg is malformed")
 		}
 		if _, err = requiredUUID("routing.leg.revision_id", &leg.RevisionID); err != nil {
@@ -263,7 +263,7 @@ func (w wireRouting) decode() (*Routing, error) {
 		}
 		routing.Leg = leg
 	}
-	if w.Selector != nil && !routeidentity.ValidSelectorID(*w.Selector) {
+	if w.Selector != nil && !ids.ValidSelectorID(*w.Selector) {
 		return nil, errors.New("routing.selector is malformed")
 	}
 	if w.Retry != nil && *w.Retry < 1 {
@@ -350,7 +350,7 @@ func (w wireEvent) decodeAuthority(event *Event) error {
 			return fmt.Errorf("request metadata field attribution is invalid: %w", err)
 		}
 	}
-	if err := guardrailpolicy.ValidateEvidence(w.GuardrailDecisions); err != nil {
+	if err := guardrail.ValidateEvidence(w.GuardrailDecisions); err != nil {
 		return err
 	}
 	event.GuardrailDecisions = w.GuardrailDecisions

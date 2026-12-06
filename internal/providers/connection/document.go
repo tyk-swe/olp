@@ -10,14 +10,14 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type Options struct {
-	providerconfig.Options[*string]
+	config.Options[*string]
 	Limits            *routing.Limits            `json:"limits"`
 	Commitment        *routing.Commitment        `json:"commitment,omitempty"`
 	HealthProbe       *routing.HealthProbe       `json:"health_probe,omitempty"`
@@ -25,7 +25,7 @@ type Options struct {
 }
 
 type Configuration struct {
-	providerconfig.Identity[*string]
+	config.Identity[*string]
 	Options Options `json:"options"`
 }
 
@@ -48,7 +48,7 @@ func (c Configuration) defaultedEndpoint() *string {
 	if c.Endpoint != nil && *c.Endpoint != "" {
 		return c.Endpoint
 	}
-	endpoint := connectors.DefaultProfileEndpoint(c.Kind, c.ProfileID, providerconfig.Value(c.CloudRegion), providerconfig.Value(c.CloudProject))
+	endpoint := connectors.DefaultProfileEndpoint(c.Kind, c.ProfileID, config.Value(c.CloudRegion), config.Value(c.CloudProject))
 	if endpoint == "" {
 		return c.Endpoint
 	}

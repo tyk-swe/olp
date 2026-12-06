@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 var ErrUnpricedToolCall = errors.New("tool call has no price for an enforced budget ceiling")
@@ -50,7 +50,7 @@ const (
 )
 
 type ReserveInput struct {
-	Authority         keyauthority.Authority
+	Authority         authority.Authority
 	Approval          *runs.WorkflowApproval
 	RunID             string
 	Ordinal           int
@@ -67,7 +67,7 @@ type ReserveInput struct {
 
 type Reservation struct {
 	Approval             *runs.WorkflowApproval
-	Authority            keyauthority.Authority
+	Authority            authority.Authority
 	DispatchID           string
 	ClaimID              string
 	RunID                string
@@ -103,7 +103,7 @@ type AttemptEvidence struct {
 	ResultDigest       string
 	StartedAt          time.Time
 	CompletedAt        time.Time
-	GuardrailDecisions []guardrailpolicy.Evidence
+	GuardrailDecisions []guardrail.Evidence
 }
 
 type Ledger interface {

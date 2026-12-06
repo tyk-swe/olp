@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/guardrails/vendor"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -252,13 +252,13 @@ func vendorVerdict(ctx context.Context, spec vendor.Spec, client *http.Client, c
 	return Verdict{flagged: true, categories: findingCategories(findings), redactions: completeRepairs(findings)}, nil
 }
 
-func vendorRequest(phase guardrailpolicy.Phase, s Segment) vendor.Request {
-	return vendor.Request{Output: guardrailpolicy.OutputPhase(phase), Document: s.Kind == ToolResult, Role: vendorRole(phase, s.Role), Text: s.Text}
+func vendorRequest(phase guardrail.Phase, s Segment) vendor.Request {
+	return vendor.Request{Output: guardrail.OutputPhase(phase), Document: s.Kind == ToolResult, Role: vendorRole(phase, s.Role), Text: s.Text}
 }
 
-func vendorRole(phase guardrailpolicy.Phase, role Role) vendor.Role {
+func vendorRole(phase guardrail.Phase, role Role) vendor.Role {
 	switch {
-	case guardrailpolicy.OutputPhase(phase) || role == Assistant:
+	case guardrail.OutputPhase(phase) || role == Assistant:
 		return vendor.Assistant
 	case role == System || role == Developer:
 		return vendor.System

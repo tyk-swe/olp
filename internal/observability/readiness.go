@@ -12,7 +12,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/workerhealth"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
 
@@ -292,12 +292,12 @@ func probeStore(ctx context.Context, s *Sources, now time.Time, hasGeneration bo
 }
 
 // expectedTasks lists the worker responsibilities this process must see live.
-func expectedTasks(limiterConfigured bool) []workerhealth.Task {
+func expectedTasks(limiterConfigured bool) []worker.Task {
 	if limiterConfigured {
-		return workerhealth.Tasks[:]
+		return worker.Tasks[:]
 	}
-	return slices.Collect(func(yield func(workerhealth.Task) bool) {
-		for _, task := range workerhealth.Tasks {
+	return slices.Collect(func(yield func(worker.Task) bool) {
+		for _, task := range worker.Tasks {
 			if !task.Regional() && !yield(task) {
 				return
 			}
@@ -305,8 +305,8 @@ func expectedTasks(limiterConfigured bool) []workerhealth.Task {
 	})
 }
 
-func asynchronousPlane(tasks *workerTaskHealth, expected []workerhealth.Task, consumer completeness.ConsumerStatus) asynchronousPlaneHealth {
-	expectsConsumer := slices.Contains(expected, workerhealth.TaskRequestMetadataConsumer)
+func asynchronousPlane(tasks *workerTaskHealth, expected []worker.Task, consumer completeness.ConsumerStatus) asynchronousPlaneHealth {
+	expectsConsumer := slices.Contains(expected, worker.TaskRequestMetadataConsumer)
 	current := tasks.Count(expected, taskHealthy) == int64(len(expected)) &&
 		(!expectsConsumer || consumer.State == completeness.ConsumerHealthy || consumer.State == completeness.ConsumerBacklogged)
 	drained := !expectsConsumer || (consumer.PendingEvents == 0 && consumer.LagEvents == 0)

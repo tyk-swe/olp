@@ -67,14 +67,14 @@ path refuses before upstream dispatch.
 
 | Adapter | Plugin and profiles | Paths under `/code/{slug}/` | Upstream base and paths | Clients (default first) |
 | --- | --- | --- | --- | --- |
-| Codex | [`codex`](../../internal/codemode/codexauth/codex/README.md) (`codex-subscription`) | `responses`, `responses/compact`, WebSocket `responses` | `https://chatgpt.com/backend-api/codex` (`responses`, `responses/compact`) | Codex CLI |
-| Claude subscription (fixture only) | [`claude`](../../internal/codemode/claudeauth/claude/README.md) (`claude-subscription`) | `v1/messages` | `https://api.anthropic.com` (`v1/messages`) | Claude Code (live qualification pending) |
-| Antigravity (fixture only) | [`antigravity`](../../internal/codemode/antigravityauth/antigravity/README.md) (`antigravity-subscription`) | `v1/chat/completions` (when `chat_to_antigravity` is enabled) | `https://daily-cloudcode-pa.googleapis.com` (`v1internal:generateContent`, `v1internal:streamGenerateContent`) | OpenCode (live qualification pending) |
-| OpenCode Go | [`opencode-go`](../../internal/codemode/codeplans/opencode-go/README.md) (`opencode-go`) | `v1/chat/completions`, `v1/messages`, `v1/responses` | `https://opencode.ai/zen/go/v1` (`chat/completions`, `messages`, `responses`) | OpenCode, Claude Code |
-| GLM Coding Plan | [`zai-coding`](../../internal/codemode/codeplans/zai-coding/README.md) (`zai-coding-plan`, `bigmodel-coding-plan`) | `v1/messages`, `v1/chat/completions` | `https://api.z.ai/api` or `https://open.bigmodel.cn/api` (`anthropic/v1/messages`, `coding/paas/v4/chat/completions`) | Claude Code, OpenCode |
-| MiniMax M Plan | [`minimax-plan`](../../internal/codemode/codeplans/minimax-plan/README.md) (`minimax-plan`, `minimax-plan-cn`) | `v1/messages`, `v1/chat/completions` | `https://api.minimax.io` or `https://api.minimax.cn` (`anthropic/v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
-| Kimi Code | [`kimi-code`](../../internal/codemode/codeplans/kimi-code/README.md) (`kimi-code`, `kimi-code-cn`) | `v1/messages`, `v1/chat/completions` | `https://api.kimi.ai/coding` or `https://api.kimi.com/coding` (`v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
-| Qwen Token Plan | [`qwen-token-plan`](../../internal/codemode/codeplans/qwen-token-plan/README.md) (`qwen-token-plan`, `qwen-token-plan-cn`) | `v1/messages`, `v1/chat/completions` | `https://token-plan.ap-southeast-1.maas.aliyuncs.com` or `https://token-plan.cn-beijing.maas.aliyuncs.com` (`apps/anthropic/v1/messages`, `compatible-mode/v1/chat/completions`) | Claude Code, OpenCode |
+| Codex | [`codex`](../../internal/code/auth/codex/plugin/README.md) (`codex-subscription`) | `responses`, `responses/compact`, WebSocket `responses` | `https://chatgpt.com/backend-api/codex` (`responses`, `responses/compact`) | Codex CLI |
+| Claude subscription (fixture only) | [`claude`](../../internal/code/auth/claude/plugin/README.md) (`claude-subscription`) | `v1/messages` | `https://api.anthropic.com` (`v1/messages`) | Claude Code (live qualification pending) |
+| Antigravity (fixture only) | [`antigravity`](../../internal/code/auth/antigravity/plugin/README.md) (`antigravity-subscription`) | `v1/chat/completions` (when `chat_to_antigravity` is enabled) | `https://daily-cloudcode-pa.googleapis.com` (`v1internal:generateContent`, `v1internal:streamGenerateContent`) | OpenCode (live qualification pending) |
+| OpenCode Go | [`opencode-go`](../../internal/code/plans/opencode-go/README.md) (`opencode-go`) | `v1/chat/completions`, `v1/messages`, `v1/responses` | `https://opencode.ai/zen/go/v1` (`chat/completions`, `messages`, `responses`) | OpenCode, Claude Code |
+| GLM Coding Plan | [`zai-coding`](../../internal/code/plans/zai-coding/README.md) (`zai-coding-plan`, `bigmodel-coding-plan`) | `v1/messages`, `v1/chat/completions` | `https://api.z.ai/api` or `https://open.bigmodel.cn/api` (`anthropic/v1/messages`, `coding/paas/v4/chat/completions`) | Claude Code, OpenCode |
+| MiniMax M Plan | [`minimax-plan`](../../internal/code/plans/minimax-plan/README.md) (`minimax-plan`, `minimax-plan-cn`) | `v1/messages`, `v1/chat/completions` | `https://api.minimax.io` or `https://api.minimax.cn` (`anthropic/v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
+| Kimi Code | [`kimi-code`](../../internal/code/plans/kimi-code/README.md) (`kimi-code`, `kimi-code-cn`) | `v1/messages`, `v1/chat/completions` | `https://api.kimi.ai/coding` or `https://api.kimi.com/coding` (`v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
+| Qwen Token Plan | [`qwen-token-plan`](../../internal/code/plans/qwen-token-plan/README.md) (`qwen-token-plan`, `qwen-token-plan-cn`) | `v1/messages`, `v1/chat/completions` | `https://token-plan.ap-southeast-1.maas.aliyuncs.com` or `https://token-plan.cn-beijing.maas.aliyuncs.com` (`apps/anthropic/v1/messages`, `compatible-mode/v1/chat/completions`) | Claude Code, OpenCode |
 
 The Messages paths speak Anthropic Messages, the chat paths speak Chat
 Completions and the responses paths speak the Responses API. OpenCode Go serves
@@ -278,7 +278,7 @@ The pinned compatibility implementation at
 and the official Codex
 [default client at commit 5e769a1c](https://github.com/openai/codex/blob/5e769a1cdae3fd93efd5e7b9df71e39efb2223ab/codex-rs/login/src/auth/default_client.rs)
 are historical review evidence for parts of this behavior. Current behavior is
-defined by `internal/codemode/codecloak`, and those references do not establish
+defined by `internal/code/cloak`, and those references do not establish
 live provider acceptance or subscription qualification.
 
 ### Paid API targets
@@ -526,7 +526,7 @@ the pasted access token against the fixed Google OpenID userinfo and Cloud Code
 Assist `loadCodeAssist` endpoints, then refreshes through the pinned Antigravity
 plugin and verifies that the same Google subject and project remain unchanged.
 An occupied slot requires the same verified principal. See the
-[Antigravity plugin guide](../../internal/codemode/antigravityauth/antigravity/README.md)
+[Antigravity plugin guide](../../internal/code/auth/antigravity/plugin/README.md)
 for the full enrollment and import contract.
 
 ## Research tools
@@ -674,14 +674,14 @@ and retirement, and `If-Match` on updates, drain changes and publication.
    the authorization URL, sign in upstream, and paste the returned `code#state`
    or full HTTPS callback into OLP, and the profile endpoint verifies account
    and organization identity on enrollment and every refresh (see the
-   [Claude plugin guide](../../internal/codemode/claudeauth/claude/README.md)).
+   [Claude plugin guide](../../internal/code/auth/claude/plugin/README.md)).
    Antigravity uses headless Google PKCE enrollment with an operator-supplied
    Google desktop OAuth `client_id` on the provider, where you open the returned
    authorization URL, copy the loopback callback URL, and submit
    `{"callback_url":"...","client_secret":"..."}` in the masked grant input so
    OLP verifies Google OpenID subject and an existing Cloud Code Assist project
    and encrypts the client secret with the refresh token (see the
-   [Antigravity plugin guide](../../internal/codemode/antigravityauth/antigravity/README.md)).
+   [Antigravity plugin guide](../../internal/code/auth/antigravity/plugin/README.md)).
    OpenCode Go and the coding plans enroll a pasted API key from the vendor's
    key page without making any upstream call, storing the key encrypted and
    taking a profile-scoped SHA-256 fingerprint as the principal. Pasted keys
@@ -1542,7 +1542,7 @@ masked grant input. The existing encrypted grant store holds the secret and
 refresh token together. Authenticated Google subject and existing Cloud Code
 Assist project evidence establish identity, and both must remain unchanged on
 refresh. See [Import Antigravity credentials once](#import-antigravity-credentials-once)
-and the [Antigravity plugin guide](../../internal/codemode/antigravityauth/antigravity/README.md)
+and the [Antigravity plugin guide](../../internal/code/auth/antigravity/plugin/README.md)
 for the completion payload, one-time import envelope and credential setup
 requirements.
 

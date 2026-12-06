@@ -7,15 +7,15 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/operationregistry"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
+	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
-	"github.com/tyk-swe/olp/internal/retainedapi"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -197,7 +197,7 @@ func (x *Call) attemptChargeBound(attempt routing.Attempt, costBound rates.Cost)
 	if !ok {
 		return costBound
 	}
-	if x.fixedUsage != nil || x.retained.usage == retainedTokenlessUsage || x.OperationName() == "search" || x.OperationName() == routing.PassthroughOperation || retainedapi.Operation(x.OperationName()) {
+	if x.fixedUsage != nil || x.retained.usage == retainedTokenlessUsage || x.OperationName() == "search" || x.OperationName() == routing.PassthroughOperation || retained.Operation(x.OperationName()) {
 		u := usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}
 		if x.fixedUsage != nil {
 			if !x.fixedUsage.Bounded {
@@ -238,7 +238,7 @@ func (x *Call) attemptChargeBound(attempt routing.Attempt, costBound rates.Cost)
 }
 
 func (x *Call) targetCostBound(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-	if !operationregistry.PolicyFor(x.OperationName()).BoundedWork {
+	if !registry.PolicyFor(x.OperationName()).BoundedWork {
 		return routing.CostBound{}, false
 	}
 	if x.callerCostExempt() || price == nil {
@@ -254,7 +254,7 @@ func (x *Call) targetCostBound(provider routing.Provider, target routing.Target,
 		cost, priced := price.Cost(x.fixedUsage.Usage, x.request.startedAt, true, discount)
 		return routing.CostBound{Cost: cost}, priced
 	}
-	if x.retained.usage == retainedTokenlessUsage || x.OperationName() == "search" || x.OperationName() == routing.PassthroughOperation || retainedapi.Operation(x.OperationName()) {
+	if x.retained.usage == retainedTokenlessUsage || x.OperationName() == "search" || x.OperationName() == routing.PassthroughOperation || retained.Operation(x.OperationName()) {
 		cost, ok := price.Cost(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}, x.request.startedAt, true, discount)
 		return routing.CostBound{Cost: cost}, ok
 	}

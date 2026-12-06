@@ -3,8 +3,8 @@ package kernel
 import (
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
@@ -31,7 +31,7 @@ func attemptPreparationKey(attempt routing.Attempt) preparationKey {
 }
 
 type targetPreparation struct {
-	guardrailDecisions []guardrailpolicy.Evidence
+	guardrailDecisions []guardrail.Evidence
 	provider           preparedProvider
 	unary              unaryAdmission
 }
@@ -41,11 +41,11 @@ type unaryAdmission struct {
 	estimate           int64
 	parameters         routing.Names
 	receipt            oif.Receipt
-	guardrailDecisions []guardrailpolicy.Evidence
+	guardrailDecisions []guardrail.Evidence
 }
 
 type preparationEvidence struct {
-	guardrails []guardrailpolicy.Evidence
+	guardrails []guardrail.Evidence
 	planClass  string
 	output     *int64
 	document   oif.Document
@@ -83,7 +83,7 @@ func (p *requestPreparation) provider(key preparationKey, payload bool, build fu
 		return record.provider, nil
 	}
 	prepared, err := build()
-	evidence := guardrailpolicy.MergeEvidence(record.guardrailDecisions, prepared.guardrailDecisions)
+	evidence := guardrail.MergeEvidence(record.guardrailDecisions, prepared.guardrailDecisions)
 	if err != nil {
 		p.remember(key, record.withEvidence(evidence))
 		return prepared, err
@@ -100,7 +100,7 @@ func (p *requestPreparation) operation(key preparationKey, payload bool, build f
 		return record.unary, nil
 	}
 	prepared, err := build()
-	evidence := guardrailpolicy.MergeEvidence(record.guardrailDecisions, prepared.guardrailDecisions)
+	evidence := guardrail.MergeEvidence(record.guardrailDecisions, prepared.guardrailDecisions)
 	if err != nil {
 		p.remember(key, record.withEvidence(evidence))
 		return prepared, err
@@ -158,7 +158,7 @@ func (p *requestPreparation) evidence(key preparationKey) preparationEvidence {
 	}
 }
 
-func (r targetPreparation) withEvidence(evidence []guardrailpolicy.Evidence) targetPreparation {
+func (r targetPreparation) withEvidence(evidence []guardrail.Evidence) targetPreparation {
 	return targetPreparation{
 		guardrailDecisions: evidence, provider: r.provider, unary: r.unary,
 	}

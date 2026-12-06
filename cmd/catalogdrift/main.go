@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/catalog"
-	"github.com/tyk-swe/olp/internal/catalog/drift"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
+	"github.com/tyk-swe/olp/internal/providers/catalog/drift"
 )
 
 // listing is how a vendor lists its models: a GET answered with a JSON

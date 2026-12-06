@@ -13,7 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -65,7 +65,7 @@ func (s *Server) createProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 		return struct{}{}, organizationProject(r, tx, p, authz.Change)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		input.Name = strings.TrimSpace(input.Name)
-		if err := textfield.Validate("name", input.Name, 100); err != nil {
+		if err := problem.ValidateText("name", input.Name, 100); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		id, etag, err := CreateProjectInOrganization(r.Context(), tx, input.Name, p.UserID(), nullableOrganizationPath(r))
@@ -99,7 +99,7 @@ func (s *Server) updateProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	name := strings.TrimSpace(input.Name)
-	if err := textfield.Validate("name", name, 100); err != nil {
+	if err := problem.ValidateText("name", name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {

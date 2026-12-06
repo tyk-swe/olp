@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/textfield"
+
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -71,7 +71,7 @@ func tokenProjects(ctx context.Context, tx pgx.Tx, input managementTokenInput) (
 }
 
 func validManagementTokenAt(input managementTokenInput, now time.Time) ([]string, error) {
-	if err := textfield.Validate("name", input.Name, 100); err != nil {
+	if err := problem.ValidateText("name", input.Name, 100); err != nil {
 		return nil, err
 	}
 	delegable := authz.TokenScopes()

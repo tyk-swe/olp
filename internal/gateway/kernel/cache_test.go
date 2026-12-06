@@ -25,11 +25,11 @@ import (
 
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/cachepolicy"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	cachepolicy "github.com/tyk-swe/olp/internal/domain/cache"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -38,7 +38,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/fixtures"
 )
 
@@ -284,7 +284,7 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 	current := h.rt.keys[fullKey]
 	h.rt.keys[oldKey] = current
 	previous := h.rt.keys[oldKey]
-	previous.SecretOverlap = &keyauthority.SecretOverlap{LookupID: oldLookup, ExpiresAt: before.Add(time.Hour)}
+	previous.SecretOverlap = &authority.SecretOverlap{LookupID: oldLookup, ExpiresAt: before.Add(time.Hour)}
 	h.rt.keys[oldKey] = previous
 	h.rt.mu.Unlock()
 
@@ -293,7 +293,7 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 		at          time.Time
 	}
 	observations := make(chan observation, 4)
-	h.gateway.deps.ObserveOverlap = func(id string, overlap keyauthority.SecretOverlap, at time.Time) {
+	h.gateway.deps.ObserveOverlap = func(id string, overlap authority.SecretOverlap, at time.Time) {
 		observations <- observation{key: id, lookup: overlap.LookupID, at: at}
 	}
 	for _, tc := range []struct {
@@ -708,11 +708,11 @@ func (c cacheCallers) publish(policy cachepolicy.Policy, edit func(*routing.Rout
 func TestACachedReplyAnswersOnlyTheScopeHeadersAndReleaseThatStoredIt(t *testing.T) {
 	h, _ := cacheHarness(t)
 	project := uuid.NewString()
-	inference := keyauthority.KeyPolicy{Scopes: []string{"inference"}}
+	inference := authority.KeyPolicy{Scopes: []string{"inference"}}
 	h.rt.mu.Lock()
-	h.rt.keys["colleague"] = keyauthority.Authority{ID: uuid.NewString(), Policy: inference}
-	h.rt.keys["member"] = keyauthority.Authority{ID: uuid.NewString(), ProjectID: &project, Policy: inference}
-	h.rt.keys["teammate"] = keyauthority.Authority{ID: uuid.NewString(), ProjectID: &project, Policy: inference}
+	h.rt.keys["colleague"] = authority.Authority{ID: uuid.NewString(), Policy: inference}
+	h.rt.keys["member"] = authority.Authority{ID: uuid.NewString(), ProjectID: &project, Policy: inference}
+	h.rt.keys["teammate"] = authority.Authority{ID: uuid.NewString(), ProjectID: &project, Policy: inference}
 	h.rt.mu.Unlock()
 	callers := cacheCallers{t: t, h: h}
 	chat := func(more, content string) string {
@@ -783,7 +783,7 @@ func TestACacheHitReportsTheSpendItAvoidedAndCountsAgainstBudgetsOnlyWhenTheRout
 	callers := cacheCallers{t: t, h: h}
 	var kind string
 	h.republish(func(_ *routing.Snapshot, a, _ routing.Provider) { kind = string(a.Kind) })
-	h.rt.inputs = &routinginputs.Inputs{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
+	h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
 		*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: modelA, Operation: "generation", InputPerMillion: new("1000000"), OutputPerMillion: new("2000000"), Currency: "USD"}}),
 	}}
 	body := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`
@@ -850,7 +850,7 @@ func TestRequestSpansForCacheLookupAndGuardrailBlock(t *testing.T) {
 		route.Targets = route.Targets[:1]
 		s.Routes[routeSlug] = route
 	})
-	installTestGuardrail(t, h, guardrailpolicy.Input, guardrailpolicy.Block, "builtin.keywords", `{"words":["forbidden"]}`)
+	installTestGuardrail(t, h, guardrail.Input, guardrail.Block, "builtin.keywords", `{"words":["forbidden"]}`)
 	resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"forbidden"}]`)
 	<-ended
 	spans := exporter.GetSpans()

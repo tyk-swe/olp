@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/codemode"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -14,15 +14,15 @@ type StoredCodeRoute struct {
 	ID          string
 	Project     string
 	Slug        string
-	Draft       codemode.Route
-	Published   *codemode.Route
+	Draft       code.Route
+	Published   *code.Route
 	Connections map[string]connection.Configuration
 	Paid        map[string]routing.Provider
 }
 
 type CodeRouteState struct {
-	Draft       codemode.Route
-	Published   *codemode.Route
+	Draft       code.Route
+	Published   *code.Route
 	Connections map[string]connection.Configuration
 	Paid        map[string]routing.Provider
 }

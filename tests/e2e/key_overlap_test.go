@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/apikeys"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -110,7 +110,7 @@ func assertOverlapIsolationAndRetirement(t *testing.T, s *service, owner *harnes
 	caller := &harness.Caller{Name: "other project", Token: token["secret"].(string)}
 	s.Want(caller, "GET", path, nil, nil, http.StatusNotFound)
 
-	recorder := apikeys.NewOverlapRecorder(s.Pool, slog.Default())
+	recorder := keys.NewOverlapRecorder(s.Pool, slog.Default())
 	id, lookup := current["id"].(string), row["lookup_id"].(string)
 	observed, err := time.Parse(time.RFC3339Nano, row["last_observed_use"].(string))
 	if err != nil {
@@ -120,7 +120,7 @@ func assertOverlapIsolationAndRetirement(t *testing.T, s *service, owner *harnes
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlap := keyauthority.SecretOverlap{LookupID: lookup, ExpiresAt: expires}
+	overlap := authority.SecretOverlap{LookupID: lookup, ExpiresAt: expires}
 	recorder.Observe(id, overlap, observed.Add(-time.Second))
 	recorder.Flush(t.Context())
 	detail := s.Want(owner, "GET", path, nil, nil, http.StatusOK)

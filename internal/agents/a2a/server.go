@@ -12,23 +12,23 @@ import (
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/tyk-swe/olp/internal/agents"
-	"github.com/tyk-swe/olp/internal/consumerauth"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	"github.com/tyk-swe/olp/internal/grants/personal"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
+	"github.com/tyk-swe/olp/internal/identity/workload"
+	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/release"
-	"github.com/tyk-swe/olp/internal/workload"
 )
 
 type Runtime interface {
-	consumerauth.Authenticator
+	consumer.Authenticator
 	ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error)
 	Release() *release.Release
 	AuthorizeAgentResource(keyauthority.Authority, string, string, string, string) error
 }
 
 type Enrollment interface {
-	StartAgent(context.Context, keyauthority.Authority, string, agentcontract.Definition) (personal.Handoff, error)
+	StartAgent(context.Context, keyauthority.Authority, string, agent.Definition) (personal.Handoff, error)
 }
 type Options struct {
 	Runtime        Runtime
@@ -59,7 +59,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 func (s *Server) withAssertion(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := consumerauth.Bearer(r.Header.Get("Authorization"))
+		raw, _ := consumer.Bearer(r.Header.Get("Authorization"))
 		handler(w, r.WithContext(workload.WithAssertion(r.Context(), raw)))
 	}
 }
@@ -116,37 +116,37 @@ func (s *Server) startGrantEnrollment(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(handoff)
 }
 
-func (s *Server) resolve(r *http.Request) (keyauthority.Authority, agentcontract.Revision, *release.Release, int) {
+func (s *Server) resolve(r *http.Request) (keyauthority.Authority, agent.Revision, *release.Release, int) {
 	if s.runtime == nil {
-		return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusServiceUnavailable
+		return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusServiceUnavailable
 	}
-	token, _ := consumerauth.Bearer(r.Header.Get("Authorization"))
-	authority, failure := consumerauth.Authenticate(s.runtime, r, token, "agents", s.trustedProxies, time.Now())
+	token, _ := consumer.Bearer(r.Header.Get("Authorization"))
+	authority, failure := consumer.Authenticate(s.runtime, r, token, "agents", s.trustedProxies, time.Now())
 	if failure != nil {
-		return keyauthority.Authority{}, agentcontract.Revision{}, nil, failure.Status
+		return keyauthority.Authority{}, agent.Revision{}, nil, failure.Status
 	}
 	if authority.EndUserDigest == "" {
 		if authority.Policy.EndUserSource == nil {
 			if authority.ProjectEndUserPolicy != nil || authority.Policy.EndUserPolicy != nil {
-				return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusBadRequest
+				return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusBadRequest
 			}
 		} else {
-			digest, failure := consumerauth.HeaderEndUserDigest(s.runtime, r, authority)
+			digest, failure := consumer.HeaderEndUserDigest(s.runtime, r, authority)
 			if failure != nil {
-				return keyauthority.Authority{}, agentcontract.Revision{}, nil, failure.Status
+				return keyauthority.Authority{}, agent.Revision{}, nil, failure.Status
 			}
 			authority.EndUserDigest = digest
 		}
 	}
 	if !authority.AllowsEndUser(authority.EndUserDigest) {
-		return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusForbidden
+		return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusForbidden
 	}
 	if authority.ProjectID == nil {
-		return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusNotFound
+		return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusNotFound
 	}
 	current := s.runtime.Release()
 	if current == nil || current.Snapshot() == nil {
-		return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusServiceUnavailable
+		return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusServiceUnavailable
 	}
 	for _, revision := range current.Snapshot().AgentPublications() {
 		if revision.PublicationID != r.PathValue("agent") || revision.Kind != "agent" || revision.ProjectID != *authority.ProjectID || !revision.Current || revision.Definition.Agent == nil || !supportedProtocol(revision.Definition.Agent.Protocol) {
@@ -154,13 +154,13 @@ func (s *Server) resolve(r *http.Request) (keyauthority.Authority, agentcontract
 		}
 		if err := s.runtime.AuthorizeAgentResource(authority, "agents", revision.PublicationID, revision.ID, revision.ProjectID); err != nil {
 			if errors.Is(err, release.ErrStaleAuthority) {
-				return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusServiceUnavailable
+				return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusServiceUnavailable
 			}
-			return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusNotFound
+			return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusNotFound
 		}
 		return authority, revision, current, 0
 	}
-	return keyauthority.Authority{}, agentcontract.Revision{}, nil, http.StatusNotFound
+	return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusNotFound
 }
 
 func (s *Server) getCard(w http.ResponseWriter, r *http.Request) {
@@ -197,9 +197,9 @@ func publicSkills(skills []protocol.AgentSkill) []protocol.AgentSkill {
 	})
 }
 
-func (s *Server) streamAuthorized(r *http.Request, authority keyauthority.Authority, revision agentcontract.Revision) bool {
-	token, _ := consumerauth.Bearer(r.Header.Get("Authorization"))
-	current, failure := consumerauth.Authenticate(streamAuthenticator{s.runtime}, r, token, "agents", s.trustedProxies, time.Now())
+func (s *Server) streamAuthorized(r *http.Request, authority keyauthority.Authority, revision agent.Revision) bool {
+	token, _ := consumer.Bearer(r.Header.Get("Authorization"))
+	current, failure := consumer.Authenticate(streamAuthenticator{s.runtime}, r, token, "agents", s.trustedProxies, time.Now())
 	return failure == nil && current.ID == authority.ID && current.DelegationAgentID == authority.DelegationAgentID && current.DelegationPairDigest == authority.DelegationPairDigest && current.DelegationTokenDigest == authority.DelegationTokenDigest && s.runtime.AuthorizeAgentResource(current, "agents", revision.PublicationID, revision.ID, revision.ProjectID) == nil
 }
 

@@ -11,8 +11,8 @@ import (
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type dispatchFixture struct {
@@ -98,17 +98,17 @@ func (p peerFixture) Close()          {}
 
 type peerFactory struct {
 	peer   agents.Peer
-	opened chan agentcontract.Definition
+	opened chan agent.Definition
 }
 
-func (p peerFactory) Open(_ context.Context, definition agentcontract.Definition, _ []byte, _ bool) (agents.Peer, error) {
+func (p peerFactory) Open(_ context.Context, definition agent.Definition, _ []byte, _ bool) (agents.Peer, error) {
 	p.opened <- definition
 	return p.peer, nil
 }
 func fixtureCall() agents.Call {
 	project := "project"
-	revision := agentcontract.Revision{ID: "revision", PublicationID: "publication", ProjectID: project, Definition: agentcontract.Draft{ProjectID: project, Agent: &agentcontract.Definition{Protocol: "a2a-1.0.0", Endpoint: "https://agent.example"}}}
-	return agents.Call{Authority: keyauthority.Authority{ID: "owner", ProjectID: &project}, Publication: revision, Revisions: []agentcontract.Revision{revision}, ReleaseID: "release", Version: "a2a-1.0.0", Revalidate: func(context.Context, agentcontract.Revision) bool { return true }}
+	revision := agent.Revision{ID: "revision", PublicationID: "publication", ProjectID: project, Definition: agent.Draft{ProjectID: project, Agent: &agent.Definition{Protocol: "a2a-1.0.0", Endpoint: "https://agent.example"}}}
+	return agents.Call{Authority: keyauthority.Authority{ID: "owner", ProjectID: &project}, Publication: revision, Revisions: []agent.Revision{revision}, ReleaseID: "release", Version: "a2a-1.0.0", Revalidate: func(context.Context, agent.Revision) bool { return true }}
 }
 func fixtureMessage() protocol.SendMessageRequest {
 	return protocol.SendMessageRequest{Message: &protocol.Message{ID: "message", Role: protocol.MessageRoleUser, Parts: protocol.ContentParts{protocol.NewTextPart("hello")}}}
@@ -135,7 +135,7 @@ func TestSendDispatchOutcomes(t *testing.T) {
 				store := taskFixture{dispatch: dispatch, prepareErr: test.prepareErr, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
 				sends := make(chan protocol.SendMessageRequest, 4)
 				peer := peerFixture{result: remoteTask(), err: test.remoteErr, sends: sends}
-				executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer, opened: make(chan agentcontract.Definition, 4)}})
+				executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer, opened: make(chan agent.Definition, 4)}})
 				call := fixtureCall()
 				result, err := func() (protocol.Event, error) {
 					if !streaming {
@@ -170,10 +170,10 @@ func TestContinuationUsesOwnedPinnedRevision(t *testing.T) {
 	call := fixtureCall()
 	dispatch := newDispatch()
 	store := taskFixture{dispatch: dispatch, owner: call.Authority.ID, owned: tasks.Task{ID: "public-task", UpstreamID: "remote-task", ContextID: "remote-context", RevisionID: call.Publication.ID}, intents: make(chan tasks.SendIntent, 4), states: make(chan tasks.State, 4)}
-	sends, opened := make(chan protocol.SendMessageRequest, 4), make(chan agentcontract.Definition, 4)
+	sends, opened := make(chan protocol.SendMessageRequest, 4), make(chan agent.Definition, 4)
 	executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peerFixture{result: remoteTask(), sends: sends}, opened: opened}})
 	request := protocol.SendMessageRequest{Message: &protocol.Message{ID: "continuation", Role: protocol.MessageRoleUser, TaskID: "public-task", ContextID: "public-task", Parts: fixtureMessage().Message.Parts}}
-	current := agentcontract.Revision{ID: "new-revision", PublicationID: call.Publication.PublicationID, ProjectID: call.Publication.ProjectID, Definition: agentcontract.Draft{Agent: &agentcontract.Definition{Protocol: call.Version, Endpoint: "https://changed.example"}}}
+	current := agent.Revision{ID: "new-revision", PublicationID: call.Publication.PublicationID, ProjectID: call.Publication.ProjectID, Definition: agent.Draft{Agent: &agent.Definition{Protocol: call.Version, Endpoint: "https://changed.example"}}}
 	updated := agents.Call{Authority: call.Authority, Publication: current, Revisions: call.Revisions, Version: call.Version, ReleaseID: call.ReleaseID, Revalidate: call.Revalidate}
 	if _, err := executor.Send(t.Context(), updated, request); err != nil {
 		t.Fatal(err)
@@ -205,8 +205,8 @@ func TestStreamStopsWhenAuthorizationIsRevoked(t *testing.T) {
 		close(active)
 		yield(&protocol.TaskStatusUpdateEvent{TaskID: "remote-task", ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateCompleted}}, nil)
 	}}
-	executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer, opened: make(chan agentcontract.Definition, 4)}})
-	guarded := agents.Call{Authority: call.Authority, Publication: call.Publication, Revisions: call.Revisions, Version: call.Version, Revalidate: func(context.Context, agentcontract.Revision) bool {
+	executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer, opened: make(chan agent.Definition, 4)}})
+	guarded := agents.Call{Authority: call.Authority, Publication: call.Publication, Revisions: call.Revisions, Version: call.Version, Revalidate: func(context.Context, agent.Revision) bool {
 		select {
 		case <-active:
 			return false
@@ -237,8 +237,8 @@ func TestRemoteCancellationRecordsUnknownBeforeContactingPeer(t *testing.T) {
 		}
 		return &protocol.Task{ID: request.ID, ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateCanceled}}, nil
 	}}
-	operations := agents.NewTaskOperations(store, peerFactory{peer: peer, opened: make(chan agentcontract.Definition, 4)}, nil)
-	task := tasks.Remote{ID: "public-task", ProjectID: "project", UpstreamID: "remote-task", Definition: agentcontract.Draft{ProjectID: "project", Agent: &agentcontract.Definition{}}}
+	operations := agents.NewTaskOperations(store, peerFactory{peer: peer, opened: make(chan agent.Definition, 4)}, nil)
+	task := tasks.Remote{ID: "public-task", ProjectID: "project", UpstreamID: "remote-task", Definition: agent.Draft{ProjectID: "project", Agent: &agent.Definition{}}}
 	result, err := operations.Cancel(t.Context(), task)
 	if err != nil || result.ID != "public-task" || <-states != tasks.Canceled {
 		t.Fatalf("canceled task was not persisted and projected: %v", err)
@@ -272,7 +272,7 @@ func (taskAuthority) AuthorizeDelegatedAgentTask(context.Context, string, string
 }
 func TestMonitorCancelsOnlyExpiredOrRevokedTasks(t *testing.T) {
 	now := time.Now()
-	draft := agentcontract.Draft{ProjectID: "project", Agent: &agentcontract.Definition{}}
+	draft := agent.Draft{ProjectID: "project", Agent: &agent.Definition{}}
 	pending := []tasks.Remote{
 		{ID: "expired", KeyID: "owner", ProjectID: "project", UpstreamID: "remote", Definition: draft, Deadline: now.Add(-time.Second)},
 		{ID: "revoked", KeyID: "revoked", ProjectID: "project", UpstreamID: "remote", Definition: draft, Deadline: now.Add(time.Hour)},
@@ -283,7 +283,7 @@ func TestMonitorCancelsOnlyExpiredOrRevokedTasks(t *testing.T) {
 	peer := peerFixture{cancel: func(request *protocol.CancelTaskRequest) (*protocol.Task, error) {
 		return &protocol.Task{ID: request.ID, ContextID: "context", Status: protocol.TaskStatus{State: protocol.TaskStateCanceled}}, nil
 	}}
-	operations := agents.NewTaskOperations(taskFixture{states: states}, peerFactory{peer: peer, opened: make(chan agentcontract.Definition, 4)}, nil)
+	operations := agents.NewTaskOperations(taskFixture{states: states}, peerFactory{peer: peer, opened: make(chan agent.Definition, 4)}, nil)
 	monitor := agents.NewMonitor(monitorFixture{pending: pending, claims: claims}, operations, taskAuthority{}, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -329,7 +329,7 @@ func TestMonitorRecordsCompletedTaskAfterCancellationRefusal(t *testing.T) {
 			},
 		}
 		states := make(chan tasks.State, 4)
-		operations := agents.NewTaskOperations(taskFixture{states: states}, peerFactory{peer: peer, opened: make(chan agentcontract.Definition, 4)}, nil)
+		operations := agents.NewTaskOperations(taskFixture{states: states}, peerFactory{peer: peer, opened: make(chan agent.Definition, 4)}, nil)
 		monitor := agents.NewMonitor(monitorFixture{pending: []tasks.Remote{task}, claims: make(chan string, 4)}, operations, taskAuthority{}, nil)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()

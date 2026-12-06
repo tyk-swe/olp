@@ -5,15 +5,15 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/traceingest"
+	"github.com/tyk-swe/olp/internal/gateway/traces"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
 
@@ -31,7 +31,7 @@ type gatewayInputs struct {
 
 type gatewayAssembly struct {
 	deps        kernel.Dependencies
-	traces      *traceingest.Store
+	traces      *traces.Store
 	probeDeps   kernel.Dependencies
 	config      kernel.Config
 	probeConfig kernel.Config
@@ -61,7 +61,7 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			Signer:             core.pluginHost,
 			Predicates:         core.pluginHost,
 		}
-		assembly.traces = &traceingest.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth}
+		assembly.traces = &traces.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth}
 		assembly.deps.Batches = batches.NewStore(in.pool)
 		assembly.deps.Cache = core.responseCache
 		assembly.deps.Business = core.business

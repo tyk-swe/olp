@@ -17,7 +17,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 const (
@@ -140,7 +140,7 @@ func compileTools(raw json.RawMessage) (*toolsDetector, error) {
 	}
 	schemas := make(map[string]*jsonschema.Schema, len(config.Schemas))
 	for name, raw := range config.Schemas {
-		if !guardrailpolicy.ValidIdentifier(name) {
+		if !guardrail.ValidIdentifier(name) {
 			return nil, errors.New("invalid tool name")
 		}
 		schema, err := compileSchema(raw)

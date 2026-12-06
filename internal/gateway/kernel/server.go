@@ -13,10 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/batches"
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/consumerauth"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -27,7 +25,8 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -37,8 +36,9 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // Config bounds the inference surface.
@@ -74,7 +74,7 @@ type Runtime interface {
 	Release() *release.Release
 	// RoutingInputs returns current price and performance measurements, or
 	// nil when no measurements are available.
-	RoutingInputs() *routinginputs.Inputs
+	RoutingInputs() *signals.Inputs
 	Authenticate(secret string) (*keyauthority.Authority, error)
 	// CheckRouteFidelity confirms a strict admission against current publication.
 	CheckRouteFidelity(context.Context, routing.Route) error
@@ -110,7 +110,7 @@ type Dependencies struct {
 	Digester                    Digester
 	BudgetAuthority             BudgetAuthority
 	TaskAttemptAdmitter         TaskAttemptAdmitter
-	TaskCapabilityAuthenticator consumerauth.TaskCapabilityAuthenticator
+	TaskCapabilityAuthenticator consumer.TaskCapabilityAuthenticator
 	DelegationReauthenticator   DelegationReauthenticator
 	Sink                        events.Sink
 	Admission                   *quota.Admission
@@ -290,7 +290,7 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
 		measured = &ingress.MeasuredBody{ReadCloser: r.Body, Declared: r.ContentLength}
 		r.Body = measured
 	}
-	return request{permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")), cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true", callerCredential: readCallerCredential(r.Header), body: measured, id: id, durableID: durableID, minted: minted, clientIP: consumerauth.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted}
+	return request{permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")), cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true", callerCredential: readCallerCredential(r.Header), body: measured, id: id, durableID: durableID, minted: minted, clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted}
 }
 
 func (s *Server) BrowserOriginAllowed(r *http.Request) bool {

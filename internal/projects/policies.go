@@ -11,17 +11,17 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 )
 
 type Policies struct {
-	EndUser            *keyauthority.EndUserPolicy
+	EndUser            *authority.EndUserPolicy
 	Attribution        *attribution.Policy
-	RouteGroups        keyauthority.RouteGroups
-	Budget             *keyauthority.BudgetPolicy
-	Templates          keyauthority.LimitTemplates
-	AttributionBudgets keyauthority.AttributionBudgets
+	RouteGroups        authority.RouteGroups
+	Budget             *authority.BudgetPolicy
+	Templates          authority.LimitTemplates
+	AttributionBudgets authority.AttributionBudgets
 }
 
 const policyColumns = "end_user_policy,attribution_policy,route_groups,budget_policy,limit_templates,attribution_budgets"
@@ -77,13 +77,13 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 
 type PolicyImport struct {
 	ProjectID          string
-	EndUserDefaults    *keyauthority.AdmissionLimits
+	EndUserDefaults    *authority.AdmissionLimits
 	EndUserTemplate    *string
 	Attribution        *attribution.Policy
-	RouteGroups        keyauthority.RouteGroups
-	Budget             *keyauthority.BudgetPolicy
-	Templates          *keyauthority.LimitTemplates
-	AttributionBudgets keyauthority.AttributionBudgets
+	RouteGroups        authority.RouteGroups
+	Budget             *authority.BudgetPolicy
+	Templates          *authority.LimitTemplates
+	AttributionBudgets authority.AttributionBudgets
 }
 
 func (desired PolicyImport) policies(current Policies) Policies {
@@ -94,18 +94,18 @@ func (desired PolicyImport) policies(current Policies) Policies {
 	return Policies{EndUser: ImportedEndUserPolicy(current.EndUser, desired.EndUserDefaults, desired.EndUserTemplate), Attribution: desired.Attribution, RouteGroups: desired.RouteGroups, Budget: desired.Budget, Templates: templates, AttributionBudgets: desired.AttributionBudgets}
 }
 
-func ImportedEndUserPolicy(existing *keyauthority.EndUserPolicy, defaults *keyauthority.AdmissionLimits, template *string) *keyauthority.EndUserPolicy {
+func ImportedEndUserPolicy(existing *authority.EndUserPolicy, defaults *authority.AdmissionLimits, template *string) *authority.EndUserPolicy {
 	if defaults == nil && template == nil && (existing == nil || len(existing.Overrides)+len(existing.Blocked) == 0) {
 		return nil
 	}
-	values := keyauthority.AdmissionLimits{}
+	values := authority.AdmissionLimits{}
 	if defaults != nil {
 		values = *defaults
 	}
 	if existing == nil {
-		return &keyauthority.EndUserPolicy{LimitTemplate: template, Defaults: values}
+		return &authority.EndUserPolicy{LimitTemplate: template, Defaults: values}
 	}
-	return &keyauthority.EndUserPolicy{LimitTemplate: template, Defaults: values, Overrides: existing.Overrides, Blocked: existing.Blocked}
+	return &authority.EndUserPolicy{LimitTemplate: template, Defaults: values, Overrides: existing.Overrides, Blocked: existing.Blocked}
 }
 
 func (desired PolicyImport) Changes(current Policies) bool {

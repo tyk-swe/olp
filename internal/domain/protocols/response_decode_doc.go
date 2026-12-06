@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/geminilifecycle"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -244,7 +244,7 @@ func decodeGeminiDoc(doc oif.Document, route string, target wire.Format, partial
 		if err != nil {
 			return nil, err
 		}
-		c.Usage.ToolCalls = geminilifecycle.SearchToolCalls(queries)
+		c.Usage.ToolCalls = gemini.SearchToolCalls(queries)
 	}
 	if target == wire.Gemini || target == wire.GeminiStream || target.Operation() != "generation" {
 		_, hasModel := root.Lookup("modelVersion")

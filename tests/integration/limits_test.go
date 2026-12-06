@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/debits"
@@ -409,7 +409,7 @@ func TestOrganizationBudgetCountsProjectSpendOnlyAfterCommittedAssignment(t *tes
 			return err
 		}
 		org = id
-		if _, err := projects.SetOrganizationBudget(ctx, tx, id, &keyauthority.BudgetPolicy{DailyCostLimit: new("5")}); err != nil {
+		if _, err := projects.SetOrganizationBudget(ctx, tx, id, &authority.BudgetPolicy{DailyCostLimit: new("5")}); err != nil {
 			return err
 		}
 		_, err = ledger.ReconcileAggregateBudget(ctx, tx, "organization", id, time.Now())

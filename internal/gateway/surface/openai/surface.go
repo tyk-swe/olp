@@ -4,19 +4,38 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/delegation"
+	"github.com/tyk-swe/olp/internal/domain/retained"
+	"github.com/tyk-swe/olp/internal/gateway/batch"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
-	"github.com/tyk-swe/olp/internal/gateway/traceingest"
+	"github.com/tyk-swe/olp/internal/gateway/traces"
+	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 )
 
-func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traces *traceingest.Store) {
-	mux.Handle("POST /v1/delegations", delegation.New(delegation.Dependencies{
+type RetainedHooks struct {
+	DigestBody func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error)
+	Dispatch   func(w http.ResponseWriter, r *http.Request, req kernel.RetainedDispatchRequest) int
+}
+
+type surface struct {
+	kernel     *kernel.Server
+	store      *resources.Store
+	spool      *staging.Spool
+	batches    *batches.Store
+	lineDigest func(string) ([]byte, bool)
+	retained   RetainedHooks
+}
+
+func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traceStore *traces.Store, hooks RetainedHooks) {
+	mux.Handle("POST /v1/delegations", newDelegationHandler(delegationDeps{
 		Gate:  k.Gate,
 		Keys:  deps.Runtime,
 		Begin: func(w http.ResponseWriter, r *http.Request) { k.BeginRelease(w, r) },
 	}))
-	mux.Handle("POST /v1/traces", traceingest.New(deps.Runtime, k.Config.TrustedProxies, traces))
+	mux.Handle("POST /v1/traces", traces.New(deps.Runtime, k.Config.TrustedProxies, traceStore))
 	mux.HandleFunc("POST /v1/chat/completions", k.InferenceHandler(wire.Chat))
 	mux.HandleFunc("POST /v1/responses", k.InferenceHandler(wire.Responses))
 	mux.HandleFunc("POST /v1/completions", k.InferenceHandler(wire.Completions))
@@ -32,4 +51,35 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, ca
 	mux.HandleFunc("GET /v1/models/{model}", catalog.Get)
 	mux.HandleFunc("OPTIONS /v1/", k.Preflight)
 	mux.HandleFunc("/v1/", k.Unknown)
+
+	if deps.Resources == nil {
+		return
+	}
+	s := surface{
+		kernel:     k,
+		store:      deps.Resources,
+		spool:      deps.Staging,
+		batches:    deps.Batches,
+		lineDigest: batch.LineDigest(deps.Digester),
+		retained:   hooks,
+	}
+	if deps.Staging != nil {
+		mux.HandleFunc("POST /v1/files", s.uploadFile)
+		mux.HandleFunc("GET /v1/files", s.listFiles)
+		mux.HandleFunc("GET /v1/files/{id}", s.getFile)
+		mux.HandleFunc("DELETE /v1/files/{id}", s.deleteFile)
+		mux.HandleFunc("GET /v1/files/{id}/content", s.fileContent)
+		mux.HandleFunc("POST /v1/batches", s.createBatch)
+		mux.HandleFunc("GET /v1/batches", s.listBatches)
+		mux.HandleFunc("GET /v1/batches/{id}", s.getBatch)
+		mux.HandleFunc("POST /v1/batches/{id}/cancel", s.cancelBatch)
+	}
+	if deps.Resources.Encrypted() {
+		mux.HandleFunc("GET /v1/continuations/{id}", s.recoverContinuation)
+		mux.HandleFunc("GET /v1/continuation-submissions/{submission}", s.recoverContinuation)
+	}
+	mux.HandleFunc("GET /v1/responses/{id}", s.getResponse)
+	mux.HandleFunc("DELETE /v1/responses/{id}", s.deleteResponse)
+	mux.HandleFunc("POST /v1/responses/{id}/cancel", s.cancelResponse)
+	mux.HandleFunc("GET /v1/responses/{id}/input_items", s.responseInputItems)
 }

@@ -8,16 +8,16 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/definition"
 	policystore "github.com/tyk-swe/olp/internal/guardrails/policy"
-	"github.com/tyk-swe/olp/internal/management/contract"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -30,8 +30,8 @@ type Policy struct {
 
 type Entry struct {
 	Guardrail string
-	Phase     guardrailpolicy.Phase
-	Action    guardrailpolicy.Action
+	Phase     guardrail.Phase
+	Action    guardrail.Action
 	Monitor   bool
 	Mandatory bool
 }
@@ -62,12 +62,12 @@ func parsePolicies(declared []contract.ConfigurationGuardrailPolicyEntry, defini
 
 func parsePolicy(p contract.ConfigurationGuardrailPolicyEntry) Policy {
 	return Policy{Project: p.Project, Name: p.Name, Entries: promotion.Map(p.Entries, func(e rule) Entry {
-		return Entry{Guardrail: e.Guardrail, Phase: guardrailpolicy.Phase(e.Phase), Action: guardrailpolicy.Action(e.Action), Monitor: ptr.Value(e.Monitor), Mandatory: ptr.Value(e.Mandatory)}
+		return Entry{Guardrail: e.Guardrail, Phase: guardrail.Phase(e.Phase), Action: guardrail.Action(e.Action), Monitor: ptr.Value(e.Monitor), Mandatory: ptr.Value(e.Mandatory)}
 	})}
 }
 
 func compilePolicy(p Policy, duplicate bool, definitions map[portable]Guardrail) (*guardrails.Engine, error) {
-	if duplicate || !promotion.ValidLabel(p.Name) || len(p.Entries) > guardrailpolicy.MaxEntries {
+	if duplicate || !promotion.ValidLabel(p.Name) || len(p.Entries) > guardrail.MaxEntries {
 		return nil, problem.Invalid("guardrail_policies", "Use unique bounded policy names and ordered entries.")
 	}
 	type resolvedEntry struct {

@@ -27,13 +27,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/providerconfig"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	surfacemedia "github.com/tyk-swe/olp/internal/gateway/surface/media"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
@@ -44,7 +44,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/harness/money"
 )
 
@@ -66,7 +66,7 @@ var updateSurfaces = flag.Bool("update", false, "rewrite testdata/surfaces.golde
 type surfaceRuntime struct {
 	mu      sync.Mutex
 	release *release.Release
-	inputs  *routinginputs.Inputs
+	inputs  *signals.Inputs
 	keys    map[string]keyauthority.Authority
 	stale   bool
 }
@@ -77,7 +77,7 @@ func (f *surfaceRuntime) Release() *release.Release {
 	return f.release
 }
 
-func (f *surfaceRuntime) RoutingInputs() *routinginputs.Inputs {
+func (f *surfaceRuntime) RoutingInputs() *signals.Inputs {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.inputs
@@ -439,7 +439,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	provider := func(name, secretID, model string) routing.Provider {
 		return routing.Provider{
 			ID: uuid.NewString(), Name: name, Enabled: true, ActiveCredential: &secretID, RevisionID: uuid.NewString(),
-			Identity: providerconfig.Identity[string]{
+			Identity: config.Identity[string]{
 				Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1",
 				Endpoint: upstream.URL + "/" + name + "/v1", AuthMode: "api_key",
 			},

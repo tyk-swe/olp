@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/agentcontract"
-	"github.com/tyk-swe/olp/internal/domain/guardrailpolicy"
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/keyauthority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -27,14 +27,14 @@ func TestAmountSyntaxAcrossToolAgentRoutingCacheAndBudgets(t *testing.T) {
 		{" 1 ", false, true}, {"1.", false, false}, {".1", false, false}, {"-1", false, false}, {"1e2", false, false},
 	} {
 		t.Run(tc.amount, func(t *testing.T) {
-			draft := agentcontract.Draft{ProjectID: mcpProject, Name: "agent", Agent: &agentcontract.Definition{
+			draft := agent.Draft{ProjectID: mcpProject, Name: "agent", Agent: &agent.Definition{
 				Protocol: "a2a-1.0.0", CardDigest: strings.Repeat("a", 64), PricingRevisionID: mcpRevision,
 				MaxCost: "999999999999.999999999999", MessagePrice: tc.amount,
 			}}
 			preference := Preferences{MaxCost: &tc.amount}
 			cache := usage.CacheEvidence{Result: "hit", AvoidedCost: tc.amount}
 			budgetAmount := tc.amount
-			budget := keyauthority.AdmissionLimits{DailyCostLimit: &budgetAmount}
+			budget := authority.AdmissionLimits{DailyCostLimit: &budgetAmount}
 			agentErr, preferenceErr, cacheErr := draft.Validate("agent"), preference.Validate("preferences"), cache.Validate()
 			normalizedBudget, budgetErr := budget.Normalized()
 			if ValidToolPrice(tc.amount) != tc.valid || (agentErr == nil) != tc.valid || (preferenceErr == nil) != tc.valid || (cacheErr == nil) != tc.valid {
@@ -82,9 +82,9 @@ func mcpSnapshot(t *testing.T, digest string) Snapshot {
 		Digest: digest, CredentialID: &cred,
 		Tools: []MCPTool{{Name: "lookup", Description: "Look up", InputSchema: mcpSchema}},
 	}}
-	tool := agentcontract.Tool{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "lookup", Alias: agentcontract.ToolAlias(mcpServerID, "lookup")}
-	draft := agentcontract.Draft{ProjectID: mcpProject, Name: "tools", Toolset: &agentcontract.Toolset{Tools: []agentcontract.Tool{tool}}}
-	snapshot.AgentPublications = []agentcontract.Revision{{ID: mcpRevision, PublicationID: mcpToolset, ProjectID: mcpProject, Kind: "toolset", Digest: agentcontract.DraftDigest(draft), Definition: draft, Current: true}}
+	tool := agent.Tool{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "lookup", Alias: agent.ToolAlias(mcpServerID, "lookup")}
+	draft := agent.Draft{ProjectID: mcpProject, Name: "tools", Toolset: &agent.Toolset{Tools: []agent.Tool{tool}}}
+	snapshot.AgentPublications = []agent.Revision{{ID: mcpRevision, PublicationID: mcpToolset, ProjectID: mcpProject, Kind: "toolset", Digest: agent.DraftDigest(draft), Definition: draft, Current: true}}
 	return snapshot
 }
 
@@ -99,7 +99,7 @@ func TestSnapshotResolvesPinnedMCPToolAndValidatesArguments(t *testing.T) {
 		t.Fatalf("pinned toolset did not resolve: ok=%v resolved=%+v", ok, resolved)
 	}
 	tool := resolved.Tools[0]
-	if tool.Alias != agentcontract.ToolAlias(mcpServerID, "lookup") || tool.Name != "lookup" || tool.Endpoint != "https://tools.example.test/mcp" || tool.ServerID != mcpServerID || tool.ServerRevisionID != mcpServerRv || tool.CatalogDigest != digest || tool.CredentialID == nil || *tool.CredentialID != mcpCredID {
+	if tool.Alias != agent.ToolAlias(mcpServerID, "lookup") || tool.Name != "lookup" || tool.Endpoint != "https://tools.example.test/mcp" || tool.ServerID != mcpServerID || tool.ServerRevisionID != mcpServerRv || tool.CatalogDigest != digest || tool.CredentialID == nil || *tool.CredentialID != mcpCredID {
 		t.Fatalf("resolved tool lost its pin: %+v", tool)
 	}
 	if err := tool.ValidateArguments(json.RawMessage(`{"query":"x"}`)); err != nil {
@@ -142,7 +142,7 @@ func TestSnapshotReportsMCPToolsWhosePinDriftedFromCatalog(t *testing.T) {
 				t.Fatalf("drifted pin disappeared without a trace: %+v", resolved)
 			}
 			pin := resolved.Drifted[0]
-			if pin.Alias != agentcontract.ToolAlias(mcpServerID, "lookup") || pin.Name != "lookup" || pin.ServerID != mcpServerID || pin.ServerRevisionID != mcpServerRv || pin.CatalogDigest != strings.Repeat("a", 64) {
+			if pin.Alias != agent.ToolAlias(mcpServerID, "lookup") || pin.Name != "lookup" || pin.ServerID != mcpServerID || pin.ServerRevisionID != mcpServerRv || pin.CatalogDigest != strings.Repeat("a", 64) {
 				t.Fatalf("drifted pin lost its published identity: %+v", pin)
 			}
 		})
@@ -168,7 +168,7 @@ func TestSnapshotMissingMCPServerIsNotReportedAsDrift(t *testing.T) {
 			if !ok || len(resolved.Tools) != 0 || len(resolved.Drifted) != 0 {
 				t.Fatalf("unavailable server was reported as callable or drifted: ok=%v resolved=%+v", ok, resolved)
 			}
-			if len(resolved.Missing) != 1 || resolved.Missing[0].Alias != agentcontract.ToolAlias(mcpServerID, "lookup") {
+			if len(resolved.Missing) != 1 || resolved.Missing[0].Alias != agent.ToolAlias(mcpServerID, "lookup") {
 				t.Fatalf("unavailable server pin was not reported as missing: %+v", resolved)
 			}
 		})
@@ -185,7 +185,7 @@ func TestSnapshotReportsUncompilableMCPSchemaAsInvalidNotDrifted(t *testing.T) {
 	if !ok || len(resolved.Tools) != 0 || len(resolved.Drifted) != 0 {
 		t.Fatalf("uncompilable schema stayed callable or was reported as drift: ok=%v resolved=%+v", ok, resolved)
 	}
-	if len(resolved.Invalid) != 1 || resolved.Invalid[0].Alias != agentcontract.ToolAlias(mcpServerID, "lookup") {
+	if len(resolved.Invalid) != 1 || resolved.Invalid[0].Alias != agent.ToolAlias(mcpServerID, "lookup") {
 		t.Fatalf("uncompilable schema was not reported as invalid: %+v", resolved)
 	}
 }
@@ -314,10 +314,10 @@ func TestSnapshotRefusesMalformedToolPricesAndLimits(t *testing.T) {
 func TestSnapshotCompilesToolGuardrailEnginesPerToolsetAndKey(t *testing.T) {
 	snapshot := mcpSnapshot(t, strings.Repeat("a", 64))
 	definition := func(id string) guardrails.Revision {
-		return guardrails.Revision{ID: id, GuardrailID: id, ProjectID: mcpProject, Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrailpolicy.FailClosed}
+		return guardrails.Revision{ID: id, GuardrailID: id, ProjectID: mcpProject, Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrail.FailClosed}
 	}
-	policy := func(id, definitionID string, phase guardrailpolicy.Phase) guardrails.PolicyRevision {
-		return guardrails.PolicyRevision{ID: id, PolicyID: id, ProjectID: mcpProject, Entries: []guardrails.Entry{{GuardrailID: definitionID, RevisionID: definitionID, Phase: phase, Action: guardrailpolicy.Block, Mandatory: true}}}
+	policy := func(id, definitionID string, phase guardrail.Phase) guardrails.PolicyRevision {
+		return guardrails.PolicyRevision{ID: id, PolicyID: id, ProjectID: mcpProject, Entries: []guardrails.Entry{{GuardrailID: definitionID, RevisionID: definitionID, Phase: phase, Action: guardrail.Block, Mandatory: true}}}
 	}
 	const (
 		toolDef    = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50621"
@@ -331,9 +331,9 @@ func TestSnapshotCompilesToolGuardrailEnginesPerToolsetAndKey(t *testing.T) {
 	snapshot.Guardrails = &guardrails.Registry{
 		Definitions: map[string]guardrails.Revision{toolDef: definition(toolDef), projectDef: definition(projectDef), keyDef: definition(keyDef)},
 		Policies: map[string]guardrails.PolicyRevision{
-			toolPol:    policy(toolPol, toolDef, guardrailpolicy.Input),
-			projectPol: policy(projectPol, projectDef, guardrailpolicy.Output),
-			keyPol:     policy(keyPol, keyDef, guardrailpolicy.OutputStream),
+			toolPol:    policy(toolPol, toolDef, guardrail.Input),
+			projectPol: policy(projectPol, projectDef, guardrail.Output),
+			keyPol:     policy(keyPol, keyDef, guardrail.OutputStream),
 		},
 		Attachments: []guardrails.Attachment{
 			{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50628", Scope: "toolset", ScopeID: mcpToolset, PolicyRevisionID: toolPol},
@@ -346,14 +346,14 @@ func TestSnapshotCompilesToolGuardrailEnginesPerToolsetAndKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := snapshot.ToolGuardrailEngine(mcpToolset, "")
-	if engine == nil || !engine.HasPhase(guardrailpolicy.Input) || !engine.HasPhase(guardrailpolicy.Output) {
+	if engine == nil || !engine.HasPhase(guardrail.Input) || !engine.HasPhase(guardrail.Output) {
 		t.Fatalf("tool engine lost its toolset or project policies: %v", engine)
 	}
-	if engine.HasPhase(guardrailpolicy.OutputStream) {
+	if engine.HasPhase(guardrail.OutputStream) {
 		t.Fatal("a key policy reached calls from other keys")
 	}
 	keyEngine := snapshot.ToolGuardrailEngine(mcpToolset, keyID)
-	if keyEngine == nil || !keyEngine.HasPhase(guardrailpolicy.Input) || !keyEngine.HasPhase(guardrailpolicy.OutputStream) {
+	if keyEngine == nil || !keyEngine.HasPhase(guardrail.Input) || !keyEngine.HasPhase(guardrail.OutputStream) {
 		t.Fatalf("key tool engine lost its inherited policies: %v", keyEngine)
 	}
 	if snapshot.ToolGuardrailEngine("0192cf87-d4ab-7f2e-a8b1-c2d3e4f50699", "") != nil {

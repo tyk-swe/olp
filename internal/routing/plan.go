@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/routinginputs"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 type TokenDemand struct {
@@ -46,7 +46,7 @@ type Options struct {
 	KeyID       string
 	Preferences *Preferences
 	Parameters  Names
-	Inputs      *routinginputs.Inputs
+	Inputs      *signals.Inputs
 	TokenDemand *TokenDemand
 	// Demand, when set, supplies the token demand of each target in place of
 	// TokenDemand, for a request whose input counts differently on each model.
@@ -100,30 +100,30 @@ type CostBound struct {
 	OutputTokens *int64
 }
 type Decision struct {
-	Incompatibility           *Incompatibility           `json:"incompatibility,omitempty"`
-	TargetID                  string                     `json:"target_id"`
-	ProviderID                string                     `json:"provider_id"`
-	UpstreamModel             string                     `json:"upstream_model"`
-	Eligible                  bool                       `json:"eligible"`
-	Priority                  int                        `json:"priority"`
-	Strategy                  string                     `json:"strategy"`
-	Attempt                   *int                       `json:"attempt"`
-	CredentialSlotID          *string                    `json:"credential_slot_id"`
-	Reason                    *string                    `json:"reason"`
-	Price                     *rates.RoutingPrice        `json:"price"`
-	Performance               *routinginputs.Performance `json:"performance"`
-	VendorID                  *string                    `json:"vendor_id"`
-	MetadataObservedAt        *time.Time                 `json:"metadata_observed_at"`
-	EstimatedInputTokens      *int64                     `json:"estimated_input_tokens"`
-	RequestedOutputTokens     *int64                     `json:"requested_output_tokens"`
-	ContextLength             *int64                     `json:"context_length"`
-	MaxOutputTokens           *int64                     `json:"max_output_tokens"`
-	Selector                  *string                    `json:"selector,omitempty"`
-	Shadow                    bool                       `json:"shadow,omitempty"`
-	Unhealthy                 bool                       `json:"unhealthy,omitempty"`
-	Headroom                  *float64                   `json:"headroom,omitempty"`
-	MaxCost                   *string                    `json:"max_cost"`
-	BoundedCostFallbackReason *string                    `json:"bounded_cost_fallback_reason,omitempty"`
+	Incompatibility           *Incompatibility     `json:"incompatibility,omitempty"`
+	TargetID                  string               `json:"target_id"`
+	ProviderID                string               `json:"provider_id"`
+	UpstreamModel             string               `json:"upstream_model"`
+	Eligible                  bool                 `json:"eligible"`
+	Priority                  int                  `json:"priority"`
+	Strategy                  string               `json:"strategy"`
+	Attempt                   *int                 `json:"attempt"`
+	CredentialSlotID          *string              `json:"credential_slot_id"`
+	Reason                    *string              `json:"reason"`
+	Price                     *rates.RoutingPrice  `json:"price"`
+	Performance               *signals.Performance `json:"performance"`
+	VendorID                  *string              `json:"vendor_id"`
+	MetadataObservedAt        *time.Time           `json:"metadata_observed_at"`
+	EstimatedInputTokens      *int64               `json:"estimated_input_tokens"`
+	RequestedOutputTokens     *int64               `json:"requested_output_tokens"`
+	ContextLength             *int64               `json:"context_length"`
+	MaxOutputTokens           *int64               `json:"max_output_tokens"`
+	Selector                  *string              `json:"selector,omitempty"`
+	Shadow                    bool                 `json:"shadow,omitempty"`
+	Unhealthy                 bool                 `json:"unhealthy,omitempty"`
+	Headroom                  *float64             `json:"headroom,omitempty"`
+	MaxCost                   *string              `json:"max_cost"`
+	BoundedCostFallbackReason *string              `json:"bounded_cost_fallback_reason,omitempty"`
 	// EstimatedCost is the attempt's cost bound pair for a simulation, null
 	// when the target's price cannot bound or no demand is known.
 	EstimatedCost *EstimatedCost `json:"estimated_cost"`
