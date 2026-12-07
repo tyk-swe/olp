@@ -17,13 +17,13 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
-	surfacemedia "github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/surface/media"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/mcp"
-	mcpaccounting "github.com/tyk-swe/olp/internal/mcp/accounting"
+	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
@@ -93,7 +93,7 @@ func newServing(f foundation) (serving, error) {
 	}
 	built := serving{gateway: gw, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor}
 	if c.Mode.Inference() {
-		gateway.Register(gw, f.public, deps, &surfacemedia.Deps{
+		gateway.Register(gw, f.public, deps, &media.Deps{
 			Transport: f.media.transport,
 			Jobs:      f.media.service,
 			Store:     jobs.NewStore(stores.pool),
@@ -218,11 +218,11 @@ func (f foundation) inferenceDependencies(templates kernel.Dependencies) kernel.
 	return deps
 }
 
-func (f foundation) toolLedger() mcpaccounting.Ledger {
+func (f foundation) toolLedger() accounting.Ledger {
 	if f.stores.limiter == nil {
 		return nil
 	}
-	return mcpaccounting.NewDurableLedger(f.stores.pool, f.stores.debitStore, f.stores.shared.Syncer, f.core.auth)
+	return accounting.NewDurableLedger(f.stores.pool, f.stores.debitStore, f.stores.shared.Syncer, f.core.auth)
 }
 
 func (f foundation) toolLimiter() mcp.RateLimiter {

@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	domainsurface "github.com/tyk-swe/olp/internal/domain/surface"
+	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -185,7 +185,7 @@ func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini
 	if route.MaxBodyBytes != nil && int64(len(initial)) > *route.MaxBodyBytes {
 		return gemini.LiveSetup{}, nil, limit, nil, &closeError{fault: ingress.BodyTooLarge(), code: websocket.StatusMessageTooBig, reason: "request body limit exceeded"}
 	}
-	client.SetReadLimit(domainsurface.LowerBodyLimit(limit, route.MaxBodyBytes))
+	client.SetReadLimit(surface.LowerBodyLimit(limit, route.MaxBodyBytes))
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
 		return gemini.LiveSetup{}, nil, limit, nil, policyClose(e, "policy unavailable")
 	}

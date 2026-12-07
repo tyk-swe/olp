@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/jsonshape"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -130,7 +129,7 @@ func (t *streamTranslator) emitChatDeltaString(field, text string) error {
 	out = append(out, "data: {\"choices\":[{\"delta\":{\""...)
 	out = append(out, field...)
 	out = append(out, "\":"...)
-	out = jsonshape.AppendJSONString(out, text)
+	out = wire.AppendJSONString(out, text)
 	out = append(out, "},\"finish_reason\":null,\"index\":"...)
 	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
 	return t.emit(t.appendChatChunkEnd(out))
@@ -142,7 +141,7 @@ func (t *streamTranslator) emitChatToolDelta(position int, id, name, args string
 	first := true
 	if args != "" {
 		out = append(out, "\"arguments\":"...)
-		out = jsonshape.AppendJSONString(out, args)
+		out = wire.AppendJSONString(out, args)
 		first = false
 	}
 	if name != "" {
@@ -150,12 +149,12 @@ func (t *streamTranslator) emitChatToolDelta(position int, id, name, args string
 			out = append(out, ',')
 		}
 		out = append(out, "\"name\":"...)
-		out = jsonshape.AppendJSONString(out, name)
+		out = wire.AppendJSONString(out, name)
 	}
 	out = append(out, '}')
 	if id != "" {
 		out = append(out, ",\"id\":"...)
-		out = jsonshape.AppendJSONString(out, id)
+		out = wire.AppendJSONString(out, id)
 	}
 	out = append(out, ",\"index\":"...)
 	out = strconv.AppendInt(out, int64(position), 10)
@@ -172,7 +171,7 @@ func (t *streamTranslator) emitAnthropicDelta(block int, field, kind, text strin
 	out = append(out, "event: content_block_delta\ndata: {\"delta\":{\""...)
 	out = append(out, field...)
 	out = append(out, "\":"...)
-	out = jsonshape.AppendJSONString(out, text)
+	out = wire.AppendJSONString(out, text)
 	out = append(out, ",\"type\":\""...)
 	out = append(out, kind...)
 	out = append(out, "\"},\"index\":"...)
@@ -198,9 +197,9 @@ func (t *streamTranslator) emitResponsesDelta(event, prefix, itemID string, bloc
 	out = append(out, "\ndata: {"...)
 	out = append(out, prefix...)
 	out = append(out, "\"delta\":"...)
-	out = jsonshape.AppendJSONString(out, delta)
+	out = wire.AppendJSONString(out, delta)
 	out = append(out, ",\"item_id\":"...)
-	out = jsonshape.AppendJSONString(out, itemID)
+	out = wire.AppendJSONString(out, itemID)
 	out = append(out, ",\"output_index\":"...)
 	out = strconv.AppendInt(out, int64(block), 10)
 	out = append(out, ",\"sequence_number\":"...)

@@ -1,4 +1,4 @@
-package audit
+package access
 
 import (
 	"net/http"
@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -14,15 +13,15 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-type API struct{ server *access.Server }
+type AuditAPI struct{ server *Server }
 
-func NewAPI(server *access.Server) *API { return &API{server: server} }
+func NewAuditAPI(server *Server) *AuditAPI { return &AuditAPI{server: server} }
 
-func (a *API) Register(mux *http.ServeMux) {
+func (a *AuditAPI) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/audit", a.list)
 }
 
-func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (a *AuditAPI) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var err error
 	page, err := httpkit.Page(r)
 	if err != nil {
@@ -40,11 +39,11 @@ func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 			return httpkit.Reply{}, err
 		}
 	}
-	after, err := timeFilter(q, "occurred_after")
+	after, err := auditTimeFilter(q, "occurred_after")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	before, err := timeFilter(q, "occurred_before")
+	before, err := auditTimeFilter(q, "occurred_before")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -66,7 +65,7 @@ func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return httpkit.ListReply(items, page)
 }
 
-func timeFilter(query url.Values, key string) (*time.Time, error) {
+func auditTimeFilter(query url.Values, key string) (*time.Time, error) {
 	raw := query.Get(key)
 	if raw == "" {
 		return nil, nil

@@ -13,14 +13,14 @@ live under `console/src/lib/domain/`. PostgreSQL migrations live under
 | Area | Backend and console owner |
 | --- | --- |
 | Connections, certification, catalog and grants | `internal/providers/` (with `connection/`, `probe/`, `invoke/`, `catalog/`, and `grants/`), `internal/connectors/` (with `cloud/`, `config/`, and `contracts/`), and console `providers/` |
-| Routes, publication, caching and selection | `internal/routes/` (with `preview/` and `catalog/`), `internal/routing/`, `internal/release/`, `internal/cache/` (with `admin/`), and console `routes/` |
+| Routes, publication, caching and selection | `internal/routes/` (with `catalog/`), `internal/routing/`, `internal/release/`, `internal/cache/` (with `admin/`), and console `routes/` |
 | Users, keys, identity and consumer auth | `internal/identity/` (sign-in, sessions, MFA, OIDC, `saml/`, `scim/`, `keys/`, `workload/`, `authority/`, and `consumer/`), `internal/access/authz/` (callers, roles and operations), and console `identity/` and `access/` |
-| Management transport, console shell and CLI | `internal/access/` (authentication, route registration, transactions, replay, audit, OpenAPI serving, overview, `httpkit/`, `contract/`, `audit/`, and `console/`), `internal/domain/problem/` (the [problem values](management.md#problem-values) that modules return), `internal/cli/`, and console `overview/` |
+| Management transport, console shell and CLI | `internal/access/` (authentication, route registration, transactions, replay, audit, OpenAPI serving, overview, `httpkit/`, `contract/`, and `console/`), `internal/domain/problem/` (the [problem values](management.md#problem-values) that modules return), `internal/cli/`, and console `overview/` |
 | Projects, installation settings and policy | `internal/projects/` (with `settings/` and `budgets/`), `internal/limits/`, and console `access/`, `settings/` and `budgets/` |
 | Notifications | `internal/notifications/` and console `notifications/` |
-| Admission, execution, media and retained resources | `internal/gateway/` (assembly, execution kernel in `kernel/`, surfaces in `surface/`, plus `batch/`, `code/`, `duplex/`, `events/`, `fault/`, `guardstream/`, `health/`, `ingress/`, `models/`, `probes/`, `prompts/`, `quota/`, `refs/` and `traces/`), `internal/resources/` (with `admin/`, `worker/`, `batches/` and `retrieval/`), `internal/media/` (with `jobs/` and `transport/`), and console `inference/`, `media/`, `resources/` and `health/` |
-| Code mode | `internal/code/` (vocabulary, with `adapter/`, `admin/`, `client/`, `cloak/`, `wire/`, the plan profiles and plugins in `plans/`, subscription auth plugins in `auth/`, and `sessions/` with `accounts/`, `allowance/`, `sql/` and `admin/`), plus forwarding and research proxy handling under `internal/gateway/code/` (`research/`), and console `code-mode/` |
-| Source, operation, protocol and lifecycle contracts | `internal/domain/` (`oif/`, `ids/`, `problem/`, `ptr/`, `surface/`, `priority/`, `prompts/`, `vendors/`, `attribution/`, `cache/`, `pricing/`, `guardrail/`, `agent/`, `retained/`, `operations/` with `registry/`, and `protocols/` with `gemini/`, `openai/`, `wire/`, `sse/`, `awsframe/` and `jsonshape/`) and `internal/connectors/contracts/` (`interaction/`, `unary/`, `duplex/` and `media/`) |
+| Admission, execution, media and retained resources | `internal/gateway/` (assembly, execution kernel in `kernel/`, surfaces in `surface/`, plus `batch/`, `code/`, `duplex/`, `events/`, `fault/`, `guardstream/`, `health/`, `ingress/`, `models/`, `probes/`, `prompts/`, `quota/`, `refs/` and `traces/`), `internal/resources/` (with `admin/`, `worker/`, `batches/` and `retrieval/`), `internal/media/` (with `jobs/` and `transport/`), and console `playground/`, `media/`, `resources/` and `health/` |
+| Code mode | `internal/code/` (vocabulary, with `adapter/`, `admin/`, `client/`, `cloak/`, `wire/`, the plan profiles and plugins in `plans/`, subscription auth plugins in `auth/`, and `sessions/` with `accounts/` and `allowance/`), plus forwarding and research proxy handling under `internal/gateway/code/` (`research/`), and console `code-mode/` |
+| Source, operation, protocol and lifecycle contracts | `internal/domain/` (`oif/`, `ids/`, `problem/`, `ptr/`, `surface/`, `priority/`, `prompts/`, `vendors/`, `attribution/`, `cache/`, `pricing/`, `guardrail/`, `agent/`, `retained/`, `operations/` with `registry/`, and `protocols/` with `gemini/`, `openai/`, `wire/`, `sse/` and `awsframe/`) and `internal/connectors/contracts/` (`interaction/`, `unary/`, `duplex/` and `media/`) |
 | Accounting, pricing, billing and exports | `internal/usage/` (event contract, with `completeness/`, `delivery/`, `ingest/`, `param/`, `pricebook/`, `rates/`, `reports/`, `retention/`, `signals/` and `billing/`), `internal/export/` (with `capture/`, `destination/`, `focus/`, `sinks/` and `stream/`), and console `usage/` and `exports/` |
 | Plugins and guardrails | `internal/plugins/` (with `index/`), `plugin/`, `internal/guardrails/`, and console `plugins/` and `guardrails/` |
 | Agents, MCP registration, tool execution and personal grants | `internal/agents/` (`a2a/`, `investigations/`, `publications/`, `runs/`, `tasks/`), `internal/mcp/` (`accounting/`, `messages/`, `registration/`, `sessions/`, `stdio/`, `tools/`, `upstream/`), `internal/providers/grants/personal/`, and console `agents/` |
@@ -53,10 +53,10 @@ package under `internal/gateway/surface/`, work every surface shares belongs in
 the kernel, and a gateway handler that can be built from its own collaborators
 belongs in its own package under `internal/gateway/`. Process wiring belongs in
 `cmd/olp`, where each plane is assembled by one constructor and `Run` owns mode
-selection, listeners and shutdown ordering. Each `cmd/olp/management_<area>.go`
-registers the management routes of one area, and each
-`cmd/olp/workers_<area>.go` returns the background workers of one area, which
-`startRecoveryPlane` supervises. A new small package is justified only when it
-owns behavior of its own or breaks an import cycle with stable vocabulary, as
-`internal/domain/ids` and `internal/identity/authority` do. A wrapper whose only
-job is forwarding to another package belongs in that package instead.
+selection, listeners and shutdown ordering. `cmd/olp/management.go` registers
+the management routes by area, and `cmd/olp/workers.go` returns the background
+workers that `startRecoveryPlane` supervises. A new small package is justified
+only when it owns behavior of its own or breaks an import cycle with stable
+vocabulary, as `internal/domain/ids` and `internal/identity/authority` do. A
+wrapper whose only job is forwarding to another package belongs in that package
+instead.

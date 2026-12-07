@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/code/sessions"
-	"github.com/tyk-swe/olp/internal/code/sessions/sql"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -53,7 +52,7 @@ func (s *Server) codeRoutes(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	return admin.List(s.Access, r, p, `SELECT x.draft||jsonb_build_object('etag',x.etag,
 		'revision_id',coalesce(v.id::text,''),'revision',coalesce(v.revision,0),'published_at',v.published_at,
 		'has_unpublished_changes',`+codeRouteDraftDiffSQL+`)
-		||jsonb_build_object('adapters',`+sql.Adapters("v.connections")+`)
+		||jsonb_build_object('adapters',`+adapter.SQLAdapters("v.connections")+`)
 		FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id`)
 }
 
@@ -147,7 +146,7 @@ func (s *Server) codeRevisions(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), s.Access.Pool, `SELECT jsonb_build_object('id',id,'route',document||jsonb_build_object('adapters',`+sql.Adapters("connections")+`))
+	items, err := database.QueryJSON(r.Context(), s.Access.Pool, `SELECT jsonb_build_object('id',id,'route',document||jsonb_build_object('adapters',`+adapter.SQLAdapters("connections")+`))
 		FROM olp.code_route_revisions WHERE route_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3`, id, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -225,7 +224,7 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 	draftDoc, _ := json.Marshal(out)
 	if existing {
 		var slug string
-		if err := tx.QueryRow(ctx, `SELECT x.slug,coalesce(v.id::text,''),coalesce(v.revision,0),v.published_at,`+sql.Adapters("v.connections")+`,
+		if err := tx.QueryRow(ctx, `SELECT x.slug,coalesce(v.id::text,''),coalesce(v.revision,0),v.published_at,`+adapter.SQLAdapters("v.connections")+`,
 				(v.id IS NULL OR ($2::jsonb - ARRAY['etag','revision','revision_id','published_at']) IS DISTINCT FROM (v.document - ARRAY['etag','revision','revision_id','published_at']))
 				FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id WHERE x.id=$1`, id, draftDoc).Scan(&slug, &out.RevisionID, &out.Revision, &out.PublishedAt, &adapters, &hasUnpublishedChanges); err != nil {
 			return nil, err

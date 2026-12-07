@@ -20,7 +20,7 @@ import (
 	duplexcontract "github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
-	unary2 "github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -167,7 +167,7 @@ type Snapshot struct {
 	CodeConnections      map[string]Configuration `json:"code_connections,omitempty"`
 	codeRevisions        map[string]codeRevision
 	interactions         map[string]map[string]*interaction.Template
-	operations           map[string]map[string]*unary2.Template
+	operations           map[string]map[string]*unary.Template
 	media                map[string]map[string]*mediacontract.Template
 	durable              map[string]map[string]*DurableTemplate
 	realtime             map[string]map[string]*RealtimeTemplate
@@ -315,7 +315,7 @@ func (s *Snapshot) Compile() error {
 		}
 	}
 	next.interactions = make(map[string]map[string]*interaction.Template)
-	next.operations = make(map[string]map[string]*unary2.Template)
+	next.operations = make(map[string]map[string]*unary.Template)
 	next.media = make(map[string]map[string]*mediacontract.Template)
 	next.durable = make(map[string]map[string]*DurableTemplate)
 	next.realtime = make(map[string]map[string]*RealtimeTemplate)
@@ -327,11 +327,11 @@ func (s *Snapshot) Compile() error {
 			return fmt.Errorf("route %q interaction: %w", slug, err)
 		}
 		next.interactions[slug] = templates
-		unary, err := next.compileOperations(r)
+		operations, err := next.compileOperations(r)
 		if err != nil {
 			return err
 		}
-		next.operations[slug] = unary
+		next.operations[slug] = operations
 		media, err := next.compileMedia(r)
 		if err != nil {
 			return fmt.Errorf("route %q media: %w", slug, err)

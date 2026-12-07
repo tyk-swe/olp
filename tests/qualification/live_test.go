@@ -5,7 +5,7 @@ package qualification_test
 import (
 	"encoding/json"
 	"fmt"
-	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/tests/harness"
 	"net/http"
 	"os"
@@ -378,7 +378,7 @@ func TestLiveLaneTableCoversRequiredProfiles(t *testing.T) {
 			t.Fatalf("lane %s has missing or duplicate env names", spec.id())
 		}
 		keyEnvs[spec.keyEnv] = true
-		vendor, ok := codeadapter.ForConnection("plugin", "grant", spec.profile)
+		vendor, ok := adapter.ForConnection("plugin", "grant", spec.profile)
 		if !ok || string(vendor.Adapter) != spec.adapter {
 			t.Fatalf("lane %s does not resolve through codeadapter", spec.id())
 		}

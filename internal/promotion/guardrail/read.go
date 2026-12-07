@@ -13,7 +13,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	guardrailattachment "github.com/tyk-swe/olp/internal/guardrails/attachment"
+	"github.com/tyk-swe/olp/internal/guardrails/attachment"
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/platform/database"
 
@@ -215,11 +215,11 @@ func scopeName(ctx context.Context, q database.Queryer, projectName namer, a gua
 }
 
 func readDrafts(ctx context.Context, q database.Queryer, policies map[string]string, reference func(string) (PolicyRef, error)) (map[slot]Attachment, error) {
-	drafts, err := guardrailattachment.Drafts(ctx, q)
+	drafts, err := attachment.Drafts(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	staged, err := promotion.TryMap(drafts, func(d guardrailattachment.Draft) (Attachment, error) {
+	staged, err := promotion.TryMap(drafts, func(d attachment.Draft) (Attachment, error) {
 		if _, ok := policies[d.PolicyRevisionID]; !ok {
 			return Attachment{}, problem.Invalid("guardrails", "A staged policy is unavailable.")
 		}

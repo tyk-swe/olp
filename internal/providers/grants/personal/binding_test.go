@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -24,9 +24,9 @@ func testOAuth(scopes ...string) *routing.MCPOAuth {
 	}
 }
 
-func testAuthority() keyauthority.Authority {
+func testAuthority() authority.Authority {
 	project := "project-1"
-	return keyauthority.Authority{ID: "key-1", ProjectID: &project}
+	return authority.Authority{ID: "key-1", ProjectID: &project}
 }
 
 func testTool(scopes ...string) routing.MCPToolsetTool {
@@ -44,7 +44,7 @@ func TestBindRequiresProjectAndOAuth(t *testing.T) {
 	if _, err := Bind(testAuthority(), tool); !errors.Is(err, ErrRequired) {
 		t.Errorf("Bind without OAuth err = %v, want ErrRequired", err)
 	}
-	if _, err := Bind(keyauthority.Authority{ProjectID: testAuthority().ProjectID}, testTool("read")); !errors.Is(err, ErrRequired) {
+	if _, err := Bind(authority.Authority{ProjectID: testAuthority().ProjectID}, testTool("read")); !errors.Is(err, ErrRequired) {
 		t.Errorf("Bind without any identity err = %v, want ErrRequired", err)
 	}
 }

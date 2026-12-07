@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/jsonshape"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -199,7 +198,7 @@ func spliceChatFrame(raw string, root oif.Value, quotedRoute string, dropUsage b
 	if dropUsage {
 		drop = "usage"
 	}
-	body := jsonshape.Sorted(raw, root, "model", quotedRoute, false, drop)
+	body := wire.SortedJSON(raw, root, "model", quotedRoute, false, drop)
 	if hasNewline {
 		return compactSSEData(body)
 	}
@@ -210,7 +209,7 @@ func spliceChatFrame(raw string, root oif.Value, quotedRoute string, dropUsage b
 }
 
 func spliceModelBody(raw string, root oif.Value, quotedRoute string, setIfAbsent bool) []byte {
-	return jsonshape.Sorted(raw, root, "model", quotedRoute, setIfAbsent, "")
+	return wire.SortedJSON(raw, root, "model", quotedRoute, setIfAbsent, "")
 }
 
 func compactSSEData(raw []byte) []byte {

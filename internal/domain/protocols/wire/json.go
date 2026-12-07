@@ -1,8 +1,6 @@
-package jsonshape
+package wire
 
-import (
-	"github.com/tyk-swe/olp/internal/domain/oif"
-)
+import "github.com/tyk-swe/olp/internal/domain/oif"
 
 const hexDigits = "0123456789abcdef"
 
@@ -68,12 +66,12 @@ func memberOrder(root oif.Value) []int {
 	return order
 }
 
-func Sorted(raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool, dropKey string) []byte {
+func SortedJSON(raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool, dropKey string) []byte {
 	out := make([]byte, 0, len(raw)+len(replacement)+16)
-	return AppendSorted(out, raw, root, replaceKey, replacement, setIfAbsent, dropKey)
+	return AppendSortedJSON(out, raw, root, replaceKey, replacement, setIfAbsent, dropKey)
 }
 
-func AppendSorted(out []byte, raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool, dropKey string) []byte {
+func AppendSortedJSON(out []byte, raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool, dropKey string) []byte {
 	order := memberOrder(root)
 	out = append(out, '{')
 	first := true

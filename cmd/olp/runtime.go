@@ -14,7 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/export/stream"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -50,7 +50,7 @@ type runtimeCore struct {
 	closers        []namedCloser
 }
 
-func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.Pool, installation string, vk *coordination.Client, limiter *limitadmission.Limiter, deadline *time.Time, log *slog.Logger) (runtimeCore, error) {
+func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.Pool, installation string, vk *coordination.Client, limiter *admission.Limiter, deadline *time.Time, log *slog.Logger) (runtimeCore, error) {
 	auth, keys, err := loadSecrets(startup, c, installation)
 	if err != nil {
 		return runtimeCore{}, err

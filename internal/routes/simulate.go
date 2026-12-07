@@ -20,7 +20,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors"
-	domainids "github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/release"
 )
@@ -260,7 +260,7 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 	if slug == "" {
 		slug = request.Model
 	}
-	if !domainids.ValidRouteSlug(slug) {
+	if !ids.ValidRouteSlug(slug) {
 		return httpkit.Reply{}, problem.Invalid("operation.request.route", "Name the route to simulate.")
 	}
 	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})

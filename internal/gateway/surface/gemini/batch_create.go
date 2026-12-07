@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
+	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -81,9 +81,9 @@ func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fau
 		return input, nil
 	}
 	var metadata struct {
-		Manifest managedbatch.Manifest `json:"batch_manifest"`
+		Manifest batch.Manifest `json:"batch_manifest"`
 	}
-	if json.Unmarshal(file.Metadata, &metadata) != nil || metadata.Manifest.Adapter != managedbatch.GeminiNativeManifest || metadata.Manifest.LineCount < 1 || metadata.Manifest.ManifestDigest == "" {
+	if json.Unmarshal(file.Metadata, &metadata) != nil || metadata.Manifest.Adapter != batch.GeminiNativeManifest || metadata.Manifest.LineCount < 1 || metadata.Manifest.ManifestDigest == "" {
 		return batchInput{}, kernel.PolicyUnavailable("target_capability", "File-backed Gemini batches require qualified JSONL uploaded in one complete final chunk.")
 	}
 	upstreamFile := "files/" + file.UpstreamID

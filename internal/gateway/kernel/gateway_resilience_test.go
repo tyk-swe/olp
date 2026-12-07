@@ -27,7 +27,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -510,8 +510,8 @@ func unreachableLimits(t *testing.T) Dependencies {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closed := func() limitadmission.OutagePolicy { return limitadmission.FailClosed }
-	return Dependencies{Admission: quota.NewAdmission(limitadmission.NewDurable(runner, nil), fleet.New(runner), closed, slog.New(slog.DiscardHandler))}
+	closed := func() admission.OutagePolicy { return admission.FailClosed }
+	return Dependencies{Admission: quota.NewAdmission(admission.NewDurable(runner, nil), fleet.New(runner), closed, slog.New(slog.DiscardHandler))}
 }
 
 func TestARouteRetriesAProviderOnlyUnderItsRetryRuleThenMovesOnAndSaysWhyNoProviderServed(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	limitfleet "github.com/tyk-swe/olp/internal/limits/fleet"
+	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -33,7 +33,7 @@ type Management struct {
 // FleetHealth reads the provider health the gateway fleet shares.
 type FleetHealth interface {
 	Circuits(ctx context.Context, now time.Time) (map[string]time.Time, error)
-	Probes(ctx context.Context) (map[string]limitfleet.ProbeResult, error)
+	Probes(ctx context.Context) (map[string]fleet.ProbeResult, error)
 }
 
 // Register mounts the health routes on the management surface.
@@ -101,7 +101,7 @@ func (m *Management) providerHealth(r *http.Request, p authz.Principal) (httpkit
 
 // fleet reads the shared circuits and probe results. An unreadable store
 // leaves every item without them rather than failing the listing.
-func (m *Management) fleet(ctx context.Context) (contract.ProviderHealthResponseSharedState, map[string]time.Time, map[string]limitfleet.ProbeResult) {
+func (m *Management) fleet(ctx context.Context) (contract.ProviderHealthResponseSharedState, map[string]time.Time, map[string]fleet.ProbeResult) {
 	if m.Fleet == nil {
 		return contract.ProviderHealthResponseSharedStateUnconfigured, nil, nil
 	}
@@ -121,7 +121,7 @@ func (m *Management) fleet(ctx context.Context) (contract.ProviderHealthResponse
 // fleetReadTimeout bounds the shared-state reads of one listing.
 const fleetReadTimeout = time.Second
 
-func probeResult(probe limitfleet.ProbeResult) contract.ProviderProbeResult {
+func probeResult(probe fleet.ProbeResult) contract.ProviderProbeResult {
 	result := contract.ProviderProbeResult{
 		Status:     contract.ProviderProbeResultStatus(probe.Status),
 		Model:      probe.Model,

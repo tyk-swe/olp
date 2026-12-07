@@ -3,10 +3,12 @@ import { apiClient } from '#lib/session/client.js';
 import { pageResult, unwrap, unwrapPage } from '#lib/management/http.js';
 import {
   GATEWAY_EPOCH_PAGE_SIZE,
-  PROVIDER_HEALTH_PAGE_SIZE
+  PROVIDER_HEALTH_PAGE_SIZE,
+  RUNTIME_GENERATION_PAGE_SIZE
 } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import { type CursorPage } from '#lib/management/http.js';
+import { compactQuery } from '#lib/management/query.js';
 
 export type RequestMetadataGatewayEpoch =
   components['schemas']['RequestMetadataGatewayEpochResponse'];
@@ -14,6 +16,7 @@ export type RequestMetadataEpochAcknowledgement =
   components['schemas']['RequestMetadataEpochAcknowledgementResponse'];
 export type ProviderHealth = components['schemas']['ProviderHealthItem'];
 export type Readiness = components['schemas']['HealthResponse'];
+export type RuntimeGeneration = components['schemas']['RuntimeGenerationItem'];
 
 export type RequestMetadataGatewayEpochState =
   'open' | 'gracefully_closed' | 'unresolved' | 'acknowledged';
@@ -75,4 +78,20 @@ export async function listProviderHealth(
     return pageResult(page);
   });
   return { window_minutes: responseWindow, items };
+}
+
+export async function listRuntimeGenerations(
+  cursor?: string,
+  signal?: AbortSignal
+): Promise<CursorPage<RuntimeGeneration>> {
+  const { data, error, response } = await apiClient.GET(
+    '/api/v1/runtime-generations',
+    {
+      params: {
+        query: compactQuery({ cursor, limit: RUNTIME_GENERATION_PAGE_SIZE })
+      },
+      signal
+    }
+  );
+  return unwrapPage({ data, error, response });
 }

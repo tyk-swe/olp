@@ -6,8 +6,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -19,14 +19,14 @@ import (
 type RetainedPageLedger struct {
 	server      *Server
 	x           *Call
-	authority   keyauthority.Authority
+	authority   authority.Authority
 	callerCosts bool
 	costChecked bool
 	routes      map[string]*retainedRouteAccount
 }
 
 type retainedRouteAccount struct {
-	lease                    *limitadmission.Lease
+	lease                    *admission.Lease
 	admitted, costsAdmitted  bool
 	reserved, reservedCharge rates.Cost
 	actual, actualCharge     rates.Cost

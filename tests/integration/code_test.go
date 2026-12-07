@@ -20,15 +20,15 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/sessions"
-	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/reports"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 	"github.com/tyk-swe/olp/plugin/abi"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -62,7 +62,7 @@ func TestCodexCodeAccountAuthorizesConnectionWithModelMetadata(t *testing.T) {
 		VALUES($1,$2,1,$3,$4,$5,$6)`, credential, provider, digest, identity.Principal(), encoded(t, identity.Facts()), codex.ProfileID)
 	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id,expires_at) VALUES($1,$2)`, credential, identity.ExpiresAt)
 	served := encoded(t, connectors.GrantCredential{PluginDigest: digest, ProfileID: codex.ProfileID, AccessToken: token, Facts: identity.Facts()})
-	authorizer := codeaccounts.Authorizer{Pool: pool, Plugins: plugins.NewHost(nil, pool), Credentials: codeGrantCredentials{secret: served}}
+	authorizer := accounts.Authorizer{Pool: pool, Plugins: plugins.NewHost(nil, pool), Credentials: codeGrantCredentials{secret: served}}
 	account := code.Account{ProviderID: provider, ProjectID: project, CredentialID: credential, Principal: identity.Principal(), Enabled: true}
 	dispatch := code.Dispatch{Adapter: code.AdapterCodex, Protocol: code.ProtocolResponses, ClientPath: "responses"}
 	auth, err := authorizer.AuthorizeCode(t.Context(), configuration, account, dispatch)
@@ -822,7 +822,7 @@ func TestCodeDecisionListSelectsOnlyRequestedAttemptsInVisibleProjects(t *testin
 			VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,'chosen','[]')`, uuid.NewString(), attempt, project, route, revision, key, binding, account)
 	}
 	clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		(&reports.API{Access: server}).Register(mux)
+		admin.NewAPI(server).Register(mux)
 	})
 	path := "/api/v1/code/decisions?attempt_ids=" + url.QueryEscape(attempts[0]+","+attempts[2])
 	selected := func(user string) []string {
@@ -1074,7 +1074,7 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 		clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-			(&reports.API{Access: server}).Register(mux)
+			admin.NewAPI(server).Register(mux)
 		})
 		assertSettled := func() {
 			t.Helper()

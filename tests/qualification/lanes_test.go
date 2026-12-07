@@ -9,7 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/tests/harness"
 	"io"
@@ -250,13 +250,13 @@ func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, netw
 	}
 	configuration, err := json.Marshal(connection.Configuration{
 		Options: connection.Options{
-			Options: providerconfig.Options[*string]{
+			Options: config.Options[*string]{
 				Network:           network,
 				CredentialHeaders: []string{},
 				Models:            map[string]json.RawMessage{},
 			},
 		},
-		Identity: providerconfig.Identity[*string]{Kind: "plugin", AuthMode: "grant", ProfileID: spec.profile, ProfileRevision: digest, Endpoint: &address},
+		Identity: config.Identity[*string]{Kind: "plugin", AuthMode: "grant", ProfileID: spec.profile, ProfileRevision: digest, Endpoint: &address},
 	})
 	if err != nil {
 		return "", "", err

@@ -32,7 +32,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	surfacemedia "github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/surface/media"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -280,7 +280,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Egress: policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: quiet,
 	})
 	jobStore := jobs.NewStore(pool)
-	mediaDeps := surfacemedia.Deps{Transport: mediaTransport, Store: jobStore, Jobs: jobs.New(jobs.Deps{
+	mediaDeps := media.Deps{Transport: mediaTransport, Store: jobStore, Jobs: jobs.New(jobs.Deps{
 		Store: jobStore, Transport: mediaTransport, Credentials: g.runtime, Gaps: &atomic.Uint64{}, Log: quiet, Now: time.Now,
 	})}
 	dependencies := kernel.Dependencies{

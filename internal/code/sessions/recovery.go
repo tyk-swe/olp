@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/sessions/sql"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
@@ -84,7 +84,7 @@ func recoverCodeBinding(ctx context.Context, tx pgx.Tx, in Admission) (*codeSele
 	if _, err := tx.Exec(ctx, `UPDATE olp.code_bindings SET account_id=$2,principal=$3 WHERE id=$1`, root, destination.ID, destination.Principal); err != nil {
 		return nil, err
 	}
-	if _, pinErr := tx.Exec(ctx, `UPDATE olp.code_pins SET account_id=$2,principal=$3,target_model=$6,adapter=`+sql.Adapter("v.connections->($4::text)")+` FROM olp.code_route_revisions v WHERE root_id=$1 AND v.id=$5`, root, destination.ID, destination.Principal, destination.ProviderID, in.Route.RevisionID, operation.Model); pinErr != nil {
+	if _, pinErr := tx.Exec(ctx, `UPDATE olp.code_pins SET account_id=$2,principal=$3,target_model=$6,adapter=`+adapter.SQLAdapter("v.connections->($4::text)")+` FROM olp.code_route_revisions v WHERE root_id=$1 AND v.id=$5`, root, destination.ID, destination.Principal, destination.ProviderID, in.Route.RevisionID, operation.Model); pinErr != nil {
 		return nil, pinErr
 	}
 	return &selection, nil

@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/admin"
-	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 
@@ -34,7 +34,7 @@ type scope struct {
 	directory promotion.Directory
 	bindings  bindings
 	deps      provider.Deps
-	accounts  []resolved[codeaccounts.Input]
+	accounts  []resolved[accounts.Input]
 	pools     []resolved[admin.PoolInput]
 }
 

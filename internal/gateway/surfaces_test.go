@@ -32,7 +32,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	surfacemedia "github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/surface/media"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
@@ -498,7 +498,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		Resources: resources.NewEncrypted(nil, "surface-golden", keys),
 		Staging:   spool, Uploads: staging.NewAdmission(spool.CapacityBytes()),
 	}
-	mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
+	mediaDeps := media.Deps{Transport: transport.New(transport.Deps{
 		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectors.NewAuth(&policy, func(string) string { return "" }),
 		Egress: &policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: log,
 		Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },

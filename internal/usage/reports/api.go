@@ -18,7 +18,6 @@ type API struct {
 }
 
 func (s *API) Register(mux *http.ServeMux) {
-	s.registerCodeMode(mux)
 	s.Access.Route(mux, "GET /api/v1/usage/summary", s.usageSummary)
 	s.Access.Route(mux, "GET /api/v1/usage/breakdown", s.usageBreakdown)
 	s.Access.Route(mux, "GET /api/v1/usage/unpriced-breakdown", s.unpricedBreakdown)

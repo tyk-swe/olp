@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/code"
-	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -71,7 +71,7 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 			Body:    payload.body,
 		}, nil
 	}
-	vendor, _ := codeadapter.Lookup(a.adapter)
+	vendor, _ := adapter.Lookup(a.adapter)
 	baseHeaders := wire.ForwardHeaders(r.Header, true)
 	input := cloak.RequestInput{
 		Profile:          a.cloakProfile,

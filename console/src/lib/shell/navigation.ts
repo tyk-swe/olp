@@ -2,22 +2,22 @@ import { resolve } from '$app/paths';
 import { activeTab, isAtOrBelow } from '#lib/components/tabLinks.js';
 import { allows, type Grant } from '#lib/session/authorization.js';
 import type { IconName } from '#lib/components/icons.js';
-import { BUILD_SECTION } from '#lib/shell/navigationTree/build.js';
-import { AGENTS_SECTION } from '#lib/shell/navigationTree/agents.js';
-import { ACCESS_SECTION } from '#lib/shell/navigationTree/access.js';
-import { SPEND_SECTION } from '#lib/shell/navigationTree/spend.js';
-import { OBSERVE_SECTION } from '#lib/shell/navigationTree/observe.js';
+import { BUILD_SECTION } from '#lib/shell/navigation-tree/build.js';
+import { AGENTS_SECTION } from '#lib/shell/navigation-tree/agents.js';
+import { ACCESS_SECTION } from '#lib/shell/navigation-tree/access.js';
+import { SPEND_SECTION } from '#lib/shell/navigation-tree/spend.js';
+import { OBSERVE_SECTION } from '#lib/shell/navigation-tree/observe.js';
 import {
   OVERVIEW,
   PLAYGROUND,
   PROFILE,
   SETTINGS
-} from '#lib/shell/navigationTree/pinned.js';
+} from '#lib/shell/navigation-tree/pinned.js';
 import type {
   NavigationItem,
   NavigationLeaf,
   NavigationSection
-} from '#lib/shell/navigationTree/types.js';
+} from '#lib/shell/navigation-tree/types.js';
 
 export type VisibleItem = {
   readonly item: NavigationItem;

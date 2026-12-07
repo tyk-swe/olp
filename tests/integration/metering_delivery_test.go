@@ -25,7 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/export/destination"
-	exportstream "github.com/tyk-swe/olp/internal/export/stream"
+	"github.com/tyk-swe/olp/internal/export/stream"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -156,7 +156,7 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 		}
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
-		worker := exportstream.Worker{Pool: pool, Keys: keys, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		worker := stream.Worker{Pool: pool, Keys: keys, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 		go func() { defer close(done); worker.Run(runCtx) }()
 		defer func() { cancel(); <-done }()
 		harness.Eventually(t, "export worker checkpoint", 10*time.Second, func() (bool, string) {
@@ -382,7 +382,7 @@ func TestExportRetryPreservesSettings(t *testing.T) {
 				}
 				ctx, cancel := context.WithCancel(t.Context())
 				done := make(chan struct{})
-				worker := exportstream.Worker{Pool: pool, Keys: keys, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+				worker := stream.Worker{Pool: pool, Keys: keys, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 				go func() { defer close(done); worker.Run(ctx) }()
 				defer func() { cancel(); <-done }()
 				harness.Eventually(t, "export worker checkpoint", 5*time.Second, func() (bool, string) {
@@ -520,7 +520,7 @@ func TestStreamExportSuccessClearsFailureEvidence(t *testing.T) {
 				}
 				ctx, cancel := context.WithCancel(t.Context())
 				done := make(chan struct{})
-				worker := exportstream.Worker{Pool: pool, Sender: destination.NewSender(policy, func(string) string { return "" }, "synthetic-installation"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+				worker := stream.Worker{Pool: pool, Sender: destination.NewSender(policy, func(string) string { return "" }, "synthetic-installation"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 				go func() { defer close(done); worker.Run(ctx) }()
 				defer func() { cancel(); <-done }()
 				harness.Eventually(t, "export worker checkpoint", 5*time.Second, func() (bool, string) {

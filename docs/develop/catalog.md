@@ -155,7 +155,7 @@ older than 90 days. The remaining 23 catalog vendors appear in the report as
 unchecked because no listing credentials are wired for them. The workflow opens
 or updates a `catalog-drift` issue for human review, and corrections land as
 reviewed pull requests that re-sign the catalog. See
-[`internal/providers/catalog/drift`](../../internal/providers/catalog/drift).
+[`cmd/catalogdrift/drift.go`](../../cmd/catalogdrift/drift.go).
 
 ## Calibration
 

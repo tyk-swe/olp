@@ -13,14 +13,14 @@ import (
 	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/code/research"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
 const researchTimeout = 2 * time.Minute
 
 type researchIngress struct {
-	authority keyauthority.Authority
+	authority authority.Authority
 	release   *release.Release
 	route     code.Route
 	service   string

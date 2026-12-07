@@ -11,7 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
+	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -28,19 +28,19 @@ func (s surface) fileObject(ctx context.Context, res *resources.Resource) ([]byt
 		}
 		return json.Marshal(map[string]any{"id": res.ID, "object": "file", "status": res.State})
 	}
-	adapter, err := managedbatch.ResourceAdapter(res)
+	adapter, err := batch.ResourceAdapter(res)
 	if err != nil {
 		return nil, err
 	}
 	if adapter.Managed() {
-		record, err := managedbatch.DecodeFileRecord(res.Metadata)
+		record, err := batch.DecodeFileRecord(res.Metadata)
 		if err != nil {
 			return nil, err
 		}
 		return json.Marshal(struct {
 			ID     string `json:"id"`
 			Object string `json:"object"`
-			managedbatch.FileObject
+			batch.FileObject
 		}{ID: res.ID, Object: "file", FileObject: record.ProviderFile})
 	}
 	var meta map[string]json.RawMessage
@@ -112,7 +112,7 @@ func (s surface) batchObject(ctx context.Context, res *resources.Resource) ([]by
 		}
 		return durableProjection(contract.Result, res.ID, files)
 	}
-	adapter, err := managedbatch.ResourceAdapter(res)
+	adapter, err := batch.ResourceAdapter(res)
 	if err != nil {
 		return nil, err
 	}
@@ -247,14 +247,14 @@ func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource,
 
 func resultFileMetadata(owner *resources.Resource, role string) (json.RawMessage, error) {
 	metadata := kernel.DurableMetadata(kernel.ResourceModel(owner))
-	adapter, err := managedbatch.ResourceAdapter(owner)
+	adapter, err := batch.ResourceAdapter(owner)
 	if err != nil {
 		return nil, err
 	}
 	if adapter != connectors.BatchTogether && adapter != connectors.BatchMistral {
 		return metadata, nil
 	}
-	return managedbatch.FileMetadata(metadata, nil, adapter, managedbatch.Manifest{}, role)
+	return batch.FileMetadata(metadata, nil, adapter, batch.Manifest{}, role)
 }
 
 func retainedIdentityMatches(body []byte, expected string, maxBytes int64) bool {

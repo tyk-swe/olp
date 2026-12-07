@@ -23,7 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/agent"
-	limitdebits "github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
@@ -366,7 +366,7 @@ func TestCanceledToolSettlementKeepsConnectionReusable(t *testing.T) {
 		t.Fatal(err)
 	}
 	connections := pool.Stat().NewConnsCount()
-	if err := limitdebits.NewStore(pool).SettleTool(ctx, limitdebits.Result{}); !errors.Is(err, limitdebits.ErrConflict) || ctx.Err() == nil {
+	if err := debits.NewStore(pool).SettleTool(ctx, debits.Result{}); !errors.Is(err, debits.ErrConflict) || ctx.Err() == nil {
 		t.Fatalf("settlement = %v, context = %v", err, ctx.Err())
 	}
 	if err := pool.Ping(t.Context()); err != nil {
@@ -491,7 +491,7 @@ func TestGivingUpOnAToolDispatchMovesOnlyThatDebit(t *testing.T) {
 	unknown.Status, unknown.ResultDigest, unknown.CompletedAt = accounting.StatusOutcomeUnknown, strings.Repeat("2", 64), time.Now().UTC()
 	otherClaim := *live
 	otherClaim.ClaimID = uuid.NewString()
-	if err := ledger.MarkUnknown(ctx, &otherClaim, unknown); !errors.Is(err, limitdebits.ErrState) {
+	if err := ledger.MarkUnknown(ctx, &otherClaim, unknown); !errors.Is(err, debits.ErrState) {
 		t.Fatalf("another claim gave up the call: %v", err)
 	}
 	expect("another claim", live, "dispatched")
@@ -512,7 +512,7 @@ func TestGivingUpOnAToolDispatchMovesOnlyThatDebit(t *testing.T) {
 	}
 	expect("a settled call", settled, "settled")
 	unsent := debit("tool", "ready")
-	if err := ledger.MarkUnknown(ctx, unsent, unknown); !errors.Is(err, limitdebits.ErrState) {
+	if err := ledger.MarkUnknown(ctx, unsent, unknown); !errors.Is(err, debits.ErrState) {
 		t.Fatalf("gave up a call that was never sent: %v", err)
 	}
 	expect("a call that was never sent", unsent, "ready")

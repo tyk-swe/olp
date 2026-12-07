@@ -8,9 +8,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/code/sessions"
-	"github.com/tyk-swe/olp/internal/code/sessions/sql"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -138,9 +138,9 @@ var AccountListQuery = `SELECT jsonb_build_object('id',x.id,'project_id',x.proje
 	'last_activity_at',(SELECT d.created_at FROM olp.code_decisions d WHERE d.chosen_account_id=x.id ORDER BY d.created_at DESC LIMIT 1),
 	'max_concurrency',x.max_concurrency,
 	'cooldowns',coalesce((SELECT jsonb_agg(jsonb_build_object('class',cd.class,'model',cd.model,'retry_at',cd.retry_at) ORDER BY cd.retry_at,cd.class,cd.model) FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now()),'[]'::jsonb),
-	'adapter',` + sql.Adapter("p.configuration") + `,
-	'allowance_signal',` + sql.AllowanceSignal("p.configuration") + `,
-	'allowance_signal_reason',` + sql.AllowanceSignalReason("p.configuration") + `,
+	'adapter',` + adapter.SQLAdapter("p.configuration") + `,
+	'allowance_signal',` + adapter.SQLAllowanceSignal("p.configuration") + `,
+	'allowance_signal_reason',` + adapter.SQLAllowanceSignalReason("p.configuration") + `,
 	'research_services',CASE WHEN c.profile_id='` + plans.ZAIProfile + `' AND p.configuration->>'profile_id'=c.profile_id THEN '["search","reader","zread"]'::jsonb ELSE '[]'::jsonb END,
 	'research_eligible',coalesce(x.enabled AND p.state<>'disabled' AND p.project_id=x.project_id
 		AND c.provider_id=x.provider_id AND c.principal=x.principal AND c.profile_id='` + plans.ZAIProfile + `'
@@ -210,17 +210,17 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string, in
 		return nil, err
 	}
 	var principal string
-	var adapter *string
+	var adapterName *string
 	var profileID *string
-	err := tx.QueryRow(ctx, `SELECT c.principal,`+sql.Adapter("p.configuration")+`,p.configuration->>'profile_id' FROM olp.provider_credentials c JOIN olp.providers p ON p.id=c.provider_id JOIN olp.provider_grants g ON g.credential_id=c.id
-			WHERE p.id=$1 AND p.project_id=$2 AND c.id=$3 AND (NOT $4 OR (c.revoked_at IS NULL AND `+grants.LiveCondition+`))`, in.ProviderID, in.ProjectID, in.CredentialID, in.Enabled).Scan(&principal, &adapter, &profileID)
+	err := tx.QueryRow(ctx, `SELECT c.principal,`+adapter.SQLAdapter("p.configuration")+`,p.configuration->>'profile_id' FROM olp.provider_credentials c JOIN olp.providers p ON p.id=c.provider_id JOIN olp.provider_grants g ON g.credential_id=c.id
+			WHERE p.id=$1 AND p.project_id=$2 AND c.id=$3 AND (NOT $4 OR (c.revoked_at IS NULL AND `+grants.LiveCondition+`))`, in.ProviderID, in.ProjectID, in.CredentialID, in.Enabled).Scan(&principal, &adapterName, &profileID)
 	if err != nil {
 		return nil, err
 	}
 	if principal == "" {
 		return nil, problem.Invalid("credential_id", "Enrollment must establish an upstream principal.")
 	}
-	if in.ExtraUsageEnabled != nil && (adapter == nil || *adapter != string(code.AdapterKimiCode)) {
+	if in.ExtraUsageEnabled != nil && (adapterName == nil || *adapterName != string(code.AdapterKimiCode)) {
 		return nil, problem.Invalid("extra_usage_enabled", "Extra Usage applies only to Kimi Code accounts.")
 	}
 	if in.CycleAnchor != nil && (profileID == nil || *profileID != plans.QwenTokenPlanProfile && *profileID != plans.QwenTokenPlanCNProfile) {

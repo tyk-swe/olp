@@ -16,7 +16,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
-	"github.com/tyk-swe/olp/internal/providers/catalog/drift"
 )
 
 // listing is how a vendor lists its models: a GET answered with a JSON
@@ -77,7 +76,7 @@ func main() {
 		listed[l.vendor] = models
 	}
 	now := time.Now()
-	fmt.Print(drift.Compare(signed.Catalog, listed, now).Markdown(signed.Catalog, now))
+	fmt.Print(compareCatalog(signed.Catalog, listed, now).Markdown(signed.Catalog, now))
 }
 
 func (l listing) models(ctx context.Context, client *http.Client, key string) ([]string, error) {

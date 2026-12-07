@@ -1,7 +1,7 @@
 package allowance
 
 import (
-	codemode "github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"math"
 	"slices"
@@ -17,39 +17,39 @@ const (
 
 const maxEpochMillis = int64(253402300800) * 1000
 
-func ParseRemains(body []byte, accountModels []string, now time.Time) (codemode.Allowance, bool) {
+func ParseRemains(body []byte, accountModels []string, now time.Time) (code.Allowance, bool) {
 	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: maxUsageBytes})
 	if err != nil || now.IsZero() {
-		return codemode.Allowance{}, false
+		return code.Allowance{}, false
 	}
 	root := document.Root()
 	if root.Kind() != oif.Object {
-		return codemode.Allowance{}, false
+		return code.Allowance{}, false
 	}
 	if !remainsBaseOK(root) {
-		return codemode.Allowance{}, false
+		return code.Allowance{}, false
 	}
 	remains, present, valid := member(root, "model_remains")
 	if !valid || !present || remains.Kind() != oif.Array {
-		return codemode.Allowance{}, false
+		return code.Allowance{}, false
 	}
 	for _, element := range remains.Elements() {
 		if !remainsRowTypesValid(element) {
-			return codemode.Allowance{}, false
+			return code.Allowance{}, false
 		}
 	}
 	bucket, ok := selectCodingBucket(remains.Elements(), accountModels)
 	if !ok {
-		return codemode.Allowance{}, false
+		return code.Allowance{}, false
 	}
 	windows, ok := remainsWindows(bucket, now)
 	if !ok || len(windows) == 0 {
-		return codemode.Allowance{}, false
+		return code.Allowance{}, false
 	}
-	allowance := codemode.Allowance{ObservedAt: now, Windows: windows}
+	allowance := code.Allowance{ObservedAt: now, Windows: windows}
 	allowance.Normalize()
 	if allowance.Validate() != nil {
-		return codemode.Allowance{}, false
+		return code.Allowance{}, false
 	}
 	return allowance, true
 }
@@ -166,7 +166,7 @@ type remainsWindowInput struct {
 	statusFound  bool
 }
 
-func remainsWindows(bucket oif.Value, now time.Time) ([]codemode.AllowanceWindow, bool) {
+func remainsWindows(bucket oif.Value, now time.Time) ([]code.AllowanceWindow, bool) {
 	required := map[string]int64{}
 	for _, name := range remainsRequiredIntFields {
 		value, ok := requiredInt64(bucket, name)
@@ -186,7 +186,7 @@ func remainsWindows(bucket oif.Value, now time.Time) ([]codemode.AllowanceWindow
 	if !ok {
 		return nil, false
 	}
-	windows := []codemode.AllowanceWindow{}
+	windows := []code.AllowanceWindow{}
 	for _, input := range []remainsWindowInput{interval, weekly} {
 		window, emit, validWindow := remainsWindow(input, now)
 		if !validWindow {
@@ -214,7 +214,7 @@ func remainsWindowInputFor(bucket oif.Value, name string, start, end int64, perc
 	return input, true
 }
 
-func remainsWindow(input remainsWindowInput, now time.Time) (codemode.AllowanceWindow, bool, bool) {
+func remainsWindow(input remainsWindowInput, now time.Time) (code.AllowanceWindow, bool, bool) {
 	remaining, found := func() (float64, bool) {
 		if input.statusFound && input.status == 2 {
 			return 0, true
@@ -222,15 +222,15 @@ func remainsWindow(input remainsWindowInput, now time.Time) (codemode.AllowanceW
 		return input.percent, input.percentFound
 	}()
 	if !found {
-		return codemode.AllowanceWindow{}, false, true
+		return code.AllowanceWindow{}, false, true
 	}
 	if input.end <= 0 || input.end >= maxEpochMillis || input.start < 0 || input.start >= maxEpochMillis {
-		return codemode.AllowanceWindow{}, false, false
+		return code.AllowanceWindow{}, false, false
 	}
 	reset := time.UnixMilli(input.end).UTC()
-	window := codemode.AllowanceWindow{
-		LimitID: "minimax", Window: input.name, Unit: codemode.AllowanceUnitPercent,
-		Evidence: codemode.AllowanceEvidenceActive, UsedPercent: 100 - remaining,
+	window := code.AllowanceWindow{
+		LimitID: "minimax", Window: input.name, Unit: code.AllowanceUnitPercent,
+		Evidence: code.AllowanceEvidenceActive, UsedPercent: 100 - remaining,
 		RemainingPercent: remaining, ResetsAt: &reset, ObservedAt: now,
 	}
 	if span := input.end - input.start; span > 0 && span%60000 == 0 {
@@ -238,7 +238,7 @@ func remainsWindow(input remainsWindowInput, now time.Time) (codemode.AllowanceW
 		window.WindowMinutes = &minutes
 	}
 	if window.Validate() != nil {
-		return codemode.AllowanceWindow{}, false, false
+		return code.AllowanceWindow{}, false, false
 	}
 	return window, true, true
 }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/sessions/sql"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
@@ -189,7 +189,7 @@ func codePin(ctx context.Context, tx pgx.Tx, in Admission, b code.Binding, pins 
 		pin.Principal = principal
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO olp.code_pins(root_id,model,account_id,principal,adapter,target_model)
-		SELECT $1,$2,$3,$4,`+sql.Adapter("v.connections->($5::text)")+`,$7 FROM olp.code_route_revisions v WHERE v.id=$6 RETURNING created_at`,
+		SELECT $1,$2,$3,$4,`+adapter.SQLAdapter("v.connections->($5::text)")+`,$7 FROM olp.code_route_revisions v WHERE v.id=$6 RETURNING created_at`,
 		b.RootID, pin.Model, pin.AccountID, pin.Principal, account.ProviderID, in.Route.RevisionID, pin.TargetModel).Scan(&pin.CreatedAt)
 	return pin, selection, err
 }

@@ -3,7 +3,7 @@ import {
   nativeDialects,
   nativeOperationRequest,
   publicNativeOperations
-} from '#lib/features/inference/playground/nativeOperation.js';
+} from '#lib/features/playground/nativeOperation.js';
 import { inspectionDialects } from '#lib/features/routes/inspectionDialects.js';
 import { playgroundTemplates } from './requestTemplates.js';
 

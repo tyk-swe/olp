@@ -14,7 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	guardrailattachment "github.com/tyk-swe/olp/internal/guardrails/attachment"
+	"github.com/tyk-swe/olp/internal/guardrails/attachment"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -282,7 +282,7 @@ func (s *Server) promote(ctx context.Context, tx pgx.Tx, current *draft, actor s
 	if _, err = tx.Exec(ctx, "UPDATE olp.routes SET latest_revision=$2,latest_revision_id=$3,state='active',retired_at=NULL,retired_by=NULL,etag=$4 WHERE id=$1", routeID, revision, revisionID, ids.New()); err != nil {
 		return promotion{}, err
 	}
-	if err = guardrailattachment.Promote(ctx, tx, actor, current.ID, routeID); err != nil {
+	if err = attachment.Promote(ctx, tx, actor, current.ID, routeID); err != nil {
 		return promotion{}, err
 	}
 	var exposure *bool

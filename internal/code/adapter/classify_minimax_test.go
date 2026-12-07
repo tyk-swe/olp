@@ -1,7 +1,7 @@
 package adapter_test
 
 import (
-	codemode "github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"net/http"
 	"testing"
@@ -10,7 +10,7 @@ import (
 
 func minimaxVendor(t *testing.T) (adapter.Vendor, adapter.Endpoint) {
 	t.Helper()
-	vendor, ok := adapter.Lookup(codemode.AdapterMiniMaxPlan)
+	vendor, ok := adapter.Lookup(code.AdapterMiniMaxPlan)
 	if !ok {
 		t.Fatal("minimax vendor missing")
 	}
@@ -42,7 +42,7 @@ func TestClassifyMiniMaxUsageCodesAreCredentialQuota(t *testing.T) {
 		{"2067", "usage limit reached and credit auto consumption is off"},
 	} {
 		got, ok := vendor.Classify(endpoint, 429, minimaxBody(tc.code, tc.message), http.Header{}, now)
-		if !ok || got.Class != codemode.CooldownQuota || got.Scope != adapter.ScopeCredential || !got.RetryAt.Equal(now.Add(time.Minute)) || got.Envelope != "minimax_"+tc.code || got.NotExecuted || got.SuppressFallback {
+		if !ok || got.Class != code.CooldownQuota || got.Scope != adapter.ScopeCredential || !got.RetryAt.Equal(now.Add(time.Minute)) || got.Envelope != "minimax_"+tc.code || got.NotExecuted || got.SuppressFallback {
 			t.Fatalf("Classify(%s) = %+v, %v", tc.code, got, ok)
 		}
 		got, ok = vendor.Classify(endpoint, 429, minimaxBody(tc.code, tc.message), http.Header{"Retry-After": {"300"}}, now)
@@ -58,13 +58,13 @@ func TestClassifyMiniMaxRateAndEntitlementStayShortAndApart(t *testing.T) {
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		code, message string
-		class         codemode.CooldownClass
+		class         code.CooldownClass
 		scope         adapter.CooldownScope
 	}{
-		{"2061", "your current token plan not support model", codemode.CooldownEntitlement, adapter.ScopeModel},
-		{"2062", "M Plan rate limit reached", codemode.CooldownRate, adapter.ScopeCredential},
-		{"1002", "rate limit, please retry later", codemode.CooldownRate, adapter.ScopeCredential},
-		{"1039", "token limit", codemode.CooldownRate, adapter.ScopeCredential},
+		{"2061", "your current token plan not support model", code.CooldownEntitlement, adapter.ScopeModel},
+		{"2062", "M Plan rate limit reached", code.CooldownRate, adapter.ScopeCredential},
+		{"1002", "rate limit, please retry later", code.CooldownRate, adapter.ScopeCredential},
+		{"1039", "token limit", code.CooldownRate, adapter.ScopeCredential},
 	}
 	for _, tc := range cases {
 		got, ok := vendor.Classify(endpoint, 429, minimaxBody(tc.code, tc.message), http.Header{"Retry-After": {"300", "600"}}, now)
@@ -80,15 +80,15 @@ func TestClassifyMiniMaxDeclaredEnvelopesCoverEveryCode(t *testing.T) {
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		code, message string
-		class         codemode.CooldownClass
+		class         code.CooldownClass
 		scope         adapter.CooldownScope
 	}{
-		{"2056", "usage limit exceeded", codemode.CooldownQuota, adapter.ScopeCredential},
-		{"2067", "usage limit reached and credit auto consumption is off", codemode.CooldownQuota, adapter.ScopeCredential},
-		{"2061", "your current token plan not support model", codemode.CooldownEntitlement, adapter.ScopeModel},
-		{"2062", "M Plan rate limit reached", codemode.CooldownRate, adapter.ScopeCredential},
-		{"1002", "rate limit, please retry later", codemode.CooldownRate, adapter.ScopeCredential},
-		{"1039", "token limit", codemode.CooldownRate, adapter.ScopeCredential},
+		{"2056", "usage limit exceeded", code.CooldownQuota, adapter.ScopeCredential},
+		{"2067", "usage limit reached and credit auto consumption is off", code.CooldownQuota, adapter.ScopeCredential},
+		{"2061", "your current token plan not support model", code.CooldownEntitlement, adapter.ScopeModel},
+		{"2062", "M Plan rate limit reached", code.CooldownRate, adapter.ScopeCredential},
+		{"1002", "rate limit, please retry later", code.CooldownRate, adapter.ScopeCredential},
+		{"1039", "token limit", code.CooldownRate, adapter.ScopeCredential},
 	}
 	for _, tc := range cases {
 		for name, body := range map[string][]byte{
@@ -109,12 +109,12 @@ func TestClassifyMiniMaxDeclaredFoldingPrefersBaseResp(t *testing.T) {
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	conflicting := []byte(`{"base_resp":{"status_code":2061,"status_msg":"your current token plan not support model"},"error":{"message":"usage limit exceeded","type":"rate_limit_error","code":2056,"http_code":"429"}}`)
 	got, ok := vendor.Classify(endpoint, 429, conflicting, http.Header{}, now)
-	if !ok || got.Class != codemode.CooldownEntitlement || got.Scope != adapter.ScopeModel || got.Envelope != "minimax_2061" || got.NotExecuted {
+	if !ok || got.Class != code.CooldownEntitlement || got.Scope != adapter.ScopeModel || got.Envelope != "minimax_2061" || got.NotExecuted {
 		t.Fatalf("Classify(base_resp wins) = %+v, %v", got, ok)
 	}
 	zeroBase := []byte(`{"base_resp":{"status_code":0,"status_msg":"success"},"error":{"message":"M Plan rate limit reached","type":"rate_limit_error","code":2062,"http_code":"429"}}`)
 	got, ok = vendor.Classify(endpoint, 429, zeroBase, http.Header{}, now)
-	if !ok || got.Class != codemode.CooldownRate || got.Scope != adapter.ScopeCredential || got.Envelope != "minimax_2062" || got.NotExecuted {
+	if !ok || got.Class != code.CooldownRate || got.Scope != adapter.ScopeCredential || got.Envelope != "minimax_2062" || got.NotExecuted {
 		t.Fatalf("Classify(status_code 0 falls through) = %+v, %v", got, ok)
 	}
 	for name, body := range map[string][]byte{
@@ -138,17 +138,17 @@ func TestClassifyMiniMaxDeclaredFoldingPerEnvelope(t *testing.T) {
 	cases := []struct {
 		name, envelope string
 		body           []byte
-		class          codemode.CooldownClass
+		class          code.CooldownClass
 		scope          adapter.CooldownScope
 	}{
-		{"status code only", "minimax_2056", []byte(`{"base_resp":{"status_code":2056}}`), codemode.CooldownQuota, adapter.ScopeCredential},
-		{"status msg only falls through", "minimax_2062", []byte(`{"base_resp":{"status_msg":"success"},"error":{"message":"M Plan rate limit reached","type":"rate_limit_error","code":2062}}`), codemode.CooldownRate, adapter.ScopeCredential},
-		{"malformed error, valid base_resp", "minimax_2056", []byte(`{"base_resp":{"status_code":2056,"status_msg":"usage limit exceeded"},"error":{"message":"M Plan rate limit reached","code":"2062"}}`), codemode.CooldownQuota, adapter.ScopeCredential},
-		{"error not object, valid base_resp", "minimax_2056", []byte(`{"base_resp":{"status_code":2056},"error":"broken"}`), codemode.CooldownQuota, adapter.ScopeCredential},
-		{"malformed base_resp, valid error code", "minimax_2062", []byte(`{"base_resp":{"status_code":"2056","status_msg":"usage limit exceeded"},"error":{"message":"M Plan rate limit reached","type":"rate_limit_error","code":2062}}`), codemode.CooldownRate, adapter.ScopeCredential},
-		{"base_resp not object, valid error code", "minimax_2062", []byte(`{"base_resp":"broken","error":{"message":"M Plan rate limit reached","code":2062}}`), codemode.CooldownRate, adapter.ScopeCredential},
-		{"integral float status code", "minimax_2056", []byte(`{"base_resp":{"status_code":2056.0}}`), codemode.CooldownQuota, adapter.ScopeCredential},
-		{"integral exponent error code", "minimax_2056", []byte(`{"error":{"message":"usage limit exceeded","code":2.056e3}}`), codemode.CooldownQuota, adapter.ScopeCredential},
+		{"status code only", "minimax_2056", []byte(`{"base_resp":{"status_code":2056}}`), code.CooldownQuota, adapter.ScopeCredential},
+		{"status msg only falls through", "minimax_2062", []byte(`{"base_resp":{"status_msg":"success"},"error":{"message":"M Plan rate limit reached","type":"rate_limit_error","code":2062}}`), code.CooldownRate, adapter.ScopeCredential},
+		{"malformed error, valid base_resp", "minimax_2056", []byte(`{"base_resp":{"status_code":2056,"status_msg":"usage limit exceeded"},"error":{"message":"M Plan rate limit reached","code":"2062"}}`), code.CooldownQuota, adapter.ScopeCredential},
+		{"error not object, valid base_resp", "minimax_2056", []byte(`{"base_resp":{"status_code":2056},"error":"broken"}`), code.CooldownQuota, adapter.ScopeCredential},
+		{"malformed base_resp, valid error code", "minimax_2062", []byte(`{"base_resp":{"status_code":"2056","status_msg":"usage limit exceeded"},"error":{"message":"M Plan rate limit reached","type":"rate_limit_error","code":2062}}`), code.CooldownRate, adapter.ScopeCredential},
+		{"base_resp not object, valid error code", "minimax_2062", []byte(`{"base_resp":"broken","error":{"message":"M Plan rate limit reached","code":2062}}`), code.CooldownRate, adapter.ScopeCredential},
+		{"integral float status code", "minimax_2056", []byte(`{"base_resp":{"status_code":2056.0}}`), code.CooldownQuota, adapter.ScopeCredential},
+		{"integral exponent error code", "minimax_2056", []byte(`{"error":{"message":"usage limit exceeded","code":2.056e3}}`), code.CooldownQuota, adapter.ScopeCredential},
 	}
 	for _, tc := range cases {
 		got, ok := vendor.Classify(endpoint, 429, tc.body, http.Header{}, now)
@@ -164,7 +164,7 @@ func TestClassifyMiniMaxAmbiguous2062NeverQuotaOrReplay(t *testing.T) {
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	body := minimaxBody("2062", "usage limit exceeded, no active M Plan subscription")
 	got, ok := vendor.Classify(endpoint, 429, body, http.Header{}, now)
-	if !ok || got.Class == codemode.CooldownQuota || got.Class != codemode.CooldownRate || got.NotExecuted {
+	if !ok || got.Class == code.CooldownQuota || got.Class != code.CooldownRate || got.NotExecuted {
 		t.Fatalf("Classify(2062) = %+v, %v, want short rate only", got, ok)
 	}
 	if rejection, ok := vendor.InitialRejection(endpoint, 429, body, http.Header{}, now); ok {
@@ -203,7 +203,7 @@ func TestClassifyMiniMaxUnprovenShapesStayUnclassified(t *testing.T) {
 			t.Fatalf("Classify(status %d) = %+v, want unclassified", status, got)
 		}
 	}
-	other, found := adapter.Lookup(codemode.AdapterCodex)
+	other, found := adapter.Lookup(code.AdapterCodex)
 	if !found {
 		t.Fatal("codex vendor missing")
 	}

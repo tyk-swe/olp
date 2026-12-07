@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { ApiProblem } from '#lib/management/http.js';
-import * as api from './api';
+import * as api from './grantsApi';
 
 it('collects mcp-user-grants pages without losing the cursor', async () => {
   serve((request) => {
