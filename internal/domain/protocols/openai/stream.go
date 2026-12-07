@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -61,7 +60,7 @@ func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route st
 		pendingDone = done
 		return nil
 	}
-	quotedRoute := quoteJSON(route)
+	quotedRoute := wire.QuoteJSON(route)
 	switch family {
 	case wire.Completions, wire.Chat, wire.MistralFIM:
 		cs := &chatStream{
@@ -159,6 +158,7 @@ type chatStream struct {
 	done         bool
 	finished     map[int64]bool
 	text         strings.Builder
+	reasoning    strings.Builder
 	refusal      strings.Builder
 	calls        map[int64]*chatCall
 	callOrder    []int64
@@ -196,16 +196,16 @@ func (s *chatStream) frame(f sse.Frame, doc oif.Document) error {
 	if s.legacy {
 		expected = "text_completion"
 	}
-	if kind, ok := valueString(root, "object"); ok && kind != expected {
+	if kind, ok := wire.FieldString(root, "object"); ok && kind != expected {
 		return &wire.ProtocolError{Detail: "unexpected object " + kind}
 	}
 	if s.c.UpstreamID == "" {
-		if id, ok := valueString(root, "id"); ok {
+		if id, ok := wire.FieldString(root, "id"); ok {
 			s.c.UpstreamID = strings.Clone(id)
 		}
 	}
 	if s.c.ProviderModel == "" {
-		if model, ok := valueString(root, "model"); ok {
+		if model, ok := wire.FieldString(root, "model"); ok {
 			s.c.ProviderModel = strings.Clone(model)
 		}
 	}
@@ -242,7 +242,7 @@ func (s *chatStream) choice(choice oif.Value) error {
 		return &wire.ProtocolError{Detail: "choice is not an object"}
 	}
 	identity, present := choice.Lookup("index")
-	index, valid := chatIndex(identity)
+	index, valid := wire.Count(identity)
 	if (present || s.legacy) && !valid {
 		return &wire.ProtocolError{Detail: "choice index is not a non-negative integer"}
 	}
@@ -265,13 +265,16 @@ func (s *chatStream) choice(choice oif.Value) error {
 	}
 	refusalValue, _ := delta.Lookup("refusal")
 	refusal, hasRefusal := refusalValue.Chars()
+	reasoningVal, _ := delta.Lookup("reasoning_content")
+	reasoning, hasReasoning := reasoningVal.Chars()
 	calls, _ := delta.Lookup("tool_calls")
-	if s.finished[index] && (hasFinish || hasContent || hasRefusal || calls.Kind() == oif.Array) {
+	if s.finished[index] && (hasFinish || hasContent || hasRefusal || hasReasoning || calls.Kind() == oif.Array) {
 		return &wire.ProtocolError{Detail: fmt.Sprintf("choice %d received data after its finish", index)}
 	}
 	if index == 0 {
 		if s.collect {
 			s.text.WriteString(content)
+			s.reasoning.WriteString(reasoning)
 			s.refusal.WriteString(refusal)
 		}
 		for i := range calls.Len() {
@@ -306,7 +309,7 @@ func chatContent(choice, delta oif.Value, legacy bool) oif.Value {
 
 func (s *chatStream) collectCall(call oif.Value) {
 	identity, _ := call.Lookup("index")
-	index, _ := chatIndex(identity)
+	index, _ := wire.Count(identity)
 	if s.calls == nil {
 		s.calls = map[int64]*chatCall{}
 	}
@@ -328,21 +331,6 @@ func (s *chatStream) collectCall(call oif.Value) {
 	arguments, _ := function.Lookup("arguments")
 	text, _ := arguments.Chars()
 	current.arguments.WriteString(text)
-}
-
-func chatIndex(value oif.Value) (int64, bool) {
-	if value.Kind() != oif.Number {
-		return 0, false
-	}
-	raw := value.Raw()
-	if len(raw) == 1 && raw[0] >= '0' && raw[0] <= '9' {
-		return int64(raw[0] - '0'), true
-	}
-	index, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || index < 0 {
-		return 0, false
-	}
-	return index, true
 }
 
 func (s *chatStream) checkFinishedChoices() error {
@@ -367,6 +355,7 @@ func (s *chatStream) checkFinishedChoices() error {
 
 func (s *chatStream) finish() (*wire.Completion, error) {
 	s.c.OutputText = s.text.String()
+	s.c.ReasoningText = s.reasoning.String()
 	s.c.Refusal = s.refusal.String()
 	for _, position := range s.callOrder {
 		call := s.calls[position]

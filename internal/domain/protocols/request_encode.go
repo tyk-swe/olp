@@ -26,7 +26,7 @@ func prepareNativeOverlay(r *wire.Request, encodedWire wire.Format, vendor, mode
 	if root.Kind() != oif.Object {
 		return oif.Document{}, false, nil
 	}
-	if r.Family == wire.GeminiCount && presentValue(field(root, "generateContentRequest")) {
+	if r.Family == wire.GeminiCount && wire.Present(wire.Field(root, "generateContentRequest")) {
 		return oif.Document{}, false, nil
 	}
 	if r.Family.Surface() == "openai" && (!r.IsValidated() || len(defaults) > 0) {
@@ -284,14 +284,14 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 
 func removeTranslatedDefault(defaults Object, target wire.Format, parameter string) {
 	var envelope string
-	var fields []struct{ from, to string }
+	var fields []paramPair
 	switch target {
 	case wire.Gemini, wire.GeminiCount:
-		envelope, fields = "generationConfig", geminiEncodeParams[:]
+		envelope, fields = "generationConfig", geminiParams[:]
 	case wire.Bedrock, wire.BedrockCount:
 		envelope, fields = "inferenceConfig", bedrockInferenceParams[:]
 	case wire.Anthropic, wire.AnthropicCount:
-		fields = anthropicEncodeParams[:]
+		fields = anthropicParams[:]
 	}
 	if envelope == "" && parameter == "max_output_tokens" {
 		delete(defaults, "max_tokens")
@@ -300,9 +300,9 @@ func removeTranslatedDefault(defaults Object, target wire.Format, parameter stri
 		return
 	}
 	name := parameter
-	for _, field := range fields {
-		if field.from == parameter {
-			name = field.to
+	for _, pair := range fields {
+		if pair.canonical == parameter {
+			name = pair.wire
 			break
 		}
 	}

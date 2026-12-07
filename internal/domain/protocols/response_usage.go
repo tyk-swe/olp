@@ -17,14 +17,6 @@ func count(v json.RawMessage) (int64, bool) {
 	return n, e == nil && n >= 0
 }
 
-func position(v json.RawMessage) (int, bool) {
-	if !present(v) {
-		return 0, false
-	}
-	n, e := strconv.Atoi(string(v))
-	return n, e == nil && n >= 0
-}
-
 func GeminiUsage(raw json.RawMessage) (*wire.Usage, error) {
 	if !present(raw) {
 		return nil, nil
@@ -34,21 +26,6 @@ func GeminiUsage(raw json.RawMessage) (*wire.Usage, error) {
 		return nil, protocolError("expected response object")
 	}
 	return geminiUsageValue(doc.Root())
-}
-
-func anthropicUsageFromObject(fields Object) (*wire.Usage, error) {
-	if len(fields) == 0 {
-		return nil, nil
-	}
-	data, err := json.Marshal(fields)
-	if err != nil {
-		return nil, protocolError("expected response object")
-	}
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: len(data)})
-	if err != nil {
-		return nil, protocolError("expected response object")
-	}
-	return anthropicUsageValue(doc.Root())
 }
 
 func addGeminiToolInput(u *wire.Usage, tokens int64, reportedTotal bool) error {

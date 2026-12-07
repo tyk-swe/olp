@@ -17,11 +17,12 @@ func decodeAnthropicGeneration(r *reader) error {
 			r.take("metadata")
 		}
 	}
-	for _, k := range []string{"temperature", "top_p"} {
-		r.parameter(k, k)
+	for _, pair := range anthropicParams {
+		r.parameter(pair.wire, pair.canonical)
 	}
-	r.parameter("max_tokens", "max_output_tokens")
-	r.parameter("stop_sequences", "stop")
+	if err := decodeAnthropicOutputConfig(r.take("output_config"), c); err != nil {
+		return err
+	}
 	if err := decodeAnthropicReasoning(r, c); err != nil {
 		return err
 	}
@@ -51,6 +52,39 @@ func decodeAnthropicGeneration(r *reader) error {
 		t.finish()
 	}
 	return decodeAnthropicToolChoice(r.take("tool_choice"), c)
+}
+
+func decodeAnthropicOutputConfig(v json.RawMessage, c *Generation) error {
+	if !present(v) {
+		return nil
+	}
+	config, err := read(v, "/output_config", c)
+	if err != nil {
+		return err
+	}
+	level, err := decodeReasoningLevel(config.take("effort"), "output_config.effort", wire.Anthropic)
+	if err != nil {
+		return err
+	}
+	c.reasoning.effort = level
+	if format := config.take("format"); present(format) {
+		fo, err := read(format, "/output_config/format", c)
+		if err != nil {
+			return err
+		}
+		if str(fo.take("type")) == "json_schema" {
+			schema := fo.take("schema")
+			if _, err := object(schema); err != nil {
+				return unsupported("/output_config/format/schema")
+			}
+			c.Parameters["response_format"] = raw(Object{"type": raw("json_schema"), "json_schema": raw(Object{"name": raw("response"), "schema": schema, "strict": raw(true)})})
+		} else {
+			c.Extensions = append(c.Extensions, "/output_config/format/type")
+		}
+		fo.finish()
+	}
+	config.finish()
+	return nil
 }
 
 func decodeAnthropicMessage(v json.RawMessage, p string, c *Generation) error {
@@ -142,9 +176,7 @@ func decodeAnthropicToolChoice(v json.RawMessage, c *Generation) error {
 	return nil
 }
 
-var anthropicEncodeParams = [...]struct {
-	from, to string
-}{
+var anthropicParams = [...]paramPair{
 	{"temperature", "temperature"},
 	{"top_p", "top_p"},
 	{"max_output_tokens", "max_tokens"},
@@ -206,19 +238,15 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 		f["system"] = raw(system)
 	}
 	if !count {
-		for _, pair := range anthropicEncodeParams {
-			if v := c.Parameters[pair.from]; present(v) {
-				if pair.from == "stop" && str(v) != "" {
+		for _, pair := range anthropicParams {
+			if v := c.Parameters[pair.canonical]; present(v) {
+				if pair.canonical == "stop" && str(v) != "" {
 					v = raw([1]string{str(v)})
 				}
-				f[pair.to] = v
+				f[pair.wire] = v
 			}
 		}
-		if c.Stream {
-			f["stream"] = json.RawMessage("true")
-		} else {
-			f["stream"] = json.RawMessage("false")
-		}
+		f["stream"] = raw(c.Stream)
 	}
 	if len(c.Tools) > 0 {
 		tools := make([]anthToolDef, len(c.Tools))

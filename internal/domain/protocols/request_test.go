@@ -248,7 +248,7 @@ func TestTranslatedNullOptsOutOfGeminiGenerationDefaults(t *testing.T) {
 		}
 		temperature, _ := doc.Lookup(tc.temperature)
 		limit, _ := doc.Lookup(tc.limit)
-		if presentValue(temperature) || limit.Raw() != "32" {
+		if wire.Present(temperature) || limit.Raw() != "32" {
 			t.Errorf("effective defaults %s", body)
 		}
 	}

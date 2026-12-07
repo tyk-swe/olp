@@ -179,7 +179,6 @@ func decodeOpenAITools(r *reader, family wire.Format, c *Generation) error {
 		}
 		switch family {
 		case wire.Completions:
-			decodeCompletionsPrompt(r.take("prompt"), c)
 		case wire.Chat:
 			nested, e := read(t.take("function"), p+"/function", c)
 			if e != nil {
@@ -258,16 +257,14 @@ type (
 	}
 )
 
-func encodeOpenAIGeneration(c *Generation, model string, count bool) (Object, error) {
+func encodeOpenAIChat(c *Generation, model string) (Object, error) {
 	f := Object{"model": raw(model)}
-	for k, v := range c.Parameters {
-		if k == "max_output_tokens" {
-			k = "max_completion_tokens"
+	for key, value := range c.Parameters {
+		name := key
+		if key == "max_output_tokens" {
+			name = "max_completion_tokens"
 		}
-		f[k] = v
-	}
-	if count {
-		return encodeOpenAICountPayload(c, f)
+		f[name] = value
 	}
 	messages, err := encodeOpenAIChatMessages(c.Messages)
 	if err != nil {
@@ -359,26 +356,39 @@ func encodeResponsesInput(messages []Message) ([]any, error) {
 	return input, nil
 }
 
-func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
+func encodeOpenAIResponses(c *Generation, model string, count bool) (Object, error) {
+	if !count {
+		for key := range c.Parameters {
+			switch key {
+			case "max_output_tokens", "temperature", "top_p", "tool_choice", "parallel_tool_calls", "response_format":
+			default:
+				return nil, unsupported(key)
+			}
+		}
+	}
 	input, err := encodeResponsesInput(c.Messages)
 	if err != nil {
 		return nil, err
 	}
-	delete(f, "messages")
-	f["input"] = raw(input)
-	for _, k := range [...]string{"max_completion_tokens", "temperature", "top_p", "stop", "n", "seed", "response_format"} {
-		delete(f, k)
-	}
-	if v := c.Parameters["response_format"]; present(v) {
-		rf, e := object(v)
-		if e != nil {
-			return nil, e
+	f := Object{"model": raw(model), "input": raw(input)}
+	if !count {
+		for _, key := range [...]string{"max_output_tokens", "temperature", "top_p"} {
+			if value := c.Parameters[key]; present(value) {
+				f[key] = value
+			}
 		}
-		format := v
-		if str(rf["type"]) == "json_schema" {
-			schema, e := object(rf["json_schema"])
-			if e != nil {
-				return nil, e
+		f["stream"] = raw(c.Stream)
+	}
+	if value := c.Parameters["response_format"]; present(value) {
+		formatObject, err := object(value)
+		if err != nil {
+			return nil, err
+		}
+		format := value
+		if str(formatObject["type"]) == "json_schema" {
+			schema, err := object(formatObject["json_schema"])
+			if err != nil {
+				return nil, err
 			}
 			schema["type"] = json.RawMessage(`"json_schema"`)
 			format = raw(schema)
@@ -387,15 +397,20 @@ func encodeOpenAICountPayload(c *Generation, f Object) (Object, error) {
 			Format json.RawMessage `json:"format"`
 		}{Format: format})
 	}
-	if v := c.Parameters["tool_choice"]; present(v) {
-		if tc, e := object(v); e == nil {
-			if fn, e := object(tc["function"]); e == nil && present(fn["name"]) {
-				f["tool_choice"] = raw(struct {
+	if value := c.Parameters["tool_choice"]; present(value) {
+		choice := value
+		if encoded, err := object(value); err == nil {
+			if fn, err := object(encoded["function"]); err == nil && present(fn["name"]) {
+				choice = raw(struct {
 					Name json.RawMessage `json:"name"`
 					Type string          `json:"type"`
 				}{Name: fn["name"], Type: "function"})
 			}
 		}
+		f["tool_choice"] = choice
+	}
+	if value := c.Parameters["parallel_tool_calls"]; present(value) {
+		f["parallel_tool_calls"] = value
 	}
 	if len(c.Tools) > 0 {
 		tools := make([]oaiRespTool, len(c.Tools))

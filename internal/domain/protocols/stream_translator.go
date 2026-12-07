@@ -44,7 +44,7 @@ type streamTranslator struct {
 
 func newStreamTranslator(source, target wire.Format, route string, limit int, includeUsage bool, emit wire.Emit, showReasoning bool) *streamTranslator {
 	return &streamTranslator{
-		source: source, target: target, route: route, quotedRoute: quoteJSONString(route),
+		source: source, target: target, route: route, quotedRoute: wire.QuoteJSON(route),
 		limit: limit, includeUsage: includeUsage, emit: emit, showReasoning: showReasoning,
 		calls: map[int]*streamCall{}, responseTexts: map[int]*strings.Builder{},
 		responseRefusals: map[int]*strings.Builder{}, blocks: map[int]int{},
@@ -78,9 +78,9 @@ func (t *streamTranslator) start(id string) error {
 	} else {
 		t.id = strings.Clone(id)
 	}
-	t.quotedID = quoteJSONString(t.id)
+	t.quotedID = wire.QuoteJSON(t.id)
 	if t.quotedRoute == "" {
-		t.quotedRoute = quoteJSONString(t.route)
+		t.quotedRoute = wire.QuoteJSON(t.route)
 	}
 	switch t.target {
 	case wire.Chat:
@@ -350,7 +350,7 @@ func (t *streamTranslator) chat(delta Object, finish *string, usage *wire.Usage)
 	}
 	f := Object{"id": raw(t.id), "object": raw("chat.completion.chunk"), "created": raw(0), "model": raw(t.route), "choices": raw(choices)}
 	if usage != nil {
-		f["usage"] = raw(chatUsage(usage))
+		f["usage"] = raw(buildRenderChatUsage(usage))
 	}
 	return t.send("", f)
 }
@@ -473,18 +473,7 @@ func (t *streamTranslator) finish(c *wire.Completion) error {
 	default:
 		summary.OutputText = ""
 		summary.ReasoningText = ""
-		body := renderCompletion(summary, t.target, t.route, t.showReasoning)
-		if t.candidateIndex == 0 {
-			return t.emit(sseFrameBytes("", string(body)))
-		}
-		f, _ := object(body)
-		candidates := arr(f["candidates"])
-		for i, v := range candidates {
-			entry, _ := object(v)
-			entry["index"] = raw(t.candidateIndex)
-			candidates[i] = raw(entry)
-		}
-		f["candidates"] = raw(candidates)
-		return t.send("", f)
+		body := renderGeminiCandidateCompletion(summary, t.id, t.route, t.candidateIndex, t.showReasoning)
+		return t.emit(wire.SSEFrame("", string(body)))
 	}
 }

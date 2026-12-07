@@ -58,8 +58,6 @@ func present(v json.RawMessage) bool {
 	return len(v) > 0 && !bytes.Equal(bytes.TrimSpace(v), []byte("null"))
 }
 
-// presentValue is present for a value of a parsed document.
-func presentValue(v oif.Value) bool { return v.Kind() != oif.Absent && v.Kind() != oif.Null }
 func requestError(field, message string) error {
 	return &wire.RequestError{Code: "unsupported_parameter", Param: field, Message: message}
 }
@@ -147,7 +145,7 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 			if role := chars(member(msg, "role")); role != "user" && role != "assistant" && role != "system" {
 				return nil, requestError("messages.role", "Anthropic messages require user, assistant or system roles")
 			}
-			if !presentValue(member(msg, "content")) {
+			if !wire.Present(member(msg, "content")) {
 				return nil, requestError("messages.content", "message content is required")
 			}
 		}
@@ -159,8 +157,8 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 			return nil, requestError("stream", "Gemini streaming is selected by the request path")
 		}
 		content := root
-		if wrapped := member(root, "generateContentRequest"); presentValue(wrapped) {
-			if family != wire.GeminiCount || presentValue(member(root, "contents")) {
+		if wrapped := member(root, "generateContentRequest"); wire.Present(wrapped) {
+			if family != wire.GeminiCount || wire.Present(member(root, "contents")) {
 				return nil, requestError("generateContentRequest", "countTokens accepts either contents or generateContentRequest")
 			}
 			if wrapped.Kind() != oif.Object {
@@ -232,7 +230,7 @@ func WireFamily(kind, vendor string, source wire.Format) wire.Format {
 		if source == wire.Rerank {
 			return wire.BedrockRerank
 		}
-		return "bedrock"
+		return wire.Bedrock
 	}
 	if count {
 		return wire.InputTokens

@@ -78,7 +78,7 @@ func reasoningControlMatrix() []reasoningMatrixRow {
 		reasoningMatrixRow{"responses summary alone", wire.Responses, `"reasoning":{"summary":"concise"}`, noControlCells(wire.Responses)},
 		reasoningMatrixRow{"responses summary with effort", wire.Responses, `"reasoning":{"effort":"high","summary":"detailed"}`, levelCells(wire.Responses, "high", false)},
 		reasoningMatrixRow{"anthropic adaptive", wire.Anthropic, `"thinking":{"type":"adaptive"}`, noControlCells(wire.Anthropic)},
-		reasoningMatrixRow{"anthropic disabled", wire.Anthropic, `"thinking":{"type":"disabled"}`, noControlCells(wire.Anthropic)},
+		reasoningMatrixRow{"anthropic disabled", wire.Anthropic, `"thinking":{"type":"disabled"}`, levelCells(wire.Anthropic, "none", false)},
 		reasoningMatrixRow{"anthropic display alone", wire.Anthropic, `"thinking":{"type":"adaptive","display":"summarized"}`, noControlCells(wire.Anthropic)},
 		reasoningMatrixRow{"anthropic displayed effort", wire.Anthropic, `"output_config":{"effort":"high"},"thinking":{"type":"adaptive","display":"summarized"}`, levelCells(wire.Anthropic, "high", false)},
 		reasoningMatrixRow{"anthropic budget", wire.Anthropic, `"thinking":{"type":"enabled","budget_tokens":2048}`, nativeBudgetCells(wire.Anthropic, 2048, false)},
@@ -90,10 +90,8 @@ func reasoningControlMatrix() []reasoningMatrixRow {
 		reasoningMatrixRow{"gemini hidden effort", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"high","includeThoughts":false}`, levelCells(wire.Gemini, "high", false)},
 		reasoningMatrixRow{"gemini visible effort", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"high","includeThoughts":true}`, levelCells(wire.Gemini, "high", true)},
 		reasoningMatrixRow{"gemini budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048}`, nativeBudgetCells(wire.Gemini, 2048, false)},
-		reasoningMatrixRow{"gemini small exact budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":128}`, nativeBudgetCells(wire.Gemini, 128, false)},
+		reasoningMatrixRow{"gemini small exact budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":128}`, [5]string{"-", "-", `!1024`, "native", "!reasoning controls"}},
 		reasoningMatrixRow{"gemini visible budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048,"includeThoughts":true}`, nativeBudgetCells(wire.Gemini, 2048, true)},
-		reasoningMatrixRow{"gemini level and budget", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"high","thinkingBudget":2048}`, levelCells(wire.Gemini, "high", false)},
-		reasoningMatrixRow{"gemini level wins over zero", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"low","thinkingBudget":0}`, levelCells(wire.Gemini, "low", false)},
 		reasoningMatrixRow{"gemini dynamic visible", wire.Gemini, `"thinkingConfig":{"thinkingBudget":-1,"includeThoughts":true}`, visibleCells(true)},
 		reasoningMatrixRow{"gemini off suppresses visible", wire.Gemini, `"thinkingConfig":{"thinkingBudget":0,"includeThoughts":true}`, levelCells(wire.Gemini, "none", false)},
 	)
@@ -347,6 +345,9 @@ func TestReasoningControlInvalidInput(t *testing.T) {
 		{"anthropic fractional budget", wire.Anthropic, `{"model":"route","messages":[{"role":"user","content":"x"}],"max_tokens":4096,"thinking":{"type":"enabled","budget_tokens":1024.5}}`, "budget_tokens"},
 		{"anthropic small budget", wire.Anthropic, `{"model":"route","messages":[{"role":"user","content":"x"}],"max_tokens":4096,"thinking":{"type":"enabled","budget_tokens":1023}}`, "1023"},
 		{"anthropic unknown thinking", wire.Anthropic, `{"model":"route","messages":[{"role":"user","content":"x"}],"max_tokens":4096,"thinking":{"type":"between_tools"}}`, "thinking.type"},
+		{"anthropic disabled with effort", wire.Anthropic, `{"model":"route","messages":[{"role":"user","content":"x"}],"max_tokens":4096,"output_config":{"effort":"high"},"thinking":{"type":"disabled"}}`, "cannot be combined"},
+		{"gemini level and budget", wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"high","thinkingBudget":2048}}}`, "cannot both be set"},
+		{"gemini level with zero budget", wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"low","thinkingBudget":0}}}`, "cannot both be set"},
 		{"gemini mixed case", wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"High"}}}`, `"High"`},
 		{"gemini sentinel", wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"THINKING_LEVEL_UNSPECIFIED"}}}`, `"THINKING_LEVEL_UNSPECIFIED"`},
 		{"gemini unknown thinking member", wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"high","extra":true}}}`, "extra"},
@@ -377,15 +378,30 @@ func encodeReasoningBody(t *testing.T, source wire.Format, body string, target w
 	if err != nil {
 		return nil, err
 	}
-	provider, vendor := string(target), string(target)
-	if target.Surface() == "openai" {
-		provider, vendor = "openai", "openai"
-	}
+	provider, vendor := target.Surface(), target.Surface()
 	if target == wire.Bedrock || target == wire.BedrockCount {
 		provider, vendor = "bedrock", "amazon-bedrock"
 	}
 	encoded, _, err := EncodeTarget(request, target, provider, vendor, "native-model", nil)
 	return encoded, err
+}
+
+func TestGeminiBudgetLimitsAreRefusedForAnthropic(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"below minimum", `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"maxOutputTokens":4096,"thinkingConfig":{"thinkingBudget":128}}}`, "1024"},
+		{"budget must be below max tokens", `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"maxOutputTokens":4096,"thinkingConfig":{"thinkingBudget":4096}}}`, "must be less than max_tokens"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := encodeReasoningBody(t, wire.Gemini, test.body, wire.Anthropic)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error = %v, want text %q", err, test.want)
+			}
+		})
+	}
 }
 
 func mustEncodeReasoning(t *testing.T, source wire.Format, body string, target wire.Format) []byte {
@@ -461,6 +477,87 @@ func TestReasoningPreservesGenerationFieldsAndBedrockDefaults(t *testing.T) {
 	requireSemanticJSON(t, projectedReasoning(t, bedrock, wire.Bedrock), `{}`)
 }
 
+func TestAnthropicOutputConfigFormatTranslatesWithReasoning(t *testing.T) {
+	body := `{"model":"route","messages":[{"role":"user","content":"extract"}],"max_tokens":4096,"output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object","properties":{"x":{"type":"string"}},"required":["x"],"additionalProperties":false}}},"thinking":{"type":"adaptive"}}`
+	request, err := Parse(wire.Anthropic, []byte(body), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := `{"type":"object","properties":{"x":{"type":"string"}},"required":["x"],"additionalProperties":false}`
+
+	chat, _, err := EncodeTarget(request, wire.Chat, "openai", "openai", "native-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSemanticJSON(t, jsonPath(t, chat, "reasoning_effort"), `"high"`)
+	requireSemanticJSON(t, jsonPath(t, chat, "response_format", "type"), `"json_schema"`)
+	requireSemanticJSON(t, jsonPath(t, chat, "response_format", "json_schema", "strict"), `true`)
+	requireSemanticJSON(t, jsonPath(t, chat, "response_format", "json_schema", "schema"), schema)
+
+	responses, _, err := EncodeTarget(request, wire.Responses, "openai", "openai", "native-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSemanticJSON(t, jsonPath(t, responses, "reasoning", "effort"), `"high"`)
+	requireSemanticJSON(t, jsonPath(t, responses, "text", "format", "type"), `"json_schema"`)
+	requireSemanticJSON(t, jsonPath(t, responses, "text", "format", "strict"), `true`)
+	requireSemanticJSON(t, jsonPath(t, responses, "text", "format", "schema"), schema)
+
+	gemini, _, err := EncodeTarget(request, wire.Gemini, "gemini", "gemini", "native-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSemanticJSON(t, jsonPath(t, gemini, "generationConfig", "thinkingConfig", "thinkingLevel"), `"HIGH"`)
+	translatedSchema := jsonPath(t, gemini, "generationConfig", "responseSchema")
+	if len(translatedSchema) == 0 {
+		translatedSchema = jsonPath(t, gemini, "generationConfig", "responseJsonSchema")
+	}
+	requireSemanticJSON(t, translatedSchema, schema)
+}
+
+func TestReasoningFeatureReadsDisabledControls(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		family wire.Format
+		model  string
+		body   string
+	}{
+		{"gemini zero budget", wire.Gemini, "route", `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":0}}}`},
+		{"anthropic disabled", wire.Anthropic, "", `{"model":"route","messages":[{"role":"user","content":"x"}],"max_tokens":4096,"thinking":{"type":"disabled"}}`},
+		{"gemini wrapped zero budget", wire.GeminiCount, "route", `{"generateContentRequest":{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":0}}}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request, err := Parse(test.family, []byte(test.body), test.model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := RequestFeatures(request).ReasoningEffort; got != "none" {
+				t.Fatalf("ReasoningEffort = %q, want none", got)
+			}
+		})
+	}
+	wrappedTools, err := Parse(wire.GeminiCount, []byte(`{"generateContentRequest":{"contents":[{"role":"user","parts":[{"text":"x"}]}],"tools":[{"googleSearch":{}}]}}`), "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !RequestFeatures(wrappedTools).Tools {
+		t.Fatal("wrapped Gemini native tool reported Tools=false")
+	}
+	anthropicDisabledWithEffort, err := Parse(wire.Anthropic, []byte(`{"model":"route","messages":[{"role":"user","content":"x"}],"max_tokens":4096,"output_config":{"effort":"high"},"thinking":{"type":"disabled"}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := RequestFeatures(anthropicDisabledWithEffort).ReasoningEffort; got != "high" {
+		t.Fatalf("ReasoningEffort = %q, want high", got)
+	}
+	anthropicNative, _, err := EncodeTarget(anthropicDisabledWithEffort, wire.Anthropic, "anthropic", "anthropic", "native-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSemanticJSON(t, jsonPath(t, anthropicNative, "thinking", "type"), `"disabled"`)
+	requireSemanticJSON(t, jsonPath(t, anthropicNative, "output_config", "effort"), `"high"`)
+}
+
 func TestReasoningReplayHistoryIsProjectedAway(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -522,6 +619,27 @@ func TestReasoningCountsAndOperationAliases(t *testing.T) {
 	anthropicCount := `{"model":"route","messages":[{"role":"user","content":"x"}],"output_config":{"effort":"high"},"thinking":{"type":"adaptive"}}`
 	inputTokens := mustEncodeReasoning(t, wire.AnthropicCount, anthropicCount, wire.InputTokens)
 	requireSemanticJSON(t, jsonPath(t, inputTokens, "reasoning"), `{"effort":"high"}`)
+
+	inputHigh := `{"model":"route","input":"x","reasoning":{"effort":"high"}}`
+	anthropicCounted := mustEncodeReasoning(t, wire.InputTokens, inputHigh, wire.AnthropicCount)
+	requireSemanticJSON(t, jsonPath(t, anthropicCounted, "output_config", "effort"), `"high"`)
+	requireSemanticJSON(t, jsonPath(t, anthropicCounted, "thinking"), `{"type":"adaptive"}`)
+
+	inputMax := `{"model":"route","input":"x","reasoning":{"effort":"max"}}`
+	geminiMaxCount := mustEncodeReasoning(t, wire.InputTokens, inputMax, wire.GeminiCount)
+	if len(jsonPath(t, geminiMaxCount, "generationConfig")) != 0 || len(jsonPath(t, geminiMaxCount, "generateContentRequest", "generationConfig")) != 0 {
+		t.Fatalf("Gemini count gained generationConfig %s", geminiMaxCount)
+	}
+
+	anthropicFormatCount := `{"model":"route","messages":[{"role":"user","content":"x"}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"x":{"type":"string"}},"required":["x"],"additionalProperties":false}}}}`
+	if _, err := encodeReasoningBody(t, wire.AnthropicCount, anthropicFormatCount, wire.BedrockCount); err == nil || !strings.Contains(err.Error(), "response_format") {
+		t.Fatalf("Bedrock count error = %v, want response_format refusal", err)
+	}
+	inputTextFormat := `{"model":"route","input":"x","text":{"format":{"type":"text"}}}`
+	bedrockTextCount := mustEncodeReasoning(t, wire.InputTokens, inputTextFormat, wire.BedrockCount)
+	if len(jsonPath(t, bedrockTextCount, "input", "converse", "outputConfig")) != 0 {
+		t.Fatalf("Bedrock count gained outputConfig %s", bedrockTextCount)
+	}
 
 	geminiCount := mustEncodeReasoning(t, wire.AnthropicCount, anthropicCount, wire.GeminiCount)
 	if len(jsonPath(t, geminiCount, "generationConfig")) != 0 {

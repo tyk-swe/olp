@@ -1,8 +1,115 @@
 package wire
 
-import "github.com/tyk-swe/olp/internal/domain/oif"
+import (
+	"bytes"
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
+)
 
 const hexDigits = "0123456789abcdef"
+
+func QuoteJSON(s string) string {
+	return string(AppendJSONString(make([]byte, 0, len(s)+2), s))
+}
+
+func Field(v oif.Value, name string) oif.Value {
+	out, _ := v.Lookup(name)
+	return out
+}
+
+func Present(v oif.Value) bool {
+	return v.Kind() != oif.Absent && v.Kind() != oif.Null
+}
+
+func String(v oif.Value) (string, bool) {
+	if v.Kind() != oif.String {
+		return "", false
+	}
+	return v.Chars()
+}
+
+func FieldString(obj oif.Value, name string) (string, bool) {
+	return String(Field(obj, name))
+}
+
+func StringValue(v oif.Value) string {
+	text, _ := v.Chars()
+	return text
+}
+
+func Count(v oif.Value) (int64, bool) {
+	if v.Kind() != oif.Number {
+		return 0, false
+	}
+	raw := v.Raw()
+	if len(raw) == 1 && raw[0] >= '0' && raw[0] <= '9' {
+		return int64(raw[0] - '0'), true
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	return n, err == nil && n >= 0
+}
+
+func FieldCount(obj oif.Value, name string) (int64, bool) {
+	v := Field(obj, name)
+	if !Present(v) {
+		return 0, false
+	}
+	return Count(v)
+}
+
+func Position(v oif.Value) (int, bool) {
+	if v.Kind() != oif.Number {
+		return 0, false
+	}
+	raw := v.Raw()
+	if len(raw) == 1 && raw[0] >= '0' && raw[0] <= '9' {
+		return int(raw[0] - '0'), true
+	}
+	n, err := strconv.Atoi(raw)
+	return n, err == nil && n >= 0
+}
+
+func SSEFrame(event, payload string) []byte {
+	hasNewline := strings.IndexByte(payload, '\n') >= 0 || strings.IndexByte(payload, '\r') >= 0
+	if !hasNewline {
+		extra := 8
+		if event != "" {
+			extra += len(event) + 8
+		}
+		out := make([]byte, 0, len(payload)+extra)
+		if event != "" {
+			out = append(out, "event: "...)
+			out = append(out, event...)
+			out = append(out, '\n')
+		}
+		out = append(out, "data: "...)
+		out = append(out, payload...)
+		return append(out, '\n', '\n')
+	}
+	var compact bytes.Buffer
+	compact.Grow(len(payload) + len(event) + 16)
+	if event != "" {
+		compact.WriteString("event: ")
+		compact.WriteString(event)
+		compact.WriteByte('\n')
+	}
+	compact.WriteString("data: ")
+	if json.Compact(&compact, []byte(payload)) != nil {
+		compact.Reset()
+		if event != "" {
+			compact.WriteString("event: ")
+			compact.WriteString(event)
+			compact.WriteByte('\n')
+		}
+		compact.WriteString("data: ")
+		compact.WriteString(strings.ReplaceAll(payload, "\n", " "))
+	}
+	compact.WriteString("\n\n")
+	return compact.Bytes()
+}
 
 func AppendJSONString(dst []byte, s string) []byte {
 	dst = append(dst, '"')

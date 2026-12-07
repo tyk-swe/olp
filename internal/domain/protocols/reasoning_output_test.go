@@ -406,6 +406,87 @@ func TestResponsesReasoningSummaryReachesOptedInGemini(t *testing.T) {
 	}
 }
 
+func TestResponsesReasoningTextProjectsToChatAndOptedInGemini(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"id":"resp_content","status":"completed","output":[{"type":"reasoning","id":"rs_1","content":[{"type":"reasoning_text","text":"pla"},{"type":"reasoning_text","text":"n"}]},{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"answer"}]}],"usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}`)
+	completion, err := Decode(wire.Responses, wire.Chat, body, "route", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := outObject(outObject(outArray(decodedJSON(t, completion.Body)["choices"])[0])["message"])
+	if message["reasoning_content"] != "plan" || message["content"] != "answer" {
+		t.Fatalf("chat message=%v body=%s", message, completion.Body)
+	}
+
+	native := reasoningRequest(t, wire.Responses, `{"model":"route","input":"hi"}`)
+	caller := reasoningRequest(t, wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"includeThoughts":true}}}`)
+	projected, err := PrepareResponse(native, caller, "route", "").Project(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := outArray(outObject(outObject(outArray(decodedJSON(t, projected.Body)["candidates"])[0])["content"])["parts"])
+	if len(parts) != 2 || outObject(parts[0])["thought"] != true || outObject(parts[0])["text"] != "plan" || outObject(parts[1])["text"] != "answer" {
+		t.Fatalf("gemini parts=%v body=%s", parts, projected.Body)
+	}
+}
+
+func TestResponsesReasoningTextStreamsToChatAndOptedInGemini(t *testing.T) {
+	t.Parallel()
+	events := `data: {"type":"response.created","response":{"id":"resp_content","status":"in_progress","output":[]}}` + "\n\n" +
+		`data: {"type":"response.reasoning_text.delta","output_index":0,"content_index":0,"delta":"pl"}` + "\n\n" +
+		`data: {"type":"response.reasoning_text.delta","output_index":0,"content_index":0,"delta":"an"}` + "\n\n" +
+		`data: {"type":"response.reasoning_text.done","output_index":0,"content_index":0,"text":"plan"}` + "\n\n" +
+		`data: {"type":"response.output_text.delta","output_index":1,"content_index":0,"delta":"answer"}` + "\n\n" +
+		`data: {"type":"response.completed","response":{"id":"resp_content","status":"completed","output":[{"type":"reasoning","id":"rs_1","content":[{"type":"reasoning_text","text":"plan"}]},{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"answer"}]}],"usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}}` + "\n\n"
+	var chat bytes.Buffer
+	if _, err := Stream(wire.Responses, wire.Chat, strings.NewReader(events), 8192, "route", func(frame []byte) error { _, err := chat.Write(frame); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(chat.String(), `"reasoning_content":"pl"`) != 1 || strings.Count(chat.String(), `"reasoning_content":"an"`) != 1 || !strings.Contains(chat.String(), `"content":"answer"`) {
+		t.Fatalf("chat reasoning stream=%s", chat.Bytes())
+	}
+
+	native := reasoningRequest(t, wire.Responses, `{"model":"route","input":"hi","stream":true}`)
+	caller := reasoningRequest(t, wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"includeThoughts":true}}}`)
+	var gemini bytes.Buffer
+	if _, err := PrepareResponse(native, caller, "route", "").Stream(strings.NewReader(events), 8192, func(frame []byte) error { _, err := gemini.Write(frame); return err }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(gemini.String(), `"thought":true`) != 2 || !strings.Contains(gemini.String(), `"text":"answer"`) {
+		t.Fatalf("gemini reasoning stream=%s", gemini.Bytes())
+	}
+}
+
+func TestChatReasoningEffortNoneSuppressesTranslatedReasoning(t *testing.T) {
+	t.Parallel()
+	native := reasoningRequest(t, wire.Anthropic, `{"model":"route","max_tokens":100,"messages":[{"role":"user","content":"hi"}]}`)
+	caller := reasoningRequest(t, wire.Chat, `{"model":"route","reasoning_effort":"none","messages":[{"role":"user","content":"hi"}]}`)
+	body := []byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[{"type":"thinking","thinking":"plan"},{"type":"text","text":"answer"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":2}}`)
+	completion, err := PrepareResponse(native, caller, "route", "").Project(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := outObject(outObject(outArray(decodedJSON(t, completion.Body)["choices"])[0])["message"])
+	if _, visible := message["reasoning_content"]; visible || message["content"] != "answer" {
+		t.Fatalf("reasoning visible in unary chat message=%v", message)
+	}
+
+	source := "data: " + `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude","usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n" +
+		"data: " + `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"plan"}}` + "\n\n" +
+		"data: " + `{"type":"content_block_stop","index":0}` + "\n\n" +
+		"data: " + `{"type":"content_block_start","index":1,"content_block":{"type":"text","text":"answer"}}` + "\n\n" +
+		"data: " + `{"type":"content_block_stop","index":1}` + "\n\n" +
+		"data: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}` + "\n\n" +
+		"data: " + `{"type":"message_stop"}` + "\n\n"
+	var frames bytes.Buffer
+	if _, err := PrepareResponse(native, caller, "route", "").Stream(strings.NewReader(source), 8192, func(frame []byte) error { _, err := frames.Write(frame); return err }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(frames.Bytes(), []byte("reasoning_content")) || !bytes.Contains(frames.Bytes(), []byte(`"content":"answer"`)) {
+		t.Fatalf("reasoning visibility in chat stream=%s", frames.Bytes())
+	}
+}
+
 func TestNativeOptionalReasoningFieldsDoNotBreakPassThrough(t *testing.T) {
 	t.Parallel()
 	chat := []byte(`{"id":"chatcmpl_native","object":"chat.completion","created":0,"model":"upstream","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"answer","reasoning_content":{"opaque":true}}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)

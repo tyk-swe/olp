@@ -64,12 +64,12 @@ type bedrockStreamParser struct {
 func (p *bedrockStreamParser) apply(kind string, root oif.Value) error {
 	switch kind {
 	case "messageStart":
-		if p.started || valueStr(field(root, "role")) != "assistant" {
+		if p.started || wire.StringValue(wire.Field(root, "role")) != "assistant" {
 			return protocolError("invalid Converse start")
 		}
 		p.started = true
 	case "contentBlockStart":
-		index, ok := valueCount(field(root, "contentBlockIndex"))
+		index, ok := wire.Count(wire.Field(root, "contentBlockIndex"))
 		if !p.started || p.stopped || !ok || p.blocks[index] != nil || len(p.blocks) >= max(1, p.limit/32) {
 			return protocolError("invalid Converse block start")
 		}
@@ -77,7 +77,7 @@ func (p *bedrockStreamParser) apply(kind string, root oif.Value) error {
 	case "contentBlockDelta":
 		return p.applyDelta(root)
 	case "contentBlockStop":
-		index, ok := valueCount(field(root, "contentBlockIndex"))
+		index, ok := wire.Count(wire.Field(root, "contentBlockIndex"))
 		block := p.blocks[index]
 		if !ok || block == nil || p.stopped {
 			return protocolError("invalid Converse block stop")
@@ -90,7 +90,7 @@ func (p *bedrockStreamParser) apply(kind string, root oif.Value) error {
 		p.retained -= block.args.Len()
 		delete(p.blocks, index)
 	case "messageStop":
-		stopReason := valueStr(field(root, "stopReason"))
+		stopReason := wire.StringValue(wire.Field(root, "stopReason"))
 		if !p.started || p.stopped || len(p.blocks) > 0 || stopReason == "" {
 			return protocolError("invalid Converse stop")
 		}
@@ -109,7 +109,7 @@ func (p *bedrockStreamParser) apply(kind string, root oif.Value) error {
 }
 
 func (p *bedrockStreamParser) applyDelta(root oif.Value) error {
-	index, ok := valueCount(field(root, "contentBlockIndex"))
+	index, ok := wire.Count(wire.Field(root, "contentBlockIndex"))
 	if !p.started || p.stopped || !ok {
 		return protocolError("invalid Converse delta")
 	}
@@ -121,18 +121,18 @@ func (p *bedrockStreamParser) applyDelta(root oif.Value) error {
 		block = &contentBlock{}
 		p.blocks[index] = block
 	}
-	delta := field(root, "delta")
+	delta := wire.Field(root, "delta")
 	if delta.Kind() != oif.Object {
 		return nil
 	}
-	call := field(delta, "toolUse")
-	if !presentValue(call) {
+	call := wire.Field(delta, "toolUse")
+	if !wire.Present(call) {
 		return nil
 	}
 	if call.Kind() != oif.Object {
 		return protocolError("expected response object")
 	}
-	part := valueStr(field(call, "input"))
+	part := wire.StringValue(wire.Field(call, "input"))
 	if p.retained+len(part) > p.limit {
 		return wire.ErrEventTooLarge
 	}
@@ -194,7 +194,7 @@ func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, e
 		var accountingErr error
 		if kind == "metadata" && p.stopped && root.Kind() == oif.Object {
 			var observed *wire.Usage
-			observed, accountingErr = bedrockUsageValue(field(root, "usage"))
+			observed, accountingErr = bedrockUsageValue(wire.Field(root, "usage"))
 			if accountingErr == nil {
 				p.c.Usage = observed
 				p.c.UsageComplete = observed != nil

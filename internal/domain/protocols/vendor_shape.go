@@ -10,50 +10,40 @@ import (
 )
 
 func validateProfile(vendor string, family wire.Format, f Object) error {
+	return validateProfileWith(vendor, family, func(field string) bool {
+		return present(f[field])
+	}, func() bool {
+		return textInput(f["input"])
+	})
+}
+
+func validateProfileValue(vendor string, family wire.Format, root oif.Value, defaults Object) error {
+	return validateProfileWith(vendor, family, func(field string) bool {
+		if value, ok := root.Lookup(field); ok {
+			return wire.Present(value)
+		}
+		return present(defaults[field])
+	}, func() bool {
+		if input, ok := root.Lookup("input"); ok {
+			return textInputValue(input)
+		}
+		return textInput(defaults["input"])
+	})
+}
+
+func validateProfileWith(vendor string, family wire.Format, hasField func(string) bool, checkTextInput func() bool) error {
 	operation := family.Operation()
 	if !vendors.Serves(vendor, operation) {
 		return requestError("operation", "Operation is outside the configured vendor contract")
 	}
 	name, shape, _ := vendors.Shape(vendor, operation)
 	for _, field := range shape.Unsupported {
-		if present(f[field]) {
+		if hasField(field) {
 			return requestError(field, name+" cannot represent "+field)
 		}
 	}
-	if shape.TextInput {
-		if !textInput(f["input"]) {
-			return requestError("input", name+" requires text input")
-		}
-	}
-	return nil
-}
-
-func validateProfileValue(vendor string, family wire.Format, root oif.Value, defaults Object) error {
-	operation := family.Operation()
-	if !vendors.Serves(vendor, operation) {
-		return requestError("operation", "Operation is outside the configured vendor contract")
-	}
-	name, shape, _ := vendors.Shape(vendor, operation)
-	for _, f := range shape.Unsupported {
-		if v, ok := root.Lookup(f); ok {
-			if presentValue(v) {
-				return requestError(f, name+" cannot represent "+f)
-			}
-			continue
-		}
-		if present(defaults[f]) {
-			return requestError(f, name+" cannot represent "+f)
-		}
-	}
-	if shape.TextInput {
-		in, ok := root.Lookup("input")
-		if !ok {
-			if !textInput(defaults["input"]) {
-				return requestError("input", name+" requires text input")
-			}
-		} else if !textInputValue(in) {
-			return requestError("input", name+" requires text input")
-		}
+	if shape.TextInput && !checkTextInput() {
+		return requestError("input", name+" requires text input")
 	}
 	return nil
 }
@@ -86,7 +76,7 @@ func refuseRewriteConflicts(shape vendors.RequestShape, r *wire.Request) error {
 	for _, rewrite := range shape.Rewrites {
 		from, _ := root.Lookup(rewrite.From)
 		to, _ := root.Lookup(rewrite.To)
-		if presentValue(from) && presentValue(to) {
+		if wire.Present(from) && wire.Present(to) {
 			return requestError(rewrite.From, "Use only one of "+rewrite.From+" and "+rewrite.To)
 		}
 	}

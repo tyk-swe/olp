@@ -2,90 +2,11 @@ package protocols
 
 import (
 	"bytes"
-	"encoding/json"
 	"math"
-	"strconv"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
-
-func quoteJSONString(s string) string {
-	return string(wire.AppendJSONString(make([]byte, 0, len(s)+2), s))
-}
-
-func valueStr(v oif.Value) string {
-	text, _ := v.Chars()
-	return text
-}
-
-func valueCount(v oif.Value) (int64, bool) {
-	if v.Kind() != oif.Number {
-		return 0, false
-	}
-	raw := v.Raw()
-	if len(raw) == 1 && raw[0] >= '0' && raw[0] <= '9' {
-		return int64(raw[0] - '0'), true
-	}
-	n, err := strconv.ParseInt(raw, 10, 64)
-	return n, err == nil && n >= 0
-}
-
-func valuePosition(v oif.Value) (int, bool) {
-	if v.Kind() != oif.Number {
-		return 0, false
-	}
-	raw := v.Raw()
-	if len(raw) == 1 && raw[0] >= '0' && raw[0] <= '9' {
-		return int(raw[0] - '0'), true
-	}
-	n, err := strconv.Atoi(raw)
-	return n, err == nil && n >= 0
-}
-
-func sseFrameBytes(event, payload string) []byte {
-	hasNewline := strings.IndexByte(payload, '\n') >= 0 || strings.IndexByte(payload, '\r') >= 0
-	if !hasNewline {
-		extra := 8
-		if event != "" {
-			extra += len(event) + 8
-		}
-		out := make([]byte, 0, len(payload)+extra)
-		if event != "" {
-			out = append(out, "event: "...)
-			out = append(out, event...)
-			out = append(out, '\n')
-		}
-		out = append(out, "data: "...)
-		out = append(out, payload...)
-		return append(out, '\n', '\n')
-	}
-	var compact bytes.Buffer
-	compact.Grow(len(payload) + len(event) + 16)
-	if event != "" {
-		compact.WriteString("event: ")
-		compact.WriteString(event)
-		compact.WriteByte('\n')
-	}
-	compact.WriteString("data: ")
-	if json.Compact(&compact, []byte(payload)) != nil {
-		compact.Reset()
-		if event != "" {
-			compact.WriteString("event: ")
-			compact.WriteString(event)
-			compact.WriteByte('\n')
-		}
-		compact.WriteString("data: ")
-		compact.WriteString(strings.ReplaceAll(payload, "\n", " "))
-	}
-	compact.WriteString("\n\n")
-	return compact.Bytes()
-}
-
-func emitSortedObjectBytes(raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool) []byte {
-	return wire.SortedJSON(raw, root, replaceKey, replacement, setIfAbsent, "")
-}
 
 func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool) []byte {
 	extra := len(replacement) + 24
@@ -102,33 +23,29 @@ func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacem
 	dataStart := len(out)
 	out = wire.AppendSortedJSON(out, raw, root, replaceKey, replacement, setIfAbsent, "")
 	if bytes.IndexByte(out[dataStart:], '\n') >= 0 || bytes.IndexByte(out[dataStart:], '\r') >= 0 {
-		return sseFrameBytes(event, string(out[dataStart:]))
+		return wire.SSEFrame(event, string(out[dataStart:]))
 	}
 	return append(out, '\n', '\n')
 }
 
-func spliceFieldBody(raw string, root oif.Value, fieldName, quotedValue string, setIfAbsent bool) []byte {
-	return emitSortedObjectBytes(raw, root, fieldName, quotedValue, setIfAbsent)
-}
-
 func geminiUsageValue(usageVal oif.Value) (*wire.Usage, error) {
-	if !presentValue(usageVal) {
+	if !wire.Present(usageVal) {
 		return nil, nil
 	}
 	if usageVal.Kind() != oif.Object {
 		return nil, protocolError("expected response object")
 	}
 	for _, k := range [...]string{"promptTokenCount", "candidatesTokenCount", "totalTokenCount", "cachedContentTokenCount", "thoughtsTokenCount", "cache_creation_input_tokens"} {
-		if v := field(usageVal, k); presentValue(v) {
-			if _, ok := valueCount(v); !ok {
+		if v := wire.Field(usageVal, k); wire.Present(v) {
+			if _, ok := wire.Count(v); !ok {
 				return nil, protocolError("invalid usage count")
 			}
 		}
 	}
-	i, hasIn := valueCount(field(usageVal, "promptTokenCount"))
-	outVal := field(usageVal, "candidatesTokenCount")
-	o, hasOut := valueCount(outVal)
-	if hasIn && !presentValue(outVal) {
+	i, hasIn := wire.Count(wire.Field(usageVal, "promptTokenCount"))
+	outVal := wire.Field(usageVal, "candidatesTokenCount")
+	o, hasOut := wire.Count(outVal)
+	if hasIn && !wire.Present(outVal) {
 		hasOut = true
 	}
 	if !hasIn || !hasOut {
@@ -138,13 +55,13 @@ func geminiUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 		return nil, protocolError("usage count overflow")
 	}
 	u := &wire.Usage{InputTokens: i, OutputTokens: o, TotalTokens: i + o}
-	if n, ok := valueCount(field(usageVal, "cachedContentTokenCount")); ok {
+	if n, ok := wire.Count(wire.Field(usageVal, "cachedContentTokenCount")); ok {
 		if n > i {
 			return nil, protocolError("cachedContentTokenCount exceeds promptTokenCount")
 		}
 		u.CachedInputTokens = &n
 	}
-	if n, ok := valueCount(field(usageVal, "thoughtsTokenCount")); ok {
+	if n, ok := wire.Count(wire.Field(usageVal, "thoughtsTokenCount")); ok {
 		u.ReasoningTokens = &n
 		if n > math.MaxInt64-u.InputTokens-u.OutputTokens {
 			return nil, protocolError("usage count overflow")
@@ -152,15 +69,15 @@ func geminiUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 		u.OutputTokens += n
 		u.TotalTokens = u.InputTokens + u.OutputTokens
 	}
-	if n, ok := valueCount(field(usageVal, "totalTokenCount")); ok {
+	if n, ok := wire.Count(wire.Field(usageVal, "totalTokenCount")); ok {
 		u.TotalTokens = n
 	}
-	if tool := field(usageVal, "toolUsePromptTokenCount"); presentValue(tool) {
-		n, ok := valueCount(tool)
+	if tool := wire.Field(usageVal, "toolUsePromptTokenCount"); wire.Present(tool) {
+		n, ok := wire.Count(tool)
 		if !ok {
 			return nil, protocolError("invalid usage count")
 		}
-		if err := addGeminiToolInput(u, n, presentValue(field(usageVal, "totalTokenCount"))); err != nil {
+		if err := addGeminiToolInput(u, n, wire.Present(wire.Field(usageVal, "totalTokenCount"))); err != nil {
 			return nil, err
 		}
 	}
@@ -181,8 +98,8 @@ func geminiUsageDetailsValue(u *wire.Usage, usageVal oif.Value) error {
 		{"responseTokensDetails", &u.AudioOutputTokens, &u.ImageOutputTokens},
 	}
 	for _, slot := range details {
-		arrVal := field(usageVal, slot.name)
-		if !presentValue(arrVal) {
+		arrVal := wire.Field(usageVal, slot.name)
+		if !wire.Present(arrVal) {
 			continue
 		}
 		if arrVal.Kind() != oif.Array {
@@ -194,10 +111,10 @@ func geminiUsageDetailsValue(u *wire.Usage, usageVal oif.Value) error {
 			if entry.Kind() != oif.Object {
 				return protocolError("invalid usage modality detail")
 			}
-			countVal := field(entry, "tokenCount")
+			countVal := wire.Field(entry, "tokenCount")
 			var tokenCount int64
-			if presentValue(countVal) {
-				n, ok := valueCount(countVal)
+			if wire.Present(countVal) {
+				n, ok := wire.Count(countVal)
 				if !ok {
 					if countVal.Kind() == oif.Number {
 						return protocolError("invalid usage count")
@@ -206,11 +123,11 @@ func geminiUsageDetailsValue(u *wire.Usage, usageVal oif.Value) error {
 				}
 				tokenCount = n
 			}
-			modVal := field(entry, "modality")
-			if presentValue(modVal) && modVal.Kind() != oif.String {
+			modVal := wire.Field(entry, "modality")
+			if wire.Present(modVal) && modVal.Kind() != oif.String {
 				return protocolError("invalid usage modality detail")
 			}
-			switch valueStr(modVal) {
+			switch wire.StringValue(modVal) {
 			case "AUDIO":
 				if tokenCount > math.MaxInt64-audio {
 					return protocolError("usage count overflow")
@@ -236,7 +153,7 @@ func geminiUsageDetailsValue(u *wire.Usage, usageVal oif.Value) error {
 }
 
 func geminiGroundingQueriesValue(candidates oif.Value) (int64, error) {
-	if !presentValue(candidates) {
+	if !wire.Present(candidates) {
 		return 0, nil
 	}
 	if candidates.Kind() != oif.Array {
@@ -248,15 +165,15 @@ func geminiGroundingQueriesValue(candidates oif.Value) (int64, error) {
 		if cand.Kind() != oif.Object {
 			return 0, protocolError("invalid candidates")
 		}
-		gm := field(cand, "groundingMetadata")
-		if !presentValue(gm) {
+		gm := wire.Field(cand, "groundingMetadata")
+		if !wire.Present(gm) {
 			continue
 		}
 		if gm.Kind() != oif.Object {
 			return 0, protocolError("invalid candidates")
 		}
-		q := field(gm, "webSearchQueries")
-		if !presentValue(q) {
+		q := wire.Field(gm, "webSearchQueries")
+		if !wire.Present(q) {
 			continue
 		}
 		if q.Kind() != oif.Array {
@@ -268,93 +185,18 @@ func geminiGroundingQueriesValue(candidates oif.Value) (int64, error) {
 }
 
 func bedrockUsageValue(u oif.Value) (*wire.Usage, error) {
-	if !presentValue(u) {
+	if !wire.Present(u) {
 		return nil, nil
 	}
 	if u.Kind() != oif.Object {
 		return nil, protocolError("expected response object")
 	}
-	in, hasIn := valueCount(field(u, "inputTokens"))
-	out, hasOut := valueCount(field(u, "outputTokens"))
-	if !hasIn || !hasOut {
+	obs, err := observedBedrockUsage(u, converseUsageNames, false, false)
+	if err != nil {
+		return nil, err
+	}
+	if !obs.InputPresent || !obs.OutputPresent {
 		return nil, protocolError("invalid Bedrock usage")
 	}
-	usage := &wire.Usage{InputTokens: in, OutputTokens: out}
-	opt := func(key string) (*int64, error) {
-		v := field(u, key)
-		if !presentValue(v) {
-			return nil, nil
-		}
-		n, ok := valueCount(v)
-		if !ok {
-			return nil, protocolError("invalid Bedrock cache usage")
-		}
-		return &n, nil
-	}
-	var err error
-	if usage.CachedInputTokens, err = opt("cacheReadInputTokens"); err != nil {
-		return nil, err
-	}
-	if usage.CacheWriteInputTokens, err = opt("cacheWriteInputTokens"); err != nil {
-		return nil, err
-	}
-	if details := field(u, "cacheDetails"); presentValue(details) {
-		if details.Kind() != oif.Array {
-			return nil, protocolError("invalid Bedrock cache details")
-		}
-		seen5m, seen1h := false, false
-		for i := range details.Len() {
-			entry := details.Elem(i)
-			if entry.Kind() != oif.Object {
-				return nil, protocolError("invalid Bedrock cache detail")
-			}
-			ttl := valueStr(field(entry, "ttl"))
-			if ttl != "5m" && ttl != "1h" {
-				return nil, protocolError("unknown Bedrock cache TTL")
-			}
-			if (ttl == "5m" && seen5m) || (ttl == "1h" && seen1h) {
-				return nil, protocolError("duplicate Bedrock cache TTL")
-			}
-			n, ok := valueCount(field(entry, "inputTokens"))
-			if !ok {
-				return nil, protocolError("invalid Bedrock cache usage")
-			}
-			if ttl == "5m" {
-				seen5m = true
-				usage.CacheWrite5MInputTokens = &n
-			} else {
-				seen1h = true
-				usage.CacheWrite1HInputTokens = &n
-			}
-		}
-	}
-	val := func(v *int64) int64 {
-		if v == nil {
-			return 0
-		}
-		return *v
-	}
-	short, long := val(usage.CacheWrite5MInputTokens), val(usage.CacheWrite1HInputTokens)
-	if short > math.MaxInt64-long {
-		return nil, protocolError("Bedrock cache write detail exceeds total")
-	}
-	if usage.CacheWriteInputTokens == nil && (usage.CacheWrite5MInputTokens != nil || usage.CacheWrite1HInputTokens != nil) {
-		return nil, protocolError("Bedrock cache write detail without total")
-	}
-	if short+long > val(usage.CacheWriteInputTokens) {
-		return nil, protocolError("Bedrock cache write detail exceeds total")
-	}
-	read, write := val(usage.CachedInputTokens), val(usage.CacheWriteInputTokens)
-	if read > math.MaxInt64-in || write > math.MaxInt64-in-read {
-		return nil, protocolError("usage count overflow")
-	}
-	usage.InputTokens = in + read + write
-	if n, ok := valueCount(field(u, "totalTokens")); ok {
-		usage.TotalTokens = n
-	} else if out > math.MaxInt64-usage.InputTokens {
-		return nil, protocolError("usage count overflow")
-	} else {
-		usage.TotalTokens = usage.InputTokens + out
-	}
-	return usage, nil
+	return obs.Value, nil
 }

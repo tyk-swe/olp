@@ -12,8 +12,6 @@ import (
 
 var contracts = buildContracts()
 
-func field(v oif.Value, name string) oif.Value { out, _ := v.Lookup(name); return out }
-
 func buildContracts() *oif.Registry {
 	families := []wire.Format{wire.Completions, wire.Chat, wire.Responses, wire.Anthropic, wire.Gemini, wire.Bedrock, wire.InputTokens, wire.AnthropicCount, wire.GeminiCount, wire.BedrockCount, wire.Embeddings, wire.GeminiEmbeddings, wire.GeminiEmbeddingsBatch, wire.VertexEmbeddings, wire.BedrockEmbeddings, wire.Rerank, wire.BedrockRerank, wire.Moderation, wire.MistralFIM, wire.CohereChat}
 	operations := []oif.Operation{}
@@ -37,7 +35,7 @@ func buildContracts() *oif.Registry {
 		if family == wire.Chat || family == wire.Completions {
 			binding.IdentityRules = append(binding.IdentityRules,
 				oif.IdentityRule{Pointer: "/stream_options", Origin: oif.TransportOption, Kind: oif.Object, Validate: func(before, after oif.Value) bool {
-					return (before.Kind() == oif.Absent || before.Kind() == oif.Null) && len(after.Members()) == 1 && field(after, "include_usage").Raw() == "true"
+					return (before.Kind() == oif.Absent || before.Kind() == oif.Null) && len(after.Members()) == 1 && wire.Field(after, "include_usage").Raw() == "true"
 				}},
 				oif.IdentityRule{Pointer: "/stream_options/include_usage", Origin: oif.TransportOption, Kind: oif.Boolean, Validate: func(_, after oif.Value) bool { return after.Raw() == "true" }})
 		}

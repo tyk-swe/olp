@@ -221,33 +221,47 @@ func TestTranslatedResponsesAllowEmptyUnsignedReasoning(t *testing.T) {
 }
 
 func TestTranslatedResponsesRefuseOpaqueReasoning(t *testing.T) {
+	targets := []wire.Format{wire.Anthropic, wire.Chat, wire.Gemini}
+	for _, encrypted := range []string{`"opaque-native-state"`, `null`} {
+		reasoning := `{"type":"reasoning","encrypted_content":` + encrypted + `,"summary":[{"type":"summary_text","text":"public plan"}]}`
+		body := `{"id":"opaque","status":"completed","output":[` + reasoning + `],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+		for _, target := range targets {
+			decoded, err := Decode(wire.Responses, target, []byte(body), "route", "")
+			if err != nil {
+				t.Fatalf("%s encrypted reasoning refused: %v", target, err)
+			}
+			if bytes.Contains(decoded.Body, []byte("opaque-native-state")) {
+				t.Fatalf("%s encrypted reasoning leaked: %s", target, decoded.Body)
+			}
+			if target == wire.Chat && !bytes.Contains(decoded.Body, []byte(`"reasoning_content":"public plan"`)) {
+				t.Fatalf("visible summary missing: %s", decoded.Body)
+			}
+			stream := "data: " + `{"type":"response.completed","response":` + body + `}` + "\n\n"
+			var frames bytes.Buffer
+			if _, err := Stream(wire.Responses, target, strings.NewReader(stream), 8192, "route", func(frame []byte) error { _, err := frames.Write(frame); return err }); err != nil {
+				t.Fatalf("%s encrypted stream refused: %v", target, err)
+			}
+			if bytes.Contains(frames.Bytes(), []byte("opaque-native-state")) {
+				t.Fatalf("%s encrypted stream leaked: %s", target, frames.Bytes())
+			}
+		}
+	}
 	for _, reasoning := range []string{
-		`{"type":"reasoning","encrypted_content":"opaque-native-state"}`,
 		`{"type":"reasoning","summary":{"text":"invalid summary"}}`,
+		`{"type":"reasoning","content":[{"type":"reasoning_text","text":"valid","extra":true}]}`,
+		`{"type":"reasoning","encrypted_content":{"opaque":true}}`,
 	} {
-		for _, target := range []wire.Format{wire.Anthropic, wire.Chat} {
+		for _, target := range targets {
 			body := `{"id":"opaque","status":"completed","output":[` + reasoning + `],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 			if _, err := Decode(wire.Responses, target, []byte(body), "route", ""); err == nil {
-				t.Fatal("opaque reasoning silently disappeared", target)
+				t.Fatal("malformed reasoning silently disappeared", target)
 			}
 			stream := "data: " + `{"type":"response.completed","response":` + body + `}` + "\n\n"
 			if _, err := AggregateTranslatedResponses(target, strings.NewReader(stream), 8192, "route", nil); err == nil {
-				t.Fatal("aggregated opaque reasoning silently disappeared", target)
+				t.Fatal("aggregated malformed reasoning silently disappeared", target)
 			}
-			var frames bytes.Buffer
-			if _, err := Stream(wire.Responses, target, strings.NewReader(stream), 8192, "route", func(frame []byte) error { _, err := frames.Write(frame); return err }); err == nil || bytes.Contains(frames.Bytes(), []byte("[DONE]")) {
-				t.Fatal("streamed opaque reasoning silently disappeared", target)
-			}
-			for _, event := range []string{"response.output_item.added", "response.output_item.done"} {
-				t.Run(string(target)+"/"+event, func(t *testing.T) {
-					source := `data: {"type":"response.created","response":{"id":"opaque","status":"in_progress","output":[]}}` + "\n\ndata: " + `{"type":"` + event + `","output_index":0,"item":` + reasoning + `}` + "\n\ndata: " + `{"type":"response.completed","response":{"id":"opaque","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}` + "\n\n"
-					if _, err := AggregateTranslatedResponses(target, strings.NewReader(source), 8192, "route", nil); err == nil {
-						t.Fatal("aggregated opaque item silently disappeared")
-					}
-					if _, err := Stream(wire.Responses, target, strings.NewReader(source), 8192, "route", func([]byte) error { return nil }); err == nil {
-						t.Fatal("streamed opaque item silently disappeared")
-					}
-				})
+			if _, err := Stream(wire.Responses, target, strings.NewReader(stream), 8192, "route", func([]byte) error { return nil }); err == nil {
+				t.Fatal("streamed malformed reasoning silently disappeared", target)
 			}
 		}
 	}
@@ -258,10 +272,17 @@ func TestOpaqueResponsesReasoningDoesNotEmitVisibleSummaryBeforeRefusal(t *testi
 	source := `data: {"type":"response.created","response":{"id":"opaque","status":"in_progress","output":[]}}` + "\n\n" +
 		`data: {"type":"response.output_item.added","output_index":0,"item":` + mixed + `}` + "\n\n" +
 		`data: {"type":"response.completed","response":{"id":"opaque","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}` + "\n\n"
-	var frames bytes.Buffer
-	_, err := Stream(wire.Responses, wire.Chat, strings.NewReader(source), 8192, "route", func(frame []byte) error { _, err := frames.Write(frame); return err })
-	if err == nil || bytes.Contains(frames.Bytes(), []byte("reasoning_content")) {
-		t.Fatal("opaque reasoning emitted visible summary before refusal")
+	for _, target := range []wire.Format{wire.Chat, wire.Anthropic, wire.Gemini} {
+		var frames bytes.Buffer
+		if _, err := Stream(wire.Responses, target, strings.NewReader(source), 8192, "route", func(frame []byte) error { _, err := frames.Write(frame); return err }); err != nil {
+			t.Fatalf("%s encrypted reasoning refused: %v", target, err)
+		}
+		if bytes.Contains(frames.Bytes(), []byte("opaque-native-state")) {
+			t.Fatalf("%s encrypted reasoning leaked: %s", target, frames.Bytes())
+		}
+		if target == wire.Chat && !bytes.Contains(frames.Bytes(), []byte(`"reasoning_content":"public plan"`)) {
+			t.Fatalf("visible summary missing from Chat stream: %s", frames.Bytes())
+		}
 	}
 }
 

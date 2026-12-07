@@ -48,21 +48,21 @@ func MeaningfulFrame(family wire.Format, frame []byte) bool {
 func meaningfulObject(family wire.Format, root oif.Value) bool {
 	switch family.Surface() {
 	case "anthropic":
-		delta := field(root, "delta")
-		block := field(root, "content_block")
-		return valueStr(field(delta, "text")) != "" ||
-			valueStr(field(delta, "partial_json")) != "" ||
-			valueStr(field(block, "text")) != "" ||
-			valueStr(field(block, "type")) == "tool_use"
+		delta := wire.Field(root, "delta")
+		block := wire.Field(root, "content_block")
+		return wire.StringValue(wire.Field(delta, "text")) != "" ||
+			wire.StringValue(wire.Field(delta, "partial_json")) != "" ||
+			wire.StringValue(wire.Field(block, "text")) != "" ||
+			wire.StringValue(wire.Field(block, "type")) == "tool_use"
 	case "gemini":
-		candidates := field(root, "candidates")
+		candidates := wire.Field(root, "candidates")
 		for i := range candidates.Len() {
-			content := field(candidates.Elem(i), "content")
-			parts := field(content, "parts")
+			content := wire.Field(candidates.Elem(i), "content")
+			parts := wire.Field(content, "parts")
 			for j := range parts.Len() {
 				part := parts.Elem(j)
-				if field(part, "thought").Raw() != "true" &&
-					(valueStr(field(part, "text")) != "" || presentValue(field(part, "functionCall"))) {
+				if wire.Field(part, "thought").Raw() != "true" &&
+					(wire.StringValue(wire.Field(part, "text")) != "" || wire.Present(wire.Field(part, "functionCall"))) {
 					return true
 				}
 			}
@@ -70,21 +70,21 @@ func meaningfulObject(family wire.Format, root oif.Value) bool {
 		return false
 	default:
 		if family == wire.Responses {
-			if valueStr(field(root, "delta")) != "" {
+			if wire.StringValue(wire.Field(root, "delta")) != "" {
 				return true
 			}
-			return valueStr(field(field(root, "item"), "type")) == "function_call"
+			return wire.StringValue(wire.Field(wire.Field(root, "item"), "type")) == "function_call"
 		}
-		choices := field(root, "choices")
+		choices := wire.Field(root, "choices")
 		for i := range choices.Len() {
 			choice := choices.Elem(i)
-			if family == wire.Completions && valueStr(field(choice, "text")) != "" {
+			if family == wire.Completions && wire.StringValue(wire.Field(choice, "text")) != "" {
 				return true
 			}
-			delta := field(choice, "delta")
-			if valueStr(field(delta, "content")) != "" ||
-				valueStr(field(delta, "refusal")) != "" ||
-				field(delta, "tool_calls").Len() > 0 {
+			delta := wire.Field(choice, "delta")
+			if wire.StringValue(wire.Field(delta, "content")) != "" ||
+				wire.StringValue(wire.Field(delta, "refusal")) != "" ||
+				wire.Field(delta, "tool_calls").Len() > 0 {
 				return true
 			}
 		}

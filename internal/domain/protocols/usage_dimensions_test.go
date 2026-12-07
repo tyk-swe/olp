@@ -18,7 +18,7 @@ func TestGeminiUsageModalityAndGrounding(t *testing.T) {
 			"promptTokensDetails":[{"modality":"TEXT","tokenCount":30},{"modality":"AUDIO","tokenCount":7},{"modality":"IMAGE","tokenCount":2},{"modality":"VIDEO","tokenCount":1}],
 			"cacheTokensDetails":[{"modality":"AUDIO","tokenCount":3},{"modality":"VIDEO","tokenCount":2}],
 			"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":4},{"modality":"IMAGE","tokenCount":1}]}}`
-	c, err := decodeGemini([]byte(body), "gemini", false)
+	c, err := Decode(wire.Gemini, wire.Gemini, []byte(body), "gemini", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestGeminiUsageModalityAndGrounding(t *testing.T) {
 	overflow := `{"candidates":[{"index":0,"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],
 		"usageMetadata":{"promptTokenCount":40,"candidatesTokenCount":10,"totalTokenCount":50,
 			"promptTokensDetails":[{"modality":"IMAGE","tokenCount":9223372036854775807},{"modality":"VIDEO","tokenCount":1}]}}`
-	if _, err := decodeGemini([]byte(overflow), "gemini", false); err == nil {
+	if _, err := Decode(wire.Gemini, wire.Gemini, []byte(overflow), "gemini", ""); err == nil {
 		t.Fatal("overflowing image detail decoded without an error")
 	}
 }

@@ -57,7 +57,7 @@ func observeResponseValueUsage(root oif.Value) (ResponseUsageObservation, error)
 
 func ObserveResponseEventUsage(event oif.Event) (ResponseUsageObservation, bool, error) {
 	root := event.Source().Root()
-	kind, _ := valueString(root, "type")
+	kind, _ := wire.FieldString(root, "type")
 	observed, err := observeResponseEventValue(event.Name(), root, kind)
 	if err != nil {
 		return ResponseUsageObservation{}, observed.lifecycle, err
@@ -203,7 +203,7 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 			return nil, upstream
 		}
 	}
-	if kind, ok := valueString(root, "object"); ok && kind != "chat.completion" {
+	if kind, ok := wire.FieldString(root, "object"); ok && kind != "chat.completion" {
 		return nil, &wire.ProtocolError{Detail: "unexpected object " + kind}
 	}
 	choices, _ := root.Lookup("choices")
@@ -211,10 +211,10 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 		return nil, &wire.ProtocolError{Detail: "chat completion has no choices"}
 	}
 	c := &wire.Completion{Native: source}
-	if id, ok := valueString(root, "id"); ok {
+	if id, ok := wire.FieldString(root, "id"); ok {
 		c.UpstreamID = strings.Clone(id)
 	}
-	if model, ok := valueString(root, "model"); ok {
+	if model, ok := wire.FieldString(root, "model"); ok {
 		c.ProviderModel = strings.Clone(model)
 	}
 	if err := decodeChatChoices(c, choices); err != nil {
@@ -224,7 +224,7 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 	if c.Usage, err = chatUsageValue(usageVal, target == wire.Completions); err != nil {
 		return nil, err
 	}
-	c.Body = spliceModelBody(doc.Raw(), root, quoteJSON(route), true)
+	c.Body = wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, "")
 	return c, nil
 }
 
@@ -237,7 +237,7 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 		if choice.Kind() != oif.Object {
 			return &wire.ProtocolError{Detail: "choice is not an object"}
 		}
-		index, ok := fieldInt64(choice, "index")
+		index, ok := wire.FieldCount(choice, "index")
 		if !ok {
 			return &wire.ProtocolError{Detail: "choice index must be a unique non-negative integer"}
 		}
@@ -255,7 +255,7 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 			}
 			seen[index] = true
 		}
-		finish, ok := valueString(choice, "finish_reason")
+		finish, ok := wire.FieldString(choice, "finish_reason")
 		if !ok || finish == "" {
 			return &wire.ProtocolError{Detail: "choice has no terminal finish reason"}
 		}
@@ -263,7 +263,7 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 		if !ok || message.Kind() != oif.Object {
 			return &wire.ProtocolError{Detail: "choice message is not an object"}
 		}
-		if role, _ := valueString(message, "role"); role != "assistant" {
+		if role, _ := wire.FieldString(message, "role"); role != "assistant" {
 			return &wire.ProtocolError{Detail: "choice message role is not assistant"}
 		}
 		contentVal, hasContent := message.Lookup("content")
@@ -285,7 +285,7 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 		if i == 0 {
 			c.FinishReason = strings.Clone(finish)
 			c.OutputText = content
-			c.ReasoningText, _ = valueString(message, "reasoning_content")
+			c.ReasoningText, _ = wire.FieldString(message, "reasoning_content")
 			c.Refusal = refusal
 		}
 		if calls, present := message.Lookup("tool_calls"); present && calls.Kind() != oif.Null {
@@ -308,14 +308,14 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 
 func chatToolCallValue(call oif.Value) wire.ToolCall {
 	var tc wire.ToolCall
-	if id, ok := valueString(call, "id"); ok {
+	if id, ok := wire.FieldString(call, "id"); ok {
 		tc.ID = strings.Clone(id)
 	}
 	if function, present := call.Lookup("function"); present && function.Kind() == oif.Object {
-		if name, ok := valueString(function, "name"); ok {
+		if name, ok := wire.FieldString(function, "name"); ok {
 			tc.Name = strings.Clone(name)
 		}
-		if args, ok := valueString(function, "arguments"); ok {
+		if args, ok := wire.FieldString(function, "arguments"); ok {
 			tc.Arguments = strings.Clone(args)
 		}
 	}
