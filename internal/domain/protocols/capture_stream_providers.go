@@ -50,22 +50,22 @@ func captureRefusalKey(idx int, id string) string {
 }
 
 func (s *CaptureStream) completions(root oif.Value) {
-	if presentValue(field(root, "error")) {
+	if wire.Present(wire.Field(root, "error")) {
 		s.invalid = true
 	}
-	choices := field(root, "choices")
-	if presentValue(choices) && choices.Kind() != oif.Array {
+	choices := wire.Field(root, "choices")
+	if wire.Present(choices) && choices.Kind() != oif.Array {
 		s.invalid = true
 		return
 	}
 	for i := range choices.Len() {
 		choice := choices.Elem(i)
-		idx, id, ok := captureValueIndex(field(choice, "index"))
+		idx, id, ok := captureValueIndex(wire.Field(choice, "index"))
 		if !ok {
 			s.invalid = true
 			return
 		}
-		text := s.captureText(field(choice, "text"))
+		text := s.captureText(wire.Field(choice, "text"))
 		if s.groups[id] && text != "" {
 			s.invalid = true
 		}
@@ -75,7 +75,7 @@ func (s *CaptureStream) completions(root oif.Value) {
 		if text != "" {
 			s.add(captureTextKey(idx, id), text, false, false)
 		}
-		if reason := s.captureText(field(choice, "finish_reason")); reason != "" {
+		if reason := s.captureText(wire.Field(choice, "finish_reason")); reason != "" {
 			if !captureCompleteReason(wire.Completions, reason) {
 				s.invalid = true
 			}
@@ -86,17 +86,17 @@ func (s *CaptureStream) completions(root oif.Value) {
 }
 
 func (s *CaptureStream) chat(root oif.Value) {
-	if presentValue(field(root, "error")) {
+	if wire.Present(wire.Field(root, "error")) {
 		s.invalid = true
 	}
-	choices := field(root, "choices")
-	if presentValue(choices) && choices.Kind() != oif.Array {
+	choices := wire.Field(root, "choices")
+	if wire.Present(choices) && choices.Kind() != oif.Array {
 		s.invalid = true
 		return
 	}
 	for i := range choices.Len() {
 		choice := choices.Elem(i)
-		idx, id, ok := captureValueIndex(field(choice, "index"))
+		idx, id, ok := captureValueIndex(wire.Field(choice, "index"))
 		if !ok {
 			s.invalid = true
 			return
@@ -104,14 +104,14 @@ func (s *CaptureStream) chat(root oif.Value) {
 		if _, exists := s.groups[id]; !exists {
 			s.setGroup(id, false)
 		}
-		delta := s.captureObject(field(choice, "delta"))
-		if s.output && (presentValue(field(delta, "audio")) || presentValue(field(delta, "images"))) {
+		delta := s.captureObject(wire.Field(choice, "delta"))
+		if s.output && (wire.Present(wire.Field(delta, "audio")) || wire.Present(wire.Field(delta, "images"))) {
 			s.invalid = true
 		}
-		content := s.captureText(field(delta, "content"))
-		refusal := s.captureText(field(delta, "refusal"))
-		calls := field(delta, "tool_calls")
-		if presentValue(calls) && calls.Kind() != oif.Array {
+		content := s.captureText(wire.Field(delta, "content"))
+		refusal := s.captureText(wire.Field(delta, "refusal"))
+		calls := wire.Field(delta, "tool_calls")
+		if wire.Present(calls) && calls.Kind() != oif.Array {
 			s.invalid = true
 		}
 		if s.groups[id] && (content != "" || refusal != "" || calls.Len() > 0) {
@@ -125,17 +125,17 @@ func (s *CaptureStream) chat(root oif.Value) {
 		}
 		for j := range calls.Len() {
 			call := calls.Elem(j)
-			_, callIndex, valid := captureValueIndex(field(call, "index"))
+			_, callIndex, valid := captureValueIndex(wire.Field(call, "index"))
 			if !valid {
 				s.invalid = true
 				continue
 			}
-			s.chatTool(id+"/"+callIndex, s.captureObject(field(call, "function")))
+			s.chatTool(id+"/"+callIndex, s.captureObject(wire.Field(call, "function")))
 		}
-		if function := s.captureObject(field(delta, "function_call")); function.Kind() == oif.Object {
+		if function := s.captureObject(wire.Field(delta, "function_call")); function.Kind() == oif.Object {
 			s.chatTool(id+"/legacy", function)
 		}
-		if finish := field(choice, "finish_reason"); presentValue(finish) {
+		if finish := wire.Field(choice, "finish_reason"); wire.Present(finish) {
 			reason := s.captureText(finish)
 			if reason != "stop" && reason != "tool_calls" && reason != "function_call" {
 				s.invalid = true
@@ -155,7 +155,7 @@ func (s *CaptureStream) chat(root oif.Value) {
 }
 
 func (s *CaptureStream) chatTool(id string, function oif.Value) {
-	s.tool(id, s.captureText(field(function, "name")), s.captureText(field(function, "arguments")), false, false)
+	s.tool(id, s.captureText(wire.Field(function, "name")), s.captureText(wire.Field(function, "arguments")), false, false)
 }
 
 func (s *CaptureStream) responseItem(item oif.Value, done bool) {
@@ -163,29 +163,29 @@ func (s *CaptureStream) responseItem(item oif.Value, done bool) {
 		s.invalid = true
 		return
 	}
-	id := s.captureText(field(item, "id"))
+	id := s.captureText(wire.Field(item, "id"))
 	if id == "" {
 		s.invalid = true
 		return
 	}
-	switch s.captureText(field(item, "type")) {
+	switch s.captureText(wire.Field(item, "type")) {
 	case "function_call":
-		s.tool(id, s.captureText(field(item, "name")), s.captureText(field(item, "arguments")), true, done)
+		s.tool(id, s.captureText(wire.Field(item, "name")), s.captureText(wire.Field(item, "arguments")), true, done)
 	case "message":
 		if done {
-			content := field(item, "content")
-			if presentValue(content) && content.Kind() != oif.Array {
+			content := wire.Field(item, "content")
+			if wire.Present(content) && content.Kind() != oif.Array {
 				s.invalid = true
 				return
 			}
 			for i := range content.Len() {
 				p := s.captureObject(content.Elem(i))
 				key := id + "/" + strconv.Itoa(i)
-				switch s.captureText(field(p, "type")) {
+				switch s.captureText(wire.Field(p, "type")) {
 				case "output_text":
-					s.add(key, s.captureText(field(p, "text")), false, true)
+					s.add(key, s.captureText(wire.Field(p, "text")), false, true)
 				case "refusal":
-					s.add(key, s.captureText(field(p, "refusal")), false, true)
+					s.add(key, s.captureText(wire.Field(p, "refusal")), false, true)
 				default:
 					s.invalid = true
 				}
@@ -199,27 +199,27 @@ func (s *CaptureStream) responseItem(item oif.Value, done bool) {
 }
 
 func (s *CaptureStream) responses(root oif.Value) {
-	typ := s.captureText(field(root, "type"))
-	id := s.captureText(field(root, "item_id"))
+	typ := s.captureText(wire.Field(root, "type"))
+	id := s.captureText(wire.Field(root, "item_id"))
 	switch typ {
 	case "response.output_text.delta", "response.refusal.delta":
-		_, ix, ok := captureValueIndex(field(root, "content_index"))
+		_, ix, ok := captureValueIndex(wire.Field(root, "content_index"))
 		if id == "" || !ok {
 			s.invalid = true
 			return
 		}
-		if delta := s.captureText(field(root, "delta")); delta != "" {
+		if delta := s.captureText(wire.Field(root, "delta")); delta != "" {
 			s.add(id+"/"+ix, delta, false, false)
 		}
 	case "response.output_text.done", "response.refusal.done":
-		_, ix, ok := captureValueIndex(field(root, "content_index"))
+		_, ix, ok := captureValueIndex(wire.Field(root, "content_index"))
 		if id == "" || !ok {
 			s.invalid = true
 			return
 		}
-		value := s.captureText(field(root, "text"))
+		value := s.captureText(wire.Field(root, "text"))
 		if typ == "response.refusal.done" {
-			value = s.captureText(field(root, "refusal"))
+			value = s.captureText(wire.Field(root, "refusal"))
 		}
 		key := id + "/" + ix
 		s.add(key, value, false, true)
@@ -229,31 +229,31 @@ func (s *CaptureStream) responses(root oif.Value) {
 			s.invalid = true
 			return
 		}
-		s.tool(id, "", s.captureText(field(root, "delta")), false, false)
+		s.tool(id, "", s.captureText(wire.Field(root, "delta")), false, false)
 	case "response.function_call_arguments.done":
 		if id == "" {
 			s.invalid = true
 			return
 		}
-		s.tool(id, "", s.captureText(field(root, "arguments")), true, true)
+		s.tool(id, "", s.captureText(wire.Field(root, "arguments")), true, true)
 	case "response.output_item.added":
-		s.responseItem(field(root, "item"), false)
+		s.responseItem(wire.Field(root, "item"), false)
 	case "response.output_item.done":
-		s.responseItem(field(root, "item"), true)
+		s.responseItem(wire.Field(root, "item"), true)
 	case "response.completed":
-		r := field(root, "response")
+		r := wire.Field(root, "response")
 		if r.Kind() != oif.Object {
 			s.invalid = true
 			return
 		}
 		status, explicit := r.Lookup("status")
 		state := s.captureText(status)
-		if explicit && (!presentValue(status) || (state != "" && state != "completed")) {
+		if explicit && (!wire.Present(status) || (state != "" && state != "completed")) {
 			s.invalid = true
 			return
 		}
-		output := field(r, "output")
-		if presentValue(output) && output.Kind() != oif.Array {
+		output := wire.Field(r, "output")
+		if wire.Present(output) && output.Kind() != oif.Array {
 			s.invalid = true
 			return
 		}
@@ -263,15 +263,15 @@ func (s *CaptureStream) responses(root oif.Value) {
 		s.terminal = true
 	case "error", "response.failed", "response.incomplete":
 		s.invalid = true
-	case "response.created", "response.queued", "response.in_progress", "response.content_part.added", "response.content_part.done", "response.output_text.annotation.added", "response.reasoning_summary_part.added", "response.reasoning_summary_part.done", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done":
+	case "response.created", "response.queued", "response.in_progress", "response.content_part.added", "response.content_part.done", "response.output_text.annotation.added", "response.reasoning_summary_part.added", "response.reasoning_summary_part.done", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done", "response.reasoning_text.delta", "response.reasoning_text.done":
 	default:
 		s.invalid = true
 	}
 }
 
 func (s *CaptureStream) anthropic(root oif.Value) {
-	typ := s.captureText(field(root, "type"))
-	_, id, hasID := captureValueIndex(field(root, "index"))
+	typ := s.captureText(wire.Field(root, "type"))
+	_, id, hasID := captureValueIndex(wire.Field(root, "index"))
 	switch typ {
 	case "content_block_start":
 		if !hasID {
@@ -279,15 +279,15 @@ func (s *CaptureStream) anthropic(root oif.Value) {
 			return
 		}
 		s.setGroup(id, false)
-		b := s.captureObject(field(root, "content_block"))
-		switch s.captureText(field(b, "type")) {
+		b := s.captureObject(wire.Field(root, "content_block"))
+		switch s.captureText(wire.Field(b, "type")) {
 		case "text":
-			if text := s.captureText(field(b, "text")); text != "" {
+			if text := s.captureText(wire.Field(b, "text")); text != "" {
 				s.add(id, text, false, false)
 			}
 		case "tool_use":
 			args := ""
-			if input := field(b, "input"); s.tools && presentValue(input) {
+			if input := wire.Field(b, "input"); s.tools && wire.Present(input) {
 				if input.Kind() != oif.Object {
 					s.invalid = true
 					return
@@ -296,7 +296,7 @@ func (s *CaptureStream) anthropic(root oif.Value) {
 					args = input.Raw()
 				}
 			}
-			s.tool(id, s.captureText(field(b, "name")), args, false, false)
+			s.tool(id, s.captureText(wire.Field(b, "name")), args, false, false)
 		case "thinking", "redacted_thinking":
 		default:
 			s.invalid = true
@@ -306,14 +306,14 @@ func (s *CaptureStream) anthropic(root oif.Value) {
 			s.invalid = true
 			return
 		}
-		d := s.captureObject(field(root, "delta"))
-		switch s.captureText(field(d, "type")) {
+		d := s.captureObject(wire.Field(root, "delta"))
+		switch s.captureText(wire.Field(d, "type")) {
 		case "text_delta":
-			if text := s.captureText(field(d, "text")); text != "" {
+			if text := s.captureText(wire.Field(d, "text")); text != "" {
 				s.add(id, text, false, false)
 			}
 		case "input_json_delta":
-			s.tool(id, "", s.captureText(field(d, "partial_json")), false, false)
+			s.tool(id, "", s.captureText(wire.Field(d, "partial_json")), false, false)
 		case "thinking_delta", "signature_delta":
 		default:
 			s.invalid = true
@@ -329,13 +329,13 @@ func (s *CaptureStream) anthropic(root oif.Value) {
 		}
 		s.done(id)
 	case "message_delta":
-		d := field(root, "delta")
+		d := wire.Field(root, "delta")
 		if d.Kind() != oif.Object {
 			s.invalid = true
 			return
 		}
-		reason := field(d, "stop_reason")
-		if !presentValue(reason) {
+		reason := wire.Field(d, "stop_reason")
+		if !wire.Present(reason) {
 			return
 		}
 		if !captureCompleteReason(wire.Anthropic, s.captureText(reason)) {
@@ -356,13 +356,13 @@ func (s *CaptureStream) anthropic(root oif.Value) {
 }
 
 func (s *CaptureStream) gemini(root oif.Value) {
-	candidates := field(root, "candidates")
-	if presentValue(candidates) && candidates.Kind() != oif.Array {
+	candidates := wire.Field(root, "candidates")
+	if wire.Present(candidates) && candidates.Kind() != oif.Array {
 		s.invalid = true
 	}
-	feedbackVal := field(root, "promptFeedback")
+	feedbackVal := wire.Field(root, "promptFeedback")
 	feedback := s.captureObject(feedbackVal)
-	if presentValue(field(root, "error")) || (presentValue(feedbackVal) && (candidates.Len() == 0 || s.captureText(field(feedback, "blockReason")) != "")) {
+	if wire.Present(wire.Field(root, "error")) || (wire.Present(feedbackVal) && (candidates.Len() == 0 || s.captureText(wire.Field(feedback, "blockReason")) != "")) {
 		s.invalid = true
 	}
 	for candidateIndex := range candidates.Len() {
@@ -387,46 +387,46 @@ func (s *CaptureStream) gemini(root oif.Value) {
 			return
 		}
 		s.setGroup(id, false)
-		content := s.captureObject(field(c, "content"))
-		parts := field(content, "parts")
-		if presentValue(parts) && parts.Kind() != oif.Array {
+		content := s.captureObject(wire.Field(c, "content"))
+		parts := wire.Field(content, "parts")
+		if wire.Present(parts) && parts.Kind() != oif.Array {
 			s.invalid = true
 		}
 		for j := range parts.Len() {
 			p := s.captureObject(parts.Elem(j))
-			if field(p, "thought").Raw() == "true" {
+			if wire.Field(p, "thought").Raw() == "true" {
 				continue
 			}
-			if textVal := field(p, "text"); presentValue(textVal) {
+			if textVal := wire.Field(p, "text"); wire.Present(textVal) {
 				if text := s.captureText(textVal); text != "" {
 					s.add(captureTextKey(idx, id), text, false, false)
 				}
 			}
-			if fnVal := field(p, "functionCall"); presentValue(fnVal) {
+			if fnVal := wire.Field(p, "functionCall"); wire.Present(fnVal) {
 				if fnVal.Kind() != oif.Object {
 					s.invalid = true
 				} else {
-					fnID := s.captureText(field(fnVal, "id"))
+					fnID := s.captureText(wire.Field(fnVal, "id"))
 					key := id + "/id/" + fnID
 					if fnID == "" {
 						key = fmt.Sprintf("%s/anonymous/%d", id, s.geminiCallSequence)
 						s.geminiCallSequence++
 					}
-					if presentValue(field(fnVal, "partialArgs")) || presentValue(field(fnVal, "willContinue")) {
+					if wire.Present(wire.Field(fnVal, "partialArgs")) || wire.Present(wire.Field(fnVal, "willContinue")) {
 						s.invalid = true
 					}
 					args := "{}"
-					if a := field(fnVal, "args"); presentValue(a) {
+					if a := wire.Field(fnVal, "args"); wire.Present(a) {
 						args = a.Raw()
 					}
-					s.tool(key, s.captureText(field(fnVal, "name")), args, true, true)
+					s.tool(key, s.captureText(wire.Field(fnVal, "name")), args, true, true)
 				}
 			}
-			if s.output && (presentValue(field(p, "inlineData")) || presentValue(field(p, "fileData")) || presentValue(field(p, "executableCode")) || presentValue(field(p, "codeExecutionResult"))) {
+			if s.output && (wire.Present(wire.Field(p, "inlineData")) || wire.Present(wire.Field(p, "fileData")) || wire.Present(wire.Field(p, "executableCode")) || wire.Present(wire.Field(p, "codeExecutionResult"))) {
 				s.invalid = true
 			}
 		}
-		if finish := field(c, "finishReason"); presentValue(finish) {
+		if finish := wire.Field(c, "finishReason"); wire.Present(finish) {
 			if s.captureText(finish) != "STOP" {
 				s.invalid = true
 			}
@@ -436,7 +436,7 @@ func (s *CaptureStream) gemini(root oif.Value) {
 }
 
 func (s *CaptureStream) bedrock(kind string, root oif.Value) {
-	_, id, hasID := captureValueIndex(field(root, "contentBlockIndex"))
+	_, id, hasID := captureValueIndex(wire.Field(root, "contentBlockIndex"))
 	switch kind {
 	case "contentBlockStart":
 		if !hasID {
@@ -444,9 +444,9 @@ func (s *CaptureStream) bedrock(kind string, root oif.Value) {
 			return
 		}
 		s.setGroup(id, false)
-		start := s.captureObject(field(root, "start"))
-		if use := s.captureObject(field(start, "toolUse")); use.Kind() == oif.Object {
-			s.tool(id, s.captureText(field(use, "name")), "", false, false)
+		start := s.captureObject(wire.Field(root, "start"))
+		if use := s.captureObject(wire.Field(start, "toolUse")); use.Kind() == oif.Object {
+			s.tool(id, s.captureText(wire.Field(use, "name")), "", false, false)
 		}
 	case "contentBlockDelta":
 		if !hasID || s.groups[id] {
@@ -454,22 +454,22 @@ func (s *CaptureStream) bedrock(kind string, root oif.Value) {
 			return
 		}
 		s.setGroup(id, false)
-		d := s.captureObject(field(root, "delta"))
-		textVal := field(d, "text")
-		if presentValue(textVal) {
+		d := s.captureObject(wire.Field(root, "delta"))
+		textVal := wire.Field(d, "text")
+		if wire.Present(textVal) {
 			if text := s.captureText(textVal); text != "" {
 				s.add(id, text, false, false)
 			}
 		}
-		toolVal := field(d, "toolUse")
-		if presentValue(toolVal) {
+		toolVal := wire.Field(d, "toolUse")
+		if wire.Present(toolVal) {
 			if toolVal.Kind() != oif.Object {
 				s.invalid = true
 			} else {
-				s.tool(id, "", s.captureText(field(toolVal, "input")), false, false)
+				s.tool(id, "", s.captureText(wire.Field(toolVal, "input")), false, false)
 			}
 		}
-		if !presentValue(textVal) && !presentValue(toolVal) && !presentValue(field(d, "reasoningContent")) {
+		if !wire.Present(textVal) && !wire.Present(toolVal) && !wire.Present(wire.Field(d, "reasoningContent")) {
 			s.invalid = true
 		}
 	case "contentBlockStop":
@@ -479,7 +479,7 @@ func (s *CaptureStream) bedrock(kind string, root oif.Value) {
 		s.setGroup(id, true)
 		s.done(id)
 	case "messageStop":
-		reason := s.captureText(field(root, "stopReason"))
+		reason := s.captureText(wire.Field(root, "stopReason"))
 		if reason != "end_turn" && reason != "tool_use" && reason != "stop_sequence" {
 			s.invalid = true
 		}

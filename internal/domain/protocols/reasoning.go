@@ -3,15 +3,17 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 type reasoningControls struct {
-	effort  string
-	budget  int64
-	visible bool
+	effort   string
+	budget   int64
+	visible  bool
+	disabled bool
 }
 
 func (r reasoningControls) active() bool {
@@ -24,23 +26,25 @@ func (r reasoningControls) off() bool { return r.effort == "none" }
 // https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create,
 // https://developers.openai.com/api/reference/resources/responses/methods/create,
 // https://platform.claude.com/docs/en/api/messages/create, and
-// https://ai.google.dev/api/generate-content, checked 2026-12-02.
+// https://ai.google.dev/api/generate-content, checked 2026-12-07.
+var reasoningLevelTable = [...]struct {
+	family wire.Format
+	levels []string
+}{
+	{wire.Chat, []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}},
+	{wire.Responses, []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}},
+	{wire.InputTokens, []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}},
+	{wire.Anthropic, []string{"low", "medium", "high", "xhigh", "max"}},
+	{wire.AnthropicCount, []string{"low", "medium", "high", "xhigh", "max"}},
+	{wire.Gemini, []string{"minimal", "low", "medium", "high", "xhigh"}},
+	{wire.GeminiStream, []string{"minimal", "low", "medium", "high", "xhigh"}},
+	{wire.GeminiCount, []string{"minimal", "low", "medium", "high", "xhigh"}},
+}
+
 func supportsReasoningLevel(family wire.Format, level string) bool {
-	switch family {
-	case wire.Chat, wire.Responses, wire.InputTokens:
-		switch level {
-		case "none", "minimal", "low", "medium", "high", "xhigh", "max":
-			return true
-		}
-	case wire.Anthropic, wire.AnthropicCount:
-		switch level {
-		case "low", "medium", "high", "xhigh", "max":
-			return true
-		}
-	case wire.Gemini, wire.GeminiStream, wire.GeminiCount:
-		switch level {
-		case "minimal", "low", "medium", "high", "xhigh":
-			return true
+	for _, row := range reasoningLevelTable {
+		if row.family == family {
+			return slices.Contains(row.levels, level)
 		}
 	}
 	return false
@@ -103,18 +107,6 @@ func decodeResponsesReasoning(v json.RawMessage, c *Generation) error {
 }
 
 func decodeAnthropicReasoning(r *reader, c *Generation) error {
-	if v := r.take("output_config"); present(v) {
-		config, err := read(v, "/output_config", c)
-		if err != nil {
-			return err
-		}
-		level, err := decodeReasoningLevel(config.take("effort"), "output_config.effort", wire.Anthropic)
-		if err != nil {
-			return err
-		}
-		c.reasoning.effort = level
-		config.finish()
-	}
 	if v := r.take("thinking"); present(v) {
 		thinking, err := read(v, "/thinking", c)
 		if err != nil {
@@ -122,7 +114,12 @@ func decodeAnthropicReasoning(r *reader, c *Generation) error {
 		}
 		kind := str(thinking.take("type"))
 		switch kind {
-		case "adaptive", "disabled":
+		case "adaptive":
+		case "disabled":
+			c.reasoning.disabled = true
+			if c.reasoning.effort == "" {
+				c.reasoning.effort = "none"
+			}
 		case "enabled":
 			budget := thinking.take("budget_tokens")
 			var value int64
@@ -130,7 +127,7 @@ func decodeAnthropicReasoning(r *reader, c *Generation) error {
 				return requestError("thinking.budget_tokens", "thinking.budget_tokens must be an integer")
 			}
 			// Anthropic requires enabled thinking budgets of at least 1024 tokens.
-			// https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning checked 2026-12-02.
+			// https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning checked 2026-12-07.
 			if value < 1024 {
 				return requestError("thinking.budget_tokens", fmt.Sprintf("thinking.budget_tokens %d is below the minimum 1024", value))
 			}
@@ -162,6 +159,10 @@ func decodeGeminiReasoning(v json.RawMessage, c *Generation) error {
 		return err
 	}
 	levelValue := config.take("thinkingLevel")
+	budgetValue := config.take("thinkingBudget")
+	if present(levelValue) && present(budgetValue) {
+		return requestError("generationConfig.thinkingConfig", "thinkingLevel and thinkingBudget cannot both be set")
+	}
 	level := ""
 	if present(levelValue) {
 		if err := json.Unmarshal(levelValue, &level); err != nil {
@@ -176,7 +177,6 @@ func decodeGeminiReasoning(v json.RawMessage, c *Generation) error {
 			return reasoningLevelError("generationConfig.thinkingConfig.thinkingLevel", spelled)
 		}
 	}
-	budgetValue := config.take("thinkingBudget")
 	budget := int64(0)
 	if present(budgetValue) {
 		if err := json.Unmarshal(budgetValue, &budget); err != nil {
@@ -188,9 +188,6 @@ func decodeGeminiReasoning(v json.RawMessage, c *Generation) error {
 	}
 	if level != "" {
 		c.reasoning.effort = level
-		if budget > 0 {
-			c.reasoning.budget = budget
-		}
 	} else if budget == 0 && present(budgetValue) {
 		c.reasoning.effort = "none"
 	} else if budget > 0 {
@@ -227,11 +224,11 @@ func mergeReasoningObject(out Object, key string, additions Object) error {
 }
 
 func (r reasoningControls) writeTo(out Object, family wire.Format) error {
-	if !r.active() {
+	if !r.active() || family == wire.GeminiCount {
 		return nil
 	}
-	if family == wire.AnthropicCount || family == wire.GeminiCount {
-		return nil
+	if r.disabled && r.effort != "" && r.effort != "none" && family.Surface() != "anthropic" {
+		return requestError("thinking.type", "thinking.type disabled cannot be combined with output_config.effort")
 	}
 	if r.effort != "" && r.effort != "none" && !supportsReasoningLevel(family, r.effort) {
 		path := "reasoning_effort"
@@ -264,15 +261,22 @@ func (r reasoningControls) writeTo(out Object, family wire.Format) error {
 		if r.effort != "" {
 			out["reasoning"] = raw(Object{"effort": raw(r.effort)})
 		}
-	case wire.Anthropic:
-		return r.writeAnthropic(out)
+	case wire.Anthropic, wire.AnthropicCount:
+		return r.writeAnthropic(out, family == wire.AnthropicCount)
 	case wire.Gemini:
 		return r.writeGemini(out)
 	}
 	return nil
 }
 
-func (r reasoningControls) writeAnthropic(out Object) error {
+func (r reasoningControls) writeAnthropic(out Object, isCount bool) error {
+	if r.disabled {
+		out["thinking"] = raw(Object{"type": raw("disabled")})
+		if r.effort != "" && r.effort != "none" {
+			return mergeReasoningObject(out, "output_config", Object{"effort": raw(r.effort)})
+		}
+		return nil
+	}
 	if r.off() {
 		out["thinking"] = raw(Object{"type": raw("disabled")})
 		return nil
@@ -283,6 +287,14 @@ func (r reasoningControls) writeAnthropic(out Object) error {
 		config["effort"] = raw(r.effort)
 		thinking["type"] = raw("adaptive")
 	} else if r.budget > 0 {
+		if r.budget < 1024 {
+			return requestError("thinking.budget_tokens", fmt.Sprintf("thinking.budget_tokens %d is below the minimum 1024", r.budget))
+		}
+		if !isCount && present(out["max_tokens"]) {
+			if maxTokens, ok := count(out["max_tokens"]); ok && maxTokens <= r.budget {
+				return requestError("thinking.budget_tokens", fmt.Sprintf("thinking.budget_tokens %d must be less than max_tokens %d", r.budget, maxTokens))
+			}
+		}
 		thinking["type"] = raw("enabled")
 		thinking["budget_tokens"] = raw(r.budget)
 	}
@@ -290,7 +302,9 @@ func (r reasoningControls) writeAnthropic(out Object) error {
 		if !present(thinking["type"]) {
 			thinking["type"] = raw("adaptive")
 		}
-		thinking["display"] = raw("summarized")
+		if !isCount {
+			thinking["display"] = raw("summarized")
+		}
 	}
 	if len(thinking) != 0 {
 		out["thinking"] = raw(thinking)

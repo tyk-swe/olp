@@ -70,14 +70,14 @@ func ProjectChatWorkflowUsage(body []byte, usage *wire.Usage, maxBytes int) ([]b
 	if !present(fields["usage"]) {
 		return body, nil
 	}
-	return replaceChatWorkflowUsage(fields, chatUsage(usage), maxBytes)
+	return replaceChatWorkflowUsage(fields, raw(buildRenderChatUsage(usage)), maxBytes)
 }
 
 func ProjectChatWorkflowStreamUsage(frames []byte, usage *wire.Usage, maxEvent, maxBytes int) ([]byte, error) {
 	if usage == nil {
 		return frames, nil
 	}
-	replacement := chatUsage(usage)
+	replacement := raw(buildRenderChatUsage(usage))
 	decoder := sse.NewRawDecoder(bytes.NewReader(frames), maxEvent)
 	var out bytes.Buffer
 	for {
@@ -99,7 +99,7 @@ func ProjectChatWorkflowStreamUsage(frames []byte, usage *wire.Usage, maxEvent, 
 	}
 }
 
-func projectChatWorkflowFrame(frame sse.RawFrame, usage Object, maxEvent int) ([]byte, error) {
+func projectChatWorkflowFrame(frame sse.RawFrame, usage json.RawMessage, maxEvent int) ([]byte, error) {
 	if !frame.HasData || bytes.Equal(frame.Data, []byte("[DONE]")) {
 		return frame.Bytes, nil
 	}
@@ -121,7 +121,7 @@ func projectChatWorkflowFrame(frame sse.RawFrame, usage Object, maxEvent int) ([
 	return projected, err
 }
 
-func replaceChatWorkflowUsage(fields, usage Object, maxBytes int) ([]byte, error) {
+func replaceChatWorkflowUsage(fields Object, usage json.RawMessage, maxBytes int) ([]byte, error) {
 	replacement, err := mergeChatWorkflowUsage(fields["usage"], usage)
 	if err != nil {
 		return nil, err
@@ -133,13 +133,17 @@ func replaceChatWorkflowUsage(fields, usage Object, maxBytes int) ([]byte, error
 	return body, err
 }
 
-func mergeChatWorkflowUsage(final json.RawMessage, usage Object) (Object, error) {
+func mergeChatWorkflowUsage(final json.RawMessage, usage json.RawMessage) (Object, error) {
 	fields, err := object(final)
 	if err != nil {
 		return nil, err
 	}
+	projected, err := object(usage)
+	if err != nil {
+		return nil, err
+	}
 	updates := maps.Collect(func(yield func(string, json.RawMessage) bool) {
-		for key, value := range usage {
+		for key, value := range projected {
 			if !yield(key, mergeChatWorkflowDetail(key, fields[key], value)) {
 				return
 			}

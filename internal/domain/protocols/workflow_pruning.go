@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -63,31 +62,7 @@ func WorkflowPruningTask(request *wire.Request, limit int) string {
 	if request == nil || limit <= 0 {
 		return ""
 	}
-	generation, err := decodeGeneration(request.Family, request.Document())
-	if err != nil {
-		return ""
-	}
-	for index := len(generation.Messages) - 1; index >= 0; index-- {
-		message := generation.Messages[index]
-		if message.Role != "user" {
-			continue
-		}
-		text := strings.Join(slices.Collect(func(yield func(string) bool) {
-			for _, part := range message.Parts {
-				if part.Text != "" && !yield(part.Text) {
-					return
-				}
-			}
-		}), "\n")
-		if text == "" {
-			continue
-		}
-		if len(text) > limit {
-			return strings.ToValidUTF8(text[:limit], "")
-		}
-		return text
-	}
-	return ""
+	return lastUserText(request, limit, true)
 }
 
 func PlanWorkflowPruning(request *wire.Request) (*WorkflowPruning, error) {

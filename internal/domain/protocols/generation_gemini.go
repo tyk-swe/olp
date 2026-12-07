@@ -48,20 +48,7 @@ func decodeGeminiGeneration(r *reader) error {
 	return decodeGeminiToolChoice(r.take("toolConfig"), c)
 }
 
-var geminiDecodeParams = [...]struct {
-	from, to string
-}{
-	{"temperature", "temperature"},
-	{"topP", "top_p"},
-	{"maxOutputTokens", "max_output_tokens"},
-	{"stopSequences", "stop"},
-	{"candidateCount", "n"},
-	{"seed", "seed"},
-}
-
-var geminiEncodeParams = [...]struct {
-	from, to string
-}{
+var geminiParams = [...]paramPair{
 	{"temperature", "temperature"},
 	{"top_p", "topP"},
 	{"max_output_tokens", "maxOutputTokens"},
@@ -78,8 +65,8 @@ func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	if e != nil {
 		return e
 	}
-	for _, pair := range geminiDecodeParams {
-		g.parameter(pair.from, pair.to)
+	for _, pair := range geminiParams {
+		g.parameter(pair.wire, pair.canonical)
 	}
 	if err := decodeGeminiReasoning(g.take("thinkingConfig"), c); err != nil {
 		return err
@@ -368,12 +355,12 @@ func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFr
 
 func encodeGeminiConfig(params Object) (Object, error) {
 	config := Object{}
-	for _, pair := range geminiEncodeParams {
-		if v := params[pair.from]; present(v) {
-			if pair.from == "stop" && str(v) != "" {
+	for _, pair := range geminiParams {
+		if v := params[pair.canonical]; present(v) {
+			if pair.canonical == "stop" && str(v) != "" {
 				v = raw([1]string{str(v)})
 			}
-			config[pair.to] = v
+			config[pair.wire] = v
 		}
 	}
 	if v := params["response_format"]; present(v) {

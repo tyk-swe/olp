@@ -30,7 +30,13 @@ func RequestFeatures(r *wire.Request) Features {
 	var f Features
 	modalities := RequestModalities()
 	fields := r.Document()
-	f.Tools = len(arr(fields["tools"])) > 0 || len(arr(fields["functions"])) > 0
+	rawFields := fields
+	if r.Family.Surface() == "gemini" {
+		if unwrapped := geminiGenerationFields(fields); unwrapped != nil {
+			rawFields = unwrapped
+		}
+	}
+	f.Tools = len(arr(rawFields["tools"])) > 0 || len(arr(rawFields["functions"])) > 0
 	f.StructuredOutput = structured(fields["response_format"])
 	seen := make([]bool, len(modalities))
 	c, err := decodeGeneration(r.Family, fields)
@@ -74,7 +80,11 @@ func RequestFeatures(r *wire.Request) Features {
 			f.Modalities = append(f.Modalities, name)
 		}
 	}
-	f.ReasoningEffort = strings.ToLower(reasoningEffort(r.Family.Surface(), fields))
+	if err == nil {
+		f.ReasoningEffort = c.reasoning.effort
+	} else {
+		f.ReasoningEffort = strings.ToLower(reasoningEffort(r.Family.Surface(), fields))
+	}
 	return f
 }
 
@@ -82,6 +92,10 @@ func RequestFeatures(r *wire.Request) Features {
 // last user turn, cut to at most limit bytes on a character boundary. It is
 // empty when the request has no user text the generation model can represent.
 func RequestText(r *wire.Request, limit int) string {
+	return lastUserText(r, limit, false)
+}
+
+func lastUserText(r *wire.Request, limit int, skipEmpty bool) string {
 	c, err := decodeGeneration(r.Family, r.Document())
 	if err != nil {
 		return ""
@@ -97,6 +111,9 @@ func RequestText(r *wire.Request, limit int) string {
 			}
 		}
 		text := strings.Join(texts, "\n")
+		if skipEmpty && text == "" {
+			continue
+		}
 		if len(text) > limit {
 			text = strings.ToValidUTF8(text[:limit], "")
 		}
@@ -121,29 +138,60 @@ func partModality(p Part) string {
 	return string(p.Kind)
 }
 
-// reasoningEffort is the effort a request names in its dialect: OpenAI Chat's
-// reasoning_effort and Responses' reasoning.effort, Anthropic's
-// output_config.effort, and Gemini's thinkingConfig.thinkingLevel.
+// reasoningEffort is the effort a request names in its dialect, including the
+// spellings that disable reasoning.
 func reasoningEffort(surface string, fields Object) string {
-	var path []string
 	switch surface {
 	case "openai":
 		if present(fields["reasoning_effort"]) {
 			return str(fields["reasoning_effort"])
 		}
-		path = []string{"reasoning", "effort"}
+		return str(nestedField(fields, "reasoning", "effort"))
 	case "anthropic":
-		path = []string{"output_config", "effort"}
+		if effort := str(nestedField(fields, "output_config", "effort")); effort != "" {
+			return effort
+		}
+		if str(nestedField(fields, "thinking", "type")) == "disabled" {
+			return "none"
+		}
+		return ""
 	default:
-		path = []string{"generationConfig", "thinkingConfig", "thinkingLevel"}
+		unwrapped := geminiGenerationFields(fields)
+		if unwrapped == nil {
+			return ""
+		}
+		if level := str(nestedField(unwrapped, "generationConfig", "thinkingConfig", "thinkingLevel")); level != "" {
+			return level
+		}
+		budgetValue := nestedField(unwrapped, "generationConfig", "thinkingConfig", "thinkingBudget")
+		var budget int64
+		if present(budgetValue) && json.Unmarshal(budgetValue, &budget) == nil && budget == 0 {
+			return "none"
+		}
+		return ""
 	}
+}
+
+func geminiGenerationFields(fields Object) Object {
+	wrapped := fields["generateContentRequest"]
+	if !present(wrapped) {
+		return fields
+	}
+	nested, err := object(wrapped)
+	if err != nil {
+		return nil
+	}
+	return nested
+}
+
+func nestedField(fields Object, path ...string) json.RawMessage {
 	value := fields[path[0]]
 	for _, key := range path[1:] {
 		nested, err := object(value)
 		if err != nil {
-			return ""
+			return nil
 		}
 		value = nested[key]
 	}
-	return str(value)
+	return value
 }

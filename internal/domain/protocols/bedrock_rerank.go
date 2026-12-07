@@ -2,7 +2,6 @@ package protocols
 
 import (
 	"encoding/json"
-	"math"
 	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -57,27 +56,9 @@ func decodeBedrockRerank(body []byte, route string, request *wire.Request) (*wir
 	documents := rerankDocuments(request)
 	texts := rerankDocumentTexts(request)
 	wantDocuments := rerankReturnDocuments(request)
-	seen := map[int64]bool{}
-	results := make([]Object, 0, len(items))
-	for _, item := range items {
-		result, err := object(item)
-		if err != nil {
-			return nil, protocolError("invalid rerank result")
-		}
-		index, ok := count(result["index"])
-		if !ok || seen[index] || documents >= 0 && index >= int64(documents) {
-			return nil, protocolError("invalid rerank index")
-		}
-		seen[index] = true
-		var score float64
-		if json.Unmarshal(result["relevanceScore"], &score) != nil || !present(result["relevanceScore"]) || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 1 {
-			return nil, protocolError("invalid rerank relevance score")
-		}
-		entry := Object{"index": raw(index), "relevance_score": raw(score)}
-		if wantDocuments && index < int64(len(texts)) {
-			entry["document"] = raw(texts[index])
-		}
-		results = append(results, entry)
+	results, err := rerankResults(items, "relevanceScore", false, documents, texts, wantDocuments)
+	if err != nil {
+		return nil, err
 	}
 	queries := strconv.Itoa((max(documents, 1) + bedrockRerankSourcesPerQuery - 1) / bedrockRerankSourcesPerQuery)
 	return &wire.Completion{FinishReason: "stop", Usage: &wire.Usage{MediaUnits: &queries},

@@ -846,36 +846,46 @@ never transcodes audio or video. A format the target part cannot represent
 refuses translation.
 
 Reasoning levels translate only inside the vendor contracts reviewed on
-2026-12-02. [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+2026-12-07. [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
 and [Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
 use `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
 [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create)
 uses `low`, `medium`, `high`, `xhigh`, and `max`.
 [Gemini generation](https://ai.google.dev/api/generate-content) uses
 `minimal`, `low`, `medium`, `high`, and `xhigh`. A level outside the target's
-set refuses rather than moving to a neighboring level. OpenAI `none` and a
-Gemini zero thinking budget are explicit off states and map to the target's off
-form. Missing or null controls, Anthropic `adaptive` or `disabled` without
-another control, and Gemini's dynamic `-1` budget introduce no cross-dialect
-control.
+set refuses rather than moving to a neighboring level (including on Anthropic
+`count_tokens`, while Gemini `countTokens` drops reasoning controls). OpenAI
+`none`, Anthropic `thinking.type: "disabled"`, and a Gemini zero thinking budget
+are explicit off states and map symmetrically to the target's off form.
+Combining Anthropic `thinking.type: "disabled"` with `output_config.effort` is
+preserved on Anthropic targets and refused on non-Anthropic targets that cannot
+represent both controls, while combining Gemini `thinkingLevel` with
+`thinkingBudget` refuses with an invalid request error. Missing or null
+controls, Anthropic `adaptive` without an effort level, and Gemini's dynamic
+`-1` budget introduce no cross-dialect control. Anthropic `count_tokens` keeps
+translated `thinking` and `output_config` controls (without `display`), and
+Anthropic `output_config.format` translates symmetrically with canonical
+structured output (`strict: true` on OpenAI targets; schemas outside OpenAI's
+strict subset, such as optional properties or missing `additionalProperties:
+false`, are enforced and rejected upstream by OpenAI).
 
 A positive reasoning budget is an exact budget, never a level OLP invents.
 Anthropic and Gemini can carry a positive budget, while Chat and Responses have
 no budget field, so a budget aimed at them is dropped as a documented exception.
 The normal route maximum output cap still applies when a budget is dropped.
-When a request has both a level and a budget, the level takes precedence on
-targets that cannot represent the pair. The
+The
 [Anthropic budget rules](https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning)
-start enabled budgets at 1024 tokens at an Anthropic input boundary. A budget
-that comes from another dialect is written exactly, so a budget-only Anthropic
-tool replay may receive a provider error when the provider rejects that budget
-or requires state that is not portable. Levels are the most portable control
-because newer models may
-reject or deprecate budgets. Gemini emits levels in its uppercase enum form and
-omits the budget when a level is present. Bedrock refuses affirmative reasoning
-controls rather than substituting operator defaults for them. A Bedrock operator
-can instead set native controls through `additionalModelRequestFields` in route
-defaults.
+require enabled budgets of at least 1024 tokens and, outside Anthropic's manual
+interleaved-thinking exception, strictly below `max_tokens`. On translated
+requests, OLP enforces the 1024-token minimum on Anthropic inputs and targets,
+and enforces `budget_tokens < max_tokens` on generation writes targeting
+Anthropic, while native Anthropic passthrough leaves provider-specific budget
+validation and exceptions to Anthropic.
+Levels are the most portable control because newer models may reject or
+deprecate budgets. Gemini emits levels in its uppercase enum form. Bedrock
+refuses affirmative reasoning controls rather than substituting operator
+defaults for them. A Bedrock operator can instead set native controls through
+`additionalModelRequestFields` in route defaults.
 
 Visibility is separate from the level or budget. Chat effort implies visible
 reasoning when effort is present and not `none`, and Gemini `includeThoughts`
@@ -888,16 +898,21 @@ visibility field.
 
 Reasoning text in a translated reply is public output only when the destination
 already has a stateless text channel for it. Chat receives it as
-`reasoning_content` by default. Gemini receives a leading `thought:true` part
+`reasoning_content` by default unless the Chat caller explicitly set
+`reasoning_effort: "none"`. Gemini receives a leading `thought:true` part
 only when the caller is a Gemini generation client that explicitly sent
-`includeThoughts:true` and did not explicitly turn thinking off. Anthropic,
-Responses, Bedrock, and other destinations withhold translated reasoning text
-because OLP does not invent signed, encrypted, or provider-owned reasoning
-state. The answer text, tool calls, finish reason, and usage projection are
-unchanged. Output guardrails inspect visible translated reasoning as its own
-stream channel. Capture keeps answer text and tool calls but excludes reasoning
-text, and captured replay history filters assistant reasoning markers without
-removing ordinary user text or tool arguments.
+`includeThoughts:true` and did not explicitly turn thinking off. Responses
+`summary_text` and `reasoning_text` parts project to visible destinations while
+opaque `encrypted_content`, Anthropic signatures and redacted thinking, Gemini
+thought signatures, and Bedrock signatures and redacted content are stripped on
+cross-protocol output. Anthropic, Responses, Bedrock, and other destinations
+withhold translated reasoning text because OLP does not invent signed,
+encrypted, or provider-owned reasoning state. The answer text, tool calls,
+finish reason, and usage projection are unchanged. Output guardrails inspect
+visible translated reasoning as its own stream channel. Capture keeps answer
+text and tool calls but excludes reasoning text, and captured replay history
+filters assistant reasoning markers without removing ordinary user text or tool
+arguments.
 
 Translated replay does not copy private reasoning state into another provider's
 history. Responses reasoning items, including encrypted content, Anthropic

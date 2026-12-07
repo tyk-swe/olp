@@ -25,6 +25,9 @@ func encodeBedrock(c *Generation, model, operation string) (Object, error) {
 		if schemaFormat, e = jsonSchemaFormat(v); e != nil {
 			return nil, e
 		}
+		if operation == "token_count" && schemaFormat != nil {
+			return nil, unsupported("response_format")
+		}
 	}
 	inference, err := encodeBedrockInference(c.Parameters)
 	if err != nil {
@@ -65,9 +68,7 @@ func encodeBedrock(c *Generation, model, operation string) (Object, error) {
 	return f, nil
 }
 
-var bedrockInferenceParams = [...]struct {
-	from, to string
-}{
+var bedrockInferenceParams = [...]paramPair{
 	{"max_output_tokens", "maxTokens"},
 	{"temperature", "temperature"},
 	{"top_p", "topP"},
@@ -124,17 +125,17 @@ type (
 func encodeBedrockInference(params Object) (Object, error) {
 	inference := Object{}
 	for _, pair := range bedrockInferenceParams {
-		if v := params[pair.from]; present(v) {
-			if pair.from == "max_output_tokens" {
+		if v := params[pair.canonical]; present(v) {
+			if pair.canonical == "max_output_tokens" {
 				n, ok := count(v)
 				if !ok || n == 0 || n > 2147483647 {
 					return nil, unsupported("max_output_tokens")
 				}
 			}
-			if pair.from == "stop" && str(v) != "" {
+			if pair.canonical == "stop" && str(v) != "" {
 				v = raw([1]string{str(v)})
 			}
-			inference[pair.to] = v
+			inference[pair.wire] = v
 		}
 	}
 	return inference, nil

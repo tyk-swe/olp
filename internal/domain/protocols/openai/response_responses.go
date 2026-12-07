@@ -25,7 +25,7 @@ func decodeResponse(body []byte, route string, background bool) (*wire.Completio
 	if root.Kind() != oif.Object {
 		return nil, &wire.ProtocolError{Detail: "response is not a JSON object"}
 	}
-	status, _ := valueString(root, "status")
+	status, _ := wire.FieldString(root, "status")
 	pending := background && (status == "queued" || status == "in_progress")
 	if !pending {
 		if err := terminalResponseErrorValue(root); err != nil {
@@ -48,7 +48,7 @@ func decodeResponse(body []byte, route string, background bool) (*wire.Completio
 	if pending {
 		c.Native, _ = oif.NewResult(source.Descriptor(), doc, oif.Pending)
 	}
-	c.Body = spliceModelBody(doc.Raw(), root, quoteJSON(route), true)
+	c.Body = wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, "")
 	return c, nil
 }
 
@@ -62,7 +62,7 @@ func terminalResponseErrorValue(root oif.Value) error {
 	if _, present := root.Lookup("status"); !present {
 		return nil
 	}
-	status, _ := valueString(root, "status")
+	status, _ := wire.FieldString(root, "status")
 	switch status {
 	case "completed", "incomplete":
 		return nil
@@ -74,7 +74,7 @@ func terminalResponseErrorValue(root oif.Value) error {
 }
 
 func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wire.Completion, error) {
-	if kind, ok := valueString(root, "object"); ok && kind != "response" {
+	if kind, ok := wire.FieldString(root, "object"); ok && kind != "response" {
 		return nil, &wire.ProtocolError{Detail: "unexpected object " + kind}
 	}
 	output, present := root.Lookup("output")
@@ -82,10 +82,10 @@ func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wir
 		return nil, &wire.ProtocolError{Detail: "response has no output array"}
 	}
 	c := &wire.Completion{Usage: usage}
-	if id, ok := valueString(root, "id"); ok {
+	if id, ok := wire.FieldString(root, "id"); ok {
 		c.UpstreamID = strings.Clone(id)
 	}
-	if model, ok := valueString(root, "model"); ok {
+	if model, ok := wire.FieldString(root, "model"); ok {
 		c.ProviderModel = strings.Clone(model)
 	}
 	hasToolCalls, err := collectResponseOutput(output, c, collect)
@@ -107,7 +107,7 @@ func collectResponseOutput(output oif.Value, c *wire.Completion, collect bool) (
 		if item.Kind() != oif.Object {
 			return false, &wire.ProtocolError{Detail: "output item is not an object"}
 		}
-		kind, _ := valueString(item, "type")
+		kind, _ := wire.FieldString(item, "type")
 		switch kind {
 		case "message":
 			if collect {
@@ -138,12 +138,12 @@ func collectResponseMessage(item oif.Value, c *wire.Completion, text *strings.Bu
 		if part.Kind() != oif.Object {
 			continue
 		}
-		switch partKind, _ := valueString(part, "type"); partKind {
+		switch partKind, _ := wire.FieldString(part, "type"); partKind {
 		case "output_text":
-			value, _ := valueString(part, "text")
+			value, _ := wire.FieldString(part, "text")
 			text.WriteString(value)
 		case "refusal":
-			if refusal, ok := valueString(part, "refusal"); ok {
+			if refusal, ok := wire.FieldString(part, "refusal"); ok {
 				c.Refusal = strings.Clone(refusal)
 			}
 		}
@@ -151,39 +151,42 @@ func collectResponseMessage(item oif.Value, c *wire.Completion, text *strings.Bu
 }
 
 func collectResponseReasoning(item oif.Value, reasoning *strings.Builder) {
-	summary, _ := item.Lookup("summary")
-	for j := range summary.Len() {
-		part := summary.Elem(j)
+	collectReasoningParts(wire.Field(item, "summary"), "summary_text", reasoning)
+	collectReasoningParts(wire.Field(item, "content"), "reasoning_text", reasoning)
+}
+
+func collectReasoningParts(parts oif.Value, kind string, reasoning *strings.Builder) {
+	for j := range parts.Len() {
+		part := parts.Elem(j)
 		if part.Kind() != oif.Object {
 			continue
 		}
-		if partKind, _ := valueString(part, "type"); partKind == "summary_text" {
-			value, _ := valueString(part, "text")
-			reasoning.WriteString(value)
+		if partKind, _ := wire.FieldString(part, "type"); partKind == kind {
+			reasoning.WriteString(wire.StringValue(wire.Field(part, "text")))
 		}
 	}
 }
 
 func decodeResponseToolCall(item oif.Value) wire.ToolCall {
 	var tc wire.ToolCall
-	if v, ok := valueString(item, "call_id"); ok {
+	if v, ok := wire.FieldString(item, "call_id"); ok {
 		tc.ID = strings.Clone(v)
 	}
-	if v, ok := valueString(item, "name"); ok {
+	if v, ok := wire.FieldString(item, "name"); ok {
 		tc.Name = strings.Clone(v)
 	}
-	if v, ok := valueString(item, "arguments"); ok {
+	if v, ok := wire.FieldString(item, "arguments"); ok {
 		tc.Arguments = strings.Clone(v)
 	}
 	return tc
 }
 
 func responseFinishReason(root oif.Value, hasToolCalls bool) string {
-	status, _ := valueString(root, "status")
+	status, _ := wire.FieldString(root, "status")
 	switch {
 	case status == "incomplete":
 		if details, present := root.Lookup("incomplete_details"); present && details.Kind() == oif.Object {
-			if reason, ok := valueString(details, "reason"); ok && reason == "content_filter" {
+			if reason, ok := wire.FieldString(details, "reason"); ok && reason == "content_filter" {
 				return "content_filter"
 			}
 		}

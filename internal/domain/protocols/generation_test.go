@@ -948,7 +948,7 @@ func TestTranslatedToolErrorsPreserveResultText(t *testing.T) {
 			t.Fatal(err)
 		}
 		result, _ := doc.Lookup("/messages/1/content/0")
-		if field(result, "is_error").Raw() != "true" || valueStr(field(field(result, "content").Elem(0), "text")) != "clock unavailable" {
+		if wire.Field(result, "is_error").Raw() != "true" || wire.StringValue(wire.Field(wire.Field(result, "content").Elem(0), "text")) != "clock unavailable" {
 			t.Errorf("lost failed tool result: %s", doc.Raw())
 		}
 	})
@@ -1264,7 +1264,7 @@ func TestResponsesNamedToolChoiceSelectsFunctionOnTranslatedRoutes(t *testing.T)
 			t.Fatal(err)
 		}
 		name, _ := doc.Lookup(tc.path)
-		if valueStr(name) != "greet" {
+		if wire.StringValue(name) != "greet" {
 			t.Errorf("%s omitted named choice: %s", tc.target, body)
 		}
 	}
@@ -1295,7 +1295,7 @@ func TestTranslatedToolHistoryKeepsBlockOrder(t *testing.T) {
 		}
 		for i, want := range []string{"before", "read", "after"} {
 			value, _ := doc.Lookup(tc.paths[i])
-			if valueStr(value) != want {
+			if wire.StringValue(value) != want {
 				t.Errorf("%s reordered transcript: %s", tc.target, body)
 				break
 			}

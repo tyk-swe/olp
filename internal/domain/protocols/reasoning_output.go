@@ -7,6 +7,11 @@ import (
 
 func ReasoningVisibility(target wire.Format, caller *wire.Request) bool {
 	if target == wire.Chat {
+		if caller != nil && caller.Family == wire.Chat {
+			if effort, ok := wire.FieldString(caller.OIF().Document().Root(), "reasoning_effort"); ok && effort == "none" {
+				return false
+			}
+		}
 		return true
 	}
 	if target != wire.Gemini && target != wire.GeminiStream || caller == nil {
@@ -23,6 +28,6 @@ func ReasoningVisibility(target wire.Format, caller *wire.Request) bool {
 	if !ok || include.Raw() != "true" {
 		return false
 	}
-	zeroBudget, hasBudget := valueCount(field(thinking, "thinkingBudget"))
-	return !hasBudget || zeroBudget != 0 || presentValue(field(thinking, "thinkingLevel"))
+	zeroBudget, hasBudget := wire.Count(wire.Field(thinking, "thinkingBudget"))
+	return !hasBudget || zeroBudget != 0 || wire.Present(wire.Field(thinking, "thinkingLevel"))
 }

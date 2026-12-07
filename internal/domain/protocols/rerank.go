@@ -74,7 +74,7 @@ func decodeRerank(body []byte, route string, request *wire.Request) (*wire.Compl
 	c := &wire.Completion{FinishReason: "stop"}
 	out := Object{"object": raw("list"), "model": raw(route)}
 	if present(f["results"]) {
-		results, err := rerankResults(arr(f["results"]), documents, texts, wantDocuments)
+		results, err := rerankResults(arr(f["results"]), "relevance_score", true, documents, texts, wantDocuments)
 		if err != nil {
 			return nil, err
 		}
@@ -110,7 +110,7 @@ func decodeRerank(body []byte, route string, request *wire.Request) (*wire.Compl
 			out["usage"] = raw(Object{"total_tokens": raw(usage.TotalTokens)})
 		}
 	} else if present(f["data"]) {
-		results, err := rerankResults(arr(f["data"]), documents, texts, wantDocuments)
+		results, err := rerankResults(arr(f["data"]), "relevance_score", true, documents, texts, wantDocuments)
 		if err != nil {
 			return nil, err
 		}
@@ -143,7 +143,7 @@ func rerankTokenUsage(raw json.RawMessage) (*wire.Usage, error) {
 	return &wire.Usage{InputTokens: n, TotalTokens: n}, nil
 }
 
-func rerankResults(items []json.RawMessage, documents int, texts []string, wantDocuments bool) ([]Object, error) {
+func rerankResults(items []json.RawMessage, scoreField string, verifyEcho bool, documents int, texts []string, wantDocuments bool) ([]Object, error) {
 	if len(items) == 0 {
 		return nil, protocolError("missing rerank results")
 	}
@@ -160,11 +160,11 @@ func rerankResults(items []json.RawMessage, documents int, texts []string, wantD
 		}
 		seen[index] = true
 		var score float64
-		if err := json.Unmarshal(item["relevance_score"], &score); err != nil || !present(item["relevance_score"]) || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 1 {
+		if err := json.Unmarshal(item[scoreField], &score); err != nil || !present(item[scoreField]) || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 1 {
 			return nil, protocolError("invalid rerank relevance score")
 		}
 		entry := Object{"index": raw(index), "relevance_score": raw(score)}
-		if wantDocuments && present(item["document"]) {
+		if wantDocuments && verifyEcho && present(item["document"]) {
 			// A reranker echoes a document as its text, or as an object
 			// holding the text the request sent.
 			var document string

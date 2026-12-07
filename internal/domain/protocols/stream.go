@@ -73,7 +73,7 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 		c, err = streamAnthropicEvents(r, maxEvent, route, emit, emitDoc, observe)
 	case wire.Gemini:
 		c, err = streamGeminiEvents(r, maxEvent, route, emit, emitDoc, observe, expected)
-	case "bedrock":
+	case wire.Bedrock:
 		c, err = streamBedrockEvents(r, maxEvent, route, emit, emitDoc, observe, native)
 	default:
 		err = protocolError("unknown stream family")

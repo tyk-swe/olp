@@ -26,7 +26,7 @@ func (s *responsesStream) frame(f sse.Frame, source oif.Document) error {
 	if root.Kind() != oif.Object {
 		return &wire.ProtocolError{Detail: "event is not a JSON object"}
 	}
-	kind, ok := valueString(root, "type")
+	kind, ok := wire.FieldString(root, "type")
 	if !ok || kind == "" || strings.ContainsAny(kind, "\r\n\x00") {
 		return &wire.ProtocolError{Detail: "event has an invalid type"}
 	}
@@ -111,10 +111,10 @@ func (s *responsesStream) applyLifecycle(source oif.Document, kind string, obser
 		}
 		if !s.c.UsageComplete {
 			s.c.Usage = observed.usage.Usage
-			if id, ok := valueString(response, "id"); ok {
+			if id, ok := wire.FieldString(response, "id"); ok {
 				s.c.UpstreamID = strings.Clone(id)
 			}
-			if model, ok := valueString(response, "model"); ok {
+			if model, ok := wire.FieldString(response, "model"); ok {
 				s.c.ProviderModel = strings.Clone(model)
 			}
 		}

@@ -1,12 +1,10 @@
 package protocols
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -20,48 +18,149 @@ func supportsCandidates(family wire.Format) bool {
 	return family == wire.Chat || family == wire.Gemini || family == wire.GeminiStream
 }
 
-func translateCandidates(encodedWire, target wire.Format, body []byte, route string, showReasoning bool) ([]byte, error) {
-	source, err := object(body)
-	if err != nil {
-		return nil, err
+func translateCandidates(encodedWire, target wire.Format, doc oif.Document, route string, showReasoning bool, completion *wire.Completion) ([]byte, error) {
+	if !doc.Valid() {
+		return nil, nil
 	}
-	values := arr(source[candidateField(encodedWire)])
-	if len(values) < 2 {
+	root := doc.Root()
+	if root.Kind() != oif.Object {
+		return nil, protocolError("expected response object")
+	}
+	candidates := wire.Field(root, candidateField(encodedWire))
+	if candidates.Kind() != oif.Array || candidates.Len() < 2 {
 		return nil, nil
 	}
 	if !supportsCandidates(target) {
 		return nil, protocolError("destination requires exactly one candidate")
 	}
-	var result Object
-	translated := []json.RawMessage{}
-	for i, value := range values {
-		item, _ := object(value)
-		index, ok := position(item["index"])
-		if !ok {
-			index = i
+	id := completion.UpstreamID
+	if id == "" {
+		id = wire.StringValue(wire.Field(root, "id"))
+		if encodedWire == wire.Gemini {
+			id = wire.StringValue(wire.Field(root, "responseId"))
 		}
-		item["index"] = raw(0)
-		source[candidateField(encodedWire)] = raw([]Object{item})
-		var c *wire.Completion
-		if encodedWire == wire.Chat {
-			c, err = openai.DecodeChat(raw(source), route, target)
-		} else {
-			c, err = decodeGemini(raw(source), route, false)
+	}
+	if id == "" {
+		id = "olp_completion"
+	}
+	seen := make(map[int64]bool, candidates.Len())
+	if target == wire.Chat {
+		choices := make([]renderChatChoice, 0, candidates.Len())
+		for i := range candidates.Len() {
+			candidate, index, err := decodeCandidateForTranslation(encodedWire, candidates.Elem(i), i, seen)
+			if err != nil {
+				return nil, err
+			}
+			choices = append(choices, renderChatCandidate(candidate, index, showReasoning))
 		}
+		return renderChatCandidates(id, route, completion.Usage, choices), nil
+	}
+	out := make([]renderGemCand, 0, candidates.Len())
+	for i := range candidates.Len() {
+		candidate, index, err := decodeCandidateForTranslation(encodedWire, candidates.Elem(i), i, seen)
 		if err != nil {
 			return nil, err
 		}
-		out, _ := object(renderCompletion(c, target, route, showReasoning))
-		items := arr(out[candidateField(target)])
-		entry, _ := object(items[0])
-		entry["index"] = raw(index)
-		translated = append(translated, raw(entry))
-		if result == nil {
-			result = out
+		out = append(out, renderGeminiCandidate(candidate, index, showReasoning))
+	}
+	return renderGeminiCandidates(id, route, completion.Usage, out), nil
+}
+
+func decodeCandidateForTranslation(encodedWire wire.Format, item oif.Value, i int, seen map[int64]bool) (*wire.Completion, int, error) {
+	if encodedWire == wire.Chat {
+		return decodeChatCandidateValue(item, i)
+	}
+	return decodeGeminiCandidateForTranslation(item, i, seen)
+}
+
+func decodeChatCandidateValue(choice oif.Value, position int) (*wire.Completion, int, error) {
+	if choice.Kind() != oif.Object {
+		return nil, 0, protocolError("choice is not an object")
+	}
+	indexValue := wire.Field(choice, "index")
+	index, ok := wire.Position(indexValue)
+	if !ok {
+		if wire.Present(indexValue) {
+			return nil, 0, protocolError("choice index must be a unique non-negative integer")
+		}
+		index = position
+	}
+	finish, ok := wire.String(wire.Field(choice, "finish_reason"))
+	if !ok || finish == "" {
+		return nil, 0, protocolError("choice has no terminal finish reason")
+	}
+	message := wire.Field(choice, "message")
+	if message.Kind() != oif.Object {
+		return nil, 0, protocolError("choice message is not an object")
+	}
+	if role, _ := wire.String(wire.Field(message, "role")); role != "assistant" {
+		return nil, 0, protocolError("choice message role is not assistant")
+	}
+	c := &wire.Completion{FinishReason: finish}
+	if content := wire.Field(message, "content"); wire.Present(content) {
+		text, valid := content.Text()
+		if !valid {
+			return nil, 0, protocolError("message content is not a string or null")
+		}
+		c.OutputText = text
+	}
+	if refusal := wire.Field(message, "refusal"); wire.Present(refusal) {
+		text, valid := refusal.Text()
+		if !valid {
+			return nil, 0, protocolError("message refusal is not a string or null")
+		}
+		c.Refusal = text
+	}
+	c.ReasoningText, _ = wire.String(wire.Field(message, "reasoning_content"))
+	calls := wire.Field(message, "tool_calls")
+	if wire.Present(calls) {
+		if calls.Kind() != oif.Array {
+			return nil, 0, protocolError("message tool_calls is not an array")
+		}
+		for i := range calls.Len() {
+			call := calls.Elem(i)
+			if call.Kind() != oif.Object {
+				return nil, 0, protocolError("tool call is not an object")
+			}
+			function := wire.Field(call, "function")
+			name, _ := wire.String(wire.Field(function, "name"))
+			arguments, _ := wire.String(wire.Field(function, "arguments"))
+			id, _ := wire.String(wire.Field(call, "id"))
+			c.ToolCalls = append(c.ToolCalls, wire.ToolCall{ID: id, Name: name, Arguments: arguments})
 		}
 	}
-	result[candidateField(target)] = raw(translated)
-	return raw(result), nil
+	if err := validateTranslatedToolCalls(c); err != nil {
+		return nil, 0, err
+	}
+	return c, index, nil
+}
+
+func decodeGeminiCandidateForTranslation(value oif.Value, position int, seen map[int64]bool) (*wire.Completion, int, error) {
+	c := &wire.Completion{}
+	if err := decodeGeminiCandidateValue(value, position, false, seen, c); err != nil {
+		return nil, 0, err
+	}
+	indexValue := wire.Field(value, "index")
+	index, ok := wire.Position(indexValue)
+	if !ok {
+		index = position
+	}
+	if err := validateTranslatedToolCalls(c); err != nil {
+		return nil, 0, err
+	}
+	return c, index, nil
+}
+
+func validateTranslatedToolCalls(c *wire.Completion) error {
+	for _, call := range c.ToolCalls {
+		if call.ID == "" || call.Name == "" {
+			return protocolError("incomplete translated tool identity")
+		}
+		if _, err := object([]byte(call.Arguments)); err != nil {
+			return protocolError("translated tool arguments must be a JSON object")
+		}
+	}
+	return nil
 }
 
 type candidateStream struct {
@@ -96,14 +195,14 @@ func (m *candidateStream) frameDoc(doc oif.Document, _ string) error {
 	if root.Kind() != oif.Object {
 		return protocolError("invalid translated event")
 	}
-	items := field(root, candidateField(m.source))
-	id := valueStr(field(root, "id"))
+	items := wire.Field(root, candidateField(m.source))
+	id := wire.StringValue(wire.Field(root, "id"))
 	if m.source == wire.Gemini {
-		id = valueStr(field(root, "responseId"))
+		id = wire.StringValue(wire.Field(root, "responseId"))
 	}
 	for i := range items.Len() {
 		item := items.Elem(i)
-		index, ok := valuePosition(field(item, "index"))
+		index, ok := wire.Position(wire.Field(item, "index"))
 		if !ok {
 			index = i
 		}
@@ -111,9 +210,9 @@ func (m *candidateStream) frameDoc(doc oif.Document, _ string) error {
 		if m.retained > m.limit {
 			return wire.ErrEventTooLarge
 		}
-		reason := valueStr(field(item, "finish_reason"))
+		reason := wire.StringValue(wire.Field(item, "finish_reason"))
 		if m.source == wire.Gemini {
-			if r := valueStr(field(item, "finishReason")); r != "" {
+			if r := wire.StringValue(wire.Field(item, "finishReason")); r != "" {
 				reason = geminiFinish(r)
 			}
 		}

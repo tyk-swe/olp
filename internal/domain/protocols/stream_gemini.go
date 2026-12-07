@@ -27,19 +27,19 @@ func (st *geminiStreamState) apply(root oif.Value) error {
 	if root.Kind() != oif.Object {
 		return protocolError("generation is not an object")
 	}
-	if presentValue(field(root, "error")) {
+	if wire.Present(wire.Field(root, "error")) {
 		if upstream := openai.ParseErrorBody([]byte(root.Raw())); upstream != nil {
 			return upstream
 		}
 		return protocolError("invalid native error envelope")
 	}
-	candidates := field(root, "candidates")
-	if presentValue(candidates) && candidates.Kind() != oif.Array {
+	candidates := wire.Field(root, "candidates")
+	if wire.Present(candidates) && candidates.Kind() != oif.Array {
 		return protocolError("invalid candidate")
 	}
 	if st.c.UpstreamID == "" {
-		st.c.UpstreamID = strings.Clone(valueStr(field(root, "responseId")))
-		st.c.ProviderModel = strings.Clone(valueStr(field(root, "modelVersion")))
+		st.c.UpstreamID = strings.Clone(wire.StringValue(wire.Field(root, "responseId")))
+		st.c.ProviderModel = strings.Clone(wire.StringValue(wire.Field(root, "modelVersion")))
 	}
 	chunkFinish, err := st.applyCandidates(candidates)
 	if err != nil {
@@ -50,7 +50,7 @@ func (st *geminiStreamState) apply(root oif.Value) error {
 		return err
 	}
 	st.groundedQueries += grounded
-	if candidates.Len() == 0 && presentValue(field(root, "promptFeedback")) {
+	if candidates.Len() == 0 && wire.Present(wire.Field(root, "promptFeedback")) {
 		chunkFinish = "content_filter"
 		st.seen = true
 		st.blocked = true
@@ -74,10 +74,10 @@ func (st *geminiStreamState) applyCandidates(candidates oif.Value) (string, erro
 		if candidate.Kind() != oif.Object {
 			return "", protocolError("invalid candidate")
 		}
-		idxVal := field(candidate, "index")
-		index, ok := valueCount(idxVal)
+		idxVal := wire.Field(candidate, "index")
+		index, ok := wire.Count(idxVal)
 		if !ok {
-			if presentValue(idxVal) {
+			if wire.Present(idxVal) {
 				return "", protocolError("invalid candidate index")
 			}
 			index = int64(i)
@@ -115,7 +115,7 @@ func (st *geminiStreamState) applyCandidates(candidates oif.Value) (string, erro
 			st.hasTools = true
 		}
 		st.usageAtFinish, st.c.UsageComplete = false, false
-		reason := valueStr(field(candidate, "finishReason"))
+		reason := wire.StringValue(wire.Field(candidate, "finishReason"))
 		st.finished[index] = reason != ""
 		if i == 0 && reason != "" {
 			chunkFinish = geminiFinish(reason)
@@ -126,12 +126,12 @@ func (st *geminiStreamState) applyCandidates(candidates oif.Value) (string, erro
 }
 
 func (st *geminiStreamState) applyUsage(root oif.Value) error {
-	usageVal := field(root, "usageMetadata")
+	usageVal := wire.Field(root, "usageMetadata")
 	usage, err := geminiUsageValue(usageVal)
 	if err != nil {
 		return err
 	}
-	if presentValue(usageVal) && usage != nil {
+	if wire.Present(usageVal) && usage != nil {
 		st.c.Usage = usage
 		allDone := st.seen
 		for _, done := range st.finished {
@@ -144,34 +144,34 @@ func (st *geminiStreamState) applyUsage(root oif.Value) error {
 }
 
 func validateGeminiCandidateContent(candidate oif.Value, first bool) (bool, error) {
-	content := field(candidate, "content")
-	if !presentValue(content) {
+	content := wire.Field(candidate, "content")
+	if !wire.Present(content) {
 		return false, nil
 	}
 	if content.Kind() != oif.Object {
 		return false, protocolError("expected response object")
 	}
-	parts := field(content, "parts")
+	parts := wire.Field(content, "parts")
 	hasTools := false
 	for j := range parts.Len() {
 		p := parts.Elem(j)
 		if p.Kind() != oif.Object {
 			return false, protocolError("invalid candidate part")
 		}
-		if textVal := field(p, "text"); presentValue(textVal) && textVal.Kind() != oif.String {
+		if textVal := wire.Field(p, "text"); wire.Present(textVal) && textVal.Kind() != oif.String {
 			return false, protocolError("invalid candidate text")
 		}
-		if call := field(p, "functionCall"); presentValue(call) {
+		if call := wire.Field(p, "functionCall"); wire.Present(call) {
 			if call.Kind() != oif.Object {
 				return false, protocolError("invalid function call")
 			}
-			if valueStr(field(call, "name")) == "" {
+			if wire.StringValue(wire.Field(call, "name")) == "" {
 				return false, protocolError("function call has no name")
 			}
-			if presentValue(field(call, "partialArgs")) || presentValue(field(call, "willContinue")) {
+			if wire.Present(wire.Field(call, "partialArgs")) || wire.Present(wire.Field(call, "willContinue")) {
 				return false, protocolError("partial function arguments are unsupported")
 			}
-			if args := field(call, "args"); presentValue(args) && args.Kind() != oif.Object {
+			if args := wire.Field(call, "args"); wire.Present(args) && args.Kind() != oif.Object {
 				return false, protocolError("invalid function arguments")
 			}
 			if first {
@@ -187,7 +187,7 @@ func streamGeminiEvents(r io.Reader, limit int, route string, emit wire.Emit, em
 		c: &wire.Completion{}, finished: map[int64]bool{},
 		limit: limit, expectedCandidates: expectedCandidates,
 	}
-	quotedRoute := quoteJSONString(route)
+	quotedRoute := wire.QuoteJSON(route)
 	defer func() {
 		if st.c.Usage != nil {
 			st.c.Usage.ToolCalls = gemini.SearchToolCalls(st.groundedQueries)

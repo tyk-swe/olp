@@ -387,6 +387,26 @@ func TestCaptureMalformedNativeFieldTypes(t *testing.T) {
 	}
 }
 
+func TestCaptureResponsesReasoningTextEvents(t *testing.T) {
+	t.Parallel()
+	s := NewCaptureStream(wire.Responses, 65536, true, true)
+	for _, frame := range []string{
+		`{"type":"response.reasoning_text.delta","item_id":"rs","output_index":0,"content_index":0,"delta":"pl"}`,
+		`{"type":"response.reasoning_text.done","item_id":"rs","output_index":0,"content_index":0,"text":"plan"}`,
+		`{"type":"response.output_text.delta","item_id":"m","output_index":1,"content_index":0,"delta":"secret"}`,
+		`{"type":"response.output_text.done","item_id":"m","output_index":1,"content_index":0,"text":"secret"}`,
+		`{"type":"response.completed","response":{"status":"completed","output":[{"id":"rs","type":"reasoning","content":[{"type":"reasoning_text","text":"plan"}]},{"id":"m","type":"message","content":[{"type":"output_text","text":"secret"}]}]}}`,
+	} {
+		if err := s.Push([]byte("data: " + frame + "\n\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text, calls, err := s.Finish()
+	if err != nil || text != "secret" || len(calls) != 0 {
+		t.Fatalf("capture text=%q calls=%d err=%v", text, len(calls), err)
+	}
+}
+
 func TestCaptureStreamToolNameExceedsLimitWithoutArgs(t *testing.T) {
 	t.Parallel()
 	s := NewCaptureStream(wire.Chat, 8, false, true)

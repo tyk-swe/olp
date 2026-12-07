@@ -34,6 +34,11 @@ type Tool struct {
 	Name, Description string
 	Schema            json.RawMessage
 }
+
+type paramPair struct {
+	canonical, wire string
+}
+
 type Generation struct {
 	Messages       []Message
 	Tools          []Tool
@@ -157,34 +162,12 @@ func encodeGenerationFields(c *Generation, family wire.Format, model, operation 
 	switch family {
 	case wire.Bedrock, wire.BedrockCount:
 		return encodeBedrock(c, model, operation)
-	case wire.Chat, wire.InputTokens:
-		return encodeOpenAIGeneration(c, model, count)
+	case wire.Chat:
+		return encodeOpenAIChat(c, model)
+	case wire.InputTokens:
+		return encodeOpenAIResponses(c, model, true)
 	case wire.Responses:
-		for key := range c.Parameters {
-			if key != "max_output_tokens" && key != "temperature" && key != "top_p" && key != "tool_choice" && key != "parallel_tool_calls" {
-				return nil, unsupported(key)
-			}
-		}
-		out, err := encodeOpenAIGeneration(c, model, true)
-		if err != nil {
-			return nil, err
-		}
-		return maps.Collect(func(yield func(string, json.RawMessage) bool) {
-			for key, value := range out {
-				if !yield(key, value) {
-					return
-				}
-			}
-			for key, value := range c.Parameters {
-				if key == "tool_choice" || key == "parallel_tool_calls" {
-					continue
-				}
-				if !yield(key, value) {
-					return
-				}
-			}
-			yield("stream", raw(c.Stream))
-		}), nil
+		return encodeOpenAIResponses(c, model, false)
 	case wire.Anthropic, wire.AnthropicCount:
 		return encodeAnthropicGeneration(c, model, count)
 	case wire.Gemini, wire.GeminiCount:

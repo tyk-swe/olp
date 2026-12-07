@@ -57,16 +57,11 @@ func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document,
 		return c, err
 	}
 	if encodedWire != target && target.Operation() == "generation" {
-		for _, call := range c.ToolCalls {
-			if call.ID == "" || call.Name == "" {
-				return c, protocolError("incomplete translated tool identity")
-			}
-			if _, err := object([]byte(call.Arguments)); err != nil {
-				return c, protocolError("translated tool arguments must be a JSON object")
-			}
+		if err := validateTranslatedToolCalls(c); err != nil {
+			return c, err
 		}
 		if supportsCandidates(encodedWire) && (!doc.Valid() || hasMultipleCandidates(encodedWire, doc.Root())) {
-			translated, e := translateCandidates(encodedWire, target, body, route, show)
+			translated, e := translateCandidates(encodedWire, target, doc, route, show, c)
 			if e != nil {
 				return c, e
 			}
@@ -91,15 +86,23 @@ func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, bod
 	case wire.CohereChat:
 		return decodeCohereChat(body)
 	case wire.Anthropic:
-		if doc.Valid() {
-			return decodeAnthropicDoc(doc, route, target)
+		if !doc.Valid() {
+			parsed, err := oif.ParseJSON(body, oif.Limits{})
+			if err != nil {
+				return nil, protocolError("message is not an object")
+			}
+			doc = parsed
 		}
-		return decodeAnthropic(body, route)
+		return decodeAnthropicDoc(doc, route, target)
 	case wire.Gemini:
-		if doc.Valid() {
-			return decodeGeminiDoc(doc, route, target, false)
+		if !doc.Valid() {
+			parsed, err := oif.ParseJSON(body, oif.Limits{})
+			if err != nil {
+				return nil, protocolError("generation is not an object")
+			}
+			doc = parsed
 		}
-		return decodeGemini(body, route, false)
+		return decodeGeminiDoc(doc, route, target, false)
 	case wire.InputTokens, wire.AnthropicCount, wire.GeminiCount, wire.BedrockCount:
 		return decodeCountResult(encodedWire, target, body)
 	case wire.Embeddings:
@@ -118,7 +121,7 @@ func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, bod
 		return decodeBedrockRerank(body, route, request)
 	case wire.Moderation:
 		return decodeModerationResult(body, route, request)
-	case "bedrock":
+	case wire.Bedrock:
 		if doc.Valid() {
 			return decodeBedrockDoc(doc, route)
 		}
@@ -147,7 +150,7 @@ func decodeResponsesWire(target wire.Format, body []byte, route string, request 
 	if err != nil {
 		return nil, err
 	}
-	if target == wire.Anthropic || target == wire.Chat {
+	if target != wire.Responses && target.Operation() == "generation" {
 		if err := validateResponsesOutputValue(c.Native.Source().Root()); err != nil {
 			return nil, err
 		}
@@ -232,14 +235,6 @@ func decodeModerationResult(body []byte, route string, request *wire.Request) (*
 	return &wire.Completion{Body: raw(f), FinishReason: "stop"}, nil
 }
 
-func decodeAnthropic(body []byte, route string) (*wire.Completion, error) {
-	doc, err := oif.ParseJSON(body, oif.Limits{})
-	if err != nil {
-		return nil, protocolError("message is not an object")
-	}
-	return decodeAnthropicDoc(doc, route, wire.Anthropic)
-}
-
 func optionalObject(v json.RawMessage) (Object, error) {
 	if !present(v) {
 		return nil, nil
@@ -262,14 +257,6 @@ func anthropicFinish(reason string) string {
 	default:
 		return "stop"
 	}
-}
-
-func decodeGemini(body []byte, route string, partial bool) (*wire.Completion, error) {
-	doc, err := oif.ParseJSON(body, oif.Limits{})
-	if err != nil {
-		return nil, protocolError("generation is not an object")
-	}
-	return decodeGeminiDoc(doc, route, wire.Gemini, partial)
 }
 
 func validateModerationCount(request *wire.Request, actual int) error {

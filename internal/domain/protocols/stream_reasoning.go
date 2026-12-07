@@ -10,7 +10,8 @@ import (
 
 type responseSummaryKey struct {
 	output  int
-	summary int
+	index   int
+	content bool
 }
 
 func (t *streamTranslator) reasoningDelta(text string) error {
@@ -52,11 +53,10 @@ func (t *streamTranslator) emitGeminiTextDelta(text string, thought bool) error 
 	return t.emit(out)
 }
 
-func (t *streamTranslator) responseReasoningDelta(outputIndex, summaryIndex int, text string) error {
+func (t *streamTranslator) responseReasoningDelta(key responseSummaryKey, text string) error {
 	if text == "" || !t.showReasoning {
 		return nil
 	}
-	key := responseSummaryKey{output: outputIndex, summary: summaryIndex}
 	if t.responseReasoning == nil {
 		t.responseReasoning = map[responseSummaryKey]*strings.Builder{}
 	}
@@ -75,39 +75,54 @@ func (t *streamTranslator) responseReasoningDelta(outputIndex, summaryIndex int,
 	return t.reasoningDelta(text)
 }
 
-func (t *streamTranslator) responseReasoningSnapshot(outputIndex, summaryIndex int, text string) error {
+func (t *streamTranslator) responseReasoningSnapshot(key responseSummaryKey, text string) error {
 	if text == "" || !t.showReasoning {
 		return nil
 	}
-	key := responseSummaryKey{output: outputIndex, summary: summaryIndex}
 	buffer := t.responseReasoning[key]
 	if buffer == nil {
-		return t.responseReasoningDelta(outputIndex, summaryIndex, text)
+		return t.responseReasoningDelta(key, text)
 	}
 	current := buffer.String()
 	if !strings.HasPrefix(text, current) {
-		return protocolError("Responses reasoning summary snapshot disagrees with streamed deltas")
+		return protocolError("Responses reasoning snapshot disagrees with streamed deltas")
 	}
-	return t.responseReasoningDelta(outputIndex, summaryIndex, text[len(current):])
+	return t.responseReasoningDelta(key, text[len(current):])
+}
+
+func responseReasoningIndexes(root oif.Value, indexField string) (int, int) {
+	outputIndex, _ := wire.Position(wire.Field(root, "output_index"))
+	index, _ := wire.Position(wire.Field(root, indexField))
+	return outputIndex, index
 }
 
 func responseSummaryIndexes(root oif.Value) (int, int) {
-	outputIndex, _ := valuePosition(field(root, "output_index"))
-	summaryIndex, _ := valuePosition(field(root, "summary_index"))
-	return outputIndex, summaryIndex
+	return responseReasoningIndexes(root, "summary_index")
 }
 
 func (t *streamTranslator) responseReasoningItemSnapshot(outputIndex int, item oif.Value) error {
-	if valueStr(field(item, "type")) != "reasoning" {
+	if wire.StringValue(wire.Field(item, "type")) != "reasoning" {
 		return nil
 	}
-	summary := field(item, "summary")
+	summary := wire.Field(item, "summary")
 	for summaryIndex := range summary.Len() {
 		part := summary.Elem(summaryIndex)
-		if valueStr(field(part, "type")) != "summary_text" {
+		if wire.StringValue(wire.Field(part, "type")) != "summary_text" {
 			continue
 		}
-		if err := t.responseReasoningSnapshot(outputIndex, summaryIndex, valueStr(field(part, "text"))); err != nil {
+		key := responseSummaryKey{output: outputIndex, index: summaryIndex}
+		if err := t.responseReasoningSnapshot(key, wire.StringValue(wire.Field(part, "text"))); err != nil {
+			return err
+		}
+	}
+	content := wire.Field(item, "content")
+	for contentIndex := range content.Len() {
+		part := content.Elem(contentIndex)
+		if wire.StringValue(wire.Field(part, "type")) != "reasoning_text" {
+			continue
+		}
+		key := responseSummaryKey{output: outputIndex, index: contentIndex, content: true}
+		if err := t.responseReasoningSnapshot(key, wire.StringValue(wire.Field(part, "text"))); err != nil {
 			return err
 		}
 	}
@@ -115,10 +130,18 @@ func (t *streamTranslator) responseReasoningItemSnapshot(outputIndex int, item o
 }
 
 func validResponsesSummaryPart(part oif.Value) bool {
-	if part.Kind() != oif.Object || valueStr(field(part, "type")) != "summary_text" {
+	return validResponsesReasoningPart(part, "summary_text")
+}
+
+func validResponsesReasoningTextPart(part oif.Value) bool {
+	return validResponsesReasoningPart(part, "reasoning_text")
+}
+
+func validResponsesReasoningPart(part oif.Value, kind string) bool {
+	if part.Kind() != oif.Object || wire.StringValue(wire.Field(part, "type")) != kind {
 		return false
 	}
-	text := field(part, "text")
+	text := wire.Field(part, "text")
 	if text.Kind() != oif.String {
 		return false
 	}

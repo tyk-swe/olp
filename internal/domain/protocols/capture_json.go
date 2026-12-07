@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 var captureLimits = oif.Limits{MaxBytes: 8 << 20, MaxDepth: 64, MaxNodes: 65536}
@@ -22,7 +23,7 @@ func captureDocument(raw []byte) (oif.Document, error) {
 type captureReader struct{ invalid bool }
 
 func (r *captureReader) captureObject(value oif.Value) oif.Value {
-	if presentValue(value) && value.Kind() != oif.Object {
+	if wire.Present(value) && value.Kind() != oif.Object {
 		r.invalid = true
 	}
 	return value
@@ -30,7 +31,7 @@ func (r *captureReader) captureObject(value oif.Value) oif.Value {
 
 func (r *captureReader) captureText(value oif.Value) string {
 	text, ok := value.Chars()
-	if !ok && presentValue(value) {
+	if !ok && wire.Present(value) {
 		r.invalid = true
 	}
 	return text
@@ -59,13 +60,13 @@ func (r *captureReader) str(raw json.RawMessage) string {
 }
 
 func (s *CaptureStream) cohere(root oif.Value) {
-	typ := s.captureText(field(root, "type"))
+	typ := s.captureText(wire.Field(root, "type"))
 	if typ == "debug" {
 		return
 	}
-	_, id, hasID := captureValueIndex(field(root, "index"))
-	d := s.captureObject(field(root, "delta"))
-	m := s.captureObject(field(d, "message"))
+	_, id, hasID := captureValueIndex(wire.Field(root, "index"))
+	d := s.captureObject(wire.Field(root, "delta"))
+	m := s.captureObject(wire.Field(d, "message"))
 	switch typ {
 	case "content-start":
 		if !hasID {
@@ -79,8 +80,8 @@ func (s *CaptureStream) cohere(root oif.Value) {
 			return
 		}
 		s.setGroup("text/"+id, false)
-		c := s.captureObject(field(m, "content"))
-		if text := s.captureText(field(c, "text")); text != "" {
+		c := s.captureObject(wire.Field(m, "content"))
+		if text := s.captureText(wire.Field(c, "text")); text != "" {
 			s.add("text/"+id, text, false, false)
 		}
 	case "content-end":
@@ -92,14 +93,14 @@ func (s *CaptureStream) cohere(root oif.Value) {
 			return
 		}
 		s.setGroup("tool/"+id, false)
-		call := s.captureObject(field(m, "tool_calls"))
-		fn := s.captureObject(field(call, "function"))
-		s.tool("tool/"+id, s.captureText(field(fn, "name")), s.captureText(field(fn, "arguments")), false, false)
+		call := s.captureObject(wire.Field(m, "tool_calls"))
+		fn := s.captureObject(wire.Field(call, "function"))
+		s.tool("tool/"+id, s.captureText(wire.Field(fn, "name")), s.captureText(wire.Field(fn, "arguments")), false, false)
 	case "tool-call-end":
 		s.setGroup("tool/"+id, true)
 		s.done("tool/" + id)
 	case "message-end":
-		reason := s.captureText(field(d, "finish_reason"))
+		reason := s.captureText(wire.Field(d, "finish_reason"))
 		if reason != "COMPLETE" && reason != "TOOL_CALL" && reason != "STOP_SEQUENCE" {
 			s.invalid = true
 		}

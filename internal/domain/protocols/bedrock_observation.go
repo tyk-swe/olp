@@ -20,19 +20,13 @@ type BedrockObservation struct {
 }
 
 func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObservation, error) {
-	header := func(name string) string {
-		if value := message.Headers.Get(name); value != nil {
-			return value.String()
-		}
-		return ""
-	}
-	observation := BedrockObservation{Kind: header(":event-type")}
+	observation := BedrockObservation{Kind: bedrockHeader(*message, ":event-type")}
 	source, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: limit})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return observation, protocolError("invalid native Bedrock event")
 	}
 	observation.Source = source
-	if header(":message-type") != "event" {
+	if bedrockHeader(*message, ":message-type") != "event" {
 		observation.Failed = true
 		return observation, nil
 	}
@@ -65,7 +59,7 @@ func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObserv
 		observation.Failed = observation.Kind == "error"
 		if !observation.Failed {
 			metrics, _ := native.Root().Lookup("amazon-bedrock-invocationMetrics")
-			observation.Usage, err = observedBedrockUsage(metrics, invocationUsageNames, false)
+			observation.Usage, err = observedBedrockUsage(metrics, invocationUsageNames, false, true)
 			if err != nil {
 				return observation, err
 			}
@@ -80,7 +74,7 @@ func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObserv
 				case "message_delta":
 					usage, _ = native.Root().Lookup("usage")
 				}
-				observation.Usage, err = observedBedrockUsage(usage, anthropicUsageNames, true)
+				observation.Usage, err = observedBedrockUsage(usage, anthropicUsageNames, true, true)
 				if err != nil {
 					return observation, err
 				}
@@ -88,7 +82,7 @@ func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObserv
 		}
 	case "metadata":
 		usage, _ := source.Root().Lookup("usage")
-		observation.Usage, err = observedBedrockUsage(usage, converseUsageNames, false)
+		observation.Usage, err = observedBedrockUsage(usage, converseUsageNames, false, true)
 		if err != nil {
 			return observation, err
 		}

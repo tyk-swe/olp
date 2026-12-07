@@ -90,7 +90,7 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 			return nil, e
 		}
 	}
-	if kind, ok := valueString(root, "object"); ok && kind != "text_completion" {
+	if kind, ok := wire.FieldString(root, "object"); ok && kind != "text_completion" {
 		return nil, &wire.ProtocolError{Detail: "unexpected completion object"}
 	}
 	choices, _ := root.Lookup("choices")
@@ -98,10 +98,10 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 		return nil, &wire.ProtocolError{Detail: "completion has no choices"}
 	}
 	c := &wire.Completion{Native: source}
-	if id, ok := valueString(root, "id"); ok {
+	if id, ok := wire.FieldString(root, "id"); ok {
 		c.UpstreamID = strings.Clone(id)
 	}
-	if model, ok := valueString(root, "model"); ok {
+	if model, ok := wire.FieldString(root, "model"); ok {
 		c.ProviderModel = strings.Clone(model)
 	}
 	seen := make(map[int64]bool, choices.Len())
@@ -110,7 +110,7 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 		if choice.Kind() != oif.Object {
 			return nil, &wire.ProtocolError{Detail: "invalid completion choice"}
 		}
-		index, ok := fieldInt64(choice, "index")
+		index, ok := wire.FieldCount(choice, "index")
 		if !ok || seen[index] {
 			return nil, &wire.ProtocolError{Detail: "completion indices must be unique non-negative integers"}
 		}
@@ -120,7 +120,7 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 		if !hasText || !ok {
 			return nil, &wire.ProtocolError{Detail: "completion text must be a string"}
 		}
-		reason, ok := valueString(choice, "finish_reason")
+		reason, ok := wire.FieldString(choice, "finish_reason")
 		if !ok || reason == "" {
 			return nil, &wire.ProtocolError{Detail: "completion lacks a terminal finish reason"}
 		}
@@ -133,6 +133,6 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 	if c.Usage, err = chatUsageValue(usageVal, true); err != nil {
 		return nil, err
 	}
-	c.Body = spliceModelBody(doc.Raw(), root, quoteJSON(route), true)
+	c.Body = wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, "")
 	return c, nil
 }

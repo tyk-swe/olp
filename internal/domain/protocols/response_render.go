@@ -42,12 +42,12 @@ type (
 		TotalTokens             int64               `json:"total_tokens"`
 	}
 	renderChatOut struct {
-		Choices [1]renderChatChoice `json:"choices"`
-		Created int                 `json:"created"`
-		ID      string              `json:"id"`
-		Model   string              `json:"model"`
-		Object  string              `json:"object"`
-		Usage   *renderChatUsage    `json:"usage,omitempty"`
+		Choices []renderChatChoice `json:"choices"`
+		Created int                `json:"created"`
+		ID      string             `json:"id"`
+		Model   string             `json:"model"`
+		Object  string             `json:"object"`
+		Usage   *renderChatUsage   `json:"usage,omitempty"`
 	}
 	renderRespTextPart struct {
 		Annotations [0]struct{} `json:"annotations"`
@@ -137,10 +137,10 @@ type (
 		TotalTokenCount         int64  `json:"totalTokenCount"`
 	}
 	renderGemOut struct {
-		Candidates    [1]renderGemCand `json:"candidates"`
-		ModelVersion  string           `json:"modelVersion"`
-		ResponseID    string           `json:"responseId"`
-		UsageMetadata *renderGemUsage  `json:"usageMetadata,omitempty"`
+		Candidates    []renderGemCand `json:"candidates"`
+		ModelVersion  string          `json:"modelVersion"`
+		ResponseID    string          `json:"responseId"`
+		UsageMetadata *renderGemUsage `json:"usageMetadata,omitempty"`
 	}
 )
 
@@ -151,7 +151,7 @@ func renderCompletion(c *wire.Completion, family wire.Format, route string, show
 	}
 	switch family {
 	case wire.Chat:
-		return renderChatCompletion(c, id, route)
+		return renderChatCompletion(c, id, route, showReasoning)
 	case wire.Responses:
 		return renderResponsesCompletion(c, id, route)
 	case wire.Anthropic:
@@ -161,8 +161,27 @@ func renderCompletion(c *wire.Completion, family wire.Format, route string, show
 	}
 }
 
-func renderChatCompletion(c *wire.Completion, id, route string) []byte {
-	msg := renderChatMsg{Content: c.OutputText, ReasoningContent: c.ReasoningText, Refusal: c.Refusal, Role: "assistant"}
+func renderChatCompletion(c *wire.Completion, id, route string, showReasoning bool) []byte {
+	return renderChatCandidates(id, route, c.Usage, []renderChatChoice{renderChatCandidate(c, 0, showReasoning)})
+}
+
+func renderChatCandidates(id, route string, usage *wire.Usage, choices []renderChatChoice) []byte {
+	out := renderChatOut{
+		Choices: choices,
+		ID:      id,
+		Model:   route,
+		Object:  "chat.completion",
+		Usage:   buildRenderChatUsage(usage),
+	}
+	b, _ := json.Marshal(out)
+	return b
+}
+
+func renderChatCandidate(c *wire.Completion, index int, showReasoning bool) renderChatChoice {
+	msg := renderChatMsg{Content: c.OutputText, Refusal: c.Refusal, Role: "assistant"}
+	if showReasoning {
+		msg.ReasoningContent = c.ReasoningText
+	}
 	if len(c.ToolCalls) > 0 {
 		calls := make([]chatToolCall, len(c.ToolCalls))
 		for i, t := range c.ToolCalls {
@@ -174,15 +193,7 @@ func renderChatCompletion(c *wire.Completion, id, route string) []byte {
 		}
 		msg.ToolCalls = calls
 	}
-	out := renderChatOut{
-		Choices: [1]renderChatChoice{{FinishReason: c.FinishReason, Index: 0, Message: msg}},
-		ID:      id,
-		Model:   route,
-		Object:  "chat.completion",
-		Usage:   buildRenderChatUsage(c.Usage),
-	}
-	b, _ := json.Marshal(out)
-	return b
+	return renderChatChoice{FinishReason: c.FinishReason, Index: index, Message: msg}
 }
 
 func renderResponsesCompletion(c *wire.Completion, id, route string) []byte {
@@ -213,16 +224,7 @@ func renderResponsesCompletion(c *wire.Completion, id, route string) []byte {
 			Type:      "function_call",
 		})
 	}
-	status := "completed"
-	var incomplete *renderRespIncomplete
-	if c.FinishReason == "length" || c.FinishReason == "content_filter" {
-		status = "incomplete"
-		reason := "max_output_tokens"
-		if c.FinishReason == "content_filter" {
-			reason = "content_filter"
-		}
-		incomplete = &renderRespIncomplete{Reason: reason}
-	}
+	status, incomplete := toResponsesStatus(c.FinishReason)
 	out := renderRespOut{
 		ID:                id,
 		IncompleteDetails: incomplete,
@@ -236,6 +238,17 @@ func renderResponsesCompletion(c *wire.Completion, id, route string) []byte {
 	return b
 }
 
+func toResponsesStatus(finishReason string) (string, *renderRespIncomplete) {
+	if finishReason != "length" && finishReason != "content_filter" {
+		return "completed", nil
+	}
+	reason := "max_output_tokens"
+	if finishReason == "content_filter" {
+		reason = "content_filter"
+	}
+	return "incomplete", &renderRespIncomplete{Reason: reason}
+}
+
 func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 	content := make([]any, 0, len(c.ToolCalls)+1)
 	if text := c.OutputText + c.Refusal; text != "" {
@@ -244,25 +257,12 @@ func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 	for _, t := range c.ToolCalls {
 		content = append(content, anthToolUse{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
 	}
-	reason := "end_turn"
-	switch c.FinishReason {
-	case "tool_calls":
-		reason = "tool_use"
-	case "length":
-		reason = "max_tokens"
-	case "content_filter":
-		reason = "refusal"
-	default:
-		if c.Refusal != "" {
-			reason = "refusal"
-		}
-	}
 	out := renderAnthOut{
 		Content:    content,
 		ID:         id,
 		Model:      route,
 		Role:       "assistant",
-		StopReason: reason,
+		StopReason: toAnthropicFinish(c.FinishReason, c.Refusal),
 		Type:       "message",
 		Usage:      buildRenderAnthUsage(c.Usage),
 	}
@@ -270,7 +270,42 @@ func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
 	return b
 }
 
+func toAnthropicFinish(finishReason, refusal string) string {
+	switch finishReason {
+	case "tool_calls":
+		return "tool_use"
+	case "length":
+		return "max_tokens"
+	case "content_filter":
+		return "refusal"
+	default:
+		if refusal != "" {
+			return "refusal"
+		}
+		return "end_turn"
+	}
+}
+
 func renderGeminiCompletion(c *wire.Completion, id, route string, showReasoning bool) []byte {
+	return renderGeminiCandidateCompletion(c, id, route, 0, showReasoning)
+}
+
+func renderGeminiCandidateCompletion(c *wire.Completion, id, route string, candidateIndex int, showReasoning bool) []byte {
+	return renderGeminiCandidates(id, route, c.Usage, []renderGemCand{renderGeminiCandidate(c, candidateIndex, showReasoning)})
+}
+
+func renderGeminiCandidates(id, route string, usage *wire.Usage, candidates []renderGemCand) []byte {
+	out := renderGemOut{
+		Candidates:    candidates,
+		ModelVersion:  route,
+		ResponseID:    id,
+		UsageMetadata: buildRenderGemUsage(usage),
+	}
+	b, _ := json.Marshal(out)
+	return b
+}
+
+func renderGeminiCandidate(c *wire.Completion, index int, showReasoning bool) renderGemCand {
 	parts := make([]any, 0, len(c.ToolCalls)+2)
 	if showReasoning && c.ReasoningText != "" {
 		parts = append(parts, renderGemText{Text: c.ReasoningText, Thought: true})
@@ -281,21 +316,22 @@ func renderGeminiCompletion(c *wire.Completion, id, route string, showReasoning 
 	for _, t := range c.ToolCalls {
 		parts = append(parts, gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
 	}
-	reason := "STOP"
-	switch c.FinishReason {
+	return renderGemCand{
+		Content:      renderGemContent{Parts: parts, Role: "model"},
+		FinishReason: toGeminiFinish(c.FinishReason),
+		Index:        index,
+	}
+}
+
+func toGeminiFinish(finishReason string) string {
+	switch finishReason {
 	case "length":
-		reason = "MAX_TOKENS"
+		return "MAX_TOKENS"
 	case "content_filter":
-		reason = "SAFETY"
+		return "SAFETY"
+	default:
+		return "STOP"
 	}
-	out := renderGemOut{
-		Candidates:    [1]renderGemCand{{Content: renderGemContent{Parts: parts, Role: "model"}, FinishReason: reason}},
-		ModelVersion:  route,
-		ResponseID:    id,
-		UsageMetadata: buildRenderGemUsage(c.Usage),
-	}
-	b, _ := json.Marshal(out)
-	return b
 }
 
 func buildRenderAnthUsage(u *wire.Usage) *renderAnthUsage {
@@ -309,6 +345,7 @@ func buildRenderAnthUsage(u *wire.Usage) *renderAnthUsage {
 	if u.CacheWriteInputTokens != nil {
 		input -= *u.CacheWriteInputTokens
 	}
+	input = max(0, input)
 	return &renderAnthUsage{
 		CacheCreationInputTokens: u.CacheWriteInputTokens,
 		CacheReadInputTokens:     u.CachedInputTokens,
@@ -368,15 +405,4 @@ func buildRenderGemUsage(u *wire.Usage) *renderGemUsage {
 		ThoughtsTokenCount:      u.ReasoningTokens,
 		TotalTokenCount:         u.TotalTokens,
 	}
-}
-
-func chatUsage(u *wire.Usage) Object {
-	f := Object{"prompt_tokens": raw(u.InputTokens), "completion_tokens": raw(u.OutputTokens), "total_tokens": raw(u.TotalTokens)}
-	if u.CachedInputTokens != nil || u.CacheWriteInputTokens != nil || u.AudioInputTokens != nil {
-		f["prompt_tokens_details"] = raw(renderUsageDetails{Cached: u.CachedInputTokens, CacheWrite: u.CacheWriteInputTokens, Audio: u.AudioInputTokens})
-	}
-	if u.ReasoningTokens != nil || u.AudioOutputTokens != nil {
-		f["completion_tokens_details"] = raw(renderUsageDetails{Audio: u.AudioOutputTokens, Reasoning: u.ReasoningTokens})
-	}
-	return f
 }

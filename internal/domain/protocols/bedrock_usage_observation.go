@@ -43,7 +43,7 @@ func observedBedrockCount(value oif.Value, name string, nullable bool) (int64, b
 	return count, true, nil
 }
 
-func observedBedrockUsage(value oif.Value, names bedrockUsageNames, anthropic bool) (BedrockUsageObservation, error) {
+func observedBedrockUsage(value oif.Value, names bedrockUsageNames, anthropic, strictTotal bool) (BedrockUsageObservation, error) {
 	var result BedrockUsageObservation
 	if value.Kind() == oif.Absent || value.Kind() == oif.Null {
 		return result, nil
@@ -67,9 +67,15 @@ func observedBedrockUsage(value oif.Value, names bedrockUsageNames, anthropic bo
 	if err != nil {
 		return result, err
 	}
-	total, hasTotal, err := observedBedrockCount(value, names.total, true)
-	if err != nil {
-		return result, err
+	var total int64
+	var hasTotal bool
+	if strictTotal {
+		total, hasTotal, err = observedBedrockCount(value, names.total, true)
+		if err != nil {
+			return result, err
+		}
+	} else if names.total != "" {
+		total, hasTotal = wire.Count(wire.Field(value, names.total))
 	}
 	u := &wire.Usage{OutputTokens: output}
 	if hasRead {

@@ -3,6 +3,7 @@ package protocols
 import (
 	"errors"
 	"io"
+	"math"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -16,6 +17,187 @@ type contentBlock struct {
 	args strings.Builder
 }
 
+type anthropicCount struct {
+	value   int64
+	present bool
+	invalid bool
+}
+
+func parseAnthropicCount(v oif.Value) anthropicCount {
+	if !wire.Present(v) {
+		return anthropicCount{}
+	}
+	if n, ok := wire.Count(v); ok {
+		return anthropicCount{value: n, present: true}
+	}
+	return anthropicCount{invalid: true}
+}
+
+func (c anthropicCount) count() (int64, bool, error) {
+	if c.invalid {
+		return 0, false, protocolError("invalid usage count")
+	}
+	return c.value, c.present, nil
+}
+
+type anthropicCacheCreation struct {
+	invalid    bool
+	five, hour anthropicCount
+}
+
+type anthropicServerTools struct {
+	invalid bool
+	counts  map[string]anthropicCount
+}
+
+type anthropicUsageState struct {
+	input, output, cacheRead, cacheWrite anthropicCount
+	cacheCreation                        *anthropicCacheCreation
+	serverTools                          *anthropicServerTools
+}
+
+func parseAnthropicCacheCreation(v oif.Value) *anthropicCacheCreation {
+	if v.Kind() != oif.Object {
+		return &anthropicCacheCreation{invalid: true}
+	}
+	return &anthropicCacheCreation{
+		five: parseAnthropicCount(wire.Field(v, "ephemeral_5m_input_tokens")),
+		hour: parseAnthropicCount(wire.Field(v, "ephemeral_1h_input_tokens")),
+	}
+}
+
+func parseAnthropicServerTools(v oif.Value) *anthropicServerTools {
+	if v.Kind() != oif.Object {
+		return &anthropicServerTools{invalid: true}
+	}
+	counts := make(map[string]anthropicCount, len(anthropicServerToolKeys))
+	for _, pair := range anthropicServerToolKeys {
+		if value, ok := v.Lookup(pair.key); ok {
+			counts[pair.name] = parseAnthropicCount(value)
+		}
+	}
+	return &anthropicServerTools{counts: counts}
+}
+
+func (st *anthropicUsageState) applyUsage(value oif.Value, delta, resetOutput bool) {
+	if resetOutput {
+		st.output = anthropicCount{}
+	}
+	for _, item := range [...]struct {
+		key string
+		dst *anthropicCount
+	}{
+		{"input_tokens", &st.input},
+		{"cache_read_input_tokens", &st.cacheRead},
+		{"cache_creation_input_tokens", &st.cacheWrite},
+	} {
+		if v, ok := value.Lookup(item.key); ok && (!delta || wire.Present(v)) {
+			*item.dst = parseAnthropicCount(v)
+		}
+	}
+	if v, ok := value.Lookup("output_tokens"); ok {
+		st.output = parseAnthropicCount(v)
+	}
+	if v, ok := value.Lookup("cache_creation"); ok && wire.Present(v) {
+		st.cacheCreation = parseAnthropicCacheCreation(v)
+	}
+	if v, ok := value.Lookup("server_tool_use"); ok && wire.Present(v) {
+		st.serverTools = parseAnthropicServerTools(v)
+	}
+}
+
+func (st *anthropicUsageState) usage() (*wire.Usage, error) {
+	input, hasInput, err := st.input.count()
+	if err != nil {
+		return nil, err
+	}
+	output, hasOutput, err := st.output.count()
+	if err != nil {
+		return nil, err
+	}
+	cached, hasCached, err := st.cacheRead.count()
+	if err != nil {
+		return nil, err
+	}
+	write, hasWrite, err := st.cacheWrite.count()
+	if err != nil {
+		return nil, err
+	}
+	if !hasInput || !hasOutput {
+		return nil, nil
+	}
+	if input > math.MaxInt64-output {
+		return nil, protocolError("usage count overflow")
+	}
+	u := &wire.Usage{InputTokens: input, OutputTokens: output, TotalTokens: input + output}
+	if hasCached {
+		if cached > math.MaxInt64-u.InputTokens-u.OutputTokens {
+			return nil, protocolError("usage count overflow")
+		}
+		u.CachedInputTokens = &cached
+		u.InputTokens += cached
+	}
+	if st.cacheCreation != nil {
+		if st.cacheCreation.invalid {
+			return nil, protocolError("expected response object")
+		}
+		detail, hasDetail := int64(0), false
+		for _, item := range [...]struct {
+			count anthropicCount
+			slot  **int64
+		}{
+			{st.cacheCreation.five, &u.CacheWrite5MInputTokens},
+			{st.cacheCreation.hour, &u.CacheWrite1HInputTokens},
+		} {
+			n, ok, err := item.count.count()
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			if n > math.MaxInt64-detail {
+				return nil, protocolError("usage count overflow")
+			}
+			*item.slot = &n
+			detail += n
+			hasDetail = true
+		}
+		if hasDetail && !hasWrite {
+			return nil, protocolError("cache write detail without total")
+		}
+		if detail > write {
+			return nil, protocolError("cache write detail exceeds total")
+		}
+	}
+	if hasWrite {
+		u.CacheWriteInputTokens = &write
+	}
+	if write > math.MaxInt64-u.InputTokens-u.OutputTokens {
+		return nil, protocolError("usage count overflow")
+	}
+	u.InputTokens += write
+	u.TotalTokens = u.InputTokens + u.OutputTokens
+	if st.serverTools != nil {
+		if st.serverTools.invalid {
+			return nil, protocolError("expected response object")
+		}
+		for name, state := range st.serverTools.counts {
+			n, ok, err := state.count()
+			if err != nil {
+				return nil, err
+			}
+			if ok && n > 0 {
+				if u.ToolCalls == nil {
+					u.ToolCalls = map[string]int64{}
+				}
+				u.ToolCalls[name] = n
+			}
+		}
+	}
+	return u, nil
+}
+
 type anthropicStreamState struct {
 	c               *wire.Completion
 	limit           int
@@ -25,7 +207,7 @@ type anthropicStreamState struct {
 	done            bool
 	blocks          map[int64]*contentBlock
 	next            int64
-	usage           Object
+	usage           anthropicUsageState
 	retained        int
 }
 
@@ -38,7 +220,7 @@ func (st *anthropicStreamState) apply(kind string, root oif.Value) error {
 	case "content_block_delta":
 		return st.applyBlockDelta(root)
 	case "content_block_stop":
-		index, ok := valueCount(field(root, "index"))
+		index, ok := wire.Count(wire.Field(root, "index"))
 		block := st.blocks[index]
 		if !ok || block == nil || st.sawMessageDelta {
 			return protocolError("stop outside an active content block")
@@ -70,29 +252,26 @@ func (st *anthropicStreamState) applyMessageStart(root oif.Value) error {
 	if st.started {
 		return protocolError("duplicate message start")
 	}
-	m := field(root, "message")
-	if m.Kind() != oif.Object || valueStr(field(m, "role")) != "assistant" || valueStr(field(m, "type")) != "message" {
+	m := wire.Field(root, "message")
+	if m.Kind() != oif.Object || wire.StringValue(wire.Field(m, "role")) != "assistant" || wire.StringValue(wire.Field(m, "type")) != "message" {
 		return protocolError("invalid message start")
 	}
 	st.started = true
-	st.c.UpstreamID = strings.Clone(valueStr(field(m, "id")))
-	st.c.ProviderModel = strings.Clone(valueStr(field(m, "model")))
-	if uVal := field(m, "usage"); presentValue(uVal) {
+	st.c.UpstreamID = strings.Clone(wire.StringValue(wire.Field(m, "id")))
+	st.c.ProviderModel = strings.Clone(wire.StringValue(wire.Field(m, "model")))
+	if uVal := wire.Field(m, "usage"); wire.Present(uVal) {
 		if uVal.Kind() != oif.Object {
 			return protocolError("expected response object")
 		}
-		for i := range uVal.Len() {
-			mem := uVal.MemberAt(i)
-			st.usage[strings.Clone(mem.Name)] = mem.Value.Bytes()
-		}
+		st.usage.applyUsage(uVal, false, false)
 	}
 	var err error
-	st.c.Usage, err = anthropicUsageFromObject(st.usage)
+	st.c.Usage, err = st.usage.usage()
 	return err
 }
 
 func (st *anthropicStreamState) applyBlockStart(root oif.Value) error {
-	index, ok := valueCount(field(root, "index"))
+	index, ok := wire.Count(wire.Field(root, "index"))
 	if !st.started || st.sawMessageDelta || !ok || index != st.next {
 		return protocolError("invalid content block start sequence")
 	}
@@ -100,17 +279,17 @@ func (st *anthropicStreamState) applyBlockStart(root oif.Value) error {
 		return protocolError("too many active content blocks")
 	}
 	st.next++
-	block := field(root, "content_block")
+	block := wire.Field(root, "content_block")
 	if block.Kind() != oif.Object {
 		return protocolError("invalid content block")
 	}
-	kind := valueStr(field(block, "type"))
-	if kind == "tool_use" && (valueStr(field(block, "id")) == "" || valueStr(field(block, "name")) == "") {
+	kind := wire.StringValue(wire.Field(block, "type"))
+	if kind == "tool_use" && (wire.StringValue(wire.Field(block, "id")) == "" || wire.StringValue(wire.Field(block, "name")) == "") {
 		return protocolError("incomplete tool start")
 	}
 	state := &contentBlock{kind: strings.Clone(kind)}
 	if kind == "tool_use" {
-		input := field(block, "input")
+		input := wire.Field(block, "input")
 		if input.Kind() != oif.Object {
 			return protocolError("invalid tool input")
 		}
@@ -129,28 +308,28 @@ func (st *anthropicStreamState) applyBlockStart(root oif.Value) error {
 }
 
 func (st *anthropicStreamState) applyBlockDelta(root oif.Value) error {
-	index, ok := valueCount(field(root, "index"))
+	index, ok := wire.Count(wire.Field(root, "index"))
 	block := st.blocks[index]
 	if !st.started || st.sawMessageDelta || !ok || block == nil {
 		return protocolError("delta outside an active content block")
 	}
-	delta := field(root, "delta")
+	delta := wire.Field(root, "delta")
 	if delta.Kind() != oif.Object {
 		return protocolError("invalid content delta")
 	}
-	switch valueStr(field(delta, "type")) {
+	switch wire.StringValue(wire.Field(delta, "type")) {
 	case "text_delta":
 		if block.kind != "text" {
 			return protocolError("text delta for non-text block")
 		}
-		if field(delta, "text").Kind() != oif.String {
+		if wire.Field(delta, "text").Kind() != oif.String {
 			return protocolError("invalid text delta")
 		}
 	case "input_json_delta":
 		if block.kind != "tool_use" {
 			return protocolError("tool delta for non-tool block")
 		}
-		part, ok := field(delta, "partial_json").Chars()
+		part, ok := wire.Field(delta, "partial_json").Chars()
 		if !ok {
 			return protocolError("invalid tool delta")
 		}
@@ -167,40 +346,36 @@ func (st *anthropicStreamState) applyMessageDelta(root oif.Value) error {
 	if !st.started || len(st.blocks) > 0 {
 		return protocolError("message delta before blocks finish")
 	}
-	delta := field(root, "delta")
+	delta := wire.Field(root, "delta")
 	if delta.Kind() != oif.Object {
 		return protocolError("invalid message delta")
 	}
-	stopVal := field(delta, "stop_reason")
-	if reason := valueStr(stopVal); reason != "" {
+	stopVal := wire.Field(delta, "stop_reason")
+	if reason := wire.StringValue(stopVal); reason != "" {
 		st.c.FinishReason = anthropicFinish(reason)
-	} else if presentValue(stopVal) {
+	} else if wire.Present(stopVal) {
 		return protocolError("invalid stop reason")
 	}
-	uVal := field(root, "usage")
-	if presentValue(uVal) && uVal.Kind() != oif.Object {
+	uVal := wire.Field(root, "usage")
+	if wire.Present(uVal) && uVal.Kind() != oif.Object {
 		return protocolError("expected response object")
 	}
-	if !st.sawMessageDelta {
-		delete(st.usage, "output_tokens")
-	}
+	resetOutput := !st.sawMessageDelta
 	st.sawMessageDelta = true
 	if uVal.Kind() == oif.Object {
-		for _, key := range [...]string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation", "server_tool_use"} {
-			if value, exists := uVal.Lookup(key); exists && (key == "output_tokens" || presentValue(value)) {
-				st.usage[key] = value.Bytes()
-			}
-		}
+		st.usage.applyUsage(uVal, true, resetOutput)
+	} else if resetOutput {
+		st.usage.output = anthropicCount{}
 	}
 	var err error
-	st.c.Usage, err = anthropicUsageFromObject(st.usage)
+	st.c.Usage, err = st.usage.usage()
 	return err
 }
 
 func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit, emitDoc docEmitter, observe func(oif.Event) error) (*wire.Completion, error) {
 	st := &anthropicStreamState{
-		c: &wire.Completion{}, limit: limit, quotedRoute: quoteJSONString(route),
-		blocks: map[int64]*contentBlock{}, usage: Object{},
+		c: &wire.Completion{}, limit: limit, quotedRoute: wire.QuoteJSON(route),
+		blocks: map[int64]*contentBlock{},
 	}
 	var scratch oif.Parser
 	needEvent := observe != nil
@@ -220,7 +395,7 @@ func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit,
 		if root.Kind() != oif.Object {
 			return protocolError("invalid Anthropic event")
 		}
-		kind := valueStr(field(root, "type"))
+		kind := wire.StringValue(wire.Field(root, "type"))
 		if frame.Event != nil && *frame.Event != kind {
 			return protocolError("event name disagrees with type")
 		}
@@ -239,8 +414,8 @@ func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit,
 		if emitDoc != nil {
 			emitNow = true
 		} else if kind == "message_start" {
-			msg := field(root, "message")
-			msgBytes := emitSortedObjectBytes(doc.Raw(), msg, "model", st.quotedRoute, true)
+			msg := wire.Field(root, "message")
+			msgBytes := wire.SortedJSON(doc.Raw(), msg, "model", st.quotedRoute, true, "")
 			encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "message", string(msgBytes), false)
 		} else {
 			encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "", "", false)

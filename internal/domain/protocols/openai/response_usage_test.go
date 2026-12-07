@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -236,5 +237,47 @@ func TestResponsesUsageAccounting(t *testing.T) {
 				t.Fatalf("usage = %s, want %s: %v", got, tc.want, err)
 			}
 		})
+	}
+}
+
+func TestChatStreamCollectsReasoningContent(t *testing.T) {
+	t.Parallel()
+	events := strings.NewReader(
+		`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"plan"}}]}` + "\n\n" +
+			`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{"reasoning_content":" tightly","content":"answer"}}]}` + "\n\n" +
+			`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n" +
+			"data: [DONE]\n\n",
+	)
+	completion, err := Stream(wire.Chat, events, 4096, "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if completion.ReasoningText != "plan tightly" || completion.OutputText != "answer" {
+		t.Fatalf("reasoning=%q output=%q", completion.ReasoningText, completion.OutputText)
+	}
+}
+
+func TestChatStreamRejectsReasoningContentAfterFinish(t *testing.T) {
+	t.Parallel()
+	events := strings.NewReader(
+		`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n" +
+			`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{"reasoning_content":"late"}}]}` + "\n\n" +
+			"data: [DONE]\n\n",
+	)
+	_, err := Stream(wire.Chat, events, 4096, "route")
+	if err == nil || !strings.Contains(err.Error(), "received data after its finish") {
+		t.Fatalf("late reasoning error=%v", err)
+	}
+}
+
+func TestDecodeResponseCollectsReasoningContent(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"id":"resp-1","object":"response","status":"completed","model":"upstream","output":[{"type":"reasoning","content":[{"type":"reasoning_text","text":"step one"},{"type":"output_text","text":"ignored"},{"type":"reasoning_text","text":" and two"}]},{"type":"message","content":[{"type":"output_text","text":"answer"}]}],"usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}`)
+	completion, err := DecodeResponse(body, "route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if completion.ReasoningText != "step one and two" || completion.OutputText != "answer" {
+		t.Fatalf("reasoning=%q output=%q", completion.ReasoningText, completion.OutputText)
 	}
 }
