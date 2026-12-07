@@ -180,38 +180,6 @@ cache-read and cache-write token dimensions.
 
 ## Deploy and operate
 
-Set `OLP_CACHE_VALKEY_URL` or `OLP_CACHE_VALKEY_URL_FILE`. For TLS use a
-`rediss` URL and, where needed, `OLP_CACHE_VALKEY_TLS_CA_FILE`. The cache must
-be a different Valkey instance from `OLP_VALKEY_URL`, not another logical
-database on the same server. OLP rejects identical endpoints and checks server
-identity before using a separately named endpoint. A cache outage bypasses
-caching and never disables the main limiter.
+Point `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`, plus optional `OLP_CACHE_VALKEY_TLS_CA_FILE` with `rediss://`) at a separate evicting Valkey instance from `OLP_VALKEY_URL` (see [configuration](../operate/configuration.md#runtime-variables) and [deployment](../operate/deployment.md#prerequisites-and-secrets)). OLP rejects identical endpoints and bypasses caching on cache outages without affecting coordination or limits. The optional Compose `cache` profile runs Valkey Bundle with Search (256 MiB, `allkeys-lru`, persistence disabled; set `OLP_CACHE_VALKEY_URL=redis://cache:6379`).
 
-Authentication capabilities expose `response_cache_configured`, which reflects
-whether a cache Valkey endpoint is configured and does not imply live
-connectivity. Semantic cache search vectors remain unsealed in the Valkey index
-whenever semantic caching is enabled, while cached response bodies remain
-encrypted.
-
-The optional Compose `cache` profile provides a pinned Valkey Bundle with
-Search, a 256 MiB memory cap, `allkeys-lru` eviction, and persistence disabled.
-Set `OLP_CACHE_VALKEY_URL=redis://cache:6379` when enabling it. Local
-development and integration environments provision their own cache
-automatically. In Helm, configure `config.cacheValkeySecretName`,
-`config.cacheValkeySecretKey`, optional `config.cacheValkeyTlsCaFile`, and the
-dedicated `networkPolicy.egress.cacheValkey` peer.
-
-The route editor can purge a published route. API operators can call
-`POST /api/v1/cache/purge` with exactly one of `route_id` or `project_id`,
-which requires `configure` permission and authorization for that project. Purge
-advances a random namespace generation in constant time. Old entries expire
-naturally and cannot reappear when an eviction removes an invalidation marker.
-
-`GET /api/v1/cache/statistics` reports retained request activity over the last
-30 days, optionally filtered by `route`, with avoided costs separated by
-currency. Request history identifies cache results and cache attempts.
-Prometheus metrics are `olp_cache_requests_total` (labeled by `route` and
-`result`), `olp_cache_bytes_stored_total`, and `olp_cache_errors_total`. Avoided
-cost is an estimate at current prices rather than an invoice credit or a
-guarantee of provider-side prompt-cache savings. Measure cache-hit and bypass
-latency directly on target hardware before relying on a latency budget.
+Purge a route or project namespace in constant time from the route editor or via `POST /api/v1/cache/purge` (`route_id` or `project_id`, `configure` + project authority). Inspect 30-day hit activity and avoided-cost estimates via `GET /api/v1/cache/statistics`, and monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total` (see [operations](../operate/operations.md#response-cache)).

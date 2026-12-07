@@ -206,7 +206,31 @@ fails and lists the failed fixture IDs in the error. See
 
 ## Configuration promotion
 
-Export from the source, then plan and apply against the destination:
+Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/config/v2`) rather than database backups. Resources match by natural names (case-insensitive for projects and providers, exact-case for routes, models, and credential references). The canonical SHA-256 digest blanks `exported_at` and sorts collections. Export writes active providers (or drafts when inactive), latest published route revisions including retired ones, and effective prices.
+
+| Section | Contents promoted |
+| --- | --- |
+| `budget_time_zone`, `installation_budget`, `require_local_mfa` | Installation budget calendar time zone, spend cap, and local MFA requirement. Omission or `null` preserves the destination setting. |
+| `organizations` | Portable organization names and budgets. User memberships stay local. |
+| `projects` | Project definitions, budgets, budget groups, catalog policies, and key limit templates. |
+| `saml`, `scim_group_mappings`, `workload_issuers` | SAML IdP/SP settings, SCIM group mappings, and workload identity issuers (requires installation `access` authority). |
+| `providers` | Connections, profile pins, options, commitments, `batch_storage`, network/TLS intent, credential slot references, and `billing_import` entries (omitting `billing_import` on a listed provider removes the destination import and deletes its sealed credential). |
+| `routes`, `templates` | Latest published route revisions (including retired routes, route groups, `cache`, and `prompt_cache` policies) and route templates. |
+| `pricing`, `discounts`, `rate_cards` | Effective pricing entries, in-force discount multipliers, and in-force consumer rate card revisions. |
+| `sinks` | Managed HTTPS export sinks (`/api/v1/sinks`) carrying scope, name, destination, streams, enabled flag, and opaque `credential_ref`. |
+| `guardrails`, `guardrail_policies`, `guardrail_attachments` | Typed guardrail definitions and credential references, ordered policies, and additive attachments. |
+| `mcp_servers` | Upstream MCP server definitions, endpoints, and bound credentials. |
+| `retrieval_bindings` | Project-owned cloud retrieval bindings for Bedrock, Vertex RAG, and Azure AI Search. |
+| `agent_publications` | Published agent definitions and bindings. |
+| `code` | Coding subscription accounts, pools, route drafts and latest publications, and local token budget policies. |
+
+Promotion artifacts never export API keys, users, tokens, usage, audit rows, media records, certification state, runtime IDs, cached responses, or secret values. Plugin digests and options promote while plugin binaries, grant tokens, observed principals, and runtime facts remain local. Credential authority uses `provider-name/slot-name-or-default` (or `null` for credentialless modes), and slot key restrictions export empty so operators re-establish local key bindings on the destination.
+
+`GET /api/v1/configuration/export`, `POST /api/v1/configuration/plan`, and `POST /api/v1/configuration/apply` (requiring `Idempotency-Key`, with optional `expected_digest` for destination drift fencing that the saved-plan CLI supplies automatically) all require global `configure` and all-project authority, plus feature-specific scopes (`access`, `settings`, `keys`, `manage_organization`) whenever a section includes them. Validation rejects unknown fields, cross-project targets, undeclared bindings, and secrets over 64 KiB. Omitted or null route fidelity defaults to `strict` and is never inherited. Imported providers stage as dirty drafts (capabilities stay declared until certified), imported routes stage unactivated without changing the active runtime generation, and missing projects assign the applying actor as manager. Route template `provider:<uuid>` selectors must match a destination provider UUID (vendor selectors promote unchanged). Unchanged prices are no-ops while changed prices publish a new revision with past effective times rebased to apply time. In `discounts`, listing multiplier `"1"` ends that scope's discount, and in `rate_cards`, publishing `markup` `"1"` with no `prices` entries neutralizes a listed card, while omitted entries stay untouched.
+
+For `code` sections, enroll or configure destination providers first and bind exported references to destination UUIDs through `code_bindings` (`credentials`, `users`, `api_keys`). Subscription principals come from enrolled destination credentials, paid credentials and limits must match the destination's live slot configuration, and pools and budgets match by same-project artifact reference, deterministic UUIDv5 identity, or unique natural match.
+
+Export from the source, then plan and apply against the destination with the CLI:
 
 ```sh
 olp config export --output configuration.json
@@ -223,16 +247,7 @@ olp config apply --plan-file plan.json \
   --idempotency-key DEPLOYMENT_KEY
 ```
 
-`--file` accepts the export envelope or its `document` object. Secret bindings
-(`--bindings-file`) map artifact credential references to secret strings.
-External bindings (`--external-bindings-file`) map credential references to
-destination-specific pinned external secret references, as described in
-[external secrets](external-secrets.md#configuration-promotion). Code bindings
-(`--code-bindings-file`) are a strictly decoded JSON object with optional
-`credentials`, `users` and `api_keys` maps resolving exported code-mode
-references to destination UUIDs. All binding files are sent only to the
-destination and are **never saved in the plan**, so supply the same binding
-files at both stages.
+`--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, `billing_import` credentials, and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination pinned external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console **Import & export** tab under Settings clears entered secrets whenever the artifact changes.
 
 Saved plans use CLI format version 1 and are capped at 32 MiB. They record the
 destination origin and `destination_digest`, `external_bindings_digest`,
@@ -424,7 +439,9 @@ bindings require `settings`, and identity or public-catalog changes require
 `access`. Give a deployment token only the required scopes. Destination secret
 references belong in the optional external-bindings JSON, which can be omitted
 when there are no references. The workflow accepts no plaintext secret bindings
-in committed configuration. See
+in committed configuration and does not currently expose a `code_bindings_path`
+input (use the CLI `--code-bindings-file` workflow above for Code Mode
+promotion). See
 [external bindings](external-secrets.md#configuration-promotion) and
 [saved-plan semantics](#configuration-promotion).
 
@@ -551,4 +568,4 @@ authentication material, and reads never adopt live upstream drift. Updates
 repeat project authority and ETag checks after network certification outside
 database locks. Saved plans refuse foreign edits. Destroy removes the bearer
 and retains registration and revision history. See
-[Upstream MCP servers](../use/mcp-servers.md).
+[Upstream MCP servers](../use/agents.md#upstream-mcp-servers).

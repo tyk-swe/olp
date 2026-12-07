@@ -1,4 +1,4 @@
-// Package providerinvoke links semantic preparation to a validated hosting
+// Package invoke links semantic preparation to a validated hosting
 // profile. Codecs stay protocol/operation-owned; hosting never chooses a chat
 // fallback and the gateway remains the sole Attempt/accounting authority.
 package invoke

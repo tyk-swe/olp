@@ -43,7 +43,7 @@ bindings are refused before any planner runs.
 activation and grant enrollment changes. Promotion writes drafts through the
 narrower `provider.Drafts` interface it declares. The stored configuration
 document and the kind registry live in `providers/connection`, upstream probes
-in `providers/probe`, and code accounts in `codesessions/codeaccounts`. Network
+in `providers/probe`, and code accounts in `code/sessions/accounts`. Network
 steps run outside mutation locks, with authority and slot identity checked again
 before commit. Personal grant enrollment remains a separate protocol.
 
@@ -54,7 +54,7 @@ changed dependencies. Revision retention, labels, final selection, authority and
 runtime publication remain in one transaction.
 
 Provider configuration identity and connector projection live in
-`connectors/providerconfig`. Provider mutations accept a prepared configuration
+`connectors/config`. Provider mutations accept a prepared configuration
 whose constructor owns normalization, plugin resolution and validation. Stored
 management and serving representations retain their original serialization.
 
@@ -73,10 +73,10 @@ persistence. `mcp/messages` supplies bounded JSON-RPC handling with raw request
 IDs to consumer, upstream and management adapters. Management keeps its own
 authorization and administrative dispatch.
 
-`grants/personal` owns personal OAuth, Entra exchange, renewal and delegated
+`providers/grants/personal` owns personal OAuth, Entra exchange, renewal and delegated
 signing for MCP and agent calls. Configure-time validation remains with
-registration over the shared types in `domain/grantconfig`. Registration hands
-`grants/personal` its server lookup through the constructor in `cmd/olp`.
+registration over the shared types in `domain/agent`. Registration hands
+`providers/grants/personal` its server lookup through the constructor in `cmd/olp`.
 
 ## Contract fragments
 
@@ -152,9 +152,9 @@ workers and validators return it as an ordinary error.
 Build one with `problem.Fail`, `problem.Invalid` or `problem.Forbidden`, or
 return `problem.NotFound`. Some helpers cover the common cases.
 `database.NotFoundOr` turns `pgx.ErrNoRows` into `problem.NotFound`,
-`textfield.Validate` requires text within a length limit, the parsers in
-`internal/domain/ids` reject a malformed identifier, and `problem.FromContract`
-reports an obligation that a strict route target cannot meet.
+the parsers in `internal/domain/ids` reject a malformed identifier, and
+`problem.FromContract` reports an obligation that a strict route target cannot
+meet.
 
 `internal/access/httpkit` owns the HTTP side. `httpkit.ProblemFor` maps an error
 to a problem, including database and routing errors that are not problem values

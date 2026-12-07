@@ -64,8 +64,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
       "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byRegexp", "options": "/.* latency/" }, "properties": [{ "id": "unit", "value": "s" }] }, { "matcher": { "id": "byRegexp", "options": "/.* success/" }, "properties": [{ "id": "unit", "value": "percentunit" }] }] },
       "targets": [
-        { "refId": "A", "expr": "max by (provider_name) (olp_provider_success_ratio_15m{namespace=~\"$namespace\"})", "legendFormat": "{{provider_name}} success" },
-        { "refId": "B", "expr": "max by (provider_name) (olp_provider_latency_seconds_15m{namespace=~\"$namespace\"})", "legendFormat": "{{provider_name}} latency" }
+        { "refId": "A", "expr": "max by (provider_id) (olp_provider_success_ratio_15m{namespace=~\"$namespace\"})", "legendFormat": "{{provider_id}} success" },
+        { "refId": "B", "expr": "max by (provider_id) (olp_provider_latency_seconds_15m{namespace=~\"$namespace\"})", "legendFormat": "{{provider_id}} latency" }
       ]
     },
     {

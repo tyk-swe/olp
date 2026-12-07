@@ -60,7 +60,7 @@ Credential secrets use mounted files. Database and Valkey URLs can be supplied i
 | `OLP_MEDIA_SPOOL_DIR` | unset | On-disk media spool directory. Defaults to `olp-media-spool` inside the system temporary directory. |
 | `OLP_MEDIA_SPOOL_CAPACITY_BYTES` | `1073741824` | On-disk spool capacity (default 1 GiB, minimum 256 MiB). The spool also caps uploads and pending cleanups at 4,096 files in total. |
 | `OLP_CONNECTOR_CONFIG_FILE` | unset | Optional file-backed connector configuration path. |
-| `OLP_MCP_EXECUTABLE_DIR` | unset | Experimental. Absolute directory inside the container image holding native stdio MCP executables. Setting this variable enables [experimental stdio MCP executables](../use/mcp-servers.md#experimental-stdio-executables). |
+| `OLP_MCP_EXECUTABLE_DIR` | unset | Experimental. Absolute directory inside the container image holding native stdio MCP executables. Setting this variable enables [experimental stdio MCP executables](../use/agents.md#experimental-stdio-executables). |
 | `OLP_LOG_LEVEL` | `info` | JSON log severity (`debug`, `info`, `warn`, or `error`). |
 | `OLP_SHUTDOWN_TIMEOUT` | `30s` | Shared HTTP, metadata, delivery, and worker shutdown budget from `1ms` to `10m`. |
 | `OLP_DEPENDENCY_REQUEST_TIMEOUT` | `2s` | Per-request dependency deadline from `1ms` to `1m`. |
@@ -86,8 +86,11 @@ OLP and its integrated cloud SDKs also observe a small set of standard ambient e
 | `PGPASSWORD` | When non-empty, suppresses `OLP_DATABASE_PASSWORD_FILE` injection and passes the password directly to PostgreSQL connections. |
 | `HOSTNAME` | Identifies the gateway process instance and builds the Valkey stream consumer identity on workers. |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | Fallback AWS region for S3 object-store export sinks when neither the sink credential nor the endpoint sets a region, alongside standard AWS SDK default credential chain behavior. |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Service-account JSON file path read by Google Application Default Credentials for Vertex AI connectors, Google billing imports, and Google Cloud Secret Manager. |
+| `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_EC2_METADATA_SERVICE_ENDPOINT` | Optional AWS container or EC2 instance metadata endpoints observed by cloud connector credential resolution (`internal/connectors/cloud/transport.go`). |
+| `GOOGLE_APPLICATION_CREDENTIALS`, `GCE_METADATA_HOST` | Service-account JSON file path and optional metadata host read by Google Application Default Credentials for Vertex AI connectors, Google billing imports, and Google Cloud Secret Manager. |
 | `AZURE_TENANT_ID`, `AZURE_FEDERATED_TOKEN_FILE`, `AZURE_CLIENT_ID` | Selects Azure workload identity federation when `AZURE_FEDERATED_TOKEN_FILE` is set (together with `AZURE_TENANT_ID` and `AZURE_CLIENT_ID`), or specifies a user-assigned managed identity client ID through `AZURE_CLIENT_ID` for Azure Key Vault secret resolution. |
+| `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`, `IMDS_ENDPOINT`, `AZURE_AUTHORITY_HOST` | Optional Azure managed-identity and authority endpoints observed by cloud connector credential resolution (`internal/connectors/cloud/transport.go`). |
+| `CODEX_HOME` | Directory where `olp code-setup` reads and writes `config.toml` (defaults to `~/.codex`). |
 
 At maximum connection age, the server stops admitting new requests on that connection and sends HTTP/2 GOAWAY. Existing streams have the configured drain interval to finish before the connection closes. SIGTERM stops admission and gives HTTP, metadata delivery, and workers one shared shutdown budget. Keep `OLP_SHUTDOWN_TIMEOUT` below the deployment termination grace period minus its pre-stop delay because forced termination can leave accounting completeness gaps.
 
@@ -99,9 +102,9 @@ Exporter credentials belong in `OLP_OTLP_HEADERS_FILE`, formatted as a UTF-8 JSO
 
 Inbound `traceparent` headers are accepted only when both tracing and inbound acceptance are enabled, and an invalid header starts a fresh local trace. Caller `tracestate` is discarded. Upstream propagation sends fresh span headers and never exporter credentials. Spans carry only allowlisted identifiers, classification, timing, usage, and pricing, with no prompts, outputs, tool payloads, raw headers, or provider error bodies. `olp.request_id` always records the durable UUID minted by OLP rather than a caller-supplied `X-Request-Id`. See [tracing operations](observability.md#distributed-tracing) for sampling, monitoring, and local Jaeger exploration.
 
-Request and attempt spans also record OpenTelemetry GenAI semantic convention keys pinned at schema `1.41.0` (`gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`), a convention set still in development upstream. `gen_ai.request.model` records the route slug named by the caller, while `gen_ai.response.model`, finish reasons, and token counts appear only when reported by the provider. Provider and operation names use the conventions' well-known values where a provider kind or surface maps to one (`openai`, `anthropic`, `gcp.gemini`, `gcp.vertex_ai`, `aws.bedrock`, `azure.ai.openai`, `ibm.watsonx.ai`, and operations `chat`, `generate_content`, `text_completion`, `embeddings`), falling back to OLP's own names otherwise. Prompt, output, and tool payload capture stays out of spans.
+Request and attempt spans also record OpenTelemetry GenAI semantic convention keys pinned at schema `1.41.0` (`gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, and `gen_ai.tool.name` on tool spans), a convention set still in development upstream. `gen_ai.request.model` records the route slug named by the caller, while `gen_ai.response.model`, finish reasons, and token counts appear only when reported by the provider. Provider and operation names use the conventions' well-known values where a provider kind or surface maps to one (`openai`, `anthropic`, `gcp.gemini`, `gcp.vertex_ai`, `aws.bedrock`, `azure.ai.openai`, `ibm.watsonx.ai`, and operations `chat`, `generate_content`, `text_completion`, `embeddings`, `execute_tool`), falling back to OLP's own names otherwise. Prompt, output, and tool payload capture stays out of spans.
 
-All HTTP modes (`all`, `gateway`, and `control`) require PostgreSQL and the authentication HMAC key. Configure Valkey for production because without it runtime hints fall back to polling and hard-limited keys fail closed. `worker` requires Valkey and exposes only the private observability listener, while `migrate` and `doctor` bind no listener. `olp doctor` verifies Valkey connectivity whenever `OLP_VALKEY_URL` is configured. See [process modes](../develop/runtime.md#process-modes) for worker and connector requirements.
+All HTTP modes (`all`, `gateway`, and `control`) require PostgreSQL and the authentication HMAC key. Configure Valkey for production because without it runtime hints fall back to polling and hard-limited keys fail closed. `worker` requires Valkey and exposes only the private observability listener, while `migrate` and `doctor` bind no listener. `olp doctor` verifies Valkey connectivity whenever `OLP_VALKEY_URL` is configured. See [process modes](../develop/architecture.md#process-modes) for worker and connector requirements.
 
 ## File-based secrets
 
@@ -198,7 +201,7 @@ Each preset encodes a reviewed vendor contract in [`internal/domain/vendors`](..
 | `infinity` | Infinity | `https://infinity.example.internal` (placeholder) | |
 | `docker-model-runner` | Docker Model Runner | `https://model-runner.example.internal/engines/v1` (placeholder) | |
 
-Selecting a preset does not certify a provider or model. Creation and edits still enforce HTTPS, public-egress, SSRF, and reachability checks unless the destination is exempted by the egress allowlists below, and only live exact-tuple certification makes a capability eligible for activation. Use **Custom endpoint** for other compatible services, including explicitly configured private HTTP and unauthenticated endpoints. See [provider routing](../use/provider-routing.md) for encrypted custom headers, defaults, model facts, credential pools, quotas, and routing policies.
+Selecting a preset does not certify a provider or model. Creation and edits still enforce HTTPS, public-egress, SSRF, and reachability checks unless the destination is exempted by the egress allowlists below, and only live exact-tuple certification makes a capability eligible for activation. Use **Custom endpoint** for other compatible services, including explicitly configured private HTTP and unauthenticated endpoints. See [routing](../use/routing.md) for encrypted custom headers, defaults, model facts, credential pools, quotas, and routing policies.
 
 ## Body size caps
 
@@ -224,7 +227,7 @@ Provider endpoints must be absolute HTTPS URLs without credentials, query string
 
 `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` lists comma-separated exact lowercase hostnames or IP literals (for example `vllm.internal,10.1.2.3`) allowed to use `http://`. The scheme check is host-keyed because it runs synchronously before DNS during every management write.
 
-A plain-HTTP endpoint on a private literal IP needs both settings, with the host listed in `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` and the IP covered by `OLP_PROVIDER_EGRESS_ALLOW_CIDRS`. The `all`, `gateway`, `control`, `worker`, `doctor`, and `master-key` commands accept both allowlists, and `all`, `gateway`, `control`, and `worker` log a startup warning naming both lists whenever either is non-empty. Transports refuse redirects, require TLS 1.2 or newer, bound dial and handshake timeouts, and cap response headers at 32 KiB. Health probes and inference traffic share the same normalized endpoint and egress policy. These allowlists never relax OIDC issuer or Vertex token endpoint checks. Because egress exceptions are installation-wide administrative trust decisions rather than tenant isolation boundaries, review the [egress](../../internal/platform/egress) package rules carefully before widening them.
+A plain-HTTP endpoint on a private literal IP needs both settings, with the host listed in `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` and the IP covered by `OLP_PROVIDER_EGRESS_ALLOW_CIDRS`. The `all`, `gateway`, `control`, `worker`, `doctor`, `master-key`, and `account reset-password` commands accept both allowlists, and `all`, `gateway`, `control`, and `worker` log a startup warning naming both lists whenever either is non-empty. Transports refuse redirects, require TLS 1.2 or newer, bound dial and handshake timeouts, and cap response headers at 32 KiB. Health probes and inference traffic share the same normalized endpoint and egress policy. These allowlists never relax OIDC issuer or Vertex token endpoint checks. Because egress exceptions are installation-wide administrative trust decisions rather than tenant isolation boundaries, review the [egress](../../internal/platform/egress) package rules carefully before widening them.
 
 ## Operations script variables
 
@@ -256,68 +259,4 @@ Runtime installation policies stored in PostgreSQL are managed through `GET /api
 | `auth.mfa_required` | `false` | `true` or `false`. Additionally requires `access` authority. Requires enrolled local MFA factors for password sign-in. |
 | `trace_url_template` | `""` | Empty string or an HTTPS URL template containing `{trace_id}` with no userinfo, braces, backslashes, or whitespace, used by the console to link request rows to an external trace viewer. |
 
-## Configuration promotion artifacts
-
-Vertex `vertex-batch-prediction` and Bedrock `bedrock-batch-inference` providers require the nonsecret `batch_storage` object carrying `input_uri_prefix`, `output_uri_prefix`, and for Bedrock `role_arn`. Prefixes are validated, normalized with a trailing slash, and exported or promoted alongside provider configuration without carrying credentials or object contents.
-
-Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/config/v2`) rather than database backups. Resources match by natural names, with project and provider names matched case-insensitively and routes, models, and credential references matched exact-case. The canonical SHA-256 digest blanks `exported_at` and sorts collections. Export writes active providers (or drafts when inactive), latest published route revisions including retired ones, and effective prices.
-
-| Section | Contents promoted |
-| --- | --- |
-| `budget_time_zone`, `installation_budget`, `require_local_mfa` | Installation budget calendar time zone, installation spend cap, and local MFA requirement. Omission or `null` preserves the destination setting. |
-| `organizations` | Portable organization names and organization budgets. User memberships stay local to each installation. |
-| `projects` | Project definitions, project budgets, budget groups, project catalog policies, and key limit templates. |
-| `saml`, `scim_group_mappings`, `workload_issuers` | SAML IdP and SP settings, SCIM group-to-role and project grants, and workload identity issuers. Containing any of these sections requires installation `access` authority even on replay or unchanged plans. |
-| `providers` | Provider connections, profile pins, options and commitments, per-connection network and TLS intent, credential slot references, and `billing_import` entries. |
-| `routes`, `templates` | Latest published route revisions (including retired routes, route groups, `cache`, and `prompt_cache` policies) and route templates. |
-| `pricing`, `discounts`, `rate_cards` | Effective pricing entries, in-force discount multipliers, and in-force consumer rate card revisions. |
-| `sinks` | Managed HTTPS export sinks (`/api/v1/sinks`) carrying scope, name, destination, streams, enabled flag, and opaque `credential_ref`. |
-| `guardrails`, `guardrail_policies`, `guardrail_attachments` | Typed guardrail definitions and credential references, ordered guardrail policies, and additive guardrail and toolset attachments. |
-| `mcp_servers` | MCP server definitions, upstream endpoints, and bound credentials. |
-| `retrieval_bindings` | Project-owned cloud retrieval bindings for Bedrock Knowledge Bases, Vertex RAG corpora, and Azure AI Search indexes. |
-| `agent_publications` | Published agent definitions and bindings. |
-| `code` | Coding subscription accounts, shared and personal pools, coding route drafts and latest publications, and local token budget policies. |
-
-Promotion artifacts never export API keys, users, tokens, usage, audit rows, media records, certification state, runtime IDs, or secret values. Plugin digests and options are portable, whereas plugin modules, grant tokens, observed principals, and runtime facts remain local. Credential authority uses stable `provider-name/slot-name-or-default` references, or `null` for credentialless modes. Slot key restrictions export empty and imports reject non-empty lists while preserving existing destination restrictions so operators re-establish local key bindings on the destination.
-
-| Operation | Behavior |
-| --- | --- |
-| `GET /api/v1/configuration/export` | Returns the portable artifact and a destination digest. The digest also covers the versions of open route drafts that apply can replace. Pass it as `expected_digest` when planning and applying. |
-| `POST /api/v1/configuration/plan` | Validates the artifact and returns its canonical digest, planned actions, conflicts, and blockers without modifying state. |
-| `POST /api/v1/configuration/apply` | Requires `Idempotency-Key` and stages changes inside one installation-serialized transaction, rolling back on any conflict or blocker. |
-
-All three endpoints require `configure` and all-project authority. Global `read` and `configure` machine tokens can automate promotion, whereas project-scoped tokens cannot. Changing or including feature-specific sections additionally requires the feature's declared operation permissions (such as `access`, `settings`, `keys`, or `manage_organization`) even when definitions are unchanged.
-
-Validation rejects unknown fields, oversized collections, duplicate identities, cross-project targets, undeclared bindings, and secret values larger than 64 KiB. Omitted, `null`, or empty fidelity defaults to `strict` and is never inherited, and redacting under strict mode reports `fidelity_policy_conflict`. Artifacts never bypass individual feature validation checks.
-
-Plugin builds referenced by an artifact must be installed and approved, otherwise planning blocks. Static secrets bind through write-only `secret_bindings`, and grant slots require same-build destination enrollment reported as an `enroll` action. Binding values are neither echoed nor replayed in plaintext, and the idempotency fingerprint stores only digest, names, and value hashes.
-
-Apply delegates provider validation, credential boundaries, and certification rules to each feature owner, preserves unchanged grant lifetimes, and advances collection and parent ETags. Missing projects assign the applying actor as manager. Imported providers stage as dirty drafts, kind changes conflict, and imported capabilities stay declared until certified. Imported routes stage as non-activated drafts, cross-project slug conflicts and lifecycle differences require explicit activation or retirement, and the active runtime generation stays pinned.
-
-Route template selectors using `provider:<uuid>` must match a provider in the template's destination project, or an installation-wide provider for an installation-wide template. When promoting across installations, replace source provider UUIDs with destination UUIDs before planning because a missing provider or project mismatch blocks apply. Vendor selectors promote unchanged.
-
-Unchanged price entries are no-ops, while differing prices create a new revision and republish. Future effective times survive promotion, and past or current effective times rebase to the apply instant.
-
-Top-level `discounts` carries each scope's in-force multiplier, including multiplier `1` scope endings (`provider_kind`, optional `vendor_id`, and `provider` name). Apply publishes a now-effective discount whenever a listed scope's multiplier differs, and listing multiplier `"1"` ends that scope's discount while omitted scopes stay untouched. Top-level `rate_cards` carries each card's in-force revision including neutral revisions (`owner` with `kind` set to `installation`, `organization`, or `project`, plus `markup` and `prices` without provider scope). Apply creates missing cards and publishes a new revision when a listed card differs. Publishing `markup` `"1"` with no prices neutralizes a listed card, and omitted cards remain untouched. Connection commitments travel inside provider `options`, and each budget's `cost_basis` travels inside its `budget_policy`. A provider's `billing_import` entry (`enabled`, `scope`, and `credential_ref` as `<provider>/billing`) promotes alongside the provider, binding its source-specific credential through `secret_bindings` and blocking apply if unbound. Apply decrypts stored billing credentials internally to detect changes without returning secret values to clients, and omitting an existing `billing_import` deletes the import and its sealed credential. See [FinOps](finops.md#billing-imports) for credential formats. Feature-specific budget, group, and calendar omission semantics live in [access](../use/access.md) rather than a single global merge rule. Passing `expected_digest` fences destination drift, remaining blockers return HTTP 409 with the plan body, and successful staging writes one digest-only audit event.
-
-The **Import & export** tab under Settings clears entered secrets whenever the artifact changes. CLI [reviewed promotion](automation.md#configuration-promotion), [GitHub Actions](automation.md#github-actions), and [Terraform](automation.md#terraform-and-opentofu) preserve review and atomicity boundaries.
-
-### Versioned provider profiles and per-connection networking
-
-Provider drafts pin profile IDs and revisions, parameter defaults, model bindings, semantic headers, and proxy or TLS intent. Network secrets use separately sealed provider references. See [profiles](../use/provider-profiles.md) for public shapes and credential destination rules. Omitting a profile selects Automatic kind-derived endpoints and transformed routes.
-
-Guardrail configuration promotes through typed `guardrails` definitions, ordered `guardrail_policies`, and additive `guardrail_attachments`. See [Guardrails](../use/guardrails.md) for lifecycles, portable references, and examples.
-
-### Response-cache intent
-
-Route `cache` and `prompt_cache` policies round-trip through export, plan, and apply and publish inside the immutable runtime snapshot. Cache Valkey URLs and credentials remain environment bindings outside promotion artifacts, so restoring configuration into an empty installation restores cache policy without cached responses. See [response caching](../use/caching.md).
-
-### Coding configuration
-
-The optional `code` section carries subscription accounts, shared and personal pools, coding route drafts and latest publications, and local token budget policies. It preserves account weights, model aliases and model pools, compatibility choices, recovery policy, research tools, request limits, and paid participation. A publication retains its frozen provider configuration and paid model and slot policy independently from the current provider revision. Historical revisions, conversations, allowance observations, credentials, and budget usage stay on their installation.
-
-Enroll or configure destination providers before promoting coding configuration. Supply `code_bindings` on plan and apply, or pass `--code-bindings-file` to the CLI. Its `credentials`, `users`, and `api_keys` maps bind artifact references to explicitly authorized destination UUIDs. Subscription principals come from enrolled destination credentials, paid credentials must match the destination provider slot's active published credential, and frozen paid slot key restrictions require explicit destination key bindings. Frozen paid provider and slot limits must match the destination's live limits or planning and apply return HTTP 422. Paid fallback preserves its separate model targets and explicit recovery limit, runtime attempt links stay local, and personal owners must be active project members whose assigned keys belong to them.
-
-Code UUIDs identify references inside the artifact. Destination accounts match project, provider, and credential principal. Pools and budgets first reuse same-project artifact references or a UUIDv5 destination identity derived from the destination project, resource kind, and artifact reference, preserving duplicate pool names and duplicate budget policies without an external registry. A unique natural match can reuse a pool by project, name, kind, and owner, or a budget by project, route, key, and the presence of daily and monthly windows. Routes match project and slug. Unrelated ambiguous identities and unresolved or cross-project references are refused, existing budget windows keep their usage, and route slugs must be renamed when copying into another project on the same installation because slugs are globally unique.
-
-Plan and apply reuse the standard configuration endpoints, transactions, and live management authorization. Reapplying an equivalent artifact yields `noop` actions. Changing a CLI binding file after planning requires a fresh plan, and the console clears its reviewed plan whenever code bindings change. Coding publication validates both the frozen policy and the destination's current provider eligibility without requiring certification or live inference.
+Portable desired-state export, plan, and apply artifacts (`openllmproxy.dev/config/v2`) and credential bindings are documented in [Configuration promotion](automation.md#configuration-promotion).

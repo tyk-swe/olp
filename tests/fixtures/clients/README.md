@@ -19,8 +19,10 @@ claude --bare --model compatible-fixture --tools Read --allowedTools Read \
 
 Gemini CLI used the route alias from the [client guide](../../../docs/use/clients.md#gemini-cli)
 with `tools.core` set to `["read_file"]`. The greeting returned the fixture
-answer. The second command received a function call and read the file, then
-received a 400 when it replayed the call with a synthetic `thoughtSignature`.
+answer. In the original capture, the second command received a function call,
+read the file, and received a 400 when it replayed the call with a synthetic
+`thoughtSignature`. The current gateway regression test replays that captured
+request body successfully through the codec against the fixture vendor.
 
 ```sh
 gemini --skip-trust --model compatible-fixture -p 'Return a greeting.' --output-format json

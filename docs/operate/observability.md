@@ -68,7 +68,7 @@ Queued delivery payloads expire after seven days independently of source retenti
 
 Promotion artifacts carry logical scope and name, destination, streams, enabled state, and an opaque `credential_ref`, without local sink, delivery, or secret IDs or raw signing bytes. Supply destination signing secrets through `secret_bindings`, noting that external provider-credential bindings do not apply to sink signing material. An unbound reference blocks apply, existing matching credentials can be reused, unchanged definitions preserve ETags, and removing `credential_ref` removes destination signing material. Queued deliveries, counters, and history remain local.
 
-Promoting sinks requires both configuration authority and the normal sink scope's write permission, sharing endpoint and stream validation with direct API writes. See [configuration promotion](configuration.md#configuration-promotion-artifacts) and [Terraform workflows](automation.md#terraform-and-opentofu). For FOCUS datasets, CloudEvents metering, and Stripe meter sinks under `/api/v1/observability/sinks`, see [FinOps](finops.md).
+Promoting sinks requires both configuration authority and the normal sink scope's write permission, sharing endpoint and stream validation with direct API writes. See [configuration promotion](automation.md#configuration-promotion) and [Terraform workflows](automation.md#terraform-and-opentofu). For FOCUS datasets, CloudEvents metering, and Stripe meter sinks under `/api/v1/observability/sinks`, see [FinOps](finops.md).
 
 ## Payload capture
 
@@ -111,7 +111,7 @@ Any policy or sink disable, deletion, revision refresh, or other ETag change mar
 
 ### Qualification
 
-Service-level capture behavior has no automated test coverage beyond policy expiry lifecycle tests. See [capture qualification](../develop/qualification.md#guardrail-and-capture-qualification) for current status and validate capture changes by exercising the affected flow directly.
+Integration tests cover capture admission, delivery, and `capture.delivered` auditing against PostgreSQL, and end-to-end tests cover capture policy expiry lifecycle. See [capture qualification](../develop/qualification.md#guardrail-and-capture-qualification) for current status and validate other capture flows directly.
 
 ## Distributed tracing
 
@@ -215,7 +215,7 @@ The observability endpoint also exposes Prometheus series for durable exports, F
 | `olp_admission_queue_rejections_total` | Counter | `class` | Queued inference requests refused because their queue timeout, route deadline, or caller context expired |
 | `olp_shadow_requests_total` | Counter | `outcome` | Mirrored shadow attempts `mirrored` or `dropped` because the shadow pool was full |
 
-The bundled [Grafana dashboard](../../deploy/monitoring/grafana-dashboard.json) and Helm PrometheusRule templates cover these series alongside core availability, worker health, and metadata completeness metrics. See [Metric aggregation and incidents](operations.md#metric-aggregation-and-incidents) for multi-replica aggregation rules.
+The bundled [Grafana dashboard](../../deploy/monitoring/grafana-dashboard.json) and Helm PrometheusRule templates cover core availability, worker health, metadata completeness, export lag, export gaps, and basic capture counters. Add custom panels or alert rules for FOCUS dataset queues, admission queues, shadow mirroring, and `olp_capture_redaction_failed_total` where enabled. See [Metric aggregation and incidents](operations.md#metric-aggregation-and-incidents) for multi-replica aggregation rules.
 
 ## Notifications
 
@@ -288,12 +288,12 @@ Notifications depend on Valkey only for limiter-backed signals. Monitor `notific
 | `budget.exhausted` | A key, group, project, organization, or end-user budget is exhausted |
 | `key.expiring` | An API key approaches expiry or its rotation interval within the configured `lead_time_seconds` (default 86,400) |
 | `provider.grant.lapsed` | An active enrolled provider grant lapses and can no longer refresh its access token |
-| `provider.circuit.open` | Fleet-shared health ([fleet health](../use/provider-routing.md#explain-and-observe)) opens a provider's circuit |
+| `provider.circuit.open` | Fleet-shared health ([fleet health](../use/routing.md#explain-and-observe)) opens a provider's circuit |
 | `provider.circuit.closed` | Fleet-shared health closes a previously opened provider circuit |
 | `provider.error_rate` | A provider's failure ratio meets or exceeds `threshold` (default `0.1`) over `window_seconds` (default 300) with at least `minimum_samples` (default 20) |
 | `route.latency` | A route's p95 total latency (`latency`) or time to first token (`ttft`) in milliseconds meets or exceeds `threshold` (default `1000`) over `window_seconds` (default 300) with at least `minimum_samples` (default 20) |
 | `provider.credential.failing` | A credential version records at least `threshold` (default `3`) authentication failures over `window_seconds` (default 300) |
-| `model.retirement` | A routed model approaches its [catalog](../develop/catalog.md#calibration) retirement date within `lead_days` (default 30) |
+| `model.retirement` | A routed model approaches its [catalog](../develop/catalog.md#maintenance) retirement date within `lead_days` (default 30) |
 | `runtime.install_failed` | A gateway cannot install the newest runtime generation |
 | `worker.stale` | A worker task misses its checkpoint stale bound |
 | `report.spend` | A scheduled `daily`, `weekly`, or `monthly` spend digest is due |
