@@ -20,7 +20,7 @@
     PLAYGROUND,
     PROFILE,
     SETTINGS
-  } from '#lib/shell/navigationTree/pinned.js';
+  } from '#lib/shell/navigation-tree/pinned.js';
 
   let {
     user,

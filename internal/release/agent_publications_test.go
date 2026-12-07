@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/workload"
@@ -115,11 +115,11 @@ func TestTaskCapabilityAuthenticatesAndCountsOwnerCallbacks(t *testing.T) {
 	now := time.Now()
 	expires := now.Add(time.Minute)
 	maximum := 2
-	definition := agentcontract.Draft{Agent: &agentcontract.Definition{RouteRevisions: []string{"route-revision"}, ToolsetRevisions: []string{"toolset-revision"}, MaxTaskContinuations: &maximum}}
+	definition := agent.Draft{Agent: &agent.Definition{RouteRevisions: []string{"route-revision"}, ToolsetRevisions: []string{"toolset-revision"}, MaxTaskContinuations: &maximum}}
 	owner := authority.Authority{ID: "owner", ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"agents", "inference", "tools"}, AllowedAgents: []string{publication}, AllowedRoutes: []string{"route"}, AllowedToolsets: []string{"toolset"}}}
 	newFixture := func() (*Manager, *taskStoreFixture) {
 		store := &taskStoreFixture{row: taskRow{values: []any{owner.ID, project, publication, revision, "", (*time.Time)(nil), expires, "", []byte(nil), definition, "", ""}}, tx: &taskTxFixture{rows: []taskRow{{values: []any{"dispatch", "task", definition}}}}}
-		count := func(context.Context, pgx.Tx, agentcontract.CallbackAttempt) (bool, error) {
+		count := func(context.Context, pgx.Tx, agent.CallbackAttempt) (bool, error) {
 			return !store.refused, store.countErr
 		}
 		manager := &Manager{auth: secrets.NewAuthKey(make([]byte, 32), "installation"), taskStore: store, countTaskCallback: count}
@@ -182,7 +182,7 @@ func TestTaskCapabilityAuthenticatesAndCountsOwnerCallbacks(t *testing.T) {
 		{name: "unknown or expired capability", change: func(_ *Manager, f *taskStoreFixture) { f.row.err = pgx.ErrNoRows }, want: ErrInvalidKey},
 		{name: "store unavailable", change: func(_ *Manager, f *taskStoreFixture) { f.row.err = errors.New("unavailable") }, want: ErrStaleAuthority},
 		{name: "delegated caller unavailable", change: func(_ *Manager, f *taskStoreFixture) { f.row.values[8] = []byte("delegation") }, want: ErrInvalidKey},
-		{name: "agent definition missing", change: func(_ *Manager, f *taskStoreFixture) { f.row.values[9] = agentcontract.Draft{} }, want: ErrInvalidKey},
+		{name: "agent definition missing", change: func(_ *Manager, f *taskStoreFixture) { f.row.values[9] = agent.Draft{} }, want: ErrInvalidKey},
 		{name: "owner revoked", change: func(m *Manager, _ *taskStoreFixture) {
 			revoked := owner
 			revoked.RevokedAt = &now

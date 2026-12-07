@@ -1,7 +1,7 @@
 package adapter_test
 
 import (
-	codemode "github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"net/http"
 	"testing"
@@ -10,7 +10,7 @@ import (
 
 func glmVendor(t *testing.T) (adapter.Vendor, adapter.Endpoint) {
 	t.Helper()
-	vendor, ok := adapter.Lookup(codemode.AdapterZAICoding)
+	vendor, ok := adapter.Lookup(code.AdapterZAICoding)
 	if !ok {
 		t.Fatal("glm vendor missing")
 	}
@@ -43,7 +43,7 @@ func TestClassifyGLMQuotaCodesAreCredentialQuotaWithTemplateReset(t *testing.T) 
 	}
 	for _, tc := range cases {
 		got, ok := vendor.Classify(endpoint, 429, glmBody(tc.code, tc.message), http.Header{"Retry-After": {"99999"}}, now)
-		if !ok || got.Class != codemode.CooldownQuota || got.Scope != adapter.ScopeCredential || !got.RetryAt.Equal(reset) || got.Envelope != "glm_"+tc.code || got.NotExecuted {
+		if !ok || got.Class != code.CooldownQuota || got.Scope != adapter.ScopeCredential || !got.RetryAt.Equal(reset) || got.Envelope != "glm_"+tc.code || got.NotExecuted {
 			t.Fatalf("Classify(%s) = %+v, %v", tc.code, got, ok)
 		}
 	}
@@ -75,7 +75,7 @@ func TestClassifyGLMResetRequiresFullTemplateAndUnambiguousTimestamp(t *testing.
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := vendor.Classify(endpoint, 429, glmBody(tc.code, tc.message), tc.headers, now)
-			if !ok || got.Class != codemode.CooldownQuota || !got.RetryAt.Equal(tc.want) {
+			if !ok || got.Class != code.CooldownQuota || !got.RetryAt.Equal(tc.want) {
 				t.Fatalf("Classify = %+v, %v want retry at %s", got, ok, tc.want)
 			}
 		})
@@ -88,12 +88,12 @@ func TestClassifyGLMRateCapacityAndEntitlementStayShortAndApart(t *testing.T) {
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		code, message string
-		class         codemode.CooldownClass
+		class         code.CooldownClass
 		scope         adapter.CooldownScope
 	}{
-		{"1302", "Rate limit reached for requests", codemode.CooldownRate, adapter.ScopeCredential},
-		{"1305", "The service may be temporarily overloaded, please try again later", codemode.CooldownCapacity, adapter.ScopeModel},
-		{"1311", "Your current subscription plan does not yet include access to glm-5.2", codemode.CooldownEntitlement, adapter.ScopeModel},
+		{"1302", "Rate limit reached for requests", code.CooldownRate, adapter.ScopeCredential},
+		{"1305", "The service may be temporarily overloaded, please try again later", code.CooldownCapacity, adapter.ScopeModel},
+		{"1311", "Your current subscription plan does not yet include access to glm-5.2", code.CooldownEntitlement, adapter.ScopeModel},
 	}
 	for _, tc := range cases {
 		got, ok := vendor.Classify(endpoint, 429, glmBody(tc.code, tc.message), http.Header{}, now)
@@ -150,7 +150,7 @@ func TestClassifyGLMOtherCodesStayUnclassified(t *testing.T) {
 	if got, ok := vendor.Classify(endpoint, 500, glmBody("1308", "x"), http.Header{}, now); ok {
 		t.Fatalf("Classify(500) = %+v, want unclassified", got)
 	}
-	other, found := adapter.Lookup(codemode.AdapterCodex)
+	other, found := adapter.Lookup(code.AdapterCodex)
 	if !found {
 		t.Fatal("codex vendor missing")
 	}

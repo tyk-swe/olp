@@ -28,7 +28,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -590,22 +590,22 @@ func TestApplyAPIHoldsAKeyToItsEndUserAndAttributionPolicy(t *testing.T) {
 		judge.ProjectID = &project
 	})
 	h.mock.set("b", completion(modelB, `{"blocked":false}`))
-	h.rt.keys[fullKey] = keyauthority.Authority{
+	h.rt.keys[fullKey] = authority.Authority{
 		ID: h.keyID, ProjectID: &project,
-		Policy:                    keyauthority.KeyPolicy{Scopes: []string{"inference", "guardrails"}, EndUserSource: &source, EndUserPolicy: &keyauthority.EndUserPolicy{}, AllowedAttributionKeys: []string{"team"}},
+		Policy:                    authority.KeyPolicy{Scopes: []string{"inference", "guardrails"}, EndUserSource: &source, EndUserPolicy: &authority.EndUserPolicy{}, AllowedAttributionKeys: []string{"team"}},
 		ProjectAttributionPolicy:  attribution.Policy{Required: []string{"team"}, Defaults: map[string]string{"env": "prod"}},
-		ProjectAttributionBudgets: keyauthority.AttributionBudgets{"team": {"capped": {DailyCostLimit: &daily}}},
+		ProjectAttributionBudgets: authority.AttributionBudgets{"team": {"capped": {DailyCostLimit: &daily}}},
 	}
 	native := "native"
-	nativeKey := func(keyPolicy, projectPolicy *keyauthority.EndUserPolicy) keyauthority.Authority {
-		return keyauthority.Authority{
+	nativeKey := func(keyPolicy, projectPolicy *authority.EndUserPolicy) authority.Authority {
+		return authority.Authority{
 			ID: uuid.NewString(), ProjectID: &project, ProjectEndUserPolicy: projectPolicy,
-			Policy: keyauthority.KeyPolicy{Scopes: []string{"inference", "guardrails"}, EndUserSource: &native, EndUserPolicy: keyPolicy},
+			Policy: authority.KeyPolicy{Scopes: []string{"inference", "guardrails"}, EndUserSource: &native, EndUserPolicy: keyPolicy},
 		}
 	}
 	h.rt.keys["olp_native_key"] = nativeKey(nil, nil)
-	h.rt.keys["olp_native_key_policy"] = nativeKey(&keyauthority.EndUserPolicy{}, nil)
-	h.rt.keys["olp_native_project_policy"] = nativeKey(nil, &keyauthority.EndUserPolicy{})
+	h.rt.keys["olp_native_key_policy"] = nativeKey(&authority.EndUserPolicy{}, nil)
+	h.rt.keys["olp_native_project_policy"] = nativeKey(nil, &authority.EndUserPolicy{})
 	apply := func(key, endUser, labels string) (int, []byte) {
 		t.Helper()
 		headers := map[string]string{"X-OLP-Attribution": labels}

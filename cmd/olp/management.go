@@ -2,18 +2,70 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/agents"
+	"github.com/tyk-swe/olp/internal/agents/a2a"
+	"github.com/tyk-swe/olp/internal/agents/investigations"
+	"github.com/tyk-swe/olp/internal/agents/publications"
+	"github.com/tyk-swe/olp/internal/agents/runs"
+	"github.com/tyk-swe/olp/internal/agents/tasks"
+	cacheadmin "github.com/tyk-swe/olp/internal/cache/admin"
+	codeadmin "github.com/tyk-swe/olp/internal/code/admin"
+	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/export/capture"
+	"github.com/tyk-swe/olp/internal/export/destination"
+	"github.com/tyk-swe/olp/internal/export/focus"
+	"github.com/tyk-swe/olp/internal/export/sinks"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/surface/playground"
+	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/attachment"
+	"github.com/tyk-swe/olp/internal/guardrails/credential"
+	"github.com/tyk-swe/olp/internal/guardrails/definition"
+	"github.com/tyk-swe/olp/internal/guardrails/policy"
 	"github.com/tyk-swe/olp/internal/identity"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
+	"github.com/tyk-swe/olp/internal/identity/keys"
+	"github.com/tyk-swe/olp/internal/mcp/accounting"
+	"github.com/tyk-swe/olp/internal/mcp/registration"
+	"github.com/tyk-swe/olp/internal/mcp/tools"
+	mediaadmin "github.com/tyk-swe/olp/internal/media/jobs/admin"
+	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/plugins"
+	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/internal/projects/settings"
+	promotionadmin "github.com/tyk-swe/olp/internal/promotion/admin"
+	"github.com/tyk-swe/olp/internal/providers"
+	"github.com/tyk-swe/olp/internal/providers/grants"
+	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/release"
+	resourcesadmin "github.com/tyk-swe/olp/internal/resources/admin"
+	"github.com/tyk-swe/olp/internal/resources/retrieval"
+	"github.com/tyk-swe/olp/internal/routes"
+	"github.com/tyk-swe/olp/internal/routes/catalog"
+	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/billing/imports"
+	"github.com/tyk-swe/olp/internal/usage/billing/reconcile"
+	"github.com/tyk-swe/olp/internal/usage/completeness"
+	"github.com/tyk-swe/olp/internal/usage/pricebook"
+	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
 // Management is everything the management API is composed from, so processes
@@ -90,4 +142,192 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 		foundation: base, serving: served, documents: documents,
 		Access: control, Identity: signIn, IdentityClient: identityClient, PluginRuntime: pluginRuntime,
 	}, nil
+}
+
+func (m Management) registerOperations(mux *http.ServeMux) {
+	access.RegisterOpenAPI(mux)
+	tools.NewMCP(m.Access, mux).Register(mux)
+	notifications.NewManagement(m.Access, *m.core.policy, m.installationSecrets()).Register(mux)
+	(&access.Overview{Access: m.Access}).Register(mux)
+	(&observability.Management{Access: m.Access, Cache: m.health, Pool: m.Access.Pool, Fleet: m.fleetHealth()}).Register(mux)
+}
+
+func (m Management) registerAccess(mux *http.ServeMux) {
+	m.Identity.Register(mux)
+	projects.New(m.Access, m.stores.installation).Register(mux)
+	settings.NewAPI(m.Access, m.stores.installation, publishRuntime).Register(mux)
+	budgets.NewAPI(m.Access, m.stores.installation).Register(mux)
+	keys.NewAPI(m.Access, m.serving.overlaps, m.core.auth).Register(mux)
+	access.NewAuditAPI(m.Access).Register(mux)
+}
+
+func (m Management) registerGuardrails(mux *http.ServeMux) {
+	credential.NewAPI(m.Access, m.installationSecrets()).Register(mux)
+	definition.NewAPI(m.Access, publishRuntime).Register(mux)
+	policy.NewAPI(m.Access, publishRuntime, func(r *http.Request, p authz.Principal, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
+		result, err := m.serving.gateway.EvaluateGuardrails(r, guardrailsMember(p), pinned, in)
+		return result, guardrailsHTTPError(err)
+	}, func(r *http.Request, p authz.Principal, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
+		results, err := m.serving.gateway.EvaluateGuardrailsBatch(r, guardrailsMember(p), batch)
+		return results, guardrailsHTTPError(err)
+	}).Register(mux)
+	attachment.NewAPI(m.Access, publishRuntime).Register(mux)
+	routes.RegisterGuardrailPreview(m.Access, mux, m.core.rt.Release)
+}
+
+func guardrailsMember(p authz.Principal) kernel.Member {
+	return kernel.Member{
+		UserID: p.UserID(),
+		Admit: func(route *routing.Route) *fault.Error {
+			if err := p.Authorize(authz.Playground); err != nil {
+				return fault.PermissionError("guardrail_forbidden", "Playground access is required.")
+			}
+			if err := p.Project(route.ProjectID, authz.View); err != nil {
+				return fault.ModelNotFound(route.Slug)
+			}
+			return nil
+		},
+	}
+}
+
+func guardrailsHTTPError(err error) error {
+	failure, ok := errors.AsType[*fault.Error](err)
+	if !ok {
+		return err
+	}
+	if failure.Code == "guardrails_unavailable" || failure.Code == fault.Overloaded.Code {
+		return problem.Fail(failure.Status, failure.Code, failure.Message)
+	}
+	return problem.Fail(failure.Status, failure.Code, "The guardrail could not be evaluated.")
+}
+
+func (m Management) registerAgents(mux *http.ServeMux) {
+	plane := m.serving.agents
+	a2a.NewManagement(m.Access, plane.tasks, agents.NewTaskOperations(plane.tasks, plane.peers, plane.grants)).Register(mux)
+	publications.New(m.Access, m.core.policy, plane.peers.ValidateCard, m.installationSecrets(), publishRuntime).Register(mux)
+	runs.NewManagement(m.Access).Register(mux)
+	tasks.NewManagement(m.Access).Register(mux)
+	investigations.NewManagement(m.Access).Register(mux)
+	mcpServers := registration.New(m.Access, m.core.policy, registration.NewExecutables(m.core.mcpExecutables, m.Access.Pool), m.installationSecrets(), publishRuntime)
+	mcpServers.Register(mux)
+	accounting.NewAPI(m.Access).Register(mux)
+	personal.New(m.Access, mcpServers, m.stores.installation, m.core.auth, m.core.keys).Register(mux)
+}
+
+func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
+	release.NewAPI(m.Access, m.core.rt, m.core.auth).Register(mux)
+	cacheadmin.NewAPI(m.Access, m.core.responseCache).Register(mux)
+	(&catalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
+	routeServer := &routes.Server{
+		Access: m.Access, DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.InlineMediaLimits(),
+		Workflows: m.serving.gateway.WorkflowResolver(), WorkflowRelease: m.core.rt.Release,
+		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
+		Catalog: m.documents.catalog,
+		Supply:  m.routeSupply(), Fleet: m.fleetHealth(),
+	}
+	routeServer.Register(mux)
+	return routeServer
+}
+
+func (m Management) routeSupply() routing.SupplyReader {
+	shared := m.stores.shared
+	if shared == nil {
+		return nil
+	}
+	return quota.NewAdmission(shared.Limiter, shared.Fleet, nil, m.log)
+}
+
+func (m Management) catalogAuthority(r *http.Request) (keyauthority.Authority, error) {
+	if m.serving.gateway == nil {
+		return keyauthority.Authority{}, problem.Fail(503, "authority_unavailable", "Key authority is unavailable.")
+	}
+	authority, failure := m.serving.gateway.Gate.Authenticate(r, "models_read")
+	if failure != nil {
+		return keyauthority.Authority{}, problem.Fail(failure.Status, failure.Code, failure.Message)
+	}
+	return authority, nil
+}
+
+func (m Management) registerProviders(mux *http.ServeMux, activated func(context.Context, pgx.Tx, string, string) error) *providers.Server {
+	providerServer := providers.New(providers.Deps{
+		Access: m.Access, Secrets: m.installationSecrets(), Egress: m.core.policy, Getenv: os.Getenv, ExternalSecrets: store.New(*m.core.policy, os.Getenv),
+		Log: m.log, Plugins: m.core.pluginHost, Catalog: m.documents.catalog,
+		Activated: activated,
+		Quotas: func() providers.QuotaSource {
+			if m.stores.shared == nil {
+				return nil
+			}
+			return m.stores.shared.Fleet
+		}(),
+	})
+	providerServer.Register(mux)
+	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
+	return providerServer
+}
+
+func (m Management) registerCode(mux *http.ServeMux) {
+	codeadmin.NewAPI(m.Access).Register(mux)
+}
+
+func playgroundCaller(principal authz.Principal) playground.Caller {
+	return playground.Caller{
+		UserID: principal.ID,
+		Admit: func(route *routing.Route) *fault.Error {
+			if principal.Project(route.ProjectID, authz.View) != nil {
+				return fault.ModelNotFound(route.Slug)
+			}
+			return nil
+		},
+	}
+}
+
+func (m Management) registerInference(mux *http.ServeMux) {
+	retrieval.NewAPI(m.Access).Register(mux)
+	runner := playground.New(m.serving.gateway)
+	playgroundLimits := []access.RouteOption{access.MaxBody(playground.BodyLimit), access.Deadline(playground.Timeout)}
+	m.Access.Route(mux, "POST /api/v1/playground", func(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
+		result, err := runner.Handle(r, playgroundCaller(principal))
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		return httpkit.Reply{
+			Status:              http.StatusOK,
+			Body:                result.Body,
+			DisableHTMLEscaping: result.DisableHTMLEscaping,
+		}, nil
+	}, playgroundLimits...)
+	m.Access.Stream(mux, "POST /api/v1/playground/stream", func(w http.ResponseWriter, r *http.Request, principal authz.Principal) error {
+		return runner.Stream(w, r, playgroundCaller(principal))
+	}, playgroundLimits...)
+	(&mediaadmin.API{Access: m.Access, Jobs: m.media.service, Spool: m.media.spool, Log: m.log}).Register(mux)
+	resourcesadmin.New(m.Access).Register(mux)
+}
+
+func (m Management) registerAccounting(mux *http.ServeMux) {
+	sinks.NewAPI(m.Access, m.core.policy, m.installationSecrets()).Register(mux)
+	// Usage, pricing, request history and recovery reporting are part
+	// of the management surface; their patterns are more specific than
+	// its catch-all, which answers everything no surface claims.
+	(&reports.API{Access: m.Access}).Register(mux)
+	(&pricebook.API{Access: m.Access, Normalizer: pricebook.NewNormalizer(vendors.Kind), Egress: m.core.policy, Catalog: m.documents.catalog, CatalogKeys: m.documents.catalogKeys}).Register(mux)
+	(&completeness.API{Access: m.Access}).Register(mux)
+	destination.NewAPI(m.Access, m.core.policy, m.installationSecrets()).Register(mux)
+	focus.NewAPI(m.Access).Register(mux)
+	capture.NewAPI(m.Access).Register(mux)
+	imports.NewAPI(m.Access, m.installationSecrets()).Register(mux)
+	reconcile.NewAPI(m.Access, time.Now).Register(mux)
+}
+
+func (m Management) registerPromotion(mux *http.ServeMux, providerServer *providers.Server) {
+	promotionadmin.Register(mux, promotionadmin.Deps{
+		Access:           m.Access,
+		SignIn:           m.Identity,
+		Egress:           m.core.policy,
+		MCPExecutables:   m.core.mcpExecutables,
+		Identity:         m.IdentityClient,
+		Normalizer:       pricebook.NewNormalizer(vendors.Kind),
+		Drafts:           providerServer,
+		Secrets:          m.installationSecrets(),
+		RuntimePublisher: publishRuntime,
+	})
 }

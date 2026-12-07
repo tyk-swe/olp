@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/code"
-	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/worker"
@@ -110,7 +110,7 @@ func (r *Reader) Run(ctx context.Context) {
 }
 
 func (r *Reader) Pass(ctx context.Context) (worker.Outcome, bool) {
-	due, err := r.Store.DueAllowanceReads(ctx, r.now(), readsPerPass, codeadapter.QualifiedProfileIDs())
+	due, err := r.Store.DueAllowanceReads(ctx, r.now(), readsPerPass, adapter.QualifiedProfileIDs())
 	if err != nil {
 		r.Log.Warn("code accounts due an allowance read could not be read", "error", err)
 		return worker.OutcomeFailure, false
@@ -137,7 +137,7 @@ func (r *Reader) Pass(ctx context.Context) (worker.Outcome, bool) {
 var errAllowanceReadUnqualified = errors.New("allowance read is not qualified for this adapter")
 
 func qualifiedForActiveRead(configuration routing.Configuration) bool {
-	signal, ok := codeadapter.AllowanceSignalForProfile(configuration.Kind, configuration.AuthMode, configuration.ProfileID)
+	signal, ok := adapter.AllowanceSignalForProfile(configuration.Kind, configuration.AuthMode, configuration.ProfileID)
 	return ok && signal.ActiveQualified
 }
 
@@ -146,7 +146,7 @@ func (r *Reader) read(ctx context.Context, entry DueAccount) (bool, error) {
 	if !Due(entry.Account, now) {
 		return false, nil
 	}
-	vendor, ok := codeadapter.ForConnection(entry.Configuration.Kind, entry.Configuration.AuthMode, entry.Configuration.ProfileID)
+	vendor, ok := adapter.ForConnection(entry.Configuration.Kind, entry.Configuration.AuthMode, entry.Configuration.ProfileID)
 	if !ok {
 		return false, nil
 	}

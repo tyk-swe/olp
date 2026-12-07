@@ -1,5 +1,5 @@
 <script lang="ts">
-  import SingleSignOn from '#lib/features/identity/sso/SingleSignOn.svelte';
+  import SingleSignOn from '#lib/features/identity/SingleSignOn.svelte';
 </script>
 
 <SingleSignOn />

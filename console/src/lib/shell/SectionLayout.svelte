@@ -31,7 +31,7 @@
 
   $effect(() => {
     if (visible && !current && isIndex)
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- navigation tree hrefs are built with resolve() in navigationTree/.
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- navigation tree hrefs are built with resolve() in navigation-tree/.
       void goto(visible.href, { replace: true });
   });
 </script>

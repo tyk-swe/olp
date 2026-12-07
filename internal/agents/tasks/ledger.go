@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
-	limitdebits "github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
@@ -23,8 +23,8 @@ import (
 
 type Store struct {
 	pool    *pgxpool.Pool
-	debits  *limitdebits.Store
-	syncer  *limitdebits.Syncer
+	debits  *debits.Store
+	syncer  *debits.Syncer
 	limiter *admission.Limiter
 	auth    *secrets.AuthKey
 	log     *slog.Logger
@@ -53,19 +53,19 @@ func newReservation(price string) reservation {
 
 func (l *Store) reserve(ctx context.Context, authority keyauthority.Authority, revision agent.Revision, releaseID string) (reservation, error) {
 	if l == nil || l.pool == nil || l.debits == nil || l.syncer == nil || l.auth == nil || authority.ProjectID == nil || revision.Definition.Agent == nil || revision.Definition.Agent.MessagePrice == "" || releaseID == "" {
-		return reservation{}, limitdebits.ErrAuthority
+		return reservation{}, debits.ErrAuthority
 	}
 	boundaries := authority.CostBoundaries("")
 	if !boundaries.Resolved {
-		return reservation{}, limitdebits.ErrAuthority
+		return reservation{}, debits.ErrAuthority
 	}
 	res := newReservation(revision.Definition.Agent.MessagePrice)
 	currency, err := pricebook.InstallationCurrency(ctx, l.pool)
 	if err != nil || currency == "" {
-		return reservation{}, limitdebits.ErrAuthority
+		return reservation{}, debits.ErrAuthority
 	}
 	price := revision.Definition.Agent.MessagePrice
-	intent := limitdebits.Intent{ID: res.DispatchID, APIKeyID: authority.ID, ProjectID: *authority.ProjectID, RunID: res.RunID, StepID: res.StepID, Kind: limitdebits.KindAgent, ClaimID: res.ClaimID, Currency: currency, CostBound: price, ChargeBound: price, PreparedUntil: time.Now().Add(90 * time.Second), Affinity: limitdebits.Affinity{ReleaseID: releaseID, RevisionID: revision.ID, PricingRevisionID: revision.Definition.Agent.PricingRevisionID}}
+	intent := debits.Intent{ID: res.DispatchID, APIKeyID: authority.ID, ProjectID: *authority.ProjectID, RunID: res.RunID, StepID: res.StepID, Kind: debits.KindAgent, ClaimID: res.ClaimID, Currency: currency, CostBound: price, ChargeBound: price, PreparedUntil: time.Now().Add(90 * time.Second), Affinity: debits.Affinity{ReleaseID: releaseID, RevisionID: revision.ID, PricingRevisionID: revision.Definition.Agent.PricingRevisionID}}
 	if err := database.WithTx(ctx, l.pool, func(tx pgx.Tx) error {
 		if err := runs.StartRunTx(ctx, tx, l.auth, authority, res.RunID, "agents", revision.PublicationID, revision.ID); err != nil {
 			return err
@@ -77,8 +77,8 @@ func (l *Store) reserve(ctx context.Context, authority keyauthority.Authority, r
 		if err != nil {
 			return err
 		}
-		if state != limitdebits.Prepared {
-			return limitdebits.ErrState
+		if state != debits.Prepared {
+			return debits.ErrState
 		}
 		return nil
 	}); err != nil {
@@ -111,7 +111,7 @@ func (l *Store) Find(ctx context.Context, authority keyauthority.Authority, publ
 
 func (l *Store) settle(ctx context.Context, res reservation, authority keyauthority.Authority, revision agent.Revision, upstreamID, contextID string, state State, binding string) (string, error) {
 	if authority.ProjectID == nil || len(upstreamID) > 1024 || len(contextID) > 1024 || strings.ContainsRune(upstreamID, 0) || strings.ContainsRune(contextID, 0) {
-		return "", limitdebits.ErrConflict
+		return "", debits.ErrConflict
 	}
 	tx, err := l.pool.Begin(ctx)
 	if err != nil {
@@ -127,8 +127,8 @@ func (l *Store) settle(ctx context.Context, res reservation, authority keyauthor
 	}
 	resultDigest := sha256.Sum256([]byte("olp:a2a-result:" + res.DispatchID))
 	evidenceDigest := sha256.Sum256([]byte("olp:a2a-settled:" + res.DispatchID))
-	result := limitdebits.Result{DispatchID: res.DispatchID, ResultDigest: resultDigest[:], EvidenceDigest: evidenceDigest[:], EventID: res.EventID, Cost: res.Price, Charge: res.Price, Final: true, Complete: true, ObservedAt: time.Now().UTC()}
-	if err := limitdebits.SettleAgentTx(ctx, tx, result); err != nil {
+	result := debits.Result{DispatchID: res.DispatchID, ResultDigest: resultDigest[:], EvidenceDigest: evidenceDigest[:], EventID: res.EventID, Cost: res.Price, Charge: res.Price, Final: true, Complete: true, ObservedAt: time.Now().UTC()}
+	if err := debits.SettleAgentTx(ctx, tx, result); err != nil {
 		return "", err
 	}
 	if taskID != "" {
@@ -168,7 +168,7 @@ func settleTask(ctx context.Context, tx pgx.Tx, res reservation, authority keyau
 		return "", err
 	}
 	if pinned != revision.ID || storedBinding != binding || expected == "" && taskDispatch != res.DispatchID || expected != "" && expected != publicID {
-		return "", limitdebits.ErrConflict
+		return "", debits.ErrConflict
 	}
 	return publicID, nil
 }
@@ -190,7 +190,7 @@ func (l *Store) release(ctx context.Context, res reservation) {
 func (l *Store) unknown(ctx context.Context, res reservation) {
 	unknownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := l.debits.MarkUnknown(unknownCtx, res.DispatchID, res.ClaimID); err != nil && !errors.Is(err, limitdebits.ErrState) {
+	if err := l.debits.MarkUnknown(unknownCtx, res.DispatchID, res.ClaimID); err != nil && !errors.Is(err, debits.ErrState) {
 		l.log.Warn("agent task outcome not marked unknown", "dispatch_id", res.DispatchID, "error", err.Error())
 		return
 	}
@@ -200,8 +200,8 @@ func (l *Store) unknown(ctx context.Context, res reservation) {
 }
 
 type Limits struct {
-	Debits  *limitdebits.Store
-	Syncer  *limitdebits.Syncer
+	Debits  *debits.Store
+	Syncer  *debits.Syncer
 	Limiter *admission.Limiter
 }
 

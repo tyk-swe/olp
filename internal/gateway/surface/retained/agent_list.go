@@ -13,7 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -22,7 +22,7 @@ type agentListing struct {
 	server    surface
 	r         *http.Request
 	x         *kernel.Call
-	authority keyauthority.Authority
+	authority authority.Authority
 	endpoint  retained.Endpoint
 }
 
@@ -38,7 +38,7 @@ type agentItem struct {
 	lost     bool
 }
 
-func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Call, a keyauthority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
+func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Call, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
 	l := agentListing{server: s, r: r, x: x, authority: a, endpoint: e}
 	rows, more, err := l.rows()
 	if err != nil {

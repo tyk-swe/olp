@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -23,7 +23,7 @@ type geminiStateResource struct {
 	plural string
 }
 
-type geminiStateResourceCall func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin) *fault.Error
+type geminiStateResourceCall func(context.Context, *kernel.Call, authority.Authority, *resources.Resource, *kernel.Pin) *fault.Error
 
 func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, descriptor geminiStateResource, use kernel.RetainedUse, op geminiStateResourceCall) {
 	x, authority, done := s.kernel.StateBegin(w, r, descriptor.family)

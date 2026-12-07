@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
-	limitdebits "github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
@@ -18,10 +18,10 @@ type datastores struct {
 	readPool     *pgxpool.Pool
 	installation string
 	prefix       string
-	debitStore   *limitdebits.Store
+	debitStore   *debits.Store
 	vk           *coordination.Client
 	shared       *sharedLimits
-	limiter      *limitadmission.Limiter
+	limiter      *admission.Limiter
 	outage       *outagePolicy
 	closers      []namedCloser
 }
@@ -78,7 +78,7 @@ func openDatastores(startup context.Context, c Config, pgConfig *pgxpool.Config,
 	// traffic, because both the gateway and the console are told at
 	// composition time whether this installation has a limiter at all.
 	stores.prefix = coordination.Namespace(installation)
-	stores.debitStore = limitdebits.NewStore(pool)
+	stores.debitStore = debits.NewStore(pool)
 	if openValkey != nil {
 		vk, err := openValkey(startup)
 		if err != nil {

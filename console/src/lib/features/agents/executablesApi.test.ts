@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
-import * as api from './api';
+import * as api from './executablesApi';
 
 describe('MCP executable HTTP contracts', () => {
   const native: api.MCPExecutablePermission = {

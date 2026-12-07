@@ -21,7 +21,7 @@
   import GrantStanding from './GrantStanding.svelte';
   import GrantsServerAuthorization from './GrantsServerAuthorization.svelte';
   import { getServer, saveServer } from './serverApi';
-  import { listMCPGrants, revokeMCPGrant } from './grants/api';
+  import { listMCPGrants, revokeMCPGrant } from './grantsApi';
   import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
   import { initialState, type Fields, type PageState } from './grantsState.js';
 

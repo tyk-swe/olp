@@ -8,12 +8,11 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/jsonshape"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 func quoteJSONString(s string) string {
-	return string(jsonshape.AppendJSONString(make([]byte, 0, len(s)+2), s))
+	return string(wire.AppendJSONString(make([]byte, 0, len(s)+2), s))
 }
 
 func valueStr(v oif.Value) string {
@@ -85,7 +84,7 @@ func sseFrameBytes(event, payload string) []byte {
 }
 
 func emitSortedObjectBytes(raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool) []byte {
-	return jsonshape.Sorted(raw, root, replaceKey, replacement, setIfAbsent, "")
+	return wire.SortedJSON(raw, root, replaceKey, replacement, setIfAbsent, "")
 }
 
 func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool) []byte {
@@ -101,7 +100,7 @@ func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacem
 	}
 	out = append(out, "data: "...)
 	dataStart := len(out)
-	out = jsonshape.AppendSorted(out, raw, root, replaceKey, replacement, setIfAbsent, "")
+	out = wire.AppendSortedJSON(out, raw, root, replaceKey, replacement, setIfAbsent, "")
 	if bytes.IndexByte(out[dataStart:], '\n') >= 0 || bytes.IndexByte(out[dataStart:], '\r') >= 0 {
 		return sseFrameBytes(event, string(out[dataStart:]))
 	}

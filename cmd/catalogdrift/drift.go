@@ -1,4 +1,4 @@
-package drift
+package main
 
 import (
 	"fmt"
@@ -9,9 +9,9 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
-const StaleAfter = 90 * 24 * time.Hour
+const staleAfter = 90 * 24 * time.Hour
 
-type Report struct {
+type driftReport struct {
 	Unlisted            map[string][]string
 	Missing             map[string][]string
 	Retired             map[string][]string
@@ -19,8 +19,8 @@ type Report struct {
 	Compared, Unchecked []string
 }
 
-func Compare(c *catalog.Catalog, listed map[string][]string, now time.Time) Report {
-	report := Report{Unlisted: map[string][]string{}, Missing: map[string][]string{}, Retired: map[string][]string{}, Stale: map[string][]string{}}
+func compareCatalog(c *catalog.Catalog, listed map[string][]string, now time.Time) driftReport {
+	report := driftReport{Unlisted: map[string][]string{}, Missing: map[string][]string{}, Retired: map[string][]string{}, Stale: map[string][]string{}}
 	for _, vendor := range c.Vendors {
 		names := map[string]bool{}
 		for _, model := range vendor.Models {
@@ -32,7 +32,7 @@ func Compare(c *catalog.Catalog, listed map[string][]string, now time.Time) Repo
 				report.Retired[vendor.ID] = append(report.Retired[vendor.ID], model.ID)
 			}
 			for _, price := range model.Prices {
-				if now.Sub(price.Provenance.ObservedAt) > StaleAfter {
+				if now.Sub(price.Provenance.ObservedAt) > staleAfter {
 					report.Stale[vendor.ID] = append(report.Stale[vendor.ID], model.ID)
 					break
 				}
@@ -71,11 +71,11 @@ func retired(model catalog.Model, now time.Time) bool {
 	return model.Lifecycle != nil && model.Lifecycle.RetiresAt != nil && !model.Lifecycle.RetiresAt.Time().After(now)
 }
 
-func (r Report) Empty() bool {
+func (r driftReport) Empty() bool {
 	return len(r.Unlisted) == 0 && len(r.Missing) == 0 && len(r.Retired) == 0 && len(r.Stale) == 0
 }
 
-func (r Report) Markdown(c *catalog.Catalog, now time.Time) string {
+func (r driftReport) Markdown(c *catalog.Catalog, now time.Time) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Reference catalog published %s, compared %s.\n\n", c.PublishedAt.UTC().Format(time.DateOnly), now.UTC().Format(time.DateOnly))
 	switch {

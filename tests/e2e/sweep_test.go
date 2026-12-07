@@ -178,6 +178,13 @@ func TestManagementReadsAnswerWithoutServerErrors(t *testing.T) {
 		if pattern == readinessRoute && status == http.StatusServiceUnavailable {
 			continue
 		}
+		switch pattern {
+		case "GET /api/v1/code/attempts", "GET /api/v1/code/decisions", "GET /api/v1/code/refusals", "GET /api/v1/code/token-windows":
+			if status != http.StatusOK {
+				t.Errorf("%s: %s", pattern, describe(status, raw))
+				continue
+			}
+		}
 		if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity || status >= http.StatusInternalServerError {
 			t.Errorf("%s: %s", pattern, describe(status, raw))
 		}

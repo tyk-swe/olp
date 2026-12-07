@@ -10,8 +10,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	guardrailattachment "github.com/tyk-swe/olp/internal/guardrails/attachment"
-	policystore "github.com/tyk-swe/olp/internal/guardrails/policy"
+	"github.com/tyk-swe/olp/internal/guardrails/attachment"
+	"github.com/tyk-swe/olp/internal/guardrails/policy"
 	apikeys "github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/platform/database"
 
@@ -194,13 +194,13 @@ func applyAttachment(ctx context.Context, tx pgx.Tx, p authz.Principal, director
 	}
 	switch t := target.(type) {
 	case draft:
-		return guardrailattachment.Stage(ctx, tx, p.UserID(), t.id, revision, a.Order)
+		return attachment.Stage(ctx, tx, p.UserID(), t.id, revision, a.Order)
 	case published:
 		placed := guardrails.Attachment{Scope: guardrail.Scope(describe(a.Scope).kind), ScopeID: guardrails.ProjectOf(t.id), PolicyRevisionID: revision, Order: a.Order}
-		if err := guardrailattachment.Authorize(ctx, tx, p, placed, authz.Change); err != nil {
+		if err := attachment.Authorize(ctx, tx, p, placed, authz.Change); err != nil {
 			return err
 		}
-		return guardrailattachment.Place(ctx, tx, p.UserID(), placed)
+		return attachment.Place(ctx, tx, p.UserID(), placed)
 	}
 	return problem.Invalid("guardrail_attachments", invalidAttachment)
 }
@@ -293,7 +293,7 @@ func toolsetOutsideProject() error {
 }
 
 func activeRevision(ctx context.Context, q database.Queryer, project *string, name string) (string, error) {
-	current, err := policystore.FindLatest(ctx, q, project, name)
+	current, err := policy.FindLatest(ctx, q, project, name)
 	if err != nil {
 		return "", err
 	}

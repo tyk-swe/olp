@@ -1,4 +1,4 @@
-package preview
+package routes
 
 import (
 	"slices"
@@ -14,14 +14,14 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func compatibility(route routing.Route, in selection, window int) (guardrails.Compatibility, error) {
+func guardrailPreviewCompatibility(route routing.Route, in guardrailPreviewSelection, window int) (guardrails.Compatibility, error) {
 	if !slices.Contains(route.Operations, in.operation) {
 		return guardrails.Compatibility{}, problem.Invalid("operation", "Choose an operation on the serving route.")
 	}
 	if in.retainsOutput && (in.operation != wire.OperationGeneration || in.surface != wire.Dialect(wire.Responses)) {
 		return guardrails.Compatibility{}, problem.Invalid("retains_output", "Retained output is only available for OpenAI Responses.")
 	}
-	if family, ok := generationFamily(in.surface); in.operation == wire.OperationGeneration && ok {
+	if family, ok := previewGenerationFamily(in.surface); in.operation == wire.OperationGeneration && ok {
 		if family == wire.GeminiInteractions {
 			return guardrails.Compatibility{Uninspected: true}, nil
 		}
@@ -41,17 +41,17 @@ func compatibility(route routing.Route, in selection, window int) (guardrails.Co
 		if route.Fidelity.Strict() || registry.PolicyFor(in.operation).TransformedUnary {
 			return guardrails.Compatibility{TypedUnary: true}, nil
 		}
-		if transformedSurface(in.surface) {
+		if previewTransformedSurface(in.surface) {
 			return guardrails.Compatibility{}, nil
 		}
 	}
-	if uninspectedSurface(in) {
+	if previewUninspectedSurface(in) {
 		return guardrails.Compatibility{Uninspected: true}, nil
 	}
 	return guardrails.Compatibility{}, problem.Invalid("surface", "Choose a supported surface for this operation, fidelity and mode.")
 }
 
-func generationFamily(surface string) (wire.Format, bool) {
+func previewGenerationFamily(surface string) (wire.Format, bool) {
 	if family, native := protocols.NativeGenerationFamily(surface); native {
 		return family, true
 	}
@@ -63,7 +63,7 @@ func generationFamily(surface string) (wire.Format, bool) {
 	return "", false
 }
 
-func transformedSurface(surface string) bool {
+func previewTransformedSurface(surface string) bool {
 	switch surface {
 	case wire.Dialect(wire.Embeddings), wire.Dialect(wire.Moderation), wire.Dialect(wire.Rerank),
 		wire.Dialect(wire.InputTokens), wire.Dialect(wire.AnthropicCount), wire.Dialect(wire.GeminiCount):
@@ -72,7 +72,7 @@ func transformedSurface(surface string) bool {
 	return false
 }
 
-func uninspectedSurface(in selection) bool {
+func previewUninspectedSurface(in guardrailPreviewSelection) bool {
 	if in.operation == "bedrock_invoke" && in.surface == "bedrock-invoke" {
 		return true
 	}

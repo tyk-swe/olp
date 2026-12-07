@@ -8,12 +8,11 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 )
 
 func (a *API) listBindings(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return admin.List(a.access, r, p, sessions.BindingListQuery, admin.Match{
+	return List(a.server, r, p, sessions.BindingListQuery, Match{
 		Field: "account_id",
 		SQL:   sessions.BindingAccountMatchSQL,
 	})
@@ -24,7 +23,7 @@ func (a *API) retireBinding(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.access, r, id, func(tx pgx.Tx, p authz.Principal) (sessions.BindingScope, error) {
+	return access.Mutate(a.server, r, id, func(tx pgx.Tx, p authz.Principal) (sessions.BindingScope, error) {
 		scope, err := sessions.ReadBindingScope(r.Context(), tx, id)
 		if err != nil {
 			return sessions.BindingScope{}, err

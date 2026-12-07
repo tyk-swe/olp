@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	guardrailattachment "github.com/tyk-swe/olp/internal/guardrails/attachment"
+	"github.com/tyk-swe/olp/internal/guardrails/attachment"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -51,7 +51,7 @@ func compileDraftExecution(ctx context.Context, tx pgx.Tx, d *draft) error {
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	staged, err := guardrailattachment.Staged(ctx, tx, d.ID, route.ID)
+	staged, err := attachment.Staged(ctx, tx, d.ID, route.ID)
 	if err != nil {
 		return err
 	}

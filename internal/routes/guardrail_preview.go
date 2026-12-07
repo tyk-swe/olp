@@ -1,4 +1,4 @@
-package preview
+package routes
 
 import (
 	"context"
@@ -18,51 +18,51 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-type api struct {
+type guardrailPreviewAPI struct {
 	serving func() *release.Release
 	query   func(context.Context, string, ...any) pgx.Row
 }
 
-func Register(server *access.Server, mux *http.ServeMux, serving func() *release.Release) {
-	a := api{serving: serving, query: server.Pool.QueryRow}
+func RegisterGuardrailPreview(server *access.Server, mux *http.ServeMux, serving func() *release.Release) {
+	a := guardrailPreviewAPI{serving: serving, query: server.Pool.QueryRow}
 	server.Route(mux, "GET /api/v1/guardrails/preview", a.handle)
 }
 
-type selection struct {
+type guardrailPreviewSelection struct {
 	routeID, keyID, operation, surface, mode string
 	retainsOutput                            bool
 }
 
-func parse(r *http.Request) (selection, error) {
+func parseGuardrailPreview(r *http.Request) (guardrailPreviewSelection, error) {
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || r.ContentLength != 0 {
-		return selection{}, problem.Invalid("preview", "Send only preview query parameters.")
+		return guardrailPreviewSelection{}, problem.Invalid("preview", "Send only preview query parameters.")
 	}
 	for name, value := range values {
 		if !slices.Contains([]string{"route_id", "api_key_id", "operation", "surface", "mode", "retains_output"}, name) || len(value) != 1 || len(value[0]) > 128 {
-			return selection{}, problem.Invalid("preview", "Send only preview query parameters, once each.")
+			return guardrailPreviewSelection{}, problem.Invalid("preview", "Send only preview query parameters, once each.")
 		}
 	}
 	routeID, err := ids.Parse(values.Get("route_id"))
 	if err != nil {
-		return selection{}, problem.Invalid("route_id", "Choose a route by ID.")
+		return guardrailPreviewSelection{}, problem.Invalid("route_id", "Choose a route by ID.")
 	}
 	keyID, err := ids.Parse(values.Get("api_key_id"))
 	if err != nil {
-		return selection{}, problem.Invalid("api_key_id", "Choose an API key by ID.")
+		return guardrailPreviewSelection{}, problem.Invalid("api_key_id", "Choose an API key by ID.")
 	}
 	mode := values.Get("mode")
 	if mode != "unary" && mode != "streaming" {
-		return selection{}, problem.Invalid("mode", "Choose unary or streaming.")
+		return guardrailPreviewSelection{}, problem.Invalid("mode", "Choose unary or streaming.")
 	}
 	retained := values.Get("retains_output")
 	if retained != "" && retained != "true" && retained != "false" {
-		return selection{}, problem.Invalid("retains_output", "Use true or false.")
+		return guardrailPreviewSelection{}, problem.Invalid("retains_output", "Use true or false.")
 	}
-	return selection{routeID, keyID, values.Get("operation"), values.Get("surface"), mode, retained == "true"}, nil
+	return guardrailPreviewSelection{routeID, keyID, values.Get("operation"), values.Get("surface"), mode, retained == "true"}, nil
 }
 
-type response struct {
+type guardrailPreviewResponse struct {
 	ReleaseID         string                    `json:"release_id"`
 	ReleaseSequence   int64                     `json:"release_sequence"`
 	Stale             bool                      `json:"stale"`
@@ -71,8 +71,8 @@ type response struct {
 	Entries           []guardrails.PreviewEntry `json:"entries"`
 }
 
-func (a api) handle(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	in, err := parse(r)
+func (a guardrailPreviewAPI) handle(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	in, err := parseGuardrailPreview(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -101,7 +101,7 @@ func (a api) handle(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if !found || route.ID != in.routeID || guardrails.ProjectOf(route.ProjectID) != guardrails.ProjectOf(routeProject) {
 		return httpkit.Reply{}, problem.NotFound
 	}
-	profile, err := compatibility(route, in, view.GuardrailWindow())
+	profile, err := guardrailPreviewCompatibility(route, in, view.GuardrailWindow())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -110,10 +110,10 @@ func (a api) handle(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 		return attachment.CanView(p, placement.Scope, placement.ScopeID, route.ProjectID) &&
 			p.Project(guardrails.ProjectPointer(placement.ProjectID), authz.View) == nil
 	})
-	return httpkit.OK(response{installed.ID, installed.Sequence, installed.Sequence < latest, !full, compatible(full, entries), entries}), nil
+	return httpkit.OK(guardrailPreviewResponse{installed.ID, installed.Sequence, installed.Sequence < latest, !full, guardrailPreviewCompatible(full, entries), entries}), nil
 }
 
-func compatible(full bool, entries []guardrails.PreviewEntry) *bool {
+func guardrailPreviewCompatible(full bool, entries []guardrails.PreviewEntry) *bool {
 	if !full {
 		return nil
 	}

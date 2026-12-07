@@ -12,7 +12,7 @@ import {
   startMCPGrant,
   type MCPGrantAuthorization,
   type MCPGrantFlow
-} from './grants/api';
+} from './grantsApi';
 
 export type PersonalGrantPhase =
   | { readonly kind: 'idle' }

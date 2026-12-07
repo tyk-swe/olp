@@ -20,6 +20,17 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/code/budgets", a.budgets)
 	a.server.Route(mux, "POST /api/v1/code/budgets", a.writeBudget)
 	a.server.Route(mux, "PUT /api/v1/code/budgets/{id}", a.writeBudget)
+	a.server.Route(mux, "GET /api/v1/code/accounts", a.listAccounts)
+	a.server.Route(mux, "POST /api/v1/code/accounts", a.writeAccount)
+	a.server.Route(mux, "PUT /api/v1/code/accounts/{id}", a.writeAccount)
+	a.server.Route(mux, "PUT /api/v1/code/accounts/{id}/drain", a.setDrain)
+	a.server.Route(mux, "POST /api/v1/code/accounts/{id}/allowance-reads", a.requestAllowanceRead)
+	a.server.Route(mux, "GET /api/v1/code/bindings", a.listBindings)
+	a.server.Route(mux, "POST /api/v1/code/bindings/{id}/retire", a.retireBinding)
+	a.server.Route(mux, "GET /api/v1/code/attempts", a.codeAttempts)
+	a.server.Route(mux, "GET /api/v1/code/decisions", a.codeDecisions)
+	a.server.Route(mux, "GET /api/v1/code/refusals", a.codeRefusals)
+	a.server.Route(mux, "GET /api/v1/code/token-windows", a.codeTokenWindows)
 }
 
 func (a *API) pools(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

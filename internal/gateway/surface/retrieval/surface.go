@@ -5,7 +5,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -30,7 +30,7 @@ type turn struct {
 	w         http.ResponseWriter
 	r         *http.Request
 	x         *kernel.Call
-	authority keyauthority.Authority
+	authority authority.Authority
 	end       *turnEnd
 }
 

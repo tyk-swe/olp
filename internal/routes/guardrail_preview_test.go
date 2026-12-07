@@ -1,4 +1,4 @@
-package preview
+package routes
 
 import (
 	"context"
@@ -23,15 +23,15 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type fixture struct {
+type previewFixture struct {
 	release, route, provider, target, key, project, sibling, organization string
 }
 
-func newFixture() fixture {
-	return fixture{uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()}
+func newPreviewFixture() previewFixture {
+	return previewFixture{uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()}
 }
 
-func (f fixture) api(t *testing.T, visible bool, hidden int) api {
+func (f previewFixture) api(t *testing.T, visible bool, hidden int) guardrailPreviewAPI {
 	t.Helper()
 	registry := &guardrails.Registry{
 		Definitions: map[string]guardrails.Revision{}, Policies: map[string]guardrails.PolicyRevision{},
@@ -76,14 +76,14 @@ func (f fixture) api(t *testing.T, visible bool, hidden int) api {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return api{serving: func() *release.Release { return installed }, query: func(_ context.Context, _ string, args ...any) pgx.Row {
+	return guardrailPreviewAPI{serving: func() *release.Release { return installed }, query: func(_ context.Context, _ string, args ...any) pgx.Row {
 		switch {
 		case args[0] != f.route && args[0] != f.sibling:
-			return row(func(...any) error { return pgx.ErrNoRows })
+			return previewRow(func(...any) error { return pgx.ErrNoRows })
 		case args[1] != f.key && args[1] != f.sibling:
-			return row(func(...any) error { return pgx.ErrNoRows })
+			return previewRow(func(...any) error { return pgx.ErrNoRows })
 		default:
-			return row(func(dest ...any) error {
+			return previewRow(func(dest ...any) error {
 				*dest[0].(*string) = "preview"
 				*dest[1].(**string) = &f.project
 				*dest[2].(**string) = &f.project
@@ -100,15 +100,15 @@ func (f fixture) api(t *testing.T, visible bool, hidden int) api {
 	}}
 }
 
-type row func(...any) error
+type previewRow func(...any) error
 
-func (r row) Scan(dest ...any) error { return r(dest...) }
+func (r previewRow) Scan(dest ...any) error { return r(dest...) }
 
-func (f fixture) request() url.Values {
+func (f previewFixture) request() url.Values {
 	return url.Values{"route_id": {f.route}, "api_key_id": {f.key}, "operation": {"generation"}, "surface": {"openai-chat"}, "mode": {"streaming"}}
 }
 
-func request(t *testing.T, api api, principal authz.Principal, query url.Values) (int, string) {
+func previewRequest(t *testing.T, api guardrailPreviewAPI, principal authz.Principal, query url.Values) (int, string) {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/guardrails/preview?"+query.Encode(), nil)
 	reply, err := api.handle(r, principal)
@@ -127,14 +127,14 @@ func request(t *testing.T, api api, principal authz.Principal, query url.Values)
 func TestProjectPreviewIsIdenticalWithZeroOneAndSeveralHiddenPolicies(t *testing.T) {
 	for _, visible := range []bool{true, false} {
 		t.Run("visible="+strconv.FormatBool(visible), func(t *testing.T) {
-			f := newFixture()
+			f := newPreviewFixture()
 			viewer := authz.Principal{User: authz.User{Role: authz.RoleViewer}, Projects: map[string]string{f.project: "viewer"},
 				Organizations: map[string]string{f.organization: "viewer"}}
 			global := authz.Principal{User: authz.User{Role: authz.RoleViewer}, AllProjects: true}
-			wantStatus, wantBody := request(t, f.api(t, visible, 0), viewer, f.request())
+			wantStatus, wantBody := previewRequest(t, f.api(t, visible, 0), viewer, f.request())
 			for _, hidden := range []int{0, 1, 3} {
 				a := f.api(t, visible, hidden)
-				status, body := request(t, a, viewer, f.request())
+				status, body := previewRequest(t, a, viewer, f.request())
 				if status != http.StatusOK || status != wantStatus || body != wantBody {
 					t.Fatalf("scoped preview differs with %d hidden policies: %d %s vs %d %s", hidden, status, body, wantStatus, wantBody)
 				}
@@ -152,7 +152,7 @@ func TestProjectPreviewIsIdenticalWithZeroOneAndSeveralHiddenPolicies(t *testing
 				} else if result.Entries == nil || len(result.Entries) != 0 {
 					t.Fatalf("expected an empty entry array: %s", body)
 				}
-				status, body = request(t, a, global, f.request())
+				status, body = previewRequest(t, a, global, f.request())
 				result = decodePreview(t, body)
 				if status != http.StatusOK || result.PartialVisibility || result.StaticCompatible == nil ||
 					*result.StaticCompatible != (!visible && hidden == 0) {
@@ -178,29 +178,29 @@ func TestProjectPreviewIsIdenticalWithZeroOneAndSeveralHiddenPolicies(t *testing
 }
 
 func TestPreviewRefusesInvisibleRouteOrKeyAndSampleContent(t *testing.T) {
-	f := newFixture()
+	f := newPreviewFixture()
 	a := f.api(t, true, 3)
 	p := authz.Principal{User: authz.User{Role: authz.RoleViewer}, Projects: map[string]string{f.project: "viewer"}}
 	for _, field := range []string{"route_id", "api_key_id"} {
 		q := f.request()
 		q.Set(field, uuid.NewString())
-		wantStatus, wantBody := request(t, a, p, q)
+		wantStatus, wantBody := previewRequest(t, a, p, q)
 		q.Set(field, f.sibling)
-		status, body := request(t, a, p, q)
+		status, body := previewRequest(t, a, p, q)
 		if status != http.StatusNotFound || status != wantStatus || body != wantBody {
 			t.Fatalf("invisible %s differs from missing: %d %s", field, status, body)
 		}
 	}
 	q := f.request()
 	q.Set("sample", "secret content")
-	if status, body := request(t, a, p, q); status != http.StatusUnprocessableEntity || strings.Contains(body, "secret content") {
+	if status, body := previewRequest(t, a, p, q); status != http.StatusUnprocessableEntity || strings.Contains(body, "secret content") {
 		t.Fatalf("unexpected sample response: %d %s", status, body)
 	}
 }
 
-func decodePreview(t *testing.T, body string) response {
+func decodePreview(t *testing.T, body string) guardrailPreviewResponse {
 	t.Helper()
-	var result response
+	var result guardrailPreviewResponse
 	dec := json.NewDecoder(strings.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&result); err != nil {
@@ -209,7 +209,7 @@ func decodePreview(t *testing.T, body string) response {
 	return result
 }
 
-func assertPreviewOrder(t *testing.T, result response, want ...string) {
+func assertPreviewOrder(t *testing.T, result guardrailPreviewResponse, want ...string) {
 	t.Helper()
 	got := make([]string, 0, len(result.Entries))
 	for _, entry := range result.Entries {
@@ -250,7 +250,7 @@ func TestPreviewExplainsStaticSurfaceLimits(t *testing.T) {
 				Operations: []string{tt.operation}, Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
 				Behavior: routing.Behavior{Cache: &cache.Policy{}, ToolExecution: "gateway"},
 			}
-			profile, err := compatibility(route, selection{operation: tt.operation, surface: tt.surface, mode: tt.mode}, 1024)
+			profile, err := guardrailPreviewCompatibility(route, guardrailPreviewSelection{operation: tt.operation, surface: tt.surface, mode: tt.mode}, 1024)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -285,7 +285,7 @@ func TestNativeTypeSafePreviewKeepsStreamingConflicts(t *testing.T) {
 	}
 	for _, surface := range []string{"cohere-chat-v2", "mistral-fim"} {
 		t.Run(surface, func(t *testing.T) {
-			profile, err := compatibility(route, selection{operation: "generation", surface: surface, mode: "streaming"}, window)
+			profile, err := guardrailPreviewCompatibility(route, guardrailPreviewSelection{operation: "generation", surface: surface, mode: "streaming"}, window)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -40,7 +40,7 @@
   function choose(entry: PaletteEntry | undefined) {
     if (!entry) return;
     dialog.close();
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- navigation tree hrefs are built with resolve() in navigationTree/.
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- navigation tree hrefs are built with resolve() in navigation-tree/.
     void goto(entry.href);
   }
 

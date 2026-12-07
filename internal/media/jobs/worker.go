@@ -9,7 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/transport"
-	platformupstream "github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
@@ -200,10 +200,10 @@ func failureCode(err error) error {
 		return err
 	}
 	switch failure.Class {
-	case platformupstream.Protocol:
+	case upstream.Protocol:
 		return code("provider_protocol_error")
-	case platformupstream.Timeout, platformupstream.RateLimit, platformupstream.ServerError, platformupstream.ClientError,
-		platformupstream.Credential, platformupstream.Cancelled:
+	case upstream.Timeout, upstream.RateLimit, upstream.ServerError, upstream.ClientError,
+		upstream.Credential, upstream.Cancelled:
 		return code(failure.Class)
 	}
 	return code("connect")

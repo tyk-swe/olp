@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -24,7 +24,7 @@ type agentRequest struct {
 	server    surface
 	r         *http.Request
 	x         *kernel.Call
-	authority keyauthority.Authority
+	authority authority.Authority
 	reply     retainedReply
 	endpoint  retained.Endpoint
 	body      []byte

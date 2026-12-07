@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	apikeys "github.com/tyk-swe/olp/internal/identity/keys"
+	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -229,7 +229,7 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 	if e = tx.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton FOR SHARE").Scan(&current); e != nil || current != state.id {
 		return authority.Authority{}, ErrStaleAuthority
 	}
-	if e = apikeys.EnrollWorkloadKey(ctx, tx, apikeys.WorkloadSubject{IssuerID: issuer.ID, CreatedBy: issuer.Creator, Digest: digest, Mapping: mapping}); e != nil {
+	if e = keys.EnrollWorkloadKey(ctx, tx, keys.WorkloadSubject{IssuerID: issuer.ID, CreatedBy: issuer.Creator, Digest: digest, Mapping: mapping}); e != nil {
 		return authority.Authority{}, ErrStaleAuthority
 	}
 	var a authority.Authority

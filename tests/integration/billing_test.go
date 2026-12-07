@@ -37,7 +37,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage/billing/imports"
-	billingsource "github.com/tyk-swe/olp/internal/usage/billing/source"
+	"github.com/tyk-swe/olp/internal/usage/billing/source"
 	"github.com/tyk-swe/olp/tests/harness"
 	bigqueryapi "google.golang.org/api/bigquery/v2"
 )
@@ -179,7 +179,7 @@ func TestReplacingAndRemovingABillingImportDiscardTheStoredCredential(t *testing
 	f := newBillingFixture(t, "openai", `{"kind":"openai"}`)
 	const scope = `{"project_ids":["proj_abc123"]}`
 	f.enable(t, "openai_costs", scope, `{"source":"openai_costs","credential":"sk-admin-billing-fixture-0123456789"}`)
-	src, ok := billingsource.Lookup("openai_costs")
+	src, ok := source.Lookup("openai_costs")
 	if !ok {
 		t.Fatal("the OpenAI costs source is not registered")
 	}

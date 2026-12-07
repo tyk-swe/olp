@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/agent"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
-	limitdebits "github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -52,7 +52,7 @@ func rateRequests(authority keyauthority.Authority) []admission.Request {
 
 func (l *Store) admitRate(ctx context.Context, authority keyauthority.Authority) ([]*admission.Lease, error) {
 	if l == nil || l.limiter == nil {
-		return nil, limitdebits.ErrAuthority
+		return nil, debits.ErrAuthority
 	}
 	requests := rateRequests(authority)
 	leases := make([]*admission.Lease, 0, len(requests))
@@ -86,21 +86,21 @@ func finishRate(ctx context.Context, leases []*admission.Lease, dispatched bool)
 	}
 }
 
-func maxTaskContinuations(definition *agentcontract.Definition) int {
+func maxTaskContinuations(definition *agent.Definition) int {
 	if definition.MaxTaskContinuations == nil {
 		return 32
 	}
 	return *definition.MaxTaskContinuations
 }
 
-func taskDeadlineSeconds(definition *agentcontract.Definition) int {
+func taskDeadlineSeconds(definition *agent.Definition) int {
 	if definition.TaskDeadlineSeconds == nil {
 		return 600
 	}
 	return *definition.TaskDeadlineSeconds
 }
 
-func (l *Store) admitTask(ctx context.Context, res reservation, authority keyauthority.Authority, taskID string, revision agentcontract.Revision) (string, error) {
+func (l *Store) admitTask(ctx context.Context, res reservation, authority keyauthority.Authority, taskID string, revision agent.Revision) (string, error) {
 	definition := revision.Definition.Agent
 	token := "olpt_" + secrets.Token()
 	delegationDigest, err := hex.DecodeString(authority.DelegationTokenDigest)
@@ -144,7 +144,7 @@ func (l *Store) admitTask(ctx context.Context, res reservation, authority keyaut
 	return token, nil
 }
 
-func CountCallback(ctx context.Context, tx pgx.Tx, attempt agentcontract.CallbackAttempt) (bool, error) {
+func CountCallback(ctx context.Context, tx pgx.Tx, attempt agent.CallbackAttempt) (bool, error) {
 	var count int
 	err := countedRow(ctx, tx, attempt).Scan(&count)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -159,7 +159,7 @@ func CountCallback(ctx context.Context, tx pgx.Tx, attempt agentcontract.Callbac
 	return true, nil
 }
 
-func countedRow(ctx context.Context, tx pgx.Tx, attempt agentcontract.CallbackAttempt) pgx.Row {
+func countedRow(ctx context.Context, tx pgx.Tx, attempt agent.CallbackAttempt) pgx.Row {
 	if attempt.TaskID == "" {
 		return tx.QueryRow(ctx, `UPDATE olp.a2a_task_admissions SET callback_attempts=callback_attempts+1 WHERE dispatch_id=$1 AND callback_attempts<$2 RETURNING callback_attempts`, attempt.DispatchID, attempt.Limit)
 	}

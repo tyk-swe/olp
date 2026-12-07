@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
-  import { OVERVIEW } from '#lib/shell/navigationTree/pinned.js';
+  import { OVERVIEW } from '#lib/shell/navigation-tree/pinned.js';
   import {
     addBookmark,
     bookmarkOrigin,

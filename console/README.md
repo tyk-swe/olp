@@ -80,7 +80,7 @@ it, so a feature can own several top-level routes. The folders under
 | `guardrails`    | `/guardrails`, `/guardrails/preview`, `/guardrails/try`                                                         | Guardrail definitions, policies, credentials, attachments, pre-dispatch preview and the Try it evaluator.                                                                                        |
 | `health`        | `/health`                                                                                                       | Readiness, provider health, gateway epochs and runtime generations.                                                                                                                              |
 | `identity`      | `/login`, `/setup`, `/invitations/accept`, `/members`, `/members/invitations`, `/identity`, `/settings/profile` | Sign-in, setup, MFA, OIDC, SAML, single sign-on, SCIM, sessions, tokens, workload issuers, users, invitations and the signed-in profile.                                                         |
-| `inference`     | `/playground`                                                                                                   | The playground.                                                                                                                                                                                  |
+| `playground`    | `/playground`                                                                                                   | The playground.                                                                                                                                                                                  |
 | `media`         | `/media-jobs`                                                                                                   | Media job metadata.                                                                                                                                                                              |
 | `notifications` | `/notifications`                                                                                                | Notification rules, destinations and deliveries.                                                                                                                                                 |
 | `overview`      | `/`                                                                                                             | The landing page and its summaries.                                                                                                                                                              |
@@ -267,7 +267,7 @@ Pages are built from the shared components in `src/lib/components/` rather than
 hand-rolled markup. A standalone page starts with `PageHeader`, whose `back` link
 names the page it returns to. A page with several views is a route folder whose
 `+layout.svelte` renders `SectionLayout`, which reads the title, description and
-tabs from the navigation tree in `src/lib/shell/navigationTree/`, so each tab is
+tabs from the navigation tree in `src/lib/shell/navigation-tree/`, so each tab is
 its own URL. A query-backed region goes through `QueryView`, which renders a
 `Skeleton` while loading, a danger `Callout` with the failure message and a retry
 button, an optional empty state, or its children. A refetch keeps the current
@@ -281,7 +281,7 @@ Destructive or hard-to-undo actions await `confirmAction` from `confirm.ts` or
 use `ConfirmAction`, which opens the same dialog, and successful saves call
 `notify` from `toasts.svelte.ts` instead of leaving a notice on the page. A new
 page also needs an entry in the file for its area under
-`src/lib/shell/navigationTree/` so it appears in the sidebar, breadcrumbs and
+`src/lib/shell/navigation-tree/` so it appears in the sidebar, breadcrumbs and
 command palette.
 
 ## Design system
@@ -297,7 +297,7 @@ Color carries meaning only. Green means success, amber means warning and red
 means danger. An installation's brand color sets the `--brand-*` properties at
 runtime, and only the primary button, focus ring and chart tokens read them.
 Links, navigation and selection stay monochrome. Text must meet WCAG AA contrast
-on every surface. Go unit tests in `internal/settings/accent_test.go` check the
+on every surface. Go unit tests in `internal/projects/settings/accent_test.go` check the
 accepted brand colors and their derived shades against the reference surfaces in
 `src/styles/tokens.css`, while no browser suite enforces contrast for other style
 changes, so verify contrast whenever you edit palette tokens or component colors.

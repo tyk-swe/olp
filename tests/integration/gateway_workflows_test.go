@@ -29,7 +29,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -276,7 +276,7 @@ type toolCall struct {
 	arguments string
 }
 
-func (*routeTools) Resolve(_ context.Context, _ keyauthority.Authority, _ *release.Release, toolsets []string) ([]kernel.WorkflowTool, error) {
+func (*routeTools) Resolve(_ context.Context, _ authority.Authority, _ *release.Release, toolsets []string) ([]kernel.WorkflowTool, error) {
 	price := "0.01"
 	return []kernel.WorkflowTool{{ToolsetID: toolsets[0], RevisionID: uuid.NewString(), Definition: routing.MCPToolsetTool{
 		Classification: "read_only", Alias: "lookup", Name: "lookup", Description: "Look up a fact.", UnitPrice: &price,
@@ -284,11 +284,11 @@ func (*routeTools) Resolve(_ context.Context, _ keyauthority.Authority, _ *relea
 	}}}, nil
 }
 
-func (*routeTools) AuthorizeWorkflowTool(keyauthority.Authority, kernel.WorkflowTool) error {
+func (*routeTools) AuthorizeWorkflowTool(authority.Authority, kernel.WorkflowTool) error {
 	return nil
 }
 
-func (r *routeTools) Call(_ context.Context, _ keyauthority.Authority, _ *release.Release, _ kernel.WorkflowTool, run string, _ int, _ string, arguments json.RawMessage) (json.RawMessage, error) {
+func (r *routeTools) Call(_ context.Context, _ authority.Authority, _ *release.Release, _ kernel.WorkflowTool, run string, _ int, _ string, arguments json.RawMessage) (json.RawMessage, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, toolCall{run: run, arguments: string(arguments)})
@@ -298,7 +298,7 @@ func (r *routeTools) Call(_ context.Context, _ keyauthority.Authority, _ *releas
 	return json.RawMessage(`{"content":[{"type":"text","text":"forty-two"}]}`), nil
 }
 
-func (*routeTools) CallApproved(context.Context, keyauthority.Authority, *release.Release, kernel.WorkflowTool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error) {
+func (*routeTools) CallApproved(context.Context, authority.Authority, *release.Release, kernel.WorkflowTool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error) {
 	return nil, errors.New("the route tool needs no approval")
 }
 

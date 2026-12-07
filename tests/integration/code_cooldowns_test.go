@@ -21,7 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/client"
 	"github.com/tyk-swe/olp/internal/code/sessions"
-	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
+	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	codeallowance "github.com/tyk-swe/olp/internal/code/sessions/allowance"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/promotion"
@@ -679,14 +679,14 @@ func TestCodeAccountExtraUsageRoundTripsAndRefusesNonKimiAccounts(t *testing.T) 
 	}
 	operator := authz.Principal{User: authz.User{ID: user}, AllProjects: true}
 	enabled, disabled := true, false
-	save := func(id string, input codeaccounts.Input, existing bool) (map[string]any, error) {
+	save := func(id string, input accounts.Input, existing bool) (map[string]any, error) {
 		t.Helper()
 		tx, err := pool.Begin(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(t.Context()) }()
-		body, err := codeaccounts.Save(t.Context(), tx, operator, id, ids.New(), input, existing)
+		body, err := accounts.Save(t.Context(), tx, operator, id, ids.New(), input, existing)
 		if err != nil {
 			return nil, err
 		}
@@ -699,7 +699,7 @@ func TestCodeAccountExtraUsageRoundTripsAndRefusesNonKimiAccounts(t *testing.T) 
 		}
 		return account, nil
 	}
-	kimiInput := codeaccounts.Input{ProjectID: project, ProviderID: kimiProvider, CredentialID: kimiCredential, Settings: codeaccounts.Settings{Name: "kimi", Enabled: true, Models: []string{"model"}, ExtraUsageEnabled: &enabled}}
+	kimiInput := accounts.Input{ProjectID: project, ProviderID: kimiProvider, CredentialID: kimiCredential, Settings: accounts.Settings{Name: "kimi", Enabled: true, Models: []string{"model"}, ExtraUsageEnabled: &enabled}}
 	created, err := save(kimiAccount, kimiInput, false)
 	if err != nil {
 		t.Fatal(err)
@@ -723,7 +723,7 @@ func TestCodeAccountExtraUsageRoundTripsAndRefusesNonKimiAccounts(t *testing.T) 
 	if value, present := cleared["extra_usage_enabled"]; !present || value != nil {
 		t.Fatalf("cleared kimi account = %v, want extra_usage_enabled present and null (not recorded)", cleared)
 	}
-	codexInput := codeaccounts.Input{ProjectID: project, ProviderID: codexProvider, CredentialID: codexCredential, Settings: codeaccounts.Settings{Name: "codex", Enabled: true, Models: []string{"model"}, ExtraUsageEnabled: &enabled}}
+	codexInput := accounts.Input{ProjectID: project, ProviderID: codexProvider, CredentialID: codexCredential, Settings: accounts.Settings{Name: "codex", Enabled: true, Models: []string{"model"}, ExtraUsageEnabled: &enabled}}
 	if _, err := save(codexAccount, codexInput, false); err == nil {
 		t.Fatal("extra usage on a Codex account saved, want a refusal")
 	}
