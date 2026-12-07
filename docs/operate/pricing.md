@@ -111,7 +111,7 @@ and the settled consumer charge, because tools carry no separate rate card, so
 cost-basis and charge-basis budgets measure the same amount for a tool call.
 An explicit zero price is known free, and a missing price stays unpriced and
 refuses dispatch under any enforced budget ceiling. See the
-[MCP server registration](../use/mcp-servers.md) guide for the full contract.
+[agents and MCP servers](../use/agents.md#upstream-mcp-servers) guide for the full contract.
 
 Usage is marked `batch` by batch-result settlement. Retained training, storage,
 cache and container evidence use their explicit units and preserve the original

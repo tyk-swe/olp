@@ -4,19 +4,13 @@ This runbook covers production availability, monitoring, recovery, version chang
 
 ## Commitment accounting recovery
 
-Disabling a provider connection stops traffic while retaining published commitments. Inspect the FOCUS dataset view for purchased, allocated, and unused totals, provisional state, and incomplete coverage. Pending edits apply at UTC period boundaries, and removing a draft amount does not cancel the active obligation.
-
-The FOCUS worker builds history from published runtime snapshots and retained facts or hourly evidence, catching up in bounded batches and reporting incomplete historical or partial export coverage explicitly. Keep `commitment_schedules`, `commitment_periods`, and `commitment_usage` in the normal whole-schema backup. Allocation context stays available for the lifetime of retained hourly reporting, including periods outside the FOCUS export window. Restoring a backup preserves the originating installation history, whereas configuration promotion carries desired settings so a destination establishes its own obligations upon publication. Never copy period rows during promotion.
-
-Late facts restate affected days under the standard delivery lease and retry rules. Consumers should read the manifest last, deduplicate by day and revision, and replace the prior dataset revision. Never shift an out-of-window purchase forward to make a partial export appear complete. See [FinOps](finops.md#commitments).
+Keep `commitment_schedules`, `commitment_periods`, and `commitment_usage` in whole-schema backups, and never copy period rows during configuration promotion (promotion carries desired settings so the destination creates its own obligations on publication). Disabling a provider connection retains published obligations. When late facts or partial coverage affect a FOCUS export, let the FOCUS worker restate the day and consume the manifest last without shifting out-of-window purchases forward. See [pricing commitments](pricing.md#commitments) and [FinOps commitments](finops.md#commitments).
 
 ## Objectives and monitoring
 
 Measure public-listener availability, added gateway latency, and accounting and recovery capacity. Gateway operators own listener availability and metadata completeness, while provider owners own credentials, quotas, and upstream model availability.
 
-Scrape private port 9090 every 15 seconds because public health and metrics paths return HTTP 404. Readiness refreshes every five seconds and expensive operational rollups refresh every fifteen seconds. Page on five minutes without readiness, metadata loss or persistence failure, unavailable hard limits, or stale worker and cost checkpoints, and warn on ten-minute backlogs. Bundled Prometheus rules and ServiceMonitors are starting points rather than an SLO guarantee.
-
-For container health checks without `curl`, run `olp health-probe`. It reads `OLP_OBSERVABILITY_LISTEN_ADDR` (default `127.0.0.1:9090`, mapping wildcard bind addresses to loopback), issues `GET /health/ready` with a 3-second timeout and redirects disabled, and exits non-zero on any status other than 200. For Kubernetes pod draining before SIGTERM, use `olp internal-pre-stop --seconds N` (default 10 seconds, maximum 3600 seconds), which waits for `N` seconds or exits promptly on cancellation so load balancers can stop routing traffic before the shared `OLP_SHUTDOWN_TIMEOUT` budget starts.
+Scrape private port 9090 every 15 seconds because public health and metrics paths return HTTP 404. Readiness refreshes every five seconds and expensive operational rollups refresh every fifteen seconds. Page on five minutes without readiness, metadata loss or persistence failure, unavailable hard limits, or stale worker and cost checkpoints, and warn on ten-minute backlogs. Bundled Prometheus rules and ServiceMonitors are starting points rather than an SLO guarantee. Container health probes (`olp health-probe`) and pod drain hooks (`olp internal-pre-stop`) are documented in [observability and capacity](deployment.md#observability-and-capacity).
 
 ### Export and billing incidents
 
@@ -42,10 +36,10 @@ Worker mode exposes only the private observability listener. Production deployme
 | `code_allowance_read` | 60s | 15-second scan with per-account advisory locks reading up to 50 due coding-subscription allowance accounts per pass (5-minute freshness window). Independent of Valkey. |
 | `batch_settlement` | 180s | Five-second durable claim scan for batch submission reconciliation, polling, and result settlement. Also runs without Valkey. |
 | `retained_settlement` | 180s | Five-second wake claiming up to 16 items with four concurrent polls, two-minute leases, 30-second heartbeats, and 60-second observations with backoff. Also runs without Valkey. |
-| `maintenance` | 180s | 60-second advisory-lock pass that rolls up usage before purging and bounds resource expiry with savepoints. |
+| `maintenance` | 180s | 60-second advisory-lock pass that rolls up usage before purging and bounds resource expiry with savepoints. Also runs without Valkey. |
 | `cost_reconciliation` | 180s | Regional. 60-second region-scoped leader pass publishing authoritative budget snapshots to Valkey. |
 | `execution_debits` | 180s | 60-second pass (40-second budget) reconciling prepared and in-flight execution debits, recovering orphaned MCP tool dispatches, and draining up to 256 expired call identities. Also runs without Valkey. |
-| `notification_delivery` | 180s | 60-second claims with durable attempt evidence and up to five retries using exponential minute backoff. |
+| `notification_delivery` | 180s | 60-second claims with durable attempt evidence and up to five retries using exponential minute backoff. Also runs without Valkey. |
 | `managed_export_delivery` | 180s | Five-second idle ticker (drains backlogs continuously) expiring rows past seven days in batches of 1,000 and claiming up to 16 `/api/v1/sinks` deliveries per pass with 1-minute leases and 5-second HTTP timeouts. Independent of Valkey. |
 | `health_probes` | 180s | Regional. 15-second scan using fleet claims per configured interval and model for low-priority accounted probes. |
 | `billing_import` | 180s | 60-second scan running hourly imports after success (Google backfill eligible after one minute) with five-minute geometric backoff on failures. Independent of Valkey. |
@@ -102,6 +96,7 @@ Every key carries the installation namespace prefix `olp:<installation>:`, isola
 | --- | --- |
 | `<prefix>limits:{<lookup>}:rate` | Request and token windows for one lookup. |
 | `<prefix>limits:{<lookup>}:concurrency` | Concurrency leases for one lookup. |
+| `<prefix>limits:{<lookup>}:concurrency:<class>` | Per-priority-class concurrency leases for one lookup. |
 | `<prefix>limits:{<lookup>}:members` | Generation-stamped shared-quota membership set and ceiling synced by gateways for `sg_` shared quota lookups. |
 | `<prefix>limits:{<cost owner>}:cost:day`, `:cost:week`, `:cost:month` | Current calendar spend windows for caller and supply owners (supply caps use day and month). Custom calendar hashes also record start and end instants. |
 | `<prefix>limits:{<cost owner>}:charge:day`, `:charge:week`, `:charge:month` | Equivalent windows on the consumer-charge basis, maintained for every owner so changing `cost_basis` needs no state migration. |
@@ -135,7 +130,7 @@ Separate upstream or probe failures from local admission or rollout regressions.
 
 ### OpenAI-compatible capability certification
 
-[Review, certify, and activate](../use/provider-routing.md#provider-lifecycle) exact model and operation tuples. Re-certify after transport or semantic changes and validate credential rotation because capability claims alone never qualify a provider.
+[Review, certify, and activate](../use/routing.md#provider-lifecycle) exact model and operation tuples. Re-certify after transport or semantic changes and validate credential rotation because capability claims alone never qualify a provider.
 
 ## Backup and restore
 
@@ -165,7 +160,7 @@ OLP_DATABASE_URL="${OLP_RESTORE_DATABASE_URL:?}" OLP_DATABASE_URL_FILE= \
 
 This grants schema usage, table and sequence access, and read-only migration history. Never grant ownership, `CREATE` privileges, or migration-owner membership to the runtime login. Once the grant command succeeds, configure all application processes to use the runtime login's connection to the replacement database.
 
-Start the replacement with its original keys and isolated Valkey service, then check readiness before reopening traffic. Recovery preserves the installation UUID, Valkey namespace, and historical references, so never allow a rehearsal to share streams or leases with the source installation. An independently writable database clone is unsupported. For an independent environment, provision a fresh installation and apply nonsecret state via [configuration promotion](configuration.md#configuration-promotion-artifacts).
+Start the replacement with its original keys and isolated Valkey service, then check readiness before reopening traffic. Recovery preserves the installation UUID, Valkey namespace, and historical references, so never allow a rehearsal to share streams or leases with the source installation. An independently writable database clone is unsupported. For an independent environment, provision a fresh installation and apply nonsecret state via [configuration promotion](automation.md#configuration-promotion).
 
 ### Recovery qualification
 
@@ -221,41 +216,19 @@ Monitor `olp_guardrail_decisions_total` and `olp_guardrail_duration_seconds` by 
 
 External adapters are exercised against local contract fakes. Record live-account vendor qualification and reference-hardware performance qualification separately before signing off a guardrail release checklist.
 
-## Managed Gemini resources
-
-Configure the `gemini-agents` profile at revision `1` with a Gemini API-key credential and a `/v1beta` endpoint, certify `agent_resource/gemini/unary`, and publish a route for that capability. Inference keys must allow both the route and provider state. Resource-control routes refuse configured execution prices and rate cards, and running an agent stays outside this API.
-
-The provider-resources console handles create, list, inspect, and delete operations using an inference key kept in page memory. `GET /api/v1/provider-resource-contracts` publishes implemented capability metadata to the generated management SDK, CLI, and MCP tools. The same console exposes declared fine-tuning, vector-store, conversation, container, eval, skill, and context-cache operations including typed nested parent IDs.
-
-Creates require `X-OLP-Route` and a stable `Idempotency-Key`, returning `X-OLP-Resource-ID` for both successful and ambiguous creates. Recovery compares the original caller payload before selecting a target, so republishing the route or losing capacity never loses the recovery ID. Equivalent JSON whitespace and key ordering preserve identity, while changed request content produces an idempotency conflict. Retrying an already submitted identity returns HTTP 409 without dispatching a second create. Inspect the local resource ID instead of changing the idempotency key to retry an ambiguous submission. A `submission_unknown` resource needs provider-side inspection and cannot be adopted by guessing an upstream ID, redispatched automatically, or cleared by retention. A crash prior to dispatch retains its fence as well.
-
-For multipart skill and skill-version creates, reordering distinct metadata fields preserves the submission identity. File order, file content, and the order of repeated values for the same field still matter.
-
-Listing returns only resources created by the calling inference key using local pagination tokens, tombstoning and skipping provider-deleted agents without blocking later pages. Reads and deletes enforce the original route's admission limits against the resource's original provider, target, and credential version. Revoked or missing credentials return `provider_resource_credential_unavailable` and replacement credentials never inherit access. Foreign IDs return HTTP 404, provider errors are sanitized, and native environment references or unbound nested IDs are refused. Resource metadata stores no agent definitions, prompts, tool content, or provider results.
-
-Before release, run service-backed retained-agent ownership, route-limit, replay-recovery, and deletion scenarios alongside live qualification against the pinned Gemini contract because local implementation checks do not establish those results.
-
 ## Retained work and evidence
 
-Paid retained creations, uploads, and expiry mutations commit their owner, immutable connection, credential, and pricing pins, accounting templates, and submission fence prior to dispatch. Unknown acceptance never authorizes another dispatch. Recovery adopts only an authenticated provider result correlated to the original intent, and an upstream ID alone confers no authority. Containers and Gemini caches expose no qualified native create-correlation field, so unknown acceptance remains pending rather than being guessed. A durable intent proven never dispatched may close without inventing usage.
+Paid retained creations, uploads, and expiry mutations commit their owner, immutable connection, credential, pricing pins, and submission fence prior to dispatch. Unknown acceptance (`submission_unknown`) never authorizes another dispatch, and recovery adopts only an authenticated provider result correlated to the original intent. Containers and Gemini caches expose no native create-correlation field, so unknown acceptance stays pending for operator inspection rather than being guessed. Paid updates and patches consume their `Idempotency-Key` before dispatch and return `X-OLP-Mutation-Status: not_accepted` after a definitive rejection (use a new key to retry, or keep the original key after an ambiguous failure so replays hit the fence and return HTTP 409).
 
-Paid updates and patches consume their `Idempotency-Key` before dispatch. The gateway returns `X-OLP-Mutation-Status: not_accepted` after it records a definitive provider rejection. If you retry after that response, use a new key. The console does this on the next submit. Keep the original key after an ambiguous failure to prevent a second dispatch. If a replay reaches the mutation fence, it returns HTTP 409.
+Unbounded retained paid work requires uncapped caller and supply owners, and unresolved liabilities block admission even for owners added after acceptance. Credential revocation, polling errors, and missing usage preserve liability. Unsettled retained resources keep their refreshable grant reference through deletion and expiry while explicit credential revocation still wins.
 
-Unbounded retained paid work requires an uncapped caller and uncapped applicable supply owners. Delayed training and eval jobs always refuse applicable TPM caps because a monetary hold cannot enforce a token rate. Storage-only liabilities block monetary admission, while unresolved token-consuming work blocks token admission as well, including owners added after acceptance. Zero-cost housekeeping stays permitted under late caps. Credential revocation, polling errors, and missing usage preserve liability. Unsettled retained resources keep their original refreshable grant reference through deletion and expiry, while explicit credential revocation still wins.
+Inspect settlement state, pinned models, expiry, and missing evidence in the console `/provider-resources` inventory. Schedule a poll with `POST /api/v1/provider-resources/{id}/reconcile` (`configure` + project-change authority, passing optional `upstream_id` strictly as a correlation hint). To record reviewed external usage evidence, submit `POST /api/v1/provider-resources/{id}/usage-evidence` (`settings` + project-change authority) with `idempotency_key`, a lowercase SHA-256 `evidence_digest`, UTC `start` and `end`, exact quantities, and `terminal`. Never apportion an aggregate invoice onto a single resource or infer charges from elapsed age. Keep retained settlements, mutations, coverage, evidence, and minimal tombstones in whole-schema backups independently of request-history retention.
 
-The provider-resources inventory displays settlement state, pinned models, expiry, and missing evidence. Call `POST /api/v1/provider-resources/{id}/reconcile` with `configure` permission and project-change authority to schedule a poll, passing an optional `upstream_id` strictly as a correlation-verification hint.
-
-An installation settings administrator with project-change authority can submit `POST /api/v1/provider-resources/{id}/usage-evidence` with `idempotency_key`, a lowercase SHA-256 `evidence_digest`, UTC `start` and `end`, applicable exact quantities, and `terminal`. Choose an originally pinned `model` whenever multiple models exist. Evaluation evidence must provide explicit input, output, cached-input, and invocation counts. Interval boundaries use microsecond precision and raw quantities remain exact. Ownership, price revisions, and credentials come from the original acceptance and record `operator_verified` provenance. Never apportion an aggregate invoice onto a single resource or infer storage or session charges from snapshots or elapsed age.
-
-Automatic and operator evidence share one atomic coverage ledger. Exact duplicates never double-charge, overlapping or conflicting intervals return HTTP 409, and omitted applicable quantities remain unknown. Terminal evidence closes liability only after independent remote-termination verification and complete coverage across every billed model and component because a missing asynchronous job alone cannot prove execution stopped. Deleting a vector store preserves underlying files, and native history, training examples, cache contents, and eval samples remain on the provider side. Keep retained settlements, mutations, coverage, evidence, and minimal tombstones in whole-schema backups independently of request-history retention.
-
-Project-owned [cloud retrieval bindings](../use/retrieval.md) are revisioned operator-managed references to Bedrock Knowledge Bases, Vertex RAG corpora, or Azure AI Search indexes. Grant specific project API keys explicitly and configure backend field mappings. Bindings promote with configuration, and queries enforce their current grant alongside the certified route, target, and credential. Index creation and synchronization remain outside this API, and unsupported filters or ranking options fail before dispatch.
-
-OpenAI availability limits remain provider qualification concerns. The [announced deprecations](https://developers.openai.com/api/docs/deprecations) restrict new fine-tuning customers from May 7, 2026, further restrict inactive customers from July 2, 2026, and end new jobs for active customers on January 6, 2027, while Evals become read-only on October 31, 2026 and shut down on November 30, 2026. The frozen endpoint scope remains implemented without calendar-based gateway switches. Because the locked OpenAI SDK removed Evals methods, frozen REST fixtures support local qualification, while service, SDK-service, browser, and live qualification stay separate release gates.
+See [compatibility](../use/compatibility.md#provider-retained-state-and-batches) for retained resource and Gemini agent contracts, and [cloud retrieval bindings](../use/retrieval.md) for managed retrieval backends.
 
 ## Response cache
 
-Response caching is opt-in per route and uses `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`), pointing to a separate evicting Valkey deployment. The optional Compose cache profile sets a 256 MiB memory cap with persistence disabled, and Valkey Search is required for semantic matching. Cache failures return `bypass` and keep coordination, admission, and accounting unaffected on the primary Valkey. Monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total`. Route and project purges invalidate namespaces without scanning stored entries. See [response caching](../use/caching.md) for configuration, controls, and accounting.
+Response caching uses a separate evicting Valkey instance via `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`). Cache failures return `bypass` without affecting coordination or accounting on the primary Valkey. Monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total`, and purge by route or project namespace when needed. See [response caching](../use/caching.md).
 
 ## Batch settlement recovery
 

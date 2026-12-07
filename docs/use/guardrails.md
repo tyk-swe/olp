@@ -1,20 +1,16 @@
 # Guardrails
 
-Guardrails inspect requests, responses and tool content under project-owned policy. A guardrail definition supplies typed evaluator configuration, a timeout and an error policy. An ordered guardrail policy pins immutable definition revisions and decides how findings affect a request.
+Guardrails inspect requests, responses, and tool content under project-owned policy. A guardrail definition supplies typed evaluator configuration, a timeout, and an `on_error` policy; an ordered guardrail policy pins immutable definition revisions and sets actions (`block`, `redact`, `mask`, `annotate`, or `monitor: true`). Definitions and policies move through drafts and explicit activation so draft edits never affect serving traffic.
 
-Definitions and policies each move through draft and explicitly activated revisions. Editing a draft does not change serving traffic or existing attachments until the new revision is activated and published through the normal route flow.
-
-The console **Guardrails** page manages definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**) and external credentials (**Credentials**). The **Try it** tab at `/guardrails/try` runs the same evaluation engine without storing the entered content, subject to playground access and project visibility. An external evaluator still receives the content required by its configured service.
+In the console, **Guardrails** manages definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**), and external credentials (**Credentials**). **Try it** (`/guardrails/try`) evaluates sample text in memory without storing it (external evaluators still receive submitted text).
 
 ## Preview before dispatch
 
-In **Guardrails -> Preview** (`/guardrails/preview`), select an active route, an API key in the same project, and the operation and request surface. The preview shows the serving release, flags it if a newer one is published, and lists visible checks in serving order. It checks static constraints such as streaming and provider-retained output. It does not accept sample content, run checks, reserve quota or dispatch a request.
+In **Guardrails -> Preview** (`/guardrails/preview`) or `GET /api/v1/guardrails/preview`, select an active route, same-project API key, operation, and surface to inspect visible checks in serving order and static surface compatibility without running checks or dispatching inference. Scoped readers see a partial-visibility notice for policies outside their scope.
 
-Installation-wide readers see the full chain. Scoped readers see the same partial-visibility notice even when their list is empty, and the preview does not report compatibility for policies they cannot read. The management API is `GET /api/v1/guardrails/preview`.
+## Definitions, policies, and attachments
 
-## Definitions and policies
-
-Create a definition with `POST /api/v1/guardrails`.
+Create a definition with `POST /api/v1/guardrails` and activate it with `POST /api/v1/guardrails/{guardrail_id}/activate` sending `{"revision_id":"GUARDRAIL_REVISION_UUID"}`:
 
 ```json
 {
@@ -27,7 +23,7 @@ Create a definition with `POST /api/v1/guardrails`.
 }
 ```
 
-Activate its `revision_id` with `POST /api/v1/guardrails/{guardrail_id}/activate`. Create a policy with `POST /api/v1/guardrail-policies`.
+Create a policy with `POST /api/v1/guardrail-policies` pinning activated definition revisions, activate it with `POST /api/v1/guardrail-policies/{policy_id}/activate` sending `{"revision_id":"POLICY_REVISION_UUID"}`, then attach it with `POST /api/v1/guardrail-attachments` (`Idempotency-Key` on all writes; `If-Match` on edits, activation, attachment replacement, and retirement):
 
 ```json
 {
@@ -44,10 +40,6 @@ Activate its `revision_id` with `POST /api/v1/guardrails/{guardrail_id}/activate
 }
 ```
 
-Activate the policy through `POST /api/v1/guardrail-policies/{policy_id}/activate`. Referenced definition revisions must have been activated. Old activated revisions remain usable, and activation never changes what an existing revision means. Writes use `Idempotency-Key`, while edits, activation and retirement require the observed `If-Match`. Readers need project visibility, and changes require configuration permission and project change authority. Attachment writes additionally use the scope's existing management permission, which is `settings` for `installation`, `manage_organization` for `organization`, `configure` for `project`, `route` or `toolset`, and `keys` for `api-key`.
-
-`POST /api/v1/guardrail-attachments` attaches an activated policy revision.
-
 ```json
 {
   "scope": "project",
@@ -57,125 +49,115 @@ Activate the policy through `POST /api/v1/guardrail-policies/{policy_id}/activat
 }
 ```
 
-Scopes run in `installation`, `organization`, `project`, `route` and `toolset`, then `api-key` order. `route` and `toolset` share the same precedence rank, with ties ordered by attachment `order` and then attachment ID. The installation identifier is `installation`, while other identifiers are the resource UUIDs. Attachment positions and policy entry order are preserved. Attachments only add safeguards, so removing a narrower attachment cannot remove an inherited entry, including a mandatory entry. Project, route, toolset and key attachments must reference policies in that same project, while organization policies must belong to a project in that organization. All published definitions, policies, attachments and plugin references live in the immutable runtime release. Requests pin that release and perform no PostgreSQL guardrail-configuration lookup.
+Attachments evaluate additively in `installation`, `organization`, `project`, `route`/`toolset`, then `api-key` order (breaking ties by `order` and ID); narrower scopes can never remove inherited entries. Attachment writes require the scope's authority (`settings` for installation, `manage_organization` for organization, `configure` for project/route/toolset, `keys` for api-key). Activating a policy leaves existing attachments pinned until atomically switched via `PUT /api/v1/guardrail-attachments/{attachment_id}`. All active definitions, policies, attachments, and plugin pins compile into the immutable runtime release.
 
-## Execution
+## Execution, bounds, and failure policy
 
 | Phase | Behavior |
 | --- | --- |
-| `input` | Inspects the actual provider request after defaults, before estimating tokens or dispatching. May transform the request. |
-| `input_parallel` | Evaluates during the provider call. A refusal cancels upstream work and retains observed usage. |
+| `input` | Inspects the prepared provider request before token estimation or dispatch; may transform (`redact`/`mask`). |
+| `input_parallel` | Evaluates concurrently during provider call; refusal cancels upstream work and retains observed usage; cannot rewrite dispatched input. |
 | `output` | Inspects a complete unary result after observing provider usage. |
-| `output_stream` | Inspects decoded native text through a bounded byte holdback, including matches across chunks. Tool arguments remain buffered until complete and governed. |
+| `output_stream` | Inspects decoded native text through a bounded holdback (`guardrails.stream_window_bytes`, default 64 KiB, max 1 MiB); buffers tool arguments until complete. |
 
-Actions are `block`, `redact`, `mask` and `annotate`. Setting `monitor: true` records results without acting. Redaction and masking require transformed routes, and masking requires synchronous input. A request's placeholder map is kept only in memory, reused across its attempts, and restored before inspecting output. Strict routes retain successful native frames byte-for-byte.
+Redaction and masking require `transformed` routes (`strict` routes keep native frames byte-for-byte), and `mask` is synchronous `input` only (in-memory placeholder map restored before output inspection). Rules needing unbounded lookbehind, full-document schema validation, or complete-message external inspection refuse streaming with `422 guardrail_surface_unavailable` rather than weakening enforcement. Opaque media, provider-referenced files/vector stores/conversations/caches (for enforcing input rules), token-ID completion prompts, `logprobs` with output rules or masking, and stored/background Responses with output rules or masking are likewise refused. Refusals return `400 guardrail_blocked` (or native in-band error after stream commit).
 
-The `guardrails.stream_window_bytes` installation setting controls retained stream data (default 65,536 bytes, maximum 1,048,576). Expressions requiring unbounded lookbehind or complete content, schema validation of a whole result, and enforcing external evaluators require unary delivery when their requirements cannot fit the window. Such requests return `422 guardrail_surface_unavailable` with no silent reduction in enforcement. Opaque media and retained surfaces without a complete inspection contract are refused in the same way. Generation with owned files, vector stores, conversations or context caches refuses enforcing `input` or `input_parallel` rules because the referenced content cannot be inspected. Monitoring and annotation record unavailable coverage for those input checks and continue. Chat and legacy text-completion streams requesting `logprobs` are refused before dispatch when output guardrails or input masking are active, including when provider defaults enable them. Unexpected log-probability payloads are refused before their frame is sent. On translated Chat and Gemini streams, switching between reasoning and answer text does not hold back the whole answer when the guard can release the reasoning prefix. If reasoning ends with a possible whole keyword whose following rune is not yet known, that prefix stays held until a continuation or the end of the stream disambiguates it, bounded by the configured window. If a later fragment would require redacting text already delivered, the gateway stops the stream before sending that fragment.
+Shared limits: at most 128 effective entries, 2,048 text segments, 8 MiB of text, 4,096 findings, 256 KiB of evidence, 1 MiB external HTTP response body, 4,096-byte UTF-8 replacement text, and timeouts from 1 to 300,000 ms (capped by remaining route deadline). `on_error` (`fail_open` or `fail_closed`) governs timeouts, service errors, and invalid verdicts; missing inspection capability always returns 422 regardless of `fail_open`. Each external definition revision has an independent circuit breaker (5 consecutive failures open for 30s, then 1 probe).
 
-Legacy text completions inspect each text prompt as input and each choice's `text` as unary or streamed output, while token-ID prompts have no text inspection contract and refuse. Output policies refuse any non-null completion `logprobs` value. A choice's stream segment stays open until it reports a nonempty finish reason, so TGI's empty nonterminal reason does not end it. Decisions inspect input text, question instructions and criteria, plus native answers as unary output. Gemini Decisions input checks join text blocks the same way the provider does. Enforcing text input checks refuse Gemini media because they cannot inspect its contents.
-
-Stored or background Responses requests are refused when an output policy or input masking is configured because later retrieval cannot replay that inspection or restore the request's masking map. Input-only policies remain active on requests that use a previous response or continuation, including when its provider or route revision is historical.
-
-Refusals use `400 guardrail_blocked`, and refusals after stream commitment use the native in-band error. The gateway joins parallel evaluators before sending a successful terminal marker.
-
-## Bounds and failure policy
-
-The engine accepts at most 128 effective entries, 2,048 segments, 8 MiB of text, 4,096 findings and 256 KiB of evidence. Timeouts are 1 to 300,000 ms and cannot exceed the route deadline. Ordered transformations feed the next entry, and the first enforced refusal stops evaluation. Parallel input evaluation may block or annotate but cannot change input already dispatched.
-
-`on_error` accepts `fail_open` or `fail_closed` and covers timeouts, service errors and invalid verdicts, recording `failed_open` or `failed_closed`. Missing inspection capability refuses before dispatch with 422 regardless of `fail_open`. Monitoring never blocks. Masking restores placeholders before output inspection. Tool trust rules cover provenance within one request rather than cross-request taint tracking or authority to execute tools. Confined guardrail WASM calls have no HTTP access.
-
-## Built-in configuration
+## Built-in evaluators
 
 | Type | Configuration |
 | --- | --- |
-| `builtin.regex` | `rules` entries with `id`, `pattern` and optional `replacement`. Uses bounded RE2 with literal replacements, at most 64 rules and 16 KiB of patterns. |
-| `builtin.pii` | Optional `categories`, `patterns` and `replacement`. Omitting categories selects all built-in PII categories. |
-| `builtin.secrets` | Optional `categories`, `patterns` and `replacement`. |
-| `builtin.keywords` | `words`, optional `substrings` and `replacement`, using Unicode case folding and one compiled automaton. |
-| `builtin.schema` | `schema` with JSON Schema validation and remote-reference loading disabled. |
-| `builtin.code_execution` | Optional `blocked_languages`, `confidence_threshold` (default 0.5) and `detect_execution_intent` (default true). Input checks execution intent and output checks fenced code. |
-| `builtin.tool_permission` | Ordered `rules` with `id`, `tool_name` or `tool_type` RE2 patterns, `decision` and optional `allowed_param_patterns`. `default_action` defaults to deny. Covers captured function definitions and calls with block or annotate actions. |
-| `builtin.tools` | `allow`, `deny`, `privileged` and `untrusted` glob lists, plus `schemas` keyed by tool name. Deny wins over allow. |
+| `builtin.regex` | Up to 64 bounded RE2 `rules` (16 KiB patterns total) with `id`, `pattern`, and optional literal `replacement`. |
+| `builtin.pii` | Optional `categories` (`pii.email`, `pii.phone`, `pii.payment_card` [Luhn], `pii.iban` [mod-97], `pii.us_ssn`, `pii.ip_address`, `pii.custom`), `patterns`, and `replacement`. |
+| `builtin.secrets` | Optional `categories` (`secret.private_key`, `jwt`, `aws_access_key`, `google_cloud`, `azure`, `github`, `gitlab`, `slack`, `stripe`, `openai`, `anthropic`), `patterns`, and `replacement`. |
+| `builtin.keywords` | `words`, optional `substrings`, and `replacement` using Unicode case folding. |
+| `builtin.schema` | JSON Schema validation with remote-reference loading disabled. |
+| `builtin.code_execution` | Optional `blocked_languages`, `confidence_threshold` (default 0.5), and `detect_execution_intent` (default true). |
+| `builtin.tool_permission` | Ordered full-match RE2 `rules` (`id`, `tool_name`/`tool_type`, `decision`, `allowed_param_patterns`; `default_action` defaults to deny) on captured function tools. |
+| `builtin.tools` | `allow`, `deny` (wins over allow), `privileged`, and `untrusted` glob lists plus per-tool `schemas`. |
 
-PII categories are `pii.email`, `pii.phone`, `pii.payment_card`, `pii.iban`, `pii.us_ssn`, `pii.ip_address` and `pii.custom`. Payment cards use Luhn validation, and IBANs use their country length and mod-97 checksum. Tool-result provenance is retained for output governance, and unattributed tool results are treated conservatively when privileged calls are requested.
+Only `builtin.regex`, `builtin.pii`, `builtin.secrets`, and `builtin.keywords` are eligible for [payload capture redaction](../operate/observability.md#payload-capture).
 
-Secret categories are `secret.private_key`, `secret.jwt`, `secret.aws_access_key`, `secret.google_cloud`, `secret.azure`, `secret.github`, `secret.gitlab`, `secret.slack`, `secret.stripe`, `secret.openai` and `secret.anthropic`. They identify documented token formats because random unprefixed strings cannot be reliably classified as credentials. Formats with documented checksums validate them without claiming the credential is live. JWT detection recognizes structure without claiming to authenticate the token's signature.
+## External and model integrations
 
-## External and model evaluation
+External evaluators require an explicit `endpoint`, `credential_ref` (sealed via `POST /api/v1/guardrail-credentials`, supporting `api_key`, `signing_key`, OAuth `client_id`/`client_secret`, or AWS static keys; unused credentials delete via `DELETE` while retained revisions return `409 guardrail_credential_in_use`), optional `network` options (proxy/mTLS), and explicit audited `content_egress: true`. Endpoints follow provider egress policy with no embedded credentials, query strings, or fragments.
 
-`webhook`, `bedrock`, `azure.content_safety`, `azure.prompt_shields`, `model_armor`, `lakera` and `presidio` use the shared segment and verdict contract. External configuration requires an `endpoint`, a `credential_ref` and explicit `content_egress: true`. The acknowledgement is audited. Requests use the provider egress policy, pinned credential material, bounded bodies and response sizes, per-definition deadlines and independent circuit breakers. A circuit opens after five failures and permits one probe after 30 seconds.
+### Model, semantic, workflow, and plugin evaluators
 
-Credentials are created through `POST /api/v1/guardrail-credentials` and sealed with the `guardrail_credential` purpose. The credential document can contain `api_key`, `signing_key`, OAuth `client_id` and `client_secret`, or AWS `access_key_id`, `secret_access_key` and optional `session_token`. Network credential references use the same project-owned credential mechanism. The `network` object supports the provider network settings, including mutual TLS and an approved proxy. Secrets never enter configuration export.
+Model-backed evaluators use an authorized OLP route under the caller's pinned release, identity, deadlines, and budgets (recorded as child requests, skipping recursive model/semantic/`typesafe` guardrails):
 
-Webhooks receive `{guardrail, phase, request_id, route, segments}` and return `{action, categories, redactions}`. Redactions contain a segment ID, UTF-8 byte `start` and `end`, and a literal replacement. The `X-OLP-Signature` header carries `t=<unix-seconds>,v1=<HMAC-SHA256>` over the timestamp, a dot and the exact request body. Use a signing key of at least 32 bytes and reject replayed timestamps. Overlapping spans, invalid boundaries, unknown segments and malformed verdicts fail according to `on_error`, and diagnostics do not include submitted content.
+| Type | Configuration and behavior |
+| --- | --- |
+| `model`, `decision_model` | `route` (generation, classification, or moderation) and `rule: {pointer, equals, category, prompt?}` checking JSON Pointer equality on the evaluator response. |
+| `semantic_guard` | Embedding `route` and `semantic: {category, similarity_threshold, utterances}` (1 to 64 utterances, 64 KiB total, 128 segments, 4,096 dims, threshold in `(0, 1]`). Batches segments and utterances together for cosine similarity (`block`/`annotate`). |
+| `typesafe` | System One `decision` `route`. Active on `input` with `monitor: false` in gateway agent workflows; batches up to 256 complete prior tool exchanges (retaining the latest and skipping recovered exchanges) and prunes exchanges scoring below 0.2. |
+| `plugin` | `plugin_id` and SHA-256 `plugin_version` for an approved confined WASM module declaring `capabilities.guardrail: true` (no HTTP capability, diagnostics suppressed). |
 
-Bedrock additionally specifies `region`, `guardrail` and `version`. Model Armor specifies its `projects/.../locations/.../templates/...` resource in `template`. Presidio accepts `language` (default `en`). Azure Content Safety accepts a severity `threshold`. Upstream contract references are [Bedrock ApplyGuardrail](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ApplyGuardrail.html), [Azure Prompt Shields](https://learn.microsoft.com/en-us/rest/api/contentsafety/text-operations/shield-prompt?view=rest-contentsafety-2024-09-01), [Azure Content Safety](https://learn.microsoft.com/en-us/rest/api/contentsafety/text-operations/analyze-text?view=rest-contentsafety-2024-09-01), [Model Armor](https://docs.cloud.google.com/model-armor/sanitize-prompts-responses) and [Lakera](https://docs.lakera.ai/api-reference/lakera-api/guard/screen-content).
+### Established cloud and webhook adapters
 
-The [named integration reference](guardrail-integrations.md) documents all additional native text adapters, their exact operation endpoints, authentication, validated `parameters`, transformations and phase restrictions. A single revision deadline covers credential loading and every segment request.
+These adapters use top-level `configuration` fields and append their operation path to the configured base URL (except `webhook`, which uses the exact URL):
 
-A `semantic_guard` configuration specifies an embedding `route` and `semantic: {category, similarity_threshold, utterances}`. It embeds the inspected segments and reference utterances in one accounted batch, then compares validated vectors by cosine similarity. At most 128 segments, 64 reference utterances and 4,096 dimensions are supported, and references are bounded to 64 KiB in total. The threshold must be greater than zero and at most one. Its actions are block and annotate, and it uses the same caller authorization, budgets and recursion protection as the model evaluator.
+| Type | Appended operation | Authentication | Configuration and behavior |
+| --- | --- | --- | --- |
+| `webhook` | Exact `endpoint` | `X-OLP-Signature: t=<unix>,v1=<hex HMAC-SHA256>` over `<unix>.<exact-body>` (`signing_key` >= 32 bytes) | Sends `{guardrail, phase, request_id, route, segments}`, receives `{action, categories, redactions}`. |
+| `bedrock` | `/guardrail/{guardrail}/version/{version}/apply` | AWS SigV4 | Required `region`, `guardrail`, `version`. Supports replacement output on `GUARDRAIL_INTERVENED`. |
+| `azure.prompt_shields` | `/contentsafety/text:shieldPrompt?api-version=2024-09-01` | `Ocp-Apim-Subscription-Key` | Detects attacks in user text or captured tool results. |
+| `azure.content_safety` | `/contentsafety/text:analyze?api-version=2024-09-01` | `Ocp-Apim-Subscription-Key` | `threshold` in `[0,7]`; flags categories above threshold. |
+| `model_armor` | `/v1/{template}:sanitizeUserPrompt` or `:sanitizeModelResponse` | Bearer | Required `projects/.../locations/.../templates/...` in `template`. |
+| `lakera` | `/v2/guard` | Bearer | Lakera v2 boolean `flagged` verdict (`lakera_v1` targets v1 below). |
+| `presidio` | `/analyze`, plus optional `anonymizer_endpoint` `/anonymize` | Bearer | Optional `language` (default `en`); local `[REDACTED]` replacement or remote `/anonymize`. |
 
-A `model` or `decision_model` configuration specifies `route` and `rule: {pointer, equals, category, prompt?}`. The evaluator uses a generation, classification or moderation route under the caller's authorization, deadlines and budgets. Its usage is a child request attributed to the parent and guardrail. Internal evaluator requests skip model, decision, semantic and `typesafe` guardrails to prevent recursion. Evaluator routes resolve from the request's full pinned release, including for retained continuations. Evaluator usage preserves the caller's resolved end-user identity. Keyless playground evaluations reserve installation, organization and project budgets before dispatch and stop when cost accounting is unavailable.
+### Native HTTP vendor adapters
 
-A native `typesafe` configuration takes `{"route": "<decision-route-slug>"}` naming an authorized System One `decision` route. When attached on the `input` phase with `monitor: false` during a gateway agent workflow, `typesafe` groups complete prior tool calls and tool results into ordered exchanges, keeps the latest complete exchange, skips recovered exchanges, and asks the decision route to score each prior exchange for relevance in batches of up to 256 exchanges. Exchanges scoring below 0.2 are pruned by removing their calls and results together. Each relevance call is accounted as a child classifier attempt under the workflow run and skips recursive model guardrails.
+For the named adapters below, `endpoint` is the complete operation URL including path (except `onyx`, which takes a base URL), credentials use `{"api_key":"SECRET"}` unless noted, and adapter options belong in `configuration.parameters` (**bold** keys are required). Unless noted, adapters accept all four phases.
 
-Presidio may also specify `anonymizer_endpoint`, in which case its `/anonymize` request uses the analyzer results under the same egress policy, credentials and deadline. Without `anonymizer_endpoint`, analyzer offsets drive local replacement.
+| Type | Native operation path | Auth | Parameters | Verdict / replacement |
+| --- | --- | --- | --- | --- |
+| `aporia` | `/validate` | `X-APORIA-API-KEY` | None | `block` / `passthrough` |
+| `dynamoai` | `/v1/moderation/analyze/` | Bearer | `model_id`, `policy_ids` | `BLOCK` / `WARN` / `NONE` |
+| `guardrails_ai` | `/guards/{name}/validate` | Bearer | None | `validationPassed`, `validatedOutput` replacement |
+| `lakera_v1` | `/v1/prompt_injection` | Bearer | `category_thresholds` | Flag/score (input phases only) |
+| `hiddenlayer` | `/detection/v1/interactions` | Bearer or `client_id`/`client_secret` via `auth_endpoint` | `project_id`, `model` | `Allow` / `Block` / `Redact` |
+| `aim`, `cato_networks` | `/fw/v1/analyze` | Bearer | None | Verdict + anonymized replacement |
+| `pangea` | `/v1beta/guard` | Bearer | `input_recipe`, `output_recipe` | Verdict + transformed messages |
+| `crowdstrike_aidr` | `/v1/guard_chat_completions` | Bearer | `model` | Guard result + transformed messages |
+| `lasso` | `/gateway/v3/classify` or `/classifix` | `lasso-api-key` | `user_id`, `mask` | Finding; `mask: true` requires `/classifix` |
+| `pillar` | `/api/v1/protect` | Bearer | `model`, `provider` | Verdict + anonymized replacement |
+| `grayswan` | `/cygnal/monitor` | Bearer + `grayswan-api-key` | `violation_threshold`, `policy_id`, `reasoning_mode`, `categories` | Score >= threshold |
+| `panw_prisma_airs` | `/v1/scan/sync/request` | `x-pan-token` | `profile_id`, `profile_name` | `allow` / `block` + masked replacement |
+| `cisco_ai_defense` | `/api/v1/inspect/chat` | `X-Cisco-AI-Defense-API-Key` | `integration_*`, `enabled_rules` | Verdict + sanitized replacement |
+| `noma` | `/ai-dr/v2/prompt/scan` | Bearer | `application_id` | Finding + optional anonymized text |
+| `noma_v2`, `generic_guardrail_api` | `/litellm/guardrail` or `/beta/litellm_basic_guardrail_api` | Bearer / `x-api-key` | `application_id`, `gateway_name` (noma_v2) | `NONE` / `BLOCKED` / `GUARDRAIL_INTERVENED` + replacement |
+| `zscaler_ai_guard` | `/v1/detection/execute-policy` | Bearer | `policy_id` | `ALLOW` / `DETECT` / `BLOCK` |
+| `javelin` | `/v1/guardrail/{name}/apply` | `x-javelin-apikey` | `application`, `config` | `request_reject` (input phases only) |
+| `enkryptai` | `/guardrails/policy/detect` | `apikey` | `policy_name` | Flags/toxicity |
+| `ibm_guardrails` | `/api/v1/text/contents` or `/api/v2/text/detection/content` | Bearer (+ `detector-id`) | **`detector_id`**, `orchestrator`, `detector_params`, `score_threshold` | Typed detections |
+| `onyx` | Base URL + `/guard/evaluate/v1/{credential}/litellm` | Credential in path | None | `allowed: false` |
+| `promptguard` | `/api/v1/guard` | `X-API-Key` | None | `allow` / `block` / `redact` |
+| `xecguard` | `/xecguard/v1/scan` | Bearer | `model`, `policy_names` | `SAFE` / `UNSAFE` |
+| `prompt_security` | `/api/protect` | `APP-ID` | `user`, `system_prompt` | Verdict + `modify` replacement |
+| `qualifire` | `/api/evaluation/evaluate` or `/invoke` | `X-Qualifire-API-Key` | **`evaluation_id`** or check/assertion | Any flagged check |
+| `ovalix` | `/tracking/custom_application/checkpoint` | Bearer | **`application_id`, `checkpoint_id`, `actor`** | `allow` / `block` / `anonymize` |
+| `microsoft_purview` | `/users/{user-id}/dataSecurityAndGovernance/processContent` | Preissued Graph Bearer | **`application_id`, `application_name`** | `restrictionAction: block` |
+| `akto` | `/api/http-proxy` | Raw `Authorization` | **`account_id`, `vxlan_id`** | `data.guardrailsResult.Allowed` |
+| `deepkeep`, `qostodian_nexus` | `/v3/openai/beta/litellm_basic_guardrail_api` or `/beta/...` | `X-API-Key` | **`firewall_id`** (`deepkeep`); `source`, `container`, `identity` (`qostodian_nexus`) | Basic Guardrail API verdict + replacement |
+| `rubrik` | `/v1/before_prompt/openai/v1` or `/v1/after_completion/openai/v1` | Bearer | None | Empty JSON allows on input; refusal or changed text flags |
+| `vigil_guard` | `/v1/guard/analyze` | Bearer | None | `ALLOWED` / `BLOCKED` / `SANITIZED` |
+| `repelloai` | `/sdk/v1/analyze/prompt` or `/response` | `X-API-Key` | **`asset_id`** | `passed` / `flagged` / `blocked` |
+| `singulr` | `/api/v1/ai-gateway/litellm-v2` | `X-Singulr-Gateway-Token` | `application_id`, `guardrail_id` | `should_block` |
+| `headroom` | `/v1/compress` | Bearer | `model` | Input compression (synchronous `input` only; + request-local workflow recovery) |
+| `compresr` | `/api/compress/question-specific/` | `X-API-Key` | **`query`**, `compression_model_name`, `target_compression_ratio`, `coarse`, `dynamic` | Input compression (synchronous `input` only; + request-local workflow recovery) |
+| `straiker` | `/api/v1/detect/webhook` | Bearer + `X-Straiker-Webhook-Format: litellm` | `source` | `NONE` / `BLOCKED` / `GUARDRAIL_INTERVENED` + replacement |
+| `alice` | `/v2/evaluate/litellm` | `af-api-key` | None | `ALLOW` / `DETECT` / `BLOCK` / `MASK` |
+| `conduct` | `/mcp` | Bearer (+ `X-Workspace-Id`) | `workspace_id`, `model`, `provider` | `guard_check_prompt` (input phases only; 401/403/`identity_required` are policy findings) |
+| `openai_moderation` | `/v1/moderations` | Bearer | `model` | Boolean `flagged` |
 
-A `plugin` configuration pins the manifest name in `plugin_id` and the module digest in `plugin_version`. Its manifest declares `capabilities.guardrail: true`, and the optional SDK `Guardrail` interface receives the same segments and returns the same verdict. Only approved confined WASM modules run this method. Modules are preloaded at release installation with the existing time and memory limits applied, and content-bearing plugin diagnostics are suppressed.
+Inside gateway agent workflows, `headroom` and `compresr` keep pre-compression segments in request-local memory (never persisted), tag compressed segments with `[recovery id: <n>]`, and let the workflow recover original text on demand at zero cost.
 
-## Apply API and evidence
+## Apply API, evidence, CI fixtures, and promotion
 
-`POST /v1/guardrails/apply` requires the `guardrails` API-key scope, project visibility and the key's limits. The key's [attribution requirements](access.md#attribution-requirements-and-pinned-labels) and [end-user identity](access.md#end-user-identity) apply to the request and to its evaluator usage. The request body carries no native identifier, so a key that selects `end_user_source: "header"` sends `X-OLP-End-User`. A key that selects `"native"` can call this endpoint only while no key or project end-user policy covers it, and that usage records no end user.
-
-```json
-{
-  "policy_revision_id": "POLICY_REVISION_UUID",
-  "phase": "input",
-  "segments": [{"id": "text", "role": "user", "text": "Text to evaluate"}]
-}
-```
-
-A successful evaluation returns `{blocked, segments, decisions}`, including `blocked: true` for a policy refusal. The operation is recorded as `guardrail`. The [OpenAPI contract](../../guardrails/guardrails.json) and generated Go and TypeScript clients live under [guardrails](../../guardrails), and the Go client imports as `github.com/tyk-swe/olp/guardrails`.
-
-Evidence contains only identifiers, revisions, phase, action, outcome, categories and latency. Request and attempt history, telemetry and the `guardrail_decisions` export stream never contain matches, offsets, replacements or patterns. Clients may request `X-OLP-Guardrails: true` metadata, with late decisions delivered in the response trailer. Values are bounded and may list only the first acting guardrails when the header limit is reached. Each attempt records its own input and output decisions, and request history keeps the combined evidence across attempts.
-
-## Run fixtures in CI
-
-Keep a small file of invented examples next to your pipeline and run it against two pinned revisions of one policy before you attach the candidate. The file is read by the `olp` command on your machine and is never stored by OLP. Use only synthetic text, never production prompts, credentials, real identifiers or personal data.
-
-```json
-{
-  "synthetic": true,
-  "fixtures": [
-    {"id": "allow-case", "phase": "input", "text": "a friendly note", "expected": "allow"},
-    {"id": "block-case", "phase": "input", "text": "a blocked-word here", "expected": "block"},
-    {"id": "redact-case", "phase": "output", "text": "code secret-123 end", "expected": "redact", "expected_redacted_text": "code [hidden] end"}
-  ]
-}
-```
-
-Run it with a management token that holds the `playground` scope and can view the policy project.
-
-```sh
-olp guardrails run-fixtures --file guardrail-fixtures.json \
-  --baseline-revision BASELINE_POLICY_REVISION_UUID \
-  --candidate-revision CANDIDATE_POLICY_REVISION_UUID
-```
-
-The command prints one line per fixture with its ID, the baseline and candidate outcomes, the expected outcome and whether the candidate matched, followed by a count of passing fixtures. With `--output REPORT` it also writes the JSON report returned by `POST /api/v1/guardrails/run-fixtures`. Neither form contains fixture text, expected redacted text, patterns or transformed text, and the command exits nonzero when the candidate misses an expectation or the run cannot be evaluated, naming the failing fixture IDs. The baseline outcome is reported for comparison and does not gate the run.
-
-Every fixture needs an `id`, `phase`, `text` and `expected`, and `text` may be an empty string. A suite holds at most 32 uniquely named fixtures in a 256 KiB file, with at most 8192 bytes of text per fixture. Only the unary `input` and `output` phases run, and only policy entries over the deterministic built-in types `builtin.regex`, `builtin.pii`, `builtin.secrets` and `builtin.keywords` are supported, apart from `mask` entries whose placeholders are not repeatable. Both revisions are loaded, authorized and checked against these bounds before any fixture is evaluated, so an out-of-scope revision, an oversized suite or an unsupported evaluator fails the whole run with no partial pass and no external evaluator call. Evaluation uses the same engine as the console **Try it** tab, runs in memory, and never changes policies, attachments or any stored fixture library. Repeating a suite against the same two revisions returns the same outcomes and exit status. An evaluator error, such as a fixture with more than 4096 findings, makes the whole run unevaluable whatever the entry's `on_error`, so a `failed_closed` result never counts as an expected block.
-
-## Promotion and qualification
-
-Configuration export writes `openllmproxy.dev/config/v2` with guardrail definitions, ordered policies and attachments. Promotion resolves portable project, policy and definition names plus credential references. Local revision IDs and secret values are not exported, and repeated unchanged promotion reuses revisions. See [guardrail and capture qualification](../develop/qualification.md#guardrail-and-capture-qualification) for what still runs. Reference-hardware and live-vendor checks no longer run.
-
-## Capture and vendor qualification
-
-[Payload capture](../operate/observability.md#payload-capture) independently redacts complete selected fields using pinned local detector revisions before enqueue. Serving-time redaction does not establish that capture content has been inspected, and external adapters are not eligible for capture redaction. The [pinned integration inventory](guardrail-integrations.md#vendor-inventory) records all 60 entries from the existing LiteLLM v1.105.0 baseline, local evidence, unsupported entries and follow-up owners. Aggregate vendor coverage is **Implemented within the recorded scope, with live qualification pending**.
-
-## Credential and attachment maintenance
-
-The console **Credentials** tab and `GET /api/v1/guardrail-credentials` expose credential metadata without secret material. Read a credential through `GET /api/v1/guardrail-credentials/{credential_id}` to obtain its ETag. Deleting an unused credential requires that ETag and an idempotency key. Deletion returns `409 guardrail_credential_in_use` while any retained definition revision references the credential, including network authentication references.
-
-Credential replacement creates a new credential along with new definition and policy revisions. Activating a policy does not change existing attachments. Use `PUT /api/v1/guardrail-attachments/{attachment_id}` with a replacement `policy_revision_id`, the attachment ETag and an idempotency key to switch the pinned revision atomically. Scope and position remain unchanged, and a failed publication leaves the original attachment intact. Attachment listings include the owning policy and its currently active revision for comparison.
+- **Standalone Apply**: `POST /v1/guardrails/apply` requires the `guardrails` API-key scope and evaluates `{policy_revision_id, phase, segments}`, returning `{blocked, segments, decisions}` under the key's [attribution](access.md#attribution-requirements-and-pinned-labels) and [end-user](access.md#end-user-identity) policies (OpenAPI and SDKs in [`guardrails/`](../../guardrails)).
+- **Evidence**: Content-free (identifiers, revisions, phase, action, outcome, categories, latency only; never matches, offsets, or replacements). Clients can request `X-OLP-Guardrails: true` metadata headers/trailers.
+- **CI fixtures**: Compare baseline and candidate revisions of deterministic built-in policies (`builtin.regex`, `builtin.pii`, `builtin.secrets`, `builtin.keywords`, excluding `mask`, up to 32 synthetic fixtures in 256 KiB) via `olp guardrails run-fixtures` (see [management automation](../operate/automation.md#guardrail-fixture-runs)).
+- **Promotion and qualification**: Guardrail definitions, policies, and attachments promote via [configuration promotion](../operate/automation.md#configuration-promotion) without raw secrets. See [guardrail qualification and vendor inventory](../develop/qualification.md#guardrail-vendor-inventory) for local test coverage and the 60-entry integration baseline.

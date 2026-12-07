@@ -73,9 +73,9 @@ the new owner can sign in before continuing.
    generation 1 and makes the `olp` container report healthy.
 
 For the example request below, choose a model certified for the OpenAI Responses
-surface. [Provider routing](use/provider-routing.md#connect-and-qualify-models)
-explains the full lifecycle. [Provider profiles](use/provider-profiles.md)
-covers authentication and network choices, and
+surface. [Routing](use/routing.md#connect-and-qualify-models)
+explains the full lifecycle. [Providers](use/providers.md)
+covers profiles, authentication and network choices, and
 [Compatibility](use/compatibility.md) states the supported surfaces.
 
 ## Publish a route
@@ -102,7 +102,7 @@ because it preserves the target provider's native contract. Choose transformed
 fidelity only when the route must translate between dialects, redact content or
 use a non-strict profile. The certified capabilities on the
 route determine which requests it can accept.
-[Route fidelity](use/provider-routing.md#route-fidelity) explains the choice in
+[Route fidelity](use/routing.md#route-fidelity) explains the choice in
 more detail.
 
 ## Create an API key
@@ -125,7 +125,7 @@ With the default Compose origin, send a minimal Responses request.
 curl --fail-with-body http://localhost:8080/v1/responses \
   -H "Authorization: Bearer $OLP_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"model":"assistant","input":"Hello"}'
+  -d '{"model":"assistant","input":"Hello","store":false}'
 ```
 
 The same route can be called from JavaScript with the `openai` package installed
@@ -140,7 +140,8 @@ const client = new OpenAI({
 });
 const response = await client.responses.create({
   model: 'assistant',
-  input: 'Hello'
+  input: 'Hello',
+  store: false
 });
 console.log(response.output_text);
 ```
@@ -148,7 +149,7 @@ console.log(response.output_text);
 An Anthropic client uses `/anthropic` under the public origin. A Gemini client
 uses `/gemini`. Bedrock SDK ingress uses `/bedrock` and its separate gateway
 authentication contract in the
-[Bedrock guide](use/providers/bedrock.md#bedrock-sdk-ingress). Qualified
+[Bedrock guide](use/providers.md#bedrock-sdk-ingress). Qualified
 configurations for other SDKs, frameworks and coding clients are collected in
 [Clients](use/clients.md).
 [Automation](operate/automation.md#configure-qualified-clients) can generate

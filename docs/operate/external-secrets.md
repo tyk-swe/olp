@@ -45,30 +45,9 @@ and sealed-record bindings unchanged.
 
 ## Workload identities
 
-AWS uses the SDK credential chain, including web identity and workload roles.
-Google uses Application Default Credentials, including workload federation.
-Azure uses `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and
-`AZURE_FEDERATED_TOKEN_FILE` for federation, otherwise managed identity with an
-optional client ID. Grant only decrypt access for the selected wrapping keys
-and read access to the specified provider-secret versions.
+AWS uses the SDK credential chain, Google uses Application Default Credentials, and Azure uses workload identity federation (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATED_TOKEN_FILE`) or managed identity. Grant only decrypt access for the selected wrapping keys and read access to the pinned provider-secret versions.
 
-Set `OLP_VAULT_ADDR` to the trusted Vault origin, for example
-`https://vault.example.com:8200`, without a path, query or credentials. All Vault
-references and wrapped keys must use that exact scheme, host and port. OLP
-refuses other origins before reading or sending the mounted workload JWT.
-Vault exchanges that JWT using `OLP_VAULT_ROLE`, `OLP_VAULT_JWT_FILE` and optional
-`OLP_VAULT_AUTH_MOUNT` (default `jwt`). The JWT file must be a regular
-owner-readable file with mode `0400`, `0440`, `0600` or `0640` and at most
-32 KiB in size. OLP rereads it for each exchange and sends the returned token
-only to the configured Vault origin.
-
-Private Vault and metadata-service destinations need explicit
-`OLP_PROVIDER_EGRESS_ALLOW_CIDRS` entries. Plain HTTP identity endpoints also
-need `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS`, though production secret stores
-should use HTTPS. Mount federation files and CA trust into every gateway,
-control and worker process that resolves credentials or unwraps the ring. The
-Helm chart's extra environment, volume and mount settings support these identity
-files.
+For HashiCorp Vault, configure `OLP_VAULT_ADDR`, `OLP_VAULT_ROLE`, `OLP_VAULT_JWT_FILE`, and optional `OLP_VAULT_AUTH_MOUNT` (see [external secret variables](configuration.md#external-secret-and-ambient-variables) for exact origin and file permission rules). All Vault references and wrapped keys must match `OLP_VAULT_ADDR` before OLP reads or exchanges the projected JWT. Private Vault and metadata-service destinations need explicit `OLP_PROVIDER_EGRESS_ALLOW_CIDRS` entries (and `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` for plain HTTP, though production secret stores should use HTTPS). Mount federation files and CA trust into every gateway, control, and worker process that resolves credentials or unwraps the ring.
 
 ## Pinned provider references
 
@@ -130,10 +109,8 @@ in `secret_bindings`:
 ```
 
 The CLI accepts this map through `--external-bindings-file` on `config plan`
-and `config apply`. Saved plans retain only a digest of the external binding
-map, so supply the same references again when applying. Changed references
-require a new plan. Reference metadata participates in idempotency and
-desired-action comparison. Imported providers remain drafts, and must validate
-their pinned destination credential before activation.
-
-The browser-qualified [credential version example](../images/external-credentials.png) shows a referenced version staged for activation without displaying its resolved value.
+and `config apply` (see [configuration promotion](automation.md#configuration-promotion)).
+Saved plans retain only a digest of the external binding map, so supply the
+same references again when applying. Changed references require a new plan.
+Imported providers remain drafts and must validate their pinned destination
+credential before activation.

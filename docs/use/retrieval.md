@@ -2,11 +2,11 @@
 
 Cloud retrieval bindings give selected API keys query-only access to operator-managed knowledge bases, RAG corpora, and search indexes through `POST /v1/retrieval/{binding_id}/query`. Callers reference only the binding UUID and submit a bounded query object. They never name provider endpoints, cloud resource identifiers, or raw backend indexes, and they cannot create, modify, or synchronize an index.
 
-Retrieval bindings run on top of explicit versioned provider profiles and transformed routes. See [provider profiles](provider-profiles.md) for profile composition rules, [Amazon Bedrock](providers/bedrock.md), [Google Vertex AI](providers/vertex.md), and [Azure OpenAI](providers/azure.md) for cloud connector details, and [configuration management](../operate/configuration.md) for declarative promotion across environments.
+Retrieval bindings run on top of explicit versioned provider profiles and transformed routes. See [providers and profiles](providers.md) for cloud connector authentication and profiles, and [configuration promotion](../operate/automation.md#configuration-promotion) for promoting bindings across environments.
 
 ## Supported backends and provider setup
 
-OLP supports three dedicated retrieval backends, each bound to a specific connector kind and versioned profile at revision `1`.
+OLP supports three dedicated retrieval backends, each bound to a specific connector kind and versioned profile at revision `1` (`bedrock-knowledge-bases` on `bedrock`, `vertex-rag-engine` on `vertex_ai`, and `azure-ai-search` on `azure_ai_search`).
 
 | Backend value | Provider kind | Profile ID (dialect revision) | Authentication modes | Native resource format |
 | --- | --- | --- | --- | --- |
@@ -14,29 +14,9 @@ OLP supports three dedicated retrieval backends, each bound to a specific connec
 | `vertex_rag` | `vertex_ai` | `vertex-rag-engine` (`v1`) | `adc`, `service_account` | Full corpus name `projects/{project}/locations/{location}/ragCorpora/{corpus}` inside the provider's project and location |
 | `azure_ai_search` | `azure_ai_search` | `azure-ai-search` (`2025-09-01`) | `api_key`, `azure_default`, `azure_client_secret` | Index name matching `^[a-z0-9][a-z0-9_-]{0,127}$` |
 
-Retrieval profiles refuse `operation_defaults` and model `bindings` on the provider configuration because resource selection and field mappings belong on the retrieval binding. Because cloud retrieval backends do not expose a complete catalog listing, operators declare each Knowledge Base ID, RAG corpus name, or search index name on the provider connection. Certification performs a cost-free `GET` metadata probe and confirms that the returned resource identity matches the declared name (`knowledgeBase.knowledgeBaseId` for Bedrock and `name` for Vertex and Azure).
+Retrieval profiles refuse `operation_defaults` and model `bindings` on the provider configuration because resource selection and field mappings belong on the retrieval binding. Operators declare each Knowledge Base ID, RAG corpus name, or search index name on the provider connection; certification runs a cost-free `GET` metadata probe verifying the resource identity (`bedrock-agent.{region}` on default regional Bedrock endpoints, `/ragCorpora/{corpus}` on Vertex, or `/indexes/{index}?api-version=2025-09-01` on Azure AI Search using `Api-Key` or Entra scope `https://search.azure.com/.default`).
 
-A route that backs a retrieval binding must include `"retrieval"` in its `operations` list, run in `transformed` fidelity mode, belong to the same project as the binding, and target a provider that does not use `credential_source: "caller"`.
-
-### Amazon Bedrock Knowledge Bases (`bedrock-knowledge-bases`)
-
-Create a `bedrock` provider with `profile_id` set to `"bedrock-knowledge-bases"`, `profile_revision` set to `"1"`, and `cloud_region` set to the AWS region. When `endpoint` is omitted, OLP defaults to the regional Bedrock Agent Runtime origin `https://bedrock-agent-runtime.{region}.amazonaws.com`. Custom endpoints must be a service origin without a path. Metadata certification requires the default regional endpoint so OLP can probe `GET https://bedrock-agent.{region}.amazonaws.com/knowledgebases/{id}`, while queries dispatch to `POST /knowledgebases/{id}/retrieve` signed with SigV4 for the `bedrock` service.
-
-### Vertex RAG Engine (`vertex-rag-engine`)
-
-Create a `vertex_ai` provider with `profile_id` set to `"vertex-rag-engine"`, `profile_revision` set to `"1"`, and the target `cloud_project` and `cloud_region`. OLP derives the regional Vertex AI location endpoint `/v1/projects/{project}/locations/{region}`, certifies each declared corpus with `GET .../ragCorpora/{corpus}`, and sends queries to `POST ...:retrieveContexts` with a Google Cloud bearer token. Every bound corpus must stay within the connection's configured project and location.
-
-### Azure AI Search (`azure_ai_search` connector kind)
-
-Azure AI Search uses its own dedicated connector kind `azure_ai_search` rather than `azure_openai`. Configure `profile_id` as `"azure-ai-search"`, `profile_revision` as `"1"`, `endpoint` as the search service origin without a path (for example `https://my-search.search.windows.net`), and `api_version` as `"2025-09-01"`. Leave `cloud_region`, `cloud_project`, and `deployment` empty, and declare each queryable index name on the provider.
-
-| Auth mode | Credentials and upstream header |
-| --- | --- |
-| `api_key` | Azure AI Search query API key, sent in the `Api-Key` header. |
-| `azure_default` | No stored credential. Uses the ambient Azure identity chain (managed, workload, or local developer identity). |
-| `azure_client_secret` | Strict JSON object containing only `tenant_id`, `client_id`, and `client_secret`. |
-
-Both Microsoft Entra modes (`azure_default` and `azure_client_secret`) request tokens for the `https://search.azure.com/.default` scope, cache tokens by connection fingerprint, refresh 30 seconds before expiry, send `Authorization: Bearer`, and run through OLP's bounded identity transport with a 10-second timeout and redirects refused. Certification probes `GET /indexes/{index}?api-version=2025-09-01`, and queries dispatch to `POST /indexes/{index}/docs/search?api-version=2025-09-01`.
+A route backing a retrieval binding must allow `retrieval`, run in `transformed` fidelity mode, belong to the same project as the binding, and target a provider that does not use `credential_source: "caller"`.
 
 ## Managing retrieval bindings
 
@@ -173,9 +153,7 @@ OLP deliberately preserves each backend's native score without normalizing acros
 
 ## Configuration promotion
 
-Retrieval bindings participate in portable installation configuration under the top-level `retrieval_bindings` array (up to 512 entries per document). Exports record logical identifiers rather than installation-local UUIDs, naming `project`, `name`, `route`, `target_provider`, `backend`, `backend_resource`, `fields`, `key_grants` (exact project-local API-key names, up to 2000), and `enabled`.
-
-During `plan`, OLP verifies that the destination project exists (or is staged in the same document when no key grants are declared), that the destination route contains exactly one target matching `target_provider` and `backend_resource`, and that every name in `key_grants` resolves to exactly one active, non-expired API key in that project. Plans report `create`, `replace`, `reuse`, `stage`, or a blocker if a project, route target, or unique active API key is missing. Applying a plan creates new immutable binding revisions for changed definitions, leaves unchanged bindings intact, and advances gateway authority on commit. Serving still requires the destination route target to be published and certified.
+Retrieval bindings promote under `retrieval_bindings` (up to 512 entries) using logical project, route, provider, and active API-key names (up to 2,000 grants per binding) rather than installation UUIDs. See [configuration promotion](../operate/automation.md#configuration-promotion).
 
 ## Console workflow
 

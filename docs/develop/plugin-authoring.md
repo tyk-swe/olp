@@ -182,7 +182,7 @@ A profile whose adaptation changes only authorization, address and declared
 headers serves strict routes whether or not it signs requests. An envelope or
 any rewrite changes the dialect's bodies, and forced streaming changes how
 non-streaming requests reach the upstream, so such a profile serves only
-[transformed routes](../use/provider-routing.md#route-fidelity). Strict
+[transformed routes](../use/routing.md#route-fidelity). Strict
 activation of a target using such a profile tells the route author to declare
 the route transformed.
 
@@ -306,7 +306,7 @@ cursor.
 ### Failure classification
 
 `Classification` decides the class of the upstream failures its rules match,
-which governs [failover and cooldown](../use/provider-routing.md). A failure is
+which governs [failover and cooldown](../use/routing.md). A failure is
 an unsuccessful response with the error its body states, or an error the
 upstream states in-band such as a stream's error event. The stated error is the
 dialect's error object, such as `{"error": {"type": "...", "code": "..."}}`.
@@ -323,7 +323,7 @@ decides the `Class`.
 | `rate_limited` | The upstream is limiting the credential, such as an exhausted quota, so the slot cools down (for the upstream's `Retry-After` when sent) and the request fails over. |
 | `retryable` | Another attempt may succeed, so the request fails over unless the upstream may have performed work a strict route must not repeat. |
 | `terminal` | The request itself was refused, so it does not fail over and the caller receives the upstream's rejection. |
-| `content_filter` | The upstream's content filter refused the request, so it does not fail over within the route, may start a route's `content_filter` [fallback](../use/provider-routing.md#fallbacks) and never counts against provider health. |
+| `content_filter` | The upstream's content filter refused the request, so it does not fail over within the route, may start a route's `content_filter` [fallback](../use/routing.md#fallbacks) and never counts against provider health. |
 
 OLP's built-in rules classify every failure no rule matches, treating 401 and
 403 as credential failures, 429 as a rate limit, 5xx as retryable and other 4xx
@@ -430,7 +430,7 @@ time limits.
 ## Route predicates
 
 A plugin can decide a route
-[selector](../use/provider-routing.md#request-selectors) by setting
+[selector](../use/routing.md#request-selectors) by setting
 `Capabilities: plugin.Capabilities{RoutePredicate: true}` in its manifest and
 implementing `plugin.RoutePredicate`. OLP calls it while planning a request on a
 route whose selector names the plugin by digest, passing the features computed

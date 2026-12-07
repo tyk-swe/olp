@@ -294,50 +294,33 @@ name for service names.
 
 ### Commitments
 
-Commitment schedules and period records are independent of request facts.
-Publication and lifecycle rules are described in [pricing](pricing.md#commitments).
-A period is purchased even when the connection is disabled or has no usage.
-Its `CommitmentDiscountId` names the durable schedule, while ownership,
-connection name, provider revision, amount and currency retain their
-publication provenance.
+Commitment schedules, period obligations, and global list-price allocation rules
+are defined in [pricing](pricing.md#commitments). In FOCUS 1.4 exports,
+`CommitmentDiscountId` identifies the durable schedule while ownership,
+connection name, provider revision, amount, and currency preserve publication
+provenance.
 
-The full amount is allocated globally by eligible list-price weight. Cumulative
-12-decimal allocation assigns rounding residuals deterministically, including
-when a single attempt contains several price lines. Caller-paid and
-budget-exempt attempts receive no installation allocation. A positive total
-weight allocates the full obligation, while a zero weight leaves the full
-amount unallocated.
+Unfiltered installation cost exports emit one `Purchase` row per durable period
+on its original UTC bucket-start date, and a `Usage` row with
+`CommitmentDiscountStatus=Unused` for any unallocated amount (carrying
+commitment and resource identity, zero billed cost, unallocated effective cost,
+and empty consumer, route, API key, and consumed-usage fields). Scoped exports
+contain allocated usage only, and charge exports contain consumer charges.
 
-Unfiltered installation cost exports emit one `Purchase` per durable period on
-its original UTC bucket-start date, and a `Usage` row with
-`CommitmentDiscountStatus=Unused` for any unallocated amount. Unused rows carry
-commitment and resource identity, zero billed cost and the unallocated
-effective cost. Consumer, route, API key and consumed-usage fields are empty.
-Scoped exports contain allocated usage only, and charge exports contain
-consumer charges.
-
-`commitment_totals` in the manifest and dataset API contains exact-string
-`purchased_cost`, `allocated_cost`, `unused_cost`, plus `provisional` and
-`complete`. Installation totals cover entire periods touching the day, so
-monthly period totals repeat on each day's manifest and must not be summed
-across days. Scoped totals disclose that day's allocated share, with purchased
-and unused set to zero. Charge-basis datasets return null.
-
-A purchase outside the export window stays on its original date and is never
-moved into a later day's dataset. `complete=false` discloses partial window
-coverage, insufficient historical evidence, ingestion gaps or missing pricing
-or metering. `provisional=true` identifies periods still open or within the
-two-hour closing delay. Unallocated money is not proof of confirmed idle
-capacity. The console dataset table displays all five fields.
+`commitment_totals` in the manifest and dataset API carries exact-string
+`purchased_cost`, `allocated_cost`, and `unused_cost`, plus `provisional` and
+`complete`. Installation totals cover entire periods touching the day (so
+monthly totals repeat on each day's manifest and must not be summed across
+days), scoped totals report that day's allocated share with purchased and unused
+set to zero, and charge-basis datasets return null. Purchases outside the export
+window remain on their original date, `complete=false` discloses partial
+coverage, ingestion gaps, or missing evidence, and `provisional=true` marks
+periods still open or inside the two-hour closing delay.
 
 The worker materializes at most 512 periods and backfills at most 512 facts and
-512 historical hourly summaries per pass. Uniqueness constraints and
-transaction locks make retries and concurrent workers idempotent. Retained
-summaries preserve monthly allocation after detailed facts expire. Changes
-dirty affected days, while leases, retry revision identity and manifest-last
-delivery remain authoritative. Historical backfill uses published snapshots,
-never draft configuration, and retains incomplete coverage when evidence cannot
-be reconstructed.
+512 historical hourly summaries per pass from published snapshots (never draft
+configuration), dirtying affected days for restatement under normal manifest-last
+delivery.
 
 ### Conformance
 
@@ -607,11 +590,10 @@ and `olp_billing_capture_rate{provider}` (for the last 7 closed covered days).
 
 ### Promotion and fixtures
 
-A provider entry in a configuration document carries `billing_import`
-`{enabled, scope, credential_ref}` with `credential_ref` set to
-`<provider name>/billing`. A missing `secret_bindings` entry blocks apply,
-reusing a matching binding keeps the stored credential, and an entry's absence
-deletes the import. The OpenAI and Anthropic fixtures in
+A provider entry carries `billing_import` (`enabled`, `scope`, `credential_ref`
+set to `<provider name>/billing`) in [configuration promotion](automation.md#configuration-promotion),
+binding its source-specific credential through `secret_bindings` and deleting
+the import when omitted. The OpenAI and Anthropic fixtures in
 `internal/usage/billing/source/testdata` follow documented response shapes, and the
 billing integration test builds Cost and Usage Report deliveries from the
 documented AWS [report versions](https://docs.aws.amazon.com/cur/latest/userguide/understanding-report-versions.html),

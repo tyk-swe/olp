@@ -25,7 +25,7 @@ Run these commands from the repository root after setup.
 | Command                    | Purpose                                                       |
 | -------------------------- | ------------------------------------------------------------- |
 | `make check-console`       | Generate types and check formatting, Svelte types, and ESLint |
-| `make test-unit-console`   | Run Vitest `unit` and `svelte` projects plus script tests     |
+| `make test-unit-console`   | Run Vitest `unit` and `svelte` projects                       |
 | `make test-e2e-browser`    | Run Playwright browser journeys against a built console       |
 | `pnpm --dir console build` | Static assets                                                 |
 
@@ -56,7 +56,8 @@ The browser reaches the inference gateway only through `gatewayFetch` in
 `#lib/management/gateway.ts`, which omits the session cookie and refuses
 redirects. Writes build their `Idempotency-Key` and `If-Match` headers with
 `ifMatch`, `mutationHeaders` or `createHeaders` from `#lib/management/http.js`.
-ESLint enforces the `fetch` and header restrictions.
+Keep direct `fetch` calls and raw concurrency or idempotency headers inside
+`#lib/management/`.
 
 ## Feature ownership
 
@@ -80,10 +81,10 @@ it, so a feature can own several top-level routes. The folders under
 | `guardrails`    | `/guardrails`, `/guardrails/preview`, `/guardrails/try`                                                         | Guardrail definitions, policies, credentials, attachments, pre-dispatch preview and the Try it evaluator.                                                                                        |
 | `health`        | `/health`                                                                                                       | Readiness, provider health, gateway epochs and runtime generations.                                                                                                                              |
 | `identity`      | `/login`, `/setup`, `/invitations/accept`, `/members`, `/members/invitations`, `/identity`, `/settings/profile` | Sign-in, setup, MFA, OIDC, SAML, single sign-on, SCIM, sessions, tokens, workload issuers, users, invitations and the signed-in profile.                                                         |
-| `playground`    | `/playground`                                                                                                   | The playground.                                                                                                                                                                                  |
 | `media`         | `/media-jobs`                                                                                                   | Media job metadata.                                                                                                                                                                              |
 | `notifications` | `/notifications`                                                                                                | Notification rules, destinations and deliveries.                                                                                                                                                 |
 | `overview`      | `/`                                                                                                             | The landing page and its summaries.                                                                                                                                                              |
+| `playground`    | `/playground`                                                                                                   | The playground.                                                                                                                                                                                  |
 | `plugins`       | `/plugins`                                                                                                      | The plugin index and installed WebAssembly plugins.                                                                                                                                              |
 | `providers`     | `/providers`, `/models`, `/models/catalog`, `/catalog/public/[projectId]`                                       | Provider connections, credentials, grants, billing imports, commitments and models, with cross-provider model comparison in `provider-models/` and published model catalogs in `model-catalog/`. |
 | `resources`     | `/provider-resources`                                                                                           | Retained provider resources and retrieval bindings.                                                                                                                                              |

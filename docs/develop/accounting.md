@@ -14,13 +14,6 @@ permitted attempts. Estimates exceeding TPM return `request_exceeds_token_limit`
 Leases cover the overall deadline, and first-byte and idle timeouts do not bound
 stream lifetime.
 
-Full strict, profile and unary plans retain at most four candidates, unused
-documents are released before streaming, and evicted targets rebuild
-deterministically. Native usage is observed before projection, mapping or
-delivery can fail. Headers, validated completion, durable commit and client
-visibility are distinct, and all multipart and duplex tasks join before terminal
-accounting.
-
 ### How the prompt is estimated
 
 The effective request walker counts supported message, tool, schema and
@@ -116,15 +109,6 @@ install accrued spend and exposure atomically, and stale versions cannot reduce
 holds. `internal/usage/ingest` joins existing observed-fact persistence with
 idempotent result settlement. Run totals and reservations are never additional
 usage charges.
-
-Pure `domain/agentcontract` and `prompts` definitions are distinct from
-execution and management. Published contracts join immutable runtime snapshots.
-Snapshot copies own their OAuth configuration and task bounds. Live authority
-independently checks keys, project and resource allowlists, retirement and
-pinned MCP eligibility. Runtime arguments, rendered prompts, transcripts and
-results are never persisted by these foundations. Prompt templates remain
-explicit operator configuration. New execution families stay disabled pending
-their own implementation and qualification.
 
 ## Retained generation accounting
 

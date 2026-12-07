@@ -124,9 +124,9 @@ Budget-group and notification-resource deletion requires an ETag and `Idempotenc
 
 ## Key response metadata
 
-The key policy `response_metadata` is off by default. Set it when creating a key, with `PATCH /api/v1/api-keys/{api_key_id}`, or in the console key form to opt the key into the `X-OLP-Attempts`, `X-OLP-Route-Revision`, `X-OLP-Provider` and `X-OLP-Cost` response headers described in [gateway](../develop/request-path.md#gateway-metadata). Callers address routes rather than upstreams, so the gateway names the provider that served a request only to keys that opt in. The gateway does not scrub what an upstream says about itself. Upstream rejection messages are relayed with credential values redacted regardless of policy and may still name the vendor or model. Rotation keeps the setting, and a change takes effect on each gateway's next authority refresh.
+The key policy `response_metadata` is off by default. Set it when creating a key, with `PATCH /api/v1/api-keys/{api_key_id}`, or in the console key form to opt the key into the `X-OLP-Attempts`, `X-OLP-Route-Revision`, `X-OLP-Provider` and `X-OLP-Cost` response headers described in [gateway](../develop/gateway.md#gateway-metadata). Callers address routes rather than upstreams, so the gateway names the provider that served a request only to keys that opt in. The gateway does not scrub what an upstream says about itself. Upstream rejection messages are relayed with credential values redacted regardless of policy and may still name the vendor or model. Rotation keeps the setting, and a change takes effect on each gateway's next authority refresh.
 
-The remaining-allowance headers need no opt-in. A key with a requests-per-minute or tokens-per-minute limit receives the [rate-limit headers](../develop/request-path.md#rate-limit-headers) of its surface for the dimensions it limits, and a key with neither receives none.
+The remaining-allowance headers need no opt-in. A key with a requests-per-minute or tokens-per-minute limit receives the [rate-limit headers](../develop/gateway.md#rate-limit-headers) of its surface for the dimensions it limits, and a key with neither receives none.
 
 ## Management tokens and provisioning
 
@@ -136,7 +136,7 @@ Machine bearer requests omit Origin and CSRF checks, while browser traffic retai
 
 Certain operations are never delegable to management tokens and require a signed-in browser session. Owner-session-only operations are `manage_tokens` (management token administration), `manage_sessions` (listing and revoking other members' sessions), `local_login` (changing local password sign-in availability) and `manage_plugins` (installing, approving and uninstalling plugins, plus listing, reviewing, permitting and revoking native MCP executables). Permitting native MCP executables also requires recent `mcp_executable_permit` proof. Member-session-only operations are `self` (managing one's own profile, password, sessions, linked identities and MFA factors) and `POST /api/v1/budget-increase-requests` (submitting a project budget increase request).
 
-Revocation and expiry take effect immediately, and audit records attribute actions to the token. Configuration promotion needs `configure` plus permissions for changed pricing, settings, project key policies or installation identity policy. See [configuration](../operate/configuration.md#configuration-promotion-artifacts).
+Revocation and expiry take effect immediately, and audit records attribute actions to the token. Configuration promotion needs `configure` plus permissions for changed pricing, settings, project key policies or installation identity policy. See [configuration promotion](../operate/automation.md#configuration-promotion).
 
 `PUT /api/v1/provisioning/{source}/users/{external_id}` accepts authoritative `email`, `display_name`, `role` and `active` fields under owner or installation `access` authority. It creates passwordless provisioned accounts or updates a mapping, revoking sessions on each update and retiring invitations on deactivation. Email collisions and removal of the last usable owner are refused. `DELETE` reconciles the account as inactive. The `scim` source name is reserved.
 
@@ -286,17 +286,7 @@ Portable issuer definitions need installation `access` for export, plan, apply a
 
 ### Delegating an API key to a workload agent
 
-To approve an agent, set `agent_principal: true` on its workload mapping and provide an exact `/sub` match together with an exact `/client_id`, `/azp` or `/appid` match. The principal is bound to the issuer, subject and approved client claims.
-
-An agent and an API key in the same project can request a delegated credential with `POST /v1/delegations`. The `Authorization` header carries the agent's workload JWT and `X-OLP-Delegating-Key` carries the API key. The key needs the `delegate` scope, and both principals need each requested `inference`, `tools` or `agents` scope. The JSON body supplies `scopes` along with a nonempty `allowed_routes` list for `inference`, a nonempty `allowed_toolsets` list for `tools`, and a nonempty `allowed_agents` list for `agents`. Toolsets and agents use their published UUIDs. The optional `ttl_seconds` defaults to five minutes and cannot exceed fifteen minutes, and the credential also expires when either principal expires.
-
-A project member with change access can instead approve an agent and key in the console or through `POST /api/v1/delegation-consents` after recent identity verification. The returned one-use consent (`olpc_`) can be exchanged at `POST /v1/delegations` in `X-OLP-Delegation-Consent` for no more than its approved scopes, routes, toolsets and agents. `GET /api/v1/delegation-options` lists eligible agents and their currently shared resources for a key. `GET /api/v1/agent-delegations` returns a project-filtered, cursor-paginated list of delegation records and pending member consents (with optional `project_id` and `delegation_id` filters), including expiry, consumption and revocation timestamps, member authorization status, and pair budget policy and live spend, without returning tokens, JWTs or keys.
-
-The delegation response contains a bearer token (`olpd_`), `expires_at` and `delegation_pair_digest`. Send the token as the bearer credential and the current agent workload JWT in `X-OLP-Agent-Identity`. One token authorizes one inference request, one JSON tool call, one MCP session or one A2A send. A session reuses the same token and agent identity until expiry. A renewed delegation for the same agent and caller can read or cancel its A2A task. A project operator with change permission can also use `GET /api/v1/a2a-tasks/{task_id}/remote` and `POST /api/v1/a2a-tasks/{task_id}/cancel` to contact the pinned remote agent. Those actions use the original task credential and cannot use a revoked OAuth grant or send it to a replacement endpoint.
-
-Delegated credentials cannot be used to delegate again. Both principals must continue to authorize the resources, and revoking or pausing either the delegating key or the workload agent stops new delegation exchanges, member consents, delegated calls and A2A agent admission. Caller, agent and applicable member and pair budgets apply together, and renewed credentials retain pair spend. The delegating key remains the accounting owner while each attempt records the agent and a stable pair digest, along with the member for member-consented calls. Grant records contain credential digests and bounds rather than the JWT, key or raw claims.
-
-Only calls observed through OLP are counted. OLP cannot count or stop hidden iterations performed inside a remote agent, and an unavailable remote agent can leave cancellation outcomes unknown.
+To approve a workload agent for short-lived delegation (`olpd_`) or member consent (`olpc_`), set `agent_principal: true` on its workload mapping with an exact `/sub` match plus an exact `/client_id`, `/azp`, or `/appid` match. See [agent delegation and pausing](agents.md#agent-delegation-and-pausing) for the `POST /v1/delegations`, `POST /v1/delegation-consents`, and pair-budget lifecycle.
 
 ## Organizations
 
@@ -324,10 +314,4 @@ Portable public trust and mappings need `access` for export, plan, apply and rep
 
 Cost refusals keep `budget_exhausted` and expose their boundary in messages and supported parameters. Request history's `budget_boundary` is a fixed hierarchy label without raw identifiers or label values. Unknown balances remain availability failures, distinct from budget exhaustion and ordinary rate limits.
 
-## Guardrail authority
-
-The API-key `guardrails` scope admits `POST /v1/guardrails/apply` for a policy revision in that key's project, subject to its request, token and concurrency limits. It does not grant inference. Model evaluator calls also require the caller's inference authority for the evaluator route. Console evaluation requires a session, playground authority and project visibility. Definition and policy writes require configuration authority, while attachment writes additionally require the existing management permission for their scope (`settings` for `installation`, `manage_organization` for `organization`, `configure` for `project`, `route` or `toolset`, and `keys` for `api-key`). All narrower attachments are additive.
-
-## Provider batch resources
-
-Files, batches and cloud batch jobs are retained provider-state resources. Creation pins one published route target, provider revision, slot and credential version, and does not fail over or migrate later. Creation requires an allowed route and `X-OLP-Route` when the request does not carry a model selector. Follow-up access uses the original API-key and project owner plus the retained resource ID, then rechecks current route and credential authority. Foreign, expired, deleted or otherwise unavailable IDs are indistinguishable from missing ones. Strict routes refuse non-OpenAI and non-Azure files and batches with `422 target_capability`.
+For guardrail scope rules (`guardrails` API-key scope and attachment permissions), see [Guardrails](guardrails.md). For retained provider-state and batch authorization (`allow_provider_state` and `X-OLP-Route`), see [Compatibility](compatibility.md#provider-retained-state-and-batches).

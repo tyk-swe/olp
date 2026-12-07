@@ -6,7 +6,7 @@ Every plugin runs confined on [wazero](https://wazero.io) with SHA-256 digest id
 
 ## Upstream terms of use
 
-Some upstreams, including Anthropic and Google, prohibit third-party use of their subscription sign-in. OLP stays neutral. The repository ships the plugin SDK, a reference plugin against a fictional upstream, and six reviewed code-mode plugins (`codex`, `kimi-code`, `minimax-plan`, `opencode-go`, `qwen-token-plan` and `zai-coding` under `internal/code/`) built reproducibly via `cmd/pluginindex` and published as release assets. In every case, **whether a plugin may be used with an upstream is the operator's responsibility** under that upstream's terms of use.
+Some upstreams, including Anthropic and Google, prohibit third-party use of their subscription sign-in. OLP stays neutral. The repository ships the plugin SDK, a reference plugin against a fictional upstream, and six reviewed code-mode plugins (`codex` under `internal/code/auth/codex/plugin`, and `kimi-code`, `minimax-plan`, `opencode-go`, `qwen-token-plan`, and `zai-coding` under `internal/code/plans/`) built reproducibly via `cmd/pluginindex` and published as release assets. In every case, **whether a plugin may be used with an upstream is the operator's responsibility** under that upstream's terms of use.
 
 ## Installing
 
@@ -71,7 +71,7 @@ Hooks run once per upstream request after final body and hosting assembly, never
 
 Confined WebAssembly plugins can also extend guardrails and route selection without declaring provider profiles.
 
-A guardrail plugin declares `capabilities.guardrail: true` in its manifest and may omit `profiles`. After an owner installs and approves the module, a `plugin` guardrail definition pins the manifest name in `plugin_id` and the module's SHA-256 digest in `plugin_version`. At runtime release installation, OLP preloads and pins active guardrail plugin modules so unpinned traffic cannot evict them. Calls invoke `abi.MethodGuardrail` (`"guardrail"`) with no HTTP capability and with diagnostics suppressed so inspected content never leaks into logs. See [Guardrails](guardrails.md#external-and-model-evaluation) for definition and policy setup.
+A guardrail plugin declares `capabilities.guardrail: true` in its manifest and may omit `profiles`. After an owner installs and approves the module, a `plugin` guardrail definition pins the manifest name in `plugin_id` and the module's SHA-256 digest in `plugin_version`. At runtime release installation, OLP preloads and pins active guardrail plugin modules so unpinned traffic cannot evict them. Calls invoke `abi.MethodGuardrail` (`"guardrail"`) with no HTTP capability and with diagnostics suppressed so inspected content never leaks into logs. See [Guardrails](guardrails.md#external-and-model-integrations) for definition and policy setup.
 
 A route selector predicate plugin declares `capabilities.route_predicate: true` in its manifest and implements `abi.MethodRoutePredicate` (`"route_predicate"`). A route selector consults it through `{when: {plugin: {digest: "<sha256>"}}}` on an approved module (`422 route_plugin_unavailable` at route publication if the digest is missing, unapproved or does not declare `route_predicate`). The call receives only the admission features already computed by the gateway (`route`, `selector`, `operation`, `input_tokens`, `output_tokens`, `streaming`, `tools`, `modalities`, `structured_output` and `reasoning_effort`) with no HTTP capability and a 250-millisecond timeout. If the plugin returns `match: false` or fails for any reason, that selector does not match and evaluation falls through to the next selector.
 
@@ -116,7 +116,7 @@ Grants belong to the exact plugin digest and profile ID. Changing either require
 
 ## Configuration promotion
 
-Artifacts carry digest, profile and options, never plugin bytes or grant material. Install and approve the same build at the destination or planning reports a plugin blocker. Static credentials use `secret_bindings`, while grant slots import without credentials and need destination slot enrollment before activation. Other-build grants cannot satisfy the binding.
+Artifacts carry digest, profile and options, never plugin bytes or grant material. Install and approve the same build at the destination or planning reports a plugin blocker. Static credentials bind via `secret_bindings`, while grant slots require destination enrollment before activation. See [configuration promotion](../operate/automation.md#configuration-promotion).
 
 ## Uninstalling
 
