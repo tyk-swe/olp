@@ -1,116 +1,84 @@
 ---
 name: swe-workers
 description: >-
-  Delegate decision-free implementation, test writing, and mechanical build or
-  lint fix loops to free SWE-2.1 workers via the Devin CLI (sequentially or in
-  parallel). Use proactively for substantial settled execution work that saves
-  frontier tokens or wall-clock time without sacrificing quality. Never use for
-  exploration, searching, auditing, or finding bugs or tech debt. Skip when
-  judgment or design is needed, delegation overhead beats doing it directly, or
-  already inside a worker (DEVIN_WORKER=1).
+  Default to delegating non-trivial implementation (features, settled bug fixes,
+  refactors, tests, mechanical fix loops) to free SWE-2.1 workers via the Devin
+  CLI. SWE-2.1 is frontier-grade on non-design implementation given a clear,
+  ready-to-implement brief regardless of size. Keep standalone exploration,
+  audits, design, root-cause debugging, and final verification on the frontier
+  model. Skip for tiny tweaks, open design questions, or when DEVIN_WORKER=1.
 ---
 
 # SWE Workers
 
-Use local `devin` CLI sessions on free SWE-2.1 models strictly as execution
-workers, keeping discovery, investigation, design, planning, and final
-verification on the frontier model.
+Delegate non-trivial implementation (features, settled bug fixes, refactors,
+tests, and mechanical build or lint fix loops) to free local `devin` SWE-2.1
+workers by default once the spec or plan is settled. SWE-2.1 is frontier-grade
+on non-design implementation regardless of task size when given a clear,
+ready-to-implement task, and produces poor output on open-ended or overly
+ambitious prompts that leave product or design calls to the worker.
+
+Keep standalone exploration, audits, design, root-cause debugging, and final
+verification on the frontier model. Workers may read surrounding code while
+implementing a settled spec. Edit directly only for tiny tweaks where writing
+the brief is bigger than the edit, when requirements or design tradeoffs are
+still open, or when `devin` is unavailable or unauthenticated.
 
 ## Recursion guard
 
-Never invoke `devin` or activate this skill if `DEVIN_WORKER=1` is set in the
-environment or if you are already running on an `swe-2-1` model. Always pass
-`DEVIN_WORKER=1` when launching a worker, and tell every worker not to call
-`devin` or spawn sub-agents.
+Never invoke `devin` or use this skill if `DEVIN_WORKER=1` is set or you are
+running on an `swe-2-1` model. Always pass `DEVIN_WORKER=1` and tell workers
+not to invoke `devin` or spawn sub-agents.
 
-## When to delegate vs do it directly
+## Running workers
 
-Delegate only when every design, naming, contract, and edge-case decision is
-settled, all relevant files and symbols are identified, and delegating saves
-frontier tokens or wall-clock time. Good fits are implementing a settled spec or
-plan across multiple files (boilerplate, wiring, migrations, repetitive
-refactors, porting an existing pattern), writing or updating tests with decided
-cases and assertions, and running mechanical build, test, or lint fix loops with
-a clear fix rule.
+Default to `--model swe-2-1-xhigh` (free, 262K context). Flex down to
+`swe-2-1-high` or `swe-2-1-medium` for simple work and up to `swe-2-1-max` for
+the largest implementations. Never use paid `-lightning` variants unless asked.
 
-Never delegate codebase exploration, searching, read-only sweeps, audits, or
-discovery tasks such as hunting bugs, identifying tech debt, or tracking down an
-unknown root cause. Work directly when writing the brief and reviewing the diff
-would cost nearly as many frontier tokens as making the change yourself (such as
-one- or two-file tweaks), when requirements are ambiguous or need architectural
-tradeoffs, or when `devin` is unavailable or unauthenticated.
-
-## Model selection
-
-Default to `--model swe-2-1-high` (free, 262K context window). Flex to other
-free tiers when helpful, using `swe-2-1-medium` for trivial mechanical edits and
-`swe-2-1-xhigh` or `swe-2-1-max` for larger multi-file specs or longer
-mechanical fix loops. Never use paid `-lightning` variants
-(`swe-2-1-*-lightning`) unless the user explicitly asks.
-
-## Running headless workers
-
-Pass prompts via piped stdin (`<<'EOF'`) or `--prompt-file <path>`, never as a
-string after flags following `-p` (the CLI parser treats it as a path argument
-and fails). Always pass `-p`, `DEVIN_WORKER=1`,
-`--respect-workspace-trust false`, and `--process-model in-process` (keeps
-parallel workers isolated from shared daemon state and clean to terminate). Use
-`--verbosity 1` instead of `0` for compact tool progress in logs.
+Pass prompts via stdin (`<<'EOF'`) or `--prompt-file <path>`, never as a
+trailing string after `-p` flags. Always pass `-p`, `DEVIN_WORKER=1`,
+`--respect-workspace-trust false`, and `--process-model in-process`. Use
+`--verbosity 1` for compact tool logs.
 
 ```bash
 DEVIN_WORKER=1 devin -p \
-  --model swe-2-1-high \
+  --model swe-2-1-xhigh \
   --permission-mode autonomous \
   --sandbox \
   --process-model in-process \
   --respect-workspace-trust false \
   --verbosity 0 <<'EOF'
-<decision-free brief>
+<ready-to-implement brief>
 EOF
 ```
 
-If `--sandbox` blocks external caches or binaries (Go build or module caches,
-Node package caches, or git worktree metadata outside the workspace), point
-caches inside the workspace (such as `GOCACHE` or `TMPDIR`), switch to
-`--permission-mode accept-edits` and run tests yourself after exit, or use
-`--permission-mode dangerous` when the worker must run trusted local build and
-test commands.
+If `--sandbox` blocks caches or binaries (Go or Node caches, external worktree
+metadata), point caches inside the workspace (`GOCACHE`, `TMPDIR`), use
+`--permission-mode accept-edits` and run checks yourself, or use
+`--permission-mode dangerous` for trusted local build and test runs.
 
-## Parallelization and workspace isolation
+## Briefs
 
-Split two or more independent slices (separate packages, test suites, migration
-targets) across parallel workers via background tasks or shell jobs with
-separate log files. Keep concurrency practical for the machine (typically 2 to 5
-workers, lower for heavy builds or tests).
+Do the thinking up front and give a concise, concrete, ready-to-implement brief
+covering the goal, architecture constraints, acceptance criteria, key
+entrypoints or target files (plus strict write boundaries for parallel
+workers), relevant repo conventions, optional scoped check command, a rule to
+stop on design ambiguity or blockers instead of guessing, the
+no-`devin`/no-sub-agents rule, and a short report format (files changed, checks
+run, blockers). Let SWE-2.1 handle internal structure and minor local naming or
+edge-case details.
 
-By default, run parallel workers in-place with strict, disjoint file ownership,
-naming the exact files each worker may modify and forbidding edits outside that
-list. Use temporary detached `git worktree` checkouts
-(`git worktree add --detach /tmp/swe-worker-<name> HEAD`) only when slices could
-touch overlapping files, run conflicting code generators or build outputs (such
-as `make api`), or attempt riskier bulk edits. Run `devin` inside the worktree,
-inspect `git diff`, apply the clean changes back to the main workspace, and
-remove it with `git worktree remove`.
+## Parallelization and verification
 
-## Writing a decision-free brief
+Run 2 to 5 independent slices concurrently via background tasks or shell jobs
+with separate logs (fewer for heavy builds). Run in-place by default with
+strict, disjoint file ownership. Use detached `git worktree` checkouts
+(`git worktree add --detach /tmp/swe-worker-<name> HEAD`) only for overlapping
+files, conflicting generators (`make api`), or riskier bulk edits, then inspect
+`git diff`, apply back, and `git worktree remove`.
 
-Keep briefs concise, concrete, and self-contained so the worker implements
-directly without searching, exploring, or guessing. Include the exact goal,
-exact files and locations to read and modify (plus explicit boundaries on files
-not to touch), exact signatures, types, behavior, and relevant repo conventions
-(such as no unnecessary comments and early returns), whether to run a scoped
-verification command and which one, a rule to stop and report any ambiguity or
-blocker instead of guessing, a reminder not to invoke `devin` or spawn
-sub-agents, and a short report format (modified files, checks run, blockers).
-
-## Verification and failure handling
-
-Let each worker run a fast, scoped check (such as a single Go package or Vitest
-file) before returning, or skip per-worker checks and run one combined build and
-test pass yourself after parallel workers finish when faster. Always inspect
-`git status` and `git diff`.
-
-Fix small slips directly yourself when faster and cheaper than writing another
-brief. If a worker goes off-spec on a larger mechanical slice, tighten the brief
-to remove the gap and retry at most once. If a slice keeps drifting, it has
-hidden decisions and should be finished directly on the frontier model.
+Let each worker run a fast scoped check or run one combined build and test pass
+yourself afterward. Always inspect `git status` and `git diff`. Fix small slips
+directly, retry a larger off-spec slice at most once with a tighter brief, and
+finish on the frontier model if hidden decisions keep surfacing.
