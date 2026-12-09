@@ -1,6 +1,10 @@
 <script lang="ts">
+  import QueryError from '#lib/components/QueryError.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
@@ -53,39 +57,27 @@
 <section aria-labelledby="scope-heading">
   <h2 id="scope-heading">What this key can reach</h2>
   <fieldset class="checks">
-    <legend> Scopes </legend>{#each Object.entries(scopeLabels) as scope (scope[0])}<label class="check-field">
-        <input
-          type="checkbox"
-          checked={form.scopes.includes(scope[0])}
-          disabled={!canManage}
-          onchange={(event) => (form.scopes = toggle(form.scopes, scope[0], event.currentTarget.checked))}
-        />
-        {scope[1]}
-      </label>{/each}
+    <legend> Scopes </legend>{#each Object.entries(scopeLabels) as scope (scope[0])}<CheckField
+        checked={form.scopes.includes(scope[0])}
+        disabled={!canManage}
+        onchange={(event) => (form.scopes = toggle(form.scopes, scope[0], event.currentTarget.checked))}
+        label={scope[1]}
+      />{/each}
   </fieldset>
   <fieldset class="checks routes">
     <legend>Routes</legend>
     <p class="section-help">Leave every route unchecked to allow all current and future routes.</p>
-    {#if routes.isPending}<Skeleton label="Loading routes…" rows={2} />{:else if routes.isError}<Callout tone="danger">
-        Routes are unavailable, so route restrictions cannot be reviewed.
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={() => routes.refetch()}
-          >
-            Retry
-          </button>{/snippet}
-      </Callout>{:else}{#each routes.data ?? [] as route (route.id)}<label class="check-field">
-          <input
-            type="checkbox"
-            checked={form.allowedRoutes.includes(route.slug)}
-            disabled={!canManage}
-            onchange={(event) =>
-              (form.allowedRoutes = toggle(form.allowedRoutes, route.slug, event.currentTarget.checked))}
-          />
-
+    {#if routes.isPending}<Skeleton label="Loading routes…" rows={2} />{:else if routes.isError}<QueryError
+        query={routes}
+        message="Routes are unavailable, so route restrictions cannot be reviewed."
+      />{:else}{#each routes.data ?? [] as route (route.id)}<CheckField
+          checked={form.allowedRoutes.includes(route.slug)}
+          disabled={!canManage}
+          onchange={(event) =>
+            (form.allowedRoutes = toggle(form.allowedRoutes, route.slug, event.currentTarget.checked))}
+        >
           <code>{route.slug}</code>
-        </label>
+        </CheckField>
       {/each}{#if !routes.data?.length}
         <span>No routes are configured yet.</span>
       {/if}
@@ -93,26 +85,25 @@
   </fieldset>
   <Advanced label="Advanced access rules" open={Boolean(errors.allowedCIDRs)}>
     <div class="advanced-fields">
-      <div class="form-field">
-        <label for="key-toolsets">Allowed published toolset UUIDs</label><input
-          id="key-toolsets"
-          bind:value={form.allowedToolsets}
-          disabled={!canManage}
-        /><small> Comma-separated; an empty list denies all toolsets. Route groups grant no tool access. </small>
-      </div>
-      <div class="form-field">
-        <label for="key-agents">Allowed published agent UUIDs</label><input
-          id="key-agents"
-          bind:value={form.allowedAgents}
-          disabled={!canManage}
-        /><small>Comma-separated; an empty list denies all agents.</small>
-      </div>
+      <InputField
+        label="Allowed published toolset UUIDs"
+        bind:value={form.allowedToolsets}
+        disabled={!canManage}
+        hint="Comma-separated; an empty list denies all toolsets. Route groups grant no tool access."
+      />
+      <InputField
+        label="Allowed published agent UUIDs"
+        bind:value={form.allowedAgents}
+        disabled={!canManage}
+        hint="Comma-separated; an empty list denies all agents."
+      />
       <fieldset class="checks">
         <legend>Provider state</legend>
-        <label class="check-field">
-          <input type="checkbox" bind:checked={form.allowProviderState} disabled={!canManage} />
-          Allow provider-retained state
-        </label>
+        <CheckField
+          bind:checked={form.allowProviderState}
+          disabled={!canManage}
+          label="Allow provider-retained state"
+        />
         <p class="section-help">
           Permits stored Responses, previous_response_id chains, and lifecycle access. Provider state may retain user
           content at the upstream provider.
@@ -120,14 +111,12 @@
       </fieldset>
       <fieldset class="checks">
         <legend>Response metadata</legend>
-        <label class="check-field">
-          <input type="checkbox" bind:checked={form.forbidResponseCache} disabled={!canManage} /> Forbid response caching
-          for this key
-        </label>
-        <label class="check-field">
-          <input type="checkbox" bind:checked={form.responseMetadata} disabled={!canManage} />
-          Add gateway metadata headers
-        </label>
+        <CheckField
+          bind:checked={form.forbidResponseCache}
+          disabled={!canManage}
+          label="Forbid response caching for this key"
+        />
+        <CheckField bind:checked={form.responseMetadata} disabled={!canManage} label="Add gateway metadata headers" />
         <p class="section-help">
           Adds X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost to inference responses. The gateway
           names the serving provider only with this opt-in; an upstream's own error message is relayed as it is.
@@ -135,105 +124,62 @@
       </fieldset>
       <fieldset class="checks">
         <legend>End-user identity</legend>
-        <div class="form-field full">
-          <label for="key-end-user-source">Identifier source</label>
-          <select
-            id="key-end-user-source"
-            bind:value={form.endUserSource}
-            disabled={!canManage}
-            aria-describedby="key-end-user-help"
-          >
-            <option value="">Not required</option>
-            {#each Object.entries(endUserSourceLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-          <small id="key-end-user-help">
-            Requires a machine token of up to 128 characters. Native fields are OpenAI safety_identifier (preferred) or
-            user, and Anthropic metadata.user_id. Other surfaces require the header. Reports retain only a
-            project-scoped digest; the header is never sent upstream.
-          </small>
-        </div>
+        <SelectField
+          label="Identifier source"
+          full
+          bind:value={form.endUserSource}
+          disabled={!canManage}
+          placeholder="Not required"
+          options={Object.entries(endUserSourceLabels).map(([value, label]) => ({ value, label }))}
+          hint="Requires a machine token of up to 128 characters. Native fields are OpenAI safety_identifier (preferred) or user, and Anthropic metadata.user_id. Other surfaces require the header. Reports retain only a project-scoped digest; the header is never sent upstream."
+        />
       </fieldset>
       <PolicyFields
         bind:form={form.endUserPolicy}
         prefix="key-end-user"
         disabled={!canManage || Boolean(busy) || publicationBlocked}
       />
-      <div class="form-field full">
-        <label for="key-allowed-cidrs">Allowed client networks</label>
-        <textarea
-          id="key-allowed-cidrs"
-          rows="3"
-          bind:value={form.allowedCIDRs}
-          disabled={!canManage || Boolean(busy)}
-          aria-invalid={!!errors.allowedCIDRs}
-          aria-describedby={errors.allowedCIDRs
-            ? 'key-allowed-cidrs-help key-allowed-cidrs-error'
-            : 'key-allowed-cidrs-help'}
-          placeholder="192.0.2.0/24
-    2001:db8::/32"></textarea>
-
-        <small id="key-allowed-cidrs-help">
-          One IPv4 or IPv6 CIDR range per line. Leave empty to allow any client address. Forwarded addresses are
-          accepted only through configured trusted proxies.
-        </small>
-
-        {#if errors.allowedCIDRs}
-          <p id="key-allowed-cidrs-error" class="field-error" role="alert">
-            {errors.allowedCIDRs}
-          </p>{/if}
-      </div>
-      <div class="form-field full">
-        <label for="key-route-groups">Allowed route groups</label>
-        <input
-          id="key-route-groups"
-          bind:value={form.allowedRouteGroups}
-          disabled={!canManage || Boolean(busy)}
-          aria-describedby="key-route-groups-help"
-        />
-        <small id="key-route-groups-help">
-          Existing group names in the selected project, separated by commas. Explicit routes and group members are
-          combined. Both lists empty allow every route in the project; an empty or missing referenced group grants
-          nothing.
-        </small>
-      </div>
-      <div class="form-field full">
-        <label for="rotation-interval">Rotation reminder interval (days)</label>
-        <input
-          id="rotation-interval"
-          inputmode="numeric"
-          bind:value={form.rotationIntervalDays}
-          placeholder="No scheduled reminder"
-          disabled={!canManage || Boolean(busy)}
-          aria-describedby="rotation-interval-help"
-        />
-        <small id="rotation-interval-help">
-          Declare 1–3650 days from creation or the last rotation. Subscribe to key.expiring in Notifications to receive
-          reminders. Secrets rotate only when explicitly requested.
-        </small>
-      </div>
-      <div class="form-field full">
-        <label for="key-limit-template">Limit template</label><input
-          id="key-limit-template"
-          bind:value={form.limitTemplate}
-          maxlength="100"
-          disabled={!canManage || Boolean(busy)}
-        /><small>
-          Optional template in this key’s project. The stricter template or inline limit applies. Manage templates in
-          Project policies.
-        </small>
-      </div>
+      <TextareaField
+        label="Allowed client networks"
+        full
+        rows={3}
+        bind:value={form.allowedCIDRs}
+        disabled={!canManage || Boolean(busy)}
+        error={errors.allowedCIDRs}
+        placeholder="192.0.2.0/24
+    2001:db8::/32"
+        hint="One IPv4 or IPv6 CIDR range per line. Leave empty to allow any client address. Forwarded addresses are accepted only through configured trusted proxies."
+      />
+      <InputField
+        label="Allowed route groups"
+        full
+        bind:value={form.allowedRouteGroups}
+        disabled={!canManage || Boolean(busy)}
+        hint="Existing group names in the selected project, separated by commas. Explicit routes and group members are combined. Both lists empty allow every route in the project; an empty or missing referenced group grants nothing."
+      />
+      <InputField
+        label="Rotation reminder interval (days)"
+        full
+        inputmode="numeric"
+        bind:value={form.rotationIntervalDays}
+        placeholder="No scheduled reminder"
+        disabled={!canManage || Boolean(busy)}
+        hint="Declare 1–3650 days from creation or the last rotation. Subscribe to key.expiring in Notifications to receive reminders. Secrets rotate only when explicitly requested."
+      />
+      <InputField
+        label="Limit template"
+        full
+        bind:value={form.limitTemplate}
+        maxlength={100}
+        disabled={!canManage || Boolean(busy)}
+        hint="Optional template in this key’s project. The stricter template or inline limit applies. Manage templates in Project policies."
+      />
       <NamedLimitFields
         kind="route"
         bind:form={form.routeLimits}
         disabled={!canManage || Boolean(busy) || publicationBlocked}
       />
-      <AttributionFields
-        bind:form={form.attributionPolicy}
-        prefix="key-attribution"
-        disabled={!canManage || Boolean(busy)}
-      />
+      <AttributionFields bind:form={form.attributionPolicy} disabled={!canManage || Boolean(busy)} />
       <fieldset class="checks">
         <legend>Allowed attribution keys</legend>
         <p>
@@ -273,9 +219,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem 1.25rem;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   .checks legend {
@@ -284,7 +227,7 @@
     font-weight: 500;
   }
 
-  .checks label {
+  .checks :global(label) {
     min-height: var(--control-height);
   }
 

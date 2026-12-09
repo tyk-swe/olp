@@ -1,12 +1,13 @@
 <script lang="ts">
+  import QueryError from '#lib/components/QueryError.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import type { ManagementTokenScope } from '#lib/features/identity/tokens/api.js';
   import type { Project } from '#lib/domain/projects/api.js';
   import { newTokenDraft, type TokenDraft, type TokenField } from './tokenDraft';
@@ -21,18 +22,24 @@
     submitting: boolean;
     error: string;
     errors: FieldErrors<TokenField>;
-    projects: { isPending: boolean; isError: boolean; data?: Project[]; refetch: () => Promise<unknown> };
+    projects: {
+      isPending: boolean;
+      isError: boolean;
+      error: unknown;
+      data?: Project[];
+      refetch: () => Promise<unknown>;
+    };
     onSubmit: (draft: TokenDraft) => Promise<boolean>;
   } = $props();
 
   const expiryChoices = [
-    { days: 7, label: '7 days' },
-    { days: 30, label: '30 days' },
-    { days: 90, label: '90 days' },
-    { days: 180, label: '180 days' },
+    { value: 7, label: '7 days' },
+    { value: 30, label: '30 days' },
+    { value: 90, label: '90 days' },
+    { value: 180, label: '180 days' },
     // The server caps expiry at 366 days on its own clock; 365 leaves a
     // day of headroom for client clock skew.
-    { days: 365, label: '365 days' }
+    { value: 365, label: '365 days' }
   ];
   const scopeLabels: Record<ManagementTokenScope, string> = {
     read: 'Read management state',
@@ -50,10 +57,6 @@
 
   const id = $props.id();
   let draft = $state(newTokenDraft());
-
-  usePrincipalLifetime(() => {
-    draft = newTokenDraft();
-  });
 
   function reported(field: 'scopes' | 'projectIds') {
     return errors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
@@ -85,7 +88,7 @@
     </p>{/if}
 {/snippet}
 
-<form class="token-form" onsubmit={create} novalidate>
+<form class="token-form stack" onsubmit={create} novalidate>
   <InputField
     label="Name"
     error={errors.name}
@@ -98,14 +101,9 @@
   <fieldset>
     <legend>Scopes</legend>
     {#each scopes as scope (scope)}
-      <label class="check-field">
-        <input
-          type="checkbox"
-          checked={draft.scopes.includes(scope)}
-          onchange={() => toggle(scope)}
-          {...reported('scopes')}
-        />{scopeLabels[scope]}<code>{scope}</code>
-      </label>
+      <CheckField checked={draft.scopes.includes(scope)} onchange={() => toggle(scope)} {...reported('scopes')}>
+        {scopeLabels[scope]}<code>{scope}</code>
+      </CheckField>
     {/each}
     {@render problemAt('scopes')}
   </fieldset>
@@ -132,53 +130,35 @@
       {#if projects.isPending}
         <Skeleton label="Loading projects…" rows={2} />
       {:else if projects.isError}
-        <Callout tone="danger">
-          Projects are unavailable.
-          {#snippet actions()}<button
-              class="button button-secondary button-sm"
-              type="button"
-              onclick={() => projects.refetch()}
-            >
-              Retry
-            </button>{/snippet}
-        </Callout>
-      {:else}{#each projects.data ?? [] as project (project.id)}<label class="check-field">
-            <input
-              type="checkbox"
-              checked={draft.projectIds.includes(project.id)}
-              onchange={() => toggleProject(project.id)}
-            />{project.name}
-          </label>{:else}<span> No projects yet. Create one under Access, Projects. </span>{/each}{/if}
+        <QueryError query={projects} message="Projects are unavailable." />
+      {:else}{#each projects.data ?? [] as project (project.id)}<CheckField
+            checked={draft.projectIds.includes(project.id)}
+            onchange={() => toggleProject(project.id)}
+            label={project.name}
+          />{:else}<span> No projects yet. Create one under Access, Projects. </span>{/each}{/if}
     {/if}
     {@render problemAt('projectIds')}
   </fieldset>
-  <SelectField label="Expires in" error={errors.expiresInDays} bind:value={draft.expiresInDays}>
-    {#each expiryChoices as choice (choice.days)}<option value={choice.days}>
-        {choice.label}
-      </option>{/each}
-  </SelectField>
+  <SelectField
+    label="Expires in"
+    error={errors.expiresInDays}
+    bind:value={draft.expiresInDays}
+    options={expiryChoices}
+  />
   <FormErrorSummary message={error} />
-  <button class="button button-primary" type="submit" disabled={submitting} aria-busy={submitting}>
+  <Button variant="primary" busy={submitting} type="submit">
     {submitting ? 'Creating…' : 'Create token'}
-  </button>
+  </Button>
 </form>
 
 <style>
-  .token-form {
-    display: grid;
-    gap: var(--space);
-  }
-
-  .token-form > .button {
+  .token-form > :global(.button) {
     justify-self: start;
   }
 
   fieldset {
     display: grid;
     gap: var(--space-tight);
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {

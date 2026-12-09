@@ -1,10 +1,9 @@
 <script lang="ts">
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import type { GroupForm } from './policy';
-  let {
-    form = $bindable(),
-    prefix,
-    disabled = false
-  }: { form: GroupForm; prefix: string; disabled?: boolean } = $props();
+  let { form = $bindable(), disabled = false }: { form: GroupForm; disabled?: boolean } = $props();
 </script>
 
 <fieldset {disabled}>
@@ -15,47 +14,29 @@
   </p>
   {#each form as row (row.id)}
     <div class="group-row">
-      <div class="form-field">
-        <label for={`${prefix}-${row.id}-name`}>Group name</label><input
-          id={`${prefix}-${row.id}-name`}
-          bind:value={row.name}
-          maxlength="100"
-        />
-      </div>
-      <div class="form-field">
-        <label for={`${prefix}-${row.id}-routes`}>Member routes</label><textarea
-          id={`${prefix}-${row.id}-routes`}
-          bind:value={row.routes}
-          placeholder="chat, embeddings"
-          rows="2"></textarea><small> Separate route slugs with commas or spaces. </small>
-      </div>
-      <button
-        type="button"
-        class="button button-quiet button-sm"
-        onclick={() => (form = form.filter((item) => item.id !== row.id))}
-      >
+      <InputField label="Group name" bind:value={row.name} maxlength={100} />
+      <TextareaField
+        label="Member routes"
+        bind:value={row.routes}
+        placeholder="chat, embeddings"
+        rows={2}
+        hint="Separate route slugs with commas or spaces."
+      />
+      <Button variant="quiet" small onclick={() => (form = form.filter((item) => item.id !== row.id))}>
         Remove group {row.name}
-      </button>
+      </Button>
     </div>
   {/each}
-  <button
-    type="button"
-    class="button button-secondary button-sm"
+  <Button
+    small
     disabled={disabled || form.length >= 64}
     onclick={() => (form = [...form, { id: crypto.randomUUID(), name: '', routes: '' }])}
   >
     Add route group
-  </button>
+  </Button>
 </fieldset>
 
 <style>
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
   legend {
     font-weight: 600;
   }
@@ -67,7 +48,7 @@
     border-top: 1px solid var(--border-hairline);
   }
 
-  .group-row button {
+  .group-row :global(button) {
     justify-self: start;
   }
 </style>

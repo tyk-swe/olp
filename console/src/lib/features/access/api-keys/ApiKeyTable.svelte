@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { resolve } from '$app/paths';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
@@ -139,35 +140,23 @@
 
                 <a class="button button-secondary button-sm" href={resolve(`keys/${key.id}`)}>
                   {canManage && usable && !key.workload_issuer_id ? 'Edit' : 'View'}
-                </a>{#if canManage && usable}{#if key.paused_at}<button
-                      class="button button-secondary button-sm"
-                      type="button"
+                </a>{#if canManage && usable}{#if key.paused_at}<Button
+                      small
                       onclick={() => onResume(key)}
                       disabled={busy}
                     >
                       {busyKey === `resume-${key.id}` ? 'Resuming…' : 'Resume'}
-                    </button>{:else}<button
-                      class="button button-secondary button-sm"
-                      type="button"
-                      onclick={() => onPause(key)}
-                      disabled={busy}
-                    >
+                    </Button>{:else}<Button small onclick={() => onPause(key)} disabled={busy}>
                       {busyKey === `pause-${key.id}` ? 'Pausing…' : 'Pause'}
-                    </button>{/if}{/if}{#if canManage && !key.revoked_at}{#if usable && !key.workload_issuer_id}<button
-                      class="button button-secondary button-sm"
-                      type="button"
+                    </Button>{/if}{/if}{#if canManage && !key.revoked_at}{#if usable && !key.workload_issuer_id}<Button
+                      small
                       onclick={() => onRotate(key)}
                       disabled={busy}
                     >
                       {busyKey === `rotate-${key.id}` ? 'Rotating…' : 'Rotate'}
-                    </button>{/if}<button
-                    class="button button-danger button-sm"
-                    type="button"
-                    onclick={() => onRevoke(key)}
-                    disabled={busy}
-                  >
+                    </Button>{/if}<Button variant="danger" small onclick={() => onRevoke(key)} disabled={busy}>
                     {busyKey === `revoke-${key.id}` ? 'Revoking…' : 'Revoke'}
-                  </button>{/if}
+                  </Button>{/if}
               </div>
             </td>
           </tr>

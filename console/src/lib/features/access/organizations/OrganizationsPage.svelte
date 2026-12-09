@@ -1,4 +1,8 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -9,10 +13,10 @@
   import { useMutationIntents } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
-  import DirectProjectMembers from './DirectProjectMembers.svelte';
-  import OrganizationMembers from './OrganizationMembers.svelte';
+  import MemberList from './MemberList.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
+  import { stateLabel } from '#lib/format.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
@@ -46,11 +50,17 @@
     queryFn: ({ signal }) => api.organizationProjects(selected, signal)
   }));
   const project = $derived(projects.data?.find((p) => p.id === projectId));
+  const memberRows = $derived(
+    members.data?.map((member) => ({ ...member, detail: ` · installation ${stateLabel(member.installation_role)}` }))
+  );
   const directMembers = createQuery(() => ({
     queryKey: organizationKeys.projectMembers(selected, projectId),
     enabled: !!selected && !!projectId,
     queryFn: ({ signal }) => api.projectMembers(selected, projectId, signal)
   }));
+  const directMemberRows = $derived(
+    directMembers.data?.map(({ project_role: role, ...member }) => ({ ...member, role, detail: '' }))
+  );
   const canCreate = $derived(access.allows('POST /api/v1/organizations'));
   const editable = $derived(
     access.allows('PATCH /api/v1/organizations/{organization_id}') &&
@@ -106,7 +116,7 @@
   title="Organizations"
   description="Group projects under shared management and budgets. Installation roles still determine which operations each person can perform."
 />
-{#if write.error}<Callout tone="danger">{write.error}</Callout>{/if}
+<FormErrorSummary message={write.error} />
 
 {#if canCreate}
   <form
@@ -126,10 +136,8 @@
       );
     }}
   >
-    <label class="form-field">
-      New organization name<input required maxlength="100" bind:value={newName} disabled={write.busy} />
-    </label>
-    <button class="button button-primary" disabled={write.busy}> Create organization </button>
+    <InputField label="New organization name" required maxlength={100} bind:value={newName} disabled={write.busy} />
+    <Button variant="primary" type="submit" disabled={write.busy}>Create organization</Button>
   </form>
 {/if}
 <QueryView
@@ -143,15 +151,14 @@
   {/snippet}
   {#if organization}
     <div class="filter-bar">
-      <label class="form-field">
-        Organization<select bind:value={selected}>
-          <option value="" disabled> Choose an organization </option>{#each organizations.data ?? [] as o (o.id)}<option
-              value={o.id}
-            >
-              {o.name}
-            </option>{/each}
-        </select>
-      </label>
+      <SelectField
+        label="Organization"
+        bind:value={selected}
+        options={[
+          { value: '', label: 'Choose an organization', disabled: true },
+          ...(organizations.data ?? []).map((o) => ({ value: o.id, label: o.name }))
+        ]}
+      />
     </div>
     {#if !editable && !members.isPending}<ReadOnlyNote>
         You have read-only access to this organization.
@@ -168,31 +175,42 @@
           );
         }}
       >
-        <label class="form-field">
-          Rename organization<input
-            required
-            maxlength="100"
-            placeholder={organization.name}
-            bind:value={name}
-            disabled={write.busy}
-          />
-        </label><button class="button button-secondary" disabled={write.busy}> Save name </button>
+        <InputField
+          label="Rename organization"
+          required
+          maxlength={100}
+          placeholder={organization.name}
+          bind:value={name}
+          disabled={write.busy}
+        /><Button type="submit" disabled={write.busy}>Save name</Button>
       </form>{/if}
     {#key selected}
       <AggregateBudgetPanel organizationId={selected} {editable} />
-      <OrganizationMembers
-        {members}
-        {editable}
-        busy={write.busy}
-        onRemove={(member) => {
-          const { id, etag } = organization;
-          return removeMember(member.email, 'organization', () =>
-            api.removeOrganizationMember(id, member.user_id, etag)
-          );
-        }}
-        onAdd={(memberId, memberRole) =>
-          run(() => api.putOrganizationMember(organization.id, memberId, memberRole, organization.etag))}
-      />
+      <section class="card stack-card" aria-labelledby="organization-members">
+        <h2 id="organization-members">Organization members</h2>
+        <p class="section-help">
+          Managers inherit management of every contained project. Direct project memberships remain independent. Only
+          people who already have an account can be added.
+        </p>
+        <MemberList
+          {members}
+          rows={memberRows}
+          {editable}
+          busy={write.busy}
+          loadingLabel="Loading members…"
+          emptyText="No organization members yet."
+          removeLabel={(member) => `Remove ${member.email}`}
+          submitLabel="Add to organization"
+          onRemove={(member) => {
+            const { id, etag } = organization;
+            return removeMember(member.email, 'organization', () =>
+              api.removeOrganizationMember(id, member.user_id, etag)
+            );
+          }}
+          onAdd={(memberId, memberRole) =>
+            run(() => api.putOrganizationMember(organization.id, memberId, memberRole, organization.etag))}
+        />
+      </section>
     {/key}
     <section class="card stack-card" aria-labelledby="organization-projects">
       <h2 id="organization-projects">Projects</h2>
@@ -222,19 +240,21 @@
             );
           }}
         >
-          <label class="form-field">
-            New project name<input required maxlength="100" bind:value={projectName} disabled={write.busy} />
-          </label><button class="button button-secondary" disabled={write.busy}> Create organization project </button>
+          <InputField
+            label="New project name"
+            required
+            maxlength={100}
+            bind:value={projectName}
+            disabled={write.busy}
+          /><Button type="submit" disabled={write.busy}>Create organization project</Button>
         </form>{/if}
       {#if projects.isPending}<Skeleton label="Loading projects…" rows={2} />
       {:else if project}<div class="filter-bar">
-          <label class="form-field">
-            Organization project<select bind:value={projectId}>
-              {#each projects.data ?? [] as p (p.id)}<option value={p.id}>
-                  {p.name}
-                </option>{/each}
-            </select>
-          </label>
+          <SelectField
+            label="Organization project"
+            bind:value={projectId}
+            options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+          />
         </div>
         <p class="section-help">Use Project policies, API keys and Notifications to manage this project's controls.</p>
         {#if editable}<form
@@ -249,21 +269,27 @@
               );
             }}
           >
-            <label class="form-field">
-              Rename project<input
-                required
-                maxlength="100"
-                placeholder={project.name}
-                bind:value={renameProject}
-                disabled={write.busy}
-              />
-            </label><button class="button button-secondary" disabled={write.busy}> Save project name </button>
+            <InputField
+              label="Rename project"
+              required
+              maxlength={100}
+              placeholder={project.name}
+              bind:value={renameProject}
+              disabled={write.busy}
+            /><Button type="submit" disabled={write.busy}>Save project name</Button>
           </form>{/if}
         {#key project.id}
-          <DirectProjectMembers
+          <h3>Direct project members</h3>
+          <p class="section-help">Organization memberships above apply in addition to this list.</p>
+          <MemberList
             members={directMembers}
+            rows={directMemberRows}
             {editable}
             busy={write.busy}
+            loadingLabel="Loading project members…"
+            emptyText="No direct project members yet."
+            removeLabel={(member) => `Remove project member ${member.email}`}
+            submitLabel="Add to project"
             onRemove={(member) => {
               const organizationId = organization.id;
               const { id, etag } = project;

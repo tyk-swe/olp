@@ -1,4 +1,6 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import RunLimits from '#lib/features/budgets/RunLimits.svelte';
   import type { ApiKeyFormState } from './apiKeyPolicy.js';
@@ -26,94 +28,57 @@
       : 'These values are saved for future enforcement. They do not restrict requests yet. Leave blank for no limit.'}
   </p>
   <div class="form-grid limits">
-    <div class="form-field">
-      <label for="rpm">Requests per minute</label><input
-        id="rpm"
-        type="number"
-        min="1"
-        inputmode="numeric"
-        value={form.requestsPerMinute}
-        oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
-        disabled={!canManage}
-        aria-invalid={errors.requestsPerMinute ? 'true' : undefined}
-        aria-describedby={errors.requestsPerMinute ? 'rpm-error' : undefined}
-      />{#if errors.requestsPerMinute}<small class="field-error" id="rpm-error">
-          {errors.requestsPerMinute}
-        </small>{/if}
-    </div>
-    <div class="form-field">
-      <label for="tpm">Tokens per minute</label><input
-        id="tpm"
-        type="number"
-        min="1"
-        inputmode="numeric"
-        value={form.tokensPerMinute}
-        oninput={(event) => (form.tokensPerMinute = event.currentTarget.value)}
-        disabled={!canManage}
-        aria-invalid={errors.tokensPerMinute ? 'true' : undefined}
-        aria-describedby={errors.tokensPerMinute ? 'tpm-error' : undefined}
-      />{#if errors.tokensPerMinute}<small class="field-error" id="tpm-error">
-          {errors.tokensPerMinute}
-        </small>{/if}
-    </div>
-    <div class="form-field">
-      <label for="concurrency">Concurrent requests</label><input
-        id="concurrency"
-        type="number"
-        min="1"
-        inputmode="numeric"
-        value={form.maxConcurrency}
-        oninput={(event) => (form.maxConcurrency = event.currentTarget.value)}
-        disabled={!canManage}
-        aria-invalid={errors.maxConcurrency ? 'true' : undefined}
-        aria-describedby={errors.maxConcurrency ? 'concurrency-error' : undefined}
-      />{#if errors.maxConcurrency}<small class="field-error" id="concurrency-error">
-          {errors.maxConcurrency}
-        </small>{/if}
-    </div>
+    <InputField
+      label="Requests per minute"
+      type="number"
+      min="1"
+      inputmode="numeric"
+      value={form.requestsPerMinute}
+      oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
+      disabled={!canManage}
+      error={errors.requestsPerMinute}
+    />
+    <InputField
+      label="Tokens per minute"
+      type="number"
+      min="1"
+      inputmode="numeric"
+      value={form.tokensPerMinute}
+      oninput={(event) => (form.tokensPerMinute = event.currentTarget.value)}
+      disabled={!canManage}
+      error={errors.tokensPerMinute}
+    />
+    <InputField
+      label="Concurrent requests"
+      type="number"
+      min="1"
+      inputmode="numeric"
+      value={form.maxConcurrency}
+      oninput={(event) => (form.maxConcurrency = event.currentTarget.value)}
+      disabled={!canManage}
+      error={errors.maxConcurrency}
+    />
   </div>
   <Advanced label="Priority and agent run limits" open={Boolean(errors.priority)}>
     <div class="advanced-fields">
       <div class="form-grid limits">
-        <div class="form-field">
-          <label for="priority">Admission priority</label><select
-            id="priority"
-            bind:value={form.priority}
-            disabled={!canManage}
-            aria-invalid={errors.priority ? 'true' : undefined}
-            aria-describedby={errors.priority ? 'priority-error' : 'priority-help'}
-          >
-            <option value="">Normal</option>
-
-            {#each ADMISSION_PRIORITIES as priority (priority)}
-              <option value={priority}>{priority}</option>
-            {/each}
-          </select>
-
-          <small id="priority-help"> The class a saturated gateway queues this key's requests in. </small>
-
-          {#if errors.priority}
-            <small class="field-error" id="priority-error">
-              {errors.priority}
-            </small>
-          {/if}
-        </div>
-        <div class="form-field">
-          <label for="max-priority">Highest requestable priority</label><select
-            id="max-priority"
-            bind:value={form.maxPriority}
-            disabled={!canManage}
-            aria-describedby="max-priority-help"
-          >
-            <option value="">Its default</option>
-
-            {#each ADMISSION_PRIORITIES as priority (priority)}
-              <option value={priority}>{priority}</option>
-            {/each}
-          </select>
-
-          <small id="max-priority-help"> Callers may ask for up to this class in the X-OLP-Routing header. </small>
-        </div>
+        <SelectField
+          label="Admission priority"
+          bind:value={form.priority}
+          disabled={!canManage}
+          hint="The class a saturated gateway queues this key's requests in."
+          error={errors.priority}
+          placeholder="Normal"
+          options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
+        />
+        <SelectField
+          label="Highest requestable priority"
+          bind:value={form.maxPriority}
+          disabled={!canManage}
+          hint="Callers may ask for up to this class in the X-OLP-Routing header."
+          placeholder="Its default"
+          options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
+        />
       </div>
       <RunLimits
         prefix="key-run"

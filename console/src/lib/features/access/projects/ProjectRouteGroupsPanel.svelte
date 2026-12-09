@@ -20,6 +20,5 @@
   toInput={groupInput}
   validate={groupError}
   fields={Fields}
-  prefix={`project-${projectId}-groups`}
   {editable}
 />

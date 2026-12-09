@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FormActions from '#lib/components/FormActions.svelte';
+  import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -107,10 +109,10 @@
               {(group.mapping.projects?.length ?? 0) === 1 ? 'project' : 'projects'}
             </p>
           </div>
-          <button class="button button-secondary button-sm" disabled={write.busy} onclick={() => edit(group)}>
+          <Button small type="submit" disabled={write.busy} onclick={() => edit(group)}>
             {editable ? 'Edit' : 'View'}
             {group.display_name}
-          </button>
+          </Button>
         </li>{/each}
     </ul>
   </section>
@@ -121,74 +123,50 @@
       Edits revoke affected managed-user sessions. A directory update preserves an omitted OLP extension, and explicitly
       supplied mappings replace these values.
     </p>
-    <fieldset disabled={!editable || write.busy}>
-      <div class="form-field">
-        <label for="scim-role">Additional installation role</label><select id="scim-role" bind:value={role}>
-          <option value="">No additional role</option>
-          {#each Object.entries(roleLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="scim-scope">Access scope</label><select id="scim-scope" bind:value={scope}>
-          {#each Object.entries(scopeLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select><small>
-          Installation operations still require their existing role. Global scope broadens access to all projects.
-        </small>
-      </div>
+    <fieldset class="stack" disabled={!editable || write.busy}>
+      <SelectField
+        label="Additional installation role"
+        bind:value={role}
+        placeholder="No additional role"
+        options={Object.entries(roleLabels).map(([value, label]) => ({ value, label }))}
+      />
+      <SelectField
+        label="Access scope"
+        bind:value={scope}
+        hint="Installation operations still require their existing role. Global scope broadens access to all projects."
+        options={scopeLabels}
+      />
       <h3>Inherited project memberships</h3>
       {#each memberships as member (member.id)}<div class="membership">
-          <SelectField label="Project" error={write.fieldErrors[member.id]} bind:value={member.value}>
-            <option value="">Choose a project</option>
-
-            {#each projects.data ?? [] as project (project.id)}
-              <option value={project.id}>{project.name}</option>
-            {/each}
-          </SelectField>
-          <div class="form-field">
-            <label for={`scim-project-role-${member.id}`}> Project role </label><select
-              id={`scim-project-role-${member.id}`}
-              bind:value={member.role}
-            >
-              {#each Object.entries(projectRoleLabels) as [value, label] (value)}
-                <option {value}>{label}</option>
-              {/each}
-            </select>
-          </div>
-          <button
-            type="button"
-            class="button button-quiet button-sm"
-            onclick={() => (memberships = memberships.filter((p) => p.id !== member.id))}
-          >
+          <SelectField
+            label="Project"
+            error={write.fieldErrors[member.id]}
+            bind:value={member.value}
+            placeholder="Choose a project"
+            options={(projects.data ?? []).map((project) => ({ value: project.id, label: project.name }))}
+          />
+          <SelectField label="Project role" bind:value={member.role} options={projectRoleLabels} />
+          <Button variant="quiet" small onclick={() => (memberships = memberships.filter((p) => p.id !== member.id))}>
             Remove membership
-          </button>
+          </Button>
         </div>
       {/each}
-      <button
-        type="button"
-        class="button button-secondary"
+      <Button
         disabled={memberships.length >= 100}
         onclick={() => (memberships = [...memberships, { id: crypto.randomUUID(), value: '', role: 'viewer' }])}
       >
         Add project membership
-      </button>
+      </Button>
     </fieldset>
     <FormErrorSummary message={write.error} flush />
-    <div class="form-actions is-sticky">
-      {#if editable}<button class="button button-primary" disabled={write.busy}>
-          {write.busy ? 'Saving…' : 'Save group access'}
-        </button>{/if}<button
-        type="button"
-        class="button button-secondary"
-        disabled={write.busy}
-        onclick={() => (current = null)}
-      >
-        Close
-      </button>
-    </div>
+    <FormActions
+      sticky
+      submit={editable ? 'Save group access' : undefined}
+      busyLabel="Saving…"
+      busy={write.busy}
+      onCancel={() => (current = null)}
+      cancelLabel="Close"
+    />
   </form>{/if}
 
 <style>
@@ -215,15 +193,7 @@
     margin: 0;
   }
 
-  fieldset {
-    display: grid;
-    gap: var(--space);
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  fieldset > .button {
+  fieldset > :global(.button) {
     justify-self: start;
   }
 
@@ -234,7 +204,7 @@
     gap: var(--space);
   }
 
-  .membership > button {
+  .membership > :global(button) {
     grid-column: 1 / -1;
     justify-self: start;
   }

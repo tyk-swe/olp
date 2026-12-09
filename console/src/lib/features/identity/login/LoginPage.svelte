@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { useBranding } from '#lib/shell/branding/api.js';
   import { beginSAMLLogin } from '../saml/api';
@@ -121,16 +123,14 @@
 
     {#if oidcError}<Callout tone="danger">{oidcError}</Callout>{/if}
 
-    {#if login.error}<Callout tone="danger">{login.error}</Callout>{/if}
+    <FormErrorSummary message={login.error} />
 
     {#if capabilitiesLoading}
       <Skeleton label="Loading sign-in options…" rows={3} />
     {:else if capabilitiesError}
       <Callout tone="danger">
         Sign-in options could not be loaded. {capabilitiesError}
-        {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={loadCapabilities}>
-            Retry
-          </button>{/snippet}
+        {#snippet actions()}<Button small onclick={loadCapabilities}>Retry</Button>{/snippet}
       </Callout>
     {/if}
 
@@ -152,9 +152,9 @@
           bind:value={password}
           disabled={login.busy}
         />
-        <button class="button button-primary" type="submit" disabled={login.busy} aria-busy={busy}>
+        <Button variant="primary" type="submit" disabled={login.busy} aria-busy={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
-        </button>
+        </Button>
       </form>
     {/if}
 
@@ -178,18 +178,14 @@
     {/if}
 
     {#if !capabilitiesLoading && !capabilitiesError && capabilities.saml_login_enabled}
-      <button
-        class={[
-          'button',
-          capabilities.local_login_enabled || capabilities.oidc_login_enabled ? 'button-secondary' : 'button-primary'
-        ]}
-        type="button"
+      <Button
+        variant={capabilities.local_login_enabled || capabilities.oidc_login_enabled ? 'secondary' : 'primary'}
         disabled={login.busy}
         aria-busy={samlBusy}
         onclick={samlLogin}
       >
         Continue with SAML
-      </button>
+      </Button>
     {/if}
   </div>
 </SetupFrame>

@@ -1,9 +1,10 @@
 <script lang="ts">
+  import FormActions from '#lib/components/FormActions.svelte';
+  import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -35,11 +36,6 @@
   const disableWrite = useMutation();
   const busy = $derived(saveWrite.busy || disableWrite.busy);
   const pageError = $derived(saveWrite.error || disableWrite.error);
-  usePrincipalLifetime(() => {
-    editing = pending = undefined;
-    opened = false;
-    draft = issuerDraft();
-  });
   function open(value?: Issuer) {
     editing = value;
     draft = issuerDraft(value);
@@ -113,7 +109,7 @@
     shared secret is handed out.
   </p>
   {#if editable}<div class="page-actions">
-      <button class="button button-primary" disabled={busy} onclick={() => open()}> New issuer </button>
+      <Button variant="primary" type="submit" disabled={busy} onclick={() => open()}>New issuer</Button>
     </div>{/if}
 </div>
 {#if pageError && !opened}<div class="problem">
@@ -151,23 +147,17 @@
             </td>
             <td>
               <div class="row-actions">
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => open(value)}
-                  aria-label={`Edit ${value.name}`}
-                >
+                <Button small disabled={busy} onclick={() => open(value)} aria-label={`Edit ${value.name}`}>
                   {editable ? 'Edit' : 'View'}
-                </button>{#if editable && value.enabled}<button
-                    class="button button-danger button-sm"
-                    type="button"
+                </Button>{#if editable && value.enabled}<Button
+                    variant="danger"
+                    small
                     disabled={busy}
                     onclick={() => disable(value)}
                     aria-label={`Disable ${value.name}`}
                   >
                     Disable
-                  </button>{/if}
+                  </Button>{/if}
               </div>
             </td>
           </tr>
@@ -197,12 +187,13 @@
           The submitted configuration is locked for a safe retry. Reopen the issuer to change it.
         </Callout>{/if}
       <FormErrorSummary message={saveWrite.error} />
-      <div class="form-actions">
-        <button class="button button-primary" disabled={busy || !editable} aria-busy={saveWrite.busy}>
-          {saveWrite.busy ? 'Saving…' : pending ? 'Retry save' : 'Save workload issuer'}
-        </button><button
-          type="button"
-          class="button button-secondary"
+      <FormActions
+        submit={pending ? 'Retry save' : 'Save workload issuer'}
+        busyLabel="Saving…"
+        busy={saveWrite.busy}
+        disabled={disableWrite.busy || !editable}
+      >
+        <Button
           disabled={busy}
           onclick={() => {
             opened = false;
@@ -210,8 +201,8 @@
           }}
         >
           Close editor
-        </button>
-      </div>
+        </Button>
+      </FormActions>
     </form>
   </Dialog>
 {/if}

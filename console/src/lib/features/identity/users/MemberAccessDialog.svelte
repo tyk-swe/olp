@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -64,15 +65,10 @@
         {/each}
       </fieldset>
       <div class="form-actions">
-        <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
-        <button
-          class="button button-primary"
-          type="submit"
-          disabled={!dirty || saveAction.busy}
-          aria-busy={saveAction.busy}
-        >
+        <Button onclick={close}>Cancel</Button>
+        <Button variant="primary" type="submit" disabled={!dirty || saveAction.busy} aria-busy={saveAction.busy}>
           {saveAction.busy ? 'Saving…' : 'Save and sign them out'}
-        </button>
+        </Button>
       </div>
     </form>
   {/snippet}
@@ -87,9 +83,6 @@
   fieldset {
     display: grid;
     gap: var(--space-tight);
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FormActions from '#lib/components/FormActions.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { stateTitle } from '#lib/format.js';
@@ -170,9 +172,7 @@
     <section class="card stack-card" aria-labelledby="oidc-heading">
       <div class="heading-row">
         <h2 id="oidc-heading">OpenID Connect</h2>
-        <label class="check-field">
-          <input type="checkbox" bind:checked={draft.enabled} disabled={!canManage} /> Enabled
-        </label>
+        <CheckField bind:checked={draft.enabled} disabled={!canManage} label="Enabled" />
       </div>
       <p class="section-help">
         The discovery document must match the issuer from your identity provider. Every sign-in uses PKCE, state and
@@ -243,13 +243,9 @@
           error={write.fieldErrors.defaultRole}
           bind:value={draft.defaultRole}
           disabled={!canManage}
-        >
-          <option value=""> No default (mapping required) </option>{#each FIXED_ROLES as role (role)}<option
-              value={role}
-            >
-              {stateTitle(role)}
-            </option>{/each}
-        </SelectField>
+          placeholder="No default (mapping required)"
+          options={FIXED_ROLES.map((value) => ({ value, label: stateTitle(value) }))}
+        />
       </div>
     </section>
     <OidcRoleMappings
@@ -262,11 +258,13 @@
       busyKey={write.key}
       onLinkIdentity={linkIdentity}
     />
-    <div class="form-actions is-sticky">
-      <button class="button button-primary" type="submit" disabled={!canManage || write.busy}>
-        {write.key === 'oidc-save' ? 'Validating…' : 'Save and validate'}
-      </button>
-    </div>
+    <FormActions
+      sticky
+      submit="Save and validate"
+      busyLabel="Validating…"
+      busy={write.key === 'oidc-save'}
+      disabled={!canManage || (write.busy && write.key !== 'oidc-save')}
+    />
   </form>
 </QueryView>
 
@@ -283,7 +281,7 @@
     margin-top: 0;
   }
 
-  .oidc-grid > .form-actions {
+  .oidc-grid > :global(.form-actions) {
     grid-column: 1 / -1;
   }
 

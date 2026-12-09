@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
@@ -50,7 +51,7 @@
   {#if !oidcEnabled}
     <ReadOnlyNote role={undefined}>Save with OIDC enabled before linking your identity.</ReadOnlyNote>
   {/if}
-  <button class="button button-secondary" type="button" onclick={onLinkIdentity} disabled={!oidcEnabled || busy}>
+  <Button onclick={onLinkIdentity} disabled={!oidcEnabled || busy}>
     {busyKey === 'oidc-link' ? 'Redirecting…' : 'Link my identity'}
-  </button>
+  </Button>
 </section>

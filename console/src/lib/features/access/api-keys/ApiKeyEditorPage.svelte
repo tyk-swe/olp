@@ -21,7 +21,6 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import type { Component } from 'svelte';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   const write = useMutation();
 
@@ -61,12 +60,6 @@
     if (loaded.data && editing?.id !== loaded.data.id) edit(loaded.data);
   });
   const canChangeForm = $derived(canManage && (!editing || isApiKeyUsable(editing)));
-
-  usePrincipalLifetime(() => {
-    issued = null;
-    editing = null;
-    policyDirty = policyBusy = false;
-  });
 
   function edit(key: ApiKey) {
     policyDirty = policyBusy = false;

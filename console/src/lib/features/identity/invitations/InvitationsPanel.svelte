@@ -1,10 +1,12 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { useMutationIntents, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutationIntents } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import InvitationForm from './InvitationForm.svelte';
@@ -53,10 +55,6 @@
     placeholderData: keepPreviousData
   }));
   const nextCursor = $derived(invitations.isPlaceholderData ? undefined : invitations.data?.nextCursor);
-
-  usePrincipalLifetime(() => {
-    invitationSecret = null;
-  });
 
   async function invite(draft: InvitationDraft) {
     if (!canManage || !capabilities.localLoginEnabled) return false;
@@ -124,15 +122,13 @@
           copiedLabel="Link copied"
           class="button button-secondary"
         />
-        <button class="button button-primary" type="button" data-autofocus onclick={close}> I have shared it </button>
+        <Button variant="primary" data-autofocus onclick={close}>I have shared it</Button>
       </div>
     {/snippet}
   </SecretDialog>
 {/if}
 
-{#if write.error}<div class="inline-problem" role="alert">
-    {write.error}
-  </div>{/if}
+<FormErrorSummary message={write.error} />
 
 {#if !canManage}
   <ReadOnlyNote>Your role can view invitations but not create or revoke them.</ReadOnlyNote>
@@ -199,14 +195,14 @@
               </small>
             </td>
             <td>
-              {#if canManage && invitation.status === 'pending'}<button
-                  class="button button-danger button-sm"
-                  type="button"
+              {#if canManage && invitation.status === 'pending'}<Button
+                  variant="danger"
+                  small
                   onclick={() => removeInvitation(invitation.id, invitation.email)}
                   disabled={write.busy || invitations.isPlaceholderData}
                 >
                   Revoke
-                </button>{/if}
+                </Button>{/if}
             </td>
           </tr>
         {/each}

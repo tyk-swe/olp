@@ -1,4 +1,9 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { onMount } from 'svelte';
@@ -159,9 +164,7 @@
     Protect password sign-in with an authenticator app or a security key. Linked identity sign-in follows your identity
     provider’s policy.
   </p>
-  {#if mfa.error}<p class="inline-problem" role="alert">
-      {mfa.error}
-    </p>{/if}
+  <FormErrorSummary message={mfa.error} flush />
   <QueryView
     query={status}
     loading="Loading authenticators…"
@@ -186,45 +189,38 @@
                   )}
                 </span>
               </div>
-              <button
-                class="button button-secondary button-sm"
+              <Button
+                small
+                type="submit"
                 disabled={mfa.busy || (status.data.required && status.data.factors.length === 1)}
                 onclick={() => remove(factor)}
               >
                 Remove {factor.name}
-              </button>
+              </Button>
             </li>{/each}
         </ul>
         <p class="section-help">
           {status.data.recovery_codes_remaining} recovery codes remain. Each works once.
         </p>
-        <button class="button button-secondary" disabled={mfa.busy} onclick={regenerate}>
-          Replace recovery codes
-        </button>{/if}
-      {#if codes}<div class="form-field">
-          <label for="profile-recovery-codes"> New recovery codes </label><textarea
-            id="profile-recovery-codes"
-            class="mono"
-            aria-describedby="profile-recovery-codes-help"
-            readonly
-            rows="10"
-            value={codes.join('\n')}></textarea>
-          <small id="profile-recovery-codes-help">
-            Save these privately. Previous recovery codes no longer work.
-          </small>
-        </div>
-        <button
-          class="button button-secondary"
+        <Button type="submit" disabled={mfa.busy} onclick={regenerate}>Replace recovery codes</Button>{/if}
+      {#if codes}<TextareaField
+          label="New recovery codes"
+          class="mono"
+          readonly
+          rows={10}
+          value={codes.join('\n')}
+          hint="Save these privately. Previous recovery codes no longer work."
+        />
+        <Button
+          type="submit"
           onclick={() => {
             codes = null;
           }}
         >
           I saved these codes
-        </button>{/if}
+        </Button>{/if}
       {#if !status.data.factors.length && hasLinkedIdentity && !oidcConfirmed}
-        <button type="button" class="button button-secondary" disabled={mfa.busy} onclick={confirmLinkedIdentity}>
-          Verify linked identity for enrollment
-        </button>
+        <Button disabled={mfa.busy} onclick={confirmLinkedIdentity}>Verify linked identity for enrollment</Button>
       {/if}
       <form
         onsubmit={(e) => {
@@ -233,40 +229,32 @@
         }}
       >
         <fieldset
+          class="stack"
           disabled={mfa.busy ||
             status.data.factors.length >= 10 ||
             (status.data.webauthn_available === false && status.data.factors.some((f) => f.kind === 'totp'))}
         >
           <legend>Enroll an authenticator</legend>
-          <div class="form-field">
-            <label for="profile-mfa-kind">Authenticator type</label><select id="profile-mfa-kind" bind:value={kind}>
-              {#each Object.entries(mfaKindLabels) as [value, label] (value)}
-                <option {value} disabled={unavailableKinds[value as MFAKind]}>
-                  {label}
-                </option>
-              {/each}
-            </select>
-          </div>
-          <div class="form-field">
-            <label for="profile-mfa-name">Authenticator name</label><input
-              id="profile-mfa-name"
-              bind:value={name}
-              maxlength="100"
+          <SelectField
+            label="Authenticator type"
+            bind:value={kind}
+            options={Object.entries(mfaKindLabels).map(([value, label]) => ({
+              value,
+              label,
+              disabled: unavailableKinds[value as MFAKind]
+            }))}
+          />
+          <InputField label="Authenticator name" bind:value={name} maxlength={100} required />
+          {#if !status.data.factors.length && hasLocalPassword && !oidcConfirmed}<InputField
+              label="Current password for enrollment"
+              type="password"
+              autocomplete="current-password"
               required
-            />
-          </div>
-          {#if !status.data.factors.length && hasLocalPassword && !oidcConfirmed}<div class="form-field">
-              <label for="profile-mfa-password"> Current password for enrollment </label><input
-                id="profile-mfa-password"
-                type="password"
-                autocomplete="current-password"
-                required
-                bind:value={password}
-              />
-            </div>{/if}
-          <button class="button button-primary" type="submit">
+              bind:value={password}
+            />{/if}
+          <Button variant="primary" type="submit">
             {mfa.busy ? 'Confirming…' : 'Enroll authenticator'}
-          </button>
+          </Button>
         </fieldset>
       </form>
     {/if}
@@ -274,19 +262,7 @@
 </section>
 
 <style>
-  .inline-problem {
-    margin: 0;
-  }
-
-  fieldset {
-    display: grid;
-    gap: var(--space);
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  fieldset > .button {
+  fieldset > :global(.button) {
     justify-self: start;
   }
 

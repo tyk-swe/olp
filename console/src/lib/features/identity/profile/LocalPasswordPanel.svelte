@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FormField from '#lib/components/FormField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { PASSWORD_TOO_SHORT } from '#lib/passwordPolicy.js';
@@ -47,65 +49,60 @@
   {:else if identitiesError}
     <Callout tone="danger">
       Your sign-in methods are unavailable.
-      {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetryIdentities}>
-          Try again
-        </button>{/snippet}
+      {#snippet actions()}<Button small onclick={onRetryIdentities}>Try again</Button>{/snippet}
     </Callout>
   {:else if enrollmentNeeded && !enrollmentVerified}
     <p class="section-help">A fresh identity-provider sign-in is required before adding a durable local credential.</p>
     {#if passwordError}<p id="password-error" class="field-error" role="alert">
         {passwordError}
       </p>{/if}
-    <button
-      class="button button-primary"
-      type="button"
-      onclick={onVerifyEnrollment}
-      disabled={saving}
-      aria-busy={saving}
-    >
+    <Button variant="primary" busy={saving} onclick={onVerifyEnrollment}>
       {saving ? 'Redirecting…' : 'Verify identity with OIDC'}
-    </button>
+    </Button>
   {:else}
-    {#if !enrollmentNeeded}<div class="form-field">
-        <label for="current-password">Current password</label>
+    {#if !enrollmentNeeded}<FormField label="Current password">
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            bind:value={currentPassword}
+            type="password"
+            autocomplete="current-password"
+            aria-invalid={Boolean(passwordError)}
+            aria-describedby={passwordError ? 'password-error' : undefined}
+          />
+        {/snippet}
+      </FormField>{/if}
+    <FormField label="New password">
+      {#snippet control(attributes)}
         <input
-          id="current-password"
-          bind:value={currentPassword}
+          {...attributes}
+          bind:value={newPassword}
           type="password"
-          autocomplete="current-password"
+          autocomplete="new-password"
+          aria-invalid={Boolean(passwordError)}
+          aria-describedby={passwordError ? 'new-password-help password-error' : 'new-password-help'}
+        />
+        <small id="new-password-help">{PASSWORD_TOO_SHORT}</small>
+      {/snippet}
+    </FormField>
+    <FormField label="Confirm new password">
+      {#snippet control(attributes)}
+        <input
+          {...attributes}
+          bind:value={confirmPassword}
+          type="password"
+          autocomplete="new-password"
           aria-invalid={Boolean(passwordError)}
           aria-describedby={passwordError ? 'password-error' : undefined}
         />
-      </div>{/if}
-    <div class="form-field">
-      <label for="new-password">New password</label>
-      <input
-        id="new-password"
-        bind:value={newPassword}
-        type="password"
-        autocomplete="new-password"
-        aria-invalid={Boolean(passwordError)}
-        aria-describedby={passwordError ? 'new-password-help password-error' : 'new-password-help'}
-      />
-      <small id="new-password-help">{PASSWORD_TOO_SHORT}</small>
-    </div>
-    <div class="form-field">
-      <label for="confirm-password">Confirm new password</label>
-      <input
-        id="confirm-password"
-        bind:value={confirmPassword}
-        type="password"
-        autocomplete="new-password"
-        aria-invalid={Boolean(passwordError)}
-        aria-describedby={passwordError ? 'password-error' : undefined}
-      />
-    </div>
+      {/snippet}
+    </FormField>
     {#if passwordError}<p id="password-error" class="field-error" role="alert">
         {passwordError}
       </p>{/if}
-    <button class="button button-primary" type="submit" disabled={saving} aria-busy={saving}>
+    <Button variant="primary" busy={saving} type="submit">
       {saving ? 'Saving…' : enrollmentNeeded ? 'Add local password' : 'Change password'}
-    </button>
+    </Button>
     <p class="section-help">This change revokes every previous session and rotates this browser to a new session.</p>
   {/if}
 </form>

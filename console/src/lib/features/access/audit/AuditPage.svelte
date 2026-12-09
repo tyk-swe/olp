@@ -1,4 +1,8 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { personOptions } from '#lib/domain/users/personOptions.js';
@@ -70,73 +74,57 @@
   description="Security-sensitive actions and outcomes. Credentials, prompts, outputs, raw headers, and tool data are never recorded."
 >
   {#snippet actions()}
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => audit.refetch()}
-      disabled={audit.isFetching || Boolean(urlProblem)}
-    >
-      Refresh
-    </button>
+    <Button onclick={() => audit.refetch()} disabled={audit.isFetching || Boolean(urlProblem)}>Refresh</Button>
   {/snippet}
 </PageHeader>
 <form class="filter-bar filters" aria-label="Audit filters" onsubmit={applyFilters}>
-  <div class="form-field">
-    <label for="audit-action">Action</label>
-    <input id="audit-action" bind:value={listState.action} placeholder="All actions" />
-  </div>
-  <div class="form-field">
-    <label for="audit-outcome">Outcome</label>
-    <select id="audit-outcome" bind:value={listState.outcome}>
-      <option value="">
-        All outcomes
-      </option>{#if listState.outcome && !['success', 'failure'].includes(listState.outcome)}<option
-          value={listState.outcome}
-        >
-          {listState.outcome}
-        </option>{/if}<option value="success">Succeeded</option><option value="failure"> Failed </option>
-    </select>
-  </div>
-  <div class="form-field">
-    <label for="audit-from">From</label>
-    <input
-      id="audit-from"
-      bind:value={listState.occurredAfter}
-      type={timeInputType(listState.occurredAfter)}
-      aria-invalid={rangeError ? 'true' : undefined}
-      aria-describedby={rangeError ? 'audit-range-error' : undefined}
-    />
-  </div>
-  <div class="form-field">
-    <label for="audit-to">To</label>
-    <input
-      id="audit-to"
-      bind:value={listState.occurredBefore}
-      type={timeInputType(listState.occurredBefore)}
-      aria-invalid={rangeError ? 'true' : undefined}
-      aria-describedby={rangeError ? 'audit-range-error' : undefined}
-    />
-  </div>
+  <InputField label="Action" bind:value={listState.action} placeholder="All actions" />
+  <SelectField label="Outcome" bind:value={listState.outcome}>
+    <option value="">
+      All outcomes
+    </option>{#if listState.outcome && !['success', 'failure'].includes(listState.outcome)}<option
+        value={listState.outcome}
+      >
+        {listState.outcome}
+      </option>{/if}<option value="success">Succeeded</option><option value="failure"> Failed </option>
+  </SelectField>
+  <FormField label="From">
+    {#snippet control(attributes)}
+      <input
+        {...attributes}
+        bind:value={listState.occurredAfter}
+        type={timeInputType(listState.occurredAfter)}
+        aria-invalid={rangeError ? 'true' : undefined}
+        aria-describedby={rangeError ? 'audit-range-error' : undefined}
+      />
+    {/snippet}
+  </FormField>
+  <FormField label="To">
+    {#snippet control(attributes)}
+      <input
+        {...attributes}
+        bind:value={listState.occurredBefore}
+        type={timeInputType(listState.occurredBefore)}
+        aria-invalid={rangeError ? 'true' : undefined}
+        aria-describedby={rangeError ? 'audit-range-error' : undefined}
+      />
+    {/snippet}
+  </FormField>
   <div class="wide">
     <Advanced label="More filters" open={hasMoreFilters}>
       <div class="more-grid">
-        <div class="form-field">
-          <label for="audit-resource-type">Resource type</label>
-          <input id="audit-resource-type" bind:value={listState.resourceType} placeholder="All resource types" />
-        </div>
-        <div class="form-field">
-          <label for="audit-resource-id">Resource ID</label>
-          <input id="audit-resource-id" bind:value={listState.resourceId} class="mono" placeholder="All resources" />
-        </div>
-        <div class="form-field">
-          <label for="audit-actor">Done by</label>
-          <EntityPicker
-            id="audit-actor"
-            source={personOptions}
-            bind:value={listState.actorUserId}
-            emptyLabel="Anyone"
-          />
-        </div>
+        <InputField label="Resource type" bind:value={listState.resourceType} placeholder="All resource types" />
+        <InputField label="Resource ID" bind:value={listState.resourceId} class="mono" placeholder="All resources" />
+        <FormField label="Done by">
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              source={personOptions}
+              bind:value={listState.actorUserId}
+              emptyLabel="Anyone"
+            />
+          {/snippet}
+        </FormField>
       </div>
     </Advanced>
   </div>
@@ -144,13 +132,7 @@
       {filterError}
     </p>{/if}
   <div class="form-actions wide">
-    <button class="button button-primary" type="submit">Apply</button><button
-      class="button button-quiet"
-      type="button"
-      onclick={clearFilters}
-    >
-      Reset
-    </button>
+    <Button variant="primary" type="submit">Apply</Button><Button variant="quiet" onclick={clearFilters}>Reset</Button>
   </div>
 </form>
 
@@ -208,7 +190,7 @@
 {/if}
 
 <style>
-  .filters > .form-field {
+  .filters > :global(.form-field) {
     flex: 1 1 11rem;
   }
 

@@ -179,7 +179,7 @@ it('shows the certified OpenAI Chat Completions example and probes that endpoint
   );
   const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
   await eventually(() => expect(findButton(target, 'Create and show key')?.disabled).toBe(false));
-  setFieldValue(target.querySelector<HTMLInputElement>('#key-name')!, 'New client');
+  setFieldValue(findControl(target, 'Key name'), 'New client');
   clickButton(target, 'Create and show key');
   await eventually(() => expect(target.textContent).toContain('client.chat.completions.create'));
   expect(target.querySelector('input[name="api-key-sdk"]')).toBeNull();
@@ -251,7 +251,7 @@ it('still shows the newly issued secret when no permitted SDK example exists', a
   );
   const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
   await eventually(() => expect(findButton(target, 'Create and show key')?.disabled).toBe(false));
-  setFieldValue(target.querySelector<HTMLInputElement>('#key-name')!, 'New client');
+  setFieldValue(findControl(target, 'Key name'), 'New client');
   clickButton(target, 'Create and show key');
   await eventually(() => expect(target.textContent).toContain('No compatible route is available'));
   expect(writes).toHaveBeenCalledExactlyOnceWith(
@@ -310,12 +310,12 @@ function renderEditor(
     { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
   const nameInput = () => {
-    const input = target.querySelector<HTMLInputElement>('#key-name');
+    const input = findControl(target, 'Key name');
     if (!input) throw new Error('Missing key name input');
     return input;
   };
   const expiryInput = () => {
-    const input = target.querySelector<HTMLInputElement>('#key-expiry');
+    const input = findControl(target, 'Expires at (optional)');
     if (!input) throw new Error('Missing key expiry input');
     return input;
   };

@@ -47,8 +47,11 @@ it('reports a refused issuer inside the editor', async () => {
   algorithm.click();
   setFieldValue(lifetime, '3600');
   setFieldValue(mappings, validMappings);
-  setFieldValue(document.body.querySelector<HTMLTextAreaElement>('#issuer-audiences')!, 'urn:service,alerts\nother');
-  setFieldValue(document.body.querySelector<HTMLTextAreaElement>('#issuer-disabled-keys')!, 'old signing,key');
+  setFieldValue(findControl(document.body, 'Accepted audiences', HTMLTextAreaElement), 'urn:service,alerts\nother');
+  setFieldValue(
+    findControl(document.body, 'Disabled signing key IDs (one per line)', HTMLTextAreaElement),
+    'old signing,key'
+  );
   submitForm(document.body);
 
   const refusal = await eventually(() => {

@@ -19,6 +19,5 @@
   toInput={attributionInput}
   validate={attributionError}
   fields={Fields}
-  prefix={`project-${projectId}-attribution`}
   {editable}
 />

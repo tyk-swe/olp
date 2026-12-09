@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { onMount } from 'svelte';
   import { readResult } from '#lib/editing/result.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -47,7 +48,7 @@
   {:else if setupView === 'error'}
     <div role="alert">
       <PageHeader title="Setup is not reachable" description={message} />
-      <button class="button button-primary" type="button" onclick={checkStatus}> Try again </button>
+      <Button variant="primary" onclick={checkStatus}>Try again</Button>
     </div>
   {:else if setupView === 'no-token'}
     <div role="alert">
@@ -57,7 +58,7 @@
         read. Mount one at
         <code>OLP_BOOTSTRAP_TOKEN_FILE</code>, or restart with Docker Compose, which generates it on first start.
       </p>
-      <button class="button button-primary" type="button" onclick={checkStatus}> Check again </button>
+      <Button variant="primary" onclick={checkStatus}>Check again</Button>
     </div>
   {:else}
     <OwnerSetup onComplete={onDone} />

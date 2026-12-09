@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import type { User } from '#lib/domain/users/api.js';
   import { userQueries } from '#lib/domain/users/queries.js';
@@ -14,7 +16,6 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -55,6 +56,21 @@
     );
   }
 
+  function activationConfirmation(target: string, active: boolean) {
+    return active
+      ? {
+          title: `Reactivate ${target}?`,
+          body: 'They’ll be able to sign in again with their current role.',
+          confirmLabel: 'Reactivate'
+        }
+      : {
+          title: `Deactivate ${target}?`,
+          body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
+          confirmLabel: 'Deactivate',
+          danger: true
+        };
+  }
+
   let editing = $state<User | null>(null);
 
   async function saveAccess(user: User, patch: Pick<User, 'role' | 'access_scope'>) {
@@ -82,18 +98,10 @@
             body: 'They’ll be signed out everywhere and pick up the new role when they sign in again.',
             confirmLabel: 'Change role'
           }
-        : bulkAction === 'deactivate'
-          ? {
-              title: `Deactivate ${members.length} ${members.length === 1 ? 'person' : 'people'}?`,
-              body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
-              confirmLabel: 'Deactivate',
-              danger: true
-            }
-          : {
-              title: `Reactivate ${members.length} ${members.length === 1 ? 'person' : 'people'}?`,
-              body: 'They’ll be able to sign in again with their current role.',
-              confirmLabel: 'Reactivate'
-            }
+        : activationConfirmation(
+            `${members.length} ${members.length === 1 ? 'person' : 'people'}`,
+            bulkAction === 'reactivate'
+          )
     );
     if (!confirmed) return;
     const patch = role ? { role } : { active: bulkAction === 'reactivate' };
@@ -116,20 +124,7 @@
   async function changeActive(user: User) {
     if (locked) return;
     const active = !user.active;
-    const confirmed = await confirmAction(
-      active
-        ? {
-            title: `Reactivate ${user.display_name}?`,
-            body: 'They’ll be able to sign in again with their current role.',
-            confirmLabel: 'Reactivate'
-          }
-        : {
-            title: `Deactivate ${user.display_name}?`,
-            body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
-            confirmLabel: 'Deactivate',
-            danger: true
-          }
-    );
+    const confirmed = await confirmAction(activationConfirmation(user.display_name, active));
     if (!confirmed) return;
 
     await write.run(
@@ -148,7 +143,7 @@
   <ReadOnlyNote>Your role can see who has access but can’t change it.</ReadOnlyNote>
 {/if}
 
-{#if write.error}<Callout tone="danger">{write.error}</Callout>{/if}
+<FormErrorSummary message={write.error} />
 
 <QueryView
   query={users}
@@ -173,12 +168,10 @@
             </option>{/each}
         </select>
       </label>
-      <button class="button button-primary" type="button" disabled={write.busy} onclick={applyBulk}>
+      <Button variant="primary" disabled={write.busy} onclick={applyBulk}>
         {write.key === 'bulk' ? 'Applying…' : 'Apply'}
-      </button>
-      <button class="button button-quiet" type="button" disabled={write.busy} onclick={() => (selected = [])}>
-        Clear
-      </button>
+      </Button>
+      <Button variant="quiet" disabled={write.busy} onclick={() => (selected = [])}>Clear</Button>
     </div>
   {/if}
 

@@ -6,16 +6,11 @@
   import ApiKeyInventory from '#lib/features/access/api-keys/ApiKeyInventory.svelte';
   import ApiKeySecretDialog from '#lib/features/access/api-keys/ApiKeySecretDialog.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   let { listState = $bindable() }: { listState: ApiKeyListState } = $props();
 
   const access = useRole();
   let rotated = $state.raw<{ secret: ApiKeySecret; policy: ApiKey } | null>(null);
-
-  usePrincipalLifetime(() => {
-    rotated = null;
-  });
 </script>
 
 <PageTitle title="API keys" />

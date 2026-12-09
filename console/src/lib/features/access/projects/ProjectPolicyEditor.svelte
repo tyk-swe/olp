@@ -1,4 +1,7 @@
 <script lang="ts" generics="Doc extends { etag: string }, Form, Input">
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem, type Validation } from '#lib/editing/validation.js';
   import { untrack, type Component, type Snippet } from 'svelte';
@@ -31,7 +34,7 @@
     toInput: (form: Form) => Input;
     validate: (form: Form) => string;
     fields: Component<{ form: Form; prefix: string; disabled?: boolean }, object, 'form'>;
-    prefix: string;
+    prefix?: string;
     editable: boolean;
     extra?: Snippet<[Doc]>;
   } = $props();
@@ -97,25 +100,13 @@
     {#if etag}
       <form onsubmit={submit}>
         <p class="section-help">{help}</p>
-        <Fields bind:form {prefix} disabled={action.busy || !editable} />
+        <Fields bind:form prefix={prefix ?? ''} disabled={action.busy || !editable} />
         {#if policy.data && extra}{@render extra(policy.data)}{/if}
-        {#if action.error}<p class="inline-problem" role="alert">
-            {action.error}
-          </p>{/if}
+        <FormErrorSummary message={action.error} />
 
-        <div class="form-actions is-sticky">
-          {#if editable}<button
-              class="button button-primary"
-              type="submit"
-              disabled={action.busy}
-              aria-busy={action.busy}
-            >
-              {action.busy ? 'Saving…' : `Save ${name}`}
-            </button>{/if}
-          <button type="button" class="button button-quiet" disabled={action.busy} onclick={reload}>
-            Reload saved policy
-          </button>
-        </div>
+        <FormActions sticky submit={editable ? `Save ${name}` : undefined} busyLabel="Saving…" busy={action.busy}>
+          <Button variant="quiet" disabled={action.busy} onclick={reload}>Reload saved policy</Button>
+        </FormActions>
       </form>
     {/if}
   </QueryView>
@@ -126,9 +117,5 @@
     display: grid;
     min-width: 0;
     gap: var(--space);
-  }
-
-  form > :global(fieldset) {
-    margin: 0;
   }
 </style>

@@ -1,7 +1,9 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -91,7 +93,7 @@
   }
 </script>
 
-{#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
+<FormErrorSummary message={action.error} />
 
 <QueryView
   query={members}
@@ -131,14 +133,9 @@
               </select>
             </td>
             <td class="row-actions">
-              <button
-                class="button button-danger button-sm"
-                type="button"
-                disabled={locked}
-                onclick={() => remove(member)}
-              >
+              <Button variant="danger" small disabled={locked} onclick={() => remove(member)}>
                 {action.key === `remove:${member.user_id}` ? 'Removing…' : 'Remove'}
-              </button>
+              </Button>
             </td>
           </tr>
         {/each}
@@ -152,30 +149,27 @@
 </QueryView>
 
 <form class="filter-bar add" aria-label="Add a member" onsubmit={add}>
-  <div class="form-field">
-    <label for="member-user">Person</label><select
-      id="member-user"
-      bind:value={addUserId}
-      disabled={action.busy || !allMembers.data}
-      required
-    >
-      <option value="" disabled>
-        {candidates.length ? 'Choose someone' : 'Everyone is already a member'}
-      </option>{#each candidates as candidate (candidate.id)}<option value={candidate.id}>
-          {candidate.display_name || candidate.email}
-        </option>{/each}
-    </select>
-  </div>
-  <div class="form-field">
-    <label for="member-role">Role</label><select id="member-role" bind:value={addRole} disabled={action.busy}>
-      {#each Object.entries(ROLE_LABELS).toReversed() as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-  </div>
-  <button class="button button-secondary" type="submit" disabled={action.busy || !addUserId}>
+  <SelectField
+    label="Person"
+    bind:value={addUserId}
+    disabled={action.busy || !allMembers.data}
+    required
+    options={[
+      { value: '', label: candidates.length ? 'Choose someone' : 'Everyone is already a member', disabled: true },
+      ...candidates.map((candidate) => ({ value: candidate.id, label: candidate.display_name || candidate.email }))
+    ]}
+  />
+  <SelectField
+    label="Role"
+    bind:value={addRole}
+    disabled={action.busy}
+    options={Object.entries(ROLE_LABELS)
+      .toReversed()
+      .map(([value, label]) => ({ value, label }))}
+  />
+  <Button type="submit" disabled={action.busy || !addUserId}>
     {action.key === 'add' ? 'Adding…' : 'Add member'}
-  </button>
+  </Button>
 </form>
 
 <style>
@@ -183,7 +177,7 @@
     margin-top: 0;
   }
 
-  .add .form-field {
+  .add :global(.form-field) {
     min-width: min(14rem, 100%);
   }
 </style>

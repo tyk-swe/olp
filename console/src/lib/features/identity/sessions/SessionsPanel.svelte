@@ -1,4 +1,6 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -74,15 +76,13 @@
 <div class="toolbar">
   <p class="lede">Browsers and devices that are signed in right now.</p>
   {#if canManage}
-    <label class="form-field">
-      <span>Member</span>
-      <select value={selectedUser} onchange={(event) => selectMember(event.currentTarget.value)}>
-        <option value="">My sessions</option>
-        {#each users.data ?? [] as user (user.id)}<option value={user.id}>
-            {user.display_name}
-          </option>{/each}
-      </select>
-    </label>
+    <SelectField
+      label="Member"
+      value={selectedUser}
+      onchange={(event) => selectMember(event.currentTarget.value)}
+      placeholder="My sessions"
+      options={(users.data ?? []).map((user) => ({ value: user.id, label: user.display_name }))}
+    />
   {/if}
 </div>
 
@@ -121,9 +121,9 @@
               {formatDate(session.last_seen_at)}
             </td><td>{formatDate(session.expires_at)}</td>
             <td class="row-actions">
-              {#if canManage || session.current}<button
-                  class="button button-danger button-sm"
-                  type="button"
+              {#if canManage || session.current}<Button
+                  variant="danger"
+                  small
                   onclick={() => removeSession(session.id, session.current)}
                   disabled={revoke.busy || exit.busy || sessions.isPlaceholderData}
                   aria-busy={revoke.key === session.id || exit.key === session.id}
@@ -135,7 +135,7 @@
                     : revoke.key === session.id
                       ? 'Revoking…'
                       : 'Revoke'}
-                </button>{/if}
+                </Button>{/if}
             </td>
           </tr>
         {/each}

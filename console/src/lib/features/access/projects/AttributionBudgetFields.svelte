@@ -1,4 +1,6 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { limitForm } from '#lib/features/budgets/limitForm.js';
   import { costFields, type BudgetForm } from './attributionBudgetPolicy';
   let { form = $bindable(), disabled = false }: { form: BudgetForm; disabled?: boolean } = $props();
@@ -12,59 +14,41 @@
   </p>
   {#each form as row (row.id)}
     <div class="budget-pair">
-      <div class="form-field">
-        <label for={`budget-label-${row.id}`}>Attribution label</label><input
-          id={`budget-label-${row.id}`}
-          bind:value={row.label}
-          maxlength="32"
-        />
-      </div>
-      <div class="form-field">
-        <label for={`budget-value-${row.id}`}>Attribution value</label><input
-          id={`budget-value-${row.id}`}
-          bind:value={row.value}
-          maxlength="64"
-        />
-      </div>
+      <InputField label="Attribution label" bind:value={row.label} maxlength={32} />
+      <InputField label="Attribution value" bind:value={row.value} maxlength={64} />
       {#each costFields as field (field.key)}
-        <div class="form-field">
-          <label for={`${row.id}-${field.key}`}>{field.label}</label><input
-            id={`${row.id}-${field.key}`}
-            bind:value={row.limits[field.key]}
-            inputmode="decimal"
-            placeholder="Unlimited"
-          />
-        </div>
+        <InputField
+          label={field.label}
+          bind:value={row.limits[field.key]}
+          inputmode="decimal"
+          placeholder="Unlimited"
+        />
       {/each}
-      <button
-        type="button"
-        class="button button-quiet button-sm"
+      <Button
+        variant="quiet"
+        small
         onclick={() => {
           form = form.filter((item) => item.id !== row.id);
         }}
       >
         Remove attribution budget
-      </button>
+      </Button>
     </div>
   {/each}
-  <button
-    type="button"
-    class="button button-secondary button-sm"
+  <Button
+    small
     disabled={disabled || form.length >= 64}
     onclick={() => {
       form = [...form, { id: crypto.randomUUID(), label: '', value: '', limits: limitForm() }];
     }}
   >
     Add attribution budget
-  </button>
+  </Button>
 </fieldset>
 
 <style>
   fieldset {
-    min-width: 0;
     margin: 1rem 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {
@@ -80,7 +64,7 @@
     border-top: 1px solid var(--border-hairline);
   }
 
-  .budget-pair button {
+  .budget-pair :global(button) {
     grid-column: 1 / -1;
     justify-self: start;
   }

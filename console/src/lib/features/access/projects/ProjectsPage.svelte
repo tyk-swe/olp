@@ -1,6 +1,8 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -48,9 +50,7 @@
 <PageTitle title="Projects" />
 
 <PageHeader title="Projects" description="Projects group API keys, routes and limits for a team or app">
-  {#snippet actions()}{#if canCreate}<button class="button button-primary" type="button" onclick={startCreate}>
-        New project
-      </button>{/if}{/snippet}
+  {#snippet actions()}{#if canCreate}<Button variant="primary" onclick={startCreate}>New project</Button>{/if}{/snippet}
 </PageHeader>
 
 <QueryView
@@ -66,9 +66,9 @@
       {canCreate
         ? 'Create a project to give a team its own keys, routes and limits.'
         : 'Ask an owner to add you to a project.'}
-      {#snippet action()}{#if canCreate}<button class="button button-primary" type="button" onclick={startCreate}>
+      {#snippet action()}{#if canCreate}<Button variant="primary" onclick={startCreate}>
             New project
-          </button>{/if}{/snippet}
+          </Button>{/if}{/snippet}
     </EmptyState>
   {/snippet}
   <ScrollTable label="Projects">
@@ -95,31 +95,14 @@
 {#if creating}
   <Dialog title="New project" onClose={() => (creating = false)}>
     {#snippet children(close)}
-      <form class="dialog-form" onsubmit={submit}>
-        <div class="form-field">
-          <label for="new-project-name">Name</label>
-          <input
-            id="new-project-name"
-            data-autofocus
-            bind:value={name}
-            maxlength="100"
-            required
-            disabled={creation.busy}
-          />
-        </div>
-        {#if creation.error}<Callout tone="danger">
-            {creation.error}
-          </Callout>{/if}
+      <form class="dialog-form stack" onsubmit={submit}>
+        <InputField label="Name" data-autofocus bind:value={name} maxlength={100} required disabled={creation.busy} />
+        <FormErrorSummary message={creation.error} />
         <div class="form-actions">
-          <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
-          <button
-            class="button button-primary"
-            type="submit"
-            disabled={creation.busy || !name.trim()}
-            aria-busy={creation.busy}
-          >
+          <Button onclick={close}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={creation.busy || !name.trim()} aria-busy={creation.busy}>
             {creation.busy ? 'Creating…' : 'Create project'}
-          </button>
+          </Button>
         </div>
       </form>
     {/snippet}
@@ -127,11 +110,6 @@
 {/if}
 
 <style>
-  .dialog-form {
-    display: grid;
-    gap: var(--space);
-  }
-
   .dialog-form .form-actions {
     justify-content: flex-end;
   }

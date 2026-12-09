@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -58,19 +60,10 @@
       <h2 id="sessions-title">Active sessions</h2>
       <p class="section-help">Review signed-in browsers and revoke anything you do not recognize.</p>
     </div>
-    <button
-      class="button button-secondary button-sm"
-      type="button"
-      onclick={() => sessions.refetch()}
-      disabled={sessions.isFetching}
-    >
-      Refresh
-    </button>
+    <Button small onclick={() => sessions.refetch()} disabled={sessions.isFetching}>Refresh</Button>
   </div>
 
-  {#if revoke.error || exit.error}<div class="inline-problem" role="alert">
-      {revoke.error || exit.error}
-    </div>{/if}
+  <FormErrorSummary message={revoke.error || exit.error} />
   <QueryView
     query={sessions}
     loading="Loading sessions…"
@@ -96,9 +89,8 @@
               {session.browser_hint || 'Unknown browser'} · Created {formatDate(session.created_at)}
             </small>
           </div>
-          <button
-            class="button button-secondary button-sm"
-            type="button"
+          <Button
+            small
             onclick={() => endSession(session.id, session.current)}
             disabled={revoke.busy || exit.busy || sessions.isPlaceholderData}
           >
@@ -107,7 +99,7 @@
               : session.current
                 ? 'Sign out'
                 : 'Revoke'}
-          </button>
+          </Button>
         </li>
       {/each}
     </ul>

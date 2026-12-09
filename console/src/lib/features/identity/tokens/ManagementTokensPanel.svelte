@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import Callout from '#lib/components/Callout.svelte';
@@ -6,7 +7,6 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import ManagementTokenForm from './ManagementTokenForm.svelte';
@@ -55,11 +55,6 @@
   const nextCursor = $derived(tokens.isPlaceholderData ? undefined : tokens.data?.nextCursor);
   const projects = createQuery(() => ({ ...projectQueries.all(), enabled: isOwner }));
   const projectNames = $derived(new Map((projects.data ?? []).map((item) => [item.id, item.name])));
-
-  usePrincipalLifetime(() => {
-    tokenSecret = null;
-    creating = false;
-  });
 
   function projectScopeLabel(token: ManagementToken): string {
     if (token.all_projects) return 'All projects';
@@ -142,7 +137,7 @@
           copiedLabel="Token copied"
           class="button button-secondary"
         />
-        <button class="button button-primary" type="button" data-autofocus onclick={close}> I have saved it </button>
+        <Button variant="primary" data-autofocus onclick={close}>I have saved it</Button>
       </div>
     {/snippet}
   </SecretDialog>
@@ -160,16 +155,15 @@
       Tokens let scripts and CI call the management API with only the permissions you pick. Each secret is shown once.
     </p>
     <div class="page-actions">
-      <button
-        class="button button-primary"
-        type="button"
+      <Button
+        variant="primary"
         onclick={() => {
           createMutation.reset();
           creating = true;
         }}
       >
         New token
-      </button>
+      </Button>
     </div>
   </div>
 {/if}
@@ -235,14 +229,14 @@
                 </small>
               </td>
               <td>
-                {#if status(token) === 'active'}<button
-                    class="button button-danger button-sm"
-                    type="button"
+                {#if status(token) === 'active'}<Button
+                    variant="danger"
+                    small
                     onclick={() => revoke(token)}
                     disabled={busy || tokens.isPlaceholderData}
                   >
                     Revoke
-                  </button>{/if}
+                  </Button>{/if}
               </td>
             </tr>
           {/each}

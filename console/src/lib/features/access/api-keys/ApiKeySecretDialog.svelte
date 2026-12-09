@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { formatDate } from '#lib/format.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
@@ -138,17 +139,11 @@
       <div class="form-actions">
         {#if example && sdk}
           <CopyButton value={snippet} label="Copy snippet" copiedLabel="Snippet copied" class="button button-quiet" />
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={testGeneratedKey}
-            disabled={testingCurrent}
-            aria-busy={testingCurrent}
-          >
+          <Button busy={testingCurrent} onclick={testGeneratedKey}>
             {testingCurrent ? 'Testing…' : 'Run connection test'}
-          </button>
+          </Button>
         {/if}
-        <button class="button button-primary" type="button" onclick={close}> I have saved the key </button>
+        <Button variant="primary" onclick={close}>I have saved the key</Button>
       </div>
     </div>
   {/snippet}

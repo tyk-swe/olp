@@ -1,11 +1,13 @@
 <script lang="ts">
+  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { personOptions } from '#lib/domain/users/personOptions.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -59,12 +61,6 @@
   let overlapSeconds = $state('0');
   let rotationAttempted = $state(false);
   let pauseSavedFor = $state('');
-  usePrincipalLifetime(() => {
-    rotating = null;
-    overlapSeconds = '0';
-    rotationAttempted = false;
-    pauseSavedFor = '';
-  });
   const pauseRollout = createQuery(() => ({
     queryKey: apiKeyKeys.pauseRollout(pauseSavedFor),
     queryFn: ({ signal }) => getApiKeyPauseRollout(pauseSavedFor, signal),
@@ -217,16 +213,17 @@
   </p>{/if}
 
 <div class="filter-bar issuer-filter">
-  <div class="form-field">
-    <label for="key-issuer">Created by</label>
-    <EntityPicker
-      id="key-issuer"
-      source={personOptions}
-      bind:value={issuer}
-      emptyLabel="Anyone"
-      onchange={filterIssuer}
-    />
-  </div>
+  <FormField label="Created by">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        source={personOptions}
+        bind:value={issuer}
+        emptyLabel="Anyone"
+        onchange={filterIssuer}
+      />
+    {/snippet}
+  </FormField>
 </div>
 
 <QueryView
@@ -240,9 +237,7 @@
     <EmptyState title={createdBy ? 'No API keys created by this person' : 'No API keys'}>
       {createdBy ? 'Pick someone else or show every key.' : 'Create a scoped key for your clients.'}
       {#snippet action()}
-        {#if createdBy}<button class="button button-secondary" type="button" onclick={() => filterIssuer('')}>
-            Show all keys
-          </button>{/if}
+        {#if createdBy}<Button onclick={() => filterIssuer('')}>Show all keys</Button>{/if}
         {#if canManage && !createdBy}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>
         {/if}
       {/snippet}
@@ -276,38 +271,33 @@
   >
     {#snippet children(close)}
       <form
-        class="rotation"
+        class="rotation stack"
         onsubmit={(event) => {
           event.preventDefault();
           if (rotating) void rotate(rotating);
         }}
       >
-        <div class="form-field">
-          <label for="rotation-overlap"> Previous-secret overlap (seconds) </label><input
-            id="rotation-overlap"
-            data-autofocus
-            inputmode="numeric"
-            bind:value={overlapSeconds}
-            disabled={busy || rotationAttempted}
-            aria-describedby="rotation-overlap-help"
-          /><small id="rotation-overlap-help">
-            0 ends all previous overlaps when gateways refresh. A positive value allows up to 24 hours, bounded by key
-            expiry. Existing overlap deadlines stay unchanged.
-          </small>
-        </div>
+        <InputField
+          label="Previous-secret overlap (seconds)"
+          data-autofocus
+          inputmode="numeric"
+          bind:value={overlapSeconds}
+          disabled={busy || rotationAttempted}
+          hint="0 ends all previous overlaps when gateways refresh. A positive value allows up to 24 hours, bounded by key expiry. Existing overlap deadlines stay unchanged."
+        />
         {#if rotateMutation.error}<Callout tone="danger">
             {rotateMutation.error} Retry uses the same request and overlap to recover its result. Close this dialog to start
             a new rotation.
           </Callout>{/if}
         <div class="form-actions">
-          <button class="button button-secondary" type="button" onclick={close} disabled={busy}> Cancel </button><button
-            class="button button-primary"
+          <Button onclick={close} disabled={busy}>Cancel</Button><Button
+            variant="primary"
             type="submit"
             disabled={busy}
             aria-busy={rotateMutation.busy}
           >
             Rotate key
-          </button>
+          </Button>
         </div>
       </form>
     {/snippet}
@@ -319,13 +309,8 @@
     margin-top: 1rem;
   }
 
-  .issuer-filter .form-field {
+  .issuer-filter :global(.form-field) {
     width: min(18rem, 100%);
-  }
-
-  .rotation {
-    display: grid;
-    gap: var(--space);
   }
 
   .rotation .form-actions {

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import FormActions from '#lib/components/FormActions.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -88,21 +91,17 @@
     loading="Loading SAML configuration…"
     failure={errorMessage(query.error, 'SAML configuration is unavailable.')}
   >
-    <form bind:this={form} onsubmit={save}>
+    <form class="stack" bind:this={form} onsubmit={save}>
       <FormErrorSummary message={saml.error} flush />
-      <fieldset disabled={saml.busy || !editable}>
-        <legend>Identity provider</legend><label class="check-field">
-          <input type="checkbox" bind:checked={draft.enabled} />Enable SAML sign-in
-        </label>
+      <fieldset class="stack" disabled={saml.busy || !editable}>
+        <legend>Identity provider</legend><CheckField bind:checked={draft.enabled} label="Enable SAML sign-in" />
         <FormField label="Metadata URL" error={saml.fieldErrors.url}>
           {#snippet control(attributes)}
             <input {...attributes} type="url" bind:value={url} />
             <small> Fetched through identity egress. Review the imported XML before saving. </small>
           {/snippet}
         </FormField>
-        <button class="button button-secondary" type="button" disabled={!url} onclick={importMetadata}>
-          Import metadata
-        </button>
+        <Button disabled={!url} onclick={importMetadata}>Import metadata</Button>
         <TextareaField
           label="Identity provider metadata XML"
           error={saml.fieldErrors.metadata}
@@ -133,11 +132,13 @@
             maxlength={256}
           />
         </div>
-        <SelectField label="Default role" error={saml.fieldErrors.defaultRole} bind:value={draft.defaultRole}>
-          <option value=""> Deny unless explicitly mapped </option>{#each roles as role (role)}<option value={role}>
-              {stateTitle(role)}
-            </option>{/each}
-        </SelectField>
+        <SelectField
+          label="Default role"
+          error={saml.fieldErrors.defaultRole}
+          bind:value={draft.defaultRole}
+          placeholder="Deny unless explicitly mapped"
+          options={roles.map((value) => ({ value, label: stateTitle(value) }))}
+        />
         <TextareaField
           label="Email role mappings (JSON)"
           error={saml.fieldErrors.emailMappings}
@@ -154,21 +155,15 @@
             </small>
           {/snippet}
         </FormField>
-        {#if query.data}<label class="check-field">
-            <input type="checkbox" bind:checked={draft.rotate} />Replace service-provider signing key
-          </label>
+        {#if query.data}<CheckField bind:checked={draft.rotate} label="Replace service-provider signing key" />
           <p class="section-help">
             Coordinate the new public certificate with your identity provider. Previous pending flows and saved sign-in
             evidence become unusable.
           </p>{/if}
       </fieldset>
-      <div class="form-actions is-sticky">
-        {#if editable}<button class="button button-primary" disabled={saml.busy}>
-            Save SAML configuration
-          </button>{/if}<button type="button" class="button button-secondary" disabled={saml.busy} onclick={reload}>
-          Reload saved configuration
-        </button>
-      </div>
+      <FormActions sticky submit={editable ? 'Save SAML configuration' : undefined} busy={saml.busy}>
+        <Button disabled={saml.busy} onclick={reload}>Reload saved configuration</Button>
+      </FormActions>
     </form>
     {#if query.data}<h3>Service provider</h3>
       <dl class="detail-list">
@@ -182,31 +177,18 @@
       <a class="button button-secondary" href="/api/v1/saml/metadata" target="_blank" rel="noreferrer">
         Open service-provider metadata
       </a>
-      <div class="form-field">
-        <label for="saml-certificate"> Public signing certificate </label><textarea
-          id="saml-certificate"
-          class="mono"
-          readonly
-          value={query.data.signing_certificate}
-          rows={5}></textarea>
-      </div>{/if}
+      <TextareaField
+        label="Public signing certificate"
+        class="mono"
+        readonly
+        value={query.data.signing_certificate}
+        rows={5}
+      />{/if}
   </QueryView>
 </section>
 
 <style>
-  form,
-  fieldset {
-    display: grid;
-    gap: var(--space);
-  }
-
-  fieldset {
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  fieldset > .button {
+  fieldset > :global(.button) {
     justify-self: start;
   }
 

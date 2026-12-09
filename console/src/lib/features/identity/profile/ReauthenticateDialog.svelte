@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { onDestroy } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -59,14 +60,14 @@
       {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
       <div class="form-actions">
         {#if onOidc}
-          <button class="button button-quiet single-sign-on" type="button" disabled={busy} onclick={onOidc}>
+          <Button variant="quiet" class="single-sign-on" disabled={busy} onclick={onOidc}>
             Verify with single sign-on
-          </button>
+          </Button>
         {/if}
-        <button class="button button-secondary" type="button" onclick={close} disabled={busy}> Cancel </button>
-        <button class="button button-primary" type="submit" disabled={busy} aria-busy={busy}>
+        <Button onclick={close} disabled={busy}>Cancel</Button>
+        <Button variant="primary" {busy} type="submit">
           {busy ? 'Verifying…' : 'Confirm'}
-        </button>
+        </Button>
       </div>
     </form>
   {/snippet}
@@ -78,7 +79,7 @@
     margin-top: var(--space);
   }
 
-  .single-sign-on {
+  .form-actions :global(.single-sign-on) {
     margin-right: auto;
   }
 </style>

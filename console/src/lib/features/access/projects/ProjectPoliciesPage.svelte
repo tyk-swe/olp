@@ -1,4 +1,7 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { resolve } from '$app/paths';
   import Callout from '#lib/components/Callout.svelte';
@@ -179,29 +182,21 @@
 {#if renaming}
   <Dialog title="Rename project" onClose={() => (renaming = false)}>
     {#snippet children(close)}
-      <form class="dialog-form" onsubmit={submitRename}>
-        <div class="form-field">
-          <label for="project-rename">Name</label>
-          <input
-            id="project-rename"
-            data-autofocus
-            bind:value={renameValue}
-            maxlength="100"
-            required
-            disabled={rename.busy}
-          />
-        </div>
-        {#if rename.error}<Callout tone="danger">{rename.error}</Callout>{/if}
+      <form class="dialog-form stack" onsubmit={submitRename}>
+        <InputField
+          label="Name"
+          data-autofocus
+          bind:value={renameValue}
+          maxlength={100}
+          required
+          disabled={rename.busy}
+        />
+        <FormErrorSummary message={rename.error} />
         <div class="form-actions">
-          <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
-          <button
-            class="button button-primary"
-            type="submit"
-            disabled={rename.busy || !renameValue.trim()}
-            aria-busy={rename.busy}
-          >
+          <Button onclick={close}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={rename.busy || !renameValue.trim()} aria-busy={rename.busy}>
             {rename.busy ? 'Saving…' : 'Save'}
-          </button>
+          </Button>
         </div>
       </form>
     {/snippet}
@@ -222,11 +217,6 @@
 
   .group > :global(.card) {
     margin-top: 0;
-  }
-
-  .dialog-form {
-    display: grid;
-    gap: var(--space);
   }
 
   .dialog-form .form-actions {

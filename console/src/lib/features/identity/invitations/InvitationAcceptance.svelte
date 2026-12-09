@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -125,14 +126,14 @@
       />
       <div class="page-actions">
         <a class="button button-primary" href={resolve('login')}> Go to sign in </a>
-        <button class="button button-secondary" type="button" onclick={checkPolicy}> Retry </button>
+        <Button onclick={checkPolicy}>Retry</Button>
       </div>
     </div>
   {:else if view === 'unavailable'}
     <div role="alert">
       <PageHeader title="Invitation verification unavailable" description={message} />
       <div class="page-actions">
-        <button class="button button-primary" type="button" onclick={checkPolicy}> Retry </button>
+        <Button variant="primary" onclick={checkPolicy}>Retry</Button>
       </div>
     </div>
   {:else if view === 'invalid' || view === 'expired'}
@@ -150,10 +151,8 @@
   {:else}
     <PageHeader title="Finish creating your account" description="The installation owner chose your email and role." />
 
-    <form novalidate onsubmit={submit}>
-      {#if message || accept.error}
-        <Callout tone="danger">{message || accept.error}</Callout>
-      {/if}
+    <form class="stack" novalidate onsubmit={submit}>
+      <FormErrorSummary message={message || accept.error} />
       <InputField
         label="Display name"
         error={errors.displayName}
@@ -182,16 +181,12 @@
         disabled={accept.busy}
       />
 
-      <button class="button button-primary" type="submit" disabled={accept.busy} aria-busy={accept.busy}>
+      <Button variant="primary" busy={accept.busy} type="submit">
         {accept.busy ? 'Creating account…' : 'Accept invitation'}
-      </button>
+      </Button>
     </form>
   {/if}
 </SetupFrame>
 
 <style>
-  form {
-    display: grid;
-    gap: var(--space);
-  }
 </style>
