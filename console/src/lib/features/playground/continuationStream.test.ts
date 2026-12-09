@@ -31,6 +31,10 @@ function frame(olp: Record<string, unknown>, choice?: Record<string, unknown>) {
   return JSON.stringify({ olp: { version: continuationVersion, ...olp }, choices: choice ? [choice] : [] });
 }
 
+function chunk(olp: Record<string, unknown>, choice?: Record<string, unknown>) {
+  return parseContinuationChunk(frame(olp, choice));
+}
+
 describe('handles and assistant parsing', () => {
   it('accepts canonical continuation handles and rejects malformed ones', () => {
     expect(isValidHandle(VALID_HANDLE)).toBe(true);
@@ -93,15 +97,13 @@ describe('readContinuationFrames SSE framing', () => {
 
   it('rejects missing [DONE], mid-event EOF, events after [DONE], and cancels reader on error', async () => {
     const one = frame({ ready: true, handle: VALID_HANDLE }, { delta: { content: 'hi' }, finish_reason: 'stop' });
-    await expect(readContinuationFrames(streamResponse([encode(`data: ${one}\n\n`)]))).rejects.toThrow(
-      'no terminal marker'
-    );
-
-    await expect(readContinuationFrames(streamResponse([encode(`data: ${one}`)]))).rejects.toThrow('ended mid-event');
-
-    await expect(readContinuationFrames(streamResponse([encode(`data: [DONE]\n\ndata: ${one}\n\n`)]))).rejects.toThrow(
-      'followed [DONE]'
-    );
+    for (const [body, error] of [
+      [`data: ${one}\n\n`, 'no terminal marker'],
+      [`data: ${one}`, 'ended mid-event'],
+      [`data: [DONE]\n\ndata: ${one}\n\n`, 'followed [DONE]']
+    ] as const) {
+      await expect(readContinuationFrames(streamResponse([encode(body)]))).rejects.toThrow(error);
+    }
 
     await expect(readContinuationFrames(new Response(null))).rejects.toThrow('stream is unavailable');
 
@@ -127,27 +129,23 @@ describe('readContinuationFrames SSE framing', () => {
 describe('assembleContinuation', () => {
   it('assembles interleaved tool call deltas, observations, and latest native usage', () => {
     const frames = [
-      parseContinuationChunk(
-        frame(
-          {
-            observation: { index: 0, type: 'thinking', phase: 'delta', text: 'plan' },
-            native_usage: { input_tokens: 10 }
-          },
-          {
-            delta: {
-              tool_calls: [
-                { index: 1, id: 'call_2', type: 'function', function: { name: 'second', arguments: '{"b":' } },
-                { index: 0, id: 'call_1', type: 'function', function: { name: 'first', arguments: '{"a":1}' } }
-              ]
-            }
+      chunk(
+        {
+          observation: { index: 0, type: 'thinking', phase: 'delta', text: 'plan' },
+          native_usage: { input_tokens: 10 }
+        },
+        {
+          delta: {
+            tool_calls: [
+              { index: 1, id: 'call_2', type: 'function', function: { name: 'second', arguments: '{"b":' } },
+              { index: 0, id: 'call_1', type: 'function', function: { name: 'first', arguments: '{"a":1}' } }
+            ]
           }
-        )
+        }
       ),
-      parseContinuationChunk(
-        frame(
-          { ready: true, handle: VALID_HANDLE, native_usage: { input_tokens: 10, output_tokens: 5 } },
-          { delta: { tool_calls: [{ index: 1, function: { arguments: '2}' } }] }, finish_reason: 'tool_calls' }
-        )
+      chunk(
+        { ready: true, handle: VALID_HANDLE, native_usage: { input_tokens: 10, output_tokens: 5 } },
+        { delta: { tool_calls: [{ index: 1, function: { arguments: '2}' } }] }, finish_reason: 'tool_calls' }
       )
     ];
 
@@ -163,18 +161,16 @@ describe('assembleContinuation', () => {
   });
 
   it('rejects tool/finish mismatches, non-contiguous tool indices, observations after terminal, and missing ready terminal', () => {
-    expect(() =>
-      assembleContinuation([
-        parseContinuationChunk(
-          frame({ ready: true, handle: VALID_HANDLE }, { delta: { content: 'no tools' }, finish_reason: 'tool_calls' })
-        )
-      ])
-    ).toThrow('Tool terminal does not match');
-
-    expect(() =>
-      assembleContinuation([
-        parseContinuationChunk(
-          frame(
+    const cases = [
+      {
+        frames: [
+          chunk({ ready: true, handle: VALID_HANDLE }, { delta: { content: 'no tools' }, finish_reason: 'tool_calls' })
+        ],
+        error: 'Tool terminal does not match'
+      },
+      {
+        frames: [
+          chunk(
             { ready: true, handle: VALID_HANDLE },
             {
               delta: {
@@ -183,29 +179,23 @@ describe('assembleContinuation', () => {
               finish_reason: 'tool_calls'
             }
           )
-        )
-      ])
-    ).toThrow('Incomplete or reordered tool call.');
+        ],
+        error: 'Incomplete or reordered tool call.'
+      },
+      {
+        frames: [
+          chunk({ ready: true, handle: VALID_HANDLE }, { delta: { content: 'done' }, finish_reason: 'stop' }),
+          chunk({ observation: { index: 0, type: 'text', phase: 'end', text: 'late' } })
+        ],
+        error: 'Observation followed terminal delivery.'
+      },
+      {
+        frames: [chunk({ ready: false, handle: VALID_HANDLE }, { delta: { content: 'done' }, finish_reason: 'stop' })],
+        error: 'no committed continuation'
+      },
+      { frames: [chunk({}, { delta: { content: 'partial' } })], error: 'ended before a ready continuation' }
+    ];
 
-    expect(() =>
-      assembleContinuation([
-        parseContinuationChunk(
-          frame({ ready: true, handle: VALID_HANDLE }, { delta: { content: 'done' }, finish_reason: 'stop' })
-        ),
-        parseContinuationChunk(frame({ observation: { index: 0, type: 'text', phase: 'end', text: 'late' } }))
-      ])
-    ).toThrow('Observation followed terminal delivery.');
-
-    expect(() =>
-      assembleContinuation([
-        parseContinuationChunk(
-          frame({ ready: false, handle: VALID_HANDLE }, { delta: { content: 'done' }, finish_reason: 'stop' })
-        )
-      ])
-    ).toThrow('no committed continuation');
-
-    expect(() => assembleContinuation([parseContinuationChunk(frame({}, { delta: { content: 'partial' } }))])).toThrow(
-      'ended before a ready continuation'
-    );
+    for (const { frames, error } of cases) expect(() => assembleContinuation(frames)).toThrow(error);
   });
 });

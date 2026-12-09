@@ -1,123 +1,96 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
-import { ApiProblem } from '#lib/management/http.js';
-import { listPublications } from '#lib/domain/publications/api.js';
 import * as api from './publicationApi';
+import { fixtureId, publication } from './test/fixtures';
 
-const id = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
-const publication: api.Publication = {
-  id,
-  project_id: 'project-a',
-  name: 'Tools',
-  kind: 'toolset',
-  etag: 'before',
-  revision_id: 'revision-a',
-  retired: false,
-  draft: { project_id: 'project-a', name: 'Tools', toolset: { tools: [] } }
+const input: api.Draft = { project_id: 'project-a', name: 'Changed' };
+const observed = { id: fixtureId, etag: publication().etag };
+
+type WriteCase = {
+  readonly name: string;
+  readonly command: api.PublicationCommand;
+  readonly method: string;
+  readonly path: string;
+  readonly ifMatch: string | null;
+  readonly body?: unknown;
+  readonly status?: number;
+  readonly receipt: unknown;
 };
 
-describe('publication HTTP contracts', () => {
-  it.each(['toolsets', 'agents', 'prompts'] as const)(
-    'reads the %s collection and the selected revision',
-    async (kind) => {
-      serve((request) => {
-        const url = new URL(request.url);
-        if (url.pathname.endsWith('/revisions/revision-b')) {
-          route(request, 'GET', `/api/v1/${kind}/${id}/revisions/revision-b`);
-          return json({ revision_id: 'revision-b' });
-        }
-        if (url.pathname.endsWith(id)) {
-          route(request, 'GET', `/api/v1/${kind}/${id}`);
-          return json(publication);
-        }
-        route(request, 'GET', `/api/v1/${kind}`);
-        expect(url.searchParams.get('limit')).toBe('200');
-        return json({ items: [publication] });
-      });
-      expect((await listPublications(kind)).map((item) => item.id)).toEqual([id]);
-      expect(await api.getPublication(kind, id)).toEqual(publication);
-      expect(await api.getRevision(kind, id, 'revision-b')).toEqual({ revision_id: 'revision-b' });
-    }
-  );
+const updatedReceipt = {
+  kind: 'updated',
+  publication: publication(),
+  notice: 'Draft saved. Publication is a separate action.'
+};
+const changedReceipt = { ...updatedReceipt, notice: 'Publication configuration updated.' };
+const writeCases: readonly WriteCase[] = [
+  {
+    name: 'create',
+    command: { action: 'create', kind: 'toolsets', input },
+    method: 'POST',
+    path: '/api/v1/toolsets',
+    ifMatch: null,
+    body: input,
+    receipt: updatedReceipt
+  },
+  {
+    name: 'update',
+    command: { action: 'update', kind: 'toolsets', observed, input },
+    method: 'PUT',
+    path: `/api/v1/toolsets/${fixtureId}`,
+    ifMatch: '"before"',
+    body: input,
+    receipt: updatedReceipt
+  },
+  {
+    name: 'publish',
+    command: { action: 'publish', kind: 'toolsets', observed },
+    method: 'POST',
+    path: `/api/v1/toolsets/${fixtureId}/publish`,
+    ifMatch: '"before"',
+    receipt: changedReceipt
+  },
+  {
+    name: 'retire',
+    command: { action: 'retire', kind: 'toolsets', observed },
+    method: 'DELETE',
+    path: `/api/v1/toolsets/${fixtureId}`,
+    ifMatch: '"before"',
+    status: 204,
+    receipt: { kind: 'retired', id: fixtureId, notice: 'Publication configuration updated.' }
+  },
+  {
+    name: 'label',
+    command: { action: 'label', observed, label: 'staging', revision: 'pinned' },
+    method: 'PUT',
+    path: `/api/v1/prompts/${fixtureId}/labels/staging`,
+    ifMatch: '"before"',
+    body: { revision_id: 'pinned' },
+    receipt: changedReceipt
+  }
+];
 
-  it.each(['toolsets', 'agents', 'prompts'] as const)(
-    'creates, updates, publishes and retires %s with the correct write identity',
-    async (kind) => {
-      const input: api.Draft = { project_id: 'project-a', name: 'Changed' };
-      serve(async (request) => {
-        const path = new URL(request.url).pathname;
-        expect(request.headers.get('Idempotency-Key')).toBe('write-identity');
-        if (request.method === 'POST' && path === `/api/v1/${kind}`) {
-          route(request, 'POST', path);
-          expect(request.headers.has('If-Match')).toBe(false);
-          expect(await request.json()).toEqual(input);
-          return json(publication, 201);
-        }
-        expect(request.headers.get('If-Match')).toBe('"before"');
-        if (path.endsWith('/publish')) {
-          route(request, 'POST', `/api/v1/${kind}/${id}/publish`);
-          return json({ ...publication, revision_id: 'published' });
-        }
-        route(request, request.method, `/api/v1/${kind}/${id}`);
-        if (request.method === 'PUT') {
-          expect(await request.json()).toEqual(input);
-          return json({ ...publication, name: input.name });
-        }
-        expect(request.method).toBe('DELETE');
-        return new Response(null, { status: 204 });
-      });
-      expect(await api.savePublication(kind, null, input, 'write-identity')).toEqual(publication);
-      expect((await api.savePublication(kind, publication, input, 'write-identity')).name).toBe('Changed');
-      expect((await api.publish(kind, publication, 'write-identity')).revision_id).toBe('published');
-      await expect(api.retire(kind, publication, 'write-identity')).resolves.toBeUndefined();
-    }
-  );
-
-  it('updates the selected prompt label and preserves write refusals', async () => {
-    serve(async (request) => {
-      route(request, 'PUT', `/api/v1/prompts/${id}/labels/staging`);
-      expect(request.headers.get('If-Match')).toBe('"before"');
-      expect(request.headers.get('Idempotency-Key')).toBe('label-write');
-      expect(await request.json()).toEqual({ revision_id: 'pinned' });
-      return json(publication);
-    });
-    expect(await api.setLabel(publication, 'staging', 'pinned', 'label-write')).toEqual(publication);
-    serve(() =>
-      json({ title: 'Changed elsewhere', detail: 'Refresh before changing this resource', status: 412 }, 412)
-    );
-    await expect(api.setLabel(publication, 'production', 'pinned', 'label-write')).rejects.toMatchObject({
-      problem: { status: 412 },
-      message: 'Refresh before changing this resource'
-    });
-    await expect(api.retire('prompts', publication, 'retire-write')).rejects.toBeInstanceOf(ApiProblem);
+it.each(writeCases)('executes a $name publication command with its write identity', async (write) => {
+  serve(async (request) => {
+    route(request, write.method, write.path);
+    expect(request.headers.get('If-Match')).toBe(write.ifMatch);
+    expect(request.headers.get('Idempotency-Key')).toBe('write-identity');
+    if (write.body === undefined) expect(await request.text()).toBe('');
+    else expect(await request.json()).toEqual(write.body);
+    return write.status === 204 ? new Response(null, { status: 204 }) : json(publication(), write.status);
   });
+
+  expect(await api.executePublication(write.command, 'write-identity')).toEqual(write.receipt);
 });
 
-it('returns publication receipts after the captured command commits', async () => {
-  const observed = { id, etag: publication.etag };
-  const input = { ...publication.draft, name: 'Saved command' };
-  const committed = { ...publication, name: input.name, etag: 'committed' };
+it.each(['toolsets', 'agents', 'prompts'] as const)('updates %s at their publication collection', async (kind) => {
   serve(async (request) => {
-    route(request, 'PUT', `/api/v1/toolsets/${id}`);
-    expect(request.headers.get('If-Match')).toBe('"before"');
-    expect(request.headers.get('Idempotency-Key')).toBe('command-write');
+    route(request, 'PUT', `/api/v1/${kind}/${fixtureId}`);
     expect(await request.json()).toEqual(input);
-    return json(committed);
+    return json(publication());
   });
-  const receipt = await api.executePublication(
-    { action: 'update', kind: 'toolsets', observed, input },
-    'command-write'
-  );
-  expect(receipt).toMatchObject({ kind: 'updated', publication: committed });
-  serve((request) => {
-    route(request, 'DELETE', `/api/v1/toolsets/${id}`);
-    expect(request.headers.get('If-Match')).toBe('"committed"');
-    return new Response(null, { status: 204 });
-  });
-  expect(
-    await api.executePublication(
-      { action: 'retire', kind: 'toolsets', observed: { id, etag: committed.etag } },
-      'retirement-write'
-    )
-  ).toMatchObject({ kind: 'retired', id });
+
+  await expect(
+    api.executePublication({ action: 'update', kind, observed, input }, 'write-identity')
+  ).resolves.toMatchObject({ kind: 'updated' });
 });

@@ -1,6 +1,6 @@
 import { onlineManager, type QueryClient } from '@tanstack/svelte-query';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, submitForm } from '#test/mount.js';
 import DelegationsPage from './DelegationsPage.svelte';
@@ -94,11 +94,12 @@ function openList({ path, row, mount }: (typeof lists)[number]) {
   const pageResponse = (cursor: string | null) =>
     json({ items: [row(`item-${cursor ?? '1'}`)], next_cursor: String(Number(cursor ?? '1') + 1) });
   const respond = vi.fn((cursor: string | null): Response | Promise<Response> => pageResponse(cursor));
-  serve((request) => {
-    const url = new URL(request.url);
-    if (url.pathname === path) return respond(url.searchParams.get('cursor'));
-    return json(url.pathname === '/api/v1/agent-runs/run' ? { ...owned, steps: [], approvals: [] } : { items: [] });
-  });
+  serve(
+    routes({
+      [`GET ${path}`]: (request) => respond(new URL(request.url).searchParams.get('cursor')),
+      'GET /api/v1/agent-runs/run': { ...owned, steps: [], approvals: [] }
+    })
+  );
   const { target } = mount();
   const shows = (text: string) => eventually(() => expect(target.textContent).toContain(text));
   const next = async (item: string) => {

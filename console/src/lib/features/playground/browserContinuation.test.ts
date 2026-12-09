@@ -201,6 +201,17 @@ describe('follow-up and recovery', () => {
     },
     choices: [{ message: assistant, finish_reason: 'stop' }]
   };
+  const committedTurn = (request: NativeObject, overrides: Record<string, unknown> = {}) => ({
+    submission,
+    handle,
+    request,
+    assistant,
+    observations: [{ index: 0, type: 'text', phase: 'end' }],
+    finish: 'stop',
+    nativeUsageRaw: '{"output_tokens":12}',
+    ...overrides
+  });
+
   const recovery = {
     version: continuationVersion,
     state: 'ready',
@@ -216,15 +227,7 @@ describe('follow-up and recovery', () => {
 
     const turn = await unaryTurn('olp_test', request, submission, handle, signal);
 
-    expect(turn).toEqual({
-      submission,
-      handle,
-      request,
-      assistant,
-      observations: [{ index: 0, type: 'text', phase: 'end' }],
-      finish: 'stop',
-      nativeUsageRaw: '{"output_tokens":12}'
-    });
+    expect(turn).toEqual(committedTurn(request));
     const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
     expect(path).toBe('/v1/chat/completions');
     expect(options?.method).toBe('POST');
@@ -241,15 +244,7 @@ describe('follow-up and recovery', () => {
 
     const turn = await recoverTurn('olp_test', submission, request);
 
-    expect(turn).toEqual({
-      submission,
-      handle,
-      request,
-      assistant,
-      observations: [{ index: 0, type: 'text', phase: 'end' }],
-      finish: 'stop',
-      nativeUsageRaw: '{"output_tokens":12}'
-    });
+    expect(turn).toEqual(committedTurn(request));
     const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
     expect(path).toBe(`/v1/continuation-submissions/${submission}`);
     expect(options?.method).toBe('GET');
@@ -273,15 +268,9 @@ describe('follow-up and recovery', () => {
     };
     vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response(JSON.stringify(streamed)));
 
-    await expect(recoverTurn('olp_test', submission, request)).resolves.toEqual({
-      submission,
-      handle,
-      request,
-      assistant,
-      observations: [],
-      finish: 'stop',
-      nativeUsageRaw: undefined
-    });
+    await expect(recoverTurn('olp_test', submission, request)).resolves.toEqual(
+      committedTurn(request, { observations: [], nativeUsageRaw: undefined })
+    );
   });
 
   it.each([

@@ -1,6 +1,5 @@
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { mount, unmount } from 'svelte';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { describe, expect, it, vi } from 'vitest';
+import { json, problem, route, routes, serve } from '#lib/session/test/transport.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
@@ -10,68 +9,23 @@ import NotificationDestinationTest from './NotificationDestinationTest.svelte';
 import NotificationRules from './NotificationRules.svelte';
 import NotificationsPanel from './NotificationsPanel.svelte';
 import RuleSilenceEditor from './RuleSilenceEditor.svelte';
-import type { NotificationDelivery, NotificationDestination, NotificationRule } from './api';
+import { notificationDelivery, notificationDestination, notificationRule } from './test/fixtures';
 
-const destination: NotificationDestination = {
-  id: 'destination-id',
-  name: 'Alerts',
-  url: 'https://example.test/alerts',
-  type: 'webhook',
-  configuration: {},
-  secret_configured: false,
-  enabled: true,
-  etag: '018f1234-5678-7abc-8def-0123456789ab',
-  project_id: null,
-  project_name: null,
-  created_at: '2020-01-01T00:00:00Z',
-  updated_at: '2020-01-01T00:00:00Z',
-  created_by: 'user-id',
-  created_by_email: 'user@example.test'
-};
-const rule: NotificationRule = {
-  id: 'rule-id',
-  name: 'Monitor',
-  event: 'worker.stale',
-  destination_id: destination.id,
-  destination_name: destination.name,
-  configuration: {},
-  enabled: true,
-  etag: '018f1234-5678-7abc-8def-0123456789ac',
-  project_id: null,
-  project_name: null,
-  silence: null,
-  subject_id: null,
-  subject_kind: null,
-  subject_name: null,
-  threshold_percent: null,
-  window_kind: null,
-  created_at: destination.created_at,
-  updated_at: destination.updated_at,
-  created_by: destination.created_by,
-  created_by_email: destination.created_by_email
-};
-const delivery: NotificationDelivery = {
-  id: 'delivery-id',
-  rule_id: rule.id,
-  rule_name: rule.name,
-  event: rule.event,
-  status: 'pending',
-  attempts: 0,
-  created_at: rule.created_at,
-  accrued: null,
-  credential_version: null,
-  credential_version_id: null,
-  currency: null,
-  delivered_at: null,
-  last_attempt_at: null,
-  last_error_code: null,
-  limit: null,
-  project_id: null,
-  provider_id: null,
-  provider_name: null,
-  threshold_percent: null,
-  window_id: null
-};
+const destination = notificationDestination();
+const rule = notificationRule();
+const delivery = notificationDelivery();
+
+function validationProblem(field: string, message: string) {
+  return json(
+    {
+      title: 'Validation failed',
+      status: 422,
+      detail: message,
+      errors: { [field]: [{ code: 'validation_failed', message }] }
+    },
+    422
+  );
+}
 
 function renderDeliveries() {
   const { target } = mountWithState(NotificationDeliveries, undefined, {
@@ -83,26 +37,21 @@ function renderDeliveries() {
 describe('saved destination test', () => {
   it('checks and retries an unanswered action without starting a new test', async () => {
     const send = vi
-      .fn<(path: string) => Response>()
+      .fn<(action: string) => Response>()
       .mockImplementationOnce(() => json({ status: 504 }, 504))
       .mockImplementationOnce(() => json({ id: 'test-id', status: 'unconfirmed', failure: 'timeout' }))
       .mockImplementationOnce(() => json({ id: 'new-test-id', status: 'delivered' }));
-    const read = vi.fn((path: string) => {
-      expect(path).toBe(send.mock.calls[0][0]);
-      return json({ status: 404 }, 404);
+    const read = vi.fn((action: string) => {
+      expect(action).toBe(send.mock.calls[0][0]);
+      return problem(404, 'Missing test');
     });
-    serve((request) => {
-      const { pathname } = new URL(request.url);
-      expect(pathname).toMatch(/^\/api\/v1\/notifications\/destinations\/destination-id\/tests\/[a-f0-9-]+$/);
-      return request.method === 'POST' ? send(pathname) : read(pathname);
-    });
-    const target = document.createElement('div');
-    document.body.append(target);
-    const component = mount(NotificationDestinationTest, { target, props: { destination } });
-    onTestFinished(async () => {
-      await unmount(component);
-      target.remove();
-    });
+    serve(
+      routes({
+        'POST /api/v1/notifications/destinations/destination-id/tests/*': (_request, [action]) => send(action),
+        'GET /api/v1/notifications/destinations/destination-id/tests/*': (_request, [action]) => read(action)
+      })
+    );
+    const { target } = mountWithState(NotificationDestinationTest, { destination }, { attach: true });
     const click = async (label: string, inDialog = true) => {
       const button = await eventually(() => {
         const scope = inDialog ? target.querySelector('dialog') : target;
@@ -142,16 +91,7 @@ describe('rule silence', () => {
     serve(
       (request) => {
         writes(request);
-        const message = 'End must be after the start and in the future.';
-        return json(
-          {
-            title: 'Validation failed',
-            status: 422,
-            detail: message,
-            errors: { silence: [{ code: 'validation_failed', message }] }
-          },
-          422
-        );
+        return validationProblem('silence', 'End must be after the start and in the future.');
       },
       ['settings']
     );
@@ -185,16 +125,6 @@ describe('saved row edits', () => {
   const props = { canManage: true, installationWide: true, canDelete: false };
   const input = (target: ParentNode, label: string) =>
     target.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
-  const refusal = (field: string, message: string) =>
-    json(
-      {
-        title: 'Validation failed',
-        status: 422,
-        detail: message,
-        errors: { [field]: [{ code: 'validation_failed', message }] }
-      },
-      422
-    );
   const edit = async (target: ParentNode) => {
     const button = await eventually(() => {
       const found = findButton(target, 'Edit');
@@ -206,7 +136,7 @@ describe('saved row edits', () => {
   };
 
   it('shows the budget threshold before and during an inline edit', async () => {
-    const thresholdRule: NotificationRule = {
+    const thresholdRule = {
       ...rule,
       event: 'budget.threshold',
       subject_id: 'key-id',
@@ -215,10 +145,10 @@ describe('saved row edits', () => {
       threshold_percent: 75
     };
     serve(
-      (request) => {
-        const { pathname } = new URL(request.url);
-        return json({ items: pathname.endsWith('/notifications/rules') ? [thresholdRule] : [destination] });
-      },
+      routes({
+        'GET /api/v1/notifications/rules': { items: [thresholdRule] },
+        'GET /api/v1/notifications/destinations': { items: [destination] }
+      }),
       ['read', 'keys', 'settings']
     );
     const { target } = mountWithState(NotificationRules, props);
@@ -229,33 +159,26 @@ describe('saved row edits', () => {
 
   it('reports a refused rule edit at the inputs that hold it', async () => {
     const writes = vi.fn<(request: Request) => void>();
+    const errorRateRule = {
+      ...rule,
+      event: 'provider.error_rate',
+      configuration: {
+        threshold: 0.5,
+        recovery_threshold: 0.2,
+        window_seconds: 300,
+        minimum_samples: 10,
+        cooldown_seconds: 600
+      }
+    };
     serve(
-      (request) => {
-        const { pathname } = new URL(request.url);
-        if (request.method === 'PATCH') {
+      routes({
+        'PATCH /api/v1/notifications/rules/rule-id': (request) => {
           writes(request);
-          return refusal('name', 'A rule with this name already exists.');
-        }
-        return json({
-          items: pathname.endsWith('/notifications/rules')
-            ? [
-                {
-                  ...rule,
-                  event: 'provider.error_rate',
-                  configuration: {
-                    threshold: 0.5,
-                    recovery_threshold: 0.2,
-                    window_seconds: 300,
-                    minimum_samples: 10,
-                    cooldown_seconds: 600
-                  }
-                }
-              ]
-            : pathname.endsWith('/notifications/destinations')
-              ? [destination]
-              : []
-        });
-      },
+          return validationProblem('name', 'A rule with this name already exists.');
+        },
+        'GET /api/v1/notifications/rules': { items: [errorRateRule] },
+        'GET /api/v1/notifications/destinations': { items: [destination] }
+      }),
       ['read', 'keys', 'settings']
     );
     const { target } = mountWithState(NotificationRules, props, { attach: true });
@@ -284,13 +207,13 @@ describe('saved row edits', () => {
   it('reports a refused destination edit at the inputs that hold it', async () => {
     const writes = vi.fn<(request: Request) => void>();
     serve(
-      (request) => {
-        if (request.method === 'PATCH') {
+      routes({
+        'PATCH /api/v1/notifications/destinations/destination-id': (request) => {
           writes(request);
-          return refusal('url', 'Use a public HTTPS address.');
-        }
-        return json({ items: [{ ...destination, type: 'email' }] });
-      },
+          return validationProblem('url', 'Use a public HTTPS address.');
+        },
+        'GET /api/v1/notifications/destinations': { items: [{ ...destination, type: 'email' }] }
+      }),
       ['read', 'keys', 'settings']
     );
     const { target } = mountWithState(NotificationDestinations, props, { attach: true });
@@ -405,15 +328,13 @@ describe.each([
 ] as const)('notification $view actions', ({ view, deletion }) => {
   it.each(['assigned', 'global'] as const)('honors %s access', async (scope) => {
     const installation = scope === 'global';
-    const projectDestination: NotificationDestination = {
-      ...destination,
+    const projectDestination = notificationDestination({
       id: 'project-destination',
       name: 'Project alerts',
       project_id: 'project-id',
       project_name: 'Project'
-    };
-    const projectRule: NotificationRule = {
-      ...rule,
+    });
+    const projectRule = notificationRule({
       id: 'project-rule',
       name: 'Project monitor',
       event: 'key.expiring',
@@ -421,8 +342,15 @@ describe.each([
       destination_name: projectDestination.name,
       project_id: projectDestination.project_id,
       project_name: projectDestination.project_name
-    };
+    });
     const toggle = Promise.withResolvers<Response>();
+    serve(
+      routes({
+        'PATCH /api/v1/notifications/*/*': () => toggle.promise,
+        'GET /api/v1/notifications/destinations': { items: [destination, projectDestination] },
+        'GET /api/v1/notifications/rules': { items: [rule, projectRule] }
+      })
+    );
     authLifecycle.establishSession({
       user: {
         id: 'user-id',
@@ -433,17 +361,6 @@ describe.each([
         operations: installation ? ['read', 'keys', 'settings'] : ['read', 'keys']
       },
       csrf_token: 'fixture-csrf'
-    });
-    vi.stubGlobal('fetch', (request: Request) => {
-      if (request.method === 'PATCH') return toggle.promise;
-      switch (new URL(request.url).pathname) {
-        case '/api/v1/notifications/destinations':
-          return json({ items: [destination, projectDestination] });
-        case '/api/v1/notifications/rules':
-          return json({ items: [rule, projectRule] });
-        default:
-          return json({ items: [] });
-      }
     });
     const { target } = mountWithState(NotificationsPanel, { view }, { attach: true });
     const rowButtons = (name: string) => {

@@ -12,94 +12,68 @@ import {
   createNotificationDestination,
   createNotificationRule,
   updateNotificationDestination,
-  updateNotificationRule,
-  type NotificationDestination,
-  type NotificationRule
+  updateNotificationRule
 } from './api';
+import { notificationDestination, notificationRule } from './test/fixtures';
 
-const destination: NotificationDestination = {
-  id: 'destination-id',
-  name: 'Alerts',
-  url: 'https://example.test/alerts',
-  type: 'webhook',
-  configuration: {},
-  secret_configured: false,
-  enabled: true,
-  etag: '018f1234-5678-7abc-8def-0123456789ab',
-  project_id: null,
-  project_name: null,
-  created_at: '2020-01-01T00:00:00Z',
-  updated_at: '2020-01-01T00:00:00Z',
-  created_by: 'user-id',
-  created_by_email: 'user@example.test'
-};
-const rule: NotificationRule = {
-  id: 'rule-id',
-  name: 'Monitor',
-  event: 'worker.stale',
-  destination_id: destination.id,
-  destination_name: destination.name,
-  configuration: {},
-  enabled: true,
-  etag: '018f1234-5678-7abc-8def-0123456789ac',
-  project_id: null,
-  project_name: null,
-  silence: null,
-  subject_id: null,
-  subject_kind: null,
-  subject_name: null,
-  threshold_percent: null,
-  window_kind: null,
-  created_at: destination.created_at,
-  updated_at: destination.updated_at,
-  created_by: destination.created_by,
-  created_by_email: destination.created_by_email
-};
+const destination = notificationDestination();
+const rule = notificationRule();
 
 describe('notification API', () => {
-  it('creates a destination and rule with their idempotency keys', async () => {
-    const destinationInput = { name: destination.name, url: destination.url };
-    const ruleInput = { name: rule.name, event: rule.event, destination_id: destination.id };
-    serve(async (request) => {
-      const path = new URL(request.url).pathname;
-      route(request, 'POST', path);
-      if (path.endsWith('/destinations')) {
-        expect(request.headers.get('Idempotency-Key')).toBe('destination-request');
-        expect(await request.json()).toEqual(destinationInput);
-        return json(destination);
-      }
-      expect(path).toBe('/api/v1/notifications/rules');
-      expect(request.headers.get('Idempotency-Key')).toBe('rule-request');
-      expect(await request.json()).toEqual(ruleInput);
-      return json(rule);
-    });
-
-    expect(await createNotificationDestination(destinationInput, 'destination-request')).toEqual(destination);
-    expect(await createNotificationRule(ruleInput, 'rule-request')).toEqual(rule);
-  });
+  const destinationInput = { name: destination.name, url: destination.url };
+  const ruleInput = { name: rule.name, event: rule.event, destination_id: destination.id };
 
   it.each([
-    {
-      path: `/api/v1/notifications/destinations/${destination.id}`,
-      etag: destination.etag,
-      updated: { ...destination, enabled: false },
-      update: () => updateNotificationDestination(destination, { enabled: false })
-    },
-    {
-      path: `/api/v1/notifications/rules/${rule.id}`,
-      etag: rule.etag,
-      updated: { ...rule, enabled: false },
-      update: () => updateNotificationRule(rule, { enabled: false })
-    }
-  ])('updates $path with the quoted JSON revision', async ({ path, etag, updated, update }) => {
+    [
+      'destination creation',
+      'POST',
+      '/api/v1/notifications/destinations',
+      'destination-request',
+      null,
+      destinationInput,
+      destination,
+      () => createNotificationDestination(destinationInput, 'destination-request')
+    ],
+    [
+      'rule creation',
+      'POST',
+      '/api/v1/notifications/rules',
+      'rule-request',
+      null,
+      ruleInput,
+      rule,
+      () => createNotificationRule(ruleInput, 'rule-request')
+    ],
+    [
+      'destination update',
+      'PATCH',
+      `/api/v1/notifications/destinations/${destination.id}`,
+      null,
+      destination.etag,
+      { enabled: false },
+      { ...destination, enabled: false },
+      () => updateNotificationDestination(destination, { enabled: false })
+    ],
+    [
+      'rule update',
+      'PATCH',
+      `/api/v1/notifications/rules/${rule.id}`,
+      null,
+      rule.etag,
+      { enabled: false },
+      { ...rule, enabled: false },
+      () => updateNotificationRule(rule, { enabled: false })
+    ]
+  ] as const)('sends %s with its write identity', async (_name, method, path, idempotency, etag, body, reply, run) => {
     serve(async (request) => {
-      route(request, 'PATCH', path);
-      expect(request.headers.get('If-Match')).toBe(`"${etag}"`);
-      expect(await request.json()).toEqual({ enabled: false });
-      return json(updated);
+      route(request, method, path);
+      expect(request.headers.get('Idempotency-Key')).toBe(idempotency);
+      expect(request.headers.get('If-Match')).toBe(etag === null ? null : `"${etag}"`);
+      expect(await request.json()).toEqual(body);
+      return json(reply);
     });
 
-    expect(await update()).toEqual(updated);
+    expect(await run()).toEqual(reply);
   });
 });
 
@@ -128,24 +102,17 @@ describe('notification draft requests', () => {
     expect(replacement.kind).toBe('valid');
     if (replacement.kind !== 'valid') return;
     await updateNotificationDestination(email, updateDestinationInput(draft, replacement.change));
+    const configuration = {
+      from: 'sender@example.test',
+      to: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
+      subject_prefix: 'alerts'
+    };
     expect(requests).toEqual([
+      { name: destination.name, url: destination.url, configuration },
       {
         name: destination.name,
         url: destination.url,
-        configuration: {
-          from: 'sender@example.test',
-          to: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
-          subject_prefix: 'alerts'
-        }
-      },
-      {
-        name: destination.name,
-        url: destination.url,
-        configuration: {
-          from: 'sender@example.test',
-          to: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
-          subject_prefix: 'alerts'
-        },
+        configuration,
         secret: { username: 'mail-user', password: 'secret' }
       }
     ]);

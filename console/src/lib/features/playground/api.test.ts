@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
+import { playgroundResponse } from './test/fixtures';
 import {
   inspectRouting,
   runPlayground,
@@ -22,14 +23,7 @@ function createStreamHandlers() {
 
 describe('playground requests', () => {
   it('disables caching and returns the playground response', async () => {
-    const response = {
-      id: 'result',
-      model: 'route-a',
-      output_text: 'Hello back',
-      latency_ms: 1,
-      routing: [],
-      tool_calls: []
-    };
+    const response = playgroundResponse('Hello back', { id: 'result' });
     serve(async (received) => {
       route(received, 'POST', '/api/v1/playground');
       expect(received.cache).toBe('no-store');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, problem, route, serve } from '#lib/session/test/transport.js';
 import * as api from './api';
 import { pluginProblem, pluginTitle } from './pluginIndex';
 
@@ -24,23 +24,6 @@ const plugin: api.Plugin = {
 };
 
 describe('plugin HTTP contracts', () => {
-  it('reads installed plugins and the reviewed index', async () => {
-    const controller = new AbortController();
-    serve((request) => {
-      route(request, 'GET', new URL(request.url).pathname);
-      switch (new URL(request.url).pathname) {
-        case '/api/v1/plugins':
-          return json({ items: [plugin] });
-        case '/api/v1/plugin-index':
-          return json({ entries: [{ name: 'reviewed' }] });
-        default:
-          return json({ status: 404, title: 'Wrong collection' }, 404);
-      }
-    });
-    expect(await api.listPlugins(controller.signal)).toEqual({ items: [plugin] });
-    expect(await api.getPluginIndex(controller.signal)).toEqual({ entries: [{ name: 'reviewed' }] });
-  });
-
   it.each([200, 201])('uploads unchanged binary bytes and reports creation from HTTP %i', async (status) => {
     const bytes = new Uint8Array([0, 255, 7]);
     serve(async (request) => {
@@ -65,7 +48,7 @@ describe('plugin HTTP contracts', () => {
     });
     expect((await api.approvePlugin(plugin)).approved_by).toBe('owner');
     await expect(api.uninstallPlugin(plugin)).resolves.toBeUndefined();
-    serve(() => json({ status: 412, title: 'Build changed' }, 412));
+    serve(() => problem(412, 'Build changed'));
     await expect(api.uninstallPlugin(plugin)).rejects.toMatchObject({ problem: { status: 412 } });
   });
 

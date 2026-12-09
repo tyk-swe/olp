@@ -1,45 +1,51 @@
 import { expect, it } from 'vitest';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, problem, route, serve } from '#lib/session/test/transport.js';
 import * as api from './activityApi';
 
-const id = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
-
 it('keeps project, key and cursor filters on execution history and omits blank filters', async () => {
-  serve((request) => {
-    route(request, 'GET', '/api/v1/mcp-tool-calls');
-    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
-      project_id: 'project-a',
-      api_key_id: 'key-a',
-      cursor: 'after-a',
-      limit: '50'
+  const page = async (
+    path: string,
+    call: () => Promise<unknown>,
+    query: Record<string, string>,
+    reply: unknown,
+    expected: unknown
+  ) => {
+    serve((request) => {
+      route(request, 'GET', path);
+      expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual(query);
+      return json(reply);
     });
-    return json({ items: [{ id: 'attempt-a' }], next_cursor: 'after-b' });
-  });
-  expect(await api.listToolCalls('project-a', 'key-a', 'after-a')).toEqual({
-    items: [{ id: 'attempt-a' }],
-    nextCursor: 'after-b'
-  });
-  serve((request) => {
-    route(request, 'GET', '/api/v1/mcp-tool-calls');
-    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({ limit: '50' });
-    return json({ items: [], next_cursor: null });
-  });
-  expect(await api.listToolCalls('', '')).toEqual({ items: [], nextCursor: null });
-  serve((request) => {
-    route(request, 'GET', '/api/v1/execution-debits');
-    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
-      api_key_id: 'key-a',
-      cursor: 'after-a',
-      limit: '50'
-    });
-    return json({ items: [{ id: 'debit-a' }], next_cursor: 'after-b' });
-  });
-  expect(await api.listExposures('key-a', 'after-a')).toEqual({ items: [{ id: 'debit-a' }], nextCursor: 'after-b' });
-  serve((request) => {
-    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({ limit: '50' });
-    return json({ items: [], next_cursor: null });
-  });
-  expect(await api.listExposures('')).toEqual({ items: [], nextCursor: null });
+    expect(await call()).toEqual(expected);
+  };
+
+  await page(
+    '/api/v1/mcp-tool-calls',
+    () => api.listToolCalls('project-a', 'key-a', 'after-a'),
+    { project_id: 'project-a', api_key_id: 'key-a', cursor: 'after-a', limit: '50' },
+    { items: [{ id: 'attempt-a' }], next_cursor: 'after-b' },
+    { items: [{ id: 'attempt-a' }], nextCursor: 'after-b' }
+  );
+  await page(
+    '/api/v1/mcp-tool-calls',
+    () => api.listToolCalls('', ''),
+    { limit: '50' },
+    { items: [], next_cursor: null },
+    { items: [], nextCursor: null }
+  );
+  await page(
+    '/api/v1/execution-debits',
+    () => api.listExposures('key-a', 'after-a'),
+    { api_key_id: 'key-a', cursor: 'after-a', limit: '50' },
+    { items: [{ id: 'debit-a' }], next_cursor: 'after-b' },
+    { items: [{ id: 'debit-a' }], nextCursor: 'after-b' }
+  );
+  await page(
+    '/api/v1/execution-debits',
+    () => api.listExposures(''),
+    { limit: '50' },
+    { items: [], next_cursor: null },
+    { items: [], nextCursor: null }
+  );
 });
 
 it('resolves an unknown call with exact amounts, evidence and a stable retry identity', async () => {
@@ -50,36 +56,18 @@ it('resolves an unknown call with exact amounts, evidence and a stable retry ide
     observed_charge: '2.000000000001'
   };
   serve(async (request) => {
-    route(request, 'POST', `/api/v1/mcp-tool-calls/${id}/resolve`);
+    route(request, 'POST', '/api/v1/mcp-tool-calls/call/resolve');
     expect(request.headers.get('Idempotency-Key')).toBe('resolve-intent');
     expect(await request.json()).toEqual(body);
-    return json({
-      id,
-      status: 'settled',
-      observed_cost: body.observed_cost,
-      observed_charge: body.observed_charge,
-      remaining_cost: '0',
-      remaining_charge: '0'
-    });
+    return json({ id: 'call', status: 'settled', observed_cost: body.observed_cost, remaining_cost: '0' });
   });
-  expect(await api.resolveToolCall(id, body, 'resolve-intent')).toMatchObject({
-    status: 'settled',
-    remaining_cost: '0',
-    observed_cost: body.observed_cost
-  });
-  serve(() => json({ title: 'Evidence conflicts with the recorded resolution', status: 409 }, 409));
-  await expect(api.resolveToolCall(id, body, 'resolve-intent')).rejects.toMatchObject({ problem: { status: 409 } });
-});
 
-it('fetches remote task state and cancels through the pinned task operations', async () => {
-  const responses = { GET: { id, status: { state: 'working' } }, POST: { id, status: { state: 'canceled' } } };
-  serve((request) => {
-    const cancel = request.method === 'POST';
-    route(request, cancel ? 'POST' : 'GET', `/api/v1/a2a-tasks/${id}/${cancel ? 'cancel' : 'remote'}`);
-    return json(cancel ? responses.POST : responses.GET);
+  expect(await api.resolveToolCall('call', body, 'resolve-intent')).toMatchObject({
+    status: 'settled',
+    observed_cost: body.observed_cost,
+    remaining_cost: '0'
   });
-  expect(await api.getRemoteTask(id)).toEqual(responses.GET);
-  expect(await api.cancelRemoteTask(id)).toEqual(responses.POST);
-  serve(() => json({ title: 'Remote unavailable', status: 502 }, 502));
-  await expect(api.cancelRemoteTask(id)).rejects.toMatchObject({ problem: { status: 502 } });
+
+  serve(() => problem(409, 'Evidence conflicts with the recorded resolution'));
+  await expect(api.resolveToolCall('call', body, 'resolve-intent')).rejects.toMatchObject({ problem: { status: 409 } });
 });

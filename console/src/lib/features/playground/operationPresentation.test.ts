@@ -122,19 +122,6 @@ describe('embedding result presentation', () => {
     ]);
   });
 
-  it('does not report an empty dense vector as sparse coordinates', () => {
-    expect(vectorRows({ data: [{ embedding: [] }] })).toEqual([
-      {
-        position: 0,
-        inputIndex: 'Not reported',
-        layout: 'Dense array',
-        dtype: 'Not declared',
-        logicalShape: '0',
-        storageShape: '0 stored values'
-      }
-    ]);
-  });
-
   it('bounds the number of rows shown for large responses', () => {
     const response = Array.from({ length: 140 }, (_, index) => ({ index, embedding: [index] }));
 

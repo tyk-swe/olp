@@ -1,22 +1,23 @@
 import { expect, it, vi } from 'vitest';
 import { projectKeys } from '#lib/domain/projects/projectKeys.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
+import { findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import InvestigationNewPage from './InvestigationNewPage.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/activity') } }));
 
 it('only offers writable projects to an assigned operator', async () => {
   serve(
-    () =>
-      json({
+    routes({
+      'GET /api/v1/project-memberships': {
         items: [
           { id: 'writable', name: 'Writable project', role: 'manager' },
           { id: 'read-only', name: 'Read-only project', role: 'viewer' }
         ]
-      }),
+      }
+    }),
     ['read', 'configure']
   );
   authLifecycle.establishSession({
@@ -39,17 +40,16 @@ it('saves a draft for a cached project membership after a refresh fails', async 
   let failMemberships = false;
   const saved = vi.fn();
   serve(
-    async (request) => {
-      if (new URL(request.url).pathname === '/api/v1/project-memberships')
-        return failMemberships
-          ? json({ title: 'Memberships unavailable', status: 503 }, 503)
-          : json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
-      if (new URL(request.url).pathname === '/api/v1/investigations' && request.method === 'POST') {
+    routes({
+      'GET /api/v1/project-memberships': () =>
+        failMemberships
+          ? problem(503, 'Memberships unavailable')
+          : managerMembership['GET /api/v1/project-memberships'],
+      'POST /api/v1/investigations': async (request) => {
         saved(await request.json());
         return json({ id: 'new-investigation' });
       }
-      return json({ items: [] });
-    },
+    }),
     ['read', 'configure']
   );
   const { target, client } = mountWithState(
@@ -58,8 +58,8 @@ it('saves a draft for a cached project membership after a refresh fails', async 
     { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
   await eventually(() => expect(target.querySelector('select option[value="project"]')).not.toBeNull());
-  setFieldValue(target.querySelector<HTMLSelectElement>('select[name="project_id"]')!, 'project');
-  setFieldValue(target.querySelector<HTMLTextAreaElement>('[name="summary"]')!, 'Check a failed request');
+  setFieldValue(findControl(target, 'Project', HTMLSelectElement), 'project');
+  setFieldValue(findControl(target, 'Summary', HTMLTextAreaElement), 'Check a failed request');
   failMemberships = true;
   await client.refetchQueries({ queryKey: projectKeys.memberships });
   await eventually(() => expect(findButton(target, 'Retry memberships')).toBeDefined());
@@ -75,26 +75,23 @@ it('saves a draft for a cached project membership after a refresh fails', async 
 it('rejects inverted time and duration bounds before sending a request', async () => {
   const saved = vi.fn();
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/project-memberships')
-        return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
-      if (path === '/api/v1/investigations' && request.method === 'POST') {
+    routes({
+      ...managerMembership,
+      'POST /api/v1/investigations': () => {
         saved();
         return json({ id: 'new-investigation' });
       }
-      return json({ items: [] });
-    },
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(InvestigationNewPage, {}, { attach: true });
   await eventually(() => expect(target.querySelector('select option[value="project"]')).not.toBeNull());
-  setFieldValue(target.querySelector<HTMLSelectElement>('select[name="project_id"]')!, 'project');
-  setFieldValue(target.querySelector<HTMLInputElement>('input[name="from"]')!, '2026-05-02T12:00');
-  setFieldValue(target.querySelector<HTMLInputElement>('input[name="to"]')!, '2026-05-01T12:00');
-  setFieldValue(target.querySelector<HTMLInputElement>('input[name="min_duration_ms"]')!, '500');
-  setFieldValue(target.querySelector<HTMLInputElement>('input[name="max_duration_ms"]')!, '100');
-  setFieldValue(target.querySelector<HTMLTextAreaElement>('[name="summary"]')!, 'Summary');
+  setFieldValue(findControl(target, 'Project', HTMLSelectElement), 'project');
+  setFieldValue(findControl(target, 'From'), '2026-05-02T12:00');
+  setFieldValue(findControl(target, 'To'), '2026-05-01T12:00');
+  setFieldValue(findControl(target, 'Minimum duration (ms)'), '500');
+  setFieldValue(findControl(target, 'Maximum duration (ms)'), '100');
+  setFieldValue(findControl(target, 'Summary', HTMLTextAreaElement), 'Summary');
 
   submitForm(target);
 

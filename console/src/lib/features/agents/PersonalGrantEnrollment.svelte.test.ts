@@ -1,44 +1,25 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, managerMembership, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { MCPServer } from './serverApi';
+import { mcpServer } from './test/fixtures';
 import GrantsPage from './GrantsPage.svelte';
 import { PersonalGrantEnrollment } from './grantEnrollment.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
-const configuredServer: MCPServer = {
-  id: 'server',
-  project_id: 'project',
-  name: 'Original',
-  transport: 'streamable_http',
-  endpoint: 'https://tools.example.test/mcp',
-  enabled: true,
-  has_credential: false,
-  etag: 'before',
-  revision_id: 'revision',
-  revision: 1,
-  certified_at: '2026-01-01T00:00:00Z',
-  retired_at: null,
+const configuredServer: MCPServer = mcpServer({
   oauth: {
     client_id: 'client',
     audience: 'audience',
     scopes: ['read'],
     authorization_endpoint: 'https://auth.example.test/authorize',
     token_endpoint: 'https://auth.example.test/token'
-  },
-  delegation: null,
-  unit_price: null,
-  tool_prices: {},
-  calls_per_minute: 60,
-  max_concurrency: 8,
-  per_key_calls_per_minute: 60,
-  per_key_max_concurrency: 8,
-  catalog: { protocol_version: '2025-11-25', digest: 'fixture', tools: [] }
-};
+  }
+});
 
 function personalEnrollment() {
   return mountState(() => new PersonalGrantEnrollment()).value;
@@ -118,14 +99,13 @@ it('retires a pending authorization and its secrets when the principal changes',
 
 it('reports saved authorization settings and a claimed enrollment', async () => {
   serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/mcp-servers/server') return json(configuredServer);
-      if (path === '/api/v1/mcp-servers') return json({ items: [configuredServer] });
-      if (path === '/api/v1/mcp-grant-enrollments/claim')
-        return json({ enrollment: { id: 'grant' }, state: 'pending' });
-      return json({ items: [] });
-    },
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers/server': configuredServer,
+      'PUT /api/v1/mcp-servers/server': configuredServer,
+      'GET /api/v1/mcp-servers': { items: [configuredServer] },
+      'POST /api/v1/mcp-grant-enrollments/claim': { enrollment: { id: 'grant' }, state: 'pending' }
+    }),
     ['read', 'configure', 'keys', 'self']
   );
   const originalURL = window.location.href;
@@ -139,9 +119,9 @@ it('reports saved authorization settings and a claimed enrollment', async () => 
   if (!selection) return;
   setFieldValue(selection, configuredServer.id, 'change');
   await eventually(() => expect(button('Save authorization settings')).toBeDefined());
-  button('Save authorization settings')
-    ?.closest('form')
-    ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  const authorizationForm = button('Save authorization settings')?.closest('form');
+  if (!authorizationForm) throw new Error('Missing authorization form');
+  authorizationForm.requestSubmit();
   const reported = () => toasts.items.map((toast) => toast.message);
   await eventually(() => expect(reported()).toContain('Personal authorization configuration saved'));
   window.history.replaceState(null, '', '#grant.token');
@@ -171,12 +151,10 @@ it.each([
   async ({ button, link, invalidURL, validURL, authorization }) => {
     const attempts = vi.fn<() => string>().mockReturnValueOnce(invalidURL).mockReturnValue(validURL);
     serve(
-      (request) => {
-        const path = new URL(request.url).pathname;
-        if (path.endsWith('/claim')) return json({ enrollment: { id: 'grant' }, state: 'pending' });
-        if (path.endsWith('/authorize')) return json({ state: 'pending', ...authorization(attempts()) });
-        return json({ items: [] });
-      },
+      routes({
+        'POST /api/v1/mcp-grant-enrollments/claim': { enrollment: { id: 'grant' }, state: 'pending' },
+        'POST /api/v1/mcp-grant-enrollments/grant/authorize': () => ({ state: 'pending', ...authorization(attempts()) })
+      }),
       ['read', 'configure', 'keys', 'self']
     );
     const originalURL = window.location.href;

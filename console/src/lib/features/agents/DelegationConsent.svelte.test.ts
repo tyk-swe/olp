@@ -1,7 +1,7 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import DelegationConsent from './DelegationConsent.svelte';
 
 it('lets the user verify again after a linked consent grant expires', async () => {
@@ -10,53 +10,38 @@ it('lets the user verify again after a linked consent grant expires', async () =
   window.history.replaceState(null, '', '?reauthenticated=agent_delegation&resource_id=consumer');
   onTestFinished(() => window.history.replaceState(null, '', originalURL));
   serve(
-    async (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/profile') return json({ access_scope: 'global' });
-      if (pathname === '/api/v1/api-keys')
-        return json({
-          items: [
-            { id: 'consumer', project_id: 'project', name: 'Consumer key', scopes: ['delegate'] },
-            { id: 'agent', project_id: 'project', name: 'Worker', scopes: [], workload_issuer_id: 'issuer' }
-          ]
-        });
-      if (pathname === '/api/v1/delegation-options')
-        return json({ agents: [{ id: 'agent', allowed_routes: ['example-route'] }] });
-      if (pathname === '/api/v1/profile/reauthenticate') {
-        writes(pathname, await request.json());
-        return new Response(null, { status: 204 });
-      }
-      if (pathname === '/api/v1/delegation-consents') {
-        writes(pathname, await request.json());
+    routes({
+      'GET /api/v1/profile': { access_scope: 'global' },
+      'GET /api/v1/api-keys': {
+        items: [
+          { id: 'consumer', project_id: 'project', name: 'Consumer key', scopes: ['delegate'] },
+          { id: 'agent', project_id: 'project', name: 'Worker', scopes: [], workload_issuer_id: 'issuer' }
+        ]
+      },
+      'GET /api/v1/delegation-options': { agents: [{ id: 'agent', allowed_routes: ['example-route'] }] },
+      'POST /api/v1/profile/reauthenticate': async (request) => {
+        writes(new URL(request.url).pathname, await request.json());
+      },
+      'POST /api/v1/delegation-consents': async (request) => {
+        writes(new URL(request.url).pathname, await request.json());
         return writes.mock.calls.length === 1
-          ? json(
-              {
-                type: 'https://openllmproxy.dev/problems/reauthentication_required',
-                status: 428,
-                title: 'Verify your identity again'
-              },
-              428
-            )
-          : json({ id: 'new-consent' });
+          ? problem(428, 'Verify your identity again', 'https://openllmproxy.dev/problems/reauthentication_required')
+          : { id: 'new-consent' };
       }
-      return json({ items: [] });
-    },
+    }),
     ['read', 'keys', 'self']
   );
   const { target } = mountWithState(DelegationConsent, {});
   await eventually(() => expect(target.querySelector('option[value="agent"]')).not.toBeNull());
   expect(target.querySelector('input[type=password]')).toBeNull();
-  const agentLabel = [...target.querySelectorAll('label')].find((label) => label.textContent === 'Agent workload')!;
-  setFieldValue(target.querySelector<HTMLSelectElement>(`#${agentLabel.htmlFor}`)!, 'agent');
-  setFieldValue(target.querySelector<HTMLInputElement>('input[placeholder="route-one, route-two"]')!, 'example-route');
+  setFieldValue(findControl(target, 'Agent workload', HTMLSelectElement), 'agent');
+  setFieldValue(findControl(target, 'Allowed inference routes'), 'example-route');
   clickButton(target, 'Confirm agent access');
   await eventually(() =>
     expect(target.querySelector('[role=alert]')?.textContent).toContain('Verify your identity again')
   );
   expect(findButton(target, 'Verify with linked identity')?.disabled).toBe(false);
-  const password = target.querySelector<HTMLInputElement>('input[type=password]');
-  expect(password).not.toBeNull();
-  setFieldValue(password!, 'example-password');
+  setFieldValue(findControl(target, 'Current password'), 'example-password');
   clickButton(target, 'Confirm agent access');
   await eventually(() => expect(writes).toHaveBeenCalledTimes(3));
   expect(writes.mock.calls[1]).toEqual([
